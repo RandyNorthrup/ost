@@ -217,7 +217,7 @@ Item {
         root.hostUrl = address
         if (root.meetingBoard)
             backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "board", root.hostId + ":board",
-                                   JSON.stringify({ organizer: root.meetingBoard.organizer || "", title: root.meetingBoard.title || "" }))
+                                   JSON.stringify({ organizer: root.meetingBoard.organizer || "", title: root.meetingBoard.title || "", message: root.meetingBoard.message || "" }))
         else
             backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "context", root.hostId + ":ctx", JSON.stringify({ mySite: root.ssr }))
     }
@@ -243,7 +243,7 @@ Item {
         hostBridge.config = JSON.stringify({ hostId: root.hostId, url: url, appId: root.appId, title: root.appName,
                                              frameContext: root.frameContext, hostClientType: root.hostClientType, deepNaa: root.deepNaa, context: c,
                                              ssr: root.ssr, allow: root.frameAllow, supports: root.runtimeSupports, shortcuts: root.hostShortcuts,
-                                             meetingBoard: root.meetingBoard ? { organizer: root.meetingBoard.organizer || "" } : null,
+                                             meetingBoard: root.meetingBoard ? { organizer: root.meetingBoard.organizer || "", message: root.meetingBoard.message || "" } : null,
                                              video: root.videoApp, extensibleAppContext: root.extensibleAppContext, cart: root.marketplaceCart, tabSettings: root.hostTabSettings,
                                              launchDomains: root.launchDomains, launchMicrosoftOwned: root.launchMicrosoftOwned })
         root.hostLoading = true

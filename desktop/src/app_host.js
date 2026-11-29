@@ -524,7 +524,7 @@
                 // proof token: never logged).
                 if (url) ost.event("whiteboardUrl", JSON.stringify({ url, passThrough: args[1] === undefined ? null : args[1] }));
                 if (cfg.meetingBoard && url) {
-                    const r = JSON.parse(await native("saveBoard", { url, organizer: cfg.meetingBoard.organizer || "" }));
+                    const r = JSON.parse(await native("saveBoard", { url, organizer: cfg.meetingBoard.organizer || "", message: cfg.meetingBoard.message || "" }));
                     ost.event("boardSaved", JSON.stringify({ ok: !!r.ok }));
                 }
                 return;
