@@ -7678,6 +7678,16 @@ fn personal_setting_shown(p: &mut serde_json::Value, name: &str, value: &serde_j
         "emailVisible" => email(p, "visible"),
         "analyzeContent" => p["analyzeContent"] = json!(on),
         "insider" => p["insider"] = json!(on),
+        // Synced contacts: Remove moves the account up to the sources you
+        // can sync from, Sync back under Already synced.
+        "contactSync" => {
+            let id = value["id"].as_str().unwrap_or_default();
+            if let Some(list) = p["contactSyncs"].as_array_mut() {
+                for s in list.iter_mut().filter(|s| s["id"].as_str() == Some(id)) {
+                    s["synced"] = json!(on);
+                }
+            }
+        }
         "unblock" => {
             let mri = value["mri"].as_str().unwrap_or_default();
             if let Some(list) = p["blocked"].as_array_mut() {
@@ -11547,7 +11557,12 @@ async fn personal_people_json(
         tracing::warn!("block list: {}", short_error(&e));
         Vec::new()
     });
-    let mris: Vec<String> = contacts.iter().map(|c| c.mri.clone()).collect();
+    // (Contacts who aren't on Teams have no presence.)
+    let mris: Vec<String> = contacts
+        .iter()
+        .filter(|c| !c.off_network)
+        .map(|c| c.mri.clone())
+        .collect();
     let presences = teams_cli::api::presence::get_presences(client.http(), &mris)
         .await
         .unwrap_or_else(|e| {
@@ -30352,6 +30367,53 @@ impl qobject::Backend {
                         }
                         Ok(json!({ "given": given }))
                     }
+                    // A personal account's Your profile ▸ Change profile
+                    // picture ▸ Save (Teams free's "Profile picture"
+                    // dialog): the chosen PNG or JPEG, or Remove's DELETE.
+                    "tflSetPicture" => {
+                        let path = s("path");
+                        let path = path.strip_prefix("file://").unwrap_or(&path).to_string();
+                        let bytes = std::fs::read(&path).context("The image")?;
+                        if let Err(e) = api::personal_settings::picture_check(&bytes) {
+                            let code = if bytes.len() > api::personal_settings::PICTURE_MAX_BYTES { "tooBig" } else { "format" };
+                            return Ok(json!({ "error": e.to_string(), "code": code }));
+                        }
+                        api::personal_settings::set_picture(&client, &bytes).await?;
+                        Ok(json!({ "ok": true, "me": client.self_mri().unwrap_or_default() }))
+                    }
+                    "tflRemovePicture" => {
+                        api::personal_settings::remove_picture(&client).await?;
+                        Ok(json!({ "ok": true, "me": client.self_mri().unwrap_or_default() }))
+                    }
+                    // A picture's size and type before it's shown (Teams
+                    // says so as soon as it's chosen).
+                    "tflCheckPicture" => {
+                        let path = s("path");
+                        let path = path.strip_prefix("file://").unwrap_or(&path).to_string();
+                        let bytes = std::fs::read(&path).context("The image")?;
+                        Ok(match api::personal_settings::picture_check(&bytes) {
+                            Ok(()) => json!({ "ok": true }),
+                            Err(_) if bytes.len() > api::personal_settings::PICTURE_MAX_BYTES => json!({ "code": "tooBig" }),
+                            Err(_) => json!({ "code": "format" }),
+                        })
+                    }
+                    // The card's More options ▸ Report a concern ▸ Send
+                    // (someone on Teams free).
+                    "tflReportUser" => {
+                        api::tfl_people::report_user(&client, &s("mri"), &s("category"), &s("notes")).await?;
+                        Ok(json!({ "ok": true }))
+                    }
+                    // Synced contacts ▸ From your mobile device: the
+                    // contact-sync link and its QR code (Teams'
+                    // qrcode.react: error correction Q, 4 modules of quiet
+                    // zone; the dialog draws it 213 px in #5B5FC7 with
+                    // Teams' logo over the middle).
+                    "tflContactSyncQr" => {
+                        let v = api::personal_settings::contact_sync_link(&client).await?;
+                        let link = v["link"].as_str().unwrap_or_default().to_string();
+                        let qr = format!("{link}&laEntry=qrcodeauth");
+                        Ok(json!({ "link": format!("{link}&laEntry=copyLink"), "rows": crate::room_host::qr_rows_at(&qr, qrcode::EcLevel::Q) }))
+                    }
                     _ => anyhow::bail!("unknown"),
                 }
             }
@@ -30363,7 +30425,16 @@ impl qobject::Backend {
                     json!({ "error": short_error(&e) }).to_string()
                 }
             };
-            let _ = qt.queue(move |mut this| this.as_mut().events_reply(QString::from(id.as_str()), QString::from(answer.as_str())));
+            let _ = qt.queue(move |mut this| {
+                // Your new picture everywhere it shows.
+                if matches!(kind.as_str(), "tflSetPicture" | "tflRemovePicture")
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(&answer)
+                    && let Some(me) = v["me"].as_str().filter(|m| !m.is_empty())
+                {
+                    this.as_mut().forget_photos(me);
+                }
+                this.as_mut().events_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
+            });
         });
     }
 
@@ -34607,6 +34678,17 @@ impl qobject::Backend {
                             ps::unblock(&client, value["mri"].as_str().unwrap_or_default()).await?
                         }
                         "insider" => ps::set_insider(&client, on).await?,
+                        // People ▸ Synced contacts' Remove and Sync.
+                        "contactSync" => {
+                            ps::set_contact_sync(
+                                &client,
+                                value["id"].as_str().unwrap_or_default(),
+                                value["source"].as_str().unwrap_or_default(),
+                                value["account"].as_str().unwrap_or_default(),
+                                on,
+                            )
+                            .await?
+                        }
                         // Plans and upgrades' Verify subscription: the
                         // licence again (with a new Skype token).
                         "verify" => {

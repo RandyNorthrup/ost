@@ -36,8 +36,21 @@ Rectangle {
     onNameChanged: photo = canAsk ? backend.photoFor(photoId, name) : ""
     Connections {
         target: backend
-        enabled: root.canAsk && root.photo.length === 0
+        enabled: root.canAsk && root.photo.length === 0 && !root.isSelf
         function onPhotoReady(id) { if (id === root.photoId) root.photo = backend.photoFor(root.photoId, root.name) }
+    }
+    // Your own picture changes from OST (a personal account's Change
+    // profile picture): its file keeps its name, so each new one is asked
+    // for under a fresh URL (the image cache would show the old one).
+    readonly property bool isSelf: photoId.length > 0 && photoId === backend.userMri
+    Connections {
+        target: backend
+        enabled: root.canAsk && root.isSelf
+        function onPhotoReady(id) {
+            if (id !== root.photoId) return
+            const u = backend.photoFor(root.photoId, root.name)
+            root.photo = u ? u + "#" + Date.now() : ""
+        }
     }
     // A group chat's picture changes with its members: take the new one
     // when OST forgets the old (members added or removed).

@@ -1291,3 +1291,109 @@ token shapes.
   `{"msaEmails":[{"address":…,"visibility":"Public"}],"msaPhones":[]}`)
   does stick (`visibility: "Public"`). Both accounts are adults
   (`ageGroup` 3; Microsoft's support page says minors can't be found).
+
+## 15. Your profile, Report a concern, Synced contacts and off-network contacts (verified 2026-11-29, TASK-0386)
+
+Captured on teams.live.com (web client `1415/26101516645`) as OST Personal 1
+in a headless Chrome on linuxlt, the worker's requests logged with tokens
+redacted; the request shapes the UI didn't send while testing come from
+the web worker's bundle. Everything changed was put back (the picture
+removed again, Outlook sync turned back on); no report was sent.
+
+- **Your profile ▸ ··· (People app).** Two items: Edit name (edit glyph)
+  and Change profile picture (camera glyph). The ··· shows at rest.
+- **Edit name.** Teams for personal use no longer edits the name itself
+  (msa-profile-name-update-dialog v2): "Edit name" / "To update your name,
+  go to your Microsoft account." with Cancel and Manage account (primary,
+  open-in-new-window glyph after the label), which opens
+  `https://account.microsoft.com/profile?lang=<locale>#main-content-landing-react`
+  (the bundle's v1 had given/surname fields and the GraphQL mutation
+  `updateMsaUserName`; v2 is what the client shows).
+- **Change profile picture.** "Profile picture" dialog (638 x 504): the
+  196 px picture, Upload and Remove, "Changes will be reflected in your
+  Microsoft account.", Close and Save (disabled until something changes).
+  Upload takes `.png,.jpg,.jpeg` (errors: "The image is too big. Please
+  choose an image smaller than 4 MB.", "Please use a valid photo file
+  format.", "The image resolution is too low. Please choose a different
+  image.", "There was a problem saving the photo. Please try again.").
+  Save: `PATCH {mt}/beta/users/profilePicture` with the file's own bytes
+  as the whole body (a Blob, though labelled `content-type:
+  application/json`; the same bytes in base64 get 400 "Unable to process
+  image"; CDP reports the binary body base64-encoded,
+  `x-ms-client-caller: edit-avatar-dialog:updateMsaProfileAvatar`), 200
+  with the new picture as `image/jpeg`; the client then reloads
+  `{mt}/beta/users/{mri}/profilepicturev2?displayname=…&imageUri=…&size=HR64x64&ts=<ms>`.
+  Remove ▸ Save: `DELETE {mt}/beta/users/profilePicture`
+  (`removeSelfProfilePicture`), 200, then `users/me` again.
+- **Report a concern** (a Teams free person's card ▸ More options; a work
+  user's card has only Block contact). Dialog 600 x 763: "Report a
+  concern", "This report will only include the user's avatar.", eleven
+  reasons (Sexually inappropriate, Terrorist or violent extremist content,
+  Child sexual exploitation or abuse, Harassment or threats, Harm to
+  persons or property (suicide, self-harm, eating disorders), Malware or
+  viruses, Fraud or spam, Hate Speech, Harmful substances, Non-consensual
+  intimate imagery, Other), a details box ("Include details about the
+  offensive behavior", 1000 characters), "Please do not provide any
+  personal or sensitive information. Privacy and cookies"
+  (`fwlink/?LinkId=521839`), Cancel and Send (enabled once a reason is
+  picked). Their categories: AdultNudity (OffensiveContent when ECS
+  `enableTFLReportAConcernAdultNudity` is false), Terrorism,
+  ChildEndangermentExploitation, ThreatsCyberbullyingHarassment,
+  ImminentHarmToPersonsOrProperty, VirusSpywareMalware, Fraud, HateSpeech,
+  AlcoholTobaccoDrugs, NonConsensualAdultImages, Other. Send (GraphQL
+  `reportUser` → ConsumerGroupsService): `POST {groupsServiceV2}/v1/users/{mri}/report`
+  (the middle tier's `/beta/users/{mri}/report` when `useGroupsV2` is
+  off) with `x-ms-mask-identity: false` and `{"concernCategory": …,
+  "notes": …}`; then "Thank you for reporting" ("Thank you for reporting a
+  concern to Microsoft. We take your safety seriously and are
+  investigating your submission in accordance with our Code of Conduct.",
+  `fwlink/?linkid=2112224`). Opened and cancelled only.
+- **A work user's card** (OST Test 3 from Personal 1): an External tag
+  under the name (10/600 #616161 on #F5F5F5), "OST Test 3 is using Teams
+  with an account managed by an organization. Learn more" (Learn more:
+  support.microsoft.com "Can I chat with people who use Microsoft Teams
+  (work or school) in Microsoft Teams (personal)"), the availability box
+  "Status unknown" with the open-ring unknown badge (UPS answers
+  PresenceUnknown), Contact information with their email, and "Show more
+  contact information".
+- **Settings ▸ People ▸ Synced contacts** (People's gear opens Settings ▸
+  People on the web). "Choose where you'd like to sync your contacts
+  from. Learn more" (`fwlink/?linkid=2171816`); "From your mobile device"
+  (a card with a chevron); accounts you can sync from with **Sync**;
+  "Already synced" with each synced account and **Remove**; "If you
+  change your mind at any time, you can turn off contact syncing. All
+  synced contacts will be removed except some synced phone contacts that
+  are present on Teams. How can I export contacts?"
+  (`fwlink/?linkid=2115456`); "Contact sync from Google Contacts and Skype
+  is no longer supported. Learn more." The page reads
+  `GET {mt}/beta/contacts/syncSettings` (Skype and Outlook entries; only
+  Outlook is listed, synced when `isSyncAllowed` is true, a missing one
+  reads as false) and `GET {mt}/beta/contacts/roaming/folders` (phone
+  contact folders; empty on both test accounts). Remove acts at once, no
+  question: `PATCH {mt}/beta/contacts/syncSettings`
+  `[{"accountId":…,"isSyncAllowed":false,"source":"Outlook","id":…}]`
+  (`if-match` empty, `x-ms-client-caller: privacy-settings-container`);
+  the account moves up with Sync. Sync: the same with `true`, then
+  `GET {mt}/beta/contacts/sync/outlook?pagesize=300&accountid=…&toscd=true&enableranking=true`
+  (`{"contacts":[],"deltaToken":…,"scope":"full"}`) and a buddy list
+  refresh.
+- **From your mobile device.** "Sync or import your device contacts using
+  Teams mobile app" / "Scan the QR code below to get the mobile app and
+  follow the steps", a 213 px QR code (qrcode.react, level Q, #5B5FC7,
+  margin 4, Teams' logo 32 px excavated in the middle) and Copy Link. The
+  link: `https://teams.live.com/l/contact-sync/<sign-in address>?claimCode=<c>&maxContacts=<n>&launchAgent=react-native-windows`
+  plus `&laEntry=qrcodeauth` (code) or `&laEntry=copyLink` (copied), its
+  claim code from `GET {mt}/beta/contacts/claimcode` (`{claimCode,
+  uploadLimit}`); after five minutes "Your QR code has expired, click
+  Refresh to generate a new code."
+- **Off-network contacts.** Teams free marks a contact who isn't on Teams
+  by its MRI prefix `8:tfloffnetwork:` (`email:<address>` or
+  `phone:<number>`; isTFLOffNetworkUser). Its People row has no presence,
+  no status line and no card, it's left out of Active now, and its
+  actions cell is a single small secondary **Invite** button (person-add
+  glyph; tooltip "Copy invite link", or "Invite via link" when ECS
+  `enableTflInviteLinkDialog` opens the join-link dialog instead) that
+  copies your invite link ("Link copied to clipboard" / "Failed to copy
+  the link"), its glyph a checkmark (or an error) for 5 s. Neither test
+  account has such a contact (both accounts' Outlook address books are
+  empty), so the row itself wasn't seen live.

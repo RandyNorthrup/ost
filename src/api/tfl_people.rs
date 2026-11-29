@@ -22,6 +22,15 @@
 //! - Invite to Teams copies the link of `POST {mt}/beta/join/template`
 //!   `{"messageType": "general"}` → `{"joinUrl": "https://teams.live.com/
 //!   l/invite/<id>?v=g1", "template": …}`.
+//! - Contacts synced from Outlook or a phone who aren't on Teams are
+//!   buddies with an off-network MRI (`8:tfloffnetwork:email:<address>` or
+//!   `8:tfloffnetwork:phone:<number>`, Teams free's isTFLOffNetworkUser):
+//!   their row has no presence and a single Invite button (TASK-0386).
+//! - Report a concern on a Teams free person's card: `POST
+//!   {groupsServiceV2}/v1/users/{mri}/report` with `x-ms-mask-identity:
+//!   false` and `{"concernCategory": …, "notes": …}` (Teams free's
+//!   ConsumerGroupsService.reportUser, from its web worker; never sent while
+//!   testing).
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -41,6 +50,18 @@ pub struct TflContact {
     pub job_title: String,
     /// A work user (Teams free lists them with their address).
     pub federated: bool,
+    /// Synced from Outlook or a phone but not on Teams: no presence, no
+    /// card, and Invite in place of Chat, Call and More options.
+    pub off_network: bool,
+}
+
+/// Teams free's MRI prefix for contacts who aren't on Teams.
+const OFF_NETWORK: &str = "8:tfloffnetwork:";
+
+/// Whether an MRI is a contact who isn't on Teams.
+pub fn is_off_network(mri: &str) -> bool {
+    mri.get(..OFF_NETWORK.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(OFF_NETWORK))
 }
 
 /// Teams free's buddy group of your contacts.
@@ -63,15 +84,28 @@ fn buddy(b: &Value) -> Option<TflContact> {
         })
     });
     let name = s(b, "displayName");
+    let off_network = is_off_network(&mri);
+    // (An off-network contact's MRI carries their address or number.)
+    let rest = if off_network {
+        &mri[OFF_NETWORK.len()..]
+    } else {
+        ""
+    };
+    let email = Some(s(b, "email"))
+        .filter(|e| !e.is_empty())
+        .or_else(|| rest.strip_prefix("email:").map(str::to_string))
+        .unwrap_or_default();
+    let phone = phone.or_else(|| rest.strip_prefix("phone:").map(str::to_string));
     Some(TflContact {
         // (Teams free names a buddy it has no name for by its MRI.)
         name: if name == mri { String::new() } else { name },
-        email: s(b, "email"),
+        email,
         phone: phone.unwrap_or_default(),
         company: s(b, "companyName"),
         job_title: s(b, "jobTitle"),
         federated: b["isFederated"].as_bool().unwrap_or(false)
             || crate::identity::work_object_id(&mri).is_some(),
+        off_network,
         mri,
     })
 }
@@ -167,7 +201,11 @@ pub async fn contacts(client: &TeamsClient) -> Result<Vec<TflContact>> {
     )
     .await?;
     let mut list = contacts_from(&v);
-    let mris: Vec<String> = list.iter().map(|c| c.mri.clone()).collect();
+    let mris: Vec<String> = list
+        .iter()
+        .filter(|c| !c.off_network)
+        .map(|c| c.mri.clone())
+        .collect();
     if !mris.is_empty() {
         let records = super::directory::short_profile_records(client, &mris)
             .await
@@ -270,6 +308,69 @@ pub async fn add(client: &TeamsClient, mri: &str) -> Result<()> {
     super::chat::add_contact(client, mri).await
 }
 
+/// Report a concern's reasons, in Teams free's order, as the categories
+/// it sends (its first is "AdultNudity" unless ECS turns
+/// `enableTFLReportAConcernAdultNudity` off).
+pub const REPORT_CATEGORIES: [&str; 11] = [
+    "AdultNudity",
+    "Terrorism",
+    "ChildEndangermentExploitation",
+    "ThreatsCyberbullyingHarassment",
+    "ImminentHarmToPersonsOrProperty",
+    "VirusSpywareMalware",
+    "Fraud",
+    "HateSpeech",
+    "AlcoholTobaccoDrugs",
+    "NonConsensualAdultImages",
+    "Other",
+];
+
+/// The details box's limit (Teams free's textarea maxLength).
+pub const REPORT_NOTES_MAX: usize = 1000;
+
+/// Report a concern's body.
+pub fn report_body(category: &str, notes: &str) -> Result<Value> {
+    anyhow::ensure!(
+        REPORT_CATEGORIES.contains(&category),
+        "Not a reason Teams offers"
+    );
+    let notes: String = notes.chars().take(REPORT_NOTES_MAX).collect();
+    Ok(json!({ "concernCategory": category, "notes": notes }))
+}
+
+/// Report someone on Teams free to Microsoft (the card's More options ▸
+/// Report a concern ▸ Send).
+pub async fn report_user(
+    client: &TeamsClient,
+    mri: &str,
+    category: &str,
+    notes: &str,
+) -> Result<()> {
+    check_mri(mri)?;
+    anyhow::ensure!(client.is_personal(), "Not a personal account");
+    let body = report_body(category, notes)?;
+    let base = client
+        .region_endpoint("groupsServiceV2")
+        .unwrap_or_else(|| "https://teams.live.com/api/groups".to_string());
+    let who: String = url::form_urlencoded::byte_serialize(mri.as_bytes()).collect();
+    let url = format!("{base}/v1/users/{who}/report");
+    crate::auth::token_hosts::ensure(&url, crate::auth::token_hosts::Audience::Teams)?;
+    let token = crate::auth::oauth::access_token_for(super::chat::PERSONAL_GROUPS_SCOPE).await?;
+    let req = client
+        .http()
+        .post(&url)
+        .header("x-ms-client-type", "cdlworker")
+        .header("x-ms-mask-identity", "false");
+    client
+        .middle_tier_auth(req, &token)
+        .json(&body)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Report a concern")?;
+    Ok(())
+}
+
 /// The invite link from a join/template answer.
 pub fn invite_link_from(v: &Value) -> Option<String> {
     v["joinUrl"]
@@ -314,7 +415,7 @@ pub async fn invite_link(client: &TeamsClient) -> Result<String> {
 
 /// The Teams free web client whose requests these are (captured
 /// 2026-11-28).
-const TFL_WEB_VERSION: &str = "1415/26101516645";
+pub(crate) const TFL_WEB_VERSION: &str = "1415/26101516645";
 
 #[cfg(test)]
 mod tests {
@@ -387,6 +488,39 @@ mod tests {
         );
         assert!(check_mri("8:live:.cid.1/../x").is_err());
         assert!(check_mri(P2).is_ok());
+    }
+
+    #[test]
+    fn off_network_contacts() {
+        let v = json!({ "value": [{ "id": "TflContacts", "groupType": "TflContacts", "buddies": [
+            { "mri": "8:tfloffnetwork:email:friend@example.com", "displayName": "A Friend" },
+            { "mri": "8:tfloffnetwork:phone:+15550100", "displayName": "Phone Friend" },
+            { "mri": P2, "displayName": "OST Personal 2" }
+        ] }] });
+        let l = contacts_from(&v);
+        assert_eq!(l.len(), 3);
+        assert!(l[0].off_network && l[1].off_network && !l[2].off_network);
+        assert_eq!(l[0].email, "friend@example.com");
+        assert_eq!(l[1].phone, "+15550100");
+        assert!(is_off_network("8:TflOffNetwork:email:x@y"));
+        assert!(!is_off_network(P2));
+    }
+
+    #[test]
+    fn report_bodies() {
+        assert_eq!(
+            report_body("Fraud", "spam").unwrap(),
+            json!({ "concernCategory": "Fraud", "notes": "spam" })
+        );
+        assert!(report_body("Whatever", "").is_err());
+        let long = "x".repeat(1500);
+        assert_eq!(
+            report_body("Other", &long).unwrap()["notes"]
+                .as_str()
+                .unwrap()
+                .len(),
+            REPORT_NOTES_MAX
+        );
     }
 
     #[test]

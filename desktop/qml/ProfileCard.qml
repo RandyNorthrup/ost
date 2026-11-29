@@ -66,7 +66,15 @@ Popup {
         const d = Math.round(h / 24); return qsTr("%n days ago", "", d)
     }
     readonly property var statusLabels: ({ Available: qsTr("Available"), Busy: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), BeRightBack: qsTr("Be right back"), Away: qsTr("Away"), Offline: qsTr("Offline"), OffWork: qsTr("Offline") })
+    /// Someone whose presence Teams can't read (UPS's PresenceUnknown: a
+    /// work user seen from a personal account): Teams for personal use's
+    /// card says "Status unknown" with the unknown (open ring) badge.
+    readonly property bool presenceUnknown: tfl && (p.availability || "") === "PresenceUnknown"
+    /// A work user on a personal account's card: Teams free marks them
+    /// External and says they use an account managed by an organization.
+    readonly property bool workUser: tfl && backend.personalAccount && !Mri.isConsumer(mri) && mri.indexOf("8:orgid:") === 0
     readonly property string availability: {
+        if (presenceUnknown) return qsTr("Status unknown")
         const a = p.availability || ""
         const offline = !a || a === "Offline" || a === "PresenceUnknown"
         let s = offline ? (p.lastActive ? qsTr("Last seen %1").arg(relative(p.lastActive)) : qsTr("Offline")) : (statusLabels[a] || a)
@@ -113,15 +121,24 @@ Popup {
             presence: root.p.availability || ""
         }
         Text {
-            x: 144.7; y: 42.7; width: 600; elide: Text.ElideRight
+            x: 144.7; y: root.workUser ? 34 : 42.7; width: 600; elide: Text.ElideRight
             text: root.card.displayName || ""
             font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight
             color: theme.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
+        // Teams free's External tag under a work user's name (10/600
+        // #616161 on #F5F5F5, 16 tall; teams.live.com 2026-11-29).
+        Rectangle {
+            visible: root.workUser
+            x: 144.7; y: 67; width: extTag.implicitWidth + 8; height: 16; radius: 2
+            color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+            border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+            Text { id: extTag; anchors.centerIn: parent; text: qsTr("External"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.textSecondary }
+        }
         Row {
-            x: 144.7; y: 74.7; spacing: 8
+            x: 144.7; y: root.workUser ? 86 : 74.7; spacing: 8
             Repeater {
                 model: root.tfl ? [
                     { icon: "chat-20", label: qsTr("Start a chat with %1"), act: "chat" },
@@ -208,8 +225,22 @@ Popup {
             Column {
                 id: tflOverview
                 visible: root.tfl && root.tab !== "linkedin"
-                x: 29.3; y: 16; width: 773
+                x: 29.3; y: root.workUser ? 12 : 16; width: 773
                 spacing: 0
+                // A work user: "<name> is using Teams with an account
+                // managed by an organization. Learn more" (12), 29 above
+                // the availability box.
+                Text {
+                    visible: root.workUser
+                    x: -3; width: 773; wrapMode: Text.Wrap
+                    text: qsTr("%1 is using Teams with an account managed by an organization.").arg(root.card.displayName || "")
+                        + " <a href=\"https://support.microsoft.com/teams/personal/chat/can-i-chat-with-people-who-use-microsoft-teams-work-or-school-in-microsoft-teams-personal\">" + qsTr("Learn more") + "</a>"
+                    textFormat: Text.StyledText; linkColor: theme.brandForeground1
+                    onLinkActivated: l => backend.openExternal(l)
+                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text
+                    HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                }
+                Item { visible: root.workUser; width: 1; height: 29 }
                 Rectangle {
                     width: 773; height: tflAvail.height + 20; radius: 4
                     color: "transparent"; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
@@ -265,6 +296,13 @@ Popup {
                             Accessible.name: modelData.label + ": " + modelData.value
                         }
                     }
+                }
+                Item { visible: root.workUser && root.tab === "overview" && tflOverview.items.length > 0; width: 1; height: 18 }
+                LinkButton {
+                    visible: root.workUser && root.tab === "overview" && tflOverview.items.length > 0
+                    height: 20
+                    text: qsTr("Show more contact information")
+                    onClicked: root.tab = "contact"
                 }
             }
 
@@ -759,17 +797,25 @@ Popup {
         }
     }
 
-    // More options (a personal account looking at someone on Teams free):
-    // Block contact, or Unblock contact once they're blocked.
+    // More options (a personal account looking at someone): Report a
+    // concern (someone on Teams free; Teams free offers no report for a
+    // work user) and Block contact, or Unblock contact once they're
+    // blocked (teams.live.com, 2026-11-29: warning and person-prohibited
+    // glyphs).
     MenuPopup {
         id: tflMenu
         minRowWidth: 178
-        items: [{ label: root.card.blocked ? qsTr("Unblock contact") : qsTr("Block contact"), icon: "prohibited-20" }]
+        items: (Mri.isConsumer(root.mri) ? [{ label: qsTr("Report a concern"), icon: "warning-20", k: "report" }] : [])
+            .concat([{ label: root.card.blocked ? qsTr("Unblock contact") : qsTr("Block contact"), icon: "person-prohibited-20", k: "block" }])
         onPicked: i => {
+            if (items[i].k === "report") { reportDialog.show(root.mri); return }
             if (root.card.blocked) { backend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: false })); reloadSoon.restart() }
             else blockConfirm.open()
         }
     }
+    ReportUserDialog { id: reportDialog }
+    function reportDialogForTest() { return reportDialog }
+    function moreItemsForTest() { return tflMenu.items.map(x => x.label) }
     Timer { id: reloadSoon; interval: 1500; onTriggered: if (root.opened && root.who) backend.loadProfileCard(root.who) }
     // Teams free's "Block this person?" (its contacts strings).
     ConfirmDialog {

@@ -16,6 +16,13 @@ import QtQuick.Controls.Basic
 // - People settings: Sync contacts and Blocked users (Unblock, Delete).
 // Your contacts are Teams free's buddy list and block list
 // (api::tfl_people); Invite to Teams copies your invite link.
+// TASK-0386 (teams.live.com, 2026-11-29): your profile's More options
+// (Edit name: "To update your name, go to your Microsoft account." with
+// Manage account; Change profile picture: ProfilePictureDialog), and
+// contacts synced from Outlook or a phone who aren't on Teams (an
+// off-network MRI): no presence or status, no card, left out of Active
+// now, and a single Invite button (copies your invite link: "Link copied
+// to clipboard") in place of Chat, Call and More options.
 Item {
     id: root
     /// The backend's contacts_json for a personal account: {personal,
@@ -34,7 +41,7 @@ Item {
     property string keyword: ""
     readonly property var all: data_.contacts || []
     readonly property var blockedPeople: data_.blocked || []
-    function isActive(c) { const a = c.presence || ""; return !!a && a !== "Offline" && a !== "PresenceUnknown" && a !== "OffWork" }
+    function isActive(c) { const a = c.presence || ""; return !c.off_network && !!a && a !== "Offline" && a !== "PresenceUnknown" && a !== "OffWork" }
     readonly property var shown: {
         const q = keyword.trim().toLowerCase()
         const list = all.filter(c => (view !== "active" || isActive(c))
@@ -44,10 +51,10 @@ Item {
     }
     readonly property var statusLabels: ({ Available: qsTr("Available"), Away: qsTr("Away"), BeRightBack: qsTr("Away"), Busy: qsTr("Busy"),
                                             InACall: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), Offline: qsTr("Offline"), PresenceUnknown: qsTr("Offline") })
-    function statusOf(c) { return statusLabels[c.presence || "Offline"] || qsTr("Offline") }
+    function statusOf(c) { return c.off_network ? "" : statusLabels[c.presence || "Offline"] || qsTr("Offline") }
     function op(name, extra) { root.change(name, JSON.stringify(extra)) }
     function stateForTest() {
-        return { view: view, busy: busy, error: data_.error || "", shown: shown.map(c => ({ name: c.name, mri: c.mri, presence: c.presence, status: statusOf(c), email: c.email, blocked: !!c.blocked })),
+        return { view: view, busy: busy, error: data_.error || "", shown: shown.map(c => ({ name: c.name, mri: c.mri, presence: c.presence, status: statusOf(c), email: c.email, blocked: !!c.blocked, offNetwork: !!c.off_network })),
                  blocked: blockedPeople }
     }
     function find(name) { return all.find(c => c.name === name) || null }
@@ -82,12 +89,26 @@ Item {
             x: 20; y: 167; width: parent.width - 40; height: 58; radius: theme.radius
             color: meh.hovered ? theme.rowHover : "transparent"
             Avatar { x: 12; y: 15; size: 28; name: backend.userName; photoId: backend.userMri; presence: window.myPresence || "" }
-            Text { x: 48; y: 12; width: parent.width - 60; elide: Text.ElideRight; text: backend.userName; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(me, theme.text) }
+            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; text: backend.userName; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(me, theme.text) }
             Text { x: 48; y: 31; text: qsTr("Your profile"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(me, theme.textSecondary) }
             HoverHandler { id: meh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.openProfile(backend.userMri) }
+            // (Not when More options is what's pressed.)
+            TapHandler { onTapped: (pt) => { const q = meMore.mapFromItem(me, pt.position); if (!meMore.contains(q)) root.openProfile(backend.userMri) } }
             Accessible.role: Accessible.Button
             Accessible.name: backend.userName + ", " + qsTr("Your profile")
+            // More options: Edit name and Change profile picture.
+            RowTool {
+                id: meMore
+                x: parent.width - 28 - width / 2; anchors.verticalCenter: parent.verticalCenter
+                icon: "more-horizontal-20"; tip: qsTr("More options"); active: meMenu.opened
+                onClicked: meMenu.open()
+                MenuPopup {
+                    id: meMenu
+                    y: parent.height + 4; minRowWidth: 196
+                    items: [{ label: qsTr("Edit name"), icon: "edit-20", k: "name" }, { label: qsTr("Change profile picture"), icon: "camera-20", k: "picture" }]
+                    onPicked: i => { if (items[i].k === "name") editNameDialog.open(); else pictureDialog.open() }
+                }
+            }
         }
         // Invite to Teams.
         Rectangle {
@@ -179,9 +200,11 @@ Item {
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: table.rule }
                     Avatar {
                         id: pic
-                        x: 8; y: 8; size: 28; name: crow.modelData.name || ""; photoId: crow.modelData.mri; presence: crow.modelData.blocked ? "Blocked" : (crow.modelData.presence || "Offline")
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.openProfile(crow.modelData.mri) }
+                        x: 8; y: 8; size: 28; name: crow.modelData.name || ""
+                        photoId: crow.modelData.off_network ? "" : crow.modelData.mri
+                        presence: crow.modelData.off_network ? "" : crow.modelData.blocked ? "Blocked" : (crow.modelData.presence || "Offline")
+                        HoverHandler { enabled: !crow.modelData.off_network; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { enabled: !crow.modelData.off_network; onTapped: root.openProfile(crow.modelData.mri) }
                     }
                     Column {
                         x: 44; anchors.verticalCenter: parent.verticalCenter
@@ -189,8 +212,33 @@ Item {
                         Text { width: parent.width; elide: Text.ElideRight; text: crow.modelData.name || crow.modelData.email || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, theme.text) }
                         Text { width: parent.width; elide: Text.ElideRight; text: root.statusOf(crow.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(crow, theme.textSecondary) }
                     }
+                    // Someone who isn't on Teams: Invite (Teams free's small
+                    // secondary button with its person-add glyph; copies
+                    // your invite link, a checkmark for 5 s after).
+                    Rectangle {
+                        id: inviteRow
+                        visible: !!crow.modelData.off_network
+                        property bool done: false
+                        x: table.nameW - 120; anchors.verticalCenter: parent.verticalCenter
+                        width: inviteRowLabel.implicitWidth + 36; height: 24; radius: 4
+                        color: irh.hovered ? theme.rowHover : theme.surface
+                        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                        Row {
+                            anchors.centerIn: parent; spacing: 4
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: inviteRow.done ? "checkmark-16" : "person-add-16"; size: 16; color: theme.onFill(inviteRow, theme.textStrong) }
+                            Text { id: inviteRowLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(inviteRow, theme.text) }
+                        }
+                        HoverHandler { id: irh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: { backend.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
+                        Timer { id: inviteDone; interval: 5000; onTriggered: inviteRow.done = false }
+                        ToolTip.visible: irh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Copy invite link")
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Invite")
+                        Accessible.description: qsTr("Copy invite link")
+                    }
                     // Chat, Call and More options.
                     Row {
+                        visible: !crow.modelData.off_network
                         x: table.nameW - 120; anchors.verticalCenter: parent.verticalCenter; spacing: 0
                         RowTool { anchors.verticalCenter: parent.verticalCenter; icon: "chat-20"; small: true; tip: qsTr("Chat"); onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
                         RowTool { anchors.verticalCenter: parent.verticalCenter; icon: "call-20"; small: true; tip: qsTr("Call"); onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
@@ -389,6 +437,26 @@ Item {
         confirmText: qsTr("Block")
         onConfirmed: if (person) root.op("tflBlock", { mri: person.mri, on: true })
     }
+    // Your profile ▸ Edit name: Teams for personal use sends you to your
+    // Microsoft account's profile (msa-profile-name-update-dialog v2).
+    ConfirmDialog {
+        id: editNameDialog
+        title: qsTr("Edit name")
+        body: qsTr("To update your name, go to your Microsoft account.")
+        confirmText: qsTr("Manage account")
+        confirmIcon: "open-20"
+        dialogWidth: 480
+        onConfirmed: {
+            const lang = Qt.locale().name.replace("_", "-").toLowerCase()
+            backend.openExternal("https://account.microsoft.com/profile?lang=" + encodeURIComponent(lang || "en-us") + "#main-content-landing-react")
+        }
+    }
+    ProfilePictureDialog { id: pictureDialog }
+    function profileMenuForTest() { return meMenu.items.map(x => x.label) }
+    function openEditNameForTest() { editNameDialog.open() }
+    function openPictureForTest() { pictureDialog.open() }
+    function pictureDialogForTest() { return pictureDialog }
+
     // Sync contacts: Teams desktop syncs device contacts through its mobile
     // app ("Sync or import your device contacts using Teams mobile app").
     ConfirmDialog {
