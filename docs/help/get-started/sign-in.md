@@ -1,12 +1,13 @@
 ---
 title: Sign in to OST
-description: Use your work or school account.
+description: Use your work, school or personal account.
 ---
 
 # Sign in to OST
 
 OST signs in with your Microsoft work or school account, the same account
-you use for Teams.
+you use for Teams, or with your personal Microsoft account (see **Use a
+personal account**).
 
 1. Start OST. If it isn't signed in yet, it shows Microsoft's sign-in page
    in its window.
@@ -23,7 +24,8 @@ add one personal Microsoft account (outlook.com, hotmail.com and other
 Microsoft account addresses) next to any number of work or school accounts.
 Enter its address on Microsoft's sign-in page and OST continues with the
 personal account's sign-in. A second personal account isn't supported, as in
-Teams: OST tells you so and offers to open Teams on the web instead.
+Teams: OST tells you so and offers to open Teams on the web instead. What a
+personal account can do is in **Use a personal account**.
 
 **Sign out** in the same menu signs out of that account only. If other
 accounts are signed in, its window closes and they stay signed in. With no

@@ -274,7 +274,7 @@ opens it once you're signed in.
 | `…/l/message/<id>/<message id>?…` | The chat or channel at that message (a reply in its post) |
 | `…/l/file/<id>?objectUrl=…` | The file in OST's viewer (SharePoint files only) |
 | `…/l/app/<id>`, `…/l/settings/<page>` | The app's details, the Settings page |
-| `https://teams.live.com/meet/…` (Teams free) | A message: personal accounts aren't supported yet, with "Open in browser" |
+| `https://teams.live.com/meet/…`, `teams.live.com/l/meetup-join/…` (Teams free) | In a personal account's window: the meeting (a `/meet/` link through Join with an ID). In a work account's window: handed to the personal account signed in next to it (its window, started if needed); with none, "Add a personal account to join this Teams (free) meeting." with "Open in browser" |
 | Any other Teams link (`/l/call/…`, `/l/meeting/new`, …) | A message that OST can't open it yet, with "Open in browser" |
 
 Only Teams' links are taken: the `msteams:` and `web+msteams:` schemes and
