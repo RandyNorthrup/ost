@@ -477,7 +477,7 @@ Item {
         // chip, as Teams' form does; Outlook's form hides it.)
         if (ev.channel_id) setPlaces(placesOf(ev.location, ev.attendees))
         else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
-        roomsKnown = (ev.attendees || []).length > 0
+        roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
         recurrenceAtLoad = recurrenceKey(recurrence)
         attendeesAtLoad = attendeeKey()
@@ -521,6 +521,8 @@ Item {
     /// once its detail is in. Until then an update sends no room list, so
     /// the rooms stay booked.
     property bool roomsKnown: false
+    /// The chips removed while the rooms weren't known (their names).
+    property var removedPlaces: []
     /// The meeting's rooms on the chips the page has (edited or not): each
     /// on its own chip or the first plain chip of its name, else a chip of
     /// its own.
@@ -532,7 +534,9 @@ Item {
             if (out.some(p => lc(p.address) === lc(r.address))) continue
             const p = out.find(p => !p.room && (lc(p.name) === lc(r.name) || lc(p.name) === lc(r.address)))
             if (p) { p.address = r.address; p.room = true }
-            else out.push({ name: r.name || r.address, address: r.address, room: true })
+            // (its chip removed meanwhile: the room comes off)
+            else if (removedPlaces.indexOf(lc(r.name)) < 0 && removedPlaces.indexOf(lc(r.address)) < 0)
+                out.push({ name: r.name || r.address, address: r.address, room: true })
         }
         setPlaces(out)
         if (!dirty) atLoad = Object.assign({}, atLoad, { location: location })
@@ -3129,7 +3133,12 @@ Item {
         else setPlaces(places.concat([{ name: t, address: "", room: false }]))
         locationInput.text = ""; markDirty()
     }
-    function removePlace(i) { setPlaces(places.filter((_, j) => j !== i)); markDirty() }
+    function removePlace(i) {
+        // (Removed before the rooms are known: a room of that name stays
+        // off when they come in.)
+        if (!roomsKnown && places[i]) removedPlaces = removedPlaces.concat([places[i].name.trim().toLowerCase()])
+        setPlaces(places.filter((_, j) => j !== i)); markDirty()
+    }
     function wrapSelection(open, close) {
         const s = editor.selectionStart, e = editor.selectionEnd
         if (s === e) { if (open.indexOf("<li>") >= 0) { editor.insert(s, open + close); markDirty() } return }
