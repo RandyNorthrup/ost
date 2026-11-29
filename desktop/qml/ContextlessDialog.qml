@@ -178,8 +178,11 @@ Popup {
             backend.eventsRequest("appPlaceSearch", root.searchTag, JSON.stringify({ query: root.query }))
         }
     }
+    // (Not an external access thread either: OST offers no app there, as
+    // the chat list's rule above; group chats' marks are read as the dialog
+    // opens, and Go waits for them.)
     function powerOk(c) {
-        return !!c && !c.isSelf && !c.hidden && !c.unlisted && !c.left && !c.bot && !c.external && !isMeetingChat(c)
+        return !!c && !c.cfet && cfetIds.indexOf(c.id) < 0 && !c.isSelf && !c.hidden && !c.unlisted && !c.left && !c.bot && !c.external && !isMeetingChat(c)
                && !String(c.id).startsWith("48:") && !String(c.peerMri || "").startsWith("28:")
     }
     function powerChats(people, ids) {
@@ -260,9 +263,9 @@ Popup {
         if (kind !== "chat") return searched(kind === "channel" ? channels : meetingPlaces)
         if (!searching) return chats
         const ids = {}
-        const out = searched(chats.concat(found.filter(p => !chats.some(c => c.id === p.id))))
+        const out = searched(chats.concat(found.filter(p => !chats.some(c => c.id === p.id) && powerOk(p.chat))))
         out.forEach(p => { ids[p.id] = true })
-        return out.concat(fresh.filter(p => !ids[p.id]))
+        return out.concat(fresh.filter(p => !ids[p.id] && powerOk(p.chat)))
     }
     function title(kind) { return kind === "channel" ? qsTr("Select a channel") : kind === "chat" ? qsTr("Select a chat") : qsTr("Select a meeting") }
     function heading(kind) { return kind === "channel" ? qsTr("Channels") : kind === "chat" ? qsTr("Chats") : qsTr("Meetings") }
