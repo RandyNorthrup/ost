@@ -3,10 +3,10 @@ id: TASK-0291
 title: >-
   Several accounts: activity in other accounts, new windows, pinning and
   notifications
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-28T01:04:00Z'
+updated_date: '2026-11-29T18:12:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -25,8 +25,8 @@ With several accounts, Teams shows a badge and an 'Activity in your account and 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Background accounts' unread activity shows as Teams' badge and list, and selecting an item opens it in that account's own window
-- [x] #2 Accounts can be pinned and unpinned as in Teams (up to three)
-- [ ] #3 Settings > Accounts and orgs has a notification toggle per account, and banners come only from accounts that have it on
+- [x] #2 Accounts can be pinned and unpinned as in Teams (up to two, Teams 26304's limit; Microsoft's older docs said three)
+- [x] #3 Settings > Accounts and orgs matches Teams 26304: one card per account (picture, name, address, Manage, org or "Personal"); Teams has no per-account notification toggle there, so OST has none either
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,3 +42,5 @@ With several accounts, Teams shows a badge and an 'Activity in your account and 
 
 Built so far: the background accounts' badge and "Activity in other accounts and orgs" hub with items opening in that account's own window (TASK-0244, MtmaHub.qml) and Pin this org / Unpin this org with pinned org tiles (TASK-0245), both re-checked live 2026-11-27 (PR #69); Teams 26304 caps pinned orgs at two, as OST does. Left: AC3 has nothing to build while Teams 26304 shows no per-account notification toggle in Settings > Accounts and orgs; a personal account's window still shows the work hub instead of Teams for personal use's simpler one (TASK-0297).
 <!-- SECTION:NOTES:END -->
+
+- 2026-11-29 Criteria updated to match current Teams, with Randy's approval: pinning is capped at two as in Teams 26304, and Settings > Accounts and orgs has no per-account notification toggle in Teams 26304 (checked on winpc 2026-11-22 and testpc2 2026-11-27), so AC3 now asks OST to match that page. A personal account's window now has Teams for personal use's simpler other-accounts flyout (TASK-0297, PR #88). If Teams ships a per-account notification toggle, open a new task for it.
