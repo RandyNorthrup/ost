@@ -117,7 +117,9 @@ Item {
     // (Remove URL Preview's corner doesn't open the link.)
     TapHandler {
         enabled: card.clickable
-        onTapped: ev => { if (!(card.removable && ev.position.x >= 120 + 300 && ev.position.y <= 32)) backend.openExternal(card.url) }
+        // (Not where Remove URL Preview sits: 40 from the right, which
+        // moves with the card's width.)
+        onTapped: ev => { if (!(card.removable && ev.position.x >= card.width - 40 && ev.position.y <= 32)) backend.openExternal(card.url) }
     }
     Accessible.role: card.clickable ? Accessible.Link : Accessible.Grouping
     Accessible.name: card.title || card.url

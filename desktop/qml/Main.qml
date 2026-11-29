@@ -17939,7 +17939,7 @@ Window {
             // not a 1:1 id built from the two MRIs.
             if (Mri.isConsumer(mri) || backend.personalAccount) {
                 const existing = newChat.chatWith(mri)
-                if (existing) backend.selectChat(existing, name); else backend.startExternalChat(mri, name)
+                if (existing) backend.selectChat(existing, name); else { window.newChatAsked = null; backend.startExternalChat(mri, name) }
                 return
             }
             backend.openChatWith(mri.replace("8:orgid:", ""), name)
@@ -18491,17 +18491,20 @@ Window {
         const list = Array.isArray(m) ? m : [m]
         if (!list.length) return
         conversation.adoptAndSend(list.shift())
+        firstMessages.chatId = conversation.chatId
         firstMessages.queue = list
         if (list.length) firstMessages.restart()
     }
     // The next one goes once the one before is on its way (a recorded
-    // clip uploads first: Conversation's sendAfterClip).
+    // clip uploads first: Conversation's sendAfterClip), and only into the
+    // chat they were written for: while another chat is open they wait.
     Timer {
         id: firstMessages
         interval: 200; repeat: true
         property var queue: []
+        property string chatId: ""
         onTriggered: {
-            if (conversation.sendAfterClipForTest()) return
+            if (conversation.chatId !== chatId || conversation.sendAfterClipForTest()) return
             const q = queue.slice()
             if (!q.length) { stop(); return }
             conversation.adoptAndSend(q.shift())
@@ -18516,7 +18519,9 @@ Window {
         function onNewChatRefused() {
             const asked = window.newChatAsked, message = window.newGroupMessage
             window.newGroupMessage = ""; window.newChatAsked = null
-            if (!asked) return
+            // (Asked for elsewhere, a call from a profile card: said in a
+            // toast.)
+            if (!asked) { window.pendingCall = ""; window.showToast({ text: qsTr("Couldn't start a chat with this person."), intent: "error", duration: 8000 }); return }
             rail.current = "chat"
             window.composing = true
             Qt.callLater(() => newChat.showRefused(asked.people, asked.topic, message))
