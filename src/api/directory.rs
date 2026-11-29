@@ -254,12 +254,13 @@ pub fn merged_picture_users(members: &[(String, String)]) -> String {
 /// A Teams free person's Microsoft account picture address, as Teams free
 /// passes it to `profilepicturev2` (`imageUri`, from their profile's
 /// `imageUri`): `https://substrate.office.com/profile/v1.0/users/cid:<CID>/
-/// image/$value?hashKey=''` for an `8:live:.cid.<cid>` MRI.
+/// image/$value?hashKey=''` for an `8:live:.cid.<cid>` MRI (the cid upper
+/// case, 16 digits).
 pub fn consumer_image_uri(mri: &str) -> Option<String> {
     let cid = mri.strip_prefix("8:live:.cid.")?;
-    (!cid.is_empty() && cid.len() <= 32 && cid.bytes().all(|b| b.is_ascii_hexdigit())).then(|| {
+    (!cid.is_empty() && cid.len() <= 16 && cid.bytes().all(|b| b.is_ascii_hexdigit())).then(|| {
         format!(
-            "https://substrate.office.com/profile/v1.0/users/cid:{}/image/$value?hashKey=''",
+            "https://substrate.office.com/profile/v1.0/users/cid:{:0>16}/image/$value?hashKey=''",
             cid.to_ascii_uppercase()
         )
     })
@@ -356,6 +357,13 @@ pub async fn photo(
         // Teams free's client: `users/{mri}/profilepicturev2` on its own
         // middle tier, for Teams free people and work users alike.
         let mri = crate::identity::user_mri(id);
+        // (Your own picture is asked for by your object ID, which for a
+        // personal account is `00000000-0000-0000-<cid>`: that's your
+        // `8:live:.cid.<cid>` MRI.)
+        let mri = crate::identity::work_object_id(&mri)
+            .and_then(crate::identity::personal_cid)
+            .map(|cid| format!("8:live:.cid.{cid}"))
+            .unwrap_or(mri);
         let id = crate::identity::mri_id(&mri);
         let ok = if crate::identity::is_consumer_mri(&mri) {
             consumer_id_ok(id) || crate::identity::is_skype_name(id)
@@ -503,6 +511,13 @@ mod group_picture_tests {
             consumer_image_uri("8:live:.cid.77ac230600c33285").as_deref(),
             Some(
                 "https://substrate.office.com/profile/v1.0/users/cid:77AC230600C33285/image/$value?hashKey=''"
+            )
+        );
+        // (The cid is 16 digits there, as Teams free writes OST Personal 2's.)
+        assert_eq!(
+            consumer_image_uri("8:live:.cid.ca2738c364862c6").as_deref(),
+            Some(
+                "https://substrate.office.com/profile/v1.0/users/cid:0CA2738C364862C6/image/$value?hashKey=''"
             )
         );
         assert_eq!(consumer_image_uri("8:live:someone"), None);

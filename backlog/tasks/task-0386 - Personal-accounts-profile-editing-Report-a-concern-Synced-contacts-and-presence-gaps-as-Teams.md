@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@tperM'
 created_date: '2026-11-29T18:44:00Z'
-updated_date: '2026-11-29T20:03:00Z'
+updated_date: '2026-11-29T20:47:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -45,4 +45,7 @@ Follow-ups left by PR #89 (TASK-0295/0296): not built or not matched.
 - Synced contacts: Remove = PATCH {mt}/beta/contacts/syncSettings [{accountId,isSyncAllowed:false,source,id}] at once (no question); Sync = same with true + GET contacts/sync/outlook. Done on the web and put back (Outlook synced again). From your mobile device = QR of teams.live.com/l/contact-sync/<you>?claimCode (GET contacts/claimcode).
 - Work user on a personal card: External tag, "… is using Teams with an account managed by an organization. Learn more", "Status unknown" (UPS PresenceUnknown) with the open-ring badge.
 - Off-network contacts: buddies with MRI 8:tfloffnetwork:email:/phone: (isTFLOffNetworkUser); row = no presence/status/card, not in Active now, single Invite button copying the invite link. Neither test account has one (Outlook address books empty), so the row is built from the bundle only.
+
+- Found while checking the picture live: OST showed initials for every Teams free picture because the middle tier now refuses imageauth/cookie without an Origin (403 "Cookie will not return as request does not contains origin information.") and the picture GET without Origin/Referer (401). Fixed (web origin on both), and pictures are asked for with the person's account imageUri as Teams free does (without it the service always draws initials).
+- Profile picture body: the raw image bytes (CDP reports the binary body base64-encoded; a base64 body gets 400 "Unable to process image").
 <!-- SECTION:NOTES:END -->
