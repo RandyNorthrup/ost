@@ -75,7 +75,7 @@ Item {
         return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined") })[r] || qsTr("No response")
     }
     function whenLine() {
-        const s = new Date(event.start_utc), e = new Date(event.end_utc)
+        const s = event.is_all_day ? floating(event.start_utc) : new Date(event.start_utc), e = new Date(event.end_utc)
         if (isNaN(s)) return ""
         const day = s.toLocaleDateString(Qt.locale(), "dddd, MMMM d, yyyy")
         if (event.is_all_day) return day
