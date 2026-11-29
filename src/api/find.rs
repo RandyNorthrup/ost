@@ -570,12 +570,24 @@ pub async fn search_raw_flights(
     anchor: &str,
     flights: &str,
 ) -> Result<serde_json::Value> {
+    post_query(SEARCH_URL, body, anchor, flights).await
+}
+
+/// A query to one of Substrate's search addresses (the search service's,
+/// or `search/api/v2/query`, which Teams' meeting search asks), with
+/// Teams' headers.
+pub async fn post_query(
+    url: &str,
+    body: &serde_json::Value,
+    anchor: &str,
+    flights: &str,
+) -> Result<serde_json::Value> {
     let token = crate::auth::oauth::access_token_for(SCOPE)
         .await
         .context("Search token")?;
     let request_id = uuid::Uuid::new_v4().to_string();
     let mut req = reqwest::Client::new()
-        .post(SEARCH_URL)
+        .post(url)
         .bearer_auth(token)
         .header("x-client-flights", flights)
         .header("x-client-version", "T2.1")
