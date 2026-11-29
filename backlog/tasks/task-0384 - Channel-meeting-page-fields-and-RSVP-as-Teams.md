@@ -1,11 +1,11 @@
 ---
 id: TASK-0384
 title: Channel meeting page fields and RSVP as Teams
-status: In Progress
+status: To Do
 assignee:
   - '@tcmK'
 created_date: '2026-11-28T07:52:00Z'
-updated_date: '2026-11-29T21:37:00Z'
+updated_date: '2026-11-29T22:22:00Z'
 labels:
   - desktop
   - channels
