@@ -13,6 +13,14 @@ import QtQuick.Controls.Basic
 // - Create a meeting link asks "Give your meeting a title" ("Meeting with
 //   <you>") and "Create and copy link" ("Link copied to clipboard").
 // The links are your Meet now chats (api::calendar::meeting_links).
+// - Calls: "Recent calls" (16/700), a card per 1:1 call (920 x 66, radius
+//   12, a #E0E0E0 border, 8 apart): the person's picture (40), their name
+//   (16/600), the call's direction glyph (16) and duration ("0m 14s"), or
+//   "Missed call" in #BC2F32 with its glyph; the time today, else the date
+//   (14, #424242); Call (52 x 32, radius 8, #F5F5F5, 14/600) and More
+//   options (Chat, Block user, Remove from view). Group calls and meetings
+//   aren't listed (Teams free's callHistorySettings showGroupCalls false,
+//   uiItemLimit 100). Measured on teams.live.com 2026-11-29.
 Item {
     id: root
     /// Your meeting chats (ids) from the chat list: where the links are.
@@ -25,7 +33,14 @@ Item {
     signal joinLink(string url, string title)
     signal joinWithId(string meetingId, string passcode)
     signal scheduleMeeting()
-    signal openCalls()
+    /// Recent calls (backend.callsJson's rows).
+    property var calls: []
+    signal loadCalls()
+    /// A recent call's Call and Chat (the person's 1:1 chat).
+    signal callPerson(string mri, string name)
+    signal chatWith(string mri, string name)
+    signal blockPerson(string mri)
+    signal removeCall(string messageId)
     signal toast(string text)
 
     function reload() {
@@ -52,7 +67,12 @@ Item {
     }
     // The new chat shows in the chat list a moment later.
     Timer { id: reloadTimer; interval: 2500; onTriggered: root.reload() }
-    function copy(text) { clip.text = text; clip.selectAll(); clip.copy() }
+    function copy(text) { clip.text = text; clip.selectAll(); clip.copy(); lastCopied = text }
+    /// What Share link or Create and copy link copied last (for the harness).
+    property string lastCopied: ""
+    /// A link card's Join and Share link, as its buttons do.
+    function joinCard(i) { const l = links[i]; if (l) joinLink(l.join_url, l.title) }
+    function shareCard(i) { const l = links[i]; if (l) { copy(l.join_url); toast(qsTr("Link copied to clipboard")) } }
     TextEdit { id: clip; visible: false }
     function created(iso) {
         const t = new Date(iso)
@@ -102,14 +122,16 @@ Item {
                     TapHandler {
                         onTapped: {
                             if (navItem.modelData.key === "schedule") root.scheduleMeeting()
-                            else if (navItem.modelData.key === "calls") root.openCalls()
-                            else root.page = navItem.modelData.key
+                            else {
+                                root.page = navItem.modelData.key
+                                if (root.page === "calls") root.loadCalls()
+                            }
                         }
                     }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData.label
                     Accessible.selected: current
-                    Accessible.onPressAction: if (modelData.key === "links") root.page = "links"
+                    Accessible.onPressAction: if (modelData.key !== "schedule") { root.page = modelData.key; if (root.page === "calls") root.loadCalls() }
                 }
             }
         }
@@ -117,6 +139,7 @@ Item {
 
     // Meeting links.
     Rectangle {
+        visible: root.page === "links"
         anchors { left: side.right; top: parent.top; right: parent.right; bottom: parent.bottom; margins: 8; leftMargin: 20 }
         radius: 8; color: theme.surface
         Flickable {
@@ -268,6 +291,132 @@ Item {
                 }
             }
         }
+    }
+
+    // Calls: Teams free's Recent calls (1:1 calls, newest first).
+    readonly property var recentCalls: (calls || []).filter(c => !c.is_group && c.call_type !== "multiParty" && c.peer_mri).slice(0, 100)
+    function isMissed(c) { return c.direction === "incoming" && String(c.state).toLowerCase() === "missed" }
+    /// "0m 14s", "2m 3s", "1h 2m" (whole seconds, cut off).
+    function callLength(c) {
+        const s = Math.floor((c.duration_ms || 0) / 1000)
+        if (s >= 3600) return qsTr("%1h %2m").arg(Math.floor(s / 3600)).arg(Math.floor(s % 3600 / 60))
+        return qsTr("%1m %2s").arg(Math.floor(s / 60)).arg(s % 60)
+    }
+    function callWhen(c) {
+        const d = new Date(c.start_time)
+        if (isNaN(d.getTime())) return ""
+        return d.toDateString() === new Date().toDateString() ? theme.time(d) : theme.fmtDate(d, "M/d")
+    }
+    Rectangle {
+        visible: root.page === "calls"
+        anchors { left: side.right; top: parent.top; right: parent.right; bottom: parent.bottom; margins: 8; leftMargin: 20 }
+        radius: 8; color: theme.surface
+        Flickable {
+            anchors.fill: parent; anchors.leftMargin: 42; anchors.rightMargin: 42; anchors.topMargin: 25
+            contentHeight: callsCol.height + 32; clip: true
+            Column {
+                id: callsCol
+                width: parent.width; spacing: 8
+                Text {
+                    height: 22 + 30; verticalAlignment: Text.AlignTop
+                    text: qsTr("Recent calls")
+                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                    Accessible.role: Accessible.Heading; Accessible.name: text
+                }
+                Repeater {
+                    model: root.recentCalls
+                    delegate: Rectangle {
+                        id: callRow
+                        required property var modelData
+                        readonly property bool missed: root.isMissed(modelData)
+                        width: callsCol.width; height: 66; radius: 12
+                        color: theme.surface; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                        Avatar { x: 20; anchors.verticalCenter: parent.verticalCenter; size: 40; name: callRow.modelData.peer_name || "?"; photoId: callRow.modelData.peer_mri }
+                        Column {
+                            x: 76; anchors.verticalCenter: parent.verticalCenter
+                            width: whenText.x - x - 12
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: callRow.modelData.peer_name || qsTr("Unknown user")
+                                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+                            }
+                            Row {
+                                spacing: 8; height: 20
+                                FluentIcon {
+                                    anchors.verticalCenter: parent.verticalCenter; size: 16
+                                    name: callRow.missed ? "call-missed-16" : callRow.modelData.direction === "outgoing" ? "arrow-up-right-16" : "arrow-down-left-16"
+                                    color: callRow.missed ? theme.pick("#BC2F32", "#E37D80", "#FFFFFF") : theme.text
+                                    Accessible.name: callRow.missed ? qsTr("Missed call") : callRow.modelData.direction === "outgoing" ? qsTr("Outgoing call") : qsTr("Incoming call")
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: callRow.missed ? qsTr("Missed call") : root.callLength(callRow.modelData)
+                                    font.family: theme.font; font.pixelSize: 14
+                                    color: callRow.missed ? theme.pick("#BC2F32", "#E37D80", "#FFFFFF") : theme.textStrong
+                                }
+                            }
+                        }
+                        Text {
+                            id: whenText
+                            anchors.right: callButton.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                            text: root.callWhen(callRow.modelData)
+                            font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                        }
+                        Rectangle {
+                            id: callButton
+                            anchors.right: rowMore.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(52, callLabel.implicitWidth + 24); height: 32; radius: 8
+                            color: callHover.hovered ? theme.rowHover : theme.pick("#F5F5F5", "#292929", "#000000")
+                            Text { id: callLabel; anchors.centerIn: parent; text: qsTr("Call"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                            HoverHandler { id: callHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.callPerson(callRow.modelData.peer_mri, callRow.modelData.peer_name || "") }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Call") + " " + (callRow.modelData.peer_name || "")
+                            Accessible.onPressAction: root.callPerson(callRow.modelData.peer_mri, callRow.modelData.peer_name || "")
+                        }
+                        Rectangle {
+                            id: rowMore
+                            anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
+                            width: 32; height: 32; radius: 4
+                            color: moreHover.hovered ? theme.rowHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.textStrong }
+                            HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: rowMenu.open() }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("More options")
+                            Accessible.onPressAction: rowMenu.open()
+                            MenuPopup {
+                                id: rowMenu
+                                y: parent.height + 4; x: parent.width - width
+                                minRowWidth: 137
+                                items: [{ label: qsTr("Chat") }, { label: qsTr("Block user") }, { label: qsTr("Remove from view") }]
+                                onPicked: i => {
+                                    const c = callRow.modelData
+                                    if (i === 0) root.chatWith(c.peer_mri, c.peer_name || "")
+                                    else if (i === 1) { blockAsk.mri = c.peer_mri; blockAsk.open() }
+                                    else root.removeCall(c.message_id)
+                                }
+                            }
+                        }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: (missed ? qsTr("Recent call item: missed call from %1").arg(modelData.peer_name || "")
+                                          : modelData.direction === "outgoing" ? qsTr("Recent call item: outgoing call to %1, %2").arg(modelData.peer_name || "").arg(root.callLength(modelData))
+                                          : qsTr("Recent call item: incoming call from %1, %2").arg(modelData.peer_name || "").arg(root.callLength(modelData)))
+                                         + " " + root.callWhen(modelData)
+                    }
+                }
+            }
+        }
+    }
+    // Teams free's "Block this person?" (as the profile card's).
+    ConfirmDialog {
+        id: blockAsk
+        property string mri: ""
+        dialogWidth: 600
+        title: qsTr("Block this person?")
+        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.")
+        confirmText: qsTr("Block")
+        onConfirmed: if (mri) root.blockPerson(mri)
     }
 
     // Join with a meeting ID (Teams' dialog: Meeting ID, Meeting passcode,

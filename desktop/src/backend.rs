@@ -32221,6 +32221,28 @@ impl qobject::Backend {
                         api::event_form::delete_attachment(&s("id"), &s("attachmentId")).await?;
                         Ok(json!({ "attachmentId": s("attachmentId") }))
                     }
+                    // A personal account's New meeting ▸ Meeting options
+                    // (Teams for personal use): the meeting is made when
+                    // they first open (`meeting`, the scheduling service's
+                    // answer, comes back for Save to book), then its options
+                    // are read or saved by its ID.
+                    "personalMeetingOptions" | "setPersonalMeetingOptions" => {
+                        let meeting = match args.get("meeting").filter(|m| m.is_object()) {
+                            Some(m) => m.clone(),
+                            None => api::calendar::personal_meeting_create(&client).await?,
+                        };
+                        let link = meeting.pointer("/links/join").and_then(|j| j.as_str()).unwrap_or_default();
+                        let id = api::meeting_options::personal_meeting_id(link)
+                            .ok_or_else(|| anyhow::anyhow!("Not a personal meeting"))?;
+                        let o = if op == "setPersonalMeetingOptions" {
+                            let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+                            let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+                            api::meeting_options::personal_set(&client, &id, &c).await?
+                        } else {
+                            api::meeting_options::personal_get(&client, &id).await?
+                        };
+                        Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations }))
+                    }
                     // The Teams meeting row's Options (the meeting's
                     // options dialog) and Facilitator's Turn on, for the
                     // event's meeting (its join link).
