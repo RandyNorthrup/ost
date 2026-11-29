@@ -863,6 +863,8 @@ Item {
     function quickStartShow(app) { quickStart.show(app) }
     function quickStartForTest(name) {
         for (const c of root.feedCols) for (const a of c.apps) if (a.name === name) { quickStart.show(a); return quickStart }
+        // (An app id: an app the Store's home doesn't show.)
+        if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(name)) { quickStart.show({ id: name.toLowerCase(), name: name, icon: "" }); return quickStart }
         return null
     }
     function detailsForTest(name) {

@@ -11482,7 +11482,10 @@ Window {
     // installed app's quick-start dialog (QUICKSTART state), its chats' View
     // more, then searches "OST", with the Chats pill, and
     // --quick-start-search=<text> (~ for spaces; default "Test 2") with its
-    // powerbar chats; quick-start-*.png. Each quits unless --store-stay.
+    // powerbar chats, then its meetings' View more; with
+    // --quick-start-queries=<text>,<text>,… each searched in the dialog
+    // opened anew (QUICKSTART query-<text>); quick-start-*.png. Each quits
+    // unless --store-stay.
     Timer {
         readonly property string which: Qt.application.arguments.indexOf("--store-devices-test") >= 0 ? "devices" : Qt.application.arguments.indexOf("--store-filter-test") >= 0 ? "filter" : Qt.application.arguments.indexOf("--manage-apps-test") >= 0 ? "manage" : Qt.application.arguments.some(a => a.startsWith("--quick-start-test=")) ? "quickstart" : ""
         property var qs: null
@@ -11523,6 +11526,7 @@ Window {
             } else if (which === "quickstart") {
                 const name = Qt.application.arguments.find(a => a.startsWith("--quick-start-test=")).slice(19).replace(/~/g, " ")
                 const q2 = (Qt.application.arguments.find(a => a.startsWith("--quick-start-search=")) || "--quick-start-search=Test 2").slice(21).replace(/~/g, " ")
+                const queries = ((Qt.application.arguments.find(a => a.startsWith("--quick-start-queries=")) || "").slice(22)).split(",").filter(x => x).map(x => x.replace(/~/g, " "))
                 const log = tag => console.warn("QUICKSTART", tag, qs ? qs.stateForTest() : "no dialog")
                 if (s === 0) { qs = store.quickStartForTest(name); console.warn("QUICKSTART open", name, !!qs) }
                 else if (s === 3) { log("main"); cap("quick-start") }
@@ -11533,7 +11537,19 @@ Window {
                 else if (s === 9) qs.scopeForTest("chat")
                 else if (s === 10) { log("search-OST-chats"); cap("quick-start-search-chats") }
                 else if (s === 11) { qs.scopeForTest(""); qs.searchForTest(q2) }
-                else if (s === 15) { log("search-" + q2); cap("quick-start-search2"); done() }
+                else if (s === 15) { log("search-" + q2); cap("quick-start-search2"); qs.searchForTest(""); qs.expandForTest("meeting") }
+                else if (s === 16) {
+                    log("meetings-more"); cap("quick-start-meetings")
+                    if (!queries.length) done()
+                }
+                // Each of --quick-start-queries in a dialog opened anew (as
+                // Teams' picker forgets earlier searches when it closes).
+                else if (s >= 17) {
+                    const i = Math.floor((s - 17) / 3), k = (s - 17) % 3
+                    if (i >= queries.length) done()
+                    else if (k === 0) { qs = store.quickStartForTest(name); qs.searchForTest(queries[i]) }
+                    else if (k === 2) log("query-" + queries[i])
+                }
             } else if (which === "manage") {
                 const m = store.manageForTest()
                 if (s === 0) store.openManage()
@@ -15575,6 +15591,35 @@ Window {
                 }
                 if (opened && openedAt >= 0 && tick === openedAt + 3) { log("back to channel"); conversation.postViewRoot = "" }
                 if (tick * 5 >= secs) { stop(); Qt.quit(); return }
+            }
+            tick++
+        }
+    }
+
+    // --replies-lines with --open-chat=<channel id> (TASK-0388): the
+    // channel's posts, older ones loaded too, each with its replies line as
+    // shown (REPLIESLINES lines: post id, text, replies, the line or ""),
+    // then quits.
+    Timer {
+        running: Qt.application.arguments.indexOf("--replies-lines") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        interval: 3000; repeat: true
+        property int tick: 0
+        onTriggered: {
+            const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
+            if (tick === 0) {
+                const ch = JSON.parse(backend.teamsJson).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                if (!ch) return
+                rail.current = "chat"; backend.selectChat(ch.id, ch.name)
+            } else if (tick < 3 || (backend.messagesHasOlder && tick < 40)) {
+                if (tick >= 3 && !backend.messagesLoadingOlder) backend.loadOlderMessages()
+            } else {
+                const cp = conversation.channelPostsForTest()
+                for (const g of cp.posts || []) {
+                    const p = g.post || {}
+                    const text = String(p.subject || p.text || p.kind || "").replace(/\s+/g, " ").slice(0, 40)
+                    console.warn("REPLIESLINES", g.id, JSON.stringify(text), "replies", g.replies.length, JSON.stringify(g.replies.length > 3 ? cp.repliesSummary(g.replies) : ""))
+                }
+                stop(); Qt.quit(); return
             }
             tick++
         }

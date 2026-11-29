@@ -160,12 +160,16 @@ Item {
     // Teams' replies line (733522 `Fs`, channels:response_summary_{1..3}_
     // users_mf; seen on Teams web 2026-11-27): every reply counted, the
     // repliers newest first (each once, you as "you"), up to three named
-    // and the rest counted; Teams says "replies" even for one.
+    // and the rest counted; Teams says "replies" even for one. The names
+    // are the reply chain summary's (CSA `rcLiteSummary`, read with
+    // enableRCLiteSync: recentSendersWithMessageIds by newest message,
+    // sendersWithMessageCount for the others), which drop a sender whose
+    // replies were all deleted; deleted replies still count.
     function repliesSummary(replies) {
         const seen = [], names = []
         for (let i = replies.length - 1; i >= 0; i--) {
             const r = replies[i], k = r.sender_mri || r.sender || ""
-            if (!k || seen.indexOf(k) >= 0) continue
+            if (!k || r.deleted || seen.indexOf(k) >= 0) continue
             seen.push(k)
             if (names.length < 3) names.push(r.mine ? qsTr("you") : r.sender || qsTr("Unknown"))
         }
