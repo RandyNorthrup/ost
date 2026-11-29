@@ -454,6 +454,7 @@ Item {
     ProfilePictureDialog { id: pictureDialog }
     function profileMenuForTest() { return meMenu.items.map(x => x.label) }
     function openEditNameForTest() { editNameDialog.open() }
+    function closeEditNameForTest() { editNameDialog.close() }
     function openPictureForTest() { pictureDialog.open() }
     function pictureDialogForTest() { return pictureDialog }
 
