@@ -751,6 +751,68 @@ static TITLE_PROFILES: std::sync::Mutex<Option<ProfileCache>> = std::sync::Mutex
 /// How long a short profile is used for names before it's read again.
 const TITLE_PROFILE_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// Read the short profiles of these people (one request per 50) into the
+/// chat names' profile cache, unless read lately.
+async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
+    let mut wanted: Vec<String> = people
+        .iter()
+        .filter(|m| m.starts_with("8:"))
+        .map(|m| m.to_ascii_lowercase())
+        .collect();
+    wanted.sort();
+    wanted.dedup();
+    let missing: Vec<String> = {
+        let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+        wanted
+            .iter()
+            .filter(|m| {
+                cache
+                    .as_ref()
+                    .and_then(|c| c.get(*m))
+                    .is_none_or(|(at, _)| at.elapsed() > TITLE_PROFILE_TTL)
+            })
+            .cloned()
+            .collect()
+    };
+    for chunk in missing.chunks(50) {
+        // (Once more after a moment: right after start the middle tier's
+        // token can still be on its way.)
+        let read = match super::directory::short_profile_records(client, chunk).await {
+            Ok(r) => Ok(r),
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                super::directory::short_profile_records(client, chunk).await
+            }
+        };
+        match read {
+            Ok(records) => {
+                let mut cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+                let cache = cache.get_or_insert_with(Default::default);
+                for r in records {
+                    let s = |k: &str| {
+                        r.get(k)
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string()
+                    };
+                    let mri = s("mri").to_ascii_lowercase();
+                    if mri.is_empty() {
+                        continue;
+                    }
+                    let person = ChatPerson {
+                        mri: mri.clone(),
+                        display: s("displayName"),
+                        given: s("givenName"),
+                        surname: s("surname"),
+                    };
+                    cache.insert(mri, (std::time::Instant::now(), person));
+                }
+            }
+            Err(e) => tracing::debug!("short profiles for chat names: {e:#}"),
+        }
+    }
+}
+
 /// The generated names of the group chats `chats` (id, roster version)
 /// that have none of their own. Chats whose members can't be read are left
 /// out.
@@ -810,64 +872,8 @@ async fn generated_titles(
         need = again;
     }
     // Their short profiles (one request per 50 people not known lately).
-    let mut wanted: Vec<String> = members
-        .values()
-        .flatten()
-        .filter(|m| m.starts_with("8:"))
-        .cloned()
-        .collect();
-    wanted.sort();
-    wanted.dedup();
-    let missing: Vec<String> = {
-        let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
-        wanted
-            .iter()
-            .filter(|m| {
-                cache
-                    .as_ref()
-                    .and_then(|c| c.get(*m))
-                    .is_none_or(|(at, _)| at.elapsed() > TITLE_PROFILE_TTL)
-            })
-            .cloned()
-            .collect()
-    };
-    for chunk in missing.chunks(50) {
-        // (Once more after a moment: right after start the middle tier's
-        // token can still be on its way.)
-        let read = match super::directory::short_profile_records(client, chunk).await {
-            Ok(r) => Ok(r),
-            Err(_) => {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                super::directory::short_profile_records(client, chunk).await
-            }
-        };
-        match read {
-            Ok(records) => {
-                let mut cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
-                let cache = cache.get_or_insert_with(Default::default);
-                for r in records {
-                    let s = |k: &str| {
-                        r.get(k)
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default()
-                            .to_string()
-                    };
-                    let mri = s("mri").to_ascii_lowercase();
-                    if mri.is_empty() {
-                        continue;
-                    }
-                    let person = ChatPerson {
-                        mri: mri.clone(),
-                        display: s("displayName"),
-                        given: s("givenName"),
-                        surname: s("surname"),
-                    };
-                    cache.insert(mri, (std::time::Instant::now(), person));
-                }
-            }
-            Err(e) => tracing::debug!("short profiles for chat names: {e:#}"),
-        }
-    }
+    let wanted: Vec<String> = members.values().flatten().cloned().collect();
+    fetch_title_profiles(client, &wanted).await;
     let locale = crate::i18n::locale();
     let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
     members
@@ -901,12 +907,14 @@ pub fn horizon_arrival(h: &str) -> i64 {
     }
 }
 
-/// The full names of a chat's other members, as last read for its names.
-fn title_member_names(members: &[String], me: &str) -> Vec<String> {
+/// A chat's roster title (Teams' `chatTitle.longTitle`): every member's
+/// full name, you included, in name order, as last read for its names
+/// (members whose profile isn't known are left out). Teams' go-to matches
+/// group and meeting chats on it (gotoEnableRosterMatchForNamedGroups).
+fn title_member_names(members: &[String]) -> Vec<String> {
     let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
-    members
+    let mut names: Vec<String> = members
         .iter()
-        .filter(|m| !m.eq_ignore_ascii_case(me))
         .filter_map(|m| {
             cache
                 .as_ref()
@@ -914,7 +922,17 @@ fn title_member_names(members: &[String], me: &str) -> Vec<String> {
                 .map(|(_, p)| p.display.clone())
         })
         .filter(|n| !n.is_empty())
-        .collect()
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+/// Teams' `maxMembersForMeetingForTitleCaching` (live default 50): a
+/// meeting chat with more members gets no roster title.
+fn meeting_title_members_max() -> usize {
+    super::ecs::setting("sync", "maxMembersForMeetingForTitleCaching")
+        .and_then(|v| v.as_u64())
+        .map_or(50, |n| n as usize)
 }
 
 /// A chat's members as they were last read for its generated name.
@@ -1966,7 +1984,9 @@ pub struct ChatInfo {
     pub created_ms: i64,
     /// A group chat's members as Teams names a chat after them (its
     /// chatTitle.shortTitle; go-to shows it under a named chat's topic),
-    /// and their full names (go-to matches a chat's members too).
+    /// and its roster title's names (Teams' chatTitle.longTitle: every
+    /// member's full name, you included, in name order; a meeting chat's
+    /// from the chat sync's members; go-to matches a chat's members on it).
     pub member_title: String,
     pub member_names: Vec<String>,
     /// A group chat with nobody in it but you.
@@ -2287,6 +2307,28 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         "chat list read"
     );
     let backrooms = super::chat_sync::meeting_kinds(client, &meeting_ids).await;
+    // Meeting chats' members as the chat sync listed them (Teams names a
+    // meeting chat's roster from its sync, for up to 50 members), with
+    // their profiles for the names.
+    let meeting_members: std::collections::HashMap<String, Vec<String>> =
+        super::chat_sync::synced_members(
+            conversations
+                .iter()
+                .filter_map(|c| c.id.as_deref())
+                .filter(|id| id.starts_with("19:meeting_")),
+        )
+        .into_iter()
+        .filter(|(_, m)| !m.is_empty() && m.len() <= meeting_title_members_max())
+        .collect();
+    fetch_title_profiles(
+        client,
+        &meeting_members
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>(),
+    )
+    .await;
     // Each chat's roster version: a chat whose members changed since OST
     // last read them is read again when it's called.
     note_roster_versions(conversations.iter().filter_map(|c| {
@@ -2511,7 +2553,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         };
         let group_chat = is_group && !id.starts_with("19:meeting_") && id.ends_with("@thread.v2");
         let member_names = if group_chat {
-            title_member_names(&members, &me)
+            title_member_names(&members)
+        } else if let Some(m) = meeting_members.get(&id) {
+            title_member_names(m)
         } else {
             Vec::new()
         };

@@ -52,6 +52,10 @@ struct SyncState {
     /// Chat id → backroom kind ("event", "meeting" or "") for every chat
     /// a sync named.
     kinds: HashMap<String, String>,
+    /// Meeting chat id → its members' MRIs (lowercase), as the last sync
+    /// that named it listed them (Teams keeps a chat's `members` from its
+    /// sync and names it from them).
+    members: HashMap<String, Vec<String>>,
     /// The chats wanted when a sync answered: one it left out isn't
     /// asked about again (only a chat that turns up later is).
     asked: HashSet<String>,
@@ -76,6 +80,40 @@ fn with_state<T>(f: impl FnOnce(&mut SyncState) -> T) -> T {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Default::default))
+}
+
+/// A sync's meeting chats' members (each chat's `members[].mri`,
+/// lowercase), by chat id.
+pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>> {
+    v.get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|c| c.get("chatType").and_then(|t| t.as_str()) == Some("meeting"))
+        .filter_map(|c| {
+            let id = c.get("id")?.as_str()?.to_string();
+            let members: Vec<String> = c
+                .get("members")?
+                .as_array()?
+                .iter()
+                .filter_map(|m| m.get("mri").or_else(|| m.get("id"))?.as_str())
+                .map(str::to_ascii_lowercase)
+                .collect();
+            Some((id, members))
+        })
+        .collect()
+}
+
+/// The members the syncs so far listed for these meeting chats (chats no
+/// sync named aren't in the map).
+pub(crate) fn synced_members<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+) -> HashMap<String, Vec<String>> {
+    with_state(|s| {
+        ids.into_iter()
+            .filter_map(|id| Some((id.to_string(), s.members.get(id)?.clone())))
+            .collect()
+    })
 }
 
 /// A sync's chats as chat id → backroom kind, and its next sync token.
@@ -190,6 +228,7 @@ pub(crate) async fn meeting_kinds(
         match answer {
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
+                s.members.extend(members_from(&v));
                 let (chats, backrooms) = (
                     kinds.len(),
                     kinds.values().filter(|k| !k.is_empty()).count(),
@@ -257,6 +296,16 @@ mod tests {
         assert_eq!(kinds["19:meeting_d@thread.v2"], "");
         assert_eq!(kinds["19:x@thread.v2"], "");
         assert_eq!(token.as_deref(), Some("tok"));
+        let members = members_from(&serde_json::json!({"chats": [
+            {"id": "19:meeting_a@thread.v2", "chatType": "meeting",
+             "members": [{"mri": "8:orgid:A", "role": "Admin"}, {"mri": "8:orgid:b", "role": "User"}]},
+            {"id": "19:x@thread.v2", "chatType": "chat", "members": [{"mri": "8:orgid:c"}]}
+        ]}));
+        assert_eq!(members.len(), 1);
+        assert_eq!(
+            members["19:meeting_a@thread.v2"],
+            ["8:orgid:a", "8:orgid:b"]
+        );
         let (_, none) =
             kinds_from(&serde_json::json!({"chats": [], "metadata": {"syncToken": ""}}));
         assert_eq!(none, None);

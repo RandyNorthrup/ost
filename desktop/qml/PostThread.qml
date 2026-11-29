@@ -87,6 +87,28 @@ Item {
         return all[threadKey] || []
     }
     readonly property var post: thread.find(m => m.id === rootId) || null
+    // Opening a post's conversation reads its replies, as Teams does: the
+    // reply chain's read state (rcmetadata `ch`) moves to its newest
+    // message and a Mark as unread bookmark (`chb`) is cleared, so the
+    // channel's replies line is no longer bold.
+    readonly property string newestId: {
+        const ms = thread.filter(m => m.kind === "message" && !m.deleted && /^[0-9]+$/.test(String(m.id)))
+        return ms.length ? ms[ms.length - 1].id : ""
+    }
+    property string markedTo: ""
+    function markRead() {
+        if (chatThread || !post || !visible || !rootId) return
+        if ((Number(post.thread_bookmark) || 0) > 0 && markedTo !== "clear:" + rootId) {
+            markedTo = "clear:" + rootId
+            backend.setThreadRead(rootId, "clear", "")
+        }
+        if (newestId && Number(newestId) > (Number(post.thread_read_to) || 0) && markedTo !== newestId) {
+            markedTo = newestId
+            backend.setThreadRead(rootId, "read", newestId)
+        }
+    }
+    onNewestIdChanged: Qt.callLater(markRead)
+    onVisibleChanged: if (visible) Qt.callLater(markRead)
     /// The header's second line, as Teams' channelDrillDownHeaderBaseData
     /// takes it: a meeting's title (`properties.meeting`), else the post's
     /// title or subject; a Threads channel's thread names its first
@@ -149,7 +171,10 @@ Item {
     // Call events name people only by MRI.
     readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
     function senderOf(m) { return !m ? "" : m.sender || peopleNames[m.sender_mri] || "" }
-    onPostChanged: if (post && !post.sender && post.sender_mri && !peopleNames[post.sender_mri]) backend.resolveNames(JSON.stringify([post.sender_mri]))
+    onPostChanged: {
+        if (post && !post.sender && post.sender_mri && !peopleNames[post.sender_mri]) backend.resolveNames(JSON.stringify([post.sender_mri]))
+        Qt.callLater(markRead)
+    }
     // The card: the channel's width in the pane, 30 in in the window.
     readonly property real cardW: inPane ? Math.min(1100, viewW - 2 * (viewW >= 640 ? 88 : 30)) : viewW - 62
     readonly property real cardX: inPane ? (viewW - cardW) / 2 : 30

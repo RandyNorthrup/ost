@@ -179,6 +179,10 @@ pub mod qobject {
         #[qproperty(QString, status_text)]
         #[qproperty(QString, chats_json)]
         #[qproperty(QString, messages_json)]
+        /// Where you had read the open chat or channel to when it opened
+        /// (its consumption horizon's arrival time, ms; "" if never read):
+        /// a channel's replies line is bold from it (Teams' L1 horizon).
+        #[qproperty(QString, chat_read_to)]
         #[qproperty(QString, current_chat_id)]
         #[qproperty(QString, current_chat_name)]
         #[qproperty(bool, has_credentials)]
@@ -697,6 +701,9 @@ pub mod qobject {
         /// go-to ranking: {scores: {thread: 0…1}, means: {UCMean, UGCMean,
         /// UTMean}} (api::autosuggest::affinity_scores).
         #[qproperty(QString, goto_affinity_json)]
+        /// Go-to's top people: Teams' stored top-N in ItemRank order
+        /// (api::search::goto_people), [{kind, oid, mri, name, sub, upn, rank}].
+        #[qproperty(QString, goto_people_json)]
         /// The open chat's members (Teams' roster): [{mri, name, mail, me}].
         #[qproperty(QString, chat_members_json)]
         /// The call's chat members, with presence (People pane: "People
@@ -1903,6 +1910,10 @@ pub mod qobject {
         /// once a day, as Teams keeps them).
         #[qinvokable]
         fn load_goto_affinity(self: Pin<&mut Backend>);
+        /// Read Teams' stored top-N people into goto_people_json (go-to
+        /// mode; the store is read again once it is a day old).
+        #[qinvokable]
+        fn load_goto_people(self: Pin<&mut Backend>);
         /// As search_people, with you among the results (the status
         /// message picker).
         #[qinvokable]
@@ -3925,6 +3936,7 @@ pub struct BackendRust {
     status_text: QString,
     chats_json: QString,
     messages_json: QString,
+    chat_read_to: QString,
     current_chat_id: QString,
     current_chat_name: QString,
     has_credentials: bool,
@@ -4247,6 +4259,7 @@ pub struct BackendRust {
     suggest_json: QString,
     suggest_generation: u64,
     goto_affinity_json: QString,
+    goto_people_json: QString,
     /// When goto_affinity_json was last asked for.
     goto_affinity_at: Option<std::time::Instant>,
     chat_members_json: QString,
@@ -20041,6 +20054,31 @@ impl qobject::Backend {
         });
     }
 
+    pub fn load_goto_people(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let oid = client.object_id().unwrap_or_default();
+                let reply = api::search::top_n_reply().await?;
+                anyhow::Ok(api::search::goto_people(&reply, &oid))
+            }
+            .await;
+            match result {
+                Ok(people) => {
+                    let v = serde_json::Value::Array(people).to_string();
+                    let _ = qt.queue(move |mut this| {
+                        if this.rust().goto_people_json.to_string() != v {
+                            this.as_mut()
+                                .set_goto_people_json(QString::from(v.as_str()));
+                        }
+                    });
+                }
+                Err(e) => tracing::warn!("go-to top people failed: {}", short_error(&e)),
+            }
+        });
+    }
+
     pub fn search_people(self: Pin<&mut Self>, query: &QString) {
         self.search_people_impl(query, false)
     }
@@ -21253,6 +21291,7 @@ impl qobject::Backend {
         self.as_mut().set_current_chat_id(chat_id.clone());
         self.as_mut().set_current_chat_name(chat_name.clone());
         self.as_mut().set_messages_json(QString::from("[]"));
+        self.as_mut().set_chat_read_to(QString::default());
         self.as_mut().reload_messages();
         self.as_mut().load_chat_members();
         self.as_mut().load_chat_meeting();
@@ -24221,6 +24260,18 @@ impl qobject::Backend {
                         this.as_mut().set_messages_loading_older(false);
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
+                        let read_to = read_at_open()
+                            .lock()
+                            .unwrap()
+                            .get(&wanted)
+                            .copied()
+                            .flatten()
+                            .map(|h| h.to_string())
+                            .unwrap_or_default();
+                        if this.rust().chat_read_to.to_string() != read_to {
+                            this.as_mut()
+                                .set_chat_read_to(QString::from(read_to.as_str()));
+                        }
                         this.as_mut().rust_mut().newest_message_id = last_id;
                         this.as_mut().mark_current_read();
                     }

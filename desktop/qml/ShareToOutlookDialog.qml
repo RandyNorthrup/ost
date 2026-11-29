@@ -20,10 +20,13 @@ Item {
     property bool busy: false
     /// For the harness: what happened (created, opened, discarded, error).
     property var events: []
+    /// The draft asked for last (the harness's report).
+    property var lastRequest: null
     function start(m) {
         if (busy || !threadId || !m) return
         busy = true
         events = events.concat(["start"])
+        lastRequest = { threadId: root.threadId, messageId: m.id, bodyType: root.bodyType }
         backend.appHostRequest("", root.threadId, "", "", "stoCreate", root.requestId + ":create", JSON.stringify({ messageId: m.id, bodyType: root.bodyType }))
     }
     function close() { if (dialog) dialog.close() }
