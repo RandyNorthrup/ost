@@ -11,6 +11,8 @@ Window {
     property bool pinned: false
     property var people: []
     signal search(string query)
+    /// The people picked in the form ([{id, name, mail}]).
+    function pickedPeople() { return form.picked.slice() }
     signal chosen(string oid, string name, string text)
     signal group(string oids, string topic, string text)
     signal scheduleMeetingWith(string attendees)

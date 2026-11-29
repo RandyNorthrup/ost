@@ -399,10 +399,24 @@ Rectangle {
     // Over the compose box: Teams free's start (their 96 px picture, "Now
     // chatting with {name}" 20/28 bold, "{name} is in your contacts"
     // 14/20), the time (12/16, NeutralForeground3) and the failed message.
+    // (In a scrolling area between the header and the compose box, kept at
+    // its end, so a long message or many keep their Retry and Delete in
+    // reach; 24 to the right for the warning glyph.)
+    Flickable {
+        id: refusedFlick
+        visible: !!root.refused
+        anchors { left: compose.left; right: compose.right; rightMargin: -24; top: rows.bottom; bottom: compose.top; bottomMargin: 34 }
+        contentWidth: width; contentHeight: refusedCol.height
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+        onHeightChanged: contentY = Math.max(0, contentHeight - height)
     Column {
         id: refusedCol
-        visible: !!root.refused
-        anchors { left: compose.left; right: compose.right; bottom: compose.top; bottomMargin: 34 }
+        width: refusedFlick.width - 24
+        y: Math.max(0, refusedFlick.height - height)
         spacing: 0
         Avatar {
             visible: root.refusedOne
@@ -430,7 +444,7 @@ Rectangle {
             color: theme.text
         }
         // (148 as measured, less in a short window.)
-        Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, compose.y - 34 - rows.height - 40 - 264 - 60 * Math.max(0, (root.refused ? root.refused.messages.length : 1) - 1))) }
+        Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, refusedFlick.height - 264 - 60 * Math.max(0, (root.refused ? root.refused.messages.length : 1) - 1))) }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.refused ? qsTr("Today %1").arg(theme.time(root.refused.time)) : ""
@@ -513,6 +527,7 @@ Rectangle {
                 }
             }
         }
+    }
     }
 
     // The note, with nobody picked or for a new conversation (measured on
