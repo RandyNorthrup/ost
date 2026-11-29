@@ -184,6 +184,10 @@ pub struct Places {
     /// The channel kinds it supports besides standard ones.
     pub private_channels: bool,
     pub shared_channels: bool,
+    /// The place the app prefers (its manifest's `defaultInstallScope`):
+    /// "channel", "chat" or "meeting", else "". Teams' picker lists that
+    /// place first and marks its heading "Recommended".
+    pub preferred: String,
 }
 
 /// Teams' install scopes from a definition (worker `KDr` features and the
@@ -230,6 +234,55 @@ pub fn places(def: &serde_json::Value) -> Places {
                         })
             })
         });
+    // Which places the picker offers (app details 597282's install options
+    // with 512365 `aG` for channels and `Qy` for chats, Teams 26304, with
+    // enableStaticTabsInStore on as ECS has it): the app works in that
+    // scope at all (a bot, connector, gallery or static tab there; for
+    // chats a message extension too), and has a bot there or a tab Teams
+    // can show in it: one with no context, or with the channel (private
+    // chat) context, gallery or static, whatever that tab's own scope.
+    // Seen with Linkando Playbooks (2026-11-29): a group chat tab for the
+    // meeting side panel only plus personal static tabs with no context,
+    // and Teams offers its chats.
+    let gallery: Vec<serde_json::Value> = list("galleryTabs")
+        .into_iter()
+        .chain(list("configurableTabs"))
+        .collect();
+    let statics = list("staticTabs");
+    let in_scope = |scope: &str, keys: &[&str]| {
+        keys.iter()
+            .any(|k| list(k).iter().any(|x| has(x, "scopes", scope)))
+    };
+    const CAPABILITIES: [&str; 5] = [
+        "bots",
+        "connectors",
+        "galleryTabs",
+        "configurableTabs",
+        "staticTabs",
+    ];
+    let no_context = |tabs: &[serde_json::Value]| {
+        tabs.iter().any(|t| {
+            t.get("context")
+                .and_then(|c| c.as_array())
+                .is_none_or(|c| c.is_empty())
+        })
+    };
+    let context =
+        |tabs: &[serde_json::Value], want: &str| tabs.iter().any(|t| has(t, "context", want));
+    let shows = |want: &str| {
+        no_context(&gallery)
+            || context(&gallery, want)
+            || no_context(&statics)
+            || context(&statics, want)
+    };
+    let extensions = ["composeExtensions", "messageExtensions"];
+    let only_extensions = extensions.iter().any(|k| !list(k).is_empty())
+        && CAPABILITIES.iter().all(|k| list(k).is_empty());
+    let team_place = in_scope("team", &CAPABILITIES)
+        && !only_extensions
+        && (in_scope("team", &["bots", "connectors", "staticTabs"]) || shows("channelTab"));
+    let chat_place = (in_scope("groupChat", &CAPABILITIES) || in_scope("groupChat", &extensions))
+        && (bot("groupChat") || shows("privateChatTab"));
     let channels: Vec<String> = list("supportedChannelTypes")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_lowercase))
@@ -242,15 +295,33 @@ pub fn places(def: &serde_json::Value) -> Places {
             || ["composeExtensions", "messageExtensions", "inputExtensions"]
                 .iter()
                 .any(|k| !list(k).is_empty()),
-        team: team_tab || bot("team") || !list("connectors").is_empty(),
-        chat: chat_tab || bot("groupChat"),
+        team: team_place,
+        chat: chat_place,
         meeting: meeting_tab || bot("groupChat"),
         team_tab,
         chat_tab,
         meeting_tab,
         private_channels: channels.iter().any(|c| c == "privatechannels"),
         shared_channels: channels.iter().any(|c| c == "sharedchannels"),
+        preferred: preferred_place(def),
     }
+}
+
+/// The place a definition's `defaultInstallScope` names, as Teams' install
+/// options map it (app details 597282 `wt`: "Team", "GroupChat" and
+/// "Meetings"; "Personal" and "Copilot" aren't places).
+fn preferred_place(def: &serde_json::Value) -> String {
+    match def
+        .get("defaultInstallScope")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+    {
+        "Team" => "channel",
+        "GroupChat" => "chat",
+        "Meetings" => "meeting",
+        _ => "",
+    }
+    .into()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -1816,6 +1887,36 @@ mod tests {
         let bot = serde_json::json!({ "bots": [{ "scopes": ["team", "groupChat"] }] });
         let p = places(&bot);
         assert!(!p.personal && p.team && p.chat && p.meeting && !p.team_tab && !p.chat_tab);
+        assert_eq!(p.preferred, "");
+        // Linkando Playbooks (2026-11-29): a meeting side panel tab in group
+        // chats and personal static tabs; Teams offers meetings and chats
+        // (the static tabs have no context), not channels.
+        let linkando = serde_json::json!({
+            "galleryTabs": [{ "scopes": ["GroupChat"], "context": ["MeetingSidePanel"], "configurationUrl": "https://x.example/config" }],
+            "staticTabs": [{ "scopes": ["Personal"] }, { "scopes": ["Personal"] }],
+            "defaultInstallScope": "Meetings"
+        });
+        let p = places(&linkando);
+        assert!(p.personal && p.chat && p.meeting && !p.team && !p.chat_tab);
+        assert_eq!(p.preferred, "meeting");
+    }
+
+    /// An app's preferred place (`defaultInstallScope`), seen in the
+    /// catalog as Polly's "Team" (2026-11-29).
+    #[test]
+    fn preferred_place_from_default_install_scope() {
+        let with = |scope: &str| {
+            places(&serde_json::json!({
+                "bots": [{ "scopes": ["team", "groupChat", "personal"] }],
+                "defaultInstallScope": scope
+            }))
+            .preferred
+        };
+        assert_eq!(with("Team"), "channel");
+        assert_eq!(with("GroupChat"), "chat");
+        assert_eq!(with("Meetings"), "meeting");
+        assert_eq!(with("Personal"), "");
+        assert_eq!(with("Copilot"), "");
     }
 
     /// Help's definition as the middle tier returned it (2026-11-09),

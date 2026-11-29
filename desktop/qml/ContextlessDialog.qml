@@ -50,6 +50,13 @@ import QtQuick.Controls.Basic
 // its place. A search of more than three letters asks Teams' powerbar
 // (800 ms after typing) and adds the chats it suggests, and the 1:1 chats
 // of the people it suggests, after the chats that match.
+// An app with a preferred place (its manifest's defaultInstallScope) has
+// that place first, its pill first, and "Recommended" beside its heading
+// (Teams' app details `wt` and the section header's `preferred` badge, Teams
+// web 2026-11-29: 80 x 20, 10 right of the heading, radius 4, a 1 px
+// colorBrandStroke2 border on colorBrandBackground2, 10 px semibold
+// colorBrandForeground2 text centred); not on the places that can't take
+// the app, nor in View more.
 Popup {
     id: root
     /// The Store card's app ({id, name, icon, config_url, features}).
@@ -71,8 +78,15 @@ Popup {
     readonly property var info: { const r = backend.appDetailsJson ? JSON.parse(backend.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
     readonly property var d: info && info.details ? info.details : null
     readonly property var places: d && d.places ? d.places : ({})
-    /// The places it supports, in Teams' order.
-    readonly property var kinds: ["channel", "chat", "meeting"].filter(k => k === "channel" ? !!places.team : k === "chat" ? !!places.chat : !!places.meeting)
+    /// The places it supports, in Teams' order: the app's preferred place
+    /// first (Teams' `wt` sort), then channels, chats and meetings.
+    readonly property var kinds: {
+        const k = ["channel", "chat", "meeting"].filter(k => k === "channel" ? !!places.team : k === "chat" ? !!places.chat : !!places.meeting)
+        const p = places.preferred || ""
+        return k.indexOf(p) > 0 ? [p].concat(k.filter(x => x !== p)) : k
+    }
+    /// The place Teams marks "Recommended".
+    readonly property string preferred: kinds.indexOf(places.preferred || "") >= 0 ? places.preferred : ""
     readonly property bool personal: !!places.personal
     /// Teams' short dialog: nothing but Open.
     readonly property bool shortDialog: !!d && kinds.length === 0
@@ -116,6 +130,7 @@ Popup {
                 return
             }
             if (id === root.searchTag) {
+                root.powerReplyForTest = String(json).slice(0, 600)
                 try {
                     const v = JSON.parse(json)
                     if (v.query !== root.powerQuery) return
@@ -128,16 +143,25 @@ Popup {
         }
     }
 
-    // Teams' search: the words (lower case, each once; one-letter words
-    // only first), and a place matches when any is in its names.
-    readonly property var tokens: { const w = query.trim().toLowerCase().split(/\s+/).filter(x => x); return w.filter((x, i) => w.indexOf(x) === i && (x.length > 1 || i === 0)) }
-    function matches(texts) { return tokens.reduce((n, t) => n + (texts.some(s => String(s || "").toLowerCase().indexOf(t) >= 0) ? 1 : 0), 0) }
+    // Teams' search (571721 `rU` / `rZ`, Teams web 2026-11-29): the text as
+    // typed, lower case without accents (lodash's deburr), split at each
+    // space, each word once, one-letter words (and a blank) only first; a
+    // place counts the words its name holds (a channel its team's name's
+    // as well, the two added up), and those holding none are left out,
+    // the most words first.
+    function deburr(t) {
+        const extra = { "æ": "ae", "ð": "d", "ø": "o", "þ": "th", "ß": "ss", "đ": "d", "ħ": "h", "ı": "i", "ĳ": "ij", "ŀ": "l", "ł": "l", "ŉ": "'n", "ŋ": "n", "œ": "oe", "ŧ": "t", "ſ": "s" }
+        return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[æðøþßđħıĳŀłŉŋœŧſ]/g, c => extra[c])
+    }
+    readonly property var tokens: { if (!query) return []; const w = deburr(query).split(" "); return w.filter((x, i) => w.indexOf(x) === i).filter((x, i) => x.length > 1 || i === 0) }
+    function count(text) { const t = deburr(text); return tokens.reduce((n, w) => n + (t.indexOf(w) >= 0 ? 1 : 0), 0) }
+    function matches(p) { return p.kind === "channel" ? count(p.teamName) + count(p.name) : count(p.name) }
     function searched(list) {
-        if (!tokens.length) return list
-        return list.map((p, i) => ({ p: p, n: matches([p.name, p.sub]), i: i })).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map(x => x.p)
+        if (!searching) return list
+        return list.map((p, i) => ({ p: p, n: matches(p), i: i })).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map(x => x.p)
     }
 
-    readonly property bool searching: tokens.length > 0
+    readonly property bool searching: query.length > 0
     /// The places shown: while searching with a pill on, only its place.
     readonly property var shownKinds: searching && scope && !expanded && kinds.indexOf(scope) >= 0 ? [scope] : kinds
     function samePlace(a, b) { return !!a && !!b && a.kind === b.kind && a.id === b.id && a.messageId === b.messageId }
@@ -153,12 +177,14 @@ Popup {
     // Teams' powerbar step (useGetPowerbarOptions, 800 ms after the search
     // settles, more than three letters): the chats and the people's 1:1
     // chats it suggests that the chat list didn't offer, as its `oh` check
-    // lets them (not hidden, yours, no bot, external or meeting chat).
+    // lets them (yours, no bot, external or meeting chat; a hidden one too).
     // `fresh` are this search's, listed after the matching chats as they
     // come; `found` are earlier searches', matched like the rest.
     property var found: []
     property var fresh: []
     property string powerQuery: ""
+    /// The harness: the last powerbar reply as it came.
+    property string powerReplyForTest: ""
     readonly property string searchTag: meetingsTag + "s"
     onQueryChanged: {
         // (Teams moves a search's suggestions in with the others when the
@@ -173,16 +199,23 @@ Popup {
     Timer {
         id: powerDelay; interval: 800
         onTriggered: {
-            if (root.query.length <= 3 || !root.places.chat) return
+            // (Teams asks whatever the app; OST waits for the app's places
+            // when they're still loading, then asks if it takes chats.)
+            if (root.query.length <= 3) return
+            if (!root.d) { restart(); return }
+            if (!root.places.chat) return
             root.powerQuery = root.query
             backend.eventsRequest("appPlaceSearch", root.searchTag, JSON.stringify({ query: root.query }))
         }
     }
     // (Not an external access thread either: OST offers no app there, as
     // the chat list's rule above; group chats' marks are read as the dialog
-    // opens, and Go waits for them.)
+    // opens, and Go waits for them.) A chat you hid comes back this way:
+    // Teams web listed "OST 0.2.0 release" and "OST TEST group call", both
+    // hidden (historyHiddenTime after their last message) and so not in the
+    // list without a search, for "Release" and "group" (2026-11-29).
     function powerOk(c) {
-        return !!c && !c.cfet && cfetIds.indexOf(c.id) < 0 && !c.isSelf && !c.hidden && !c.unlisted && !c.left && !c.bot && !c.external && !isMeetingChat(c)
+        return !!c && !c.cfet && cfetIds.indexOf(c.id) < 0 && !c.isSelf && !c.unlisted && !c.left && !c.bot && !c.external && !isMeetingChat(c)
                && !String(c.id).startsWith("48:") && !String(c.peerMri || "").startsWith("28:")
     }
     function powerChats(people, ids) {
@@ -230,8 +263,8 @@ Popup {
     // not a meeting's chat (those are meetings), not an external access
     // thread (`cfet`, as a chat that once held someone on Teams free). A
     // 1:1 with someone on Teams free stays.
-    readonly property var chats: chatsList.filter(c => !c.isSelf && !c.hidden && !c.empty && !c.unlisted && !c.cfet && cfetIds.indexOf(c.id) < 0 && !c.bot && !String(c.id).startsWith("48:")
-                                                    && !isMeetingChat(c) && !String(c.peerMri || "").startsWith("28:"))
+    function chatListed(c) { return !c.isSelf && !c.hidden && !c.empty && !c.unlisted && !c.left && !c.cfet && cfetIds.indexOf(c.id) < 0 && !c.bot && !String(c.id).startsWith("48:") && !String(c.peerMri || "").startsWith("28:") }
+    readonly property var chats: chatsList.filter(c => chatListed(c) && !isMeetingChat(c))
                                           .map((c, i) => ({ kind: "chat", id: c.id, name: c.name || "", sub: "", chat: c, muted: !!c.muted, i: i }))
                                           .sort((a, b) => (a.muted - b.muted) || a.i - b.i)
     readonly property var meetingPlaces: {
@@ -255,8 +288,10 @@ Popup {
                 out.push({ kind: "meeting", id: m.channel_id, messageId: m.message_id, name: m.title, sub: "", teamId: t.id, teamThread: t.thread_id, channelMeeting: true, why: unsupported(t, c) })
             }
         }
-        // Meeting chats not on the calendar follow.
-        for (const c of chatsList) if (isMeetingChat(c) && !seen[c.id] && !c.hidden) { seen[c.id] = true; out.push({ kind: "meeting", id: c.id, name: c.name || "", sub: "" }) }
+        // Meeting chats not on the calendar follow: those the chat rule
+        // keeps (Teams adds its resolver's meeting chats, which pass the
+        // same checks as the chats: not hidden, not left, not empty).
+        for (const c of chatsList) if (isMeetingChat(c) && !seen[c.id] && chatListed(c)) { seen[c.id] = true; out.push({ kind: "meeting", id: c.id, name: c.name || "", sub: "" }) }
         return out
     }
     function listOf(kind) {
@@ -360,7 +395,24 @@ Popup {
         Item { width: 1; height: 20 }
         Item {
             width: 456; height: 20
-            Text { width: 360; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: ps.off ? root.offTitle(ps.kind) : root.searching ? root.heading(ps.kind) : root.title(ps.kind); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+            Row {
+                width: 360; height: 20; spacing: 10
+                Text {
+                    id: sectionTitle
+                    width: Math.min(implicitWidth, parent.width - (badge.visible ? badge.width + parent.spacing : 0)); height: 20
+                    verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                    text: ps.off ? root.offTitle(ps.kind) : root.searching ? root.heading(ps.kind) : root.title(ps.kind); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                }
+                // The app's preferred place (Teams' `preferred` badge).
+                Rectangle {
+                    id: badge
+                    visible: !ps.off && ps.kind === root.preferred
+                    width: 80; height: 20; radius: 4
+                    color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
+                    border.width: 1; border.color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+                    Text { anchors.centerIn: parent; text: qsTr("Recommended"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.pick("#4F52B2", "#9299F7", "#FFFFFF") }
+                }
+            }
             Text {
                 visible: !ps.off && !root.searching
                 anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter
@@ -462,7 +514,8 @@ Popup {
                     onTextChanged: queryDelay.restart()
                     Accessible.name: root.placeholder
                 }
-                Timer { id: queryDelay; interval: 300; onTriggered: root.query = search.text }
+                // (Teams' search box waits 200 ms: its `w2`.)
+                Timer { id: queryDelay; interval: 200; onTriggered: root.query = search.text }
             }
             // Searching: Teams' scope pills.
             Row {
@@ -577,11 +630,19 @@ Popup {
 
     // Test hooks.
     function stateForTest() {
-        return JSON.stringify({ app: app ? app.name : "", loaded: !!d, short: shortDialog, personal: personal, kinds: kinds, placeholder: placeholder, sub: subText,
+        return JSON.stringify({ app: app ? app.name : "", loaded: !!d, short: shortDialog, personal: personal, kinds: kinds, recommended: preferred, placeholder: placeholder, sub: subText,
                                 sections: shownKinds.map(k => [k, rowsOf(k, false).slice(0, searching ? 12 : 3).map(p => p.name + (p.sub ? " (" + p.sub + ")" : ""))]),
                                 off: searching ? shownKinds.map(k => [k, rowsOf(k, true).map(p => p.name + " [" + p.why + "]")]) : [],
                                 more: expanded ? rowsOf(expanded, false).map(p => p.name) : [],
-                                meetings: meetings.length, picked: picked ? picked.name : "", expanded: expanded, scope: scope, sticky: sticky })
+                                meetings: meetings.length, picked: picked ? picked.name : "", expanded: expanded, scope: scope, sticky: sticky,
+                                power: { query: powerQuery, fresh: fresh.map(p => p.name), found: found.map(p => p.name), reply: powerReplyForTest, why: powerWhyForTest() } })
+    }
+    function powerWhyForTest() {
+        let v = {}
+        try { v = JSON.parse(powerReplyForTest) } catch (e) { return "" }
+        const flags = c => ["hidden", "unlisted", "left", "bot", "external", "cfet", "empty", "isGroup"].filter(k => !!c[k]).join("+")
+        return (v.chats || []).map(id => { const c = chatsList.find(x => x.id === id); return id.slice(0, 12) + ":" + (c ? c.name + (powerOk(c) ? " ok " : " no ") + flags(c) : "unknown") })
+            .concat((v.people || []).map(m => { const c = chatsList.find(x => x.isGroup !== true && String(x.peerMri || "").toLowerCase() === String(m).toLowerCase()); return m.slice(-8) + ":" + (c ? c.name + (powerOk(c) ? " ok" : " no") : "no 1:1") }))
     }
     function pickForTest(kind, i) { const l = listOf(kind); if (l[i]) picked = l[i]; return picked ? picked.name : "" }
     function scrollForTest(y) { flick.contentY = Math.min(y, Math.max(0, flick.contentHeight - flick.height)) }

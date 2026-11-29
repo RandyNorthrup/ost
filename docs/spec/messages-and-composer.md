@@ -321,6 +321,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   - Text: "Open {repliesCount} replies from {user1}[, {user2}][ and {user3}][, and # others]", naming at most 3 repliers.
   - There is **no singular form**: one reply reads "Open 1 replies from …".
   - The current user is named "you", unknown users "Unknown", and names are cut at 50 chars + "...".
+  - The names and count come from the reply chain summary CSA sends with the posts (`includeReplySummary=true`, `rcLiteSummary`; enableRCLiteSync): `recentSendersWithMessageIds` sorted by newest message, the others counted from `sendersWithMessageCount`. A sender whose replies were all deleted drops out; deleted replies still count in N. Checked on every post in OST Test Team > General (TASK-0388, 2026-11-29): the summaries, Teams web and OST agree (eight "Open 5 replies from OST Test 3", one "Open 4 replies from you and OST Test 2"). Teams desktop on winpc still says "from you" for the last one: its own stored copy of that chain has no summary and missed OST Test 2's reply, which the server's summary has.
   - Bold when there are unread replies (hidden text "New replies"). Mention, importance and attachment icons follow it.
 - **Bottom of a classic post**: the current user's avatar plus a collapsed
   **"Reply"** compose. The threaded variant reads "Reply in thread". When
