@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@tcmK'
 created_date: '2026-11-28T07:52:00Z'
-updated_date: '2026-11-29T20:01:00Z'
+updated_date: '2026-11-29T21:37:00Z'
 labels:
   - desktop
   - channels
@@ -64,4 +64,6 @@ Built so far: TASK-0381 made the organizer page editable, the bars as Teams (Can
 - AC #5 (split out of #1, left open): Teams' + after the tabs opens its meeting "Add a tab" app picker (Search for apps, Word, Whiteboard, Polly, Polls, See all; Add a new app; Close / Get more apps; winpc 2026-11-29, closed without adding). OST's page has no +: which thread a channel meeting's tab goes to (the channel post's meeting, or the channel) wasn't worked out, and adding one to try it would change the test team.
 
 - PR #95. Final harness build: OST Test 2's team page (no attendee field, the place as text, tabs Chat, Details, Recap, Meeting Whiteboard, Q&A) and ost-test1's Attendance tab (Teams' no-data picture and text) checked. Task stays In Progress for AC #5.
+
+- Codex review (PR #95), all fixed and resolved: rooms stay booked until the page knows them (and a chip removed meanwhile stays removed); Q&A and Whiteboard rebuild their address per meeting; chips keep clear of the Online meeting switch; the meeting board's lookup and save carry the channel post id; Whiteboard waits for the organizer; channel Breakout rooms people include the meeting's invitees. CI green; Codex has no findings on a5b94a3e.
 <!-- SECTION:NOTES:END -->
