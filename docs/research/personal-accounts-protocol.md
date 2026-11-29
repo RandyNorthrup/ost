@@ -1397,3 +1397,12 @@ removed again, Outlook sync turned back on); no report was sent.
   the link"), its glyph a checkmark (or an error) for 5 s. Neither test
   account has such a contact (both accounts' Outlook address books are
   empty), so the row itself wasn't seen live.
+- **Pictures (found while checking the above).** `POST {mt}/beta/imageauth/cookie`
+  now needs an `Origin` (403 "Cookie will not return as request does not
+  contains origin information." without one), and `profilepicturev2`
+  with the cookie needs `Origin` or `Referer` (401 without). A Teams free
+  person's own picture comes only when the request carries their
+  `imageUri` (`https://substrate.office.com/profile/v1.0/users/cid:<16-digit
+  CID>/image/$value?hashKey=''`, as in `users/me`); without it the service
+  draws their initials even when they have a picture. After a change the
+  service answers the new picture at once (no `ts` needed).
