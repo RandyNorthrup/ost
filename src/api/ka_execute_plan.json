@@ -1,0 +1,188 @@
+{
+ "type": "function",
+ "function": {
+  "name": "execute_plan",
+  "description": "Run a multi-step JavaScript workflow that chains tools.* calls, transforms results, and returns.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 50000,
+     "description": "A plain JavaScript workflow that calls the `tools.*` API, awaits results, transforms/combines/branches over them, and MUST `return` the final value. Runs as-is with NO compile step: do NOT use TypeScript type syntax. No imports and no network."
+    },
+    "data": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null,
+     "description": "Optional JSON (as a string) exposed as the `data` variable inside the workflow. Bound EXACTLY as sent — send an object and `data` is that object, send an array and `data` is that array. Do not wrap a single payload in an array and then read it as an object."
+    },
+    "context": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "siteUrl": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Current site absolute URL (the \"Site URL\" in <site-context>). Null if not present."
+        },
+        "webUrl": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Current web absolute URL (the \"Site URL\" in <site-context>)."
+        },
+        "listId": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "GUID of the current document LIBRARY — the \"List ID\" in <site-context>. Authoritative."
+        },
+        "listUrl": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Server-relative URL of the current document LIBRARY ROOT (the container listId identifies, e.g. \"/personal/<user>/Documents\"), NOT the subfolder you are viewing (that is currentFolderPath). <site-context> does NOT provide this — leave it NULL unless a server-relative list URL is literally given. NEVER synthesize it by appending a folder name to the Site URL; the tools resolve the library from listId when this is null."
+        },
+        "viewId": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "GUID of the currently active view — the \"View ID\" in <site-context>. Null if not on a list/library page or no view is active."
+        },
+        "currentFolderPath": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Server-relative path of the specific FOLDER the user is viewing — i.e. \"here\" — taken from the \"Path:\" value in <site-context> (e.g. \"/personal/<user>/Documents/Reports\"). MAY BE NULL when the user is at the library root (no \"Path:\" line). For a relatively-named destination, use (currentFolderPath || listUrl || \"\") as the base — never currentFolderPath alone (it can be null)."
+        },
+        "currentFolderName": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Display name of the current folder."
+        },
+        "selectedFiles": {
+         "anyOf": [
+          {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "url": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "name",
+             "url"
+            ],
+            "additionalProperties": false
+           }
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "description": "Files the user currently has selected (name + absolute URL)."
+        }
+       },
+       "required": [
+        "siteUrl",
+        "webUrl",
+        "listId",
+        "listUrl",
+        "viewId",
+        "currentFolderPath",
+        "currentFolderName",
+        "selectedFiles"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "REQUIRED when the task touches the current location or selection. Copy this verbatim from your <site-context> / <selection-context>. It is the AUTHORITATIVE live location — pageContext reflects only the initial page load and is stale after the user navigates. Exposed as the `context` variable inside the workflow."
+    },
+    "items": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "spItemUrl": {
+          "type": "string",
+          "description": "Graph API item URL of the file. Forward verbatim from prior tool output."
+         },
+         "filePath": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "Server-relative path (e.g. \"/sites/x/Docs/foo.csv\"); null if unknown."
+         },
+         "fileName": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "File name with extension; null if unknown."
+         },
+         "label": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "Short label for chart legends / headings; defaults to fileName."
+         }
+        },
+        "required": [
+         "spItemUrl",
+         "filePath",
+         "fileName",
+         "label"
+        ],
+        "additionalProperties": false
+       }
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Optional file references for the `LiveData` sandbox helper (live-refreshing report fragments). Exposed as the `ITEMS` global inside the workflow. Forward {spItemUrl, filePath?, fileName?, label?} verbatim from prior tool output. Only needed when building a live report; learn `output.liveReport` for usage."
+    }
+   },
+   "required": [
+    "code",
+    "data",
+    "context",
+    "items"
+   ],
+   "additionalProperties": false,
+   "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "strict": true
+ }
+}

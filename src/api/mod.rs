@@ -51,6 +51,7 @@ pub mod funstuff;
 pub mod hubble;
 pub mod immersive;
 pub mod item_details;
+pub mod knowledge_agent;
 pub mod link_unfurl;
 pub mod list_rows;
 pub mod live_share;

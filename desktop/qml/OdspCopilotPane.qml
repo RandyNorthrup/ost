@@ -43,6 +43,17 @@ FluentSurface {
     readonly property string tag: "odspchat" + Math.floor(Math.random() * 1e9).toString(36)
     readonly property string nonce: "ostodsp" + Math.floor(Math.random() * 1e12).toString(36) + Math.floor(Math.random() * 1e12).toString(36)
     property string channelId: ""
+    /// OneDrive's knowledge agent (TASK-0379), when your OneDrive enables
+    /// it: {state, tools} from the backend, else null.
+    property var ka: null
+    /// The backend's part of it (state less the page context, tools).
+    property var kaBase: null
+    property bool kaStateSent: false
+    /// execute_plan runs in flight: backend tag -> the page's toolId.
+    property var kaRuns: ({})
+    property int kaRunCount: 0
+    /// The last plan's outcome (success, outcome, calls), for the harness.
+    property var kaLast: null
     signal closed()
 
     /// Summarize / Recap: ask for the file's data source, then open the
@@ -118,6 +129,14 @@ FluentSurface {
             + " const f = document.createElement('iframe'); f.title = 'Copilot'; f.allow = 'clipboard-read; clipboard-write; microphone';"
             + " f.style.cssText = 'display:block;border:0;width:100%;height:100%;';"
             + " let port = null, next = 0, identify = null;"
+            // OneDrive's page context (the chat page's own, same origin):
+            // the knowledge agent's switch and where its tools are, as
+            // Teams' OneDrive host reads them from its page (OneDrive's
+            // pages don't take OST's token). Read only.
+            + " const readCtx = () => { try { const h = f.contentDocument.documentElement.innerHTML, Q = String.fromCharCode(34), B = String.fromCharCode(92);"
+            + "  const after = k => { const i = h.indexOf(k + B + Q + ':'), j = h.indexOf(k + Q + ':'); const at = i >= 0 ? i + k.length + 3 : (j >= 0 ? j + k.length + 2 : -1); return at < 0 ? '' : h.slice(at, at + 2000); };"
+            + "  const urls = after('kaToolsUrls').split(']')[0].split(Q).map(x => x.endsWith(B) ? x.slice(0, -1) : x).filter(x => x.startsWith('https://'));"
+            + "  return { on: after('isKnowledgeAgentEnabled').startsWith('true'), dev: after('kaToolsDevMode').startsWith('true'), urls }; } catch (e) { return { on: false, dev: false, urls: [] }; } };"
             + " const send = data => { if (port) port.postMessage({ type: 'command', id: 'h' + (++next), data }); };"
             + " window.__ostOdsp = { send, reply: (id, data) => { if (port) port.postMessage({ type: 'result', id, data }); } };"
             + " const onPort = m => { const d = m.data; if (!d || typeof d !== 'object') return;"
@@ -127,10 +146,12 @@ FluentSurface {
             + "   if (c.command === 'preProcessQuery') port.postMessage({ type: 'result', id: d.id, data: { result: 'success', preProcessedQuery: c.query } });"
             + "   else if (c.command === 'hydrateAadRefreshToken') port.postMessage({ type: 'result', id: d.id, data: { result: 'success' } });"
             + "   toHost({ event: 'command', id: d.id, command: c.command || '', kind: c.type || '', resource: c.resource || '' }); }"
-            + "  else if (d.type === 'notification') toHost({ event: 'notification', name: (d.data && d.data.notification) || '' }); };"
+            // (The knowledge agent's notifications carry their payload.)
+            + "  else if (d.type === 'notification') { const n = d.data || {}; const name = n.notification || '';"
+            + "   toHost({ event: 'notification', name, data: /^(request-tool-|complete-code-mode-)/.test(name) ? n : undefined }); } };"
             + " addEventListener('message', e => { if (e.source !== f.contentWindow) return; const d = e.data;"
             + "  if (d && d.type === 'initialize' && d.channelId === channelId && d.replyTo) { clearInterval(identify); port = d.replyTo;"
-            + "   port.onmessage = onPort; port.postMessage({ type: 'activate' }); toHost({ event: 'ready' }); }"
+            + "   port.onmessage = onPort; port.postMessage({ type: 'activate' }); toHost(Object.assign({ event: 'kaContext' }, readCtx())); toHost({ event: 'ready' }); }"
             + "  else if (d && d.type === 'chat-pane-ready') toHost({ event: 'paneReady' }); });"
             + " f.addEventListener('load', () => { clearInterval(identify); identify = setInterval(() => { if (port) return clearInterval(identify);"
             + "  try { f.contentWindow.postMessage({ type: 'identify-parent', channelId }, location.origin); } catch (e) {} }, 250); });"
@@ -178,6 +199,8 @@ FluentSurface {
     Connections {
         target: backend
         function onEventsReply(id, json) {
+            // Copilot's execute_plan: progress, then the result.
+            if (id.indexOf(pane.tag + "-run-") === 0) { pane.kaReply(id, json); return }
             // (Only the latest Summarize: an earlier file's late answer is dropped.)
             if (id !== pane.askTag) return
             let v = {}
@@ -185,11 +208,12 @@ FluentSurface {
             if (v.error || (!v.source && !pane.question) || !v.my_site) { pane.state_ = "failed"; console.warn("ODSPCHAT source: " + (v.error || "none")); return }
             pane.source = v.source
             pane.promptSent = false
+            pane.kaBase = v.ka && v.ka.available && v.ka.state ? v.ka : null
             // Already up: the new file and prompt go to the same chat.
             if (pane.state_ === "ready" || pane.state_ === "asked") { pane.state_ = "ready"; pane.sendStart(); pane.sendPrompt(); return }
             pane.mySite = v.my_site; pane.webUrl = v.web_url || ""; pane.configure = v.configure || ({})
             pane.channelId = "ChatODSP-" + Qt.md5(String(Math.random()) + Date.now()).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5")
-            pane.state_ = "loading"; pane.framed = false; pane.fileSent = false
+            pane.state_ = "loading"; pane.framed = false; pane.fileSent = false; pane.kaStateSent = false
             web.loadHtml("<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><title>Copilot</title>"
                          + "<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}</style></head><body></body></html>",
                          "https://" + pane.mySite + "/_layouts/15/ostchathost.aspx")
@@ -221,13 +245,23 @@ FluentSurface {
             if (message.indexOf(pane.nonce) !== 0) return
             let m = {}
             try { m = JSON.parse(message.slice(pane.nonce.length)) } catch (e) { return }
-            if (m.event === "ready") {
+            if (m.event === "kaContext") {
+                // The agent is hosted when the page context turns it on
+                // and names Microsoft's CDN for its tools.
+                const urls = (m.urls || []).filter(u => /^https:\/\/[^/]+\.public\.onecdn\.static\.microsoft\//.test(u))
+                pane.ka = pane.kaBase && m.on && urls.length > 0
+                    ? { state: Object.assign({}, pane.kaBase.state, { kaToolsUrls: urls, kaToolsDevMode: !!m.dev }), tools: pane.kaBase.tools } : null
+                console.info("ODSPCHAT knowledge agent " + (pane.ka ? "on" : "off") + " (page " + !!m.on + ", tools " + urls.length + ")")
+            } else if (m.event === "ready") {
                 console.info("ODSPCHAT messenger up")
                 pane.state_ = "ready"
-                // First the page's options, as Teams' OneDrive sends them.
+                // First the page's options, as Teams' OneDrive sends them
+                // (chatConfig.isKnowledgeAgent when it hosts the agent).
                 const url = pane.chatUrl()
                 const opts = JSON.parse(decodeURIComponent(url.slice(url.indexOf("chatodsp=") + 9)))
-                pane.send({ command: "configure", options: Object.assign({}, pane.configure, opts) })
+                const options = Object.assign({}, pane.configure, opts)
+                if (pane.ka) options.chatConfig = Object.assign({}, options.chatConfig || {}, { isKnowledgeAgent: true })
+                pane.send({ command: "configure", options: options })
                 readyWait.restart()
             } else if (m.event === "paneReady") {
                 pane.sendPrompt()
@@ -243,6 +277,12 @@ FluentSurface {
                 // The chat is up: the file and the prompt (Teams waits
                 // for this too).
                 if (m.name === "chat-loaded") { pane.sendStart(); pane.sendPrompt() }
+                // The knowledge agent, as Teams' OneDrive hosts it: its
+                // state once the pane opened, its tools when asked, and
+                // Copilot's execute_plan calls.
+                else if (m.name === "open-successful") pane.kaSendState()
+                else if (m.name === "request-tool-registration") pane.kaRegister(m.data || {})
+                else if (m.name === "request-tool-invocation") pane.kaInvoke(m.data || {})
                 else if (/close|dismiss/i.test(m.name)) pane.close()
             }
         }
@@ -261,5 +301,47 @@ FluentSurface {
         text: qsTr("Something went wrong. Please try again.")
         font.family: theme.font; font.pixelSize: theme.base; color: theme.text
     }
-    function stateForTest() { return { state: state_, commands: commandsSeen } }
+    // ---- OneDrive's knowledge agent (TASK-0379; OneDrive chunks 740/2003).
+    function kaSendState() {
+        if (!ka || kaStateSent) return
+        kaStateSent = true
+        send({ command: "updateKnowledgeAgentState", knowledgeAgentState: ka.state })
+        console.info("ODSPCHAT knowledge agent state sent")
+    }
+    function kaRegister(n) {
+        if (!ka) return
+        const off = (n.availability && n.availability.disabledToolIdentifiers) || []
+        const tools = (ka.tools || []).filter(t => { try { return off.indexOf(JSON.parse(t).function.name) < 0 } catch (e) { return false } })
+        send({ command: "registerRemoteTools", toolSchemaJSONStrings: tools, registeredToolSchemaJSONStrings: [], noOrchestrationRegisteredToolSchemaJSONStrings: [] })
+        console.info("ODSPCHAT knowledge agent tools registered: " + tools.length)
+    }
+    function kaInvoke(n) {
+        const toolId = String(n.toolId || "")
+        if (!toolId) return
+        if (!ka || n.toolName !== "execute_plan") {
+            // As Teams' host answers a tool it doesn't have.
+            send({ command: "completeToolInvocation", toolId: toolId, resultJSON: "",
+                   error: "Tool not found: '" + n.toolName + "'. " + (ka ? "Registered tools: [execute_plan]" : "No tools are registered") })
+            return
+        }
+        const t = tag + "-run-" + (++kaRunCount)
+        const runs = Object.assign({}, kaRuns); runs[t] = toolId; kaRuns = runs
+        console.info("ODSPCHAT execute_plan " + kaRunCount)
+        backend.eventsRequest("odspKaRun", t, JSON.stringify({ args: String(n.argsJSONString || "{}") }))
+    }
+    function kaReply(id, json) {
+        const progress = id.endsWith("#progress")
+        const t = progress ? id.slice(0, -9) : id
+        const toolId = kaRuns[t]
+        if (!toolId) return
+        let v = {}
+        try { v = JSON.parse(json) } catch (e) { v = { error: "bad reply" } }
+        if (progress) { if (v.command === "codeModePrimitiveProgress") send(v); return }
+        const runs = Object.assign({}, kaRuns); delete runs[t]; kaRuns = runs
+        try { const r = JSON.parse(v.resultJSON || "{}"); kaLast = { success: !!(r.result && r.result.success), outcome: r.result ? r.result.outcome : "", errorCode: r.result ? r.result.errorCode : "", calls: (r.primitiveCalls || []).map(c => c.path + (c.errorCode ? "!" + c.errorCode : "")) } } catch (e) {}
+        if (v.resultJSON) send({ command: "completeToolInvocation", toolId: toolId, resultJSON: v.resultJSON })
+        else send({ command: "completeToolInvocation", toolId: toolId, resultJSON: "", error: String(v.error || "The plan could not run") })
+        console.info("ODSPCHAT execute_plan done" + (v.resultJSON ? "" : ": " + v.error))
+    }
+    function stateForTest() { return { state: state_, commands: commandsSeen, ka: !!ka, kaStateSent: kaStateSent, kaPlans: kaRunCount, kaRunning: Object.keys(kaRuns).length, kaLast: kaLast } }
 }

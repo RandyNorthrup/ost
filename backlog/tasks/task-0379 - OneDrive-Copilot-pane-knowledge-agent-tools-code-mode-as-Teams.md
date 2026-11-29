@@ -1,9 +1,11 @@
 ---
 id: TASK-0379
 title: 'OneDrive Copilot pane: knowledge agent tools (code mode) as Teams'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t379'
 created_date: '2026-11-28T02:13:00Z'
+updated_date: '2026-11-29T23:24:00Z'
 labels:
   - desktop
   - files
@@ -21,6 +23,30 @@ Built so far: the Copilot pane (OdspCopilotPane.qml) with Summarize and Ask a qu
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Ask a question and Summarize register OneDrive's knowledge agent tools and send its state as Teams does, when the page context enables it
+- [x] #1 Ask a question and Summarize register OneDrive's knowledge agent tools and send its state as Teams does, when the page context enables it
 - [ ] #2 Copilot's execute_plan calls run in a sandbox against the same primitives with Teams' progress and completion messages, checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Research (Teams 26304 / OneDrive odsp-web-prod_2026-11-13.013, read from the public CDN bundles):
+- Chat page (chatodsp) loads the tool manifest itself from kaToolsUrls (knowledge-agent-tools/tools-manifest.json: 185 tools, 175 code-mode primitives with input/output signatures, sideEffect, requiresConfirmation). It shows Copilot only the manifest tools whose names the HOST registered, and builds the code-mode catalog from the host's eligibleCodeModePrimitives. So the host decides exactly which tools and primitives Copilot may use.
+- Host (Teams' OneDrive app, file-browser-odb-teams chunks 740/633/2003/2097): notifications request-tool-registration -> command registerRemoteTools {toolSchemaJSONStrings, registeredToolSchemaJSONStrings, noOrchestrationRegisteredToolSchemaJSONStrings}; open-successful -> updateKnowledgeAgentState; request-tool-invocation {toolId, toolName, argsJSONString} -> completeToolInvocation {toolId, resultJSON, error?}; per primitive call codeModePrimitiveProgress {phase started|finished, callId, path, sideEffect, input, output, startedAt, endedAt, errorCode}; writes that need it: requestCodeModeConfirmation / complete-code-mode-confirmation (120 s).
+- Teams' sandbox: QuickJS compiled to WASM inside a hidden iframe sandbox="allow-scripts" (opaque origin) whose CSP is default-src 'none'; connect-src 'none'; the plan runs as an async function with globals tools (a shim whose every call is __hostCall(path, json)), context, data, ITEMS, LISTS, FOLDERS; calls leave the VM in batches (toolCallBatch) and come back as toolResults. Limits: 992 MB VM heap, 1 MB stack, 300 s per plan, 120 s per call, 500 calls, 6 in parallel, 2,000,000-character result. The host checks every call against the allowlist it announced.
+
+Design (narrow):
+1. Sandbox = the same engine (QuickJS, rquickjs 0.14) in a separate process: ost-desktop --ka-sandbox, started with an empty environment, cwd /, stdin/stdout pipes only, stderr null. Before it reads any plan it sets rlimits (data 1.5 GiB, CPU 330 s, no core) and PR_SET_NO_NEW_PRIVS, and installs a seccomp filter (seccompiler) that allows only read/write on its pipes, memory (brk, mmap/mprotect without PROT_EXEC, munmap, mremap, madvise), futex, clocks, getrandom and exit; open, socket, connect, execve, clone and everything else kill it. The VM has no fetch, require, import, std/os modules; memory limit and an interrupt deadline. All its messages are untrusted: the parent caps sizes and checks each call's path against the announced list.
+2. Primitives (read-only, only the signed-in user's own OneDrive library; any other web, list or host is refused): context.now, context.getDateTimeInfo, context.onedrive, context.currentList, files.find, files.read. Writes, confirmations and the other ~120 primitives are not announced, so Copilot never plans them.
+3. Host wiring in OdspCopilotPane: chat configure isKnowledgeAgent when the page context enables it; registerRemoteTools with execute_plan only; updateKnowledgeAgentState on open-successful with eligibleCodeModePrimitives = the six; request-tool-invocation -> backend odspKaRun (spawns the sandbox, runs calls with OST's SharePoint token, streams codeModePrimitiveProgress), then completeToolInvocation with Teams' result shape.
+4. Tests: VM escapes (fetch/require/import/std/Function-based globals), timeout, memory, stack, call budget, unknown path; seccomp child denied open/socket. Live: Ask a question about ost-test1's test files beside Teams desktop.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Research (2026-11-27, OneDrive odsp-web-prod_2026-11-13.013 from the public CDN): the chat page (chatodsp, chunk 144) loads knowledge-agent-tools/tools-manifest.json itself and exposes to Copilot only the tools the host registered and the code-mode primitives the host announced; the host (file-browser-odb-teams chunks 740/633/2003/2097) answers request-tool-registration with registerRemoteTools, sends updateKnowledgeAgentState on open-successful, runs request-tool-invocation(execute_plan) and answers completeToolInvocation; primitive progress is codeModePrimitiveProgress; writes it marks use requestCodeModeConfirmation (120 s). Teams' sandbox: QuickJS (WASM) in a hidden sandbox="allow-scripts" iframe, CSP default-src 'none'; connect-src 'none'; 992 MiB heap, 1 MiB stack, 300 s/plan, 120 s/call, 500 calls, 6 parallel, 2,000,000-char result.
+- Built: desktop/src/ka_sandbox.rs (QuickJS via rquickjs 0.14 in `ost-desktop --ka-sandbox`: env cleared, cwd /, only its pipes, rlimits CPU 330/340 s, data 1.5 GiB, no core/file writes, fds closed, seccomp allow-list that kills on open/socket/exec/clone; VM memory 992 MiB + interrupt deadline; parent caps lines at 24 MiB, checks every call against the announced list, 500-call budget, 6 parallel, 120 s per call, kills the child at plan time + 5 s). src/api/knowledge_agent.rs: six read-only primitives (context.now/getDateTimeInfo/onedrive/currentList, files.find, files.read) scoped to the signed-in user's own OneDrive library (other webs, lists, hosts, drives and paths refused), Teams' result and progress shapes. OdspCopilotPane: page context read from the chat page itself (OneDrive's .aspx pages answer OST's bearer token with 401), chatConfig.isKnowledgeAgent, updateKnowledgeAgentState, registerRemoteTools (execute_plan only), request-tool-invocation -> backend odspKaRun -> progress + completeToolInvocation. Harness --ka-test.
+- Tests: knowledge_agent 9 (lib), ka_sandbox 13 (desktop) incl. the filter killing socket/open/exec with SIGSYS, no inherited env/fds, limits, a silent child killed at the deadline, unannounced/writes refused.
+- Live (linuxlt, ost-test1, 2026-11-29): the pane turns the agent on from the page context (page true, 3 tool URLs), sends the state, registers execute_plan; Copilot answered "Find my files whose names start with ost- and tell me what ost-share-test.txt says" correctly in knowledge-agent mode ("Reasoning completed in 7 steps": 58 files, the file's text). That run did not send request-tool-invocation to the host (Copilot used its server tools), so execute_plan through OST's sandbox was not exercised live yet: AC #2 stays open.
+<!-- SECTION:NOTES:END -->

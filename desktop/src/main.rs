@@ -10,6 +10,7 @@ mod clip_frames;
 mod clip_mask;
 mod help_bundle;
 mod hfp_calls;
+mod ka_sandbox;
 mod key_typer;
 mod launcher_badge;
 mod link_gate;
@@ -218,6 +219,11 @@ fn single_instance(args: &[String]) -> bool {
 }
 
 fn main() {
+    // Copilot's code-mode sandbox (TASK-0379): before anything else starts
+    // (no logging, settings, tokens or Qt), so the process holds nothing.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
+        ka_sandbox::child_main();
+    }
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }

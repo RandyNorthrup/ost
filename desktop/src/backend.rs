@@ -6379,6 +6379,156 @@ async fn consult_ended(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Ca
 
 /// Whether Teams would offer you Park Call in this call (your park policy
 /// and Enterprise Voice), read as the call connects.
+/// The knowledge agent's setup for this account, read once per session
+/// (your OneDrive's library doesn't change while it runs).
+async fn odsp_ka_setup(client: &TeamsClient) -> serde_json::Value {
+    static CACHE: std::sync::Mutex<Option<(String, serde_json::Value)>> =
+        std::sync::Mutex::new(None);
+    let who = client.object_id().unwrap_or_default();
+    if let Ok(c) = CACHE.lock()
+        && let Some((w, v)) = c.as_ref()
+        && *w == who
+    {
+        return v.clone();
+    }
+    match api::knowledge_agent::setup(client).await {
+        Ok(v) => {
+            if v["available"].as_bool() == Some(true)
+                && let Ok(mut c) = CACHE.lock()
+            {
+                *c = Some((who, v.clone()));
+            }
+            v
+        }
+        Err(e) => {
+            tracing::warn!("knowledge agent setup: {}", short_error(&e));
+            json!({ "available": false })
+        }
+    }
+}
+
+/// Copilot's execute_plan in the knowledge agent's sandbox (TASK-0379):
+/// each `tools.*` call the host announced runs with your token, its
+/// progress goes to the pane as `{id}#progress` (codeModePrimitiveProgress),
+/// and the answer is completeToolInvocation's resultJSON.
+async fn odsp_ka_run(
+    client: &TeamsClient,
+    id: &str,
+    args_json: &str,
+    qt: cxx_qt::CxxQtThread<qobject::Backend>,
+) -> anyhow::Result<serde_json::Value> {
+    use api::knowledge_agent as ka;
+    use std::sync::{Arc, Mutex};
+    let started = teams_cli::clock::now_ms();
+    let args: serde_json::Value = serde_json::from_str(args_json).unwrap_or_default();
+    let code = args["code"].as_str().unwrap_or_default().to_string();
+    let refuse = |message: String| {
+        let end = ka::PlanEnd::Failed {
+            code: "INVALID_INPUT".into(),
+            message,
+            retriable: false,
+        };
+        Ok(json!({ "resultJSON": ka::plan_output(&end, &[], 0, false, 0, 0).to_string() }))
+    };
+    if code.trim().is_empty() || code.len() > 50_000 {
+        return refuse(
+            "code must be a non-empty plain JavaScript string of at most 50000 characters.".into(),
+        );
+    }
+    let data = match ka::plan_data(&args) {
+        Ok(d) => d,
+        Err(m) => return refuse(m),
+    };
+    let scope = Arc::new(ka::Scope::load(client).await?);
+    let records: Arc<Mutex<Vec<ka::CallRecord>>> = Arc::new(Mutex::new(Vec::new()));
+    let plan = crate::ka_sandbox::Plan {
+        code,
+        data_json: data,
+        globals: ka::plan_globals(&args),
+        timeout_ms: ka::PLAN_TIMEOUT_MS,
+    };
+    let bounds = crate::ka_sandbox::Bounds {
+        max_calls: ka::MAX_TOOL_CALLS,
+        parallel: ka::MAX_PARALLEL,
+        call_timeout: std::time::Duration::from_millis(ka::CALL_TIMEOUT_MS),
+    };
+    let progress_id = format!("{id}#progress");
+    let emit = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>, v: serde_json::Value| {
+        let (pid, text) = (progress_id.clone(), v.to_string());
+        let _ = qt.queue(move |mut this| {
+            this.as_mut()
+                .events_reply(QString::from(pid.as_str()), QString::from(text.as_str()))
+        });
+    };
+    let run = crate::ka_sandbox::run(
+        crate::ka_sandbox::command()?,
+        plan,
+        bounds,
+        |t| ka::side_effect(t).is_some(),
+        |c| {
+            let (scope, records, qt, emit) =
+                (scope.clone(), records.clone(), qt.clone(), emit.clone());
+            async move {
+                let t0 = teams_cli::clock::now_ms();
+                let mut rec = ka::CallRecord {
+                    path: c.tool.clone(),
+                    call_id: format!("{}:{}:{t0}", c.tool, c.call_id),
+                    input: c.args.clone(),
+                    started: t0,
+                    ended: t0,
+                    ..Default::default()
+                };
+                emit(&qt, ka::progress(&rec, false));
+                let answer = ka::call(client, &scope, &c.tool, &c.args).await;
+                rec.ended = teams_cli::clock::now_ms();
+                let result = match answer {
+                    Ok(v) => {
+                        rec.output = v.to_string();
+                        crate::ka_sandbox::CallResult {
+                            call_id: c.call_id,
+                            success: true,
+                            result_json: Some(rec.output.clone()),
+                            error_json: None,
+                        }
+                    }
+                    Err(e) => {
+                        rec.error_code = Some(e.code.to_string());
+                        let env = e.envelope(&c.tool, &rec.call_id).to_string();
+                        crate::ka_sandbox::CallResult {
+                            call_id: c.call_id,
+                            success: false,
+                            result_json: None,
+                            error_json: Some(env),
+                        }
+                    }
+                };
+                emit(&qt, ka::progress(&rec, true));
+                if let Ok(mut r) = records.lock() {
+                    r.push(rec);
+                }
+                result
+            }
+        },
+    )
+    .await;
+    let end = crate::ka_sandbox::plan_end(&run.finish);
+    tracing::info!(
+        calls = run.tool_calls,
+        ok = matches!(end, ka::PlanEnd::Returned(_)),
+        "knowledge agent: plan finished"
+    );
+    let calls = records.lock().map(|r| r.clone()).unwrap_or_default();
+    let out = ka::plan_output(
+        &end,
+        &calls,
+        run.tool_calls,
+        run.budget_spent,
+        run.exec_ms,
+        teams_cli::clock::now_ms() - started,
+    );
+    Ok(json!({ "resultJSON": out.to_string() }))
+}
+
 fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     runtime().spawn(async move {
         let park =
@@ -30325,14 +30475,19 @@ impl qobject::Backend {
                         let web_url = api::drive::personal_web_url(&client).await.unwrap_or_default();
                         // Teams' OneDrive's configure options for the page
                         // (its chat settings and Fluent theme, captured on
-                        // winpc 2026-11-26), less its knowledge agent:
-                        // that runs OneDrive's own file tools in the host
-                        // (registerRemoteTools), which OST doesn't offer,
-                        // and without them the chat answers "Some
-                        // capabilities didn't load".
+                        // winpc 2026-11-26), and what the pane needs to host
+                        // OneDrive's knowledge agent (TASK-0379) when the
+                        // chat page's context turns it on (the pane then
+                        // sets chatConfig.isKnowledgeAgent, as Teams' host).
                         let configure: serde_json::Value = serde_json::from_str(include_str!("odsp_chat_configure.json")).unwrap_or_default();
-                        Ok(json!({ "my_site": my_site, "source": source, "web_url": web_url, "configure": configure }))
+                        let ka = odsp_ka_setup(&client).await;
+                        Ok(json!({ "my_site": my_site, "source": source, "web_url": web_url, "configure": configure, "ka": ka }))
                     }
+                    // OneDrive's knowledge agent (TASK-0379): its state and
+                    // the tools to register; and Copilot's execute_plan, run in the
+                    // sandbox (progress goes out as `{id}#progress`).
+                    "odspKaSetup" => Ok(odsp_ka_setup(&client).await),
+                    "odspKaRun" => odsp_ka_run(&client, &id, &s("args"), qt.clone()).await,
                     "searchCopilot" => {
                         let oid = client.object_id().unwrap_or_default();
                         let tid = client.tenant_id().unwrap_or_default();
