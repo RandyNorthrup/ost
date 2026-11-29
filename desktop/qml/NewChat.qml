@@ -82,23 +82,36 @@ Rectangle {
     /// Teams free refused to make the chat (its groups service's 403,
     /// api::ChatRefused): as on teams.live.com (2026-11-29), the
     /// conversation stays with the person's header, Teams free's start
-    /// ("Now chatting with …"), the time, and your message in a red bubble
-    /// under "Failed to send." with Retry and Delete at its left and the
-    /// red warning at its right. {message: the message() sent, time}.
+    /// ("Now chatting with …"), the time, and your messages in red bubbles
+    /// under "Failed to send." with Retry and Delete at their left and the
+    /// red warning at their right. {messages: [the message() sent, …],
+    /// time}; a message written after it goes with them on the next try.
     property var refused: null
-    /// Show the refusal for `people` ([{id, name, mail}]) and `topic`.
+    /// Show the refusal for `people` ([{id, name, mail}]) and `topic`;
+    /// `message`: one message() or a JSON list of them.
     function showRefused(people, topic, message) {
         picked = people; nameField.text = topic || ""; naming = !!topic
         field.text = ""; suggestOpen = false
-        refused = { message: message ? JSON.parse(message) : { text: "" }, time: new Date() }
+        let m = []
+        try { m = message ? JSON.parse(message) : [] } catch (e) { m = [] }
+        refused = { messages: Array.isArray(m) ? m : [m], time: new Date() }
     }
-    /// Retry: the chat is asked for again with the same message.
-    function retryRefused() {
-        if (!refused || picked.length === 0) return
-        const m = JSON.stringify(refused.message)
+    /// Ask for the chat again with the refused messages and `more` (a
+    /// message() just written, or "").
+    function askAgain(more) {
+        const list = (refused ? refused.messages : []).concat(more ? [JSON.parse(more)] : [])
         refused = null
+        if (picked.length === 0 || list.length === 0) return
+        const m = JSON.stringify(list.length === 1 ? list[0] : list)
         if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
         else root.group(picked.map(p => p.id).join(","), nameField.text.trim(), m)
+    }
+    function retryRefused() { if (refused) askAgain("") }
+    /// Delete one refused message (the form is empty again with none left).
+    function deleteRefused(i) {
+        if (!refused) return
+        const list = refused.messages.filter((_, k) => k !== i)
+        refused = list.length ? { messages: list, time: refused.time } : null
     }
     /// An empty form (shown afresh, or filled by a new-chat link).
     function reset() {
@@ -163,9 +176,10 @@ Rectangle {
     }
     function submit() {
         if (picked.length === 0) return
-        refused = null
         const m = root.message()
-        if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
+        // (The refused messages go first, so none is lost.)
+        if (refused) root.askAgain(m)
+        else if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
         else root.group(picked.map(p => p.id).join(","), nameField.text.trim(), m)
         compose.clear(); compose.importance = ""; compose.clip = null; root.clearAttachments()
     }
@@ -416,7 +430,7 @@ Rectangle {
             color: theme.text
         }
         // (148 as measured, less in a short window.)
-        Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, compose.y - 34 - rows.height - 40 - 264 - failedBubble.height + 36)) }
+        Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, compose.y - 34 - rows.height - 40 - 264 - 60 * Math.max(0, (root.refused ? root.refused.messages.length : 1) - 1))) }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.refused ? qsTr("Today %1").arg(theme.time(root.refused.time)) : ""
@@ -424,67 +438,77 @@ Rectangle {
             lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: theme.textSecondary
         }
-        Item { width: 1; height: 20 }
-        Text {
-            anchors.right: parent.right; anchors.rightMargin: 14
-            text: qsTr("Failed to send.", "messaging:kmkig6iv")
-            font.family: theme.font; font.pixelSize: 12
-            lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.redForeground1
-            Accessible.role: Accessible.StaticText; Accessible.name: text
-        }
-        Item { width: 1; height: 4 }
-        Item {
-            width: parent.width; height: failedBubble.height
-            Rectangle {
-                id: failedBubble
-                x: parent.width - width
-                width: Math.min(failedText.implicitWidth + 24, parent.width * 0.75); height: failedText.height + 16
-                radius: 4
-                color: theme.redBackground1; border.color: theme.redBorder1; border.width: 1
+        Item { width: 1; height: 16 }
+        Repeater {
+            model: root.refused ? root.refused.messages : []
+            Column {
+                id: failedMsg
+                required property var modelData
+                required property int index
+                width: refusedCol.width
+                Item { width: 1; height: 4 }
                 Text {
-                    id: failedText
-                    x: 12; y: 8; width: parent.width - 24
-                    wrapMode: Text.Wrap
-                    text: root.refused ? (root.refused.message.text || "") : ""
-                    font.family: theme.font; font.pixelSize: 14
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    anchors.right: parent.right; anchors.rightMargin: 14
+                    text: qsTr("Failed to send.", "messaging:kmkig6iv")
+                    font.family: theme.font; font.pixelSize: 12
+                    lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    color: theme.redForeground1
+                    Accessible.role: Accessible.StaticText; Accessible.name: text
                 }
-            }
-            FluentIcon {
-                x: parent.width + 8; y: failedBubble.height - 14
-                name: "warning-12-filled"; size: 12; color: theme.redForeground1
-                Accessible.name: qsTr("Failed")
-            }
-            // Retry and Delete (icon only, transparent; Delete in red).
-            Row {
-                spacing: 4
-                x: failedBubble.x - 8 - width
-                y: Math.max(0, (Math.min(failedBubble.height, 36) - 24) / 2)
-                Repeater {
-                    model: [{ key: "retry", icon: "arrow-clockwise-16", tip: qsTr("Retry"), name: qsTr("Retry") },
-                            { key: "delete", icon: "delete-16", tip: qsTr("Delete"), name: qsTr("Delete this message") }]
+                Item { width: 1; height: 4 }
+                Item {
+                    width: parent.width; height: failedBubble.height
                     Rectangle {
-                        id: refusedBtn
-                        required property var modelData
-                        width: 24; height: 24; radius: 4
-                        color: refusedHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon {
-                            anchors.centerIn: parent; size: 16; name: refusedBtn.modelData.icon
-                            color: theme.onFill(refusedBtn, refusedBtn.modelData.key === "delete" ? theme.redForeground1 : theme.textStrong)
+                        id: failedBubble
+                        x: parent.width - width
+                        width: Math.min(failedText.implicitWidth + 24, parent.width * 0.75); height: failedText.height + 16
+                        radius: 4
+                        color: theme.redBackground1; border.color: theme.redBorder1; border.width: 1
+                        Text {
+                            id: failedText
+                            x: 12; y: 8; width: parent.width - 24
+                            wrapMode: Text.Wrap
+                            text: failedMsg.modelData ? (failedMsg.modelData.text || "") : ""
+                            font.family: theme.font; font.pixelSize: 14
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: theme.text
                         }
-                        HoverHandler { id: refusedHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: refusedBtn.modelData.key === "retry" ? root.retryRefused() : (root.refused = null) }
-                        ToolTip {
-                            visible: refusedHover.hovered; delay: 500
-                            y: parent.height + 4
-                            padding: 8
-                            background: FluentSurface { depth: 16; radius: 4 }
-                            contentItem: Text { text: refusedBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    }
+                    FluentIcon {
+                        x: parent.width + 8; y: failedBubble.height - 14
+                        name: "warning-12-filled"; size: 12; color: theme.redForeground1
+                        Accessible.name: qsTr("Failed")
+                    }
+                    // Retry and Delete (icon only, transparent; Delete in red).
+                    Row {
+                        spacing: 4
+                        x: failedBubble.x - 8 - width
+                        y: Math.max(0, (Math.min(failedBubble.height, 36) - 24) / 2)
+                        Repeater {
+                            model: [{ key: "retry", icon: "arrow-clockwise-16", tip: qsTr("Retry"), name: qsTr("Retry") },
+                                    { key: "delete", icon: "delete-16", tip: qsTr("Delete"), name: qsTr("Delete this message") }]
+                            Rectangle {
+                                id: refusedBtn
+                                required property var modelData
+                                width: 24; height: 24; radius: 4
+                                color: refusedHover.hovered ? theme.menuHover : "transparent"
+                                FluentIcon {
+                                    anchors.centerIn: parent; size: 16; name: refusedBtn.modelData.icon
+                                    color: theme.onFill(refusedBtn, refusedBtn.modelData.key === "delete" ? theme.redForeground1 : theme.textStrong)
+                                }
+                                HoverHandler { id: refusedHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: refusedBtn.modelData.key === "retry" ? root.retryRefused() : root.deleteRefused(failedMsg.index) }
+                                ToolTip {
+                                    visible: refusedHover.hovered; delay: 500
+                                    y: parent.height + 4
+                                    padding: 8
+                                    background: FluentSurface { depth: 16; radius: 4 }
+                                    contentItem: Text { text: refusedBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.name
+                            }
                         }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.name
                     }
                 }
             }

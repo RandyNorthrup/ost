@@ -18469,7 +18469,7 @@ Window {
             const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChat.chatWith(oid) : ""
             if (existing) backend.selectChat(existing, name)
             else backend.openChatWith(oid, name)
-            if (message) conversation.adoptAndSend(JSON.parse(message))
+            if (message) window.sendFirstMessages(message)
         }
         onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; window.newChatAsked = { people: newChat.picked.slice(), topic: topic }; backend.createGroupChat(oids, topic, "") }
         onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; calendarView.newMeetingWith(attendees, "", "") }
@@ -18481,6 +18481,15 @@ Window {
     property string newGroupMessage: ""
     /// Who the new chat form last asked a chat with: {people, topic}.
     property var newChatAsked: null
+    /// Send a new chat's first message (NewChat.message()), or a JSON list
+    /// of them (the messages a refused try kept), in order, from the open
+    /// chat's compose box.
+    function sendFirstMessages(json) {
+        const m = JSON.parse(json)
+        const list = Array.isArray(m) ? m : [m]
+        const next = () => { if (!list.length) return; conversation.adoptAndSend(list.shift()); Qt.callLater(next) }
+        next()
+    }
     Connections {
         target: backend
         // Teams free refused the chat: the form again, with the message
@@ -18494,11 +18503,12 @@ Window {
             Qt.callLater(() => newChat.showRefused(asked.people, asked.topic, message))
         }
         function onGroupChatCreated(id) {
+            window.newChatAsked = null
             if (!window.newGroupMessage) return
             const m = JSON.parse(window.newGroupMessage)
             window.newGroupMessage = ""
-            if (conversation.chatId === id) conversation.adoptAndSend(m)
-            else console.warn("NEWCHAT group message not sent: chat", id, "isn't open")
+            if (conversation.chatId !== id) { console.warn("NEWCHAT group message not sent: chat", id, "isn't open"); return }
+            window.sendFirstMessages(JSON.stringify(m))
         }
     }
 

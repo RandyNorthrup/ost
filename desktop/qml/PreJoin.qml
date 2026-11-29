@@ -404,8 +404,17 @@ Window {
             onClicked: accountsDialog.close()
             Accessible.role: Accessible.Button; Accessible.name: tip
         }
+        // (Many accounts scroll above Add another account.)
+        Flickable {
+            x: 76; y: 126; width: parent.width - 152; height: 399 - 8 - y
+            contentHeight: acctCol.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
+            QC.ScrollBar.vertical: QC.ScrollBar { policy: QC.ScrollBar.AsNeeded }
         Column {
-            x: 76; y: 126; width: parent.width - 152
+            id: acctCol
+            width: parent.width
             spacing: 0
             Repeater {
                 model: accountsDialog.accounts
@@ -438,6 +447,7 @@ Window {
                     Accessible.name: (acct.modelData.name || "") + " " + (acct.modelData.upn || "")
                 }
             }
+        }
         }
         Rectangle {
             id: addAccountRow
