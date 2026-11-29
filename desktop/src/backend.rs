@@ -32241,7 +32241,8 @@ impl qobject::Backend {
                         } else {
                             api::meeting_options::personal_get(&client, &id).await?
                         };
-                        Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations }))
+                        // (`draft`: the form's, so a later draft ignores this answer.)
+                        Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations, "draft": args["draft"] }))
                     }
                     // The Teams meeting row's Options (the meeting's
                     // options dialog) and Facilitator's Turn on, for the
