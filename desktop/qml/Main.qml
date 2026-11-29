@@ -15622,9 +15622,35 @@ Window {
             else if (step === 4) { clipProbe.text = ""; clipProbe.paste(); log("copied", clipProbe.text); log("join url", m.join_url) }
             else if (step === 5) window.openChannelMeeting(channelMeetings.withOrganizer(m), conversation.teamId)
             else if (step === 9) { log("page", calendarView.openPageForTest()); log("state", form.pageStateForTest()); shot("cmp-page") }
+            // (TASK-0392) --add-meeting-tab=<https url> on the organizer's
+            // page: "+" (Teams' Add a tab picker: its apps logged,
+            // cmp-addtab-picker.png), Website set up as Teams' meeting form
+            // saves it (on the meeting's channel post), the page's tabs
+            // logged (cmp-addtab.png); with --remove-meeting-tab it is
+            // removed again (cmp-addtab-removed.png), or alone the last
+            // added tab is.
+            else if (step >= 10 && step < 22 && (arg("add-meeting-tab") || args.indexOf("--remove-meeting-tab") >= 0) && !form.readOnly) {
+                const wait = () => { meetingTabWait++; return meetingTabWait < 40 }
+                // (--remove-meeting-tab alone: the last added tab removed)
+                if (step === 10 && !arg("add-meeting-tab")) { log("added before", form.addedTabs.map(t => [t.id, t.name])); step = 15 }
+                else if (step === 10) { meetingTabWait = 0; log("home", form.tabHome); log("added before", form.addedTabs.map(t => [t.id, t.name])); form.addTabRequested(form.tabHome) }
+                else if (step === 11) { if (!tabPicker.installed.length && wait()) return; meetingTabWait = 0
+                    log("picker", { kind: tabPicker.kind, conversation: tabPicker.conversationId, team: tabPicker.teamThread, apps: tabPicker.installed.map(a => a.name) }); shot("cmp-addtab-picker") }
+                else if (step === 12) { const w = tabPicker.installed.find(a => a.id === "com.microsoft.teamspace.tab.web"); log("website app", w ? w.name : "none"); if (!w) { step = 21; return } tabPicker.pickTabApp(w) }
+                else if (step === 13) { tabConfig.fillForTest(tabConfig.nameField.text, arg("add-meeting-tab")); log("config", tabConfig.stateForTest()); shot("cmp-addtab-config") }
+                else if (step === 14) tabConfig.save()
+                else if (step === 15 && arg("add-meeting-tab")) { if ((tabConfig.opened || !form.addedTabs.length) && wait()) return; meetingTabWait = 0
+                    log("saved", { failure: tabConfig.failure, added: form.addedTabs.map(t => [t.id, t.name, t.kind, t.website_url, (t.context_menu || []).map(m => m.key)]) }); log("state", form.pageStateForTest()); shot("cmp-addtab") }
+                else if (step === 16 && args.indexOf("--remove-meeting-tab") >= 0) { const t = form.addedTabs[form.addedTabs.length - 1]; if (t) { form.addedTabActionForTest("removeTab", t); shot("cmp-addtab-remove") } }
+                else if (step === 17 && args.indexOf("--remove-meeting-tab") >= 0) form.meetingTabDialogForTest().commit()
+                else if (step === 18 && args.indexOf("--remove-meeting-tab") >= 0) { if (form.meetingTabDialogForTest().opened && wait()) return; meetingTabWait = 0; log("removed", form.addedTabs.map(t => [t.id, t.name])); log("state", form.pageStateForTest()); shot("cmp-addtab-removed") }
+                else if (step === 19) step = 21
+            }
             else if (step === 10) {
                 // (TASK-0384) --rsvp-open: an answered invitation's answer
-                // menu (cmp-rsvp.png); --page-tab=<tab>: that tab (cmp-tab.png);
+                // menu (cmp-rsvp.png; since TASK-0392 the pane opens the
+                // team calendar's page, as Teams: reach your invitation
+                // with --cal-page=<subject>#channel instead); --page-tab=<tab>: that tab (cmp-tab.png);
                 // --remove-place=<name>: that location chip removed and the
                 // update sent.
                 if (args.indexOf("--rsvp-open") >= 0 && form.readOnly) { form.openRsvpForTest(); return step++ }
@@ -15645,6 +15671,7 @@ Window {
             step++
         }
     }
+    property int meetingTabWait: 0
     TextInput { id: clipProbe; visible: false }
 
     // --thread-window-view=<post id> with --open-chat=<channel id>
@@ -18617,6 +18644,10 @@ Window {
         visible: rail.current === "calendar"
         onUpgradeRequested: window.openPlans(true)
         onNewEventTemplate: key => eventsView.newFromTemplate(key)
+        // A channel meeting's "+": Teams' Add a tab picker for the meeting
+        // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
+        // the meeting apps first); the tab goes on the meeting's post.
+        onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home)
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         events: backend.calendarJson ? JSON.parse(backend.calendarJson) : []
         teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
@@ -19696,19 +19727,31 @@ Window {
     }
     // Teams' Add a tab (the header's "+"): the picker, then the app's tab
     // configuration (Back returns to the picker).
+    /// A channel meeting's Add a tab: `home` is its post
+    /// ("<channel>;messageid=<post>"), where the tab goes.
+    function openMeetingTabPicker(home) {
+        const channel = home.split(";")[0]
+        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const t = teams.find(t => (t.channels || []).some(c => c.id === channel))
+        tabPicker.showTabs(home, "channelMeeting", t ? (t.thread_id || "") : "")
+    }
     AgentStore {
         id: tabPicker
-        onOpenApp: id => { tabPicker.close(); appDetails.show(id, { id: tabPicker.conversationId, channel: tabPicker.channel }) }
+        // (A channel meeting's app goes to its channel.)
+        readonly property bool meetingPost: kind === "channelMeeting"
+        onOpenApp: id => { tabPicker.close(); appDetails.show(id, { id: tabPicker.meetingPost ? tabPicker.conversationId.split(";")[0] : tabPicker.conversationId, channel: tabPicker.channel || tabPicker.meetingPost }) }
         onGetMoreApps: rail.current = "add"
         onManageApps: window.manageConversationApps(tabPicker.channel)
         onPickTabApp: app => {
             tabPicker.close()
+            tabConfig.meetingTeamThread = tabPicker.meetingPost ? tabPicker.teamThread : ""
             tabConfig.start(app, tabPicker.conversationId, tabPicker.channel ? conversation.teamId : "", tabPicker.channel)
         }
     }
     TabConfigDialog {
         id: tabConfig
-        teamThread: conversation.isChannel ? conversation.teamThread : ""
+        property string meetingTeamThread: ""
+        teamThread: meetingPost ? meetingTeamThread : conversation.isChannel ? conversation.teamThread : ""
         onBack: {
             if (backTo) { const a = backTo; rail.current = "add"; store.quickStartShow(a) }
             else tabPicker.reopen()

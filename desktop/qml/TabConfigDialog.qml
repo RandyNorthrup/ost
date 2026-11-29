@@ -56,6 +56,12 @@ Popup {
     /// Added from an event's Manage apps (Teams' dialog there has no Back
     /// and no post to the chat).
     property bool eventApp: false
+    /// Added to a channel meeting (its "+"): the tab goes on the meeting's
+    /// post ("<channel>;messageid=<post>"); Teams' dialog there has no
+    /// "Post to …" (winpc, 2026-11-29: only Back and Save), and the app's
+    /// page sees the meeting's channel.
+    readonly property bool meetingPost: conversationId.indexOf(";messageid=") > 0
+    readonly property string hostConversation: conversationId.split(";")[0]
     readonly property bool update: !!updating
     signal updated(string tabId)
     anchors.centerIn: Overlay.overlay
@@ -146,11 +152,11 @@ Popup {
     function save() {
         if (!valid || saving) return
         saving = true; failure = ""
-        if (website) backend.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked)
+        if (website) backend.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
         else configPage.item.requestSave()
     }
     function appSaved(settings) {
-        backend.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked)
+        backend.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
     }
     onOpened: urlField.forceActiveFocus()
     Connections {
@@ -252,7 +258,7 @@ Popup {
             // (settings.getSettings), as Teams answers them.
             hostTabSettings: root.update ? ({ entityId: root.updating.entity_id || "", contentUrl: root.updating.content_url || "", websiteUrl: root.updating.website_url || "", suggestedDisplayName: root.updating.name || "" }) : null
             hostTabId: root.update ? root.updating.id : ""
-            teamsHost: true; frameContext: "settings"; hostThread: root.conversationId; hostTeamThread: root.teamThread
+            teamsHost: true; frameContext: "settings"; hostThread: root.hostConversation; hostTeamThread: root.teamThread
             onHostEvent: (name, json) => {
                 if (name === "validity") root.appValid = JSON.parse(json).valid
                 else if (name === "settings") root.appSettings = JSON.parse(json)
@@ -339,7 +345,7 @@ Popup {
         x: 24.7; y: root.update ? 520.9 : 526.7; width: 550.7; height: 42
         Item {
             id: post
-            visible: !root.update && !root.eventApp
+            visible: !root.update && !root.eventApp && !root.meetingPost
             property bool checked: true
             y: 8; width: 56.7 - 24.7 + postLabel.implicitWidth + 12; height: 36
             Rectangle {

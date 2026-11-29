@@ -1,11 +1,11 @@
 ---
 id: TASK-0384
 title: Channel meeting page fields and RSVP as Teams
-status: To Do
+status: Done
 assignee:
-  - '@tcmK'
+  - '@tcmS'
 created_date: '2026-11-28T07:52:00Z'
-updated_date: '2026-11-29T22:22:00Z'
+updated_date: '2026-11-29T23:56:00Z'
 labels:
   - desktop
   - channels
@@ -31,7 +31,7 @@ Built so far: TASK-0381 made the organizer page editable, the bars as Teams (Can
 - [x] #2 The team-calendar page shows no attendee field, as Teams
 - [x] #3 A channel meeting invitation answers with Teams' single response menu
 - [x] #4 Rooms on a channel meeting show and can be removed as in Teams
-- [ ] #5 The organizer page's + (Add a tab) after the tabs works as Teams'
+- [x] #5 The organizer page's + (Add a tab) after the tabs works as Teams'
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -66,4 +66,17 @@ Built so far: TASK-0381 made the organizer page editable, the bars as Teams (Can
 - PR #95. Final harness build: OST Test 2's team page (no attendee field, the place as text, tabs Chat, Details, Recap, Meeting Whiteboard, Q&A) and ost-test1's Attendance tab (Teams' no-data picture and text) checked. Task stays In Progress for AC #5.
 
 - Codex review (PR #95), all fixed and resolved: rooms stay booked until the page knows them (and a chip removed meanwhile stays removed); Q&A and Whiteboard rebuild their address per meeting; chips keep clear of the Online meeting switch; the meeting board's lookup and save carry the channel post id; Whiteboard waits for the organizer; channel Breakout rooms people include the meeting's invitees. CI green; Codex has no findings on a5b94a3e.
+
+- TASK-0392 (tcmS) picks up AC #5; see that task for the research and the live check.
+
+- AC #5 done in TASK-0392 (tcmS): "+" on the organizer page opens Teams' Add an app picker for the meeting and adds the tab on the meeting's channel post, where Teams keeps it (verified both ways with Teams on winpc; the test tab was removed again).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Channel meeting pages as Teams desktop.
+
+- PR #95: the organizer page's Optional box, place chips (rooms with their free/busy, removable), meeting tabs with "+N", Teams' Tracking; the team-calendar page without an attendee field; an answered invitation's single "Accepted ▾" menu in Outlook's form.
+- TASK-0392's PR: the organizer page's "+" (Add a tab) opens Teams' picker for the meeting and adds the tab on the meeting's channel post, where Teams keeps it; added tabs show after the meeting tabs with Rename, About this tab and Remove.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -250,6 +250,42 @@ createPlatformTab):
   - Whiteboard (app `95de633a-…`): `https://app.whiteboard.microsoft.com/meeting?embed=1&meetingTitle={title}&tabStartTime={ms}&correlationId={uuid}&culture=en-us&enableReactApp=1&isInitiator=1&isEduUser=0&meetingId={base64 of 0#{thread}#0}&teamsEnvV2=prod&client=TeamsModern&userRole=Member&isEU=false&userId={oid}&userTenantId={tenant}&isNAAEnabled=true`
     (it goes on to the board's own address).
 
+## A channel meeting's tabs (its page's "+", measured 2026-11-29)
+On winpc as ost-test1, on the organizer's page of "Design review" (OST
+Test Team > General), with the WebView2 debugger:
+- The page's "+" follows the meeting tabs (Chat, Details, Scheduling
+  Assistant, Recap, Attendance, Meeting Whiteboard, Breakout rooms, Q&A)
+  and "+N": "Add a tab", 32 wide.
+- It opens the Add an app picker at once, launched as Teams'
+  ChannelMeetingSchedulingForm entry (bundle 539083 `T`): installationScope
+  Team, the team's id, `storeItemFeatures` the team-scope tabs with no
+  context or a meeting context (MeetingChat/MeetingDetails/
+  MeetingSidePanel/MeetingStage), `tabConfigurationData {messageId,
+  scope: "team"}` and `hoistMeetingOptimizedApps`: the grid in the
+  recently-used order, then (stable) the meeting apps first (module 828658
+  `v8`, 266405 `Uu`: a gallery tab in scope with a meeting context or the
+  side panel among its `meetingSurfaces`, or a static tab in scope with a
+  meeting context including meetingChatTab). Seen: Word, Whiteboard, Polly,
+  Polls, See all (OneNote, PowerPoint, Excel, Visio, Forms, SharePoint,
+  Workflows, Planner, Power BI, PDF, Website (Link), SharePoint Pages,
+  Power Apps).
+- The Website dialog is the chat's, named "Website (Link)", with no "Post
+  to …" checkbox (only Back and Save).
+- **Where the tab lives: the meeting's channel post.** Save sent
+  `PUT {chatsvc}/v1/users/ME/conversations/{channel}/messages/{post}/properties?name=tab::{guid}`
+  with `{"tab::{guid}": "<tab JSON>"}`, the JSON as a chat's website tab
+  (order 110000 for the first) with the name URI-encoded
+  (`"Website%20(Link)"`). The tab then came after Q&A ("+2": Q&A,
+  Website (Link)); a website tab opens in the browser, the page staying on
+  its tab.
+- Its chevron (beside its row under "+N") or right-click menu: Rename,
+  About this tab, Remove. Remove asks "Want to remove this tab?" / "The
+  Website (Link) tab will be permanently removed." and sends the same PUT
+  with `""`.
+- OST: `api::tab_add::meeting_post` (`<channel>;messageid=<post>`, the
+  tab home), `IcKind::TabChannelMeeting`, MeetingForm's "+" and added
+  tabs, MeetingTabDialog (Rename, Remove).
+
 ## OST status
 - [x] "+" in chats, meeting chats and channels; its look, tooltip and the
   channel's menu (Apps opens the picker).

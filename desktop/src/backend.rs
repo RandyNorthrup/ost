@@ -29112,6 +29112,11 @@ impl qobject::Backend {
 
     /// Load a conversation's tabs again (a channel's when `team` is set).
     fn reload_tabs(mut self: Pin<&mut Self>, team: &str, conversation: &str) {
+        // (A channel meeting's page reads its post's tabs itself: the
+        // calendar's "meetingTabs".)
+        if api::tab_add::meeting_post(conversation).is_some() {
+            return;
+        }
         if team.is_empty() {
             self.as_mut().chat_tabs_load(&QString::from(conversation));
         } else {
@@ -29149,6 +29154,7 @@ impl qobject::Backend {
         match kind {
             "channel" => api::store_content::IcKind::TabChannel,
             "meeting" => api::store_content::IcKind::TabMeeting,
+            "channelMeeting" => api::store_content::IcKind::TabChannelMeeting,
             _ => api::store_content::IcKind::TabChat,
         }
     }
@@ -32482,7 +32488,6 @@ impl qobject::Backend {
                 match op.as_str() {
                     "detail" => api::calendar::event_detail(&client, &s("calendar"), &s("id")).await,
                     // A channel meeting: is it in your calendar? {ical, start, end}.
-                    "haveIcal" => Ok(json!({ "ical": s("ical"), "found": api::calendar::have_ical_uid(&client, &s("ical"), &s("start"), &s("end")).await? })),
                     // A team calendar's meeting into yours: {group, id}.
                     "addToMyCalendar" => api::channel_meetings::add_to_my_calendar(&client, &s("group"), &s("id")).await.map(|_| json!({ "id": s("id") })),
                     // Outlook's event form: what it reads of the event
@@ -32826,6 +32831,14 @@ impl qobject::Backend {
                     "cancel" => {
                         api::calendar::cancel_meeting(&client, &args["event"], &s("teamId"), &s("note"), &s("scope")).await?;
                         Ok(json!({}))
+                    }
+                    // A channel meeting's added tabs ({home: "<channel>;messageid=<post>"}),
+                    // its post's tab properties, as Teams' meeting page lists them.
+                    "meetingTabs" => {
+                        let home = s("home");
+                        anyhow::ensure!(api::tab_add::meeting_post(&home).is_some(), "Not a channel meeting");
+                        let tabs = api::tab_add::chat_tabs(&client, &home).await?;
+                        Ok(json!({ "home": home, "tabs": tabs }))
                     }
                     "availability" => {
                         let people: Vec<(String, String)> = args["people"]

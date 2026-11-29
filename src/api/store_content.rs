@@ -757,6 +757,10 @@ pub enum IcKind {
     TabMeeting,
     /// Add a tab in a channel (`channelTab`).
     TabChannel,
+    /// Add a tab on a channel meeting's page (Teams' ChannelMeetingSchedulingForm
+    /// entry: team scope, its `storeItemFeatures` the team-scope tabs with
+    /// no context or a meeting's, and the meeting apps first).
+    TabChannelMeeting,
 }
 
 impl IcKind {
@@ -767,27 +771,27 @@ impl IcKind {
             IcKind::BotGroupChat => ["botgroupchat", "bot"],
             IcKind::BotTeam => ["botteam", "bot"],
             IcKind::TabChat | IcKind::TabMeeting => ["tabgroupchat", "tab"],
-            IcKind::TabChannel => ["tabteam", "tab"],
+            IcKind::TabChannel | IcKind::TabChannelMeeting => ["tabteam", "tab"],
         }
     }
     /// The install scope ("groupchat" or "team").
     pub fn scope(self) -> &'static str {
         match self {
-            IcKind::BotTeam | IcKind::TabChannel => "team",
+            IcKind::BotTeam | IcKind::TabChannel | IcKind::TabChannelMeeting => "team",
             _ => "groupchat",
         }
     }
     pub fn is_tab(self) -> bool {
         matches!(
             self,
-            IcKind::TabChat | IcKind::TabMeeting | IcKind::TabChannel
+            IcKind::TabChat | IcKind::TabMeeting | IcKind::TabChannel | IcKind::TabChannelMeeting
         )
     }
     /// The tab context an app's tab must list (when it lists any).
     pub fn tab_context(self) -> &'static str {
         match self {
             IcKind::TabChannel => "channeltab",
-            IcKind::TabMeeting => "meetingchattab",
+            IcKind::TabMeeting | IcKind::TabChannelMeeting => "meetingchattab",
             _ => "privatechattab",
         }
     }
@@ -795,12 +799,72 @@ impl IcKind {
     /// scope, or a tab (configurable or static) in the scope and context
     /// (Teams' `V`/`ie` filter, module 143369).
     pub fn supports(self, def: &serde_json::Value) -> bool {
+        // (Not a tab only for the meeting's stage: Teams' picker on
+        // "Design review" left Loop out, whose team tab is for ChannelTab
+        // and MeetingStage, while its channel picker lists Loop.)
+        if self == IcKind::TabChannelMeeting {
+            return MEETING_TAB_CONTEXTS[..3]
+                .iter()
+                .any(|c| tab_supports(def, self.scope(), c));
+        }
         if self.is_tab() {
             tab_supports(def, self.scope(), self.tab_context())
         } else {
             bot_supports(def, self.scope())
         }
     }
+}
+
+/// A meeting's tab contexts (Teams' module 266405: MeetingChatTab,
+/// MeetingDetailsTab, MeetingSidePanel, MeetingStage).
+pub const MEETING_TAB_CONTEXTS: [&str; 4] = [
+    "meetingchattab",
+    "meetingdetailstab",
+    "meetingsidepanel",
+    "meetingstage",
+];
+
+/// Whether an app is one Teams puts first on a meeting's Add a tab picker
+/// (module 266405 `Uu`, "meeting optimized"): a gallery (configurable) tab
+/// in `scope` with a meeting context or the side panel among its
+/// `meetingSurfaces`, or a static tab in `scope` with a meeting context
+/// that includes meetingChatTab.
+pub fn meeting_optimized(def: &serde_json::Value, scope: &str) -> bool {
+    let list = |t: &serde_json::Value, k: &str| -> Vec<String> {
+        t.get(k)
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str().map(str::to_lowercase))
+            .collect()
+    };
+    let in_scope = |t: &serde_json::Value| {
+        list(t, "scopes")
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(scope))
+    };
+    let meeting = |t: &serde_json::Value| {
+        list(t, "context")
+            .iter()
+            .any(|c| MEETING_TAB_CONTEXTS.contains(&c.as_str()))
+    };
+    let tabs = |k: &str| {
+        def.get(k)
+            .and_then(|l| l.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let gallery = ["galleryTabs", "configurableTabs"]
+        .iter()
+        .flat_map(|k| tabs(k))
+        .any(|t| {
+            in_scope(&t)
+                && (meeting(&t) || list(&t, "meetingSurfaces").iter().any(|s| s == "sidepanel"))
+        });
+    gallery
+        || tabs("staticTabs").iter().any(|t| {
+            in_scope(t) && meeting(t) && list(t, "context").iter().any(|c| c == "meetingchattab")
+        })
 }
 
 /// Whether an app has a tab for this scope and context: a configurable

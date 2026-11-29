@@ -125,14 +125,67 @@ Item {
     /// Whiteboard, Breakout rooms, Q&A (winpc as ost-test1, 2026-11-29),
     /// one read from its team's calendar Chat, Details, Recap, Meeting
     /// Whiteboard, Q&A (testpc2 as OST Test 2).
-    readonly property var tabNames: backend.personalAccount ? [["Details", qsTr("Details")]]
+    /// The tabs added with "+" come after them, in their order (keyed by
+    /// their ids).
+    readonly property var tabNames: (backend.personalAccount ? [["Details", qsTr("Details")]]
         : !existing ? [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
         : meetingTabs && readOnly ? [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Recap", qsTr("Recap")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")], ["Q&A", qsTr("Q&A")]]
         : [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
             .concat(meetingTabs ? [["Recap", qsTr("Recap")], ["Attendance", qsTr("Attendance")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")],
-                                   ["Breakout rooms", qsTr("Breakout rooms")], ["Q&A", qsTr("Q&A")]] : [])
+                                   ["Breakout rooms", qsTr("Breakout rooms")], ["Q&A", qsTr("Q&A")]] : []))
+        .concat(meetingTabs ? addedTabs.map(t => [t.id, t.name]) : [])
     readonly property bool meetingTabs: existing && !!channel && !outlookPage && !!event.join_url
-    function openTab(t) { if (t === "Chat") root.openChat(); else root.tab = t }
+    /// A channel meeting's added tabs (Teams' "+" keeps them on the
+    /// meeting's channel post: api::tab_add::meeting_post), as
+    /// api::tab_add::chat_tabs lists them.
+    property var addedTabs: []
+    /// Where they live: "<channel>;messageid=<post>".
+    readonly property string tabHome: meetingTabs && !!event.channel_id && !!event.channel_message_id ? event.channel_id + ";messageid=" + event.channel_message_id : ""
+    /// Teams' "+" (Add a tab) after the tabs: the organizer's page.
+    readonly property bool canAddTab: !!tabHome && !readOnly && !backend.personalAccount
+    /// "+" picked: Teams' Add a tab picker for the meeting (CalendarView
+    /// opens it).
+    signal addTabRequested(string home)
+    function loadAddedTabs() { if (tabHome) calendarCall("meetingTabs", { home: tabHome }) }
+    /// The tab "+" just added: it opens once listed, as Teams opens it.
+    property string pendingAddedTab: ""
+    onAddedTabsChanged: if (pendingAddedTab && addedTabs.some(t => t.id === pendingAddedTab)) { const id = pendingAddedTab; pendingAddedTab = ""; openTab(id) }
+    function addedTab(key) { return addedTabs.find(t => t.id === key) || null }
+    /// An added tab with a page of its own (an app's), shown in the page.
+    readonly property var hostedAddedTab: { const t = addedTab(tab); return t && !t.opens_in_browser && t.content_template ? t : null }
+    // A website tab opens in the browser (Teams: "This site will be added
+    // as a tab and open in a browser window."); the open tab stays.
+    function openTab(t) {
+        const added = addedTab(t)
+        if (added && added.opens_in_browser) { if (added.website_url) backend.openExternal(added.website_url); return }
+        if (t === "Chat") root.openChat(); else root.tab = t
+    }
+    /// An added tab's menu entry picked (its context menu's keys).
+    function addedTabAction(key, t) {
+        if (!t) return
+        if (key === "renameTab" || key === "removeTab")
+            meetingTabDialog.start(key === "renameTab" ? "rename" : "remove", t, tabHome, addedTabs.filter(x => x.id !== t.id).map(x => x.name))
+        else if (key === "aboutTab") meetingTabAbout.start(t)
+        else if (key === "goToWebsite" && t.website_url) backend.openExternal(t.website_url)
+        else if (key === "reloadTab" && hostedTabPage.item) hostedTabPage.item.reload()
+    }
+    function addedTabMenuItems(t) {
+        const icons = { renameTab: "edit-20", aboutTab: "info-20", removeTab: "delete-20", goToWebsite: "globe-20", reloadTab: "arrow-clockwise-20", expandTab: "arrow-maximize-20", updateTab: "settings-20" }
+        return (t.context_menu || []).map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
+    }
+    Connections {
+        target: backend
+        enabled: !!root.tabHome
+        // A tab added, renamed or removed here: the post's tabs read again.
+        function onChannelTabResultChanged() {
+            const r = JSON.parse(backend.channelTabResult || "{}")
+            const mine = r.op === "add" ? r.conversation === root.tabHome : root.addedTabs.some(t => t.id === r.tab)
+            if (!mine || !r.ok) return
+            if (r.op === "add") root.pendingAddedTab = r.tab
+            if (r.op === "remove" && root.tab === r.tab) root.tab = "Details"
+            root.loadAddedTabs()
+        }
+    }
     readonly property bool existing: mode !== "new"
     /// Your own event's page (not a channel meeting) is Outlook's event
     /// form on Teams desktop (winpc, 2026-11-23/24, CSS px): a 48 px title
@@ -434,6 +487,7 @@ Item {
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
+        addedTabs = []; pendingAddedTab = ""
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -496,6 +550,14 @@ Item {
         if (outlookEdit) Qt.callLater(() => titleInput.forceActiveFocus())
         loading = false
         availabilityWanted(allMails())
+        loadAddedTabs()
+    }
+    /// The event's Show as from its detail (a team calendar's meeting is
+    /// listed without it), unless edited.
+    function takeShowAs(v) {
+        const was = loading; loading = true
+        showAs = ({ free: "Free", tentative: "Tentative", busy: "Busy", oof: "Oof", workingElsewhere: "WorkingElsewhere" })[v] || showAs
+        loading = was
     }
     /// The invitees from the event's detail, for a page that opened without
     /// them (your channel meeting read from its team's calendar): its
@@ -531,12 +593,13 @@ Item {
         const lc = x => String(x || "").trim().toLowerCase()
         const out = places.map(p => Object.assign({}, p))
         for (const r of (list || []).filter(a => a.kind === "resource" && a.address)) {
-            if (out.some(p => lc(p.address) === lc(r.address))) continue
+            const known = out.find(p => lc(p.address) === lc(r.address))
+            if (known) { known.response = r.response || known.response || ""; continue }
             const p = out.find(p => !p.room && (lc(p.name) === lc(r.name) || lc(p.name) === lc(r.address)))
-            if (p) { p.address = r.address; p.room = true }
+            if (p) { p.address = r.address; p.room = true; p.response = r.response || "" }
             // (its chip removed meanwhile: the room comes off)
             else if (removedPlaces.indexOf(lc(r.name)) < 0 && removedPlaces.indexOf(lc(r.address)) < 0)
-                out.push({ name: r.name || r.address, address: r.address, room: true })
+                out.push({ name: r.name || r.address, address: r.address, room: true, response: r.response || "" })
         }
         setPlaces(out)
         if (!dirty) atLoad = Object.assign({}, atLoad, { location: location })
@@ -552,8 +615,8 @@ Item {
         const list = String(loc || "").split(";").map(n => n.trim()).filter(n => n).map(n => ({ name: n, address: "", room: false }))
         for (const r of (attendees || []).filter(a => a.kind === "resource" && a.address)) {
             const p = list.find(p => !p.room && (lc(p.name) === lc(r.name) || lc(p.name) === lc(r.address)))
-            if (p) { p.address = r.address; p.room = true }
-            else list.push({ name: r.name || r.address, address: r.address, room: true })
+            if (p) { p.address = r.address; p.room = true; p.response = r.response || "" }
+            else list.push({ name: r.name || r.address, address: r.address, room: true, response: r.response || "" })
         }
         return list
     }
@@ -719,6 +782,19 @@ Item {
     }
     function alias(mail) { return "(" + ((mail || "").split("@")[0] || "").toUpperCase() + ")" }
     function availability(mail) { return freeBusy[(mail || "").toLowerCase()] || "" }
+    /// A chip's free/busy as Teams' form shows it (its scheduling form's
+    /// getStatus, read from Teams' calendar bundle on winpc 2026-11-29):
+    /// on the organizer's page of a meeting whose times haven't changed, an
+    /// invitee (a room too) who accepted it shows Free, and one who answered
+    /// Tentative and is Tentative then shows Free (the meeting itself is
+    /// what makes them busy); otherwise their free/busy for the meeting's
+    /// time. (A booked room accepts, so its chip reads Free.)
+    function chipAvailability(p) {
+        const a = availability(p && p.address)
+        if (!a || mode !== "edit" || outlookPage || startAt.getTime() !== atLoad.start || endAt.getTime() !== atLoad.end) return a
+        const r = p.response || ""
+        return r === "accepted" || (r === "tentativelyAccepted" && a === "Tentative") ? "Free" : a
+    }
     function availabilityText(a) { return ({ Free: qsTr("Free"), Busy: qsTr("Busy"), Tentative: qsTr("Tentative"), Oof: qsTr("Away"), WorkingElsewhere: qsTr("Working elsewhere"), Unknown: qsTr("Unknown") })[a] || "" }
     function availabilityColor(a) { return a === "Free" ? theme.hc(outlookPage ? "#107C10" : "#237B4B", "#3FF23F") : a === "Busy" || a === "Oof" ? theme.hc("#C4314B", "#FFFFFF") : a === "Tentative" ? theme.hc("#8764B8", "#FFFFFF") : theme.textSecondary }
 
@@ -816,7 +892,7 @@ Item {
                 const names = root.tabNames
                 const sel = Math.max(0, names.map(n => n[0]).indexOf(root.tab))
                 const w = names.map((n, i) => (i === sel ? tabFontSel : tabFont).advanceWidth(n[1]) + 16)
-                const avail = headerButtons.x - tabRow.x - 10
+                const avail = headerButtons.x - tabRow.x - 10 - (root.canAddTab ? 32 : 0)
                 if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
                 let budget = avail - tabFont.advanceWidth("+" + names.length) - 4 - w[sel]
                 const shown = [sel]
@@ -845,6 +921,14 @@ Item {
                     Rectangle { visible: tabItem.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 3; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: theme.brand }
                     HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.openTab(tabItem.modelData[0]) }
+                    // An added tab's menu on a right click (Rename, About
+                    // this tab, Remove).
+                    readonly property var added: root.addedTab(modelData[0])
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        enabled: !!tabItem.added
+                        onTapped: (ev) => { addedTabMenu.tab = tabItem.added; addedTabMenu.parent = tabItem; addedTabMenu.x = ev.position.x; addedTabMenu.y = ev.position.y; addedTabMenu.open() }
+                    }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: on
@@ -860,12 +944,46 @@ Item {
                 TapHandler { onTapped: tabMoreMenu.open() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("%1 more tabs.").arg(tabRow.hidden.length)
+                // (An added tab has its menu beside its row: Teams'
+                // tab-item-with-submenu, the name then a chevron.)
                 MenuPopup {
                     id: tabMoreMenu
                     x: 5; y: parent.height + 5
-                    items: tabRow.hidden.map(i => ({ label: root.tabNames[i][1] }))
+                    items: tabRow.hidden.map(i => {
+                        const t = root.addedTab(root.tabNames[i][0])
+                        const m = t ? root.addedTabMenuItems(t) : []
+                        return m.length ? { label: root.tabNames[i][1], submenu: m, split: true } : { label: root.tabNames[i][1] }
+                    })
                     onPicked: k => root.openTab(root.tabNames[tabRow.hidden[k]][0])
+                    onSubPicked: (k, sub) => { const t = root.addedTab(root.tabNames[tabRow.hidden[k]][0]); if (t) root.addedTabAction(t.context_menu[sub].key, t) }
                 }
+            }
+            // "+" (Teams' add-tab-button after the tabs and "+N", measured on
+            // winpc 2026-11-29 on a channel meeting's page: 32 wide, the 20
+            // px AddSquare in #424242, hovered the filled glyph in brand;
+            // "Add a tab"): Teams' Add a tab picker for the meeting.
+            Item {
+                id: addTabButton
+                visible: root.canAddTab
+                y: 2; width: 32; height: 56.33
+                FluentIcon {
+                    anchors.centerIn: parent
+                    name: addTabHover.hovered ? "add-square-20-filled" : "add-square-20"; size: 20
+                    color: addTabHover.hovered ? theme.brand : theme.textStrong
+                }
+                HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.addTabRequested(root.tabHome) }
+                ToolTip.visible: addTabHover.hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Add a tab")
+                Accessible.role: Accessible.PageTab
+                Accessible.name: qsTr("Add a tab")
+            }
+            MenuPopup {
+                id: addedTabMenu
+                property var tab: null
+                items: tab ? root.addedTabMenuItems(tab) : []
+                onPicked: i => root.addedTabAction(addedTabMenu.tab.context_menu[i].key, addedTabMenu.tab)
             }
         }
         Row {
@@ -1428,8 +1546,8 @@ Item {
                                     required property var modelData
                                     required property int index
                                     name: modelData.name; mail: modelData.address
-                                    status: root.availabilityText(root.availability(modelData.address))
-                                    statusColor: root.availabilityColor(root.availability(modelData.address))
+                                    status: root.availabilityText(root.chipAvailability(modelData))
+                                    statusColor: root.availabilityColor(root.chipAvailability(modelData))
                                     removable: !root.readOnly && !root.attendeesLocked
                                     onRemove: root.required = root.required.filter((_, j) => j !== index)
                                 }
@@ -1491,8 +1609,8 @@ Item {
                                     required property var modelData
                                     required property int index
                                     name: modelData.name; mail: modelData.address
-                                    status: root.availabilityText(root.availability(modelData.address))
-                                    statusColor: root.availabilityColor(root.availability(modelData.address))
+                                    status: root.availabilityText(root.chipAvailability(modelData))
+                                    statusColor: root.availabilityColor(root.chipAvailability(modelData))
                                     removable: !root.readOnly && !root.attendeesLocked
                                     onRemove: root.optional = root.optional.filter((_, j) => j !== index)
                                 }
@@ -1774,7 +1892,7 @@ Item {
                             FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: locChip.modelData.room ? "conference-room-20" : "location-20"; size: 20; color: theme.textStrong }
                             Text { x: 33; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; text: locChip.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                             Text { x: 33; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; text: root.placeStatus(locChip.modelData); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                                   color: locChip.modelData.room ? root.availabilityColor(root.availability(locChip.modelData.address)) : theme.textStrong }
+                                   color: locChip.modelData.room ? root.availabilityColor(root.chipAvailability(locChip.modelData)) : theme.textStrong }
                             Item {
                                 visible: locArea.removable
                                 anchors.right: parent.right; width: 30; height: parent.height
@@ -2740,6 +2858,28 @@ Item {
             + "&teamsEnvV2=prod&client=TeamsModern&userRole=Member&isEU=false&userId=" + encodeURIComponent(backend.userOid)
             + "&userTenantId=" + encodeURIComponent(backend.tenantId() || "") + "&isNAAEnabled=true"
     }
+    // An added app tab's page (its app's content page, hosted as a
+    // channel's app tab is, for the meeting's channel).
+    Loader {
+        id: hostedTabPage
+        readonly property string key: root.hostedAddedTab ? root.tabHome + "|" + root.hostedAddedTab.id : ""
+        property var shown: null
+        onKeyChanged: { active = false; shown = root.hostedAddedTab; active = !!key }
+        active: false
+        visible: active
+        z: 10
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        sourceComponent: WebApp {
+            showHeader: false; teamsHost: true
+            appName: hostedTabPage.shown.name; appId: hostedTabPage.shown.app_id
+            hostContext: ({ entityId: hostedTabPage.shown.entity_id, subEntityId: "" })
+            hostThread: root.meetingThread; hostTabId: hostedTabPage.shown.id
+            location: root.event.subject || ""
+            homeTemplate: hostedTabPage.shown.content_template
+        }
+    }
+    MeetingTabDialog { id: meetingTabDialog; onAbout: t => meetingTabAbout.start(t) }
+    TabAboutDialog { id: meetingTabAbout }
     Rectangle {
         id: meetingTabPage
         visible: root.meetingTabs && ["Recap", "Attendance", "Meeting Whiteboard", "Breakout rooms", "Q&A"].indexOf(root.tab) >= 0
@@ -3125,7 +3265,7 @@ Item {
     }
     /// A place chip's second line: a room's free/busy, else "Unknown"
     /// (Teams' form has no free/busy for a typed place).
-    function placeStatus(p) { return (p.room ? availabilityText(availability(p.address)) : "") || qsTr("Unknown") }
+    function placeStatus(p) { return (p.room ? availabilityText(chipAvailability(p)) : "") || qsTr("Unknown") }
     function commitLocation() {
         const t = locationInput.text.trim()
         if (!t) return
@@ -3864,7 +4004,8 @@ Item {
     // ── harness ─────────────────────────────────────────────────────
     /// The channel meeting page as drawn (--channel-meeting-page-test).
     function pageStateForTest() {
-        return { tabs: tabRow.fit.map(i => tabNames[i][0]), moreTabs: tabRow.hidden.map(i => tabNames[i][0]), tab: tab,
+        return { tabs: tabRow.fit.map(i => tabNames[i][0]), moreTabs: tabRow.hidden.map(i => tabNames[i][0]), tab: tab, addTab: addTabButton.visible,
+                 added: addedTabs.map(t => t.name),
                  attendeeField: attendeeField.visible, optionalLabel: showOptional, required: required.map(p => p.name), optional: optional.map(p => p.name),
                  places: places.map(p => p.name + (p.room ? " [room " + p.address + ", " + placeStatus(p) + "]" : " [" + placeStatus(p) + "]")),
                  organizer: organizerName, tracking: { required: trackSorted(trackPeople.filter(p => p.kind !== "optional")).map(p => (p.name || p.address) + ": " + trackAnswer(p.response)),
@@ -3872,6 +4013,8 @@ Item {
                      rooms: trackRooms.map(p => p.name + ": " + trackAnswer(p.response)) },
                  outlook: outlookPage, answered: outlookAnswer, bar: primaryLabel, dirty: dirty }
     }
+    function addedTabActionForTest(key, t) { addedTabAction(key, t) }
+    function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
     /// An answered invitation's response menu (Accepted ▾), opened.
     function openRsvpForTest() { obAnswer.clicked() }
