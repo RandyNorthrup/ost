@@ -234,6 +234,7 @@ Window {
     /// winpc 2026-11-27: "Microsoft Teams meeting" over the title field,
     /// no time, and Phone audio offered from the meeting's dial-in).
     function openMeetNowLink(url, subj) {
+        fromLink = false
         meetNow = true; meetChannel = ""; joinUrl = url; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
@@ -243,8 +244,13 @@ Window {
         show(); raise(); requestActivate()
         titleField.forceActiveFocus(); titleField.cursorPosition = titleField.text.length
     }
+    function changeAccountForTest(on) { if (on) accountsDialog.open(); else accountsDialog.close() }
+    /// Opened from a meeting link (Teams free's "Meeting join" window):
+    /// the account card at the top, with Change (`accountCard`).
+    property bool fromLink: false
     function openFor(url, subj, start, end) {
-        meetNow = false; meetChannel = ""; titleFromDetails = false
+        meetNow = false; meetChannel = ""; titleFromDetails = false; fromLink = false
+        accountsDialog.close()
         joinUrl = url; subject = subj
         startTime = start ? new Date(start) : new Date()
         endTime = end ? new Date(end) : new Date()
@@ -315,10 +321,151 @@ Window {
     }
     Rectangle { anchors.fill: parent; color: theme.pane }
 
+    // Teams free's account card, when a meeting link opened the pre-join
+    // (Teams 26304, a teams.live.com/meet link clicked in a chat, testpc2
+    // 2026-11-29): a card hanging from the top, centred (shadow4, radius 4
+    // at the bottom), sized to its content: your picture (40) 13 in, your
+    // name (14/20 semibold) and address (12/16) 12 after it, and "Change"
+    // (12, brand, underlined) 12 after them and 13 from the right edge.
+    // Change opens "Change account or org" (accountsDialog).
+    FluentSurface {
+        id: accountCard
+        visible: win.fromLink && !win.lobby
+        depth: 4; radius: 4
+        color: theme.surface
+        y: -4
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -win.sidePaneW / 2
+        width: 13 + 40 + 12 + Math.max(cardName.implicitWidth, cardMail.implicitWidth) + 12 + changeLink.implicitWidth + 13
+        height: 65 + 4
+        z: 2
+        Avatar {
+            x: 13; y: 4 + 12.5; size: 40
+            name: backend.userName || "?"; photoId: "me"
+        }
+        Column {
+            x: 65; y: 4 + 14
+            Text { id: cardName; text: backend.userName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { id: cardMail; text: backend.userMail; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        }
+        Text {
+            id: changeLink
+            x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 2 + 1
+            text: qsTr("Change")
+            font.family: theme.font; font.pixelSize: 12; font.underline: true
+            color: changeHover.hovered ? theme.brandHover : theme.brand
+            HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: accountsDialog.open() }
+            Accessible.role: Accessible.Link
+            Accessible.name: qsTr("Change account or org")
+            Accessible.onPressAction: accountsDialog.open()
+        }
+    }
+    // "Change account or org" (Teams 26304, 2026-11-29): a 440 x 540
+    // dialog over the dimmed window, its title (24/32 bold) centred 51
+    // down, the close button at the top right; the accounts on this device
+    // (picture 40 at 88, the name and address 14/20 after it, 66 apart)
+    // from 126; then "Add another account" (a brand circle of 40 with the
+    // person-add glyph, the words 14/20 semibold in brand) 399 down.
+    // Teams also lists your work accounts and "or" / "Join without signing
+    // in"; OST joins a Teams (free) meeting only with your personal
+    // account and has no anonymous join, so they aren't offered.
+    QC.Popup {
+        id: accountsDialog
+        parent: QC.Overlay.overlay
+        modal: true; dim: true
+        x: (win.width - width) / 2; y: (win.height - height) / 2
+        width: 440; height: 540; padding: 0
+        QC.Overlay.modal: Rectangle { color: theme.pick("#66000000", "#99000000", "#CC000000") }
+        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        property var accounts: []
+        onOpened: {
+            let others = []
+            try { others = JSON.parse(backend.otherAccountsJson()) } catch (e) {}
+            const me = { profile: "", me: true, name: backend.userName, upn: backend.userMail, personal: backend.personalAccount }
+            // Only the accounts that can join it: a Teams (free) meeting
+            // is joined with your personal account (a work account hands
+            // its link to it).
+            // (In the order they were added, as Teams lists them.)
+            const can = others.filter(a => !!a.personal === !!backend.personalAccount)
+            accounts = can.filter(a => a.before).concat([me], can.filter(a => !a.before))
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter; y: 51
+            text: qsTr("Change account or org")
+            font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold
+            lineHeight: 32; lineHeightMode: Text.FixedHeight
+            color: theme.text
+            Accessible.role: Accessible.Heading; Accessible.name: text
+        }
+        BarButton {
+            x: parent.width - 20 - width; y: 16
+            icon: "dismiss-20"; tip: qsTr("Close")
+            onClicked: accountsDialog.close()
+            Accessible.role: Accessible.Button; Accessible.name: tip
+        }
+        Column {
+            x: 76; y: 126; width: parent.width - 152
+            spacing: 0
+            Repeater {
+                model: accountsDialog.accounts
+                Rectangle {
+                    id: acct
+                    required property var modelData
+                    width: parent.width; height: 66; radius: 4
+                    color: acctHover.hovered ? theme.rowHover : "transparent"
+                    Avatar {
+                        x: 12; anchors.verticalCenter: parent.verticalCenter; size: 40
+                        name: acct.modelData.name || acct.modelData.upn || "?"
+                        photoId: acct.modelData.me ? "me" : (acct.modelData.objectId || "")
+                    }
+                    Column {
+                        x: 64; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 76
+                        Text { width: parent.width; elide: Text.ElideRight; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acct, theme.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; text: acct.modelData.upn || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acct, theme.textSecondary) }
+                    }
+                    HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler {
+                        onTapped: {
+                            accountsDialog.close()
+                            if (acct.modelData.me) return
+                            // That account's window joins it.
+                            backend.openLinkInAccount(acct.modelData.profile, win.joinUrl)
+                            win.cancel()
+                        }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: (acct.modelData.name || "") + " " + (acct.modelData.upn || "")
+                }
+            }
+        }
+        Rectangle {
+            id: addAccountRow
+            x: 76; y: 399; width: parent.width - 152; height: 52; radius: 4
+            color: addHover.hovered ? theme.rowHover : "transparent"
+            Rectangle {
+                x: 6; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 40; radius: 20
+                color: theme.brandFill
+                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 20; color: theme.onFill(parent, "white") }
+            }
+            Text {
+                x: 58; anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Add another account")
+                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: theme.brand
+            }
+            HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: { accountsDialog.close(); backend.addAccount() } }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Add another account")
+        }
+    }
+
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
-        y: 73
+        // (Under the account card when it shows.)
+        y: accountCard.visible ? accountCard.height - 4 + 24 : 73
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter

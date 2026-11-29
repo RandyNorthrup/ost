@@ -289,31 +289,40 @@ Item {
             }
         }
 
-        // Empty: Teams free's lines.
+        // Empty: Teams free's picture (192, its person-toggle-on for All
+        // contacts and person-hint for Active now, light or dark), its
+        // heading 10 under it (16/22 bold), the line 10 under that (14/20)
+        // and Sync device contacts 30 under that, centred under the header
+        // (teams.live.com and Teams 26304, 2026-11-29).
         Column {
             visible: !root.busy && !root.data_.error && root.shown.length === 0
-            anchors.centerIn: parent; anchors.verticalCenterOffset: 30
-            spacing: 12
+            // (Centred under the 61 px header.)
+            anchors.centerIn: parent; anchors.verticalCenterOffset: 30.5
+            spacing: 10
             readonly property bool searching: root.keyword.trim().length > 0
-            Rectangle {
+            Image {
+                visible: !parent.searching
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 160; height: 160; radius: 24
-                color: theme.brandTint
-                FluentIcon { anchors.centerIn: parent; name: root.view === "active" ? "checkmark-circle-20" : "book-contacts-32"; size: 96; color: theme.brand }
+                width: 192; height: 192
+                sourceSize: Qt.size(384, 384)
+                smooth: true; mipmap: true
+                source: "../assets/illustrations/person-" + (root.view === "active" ? "hint" : "toggle-on") + (theme.dark ? "-d" : "-l") + "-standard.png"
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: parent.searching ? qsTr("No results found for '%1'").arg(root.keyword.trim())
                     : root.view === "active" ? qsTr("No active contacts at this time") : qsTr("Bring your contacts with you")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                lineHeight: 22; lineHeightMode: Text.FixedHeight
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: parent.searching ? qsTr("They may not be in your contacts yet. Try expanding your search to all of Teams.")
                     : root.view === "active" ? qsTr("Check back later!") : qsTr("Sync your device contacts, or invite folks to Teams.")
                 font.family: theme.font; font.pixelSize: 14; color: theme.text
+                lineHeight: 20; lineHeightMode: Text.FixedHeight
             }
-            Item { width: 1; height: 12; visible: syncButton.visible }
+            Item { width: 1; height: 10; visible: syncButton.visible }
             Rectangle {
                 id: syncButton
                 visible: !parent.searching && root.view === "all"

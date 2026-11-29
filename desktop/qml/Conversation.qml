@@ -919,8 +919,24 @@ Rectangle {
     readonly property bool chatRequest: (!!(chatEntry && chatEntry.request) || root.requestLookForTest) && !root.requestAnswered[root.chatId]
     /// Test hook: show the request pane for an answered chat (layout checks).
     property bool requestLookForTest: false
-    /// Requests answered here, until the chat list catches up.
+    /// Requests answered here, until the chat list catches up (then
+    /// forgotten: the chat can become a request again, when the other
+    /// person deletes you and writes).
     property var requestAnswered: ({})
+    Connections {
+        target: backend
+        function onChatsJsonChanged() {
+            const ids = Object.keys(root.requestAnswered)
+            if (ids.length === 0) return
+            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+            const d = {}
+            for (const id of ids) {
+                const c = chats.find(x => x.id === id)
+                if (c && c.request) d[id] = root.requestAnswered[id]
+            }
+            if (Object.keys(d).length !== ids.length) root.requestAnswered = d
+        }
+    }
     /// The Teams free person a 1:1 request or chat is with.
     readonly property var externalPerson: root.consumerMembers.length > 0 ? root.consumerMembers[0]
         : ({ mri: root.chatPhotoId, name: root.chatName, mail: "" })
@@ -3728,6 +3744,8 @@ Rectangle {
                 UrlPreviewCard {
                     visible: !!bubble.urlPreview
                     x: bubble.pad; y: bubble.showBody ? body.y + bubble.bodyH + 6 : 8
+                    // Inside the bubble, as Teams keeps it in a narrow one.
+                    width: Math.min(460, bubble.width - 2 * bubble.pad)
                     preview: bubble.urlPreview
                     clickable: true
                     removable: msg.mine

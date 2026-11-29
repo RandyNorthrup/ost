@@ -108,7 +108,8 @@ use anyhow::Result;
 
 // Re-export data types for TUI integration
 pub use chat::{
-    ChatInfo, MessageInfo, bot_chat, cfet_threads, known_one_on_one_thread, set_messaging_disabled,
+    ChatInfo, ChatRefused, MessageInfo, bot_chat, cfet_threads, is_chat_refused,
+    known_one_on_one_thread, set_messaging_disabled,
 };
 pub use me::UserInfo;
 pub use presence::PresenceInfo;

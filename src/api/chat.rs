@@ -1565,15 +1565,23 @@ pub async fn start_personal_chat(
         .http()
         .post(&url)
         .header("x-ms-client-type", "cdlworker");
-    let v: serde_json::Value = client
+    let resp = client
         .middle_tier_auth(req, &token)
         .json(&body)
         .send()
-        .await?
-        .error_for_status()
-        .context("New chat")?
-        .json()
         .await?;
+    // The groups service refuses some chats (403 "ChatService request
+    // failed": OST Personal 1 with any work user, 2026-11-29, on
+    // teams.live.com too, which shows its message as "Failed to send.").
+    if resp.status() == reqwest::StatusCode::FORBIDDEN {
+        let text = resp.text().await.unwrap_or_default();
+        tracing::warn!(
+            "new chat refused: 403 {}",
+            text.chars().take(200).collect::<String>()
+        );
+        return Err(ChatRefused.into());
+    }
+    let v: serde_json::Value = resp.error_for_status().context("New chat")?.json().await?;
     let id = v
         .pointer("/value/threadId")
         .and_then(|i| i.as_str())
@@ -1587,6 +1595,26 @@ pub async fn start_personal_chat(
         tracing::debug!("contact not added: {e:#}");
     }
     Ok(id)
+}
+
+/// Teams free's groups service refused to make the chat (403): Teams free
+/// shows the first message as "Failed to send." (with Retry and Delete) in
+/// the new conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatRefused;
+
+impl std::fmt::Display for ChatRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Failed to send.")
+    }
+}
+
+impl std::error::Error for ChatRefused {}
+
+/// Whether an error is the groups service refusing a new chat
+/// (`ChatRefused`).
+pub fn is_chat_refused(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<ChatRefused>().is_some())
 }
 
 /// Add someone to a personal account's contacts (Teams free's
@@ -1687,6 +1715,14 @@ mod group_chat_tests {
         assert_eq!(b["members"][1]["id"], "8:orgid:bbbb");
         assert_eq!(b["properties"]["topic"], "Team");
         assert_eq!(b["properties"]["threadType"], "chat");
+    }
+
+    #[test]
+    fn a_refused_new_chat_is_told_apart() {
+        let refused = anyhow::Error::from(ChatRefused).context("New chat");
+        assert!(is_chat_refused(&refused));
+        assert_eq!(ChatRefused.to_string(), "Failed to send.");
+        assert!(!is_chat_refused(&anyhow::anyhow!("403 Forbidden")));
     }
 
     #[test]

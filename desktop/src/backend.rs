@@ -2486,6 +2486,11 @@ pub mod qobject {
         /// create_group_chat made the chat and opened it.
         #[qsignal]
         fn group_chat_created(self: Pin<&mut Backend>, id: QString);
+        /// Teams free's groups service refused a new chat (a personal
+        /// account's start_external_chat or create_group_chat): its first
+        /// message shows as "Failed to send." in the new chat form.
+        #[qsignal]
+        fn new_chat_refused(self: Pin<&mut Backend>);
         /// create_meeting_private_chat made the group chat for a meeting
         /// chat tab (`oids` as asked; `chat_id` empty when it failed).
         #[qsignal]
@@ -7491,6 +7496,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 // A chat request (Teams' "… wants to chat with you"), and
                 // a chat with someone on Teams free (External).
                 "request": c.request,
+                "requestListed": request_listed(&c.id, c.request),
                 "inviter": c.inviter,
                 "inviterName": c.inviter_name,
                 "external": c.external,
@@ -7724,7 +7730,53 @@ fn emoticon_files() -> &'static std::sync::Mutex<HashMap<String, String>> {
 /// profile's go with it.
 const OUTBOX_STEM: &str = "outbox";
 const DRAFTS_STEM: &str = "drafts";
-const PROFILE_STATE_STEMS: [&str; 2] = [OUTBOX_STEM, DRAFTS_STEM];
+const REQUESTS_STEM: &str = "chat-requests";
+const PROFILE_STATE_STEMS: [&str; 3] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM];
+
+/// The chat requests you answered here, by chat id ("Accepted" or
+/// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
+/// in its own store (the chat service refuses that property), and its chat
+/// list (shared worker `recentsChats` with
+/// enableChatRequestAcceptCommanding) still lists a chat that turns into a
+/// request again (the other person deleted you, then wrote) when you had
+/// accepted it before: in bold with "New message", besides the Requests
+/// row. A request you never answered is listed under Requests only.
+/// Kept in the account's `chat-requests.json` (`state_file`).
+fn answered_requests() -> &'static std::sync::Mutex<HashMap<String, String>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, String>>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let read = std::fs::read(state_file(REQUESTS_STEM))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok())
+            .unwrap_or_default();
+        std::sync::Mutex::new(read)
+    })
+}
+
+/// Remember how you answered a chat request (`answered_requests`).
+fn remember_request_answer(chat_id: &str, status: &str) {
+    let Ok(mut m) = answered_requests().lock() else {
+        return;
+    };
+    m.insert(chat_id.to_string(), status.to_string());
+    let path = state_file(REQUESTS_STEM);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(b) = serde_json::to_vec(&*m)
+        && let Err(e) = std::fs::write(&path, b)
+    {
+        tracing::warn!("couldn't save {}: {e}", path.display());
+    }
+}
+
+/// Whether a chat request is listed in Chats too (`answered_requests`).
+fn request_listed(chat_id: &str, request: bool) -> bool {
+    request
+        && answered_requests()
+            .lock()
+            .is_ok_and(|m| m.get(chat_id).is_some_and(|s| s == "Accepted"))
+}
 
 /// An account's own state file: `$XDG_STATE_HOME/ost/<stem>.json` for the
 /// first account, `<stem>-<profile>.json` for another account's profile
@@ -20303,6 +20355,7 @@ impl qobject::Backend {
                         this.as_mut().group_chat_created(QString::from(id.as_str()));
                         this.as_mut().reload_chats();
                     }
+                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
                     Err(e) => this
                         .as_mut()
                         .set_status_text(QString::from(short_error(&e).as_str())),
@@ -23289,6 +23342,16 @@ impl qobject::Backend {
             .await;
             let _ = qt.queue(move |mut this| {
                 let ok = result.is_ok();
+                if ok {
+                    remember_request_answer(
+                        &chat_id,
+                        if action == "block" {
+                            "Blocked"
+                        } else {
+                            "Accepted"
+                        },
+                    );
+                }
                 if let Err(e) = &result {
                     tracing::warn!("chat request {action}: {}", short_error(e));
                     this.as_mut()
@@ -23302,6 +23365,7 @@ impl qobject::Backend {
                 {
                     // Shown at once; the reload confirms it.
                     c["request"] = json!(false);
+                    c["requestListed"] = json!(false);
                     if action == "block" {
                         c["hidden"] = json!(true);
                     }
@@ -26336,6 +26400,7 @@ impl qobject::Backend {
                         this.as_mut().group_chat_created(QString::from(id.as_str()));
                         this.as_mut().reload_chats();
                     }
+                    Err(e) if api::is_chat_refused(&e) => this.as_mut().new_chat_refused(),
                     Err(e) => this
                         .as_mut()
                         .set_status_text(QString::from(short_error(&e).as_str())),
@@ -30877,7 +30942,10 @@ impl qobject::Backend {
                 this.as_mut().set_contacts_busy(false);
                 let text = match result {
                     Ok(v) => v.to_string(),
-                    Err(e) => json!({ "error": short_error(&e) }).to_string(),
+                    Err(e) => {
+                        tracing::warn!("contacts: {}", short_error(&e));
+                        json!({ "error": short_error(&e) }).to_string()
+                    }
                 };
                 this.as_mut()
                     .set_contacts_json(QString::from(text.as_str()));

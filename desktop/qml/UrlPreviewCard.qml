@@ -11,7 +11,8 @@ import QtQuick.Effects
 //     at its end for the sender;
 //   - the description (12/16, two lines);
 //   - the link's host name (12/16, NeutralForeground3) at the bottom.
-// In a message the whole card opens the link.
+// In a message the whole card opens the link. A bubble narrower than the
+// card narrows it to fit (Teams shrinks the body; its picture stays 120).
 Item {
     id: card
     /// {url, title, description, thumbnail, enabled}
@@ -65,11 +66,12 @@ Item {
             }
         }
         Rectangle {
-            x: 120; width: 340; height: 96
+            id: cardBody
+            x: 120; width: card.width - 120; height: 96
             color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
             Text {
                 visible: !!card.title
-                x: 12; y: 8; width: card.removable ? (card.expandable ? 252 : 284) : 316; height: 20
+                x: 12; y: 8; width: cardBody.width - 24 - (card.removable ? (card.expandable ? 64 : 32) : 0); height: 20
                 verticalAlignment: Text.AlignVCenter
                 text: card.title
                 elide: Text.ElideRight; maximumLineCount: 1
@@ -78,7 +80,7 @@ Item {
             }
             Item {
                 visible: card.expandable && !!card.title
-                x: 276; y: 8; width: 20; height: 20
+                x: cardBody.width - 64; y: 8; width: 20; height: 20
                 FluentIcon { anchors.centerIn: parent; name: "arrow-maximize-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.expandRequested() }
@@ -87,7 +89,7 @@ Item {
             }
             Item {
                 visible: card.removable && !!card.title
-                x: 308; y: 8; width: 20; height: 20
+                x: cardBody.width - 32; y: 8; width: 20; height: 20
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.removeRequested() }
@@ -96,14 +98,14 @@ Item {
             }
             Text {
                 visible: !!card.description
-                x: 12; y: card.title ? 28 : 8; width: 316
+                x: 12; y: card.title ? 28 : 8; width: cardBody.width - 24
                 text: card.description
                 wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 2
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: theme.text
             }
             Text {
-                x: 12; y: 96 - 8 - 16; width: 316; height: 16
+                x: 12; y: 96 - 8 - 16; width: cardBody.width - 24; height: 16
                 text: card.host
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight

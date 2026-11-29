@@ -435,6 +435,30 @@ are the `ac2p-*` files in the same folder.
    People (Delete, "Delete this person?"), Personal 2's next message made
    the 1:1 a request for Personal 1. Accept on each side made them contacts
    again.
+   **Which requests Chats lists (2026-11-29, TASK-0389).** Teams' worker
+   leaves chat requests (`relationshipState.inQuarantine`) out of the
+   Chats list (`recentsChats` with `excludeChatRequests`) unless the chat's
+   `interopconversationstatus` is "Accepted" (enableChatRequestAcceptCommanding).
+   Teams writes that status only to its own store when you press Accept
+   (the chat service refuses it), so the chat Personal 2 had accepted on
+   that desktop stayed in Chats in bold with "New message" when it became a
+   request again, besides the Requests row. A request never accepted in
+   that client is listed under Requests only: teams.live.com as Personal 1,
+   after Personal 1 deleted Personal 2 and Personal 2 wrote, showed the
+   Requests row (1) and no row in Chats after a reload (status "None" in its
+   store). Teams free's pictures: the request view's chat bubbles (256 px)
+   and the Requests pane's picture (192) are Teams' hashed assets
+   c9cfb41f…/3c72ecd6… and 09133464…/702a32e3… (light/dark); People's are
+   evergreen `person-toggle-on` and `person-hint` (192).
+   **A refused new chat (2026-11-29).** Personal 1 still can't start a chat
+   with any work user, on teams.live.com too: the groups service answers
+   Teams' own `POST /api/groups/v1/threads` (sticky 1:1) with 403
+   `{"error": {"message": "ChatService request failed"}}`, so it is
+   account-side. Teams free then shows the conversation (the person's
+   header with their address, "Now chatting with {name}", "{name} is in
+   your contacts", the time) with the message in a red bubble under
+   "Failed to send.", Retry and Delete at its left and the red warning at
+   its right; the chat list keeps "{name} / Draft" until a reload.
 10. **Chat with ost-test accounts. Verified (started by the personal
     user).** Work side: header "OST Personal 2" with an **External** badge,
     "Calling isn't available in this chat." on the call button, a banner
