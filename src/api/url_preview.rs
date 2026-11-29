@@ -157,13 +157,16 @@ fn percent_decode(s: &str) -> Option<String> {
 }
 
 /// Asks Teams' URL preview service for a link's preview (`richInfo`, then
-/// `info`); None when it has no valid one.
+/// `info`); None when it has no valid one. Teams free's region GTMs have no
+/// `urlpV2`, only the older `urlp` (`https://urlp.asm.skype.com`), which
+/// Teams free uses as its preview service.
 pub async fn fetch(client: &TeamsClient, url: &str) -> Result<Option<UrlPreview>> {
     if excluded(url) {
         return Ok(None);
     }
     let base = client
         .region_endpoint("urlpV2")
+        .or_else(|| client.region_endpoint("urlp"))
         .context("No URL preview service for this account")?;
     let base = base.trim_end_matches('/');
     let q = encode(&query_url(url));

@@ -63,7 +63,7 @@ Window {
     function findRooms() {
         room = null
         try { rooms = JSON.parse(backend.roomDevices()) } catch (e) { rooms = { devices: [], select: null, suggest: false } }
-        if (rooms.select) pickRoom(rooms.select)
+        if (rooms.select && !backend.personalAccount) pickRoom(rooms.select)
         // Teams' Other Suggestions (the tenant's rooms) and Nearby.
         suggestedRooms = []; searchedRooms = []; roomQuery = ""
         backend.tenantRooms("")
@@ -783,8 +783,11 @@ Window {
             // room picker. A connected room device (a USB speakerphone) is
             // listed under "Connected room devices"; one Teams knows is
             // picked for you ("meeting room mode") or only suggested.
+            // (Teams free has no Room audio: Computer audio, Phone audio and
+            // Don't use audio only; testpc2, 2026-11-29.)
             Rectangle {
                 id: roomCard
+                visible: !backend.personalAccount
                 readonly property bool selected: win.audio === "room"
                 width: 449; radius: 4
                 height: selected ? roomHeader.height + 89.2 : win.otherCardHeight

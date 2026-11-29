@@ -777,7 +777,7 @@ Rectangle {
         // pre-join, a chat, a channel, a message, a file: TASK-0369); the
         // rest go to the browser.
         const t = backend.teamsLinkJson(link)
-        if (t && ["meeting", "meetingId", "chat", "channel", "message", "newChat", "file"].indexOf(JSON.parse(t).kind) >= 0 && window.openTeamsLink(t)) return
+        if (t && ["meeting", "meetingId", "personalMeeting", "chat", "channel", "message", "newChat", "file"].indexOf(JSON.parse(t).kind) >= 0 && window.openTeamsLink(t)) return
         backend.openExternal(link)
     }
     signal scheduleMeeting()
@@ -5877,8 +5877,9 @@ Rectangle {
     ComposeBox {
         id: compose
         // Link previews: Optional connected experiences on, your messaging
-        // policy allowing them, and not in your notes to self.
-        previewsAllowed: root.previewsShown && root.chatId !== "48:notes"
+        // policy allowing them, and not in your notes to self (work Teams;
+        // Teams free previews links there too: testpc2, 2026-11-29).
+        previewsAllowed: root.previewsShown && (root.personal || root.chatId !== "48:notes")
         chatId: root.chatId
         // (Names a sent Loop component without a title.)
         chatTitle: root.chatTopic || root.chatName

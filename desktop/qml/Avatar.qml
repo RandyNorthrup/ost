@@ -109,7 +109,10 @@ Rectangle {
     border.width: hc ? (meeting ? 0.67 : 2) : 0
 
     function initials(n) {
-        const words = n.trim().split(/\s+/).filter(w => w.length > 0)
+        // Fluent's getInitials drops anything in brackets first, so your
+        // notes chat "{you} (You)" shows your own initials (Teams free:
+        // "OST Personal 2 (You)" is O2), not "O(".
+        const words = n.replace(/[([{<][^)\]}>]*[)\]}>]/g, " ").trim().split(/\s+/).filter(w => w.length > 0)
         if (words.length === 0) return "?"
         if (words.length === 1) return words[0].substring(0, 2).toUpperCase()
         return (words[0][0] + words[words.length - 1][0]).toUpperCase()

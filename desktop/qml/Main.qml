@@ -2391,7 +2391,13 @@ Window {
             if (error) window.showToast({ text: error, intent: "error", duration: 8000 })
             // Its pre-join (opened by the calendar's handler) takes the
             // meeting's title and times from the meeting, as for a link.
-            else Qt.callLater(() => { if (preJoin.visible) preJoin.titleFromDetails = true })
+            // Teams free's pre-join for a link says "Microsoft Teams
+            // meeting" whatever the meeting is called (testpc2, 2026-11-29).
+            else Qt.callLater(() => {
+                if (!preJoin.visible) return
+                if (backend.personalAccount) preJoin.subject = qsTr("Microsoft Teams meeting")
+                else preJoin.titleFromDetails = true
+            })
         }
     }
     // The form went away (cancelled, another chat opened): the link's
