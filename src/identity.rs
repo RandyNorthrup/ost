@@ -140,8 +140,11 @@ impl AccountIdentity {
 /// The cid (lower-case hex, no leading zeros) in a personal account's
 /// `oid` (`00000000-0000-0000-<cid as 4+12 hex>`); None for a work
 /// account's object ID.
-fn personal_cid(oid: &str) -> Option<String> {
+pub(crate) fn personal_cid(oid: &str) -> Option<String> {
     let hex: String = oid.chars().filter(|c| *c != '-').collect();
+    if hex.len() != 32 || !hex.is_ascii() {
+        return None;
+    }
     let (zeros, cid) = hex.split_at(16);
     if zeros.chars().any(|c| c != '0') {
         return None;
