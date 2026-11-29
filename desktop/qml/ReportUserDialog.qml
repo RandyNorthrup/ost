@@ -18,7 +18,9 @@ Popup {
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
-    width: 600; height: stage === "thanks" ? thanksCol.height + 48 : 763
+    // (763 tall as Teams, less in a short window: the reasons and details
+    // then scroll, the footer and Cancel / Send stay at the bottom.)
+    width: 600; height: stage === "thanks" ? thanksCol.height + 48 : Math.min(763, (parent ? parent.height : 763) - 24)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
@@ -68,8 +70,16 @@ Popup {
     contentItem: Item {
         // ---- The form ----
         Item {
+            id: formBox
             anchors.fill: parent
             visible: root.stage === "form"
+            Flickable {
+                id: formFlick
+                width: parent.width; height: parent.height - 85
+                contentWidth: width; contentHeight: 678
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             Text {
                 x: 25; y: 25
                 text: qsTr("Report a concern")
@@ -142,16 +152,17 @@ Popup {
                 text: root.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground1
                 Accessible.role: Accessible.AlertMessage; Accessible.name: text
             }
+            }
             Text {
-                x: 25; y: 678; width: 550; wrapMode: Text.Wrap
+                x: 25; y: parent.height - 85; width: 550; wrapMode: Text.Wrap
                 text: qsTr("Please do not provide any personal or sensitive information.") + " <a href=\"https://go.microsoft.com/fwlink/?LinkId=521839\">" + qsTr("Privacy and cookies") + "</a>"
                 textFormat: Text.StyledText; linkColor: theme.brandForeground1
                 onLinkActivated: l => backend.openExternal(l)
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
-            DlgButton { x: 375; y: 706; label: qsTr("Cancel"); onClicked: root.close() }
-            DlgButton { x: 479; y: 706; label: qsTr("Send"); primary: true; enabled: !!root.reason && !root.sending; onClicked: root.send() }
+            DlgButton { x: 375; y: parent.height - 57; label: qsTr("Cancel"); onClicked: root.close() }
+            DlgButton { x: 479; y: parent.height - 57; label: qsTr("Send"); primary: true; enabled: !!root.reason && !root.sending; onClicked: root.send() }
         }
         // ---- Thank you ----
         Column {
