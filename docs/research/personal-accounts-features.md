@@ -271,7 +271,11 @@ device": **Microsoft apps only**). Where the desktop couldn't show something,
 teams.live.com (web client `1415/26101516645`) was used and is named.
 Screenshots are kept outside the repo (coordinator PC,
 `~/.local/share/ost-remaining/personal/`, files `ac2-*`). Status: **Verified**,
-**Corrected** or **Partly verified** (with the reason).
+**Corrected** or **Partly verified** (with the reason). The items left open
+then (7, 9, 10, 12) were checked on 2026-11-29 on the same Teams desktop
+(OST Personal 2's window on testpc2, OST Test 1's Teams desktop on testpc1
+for the work side) with OST signed in as OST Personal 1; those screenshots
+are the `ac2p-*` files in the same folder.
 
 1. **Left rail. Corrected.** Personal: Chat, Meet, People, **Copilot**,
    Communities, Calendar, Activity; at the bottom Upgrade (diamond) and
@@ -370,14 +374,25 @@ Screenshots are kept outside the repo (coordinator PC,
    opens "Share meeting invite" ("Send the meeting link, date, and time to
    invite others.", an invitation preview "<name> invited you to a Teams
    Meeting:" with title, date, time and a Meetup-Join link, and Copy).
-7. **Meeting link. Verified (format), partly verified (opening).** Link:
+7. **Meeting link. Verified.** Link:
    `https://teams.live.com/meet/9364181390928?p=wZiZR41JQZUcjwfkBW`, a
    13-digit id and an 18-character passcode. Join from Meet opens the
    pre-join screen in a separate "Meeting with …" window with Computer
    audio, Phone audio and Don't use audio. Opening the link in a browser
    that is signed in to teams.live.com goes to the pre-join screen of the
-   web client. How a pasted `teams.live.com/meet/…` link opens in the
-   desktop app was not tried.
+   web client. **A pasted link in the desktop app (2026-11-29):** pasted
+   into a chat (Personal 2's notes chat), the link gets a preview card
+   "Join meeting on Teams" (teams.live.com, Teams' meeting picture, from
+   the `urlp` preview service). Clicking it opens the pre-join in its own
+   window, "Meeting join | Microsoft Teams meeting": an account card at the
+   top (name, email, Change: "Change account or org" lists the signed-in
+   accounts, then Add another account, "or" Join without signing in), the
+   title "Microsoft Teams meeting", the camera preview with Video effects,
+   Computer audio (microphone, speaker, Test mic and speaker), Phone audio
+   (disabled), Don't use audio (no Room audio), Cancel and Join now. With
+   the organizer (OST Personal 1) not in the meeting, Join now waits in the
+   lobby: "Hi, OST. Someone will let you in when the meeting starts." (the
+   first name).
 8. **60-minute limit. Verified: not enforced (2026-11-29).** The authz
    response carries `maxMeetingDurationMinutes: 60` and
    `maxMeetingParticipants: 100`, and the New meeting form and Plans and
@@ -387,8 +402,9 @@ Screenshots are kept outside the repo (coordinator PC,
    45, 50, 55, 59, 60, 61 or 80 minutes and was still running with both
    present after 27 h 24 min (protocol doc §10.4); TASK-0287's earlier
    one-person meeting behaved the same. The 20-participant limit for calls
-   from a chat can't be tested with two accounts.
-9. **Chat request UI. Partly verified.** Checked the request a work user
+   from a chat couldn't be shown with the test accounts (see Open
+   questions, Group limits).
+9. **Chat request UI. Verified.** Checked the request a work user
    gets from a personal user (desktop, OST Test 2): the chat sits at the top
    of the list in bold; opening it shows "OST Personal 2
    (ost-personal2-0238@outlook.com) wants to chat with you", a box "This
@@ -399,9 +415,26 @@ Screenshots are kept outside the repo (coordinator PC,
    information such as your name and status with OST Personal 2
    (External)." The sender sees a normal chat with the note "When you start
    this chat, your email address will be visible to the recipient to help
-   build trust on Teams." A personal-to-personal request was not seen: with
-   email discovery on, Teams still answered NotFound for both personal
-   accounts' emails during the session (Invite was offered instead).
+   build trust on Teams." **Personal to personal (2026-11-29). Verified.**
+   The two accounts already had a 1:1. OST Personal 2 blocked OST Personal
+   1 from their profile card (··· > Block contact, "Block this person?")
+   and deleted them under Settings > People > Blocked users ("Delete this
+   person?"); Personal 1's next message turned the chat into a request on
+   Personal 2's desktop. A "Requests" row with the count sits above
+   Favorites, and the chat stays in the Chats list in bold with "New
+   message" in place of the text. Opening it shows Teams free's request: a
+   chat-bubbles picture, "OST Personal 1 wants to chat with you" (no
+   address: they don't share their email), a grey box with the spam and
+   phishing warning and "Note: This person is not sharing their email in
+   Teams. To be safe, preview their messages.", then Block and Accept (no
+   "outside your organization" line and no disclaimer). The Requests row
+   opens a Requests pane in place of the chat list (back arrow, rows with
+   the name and time, "Select a chat request item to accept or block.").
+   Accept shows the messages and the Requests row goes away. The other
+   way round behaves the same: after OST Personal 1 deleted Personal 2 from
+   People (Delete, "Delete this person?"), Personal 2's next message made
+   the 1:1 a request for Personal 1. Accept on each side made them contacts
+   again.
 10. **Chat with ost-test accounts. Verified (started by the personal
     user).** Work side: header "OST Personal 2" with an **External** badge,
     "Calling isn't available in this chat." on the call button, a banner
@@ -416,8 +449,13 @@ Screenshots are kept outside the repo (coordinator PC,
     that will apply to the chat.", and Attach files (Attach cloud files,
     Upload from this device) and Attach media available. A file uploaded
     from the personal side showed "Anyone with the link can edit"; the send
-    itself did not complete in the headless web client, so delivery to the
-    work side wasn't seen. **Work user starting the chat:** typing a
+    itself did not complete in the headless web client. **Delivery
+    (2026-11-29):** sent from Teams desktop as OST Personal 2 to OST Test 1
+    (Attach files > Upload from this device, the compose card "Anyone with
+    the link can edit", Send), the message shows on the sender's side as a
+    file card (icon, name, ···). On OST Test 1's Teams desktop (testpc1) it
+    arrived in the chat with the External badge as a message whose body is
+    the file's name as a link (no file card). **Work user starting the chat:** typing a
     personal email that Teams can't resolve offers it with an External tag,
     and sending invites it as a B2B guest of the work tenant ("Your
     invitation is on its way... it may take a couple of minutes.", a group
@@ -425,7 +463,7 @@ Screenshots are kept outside the repo (coordinator PC,
 11. **Skype Dial Pad. Verified: gone.** Settings and more holds Upgrade, Pin
     window on top, Settings, Zoom, Help, Feedback, Keyboard shortcuts, Get
     the mobile app (New), Teams Insider (New) and What's new.
-12. **Invites. Verified (desktop and web; group chat link on the web).**
+12. **Invites. Verified (desktop and web, group chat link included).**
     People > Invite to Teams copies a link ("Link copied to clipboard"). In
     a new chat, an email Teams can't find is offered with "Invite";
     choosing it copies an invite link ("Invite link copied"), from
@@ -437,8 +475,13 @@ Screenshots are kept outside the repo (coordinator PC,
     header's people button lists Invite via link, People (n) and Add
     people, and Invite via link opens a dialog with the link
     (`https://teams.live.com/l/invite/<id>?v=g1`), Copy and the switch
-    "Allow join via link" (on). The web client shows no QR code (a mobile
-    app feature); the desktop app's was not checked.
+    "Allow join via link" (on). **Desktop (2026-11-29):** the same: the
+    header's people button (View and add participants) lists Invite via
+    link, People (n) and Add people; Invite via link opens "Invite via
+    link" with the link, Copy and "Allow join via link"; the chat's More
+    options are Open in new window, Schedule meeting, Share screen, Mark as
+    unread, Favorite, Mute, Report a concern and Delete. **Neither the web
+    client nor the desktop app has a QR code** (a mobile app feature).
 13. **Captions, transcripts, Together mode (free account). Verified.** In a
     personal meeting, More > Language and speech offers Show live captions
     and Turn on RTT for this call; there is no transcript option. View
@@ -447,8 +490,11 @@ Screenshots are kept outside the repo (coordinator PC,
     videos, Hide me): **no Together mode**. The toolbar has Record (marked
     as a premium feature), Chat, People, Raise, React, View, More, Camera,
     Mic, Share, Leave; More has Meeting info, Timer, Video effects and
-    settings, Audio settings, Language and speech, Settings. Subscribed
-    accounts were not tested (no Microsoft 365 subscription).
+    settings, Audio settings, Language and speech, Settings. **Subscribed
+    accounts can't be checked:** neither test account has a Microsoft 365
+    Personal or Family subscription, and none was bought; a subscriber's
+    captions, transcripts and recording are known only from the upsells
+    (Record's diamond, Plans and upgrades).
 14. **Files tab and OneDrive. Verified.** Chats have Chat, Files and Photos
     tabs. There is no OneDrive app; the compose Attach menu offers "Attach
     cloud files" and "Upload from this device". Uploads go to "Microsoft
@@ -496,14 +542,23 @@ Screenshots are kept outside the repo (coordinator PC,
   Personal 1 and 2, in creds.md); sign-in may ask for a code sent to the
   recovery mailbox.
 - **Subscription testing.** Recording, the 30 h / 300 limits and Copilot need
-  Microsoft 365 Personal or Family. Is buying a trial acceptable?
+  Microsoft 365 Personal or Family. No test account has one and none is to be
+  bought (2026-11-29), so subscribers' behavior stays unverified.
 - **Communities.** They end in December 2026. Skip them, or build read-only
   support for the remaining weeks?
 - **Personal-to-work chat.** It depends on `AllowTeamsConsumer` and
   `AllowTeamsConsumerInbound`. The test tenant has both on (read 2026-11-27,
   Global external access policy too), and personal-to-work chat worked.
 - **Group limits.** Group chat size (250?) and group call size (20 from a chat)
-  aren't documented for personal accounts.
+  aren't documented for personal accounts. Teams free's config-life has
+  `maxRosterSizeInGroupChat: 250`. The 20-person call limit couldn't be shown
+  (2026-11-29): a group chat's call (header: Meet now, and ▾ Audio call) rings
+  the chat's members and has no join link, so anonymous guests can't take
+  part, and the test accounts give at most six members (two personal, four
+  work). Teams free's web bundle and config-life have no client-side
+  20-person check for calls (`maxRosterSizeInGroupChatChatServiceLimit: 20`
+  is used for typing indicators), so the limit would come from the calling
+  service.
 - **Age verification.** Whether the region-gated age checks and minor
   restrictions ever affect a desktop client in the US or EU.
 - **Linux clients.** The Microsoft docs never mention Linux, so treat

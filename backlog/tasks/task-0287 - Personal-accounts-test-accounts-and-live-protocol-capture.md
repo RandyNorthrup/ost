@@ -1,11 +1,11 @@
 ---
 id: TASK-0287
 title: 'Personal accounts: test accounts and live protocol capture'
-status: To Do
+status: In Progress
 assignee:
-  - '@tperG'
+  - '@tperP'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T17:11:00Z'
+updated_date: '2026-11-29T19:55:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -56,6 +56,18 @@ Built so far: all AC #3/#4 work done; protocol doc items verified or corrected e
 - 2026-11-29 (tperG): AC #1 done: every item of protocol doc §7 is now Verified/Corrected/Not needed. Item 10 (calling) settled: OST's consumer calls use the browser dialect (DTLS-SRTP, BUNDLE), which consumer 1:1 calls, group chat calls and meetings accepted live; an SDES offer was never needed or tried. Item 12 (OneDrive) points to §13's captured send.
 - Features doc: item 8 (60-minute limit) verified with two people present: no warning, no end after 27 h 24 min (§10.4); item 12 (invites) group chat link checked on the web (Invite others to chat ▸ Share link, Invite via link dialog with Allow join via link; no QR code on the web).
 - Still open for AC #2 (why): 7, opening a pasted teams.live.com/meet link in Teams desktop, and the desktop's group chat QR code (testpc2's Teams desktop holds OST Personal 2 but the shared-PC rules say its windows aren't to be touched, and winpc's Teams is ost-test1 and must be left as found); 9, a personal-to-personal chat request (the two accounts are already contacts and email search answered NotFound); 10, delivery of a personal user's file message to a work user; 13, a subscribed (Microsoft 365) account (none exists).
+
+- 2026-11-29 (tperP) AC #2 follow-up on Teams desktop 26304 (OST Personal 2's window on testpc2; OST Test 1's Teams desktop on testpc1 for the work side; Teams is not off limits) next to OST signed in as OST Personal 1 (own config folder, testpc2 WSL). Screenshots: ~/.local/share/ost-remaining/personal/ac2p-* on the coordinator PC. Features doc updated:
+  - Item 7 verified: a pasted teams.live.com/meet link gets a 'Join meeting on Teams' preview card; clicking it opens 'Meeting join | Microsoft Teams meeting' (account card with Change, Computer/Phone (disabled)/Don't use audio, no Room audio); Join now waits in the lobby ('Hi, OST. Someone will let you in when the meeting starts.').
+  - Item 9 verified personal to personal: Block + Delete (Settings > People > Blocked users) on Personal 2's side, then Personal 1's next message made the 1:1 a request (Requests row, chat kept in Chats with 'New message', '{name} wants to chat with you', Note line, Block/Accept); the other way round with People > Delete in OST. Accept on each side restored the contacts.
+  - Item 10: a file sent from Teams desktop as Personal 2 to OST Test 1 arrived on the work side as the file name as a link (no card).
+  - Item 12: the desktop has no group-chat QR code either (Invite via link dialog only).
+  - Item 13 / open questions: no Microsoft 365 subscription exists for the test accounts and none was bought.
+  - Item 8's 20-person limit couldn't be shown: a group chat's call has no join link (anonymous guests can't join), at most six test accounts exist, and Teams free's bundle/config has no client-side 20-person check.
+- OST fixes found on the way (this PR): a teams.live.com/meet link clicked in a chat went to the browser instead of the pre-join (Conversation.openLink lacked personalMeeting); Teams free's link previews never came (consumer GTMs have only urlp, no urlpV2; now falls back to urlp, checked with the url_preview example: 'Join meeting on Teams' and the same picture as Teams); Teams free previews links in notes to self too; the notes chat's avatar read 'O(' (initials now drop bracketed words, as Fluent's getInitials); a Teams free request read '{name} (live:.cid.…) wants to chat with you' (the Skype id was used as the address; now '{name} wants to chat with you' with the Note line, as Teams); the link pre-join showed Room audio and the meeting's own title for a personal account (now none and 'Microsoft Teams meeting').
+- Not OST's: Personal 1 can't start a 1:1 with any work user (groups service POST /v1/threads → 403 'ChatService request failed'; Personal 2 could on 2026-11-27). Follow-ups filed as TASK-0389 (request listing, Teams free pictures, the link pre-join's account card, that 403's message).
+
+Built so far (2026-11-29): AC #1, #3, #4 done; every item of the features doc's 'Verify on real Teams' list is now checked on Teams desktop except two that the test setup can't show: the 20-person limit for calls from a chat (needs 21 member accounts; group chat calls take no anonymous guests) and a subscribed (Microsoft 365 Personal/Family) account's features (no subscription exists; not to be bought). AC #2 stays open for those two; check it if Randy accepts them as documented limits.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

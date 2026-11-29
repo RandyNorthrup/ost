@@ -1310,10 +1310,13 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
                 .as_str()
                 .filter(|n| !n.is_empty())?
                 .to_string();
+            // (A Teams free person's userPrincipalName is their Skype id,
+            // `live:.cid.…`, never shown as an address: Teams' request
+            // then reads "{name} wants to chat with you".)
             let mail = p["email"]
                 .as_str()
                 .filter(|m| !m.is_empty())
-                .or_else(|| p["userPrincipalName"].as_str())
+                .or_else(|| p["userPrincipalName"].as_str().filter(|u| u.contains('@')))
                 .unwrap_or_default()
                 .to_string();
             Some((mri, (name, mail)))
