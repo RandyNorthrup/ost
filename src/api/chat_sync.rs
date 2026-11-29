@@ -56,6 +56,12 @@ struct SyncState {
     /// that named it listed them (Teams keeps a chat's `members` from its
     /// sync and names it from them).
     members: HashMap<String, Vec<String>>,
+    /// The roster version each meeting chat's members were kept at (as
+    /// the chat list gave it), and the chats whose roster changed since:
+    /// a sync is due for them, so joiners become searchable and leavers
+    /// stop matching.
+    member_versions: HashMap<String, String>,
+    stale_rosters: HashMap<String, String>,
     /// The chats wanted when a sync answered: one it left out isn't
     /// asked about again (only a chat that turns up later is).
     asked: HashSet<String>,
@@ -102,6 +108,29 @@ pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>
             Some((id, members))
         })
         .collect()
+}
+
+/// The chat list's roster versions of meeting chats (id, version): a chat
+/// whose members a sync gave at another version makes the next sync due.
+pub(crate) fn note_meeting_rosters(versions: impl IntoIterator<Item = (String, String)>) {
+    with_state(|s| note_rosters(s, versions))
+}
+
+fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, String)>) {
+    for (id, v) in versions {
+        if !s.members.contains_key(&id) {
+            continue;
+        }
+        match s.member_versions.get(&id) {
+            None => {
+                s.member_versions.insert(id, v);
+            }
+            Some(old) if *old != v => {
+                s.stale_rosters.insert(id, v);
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 /// The members the syncs so far listed for these meeting chats (chats no
@@ -160,6 +189,7 @@ fn due(s: &SyncState, wanted: &[String], now: Instant) -> bool {
     if wanted
         .iter()
         .all(|id| s.kinds.contains_key(id) || s.asked.contains(id))
+        && s.stale_rosters.is_empty()
     {
         return false;
     }
@@ -229,6 +259,10 @@ pub(crate) async fn meeting_kinds(
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
                 s.members.extend(members_from(&v));
+                // (A changed roster the delta left out keeps its old
+                // members; it isn't asked about again until it changes.)
+                let stale = std::mem::take(&mut s.stale_rosters);
+                s.member_versions.extend(stale);
                 let (chats, backrooms) = (
                     kinds.len(),
                     kinds.values().filter(|k| !k.is_empty()).count(),
@@ -334,6 +368,25 @@ mod tests {
         s.token = Some("t".into());
         assert!(!due(&s, &wanted, now + Duration::from_secs(10)));
         assert!(due(&s, &wanted, now + DELTA_EVERY));
+        // A meeting chat's roster changed since its members were kept: a
+        // sync is due again (paced the same way).
+        s.retry_at = None;
+        s.asked.insert(wanted[0].clone());
+        s.members
+            .insert("19:meeting_m@thread.v2".into(), vec!["8:orgid:a".into()]);
+        note_rosters(
+            &mut s,
+            [("19:meeting_m@thread.v2".to_string(), "1".to_string())],
+        );
+        assert!(!due(&s, &wanted, now + DELTA_EVERY));
+        note_rosters(
+            &mut s,
+            [("19:meeting_m@thread.v2".to_string(), "2".to_string())],
+        );
+        assert!(due(&s, &wanted, now + DELTA_EVERY));
+        assert!(!due(&s, &wanted, now + Duration::from_secs(10)));
+        s.stale_rosters.clear();
+        s.asked.clear();
         // A refused sync: nothing before its wait.
         s.retry_at = Some(now + DELTA_EVERY + Duration::from_secs(30));
         assert!(!due(&s, &wanted, now + DELTA_EVERY));

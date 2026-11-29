@@ -1212,7 +1212,7 @@ pub async fn zero_state_people(
     my_mail: &str,
     my_name: &str,
 ) -> Result<Vec<serde_json::Value>> {
-    let reply = top_n_reply().await?;
+    let reply = top_n_reply(my_oid).await?;
     let reply = with_me(reply, my_oid, my_mail, my_name);
     let seen: Vec<String> = reply["Groups"]
         .as_array()
@@ -1274,6 +1274,10 @@ pub async fn zero_state_people(
 /// the reply in the profile's folder the same way.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct TopNStore {
+    /// Whose list it is (the account's object id): another account signed
+    /// in to the same profile doesn't get it.
+    #[serde(default)]
+    pub account: String,
     /// When the reply was read (ms since the epoch).
     pub updated_at: i64,
     pub reply: serde_json::Value,
@@ -1305,8 +1309,10 @@ static TOP_N_FETCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(
 
 /// Teams' top-N reply as stored: the kept one while it is fresh, else
 /// Substrate's answer now (kept for next time). A failed refresh keeps the
-/// old list, as Teams' store does.
-pub async fn top_n_reply() -> Result<serde_json::Value> {
+/// old list, as Teams' store does. `account` is the signed-in account's
+/// object id; a list kept for another account isn't used.
+pub async fn top_n_reply(account: &str) -> Result<serde_json::Value> {
+    let account = account.to_ascii_lowercase();
     let _one = TOP_N_FETCH_LOCK.lock().await;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1323,6 +1329,7 @@ pub async fn top_n_reply() -> Result<serde_json::Value> {
                 .and_then(|b| serde_json::from_slice::<TopNStore>(&b).ok());
         }
         mem.clone()
+            .filter(|k| !account.is_empty() && k.account == account)
     };
     if let Some(k) = &kept
         && !top_n_due(k.updated_at, now, expiry)
@@ -1355,6 +1362,7 @@ pub async fn top_n_reply() -> Result<serde_json::Value> {
     match fetched {
         Ok(reply) => {
             let store = TopNStore {
+                account: account.clone(),
                 updated_at: now,
                 reply: reply.clone(),
             };

@@ -20060,7 +20060,7 @@ impl qobject::Backend {
             let result = async {
                 let client = TeamsClient::new().await?;
                 let oid = client.object_id().unwrap_or_default();
-                let reply = api::search::top_n_reply().await?;
+                let reply = api::search::top_n_reply(&oid).await?;
                 anyhow::Ok(api::search::goto_people(&reply, &oid))
             }
             .await;

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@tchI'
 created_date: '2026-11-28T07:19:00Z'
-updated_date: '2026-11-29T17:00:00Z'
+updated_date: '2026-11-29T17:26:00Z'
 labels:
   - desktop
   - channels
@@ -52,6 +52,8 @@ Live (testpc1 WSLg OST as ost-test1 beside winpc Teams as ost-test1, posts and r
 - Share to Outlook on "Release notes 0.3 ..." in OST threads test: OST asked the same threadId/messageId/bodyType SingleMessage as Teams, Outlook showed the same draft, closing discarded it; ost-test1's Drafts empty after both.
 
 Not verified live: Mark as unread's bookmark path (follows the code). Seen but outside this task: for post 1795633810153 Teams says "Open 4 replies from you", OST "Open 4 replies from you and OST Test 2" (OST Test 2 wrote one of the shown replies); the names come from Teams' recentUsers, not yet traced.
+
+Codex review (PR #92): read marking only while seen — the post view marks its chain read only in the active window (catches up when it is active again); a shown post marks its replies read when it comes into view (about a second after it appears, scrolled in, or the window active again), not as each reply arrives, which matches Teams (on winpc it wrote ch once, for the first reply of a burst). Re-checked live: a 5-reply burst while both had General open is bold in Teams and OST; opening it in OST makes OST's line normal.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

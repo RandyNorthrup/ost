@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@tchI'
 created_date: '2026-11-28T08:00:00Z'
-updated_date: '2026-11-29T17:00:00Z'
+updated_date: '2026-11-29T17:26:00Z'
 labels:
   - desktop
   - search
@@ -50,6 +50,8 @@ Research (Teams 26304 worker bundles; winpc Teams as ost-test1: IndexedDB read o
 Built: chat_sync members_from/synced_members; chat list member_names = roster title (group chats and meeting chats from the sync, <=50); TitleBar Teams' titles and tie order; search::top_n_reply/top_n_store/goto_people (persisted per profile, topn-people.json, ECS expiry/scenario), zero_state_people reads the store; backend gotoPeopleJson/loadGotoPeople; unit tests.
 
 Live (testpc1 WSLg OST as ost-test1, --search-steps, beside winpc Teams within minutes): "", "test", "3", "ost", "and", "auditb", "release": the same rows in the same order in both, including OST AUDITB 1 for "test" (matched by its roster) and the five unnamed chats for "and". Top people: OST Test 2, ost-personal2-0238 in both.
+
+Codex review (PR #92): the top-N store records whose it is (account object id) and another account in the same profile reads its own; a meeting chat whose roster version changes makes the next chat sync due (paced as before), so its roster title follows joins and leaves. Re-checked live: go-to "test" unchanged.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
