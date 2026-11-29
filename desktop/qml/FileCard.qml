@@ -31,10 +31,15 @@ Item {
     /// outline document glyph 18 in, the name (14/20 semibold) at 54 and
     /// More actions (···) at the end; no place line, Share or preview.
     property bool compact: false
+    /// The chip under a video's player (Teams free, 2026-11-29): 56 tall,
+    /// #FAFAFA, its bottom corners rounded 6, 12 in; the video's 32 px
+    /// file type icon, the name at 53.
+    property bool footer: false
+    readonly property bool video: ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(file.file_type || "").toLowerCase()) >= 0
     readonly property bool hasPreview: !compact && thumbnail !== "" && pic.status !== Image.Error
     readonly property real hair: Math.max(0.67, 1 / Screen.devicePixelRatio)
     width: 320
-    height: compact ? 48 : hasPreview ? 229.33 : 50
+    height: compact ? (footer ? 56 : 48) : hasPreview ? 229.33 : 50
     Accessible.role: Accessible.Grouping
     Accessible.name: file.name || ""
 
@@ -53,15 +58,19 @@ Item {
         id: chip
         visible: root.compact
         anchors.fill: parent
-        radius: 4
-        color: chipHover.hovered || root.hoverForTest ? theme.hc(theme.pick("#F5F5F5", "#333333", "#000000"), theme.hcHighlight) : theme.surface
-        border.width: root.hair
+        radius: root.footer ? 6 : 4
+        color: chipHover.hovered || root.hoverForTest ? theme.hc(theme.pick("#F5F5F5", "#333333", "#000000"), theme.hcHighlight) : root.footer ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : theme.surface
+        border.width: root.footer ? 0 : root.hair
         border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-        FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4; color: "transparent" }
-        FluentIcon { x: 18; anchors.verticalCenter: parent.verticalCenter; size: 24; name: root.file.file_type && ["png", "jpg", "jpeg", "gif", "bmp", "webp", "heic"].indexOf(String(root.file.file_type).toLowerCase()) >= 0 ? "image-20" : "document-20"; color: theme.onFill(chip, theme.textSecondary) }
+        // (The footer's top corners are square, against the player.)
+        Rectangle { visible: root.footer; width: parent.width; height: 6; color: parent.color }
+        FluentSurface { visible: !root.footer; z: -1; anchors.fill: parent; depth: 2; radius: 4; color: "transparent" }
+        // A video: its purple play file type icon (Teams free's chips).
+        FluentIcon { x: root.footer ? 12 : 18; anchors.verticalCenter: parent.verticalCenter; size: root.footer ? 32 : 24
+            name: root.video ? "ft-video-32" : root.file.file_type && ["png", "jpg", "jpeg", "gif", "bmp", "webp", "heic"].indexOf(String(root.file.file_type).toLowerCase()) >= 0 ? "image-20" : "document-20"; color: theme.onFill(chip, theme.textSecondary) }
         Text {
-            x: 54; anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 54 - 44
+            x: root.footer ? 53 : 54; anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - 44
             text: root.file.name || ""
             elide: Text.ElideMiddle
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold

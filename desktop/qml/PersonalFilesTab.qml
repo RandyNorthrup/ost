@@ -17,7 +17,13 @@ import QtQuick.Dialogs
 // - With a selection, Upload gives way to Open (Open in Browser), Copy link
 //   and Download, and "N selected" with a clear button at the end.
 // Upload posts the picked files to the chat, as Teams does ("they will show
-// up in chat").
+// up in chat"). Checked again in a group chat on teams.live.com
+// (2026-11-29, TASK-0387): Upload opens a menu under the button, Attach
+// cloud files (OneDrive's picker; the picked files go at once) and Upload
+// from this device. Each file goes to the chat as a message of its own; a
+// name already in your Microsoft Teams Chat Files stops at "This file
+// already exists" ("Looks like you recently shared this file in Teams",
+// the file, Upload a copy and Replace): a copy is named "name (1).ext".
 Item {
     id: root
     property string chatId: ""
@@ -45,6 +51,7 @@ Item {
         target: backend
         function onDriveActionDone(op, result, error) {
             if (op === "personal-storage-full") { if (JSON.parse(result || "{}").chat === root.chatId) root.storageFull = true; return }
+            if (op === root.tag + "personal_tab_upload" || op === root.tag + "personal_tab_cloud") { root.uploadDone(op, result, error); return }
             if (op !== root.tag + "personal_files") return
             root.loading = false
             root.loaded = true
@@ -72,8 +79,10 @@ Item {
     function typeIcon(t) {
         const k = String(t || "").toLowerCase()
         return ["png", "jpg", "jpeg", "gif", "bmp", "webp", "heic"].indexOf(k) >= 0 ? "image-20"
-             : ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(k) >= 0 ? "video-20" : "document-20"
+             : root.isVideo(k) ? "ft-video-32" : "document-20"
     }
+    // (Teams free draws a video as the file type's purple play icon.)
+    function isVideo(k) { return ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(k || "").toLowerCase()) >= 0 }
 
     FileDialog {
         id: uploadDialog
@@ -86,9 +95,132 @@ Item {
         }
     }
     // To this tab's own chat (a chat window's tab too, not the main
-    // window's open chat).
-    function upload(paths) { root.storageFull = false; backend.sendChatWindowFiles(root.chatId, paths.join("\n"), ""); reloadSoon.restart() }
+    // window's open chat), one file after another; a taken name waits for
+    // the conflict dialog's answer.
+    // Each file keeps the chat it was picked in, and the tab stays loaded
+    // while any is on its way (`busy`), so leaving the tab or the chat
+    // doesn't drop or misroute them.
+    property var queue: []         // [{path, chat}]
+    property string uploading: ""
+    property string uploadChat: ""
+    readonly property bool busy: uploading.length > 0 || queue.length > 0 || conflictDialog.opened
+    function upload(paths) { root.storageFull = false; root.queue = root.queue.concat(paths.map(p => ({ path: p, chat: root.chatId }))); if (!root.uploading) root.next() }
+    function next() {
+        if (!root.queue.length) { root.uploading = ""; reloadSoon.restart(); return }
+        const q = root.queue[0]
+        root.queue = root.queue.slice(1)
+        root.send(q.path, "fail", q.chat)
+    }
+    function send(path, mode, chat) {
+        root.uploading = path
+        root.uploadChat = chat || root.uploadChat || root.chatId
+        backend.driveAction(tag + "personal_tab_upload", "{}", JSON.stringify({ chat: root.uploadChat, path: path, mode: mode }))
+    }
+    function uploadDone(op, result, error) {
+        const v = result ? JSON.parse(result) : {}
+        if (op.endsWith("personal_tab_cloud")) {
+            if (error) root.toastRequested({ text: qsTr("Couldn't attach the file. Please try again."), intent: "error" })
+            reloadSoon.restart()
+            return
+        }
+        if (error) { console.warn("personal tab upload:", error); root.toastRequested({ text: qsTr("Couldn't upload the file. Please try again."), intent: "error" }); root.next(); return }
+        if (v.storage_full) { root.storageFull = true; root.queue = []; root.uploading = ""; return }
+        if (v.conflict) { conflictDialog.name = v.conflict; conflictDialog.path = v.path; conflictDialog.open(); return }
+        root.next()
+    }
     function uploadForTest(paths) { root.upload(paths) }
+    function conflictForTest() { return conflictDialog.opened ? { name: conflictDialog.name } : null }
+    function answerConflictForTest(mode) { conflictDialog.answer(mode) }
+    function uploadMenuForTest() { return uploadMenu }
+    // Upload's menu (Teams free's: under the button, its start at the
+    // button's).
+    MenuPopup {
+        id: uploadMenu
+        items: [{ act: "cloud", label: qsTr("Attach cloud files"), icon: "cloud-20" }, { act: "device", label: qsTr("Upload from this device"), icon: "arrow-upload-20" }]
+        onPicked: i => { if (items[i].act === "cloud") cloudPicker.open(); else uploadDialog.open() }
+        function popupUnder(anchor) { const p = anchor.mapToItem(root, 0, anchor.height + 4); x = p.x; y = p.y; open() }
+    }
+    PersonalCloudPicker {
+        id: cloudPicker
+        onAttached: files => backend.driveAction(root.tag + "personal_tab_cloud", "{}", JSON.stringify({ chat: root.chatId, files: files.map(f => ({ id: f.id || "", drive_id: f.drive_id || "" })) }))
+    }
+    // "This file already exists" (teams.live.com, 2026-11-29): the title
+    // with Close, "Looks like you recently shared this file in Teams", the
+    // file (its glyph and name, semibold), then Upload a copy and Replace.
+    Popup {
+        id: conflictDialog
+        property string name: ""
+        property string path: ""
+        property bool answered: false
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        modal: true; focus: true
+        padding: 0
+        width: Math.min(910, (parent ? parent.width : 1000) - 48)
+        height: 217
+        closePolicy: Popup.CloseOnEscape
+        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        onAboutToShow: answered = false
+        // Close (or Esc) skips this file.
+        onClosed: if (!answered) root.next()
+        function answer(mode) { answered = true; close(); root.send(path, mode, root.uploadChat) }
+        Text {
+            x: 32; y: 26; width: parent.width - 32 - 64
+            text: qsTr("This file already exists")
+            elide: Text.ElideRight
+            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            color: theme.text
+        }
+        Rectangle {
+            id: cdClose
+            x: parent.width - 24 - 32; y: 24; width: 32; height: 32; radius: 4
+            color: cdCloseHover.hovered ? theme.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(cdClose, theme.textStrong) }
+            HoverHandler { id: cdCloseHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: conflictDialog.close() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+        }
+        Text {
+            x: 32; y: 66
+            text: qsTr("Looks like you recently shared this file in Teams")
+            font.family: theme.font; font.pixelSize: 14
+            color: theme.text
+        }
+        Row {
+            x: 32; y: 102; spacing: 16
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: root.isVideo(conflictDialog.name.split(".").pop()) ? "ft-video-32" : "document-20"; color: theme.textSecondary }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: conflictDialog.width - 32 - 36 - 32
+                text: conflictDialog.name
+                elide: Text.ElideMiddle
+                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: theme.text
+            }
+        }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 32
+            y: 153; spacing: 8
+            Repeater {
+                model: [{ mode: "copy", label: qsTr("Upload a copy"), primary: false }, { mode: "replace", label: qsTr("Replace"), primary: true }]
+                Rectangle {
+                    id: cdb
+                    required property var modelData
+                    width: Math.max(96, cdbText.implicitWidth + 40); height: 32; radius: 4
+                    color: modelData.primary ? (cdbHover.hovered ? theme.brandHover : theme.brandFill) : (cdbHover.hovered ? theme.menuHover : theme.surface)
+                    border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
+                    Text { id: cdbText; anchors.centerIn: parent; text: cdb.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: theme.onFill(cdb, cdb.modelData.primary ? theme.textOnBrand : theme.text) }
+                    HoverHandler { id: cdbHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: conflictDialog.answer(cdb.modelData.mode) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: cdb.modelData.label
+                }
+            }
+        }
+    }
     function stateForTest() { return { loaded: loaded, files: files.map(f => f.name), selected: selectedFiles.map(f => f.name) } }
 
     Rectangle { anchors.fill: parent; color: theme.surface }
@@ -123,7 +255,7 @@ Item {
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textOnBrand }
             }
             HoverHandler { id: euHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: uploadDialog.open() }
+            TapHandler { onTapped: uploadMenu.popupUnder(emptyUpload) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Upload")
         }
@@ -135,6 +267,7 @@ Item {
         visible: root.files.length > 0
         x: 0; y: 0; width: parent.width; height: 66
         Rectangle {
+            id: barUpload
             visible: root.selectedFiles.length === 0
             x: 30; y: 17; width: upRow.implicitWidth + 24; height: 32; radius: 4
             color: upHover.hovered ? theme.menuHover : theme.surface
@@ -147,7 +280,7 @@ Item {
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
             }
             HoverHandler { id: upHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: uploadDialog.open() }
+            TapHandler { onTapped: uploadMenu.popupUnder(barUpload) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Upload")
         }
@@ -222,7 +355,7 @@ Item {
             width: list.width - 14; height: 42
             color: sel ? theme.pick("#EBEBEB", "#3D3D3D", "#000000") : rowHover.hovered ? theme.rowHover : "transparent"
             Check { visible: row.sel || rowHover.hovered; x: 22; anchors.verticalCenter: parent.verticalCenter; checked: row.sel; onToggled: root.toggle(row.modelData) }
-            FluentIcon { x: 94; anchors.verticalCenter: parent.verticalCenter; size: 20; name: root.typeIcon(row.modelData.file_type); color: theme.textSecondary }
+            FluentIcon { x: 94; anchors.verticalCenter: parent.verticalCenter; size: root.isVideo(row.modelData.file_type) ? 24 : 20; name: root.typeIcon(row.modelData.file_type); color: theme.textSecondary }
             Text {
                 x: 172; anchors.verticalCenter: parent.verticalCenter
                 width: root.sharedX - 172 - 44

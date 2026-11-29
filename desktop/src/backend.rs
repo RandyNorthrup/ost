@@ -1592,6 +1592,16 @@ pub mod qobject {
         /// qualities come back in video_clip_ready.
         #[qinvokable]
         fn video_clip_load(self: Pin<&mut Backend>, id: &QString, url: &QString, quality: &QString);
+        /// A video shared in a personal account's chat (Teams free plays
+        /// it in OneDrive's player): downloaded through its link and
+        /// cached; the file comes back in video_clip_ready under `id`.
+        #[qinvokable]
+        fn personal_video_load(
+            self: Pin<&mut Backend>,
+            id: &QString,
+            share_url: &QString,
+            name: &QString,
+        );
         /// The clip's ··· ▸ Download video: Teams' MP4 saved as
         /// "MicrosoftTeams-video.mp4".
         #[qinvokable]
@@ -2427,6 +2437,18 @@ pub mod qobject {
         /// qualities: [{id, height}], error}.
         #[qsignal]
         fn video_clip_ready(self: Pin<&mut Backend>, id: QString, json: QString);
+        /// A personal account's group chat call ended before it was
+        /// answered (Teams for personal use's "Sorry, we couldn't connect
+        /// you."): the chat, which call it was ("ring" for Audio call,
+        /// "huddle" for Meet now, "join" for joining its call), the
+        /// service's reason.
+        #[qsignal]
+        fn group_call_failed(
+            self: Pin<&mut Backend>,
+            chat_id: QString,
+            kind: QString,
+            reason: QString,
+        );
 
         /// A render_clip finished: {path, duration, error}.
         #[qsignal]
@@ -10950,6 +10972,19 @@ fn swap_src(m: &mut api::messages::MessageView, from: &str, to: &str) {
 /// A picture file's preview (Teams free records the picture's media store
 /// view in the file's record): cached here, for its card.
 async fn localize_file_previews(client: &TeamsClient, m: &mut api::messages::MessageView) {
+    // A personal chat's message whose only file is a video: Teams free
+    // shows the video's poster in OneDrive's player.
+    if client.is_personal()
+        && let [f] = m.files.as_mut_slice()
+        && f.preview_url.is_empty()
+        && api::personal_files::is_video(&f.name)
+        && f.share_url.starts_with("https://")
+    {
+        match cached_video_poster(client, &f.share_url).await {
+            Ok(path) => f.preview_local = format!("file://{}", path.display()),
+            Err(e) => tracing::debug!("video poster: {}", short_error(&e)),
+        }
+    }
     for f in m.files.iter_mut().filter(|f| !f.preview_url.is_empty()) {
         let Some(id) = api::personal_files::ams_object_id(&f.preview_url) else {
             continue;
@@ -10966,6 +11001,43 @@ async fn localize_file_previews(client: &TeamsClient, m: &mut api::messages::Mes
             Err(e) => tracing::warn!("file preview download failed: {}", short_error(&e)),
         }
     }
+}
+
+fn ost_cache_subdir(sub: &str) -> anyhow::Result<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .ok_or_else(|| anyhow::anyhow!("No cache directory"))?;
+    let dir = base.join("ost").join(sub);
+    std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(base.join("ost"), std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(dir)
+}
+
+/// A shared video's poster (OneDrive's thumbnail), cached by its link.
+async fn cached_video_poster(
+    client: &TeamsClient,
+    share_url: &str,
+) -> anyhow::Result<std::path::PathBuf> {
+    let path =
+        ost_cache_subdir("images")?.join(api::personal_files::cache_name(share_url, "-poster"));
+    // (A shared file can be replaced under its link: the poster is read
+    // again after an hour.)
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < std::time::Duration::from_secs(3600));
+    if fresh {
+        return Ok(path);
+    }
+    let bytes = api::personal_files::video_thumbnail(client, share_url).await?;
+    write_private(&path, &bytes)?;
+    Ok(path)
 }
 
 async fn localize_videos(client: &TeamsClient, m: &mut api::messages::MessageView) {
@@ -13480,6 +13552,12 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         runtime().block_on(async { call_slot().lock().await.cancel_placing = Some(cancel_tx) });
+        let call_kind = match kind {
+            Some(teams_cli::calling::signaling::GroupCallKind::Ring) => "ring",
+            Some(teams_cli::calling::signaling::GroupCallKind::Huddle) => "huddle",
+            Some(teams_cli::calling::signaling::GroupCallKind::Join) => "join",
+            None => "",
+        };
         runtime().spawn(async move {
             let result = match kind {
                 _ if test => outgoing::start_test_call(cancel_rx).await,
@@ -13534,12 +13612,32 @@ impl qobject::Backend {
                     drop(slot);
                     let msg = short_error(&e);
                     tracing::info!("group call ended: {msg}");
+                    let failed_kind = call_kind;
+                    let cancelled = format!("{e:#}").contains("Call cancelled");
+                    let failed_chat = chat_id.clone();
                     let _ = qt.queue(move |mut this| {
-                        this.as_mut().set_status_text(QString::from(
-                            tr("Couldn't start the call: %1")
-                                .replace("%1", &msg)
-                                .as_str(),
-                        ));
+                        // Teams for personal use's failed call screen (a
+                        // two-person group chat's later Audio calls end so,
+                        // 409/5704, research §16.4); else the status line.
+                        // (Not a call you hung up while it was connecting.)
+                        if this.rust().personal_account
+                            && !test
+                            && !cancelled
+                            && !failed_kind.is_empty()
+                        {
+                            this.as_mut().set_status_text(QString::default());
+                            this.as_mut().group_call_failed(
+                                QString::from(failed_chat.as_str()),
+                                QString::from(failed_kind),
+                                QString::from(msg.as_str()),
+                            );
+                        } else {
+                            this.as_mut().set_status_text(QString::from(
+                                tr("Couldn't start the call: %1")
+                                    .replace("%1", &msg)
+                                    .as_str(),
+                            ));
+                        }
                         this.as_mut().end_call_ui();
                     });
                 }
@@ -13674,6 +13772,48 @@ impl qobject::Backend {
             let mut v = result.unwrap_or_else(|e| json!({ "error": short_error(&e) }));
             v["id"] = json!(id);
             v["quality"] = json!(quality);
+            let s = v.to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .video_clip_ready(QString::from(id.as_str()), QString::from(s.as_str()))
+            });
+        });
+    }
+
+    pub fn personal_video_load(
+        self: Pin<&mut Self>,
+        id: &QString,
+        share_url: &QString,
+        name: &QString,
+    ) {
+        let (id, url, name) = (id.to_string(), share_url.to_string(), name.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let ext = std::path::Path::new(&name)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+                    .map(|e| format!(".{e}"))
+                    .unwrap_or_else(|| ".mp4".to_string());
+                // (Cached by the file's version: a file replaced under the
+                // same link plays its new content.)
+                let client = TeamsClient::new().await?;
+                let (version, download) = api::personal_files::shared_item(&client, &url).await?;
+                let path = ost_cache_subdir("videos")?.join(api::personal_files::cache_name(
+                    &format!("{url}#{version}"),
+                    &ext,
+                ));
+                if !path.exists() {
+                    let bytes = api::personal_files::download_from(&download).await?;
+                    write_private(&path, &bytes)?;
+                }
+                anyhow::Ok(json!({ "path": format!("file://{}", path.display()), "qualities": [] }))
+            }
+            .await;
+            let mut v = result.unwrap_or_else(|e| json!({ "error": short_error(&e) }));
+            v["id"] = json!(id);
+            v["quality"] = json!("");
             let s = v.to_string();
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
@@ -32053,6 +32193,59 @@ impl qobject::Backend {
                     // photo's tile (the media store's small thumbnail,
                     // cached here) and the OneDrive picker's places.
                     "personal_files" => json!({ "chat": s("chat"), "files": api::personal_files::chat_files(&client, &s("chat")).await? }),
+                    // The Files tab's Upload ▸ Upload from this device: a
+                    // taken name stops at "This file already exists"
+                    // ("conflict"), then Upload a copy ("copy", the next
+                    // free "name (n).ext") or Replace; the file goes to the
+                    // chat as a message of its own (Teams free, 2026-11-29).
+                    "personal_tab_upload" => {
+                        use api::personal_files::{Conflict, chat_file_exists, copy_name, upload_as};
+                        let (chat, path) = (s("chat"), std::path::PathBuf::from(s("path")));
+                        let picked = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+                        let (name, conflict) = match s("mode").as_str() {
+                            "replace" => (picked.clone(), Conflict::Replace),
+                            "copy" => {
+                                // The first free "name (n).ext"; past 500 tries
+                                // OneDrive names the copy.
+                                let mut taken = std::collections::HashSet::new();
+                                let mut name = picked.clone();
+                                let mut free = false;
+                                while taken.len() < 500 {
+                                    if !chat_file_exists(&client, &name).await? { free = true; break; }
+                                    taken.insert(name.clone());
+                                    name = copy_name(&picked, |n| taken.contains(n));
+                                }
+                                if free { (name, Conflict::Fail) } else { (picked.clone(), Conflict::Rename) }
+                            }
+                            _ => (picked.clone(), Conflict::Fail),
+                        };
+                        match upload_as(&client, &chat, &path, Some(&name), conflict).await {
+                            Ok(record) => {
+                                api::files::send_with_files(&client, &chat, "", vec![record]).await?;
+                                json!({ "chat": chat, "sent": name })
+                            }
+                            Err(e) if api::personal_files::is_name_taken(&e) => {
+                                json!({ "chat": chat, "conflict": picked, "path": s("path") })
+                            }
+                            Err(e) if api::personal_files::is_storage_full(&e) => {
+                                json!({ "chat": chat, "storage_full": true })
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    // Its Upload ▸ Attach cloud files: the picked files go
+                    // to the chat at once.
+                    "personal_tab_cloud" => {
+                        let chat = s("chat");
+                        let mut records = Vec::new();
+                        for f in args["files"].as_array().into_iter().flatten() {
+                            records.push(api::personal_files::cloud_record_as(&client, f["drive_id"].as_str().unwrap_or_default(), f["id"].as_str().unwrap_or_default(), true).await?);
+                        }
+                        anyhow::ensure!(!records.is_empty(), "No file picked");
+                        let n = records.len();
+                        api::files::send_with_files(&client, &chat, "", records).await?;
+                        json!({ "chat": chat, "sent": n })
+                    }
                     "personal_photos" | "personal_photos_new" => {
                         let base = args["base"].as_u64().unwrap_or(0) as u32;
                         let (photos, more) = api::personal_files::chat_photos(&client, &s("chat"), base, 5).await?;

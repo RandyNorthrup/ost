@@ -398,13 +398,107 @@ fn ext_of(name: &str) -> String {
 
 /// Upload a file to your Teams chat files and make the chat's record for
 /// it, as Teams free does (a picture also goes to the media store for its
-/// preview).
+/// preview). A name that is taken gets a new one from OneDrive ("x 1.txt"),
+/// as the compose box's upload does.
 pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<Value> {
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("File has no name")?
-        .to_string();
+    upload_as(client, chat_id, path, None, Conflict::Rename).await
+}
+
+/// What an upload does when the chat files folder already has a file of
+/// that name (Graph's `@microsoft.graph.conflictBehavior`). The compose box
+/// renames; the Files tab's Upload fails, asks, then uploads a copy or
+/// replaces the file (captured on teams.live.com 2026-11-29, TASK-0387).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Conflict {
+    Rename,
+    Fail,
+    Replace,
+}
+
+impl Conflict {
+    pub fn graph(self) -> &'static str {
+        match self {
+            Conflict::Rename => "rename",
+            Conflict::Fail => "fail",
+            Conflict::Replace => "replace",
+        }
+    }
+}
+
+/// The Files tab's upload found a file of that name (HTTP 409 to a
+/// `fail` upload): Teams free's "This file already exists".
+#[derive(Debug)]
+pub struct NameTaken(pub String);
+
+impl std::fmt::Display for NameTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} already exists", self.0)
+    }
+}
+
+impl std::error::Error for NameTaken {}
+
+/// Whether an error is the Files tab's name conflict.
+pub fn is_name_taken(e: &anyhow::Error) -> bool {
+    // (A context is found by the error's own downcast, not in its chain.)
+    e.downcast_ref::<NameTaken>().is_some()
+        || e.chain().any(|c| {
+            c.downcast_ref::<HttpError>()
+                .is_some_and(|h| h.status == 409)
+        })
+}
+
+/// Teams free's name for "Upload a copy": " (n)" before the extension, the
+/// first that `taken` doesn't hold ("a.txt" -> "a (1).txt").
+pub fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (1..)
+        .map(|n| format!("{stem} ({n}){ext}"))
+        .find(|c| !taken(c))
+        .unwrap_or_else(|| name.to_string())
+}
+
+/// Whether your chat files folder has a file of this name.
+pub async fn chat_file_exists(client: &TeamsClient, name: &str) -> Result<bool> {
+    let path = format!(
+        "/me/drive/root:/{}/{}?select=id",
+        seg(CHAT_FILES_FOLDER),
+        seg(name)
+    );
+    match client.graph_get(&path).await {
+        Ok(_) => Ok(true),
+        Err(e)
+            if e.chain().any(|c| {
+                c.downcast_ref::<HttpError>()
+                    .is_some_and(|h| h.status == 404)
+            }) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// [`upload`] under `name` (the picked file's own name when `None`) with
+/// the given conflict behaviour.
+pub async fn upload_as(
+    client: &TeamsClient,
+    chat_id: &str,
+    path: &Path,
+    name: Option<&str>,
+    conflict: Conflict,
+) -> Result<Value> {
+    let name = match name.filter(|n| !n.trim().is_empty()) {
+        Some(n) => n.to_string(),
+        None => path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("File has no name")?
+            .to_string(),
+    };
     let meta =
         std::fs::metadata(path).with_context(|| format!("Cannot read {}", path.display()))?;
     if !meta.is_file() {
@@ -427,7 +521,8 @@ pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<
             client
                 .graph_put_bytes(
                     &format!(
-                        "{item_path}/content?@microsoft.graph.conflictBehavior=rename&select=*,sharepointIds"
+                        "{item_path}/content?@microsoft.graph.conflictBehavior={}&select=*,sharepointIds",
+                        conflict.graph()
                     ),
                     bytes,
                     "application/octet-stream",
@@ -437,7 +532,9 @@ pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<
                 .await
                 .context("Upload reply")
         } else {
-            let item = super::files::upload_in_session(client, &item_path, bytes).await?;
+            let item =
+                super::files::upload_in_session_as(client, &item_path, bytes, conflict.graph())
+                    .await?;
             // The session's reply has no SharePoint ids: read them.
             let id = item["id"].as_str().context("Upload reply has no id")?;
             client
@@ -452,6 +549,9 @@ pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<
     let item = match uploaded {
         Ok(i) => i,
         Err(e) if is_storage_full(&e) => return Err(e.context(StorageFull)),
+        Err(e) if conflict == Conflict::Fail && is_name_taken(&e) => {
+            return Err(e.context(NameTaken(name)));
+        }
         Err(e) => return Err(e),
     };
     let id = item["id"].as_str().context("Upload reply has no id")?;
@@ -474,11 +574,72 @@ pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<
         None => None,
     };
     let (url, share_id) = create_link(client, &format!("/drive/items/{id}")).await?;
-    Ok(upload_record(&item, (&url, &share_id), preview.as_ref()))
+    let record = upload_record(&item, (&url, &share_id), preview.as_ref());
+    Ok(if conflict == Conflict::Rename {
+        record
+    } else {
+        tab_record(record)
+    })
+}
+
+/// The Files tab posts a slightly different record from the compose box's
+/// (captured 2026-11-29): no `providerData` or `permissionScope`, and the
+/// chiclet state without its service name.
+pub fn tab_record(mut record: Value) -> Value {
+    if let Some(o) = record.as_object_mut() {
+        o.remove("providerData");
+        o.remove("permissionScope");
+        let state = o
+            .get("fileChicletState")
+            .and_then(|c| c.get("state"))
+            .cloned()
+            .unwrap_or_else(|| json!("active"));
+        o.insert("fileChicletState".into(), json!({ "state": state }));
+    }
+    record
+}
+
+/// The Files tab's Attach cloud files record: the item named by its id
+/// and WebDAV address (`d.docs.live.net`), the chiclet's service null
+/// (captured 2026-11-29).
+pub fn tab_reference_record(item: &Value, link: (&str, &str)) -> Value {
+    let mut r = reference_record(item, link);
+    let id = item["id"].as_str().unwrap_or_default();
+    let dav = item["webDavUrl"].as_str().unwrap_or_default();
+    if let Some(o) = r.as_object_mut() {
+        o.insert("itemid".into(), json!(id));
+        o.insert("id".into(), json!(id));
+        o.remove("providerData");
+        o.insert("isUploadError".into(), Value::Null);
+        o.insert(
+            "fileChicletState".into(),
+            json!({ "serviceName": null, "state": "reference" }),
+        );
+        if !dav.is_empty() {
+            let web = format!("{dav}?Web=1");
+            o.insert("objectUrl".into(), json!(dav));
+            o.insert("baseUrl".into(), json!(web));
+            if let Some(info) = o.get_mut("fileInfo").and_then(|i| i.as_object_mut()) {
+                info.insert("fileUrl".into(), json!(dav));
+                info.insert("siteUrl".into(), json!(web));
+            }
+        }
+    }
+    r
 }
 
 /// The record for a file picked from your OneDrive (Attach cloud files).
 pub async fn cloud_record(client: &TeamsClient, drive_id: &str, item_id: &str) -> Result<Value> {
+    cloud_record_as(client, drive_id, item_id, false).await
+}
+
+/// [`cloud_record`], or the Files tab's record of it (`tab`).
+pub async fn cloud_record_as(
+    client: &TeamsClient,
+    drive_id: &str,
+    item_id: &str,
+    tab: bool,
+) -> Result<Value> {
     let base = if drive_id.is_empty() {
         format!("/me/drive/items/{item_id}")
     } else {
@@ -491,7 +652,11 @@ pub async fn cloud_record(client: &TeamsClient, drive_id: &str, item_id: &str) -
         .await
         .context("File details")?;
     let (url, share_id) = create_link(client, &base).await?;
-    Ok(reference_record(&item, (&url, &share_id)))
+    Ok(if tab {
+        tab_reference_record(&item, (&url, &share_id))
+    } else {
+        reference_record(&item, (&url, &share_id))
+    })
 }
 
 /// A file or picture in a chat, as Teams free's Files and Photos tabs list
@@ -692,17 +857,17 @@ pub fn share_id_of(url: &str) -> String {
     )
 }
 
-/// Download a file shared in a personal chat: redeem its link (Teams'
-/// `prefer: redeemSharingLink`) for the item's download address, then get
-/// the bytes from there (pre-authorised: no token goes with it).
-pub async fn download_shared(client: &TeamsClient, share_url: &str) -> Result<Vec<u8>> {
+/// A file shared in a personal chat, through its link (Teams'
+/// `prefer: redeemSharingLink`): its version (`cTag`, which changes with
+/// its content) and its pre-authorised download address.
+pub async fn shared_item(client: &TeamsClient, share_url: &str) -> Result<(String, String)> {
     if !share_url.starts_with("https://") {
         bail!("No link to download");
     }
     let item: Value = client
         .graph_get_with(
             &format!(
-                "/shares/{}/driveItem?select=id,name,%40microsoft.graph.downloadUrl",
+                "/shares/{}/driveItem?select=id,name,cTag,eTag,%40microsoft.graph.downloadUrl",
                 share_id_of(share_url)
             ),
             &[("prefer", "redeemSharingLink")],
@@ -714,7 +879,18 @@ pub async fn download_shared(client: &TeamsClient, share_url: &str) -> Result<Ve
     let url = item["@microsoft.graph.downloadUrl"]
         .as_str()
         .filter(|u| u.starts_with("https://"))
-        .context("No download address")?;
+        .context("No download address")?
+        .to_string();
+    let version = item["cTag"]
+        .as_str()
+        .or_else(|| item["eTag"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    Ok((version, url))
+}
+
+/// The bytes at a pre-authorised download address (no token goes with it).
+pub async fn download_from(url: &str) -> Result<Vec<u8>> {
     let resp = reqwest::Client::new()
         .get(url)
         .send()
@@ -724,6 +900,73 @@ pub async fn download_shared(client: &TeamsClient, share_url: &str) -> Result<Ve
         bail!("Download failed: HTTP {}", resp.status().as_u16());
     }
     Ok(resp.bytes().await.context("Download")?.to_vec())
+}
+
+/// Download a file shared in a personal chat: redeem its link for the
+/// item's download address, then get the bytes from there.
+pub async fn download_shared(client: &TeamsClient, share_url: &str) -> Result<Vec<u8>> {
+    let (_, url) = shared_item(client, share_url).await?;
+    download_from(&url).await
+}
+
+/// The videos Teams free plays in a message (its Attach media list's video
+/// types): a message whose only file is one shows OneDrive's player over
+/// the file's chip (StreamVideoFilePreview, captured 2026-11-29).
+pub fn is_video(name: &str) -> bool {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    [
+        "mp4", "mov", "m4v", "mp4v", "wmv", "avi", "webm", "mkv", "3g2", "3gp", "3gpp", "asf",
+        "m2ts", "mts", "ts",
+    ]
+    .contains(&ext.as_str())
+}
+
+/// A file name for a shared file's cached copy (its poster or the video):
+/// a hash of its link, with `suffix`.
+pub fn cache_name(share_url: &str, suffix: &str) -> String {
+    use sha2::Digest;
+    let d = sha2::Sha256::digest(share_url.as_bytes());
+    let hex: String = d.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("{hex}{suffix}")
+}
+
+/// A shared video's poster: OneDrive's large thumbnail of the item, through
+/// its link (redeemed as Download does), fetched from its pre-authorised
+/// address.
+pub async fn video_thumbnail(client: &TeamsClient, share_url: &str) -> Result<Vec<u8>> {
+    if !share_url.starts_with("https://") {
+        bail!("No link");
+    }
+    let v: Value = client
+        .graph_get_with(
+            &format!(
+                "/shares/{}/driveItem/thumbnails?select=large",
+                share_id_of(share_url)
+            ),
+            &[("prefer", "redeemSharingLink")],
+        )
+        .await?
+        .json()
+        .await
+        .context("Thumbnail reply")?;
+    let url = v
+        .pointer("/value/0/large/url")
+        .and_then(|u| u.as_str())
+        .filter(|u| u.starts_with("https://"))
+        .context("No thumbnail yet")?;
+    let resp = reqwest::Client::new()
+        .get(url)
+        .send()
+        .await
+        .context("Thumbnail")?;
+    if !resp.status().is_success() {
+        bail!("Thumbnail failed: HTTP {}", resp.status().as_u16());
+    }
+    Ok(resp.bytes().await.context("Thumbnail")?.to_vec())
 }
 
 /// A Graph continuation link as a path for `graph_get` (only Graph's own
@@ -929,6 +1172,77 @@ mod tests {
         let files = super::super::files::parse_files(&json!([r]));
         assert_eq!(files[0].preview_url, p.url);
         assert_eq!((files[0].preview_width, files[0].preview_height), (64, 48));
+    }
+
+    #[test]
+    fn files_tab_records_are_teams_frees() {
+        // The Files tab's Upload (teams.live.com, 2026-11-29): no service
+        // name, providerData or permissionScope.
+        let r = tab_record(upload_record(&uploaded(), ("a", "b"), None));
+        assert_eq!(r["fileChicletState"], json!({ "state": "active" }));
+        assert!(r.get("providerData").is_none());
+        assert!(r.get("permissionScope").is_none());
+        assert_eq!(r["filePreview"]["previewUrl"], "");
+        // Its Attach cloud files: the item's id and WebDAV address.
+        let mut item = uploaded();
+        item["webDavUrl"] = json!(
+            "https://d.docs.live.net/77ac230600c33285/Microsoft%20Teams%20Chat%20Files/ost-tperF-test-1.txt"
+        );
+        let r = tab_reference_record(&item, ("https://1drv.ms/t/c/x", "u!x"));
+        assert_eq!(
+            r["itemid"],
+            "77AC230600C33285!s2b4515818ef1451ebdb724b8751bad5a"
+        );
+        assert_eq!(r["id"], r["itemid"]);
+        assert_eq!(r["objectUrl"], item["webDavUrl"]);
+        assert_eq!(r["fileInfo"]["fileUrl"], item["webDavUrl"]);
+        assert_eq!(
+            r["baseUrl"],
+            "https://d.docs.live.net/77ac230600c33285/Microsoft%20Teams%20Chat%20Files/ost-tperF-test-1.txt?Web=1"
+        );
+        assert_eq!(r["fileInfo"]["siteUrl"], r["baseUrl"]);
+        assert_eq!(
+            r["fileChicletState"],
+            json!({ "serviceName": null, "state": "reference" })
+        );
+        assert_eq!(r["state"], "reference");
+        assert_eq!(r["isUploadError"], Value::Null);
+    }
+
+    #[test]
+    fn upload_a_copy_names_as_teams_free() {
+        // "OST TEST 387 tab upload.txt" -> "OST TEST 387 tab upload (1).txt"
+        assert_eq!(copy_name("a b.txt", |_| false), "a b (1).txt");
+        assert_eq!(copy_name("a.txt", |n| n == "a (1).txt"), "a (2).txt");
+        assert_eq!(copy_name("noext", |_| false), "noext (1)");
+        assert_eq!(copy_name("x.tar.gz", |_| false), "x.tar (1).gz");
+        assert_eq!(Conflict::Fail.graph(), "fail");
+        assert_eq!(Conflict::Replace.graph(), "replace");
+        let taken = anyhow::Error::new(HttpError {
+            status: 409,
+            url: String::new(),
+            body: "nameAlreadyExists".into(),
+            retry_after: None,
+        });
+        assert!(is_name_taken(&taken));
+        assert!(is_name_taken(
+            &anyhow::anyhow!("x").context(NameTaken("a".into()))
+        ));
+        assert!(!is_name_taken(&anyhow::anyhow!("other")));
+    }
+
+    #[test]
+    fn videos_are_teams_frees_attach_media_types() {
+        assert!(is_video("OST TEST 387 clip.mp4"));
+        assert!(is_video("a.MOV"));
+        assert!(is_video("a.webm"));
+        assert!(!is_video("a.png"));
+        assert!(!is_video("a.txt"));
+        assert!(!is_video("mp4"));
+        let a = cache_name("https://1drv.ms/v/c/1/a", ".mp4");
+        assert_eq!(a.len(), 32 + 4);
+        assert!(a.ends_with(".mp4") && a[..32].chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, cache_name("https://1drv.ms/v/c/1/b", ".mp4"));
     }
 
     #[test]

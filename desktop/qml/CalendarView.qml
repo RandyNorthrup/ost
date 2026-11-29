@@ -489,9 +489,20 @@ Item {
     /// The event page: yours to edit, or an invitation to answer.
     /// The event page; for your series' event, which events it edits
     /// ("occurrence", "following", "series"; the card's Edit menu).
+    /// An event's card: Teams for personal use's own small card for a
+    /// personal account.
+    function peek(e, item) { if (backend.personalAccount && !e.free_busy) personalPeek.show(e, item); else details.show(e, item) }
     function openPage(e, scope) {
         // (someone's free/busy has no event to open)
         if (!e || e.free_busy || !e.id) return
+        // A personal account's event page (Teams for personal use's).
+        if (backend.personalAccount) {
+            personalPage.detail = ({})
+            personalPage.event = e
+            personalLayer.visible = true
+            calendarAction("detail", JSON.stringify({ id: e.id, calendar: e.calendar_id || "" }))
+            return
+        }
         const ev = withTeam(e)
         formLayer.visible = true
         form.detail = ({})
@@ -518,6 +529,7 @@ Item {
     property string mtTimeZone: ""
     function actionDone(op, result, error) {
         const r = result ? JSON.parse(result) : {}
+        if (op === "detail" && !error && personalLayer.visible && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         if (op === "detail" && !error && formLayer.visible && form.event && r.id === form.event.id) {
             // A team calendar's meeting invites the team itself: Teams'
             // page tracks the people.
@@ -535,6 +547,7 @@ Item {
             if (!(form.event.attendees || []).length) form.takeAttendees(r.attendees)
         }
         else if (op === "outlookEvent") { if (!error && form.event && r.id === form.event.id) form.outlookInfo = r }
+        else if (personalLayer.visible && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
         else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
                   "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
@@ -1583,7 +1596,7 @@ Item {
                         font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.textOf(sb.ev)
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: details.show(sb.ev, sb) }
+                    TapHandler { onTapped: root.peek(sb.ev, sb) }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(sb.ev, sb, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("%1, all day event").arg(ev.subject || qsTr("Event"))
@@ -1720,7 +1733,7 @@ Item {
                         Accessible.name: qsTr("Join Teams meeting")
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: details.show(evTile.ev, evTile) }
+                    TapHandler { onTapped: root.peek(evTile.ev, evTile) }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(evTile.ev, evTile, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
                     Accessible.name: (ev.subject || qsTr("Event")) + ", " + theme.time(root.evStart(ev)) + " to " + theme.time(root.evEnd(ev))
@@ -1955,7 +1968,7 @@ Item {
                     name: mb.ev.event_type === "exception" ? "arrow-repeat-all-off-16" : "arrow-repeat-all-16"; size: 16; color: root.textOf(mb.ev, true)
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: details.show(mb.ev, mb) }
+                TapHandler { onTapped: root.peek(mb.ev, mb) }
                 Accessible.role: Accessible.Button
                 Accessible.name: (ev.subject || qsTr("Event")) + ", " + theme.dateTime(ev.start_utc)
             }
@@ -3494,6 +3507,118 @@ Item {
     }
     property var popoutForTest: null
     function refreshAfterCompose() { root.composeClosed(); emitRange() }
+
+    // ── a personal account's event page and card (Teams for personal use) ──
+    function personalPageForTest() { return personalLayer.visible ? personalPage : null }
+    function personalPeekForTest() { return personalPeek }
+    Rectangle {
+        id: personalLayer
+        visible: false
+        anchors.fill: parent
+        color: theme.surface
+        z: 10
+        PersonalEventPage {
+            id: personalPage
+            anchors.fill: parent
+            people: root.people
+            me: root.me
+            onBack: personalLayer.visible = false
+            onJoin: root.joinMeeting(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
+            onSearchPeople: q => root.searchPeople(q)
+            onCancelMeeting: {
+                root.calendarAction("cancel", JSON.stringify({ event: personalPage.event, teamId: "", note: "", scope: "" }))
+                personalLayer.visible = false
+            }
+            onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
+            onUpgradeRequested: root.upgradeRequested()
+            // Save goes back to the calendar, as Teams' does.
+            onSave: f => {
+                const e = personalPage.event
+                const out = {
+                    subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
+                    attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
+                    channel: null, showAs: f.showAs || "Busy", editingId: f.editingId || "", sendPersonalInvites: false, timeZone: root.mtTimeZone,
+                    templateId: "", guests: [], bodyChanged: !!f.bodyChanged, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
+                }
+                root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: e.join_url || "", eventType: e.event_type || "",
+                                                              icalUid: "", startUtc: e.start_utc || "", seriesMasterId: e.series_master_id || "", calendar: e.calendar_id || "" }))
+                personalLayer.visible = false
+            }
+        }
+    }
+    // Teams for personal use's event card (teams.live.com, 2026-11-29): 290
+    // wide, radius 8: "My calendar" (14, #616161) with Expand (open the
+    // page) at the right, the title 20/28 semibold, the day and times (14,
+    // #616161), Join (brand) and Edit (outline), 96 x 32, 8 apart, then a
+    // divider and the location (its pin).
+    Popup {
+        id: personalPeek
+        property var ev: ({})
+        function show(e, item) {
+            ev = e
+            if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
+            const p = item.mapToItem(root, 0, 0)
+            x = Math.max(8, Math.min(root.width - width - 8, p.x))
+            y = p.y - implicitHeight - 10 >= 8 ? p.y - implicitHeight - 10 : Math.min(root.height - implicitHeight - 8, p.y + item.height + 10)
+            open()
+        }
+        width: 290; padding: 0
+        background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+        contentItem: Column {
+            topPadding: 16; bottomPadding: 16; leftPadding: 16; rightPadding: 16
+            spacing: 0
+            Item {
+                width: 258; height: 28
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("My calendar"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                NavButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; iconSize: 20
+                    icon: "arrow-maximize-20"; tip: qsTr("Expand"); onClicked: { const e = personalPeek.ev; personalPeek.close(); root.openPage(e) } }
+            }
+            Item { width: 1; height: 12 }
+            Text { width: 258; wrapMode: Text.Wrap; text: personalPeek.ev.subject || ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Item { width: 1; height: 8 }
+            Text {
+                width: 258; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
+                text: {
+                    const s = new Date(personalPeek.ev.start_utc), e = new Date(personalPeek.ev.end_utc)
+                    if (isNaN(s)) return ""
+                    const day = s.toLocaleDateString(Qt.locale(), "dddd, MMMM d")
+                    return personalPeek.ev.is_all_day ? day : day + " " + theme.time(s) + " \u2013 " + theme.time(e)
+                }
+            }
+            Item { width: 1; height: 16 }
+            Row {
+                spacing: 8
+                Rectangle {
+                    id: ppJoin
+                    visible: !!personalPeek.ev.join_url
+                    width: 96; height: 32; radius: 4
+                    color: ppJoinHover.hovered ? theme.brandHover : theme.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ppJoin, theme.textOnBrand) }
+                    HoverHandler { id: ppJoinHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.joinMeeting(e.join_url, e.subject || qsTr("Meeting")) } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Join")
+                }
+                Rectangle {
+                    visible: !!personalPeek.ev.is_organizer
+                    width: 96; height: 32; radius: 4
+                    color: ppEditHover.hovered ? theme.menuHover : theme.surface
+                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                    Text { anchors.centerIn: parent; text: qsTr("Edit"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    HoverHandler { id: ppEditHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openPage(e); personalPage.startEdit() } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Edit")
+                }
+            }
+            Item { width: 1; height: 16 }
+            Rectangle { width: 258; height: 1; color: theme.divider }
+            Item {
+                width: 258; height: 46
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "location-20"; color: theme.text }
+                Text { x: 32; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight
+                    text: personalPeek.ev.location || qsTr("Microsoft Teams Meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            }
+        }
+    }
 
     // ── the scheduling form and event page (Teams' own, MeetingForm) ────
     Rectangle {

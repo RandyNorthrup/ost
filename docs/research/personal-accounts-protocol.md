@@ -1406,3 +1406,153 @@ removed again, Outlook sync turned back on); no report was sent.
   CID>/image/$value?hashKey=''`, as in `users/me`); without it the service
   draws their initials even when they have a picture. After a change the
   service answers the new picture at once (no `ts` needed).
+## 16. Videos, the Files tab's Upload, group chat files and the event page (verified 2026-11-29, TASK-0387)
+
+Captured on teams.live.com (web client 1415/26101516645) as OST Personal 1
+and 2 in two isolated headless Chromes on linuxlt (CDP network log, tokens
+redacted), in the group chat "OST TEST 299 personal group" and a test
+meeting "OST TEST 387 event page". A 4 s 640 x 360 test-pattern MP4
+(ffmpeg `testsrc`) stood in for a video.
+
+### 16.1 Videos
+
+- **Attach media** opens a menu, Attach cloud files and Upload from this
+  device, whose file input takes Teams' media list
+  (`.webp,.jpg,.png,.jpeg,.heic,.tif,.jfif,.bmp,.3g2,.3gp,.3gpp,.asf,.avi,.m2ts,.m4v,.mkv,.mp4v,.mts,.ts,.mp4,.mov,.wmv,.webm`).
+- A video uploads as any file does (`PUT …/Microsoft Teams Chat Files/<name>:/content?@microsoft.graph.conflictBehavior=rename`,
+  then `createLink {"type":"edit"}` at Send): **no media store object**,
+  and the message's record is a plain file's (`fileChicletState`
+  `{"serviceName":"p2p","state":"active"}`, `filePreview` with an empty
+  `previewUrl` and 0 x 0, `amsreferences: []`). The link is a
+  `1drv.ms/v/c/…` one. OST already sent exactly this.
+- In the compose box a video's chip is 240 wide with the purple video file
+  type icon and the name only (no "Anyone with the link can edit").
+- **Showing it:** a message whose only file is a video shows OneDrive's
+  player (`filepreviewtype="StreamVideoFilePreview"`): an iframe on
+  `my.microsoftpersonalcontent.com/personal/<cid>/_layouts/15/embed.aspx?uniqueId=<item>&embed={"ha":"Teams","hp":"Web","hv":"Chat","hm":"view",…}`
+  posted with an `access_token`, its poster from
+  `<region>-mediap.svc.ms/transform/thumbnail?provider=spo&inputFormat=mp4…`.
+  The card is 364 wide: the player 364 x 205 (radius 6 at the top), 4 px,
+  then the chip 364 x 56 (`#FAFAFA`, radius 6 at the bottom, padding 0 12,
+  the 32 px video icon, the name 14 semibold, More ··· 32 px). Before it
+  plays: the poster, a dark play circle in the middle and Open in browser
+  (32 px) at the bottom right. Playing (inline): Pause, Skip 10 seconds
+  backward / forward, Mute with its volume slider, closed captions ("This
+  video doesn't contain closed captions."), Playback speed 1x, Playback
+  options, Full screen and Open in browser, over a progress bar. The ···
+  menu is the file's: Open in Browser, Download, Copy link.
+- With another file in the same message the video is a chip like the others
+  (side by side). The receiver sees the same.
+- OST: the poster comes from Graph through the link
+  (`GET /shares/<shareId>/driveItem/thumbnails?select=large` with
+  `prefer: redeemSharingLink`, then its pre-authorised URL), and Play
+  downloads the file through the link as Download does and plays it in
+  OST's player (Teams' media player controls, plus Open in browser).
+
+### 16.2 The Files tab's Upload and files in a group chat
+
+- **Upload** (and the empty tab's Upload) opens a menu under the button:
+  Attach cloud files and Upload from this device.
+- **Upload from this device** sends each file as a message of its own,
+  right away: `PUT …/Microsoft Teams Chat Files/<name>:/content?@microsoft.graph.conflictBehavior=fail&select=*,sharepointIds`
+  (`scenario: UploadFile_TeamsMSAFile`, `prefer: pacToken=N`), `createLink`,
+  then the message with empty content and the record without
+  `providerData`, `permissionScope` or the chiclet's service name
+  (`fileChicletState: {"state":"active"}`).
+- A name that is taken answers **409** and Teams shows "This file already
+  exists" (`data-tid="conflicted-file-dialog"`): "Looks like you recently
+  shared this file in Teams", the file (glyph and name), **Upload a copy**
+  (`upload-copy-btn`) and **Replace** (`replace-btn`), and Close.
+  Upload a copy uploads "name (1).ext" (still `conflictBehavior=fail`);
+  Replace uploads with `conflictBehavior=replace` (200) and posts the file
+  again.
+- **Attach cloud files** opens OneDrive's picker; Attach posts the picked
+  file at once. Its record differs from the compose box's: `itemid` and
+  `id` are the drive item's id, `objectUrl`/`fileUrl` the WebDAV address
+  (`https://d.docs.live.net/<cid>/Microsoft%20Teams%20Chat%20Files/<name>`),
+  `baseUrl`/`siteUrl` the same with `?Web=1`,
+  `fileChicletState {"serviceName": null, "state": "reference"}`.
+- The compose box's upload renames a taken name ("name 1.ext", Graph's
+  `rename`) and shows the yellow banner "Uploading a copy because a file
+  with the same name is shared in a Teams chat." with **Reshare older file
+  instead**, which reads the older file
+  (`GET my.microsoftpersonalcontent.com/_api/v2.0/shares/u!<objectUrl>/driveItem?select=id,name,webDavUrl,sharepointIds,…`),
+  deletes the copy (`DELETE graph/v1.0/me/drive/items/<copy>`) and attaches
+  the older file. (OST uploads at Send, so it renames as Teams does but
+  doesn't offer the banner.)
+- In a group chat everything above is the same as in a 1:1 chat; both
+  members see the same chips, player and Files tab.
+
+### 16.3 The event page
+
+- Clicking an event opens a card (290 wide): "My calendar" with Expand,
+  the title, the day and times, **Join** and **Edit** (the organizer's),
+  then the location. Expand opens the event page; Edit opens it edited.
+- **Read view** (`GET {mt}/v2.0/me/calendars/events/<objectId>`, then the
+  meeting chat): the header (Back "Return to list", the title 16/22 bold,
+  Join 96 x 32 brand, Cancel meeting (outline, red dismiss icon), a
+  divider and Share, a 32 px outline circle); the event's card (white,
+  radius 8, 32 in): 20 px icons at 32 and text at 84, 40 apart: the title
+  24/32 semibold, the attendees by name (people icon; only ones with a
+  name), the day and times ("Sunday, November 29, 2026, 11:00 AM - 11:30
+  AM"), the location, the details (the body above Teams' "____" line) and
+  the join block (the body's links rebuilt: "Join on your computer, mobile
+  app or room device", "Click here to join the meeting", Meeting ID in
+  threes, Passcode, "Download Teams | Join on the web", "Learn More |
+  Meeting options" → `teams.live.com/meetingOptions/meetings/<ID>/view`);
+  the Participants pane (360 wide, its card 16 in): "Participants" 16/22
+  semibold, a divider, the organizer ("Organizer") and each invitee with
+  their answer ("No response"), 32 px pictures.
+- **Share** opens "Share meeting invite" (the same dialog as after New
+  meeting's Save): "Send the meeting link, date, and time to invite
+  others.", "Invitation preview:" and "<first name> invited you to a Teams
+  Meeting:", the title, day, times and "<title> | Microsoft Teams |
+  Meetup-Join"; Copy.
+- **Cancel meeting** asks "Do you want to cancel this meeting?" / "This will
+  cancel the meeting for all participants." with Cancel meeting.
+- **Edit** turns the card into fields (title, attendees with "For
+  non-Teams contacts, they will receive an email invite to the meeting with
+  a join link.", date, times, All day, time zone, location, Meeting
+  options, the details editor) above the same join block; **Save** (save
+  icon, brand) appears before Join (now outline) once something changed.
+  Save sends `PUT …/events/<objectId>?isOnlineMeeting=false`
+  `{"updatedCalendarEvent": …}` and goes back to the calendar.
+- **A Teams contact invited by MRI** is created as
+  `{"type":"Required","name":"OST Personal 2","mri":"8:live:.cid.ca2738c364862c6","role":"User"}`,
+  but the event reads it back as `8:live:.cid.0ca2738c364862c6` (the cid
+  padded to 16 digits) with no name: the page shows an empty name with "No
+  response", the meeting chat says "Unknown User was invited to the
+  meeting.", and Teams' own Save sends the padded MRI and gets **400
+  `FailedToInviteFewAttendees`**, toasting "Your event was saved, but
+  invitations couldn't be completed because 1 attendee couldn't be
+  resolved. Open the event from your calendar to review attendees before
+  trying again." OST sends the MRI as Teams wrote it (leading zeros
+  dropped). An invitee by email address shows by address.
+- Not seen: the invitee's side of the page (neither invite reached OST
+  Personal 2's calendar while checked).
+
+### 16.4 A group chat's Audio call fails after its first one (409/5704)
+
+- A new two-person group chat ("OST TEST 387 group call A", made through
+  the groups service with OST Personal 1 as its creator, as
+  `examples/group_chat_create` makes them): Personal 1's **first** Audio
+  call from Teams on the web rang Personal 2 and connected (cpconv 201,
+  `groupChat {threadId}`), and both left.
+- Every later Audio call in that chat failed within a second, from either
+  member and from either client: Personal 1 in OST, Personal 1 on the web,
+  Personal 2 on the web. cpconv answers 201, then the calling socket gets
+  `conversationEnd` with `{"code": 409, "subCode": 5704, "phrase":
+  "Conversation cannot be created due to a failure to resolve ownership.",
+  "conversationUrl": …}`, and that `conversationUrl` is the **first** call's
+  conversation (the same `conv/<id>` for every later attempt). The web
+  client shows "Sorry, we couldn't connect you." with Try again and Dismiss.
+- "OST TEST 299 personal group" behaves the same: its first Audio call (by
+  Personal 2, 08:36) worked; at 20:22 Personal 2's Audio call failed too,
+  pointing at an earlier conversation of that chat. The state outlasts 11
+  hours. Meet now in such a chat still works (a `huddleGroupCall`).
+- So the 409 is the service's, not OST's or the chat's creator's: after a
+  two-person group chat's first group call, Teams for personal use can't
+  place another Audio call in it. OST now shows Teams' screen for it
+  ("Sorry, we couldn't connect you." / "Something went wrong, you may need
+  to call again in order to reconnect." with Try again and Dismiss) instead
+  of a status line.
