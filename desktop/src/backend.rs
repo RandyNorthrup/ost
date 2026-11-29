@@ -30371,8 +30371,8 @@ impl qobject::Backend {
                     // picture ▸ Save (Teams free's "Profile picture"
                     // dialog): the chosen PNG or JPEG, or Remove's DELETE.
                     "tflSetPicture" => {
-                        let path = s("path");
-                        let path = path.strip_prefix("file://").unwrap_or(&path).to_string();
+                        // (A file URL, its escapes decoded: "My%20Pictures".)
+                        let path = reqwest::Url::parse(&s("path")).ok().and_then(|u| u.to_file_path().ok()).unwrap_or_else(|| std::path::PathBuf::from(s("path")));
                         let bytes = std::fs::read(&path).context("The image")?;
                         if let Err(e) = api::personal_settings::picture_check(&bytes) {
                             let code = if bytes.len() > api::personal_settings::PICTURE_MAX_BYTES { "tooBig" } else { "format" };
@@ -30388,8 +30388,8 @@ impl qobject::Backend {
                     // A picture's size and type before it's shown (Teams
                     // says so as soon as it's chosen).
                     "tflCheckPicture" => {
-                        let path = s("path");
-                        let path = path.strip_prefix("file://").unwrap_or(&path).to_string();
+                        // (A file URL, its escapes decoded: "My%20Pictures".)
+                        let path = reqwest::Url::parse(&s("path")).ok().and_then(|u| u.to_file_path().ok()).unwrap_or_else(|| std::path::PathBuf::from(s("path")));
                         let bytes = std::fs::read(&path).context("The image")?;
                         Ok(match api::personal_settings::picture_check(&bytes) {
                             Ok(()) => json!({ "ok": true }),

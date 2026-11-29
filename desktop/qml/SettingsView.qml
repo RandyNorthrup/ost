@@ -2885,6 +2885,7 @@ Rectangle {
                         model: syncPage.unsynced
                         Column {
                             required property var modelData
+                            width: syncCol.width
                             Item { width: 1; height: 17 }
                             SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Sync"); onAct: root.contactSync(parent.modelData, true) }
                         }
@@ -2898,6 +2899,7 @@ Rectangle {
                         model: syncPage.syncedList
                         Column {
                             required property var modelData
+                            width: syncCol.width
                             Item { width: 1; height: 16 }
                             SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Remove"); onAct: root.contactSync(parent.modelData, false) }
                         }
@@ -6025,7 +6027,9 @@ Rectangle {
         property string action: ""
         property bool mobile: false
         signal act()
-        width: 700; height: 70; radius: 4
+        // (As wide as the page allows, at most 700: Sync and Remove stay in
+        // view in a narrow window.)
+        width: parent ? Math.min(parent.width, 700) : 700; height: 70; radius: 4
         color: src.mobile && srcHover.hovered ? theme.rowHover : "transparent"
         border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
         FluentIcon {
