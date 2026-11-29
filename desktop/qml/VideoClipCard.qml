@@ -25,6 +25,12 @@ import QtMultimedia
 //   the clip's renditions) and Keyboard shortcuts.
 // - At the end: the poster dimmed and blurred, "Reply with a video clip"
 //   (brand, 31.3 tall) and, 10 under it, "Play again" with the replay icon.
+// `oneDrive`: a video file shared in a personal account's chat, which Teams
+// free plays in OneDrive's player (embed.aspx, measured on teams.live.com
+// 2026-11-29): the poster with a 48 px play circle in the middle and Open
+// in browser (32, black at 40 %) 12 in at the bottom right; playing, the
+// same controls with Open in browser after Full screen. No length, no
+// Options.
 Item {
     id: root
     objectName: "videoClip-" + (clip.id || "")
@@ -47,6 +53,10 @@ Item {
     /// Storing it failed: Teams' "Re-upload video clip".
     property bool uploadFailed: false
     signal retryUpload()
+    /// OneDrive's player (see above): `clip.url` is the file's link and
+    /// `clip.name` its name.
+    property bool oneDrive: false
+    signal openInBrowser()
 
     readonly property real cardW: Math.min(400, maxWidth)
     width: cardW
@@ -74,6 +84,7 @@ Item {
         if (state_ === "ended") { player.position = 0; player.play(); state_ = "playback"; return }
         if (localPath) { player.source = localPath; state_ = "playback"; player.play(); surface.forceActiveFocus(); return }
         state_ = "loading"
+        if (oneDrive) { backend.personalVideoLoad(clip.id || "", clip.url || "", clip.name || ""); return }
         backend.videoClipLoad(clip.id || "", clip.url || "", fromQuality === undefined ? quality : fromQuality)
     }
     function setQuality(q) {
@@ -131,9 +142,11 @@ Item {
         anchors.fill: parent
         visible: root.state_ !== "playback"
         source: root.clip.thumb_local || ""
-        fillMode: Image.PreserveAspectCrop
+        fillMode: root.oneDrive ? Image.PreserveAspectFit : Image.PreserveAspectCrop
         asynchronous: true
     }
+    // (OneDrive's player letterboxes the poster on black.)
+    Rectangle { anchors.fill: parent; z: -1; visible: root.oneDrive; color: "black" }
     // The end screen's poster: drawn from a tiny copy, which blurs it.
     Image {
         anchors.fill: parent
@@ -193,7 +206,7 @@ Item {
     // ---- Preview ----
     Rectangle {
         visible: (root.state_ === "preview" || root.state_ === "loading") && !root.processing
-        x: 12; y: parent.height - 12 - 48
+        x: root.oneDrive ? (parent.width - width) / 2 : 12; y: root.oneDrive ? (parent.height - height) / 2 : parent.height - 12 - 48
         width: 48; height: 48; radius: 24
         color: theme.hc("#66000000", "#000000")
         FluentIcon { visible: root.state_ === "preview"; anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; name: "play-20-filled"; size: 22; color: "white" }
@@ -205,16 +218,30 @@ Item {
         Accessible.onPressAction: root.play()
     }
     Rectangle {
-        visible: (root.state_ === "preview" || root.state_ === "loading") && !root.processing
+        visible: (root.state_ === "preview" || root.state_ === "loading") && !root.processing && !root.oneDrive
         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
         width: lengthText.implicitWidth + 16; height: 32; radius: 4
         color: theme.hc("#66000000", "#000000")
         Text { id: lengthText; anchors.centerIn: parent; text: root.clock(root.clip.duration || 0); font.family: theme.font; font.pixelSize: 14; color: "white" }
     }
+    // OneDrive's Open in browser (preview).
+    Rectangle {
+        id: odOpen
+        visible: root.oneDrive && root.state_ === "preview"
+        anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
+        width: 32; height: 32; radius: 4
+        color: theme.hc(odOpenHover.hovered ? "#99000000" : "#66000000", "#000000")
+        FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: "white" }
+        HoverHandler { id: odOpenHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: root.openInBrowser() }
+        ToolTip.visible: odOpenHover.hovered; ToolTip.delay: 300; ToolTip.text: qsTr("Open in browser")
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Open in browser")
+    }
     Text {
         visible: root.error.length > 0 && root.state_ === "preview"
         x: 72; y: parent.height - 12 - 40; width: parent.width - 72 - 80
-        text: qsTr("Couldn't load video clip.")
+        text: root.oneDrive ? qsTr("Couldn't load the video.") : qsTr("Couldn't load video clip.")
         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, "white"); wrapMode: Text.Wrap
         style: Text.Raised; styleColor: "#80000000"
     }
@@ -261,7 +288,7 @@ Item {
     // Options (hover): Download video.
     Rectangle {
         id: optionsBtn
-        visible: !root.removable && root.state_ !== "ended" && (cardHover.hovered || clipMenu.opened)
+        visible: !root.removable && !root.oneDrive && root.state_ !== "ended" && (cardHover.hovered || clipMenu.opened)
         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
         width: 32; height: 30; radius: 4
         color: theme.hc("#66000000", "#000000")
@@ -400,6 +427,7 @@ Item {
                 onClicked: optionsMenu.opened ? optionsMenu.close() : optionsMenu.openAt(optionsCtl)
             }
             CtlButton { icon: "full-screen-maximize-20"; label: root.fullScreen ? qsTr("Exit Fullscreen") : qsTr("Full screen"); onClicked: root.fullScreen = !root.fullScreen }
+            CtlButton { visible: root.oneDrive; icon: "open-20"; label: qsTr("Open in browser"); onClicked: { player.pause(); root.openInBrowser() } }
         }
     }
 

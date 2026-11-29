@@ -1313,13 +1313,16 @@ Item {
                     // Teams free's chip (teams.live.com, 2026-11-28): 365 x
                     // 48, white, the name over "Anyone with the link can
                     // edit" (12 #616161), the link its upload makes.
+                    // A video's chip (2026-11-29): 240 wide, the video
+                    // file type icon and the name alone.
                     Rectangle {
                         required property string modelData
-                        height: root.personal ? 48 : 40; width: root.personal ? Math.min(365, parent.width) : Math.min(300, chipName.implicitWidth + 80)
+                        readonly property bool video: root.personal && /\.(mp4|mov|m4v|wmv|avi|webm|mkv|3gp|3g2|3gpp|asf|m2ts|mts|ts|mp4v)$/i.test(modelData)
+                        height: root.personal ? 48 : 40; width: root.personal ? Math.min(video ? 240 : 365, parent.width) : Math.min(300, chipName.implicitWidth + 80)
                         radius: root.personal ? 4 : 8
                         color: root.personal ? theme.surface : theme.searchFill
                         border.color: theme.divider
-                        FluentIcon { x: root.personal ? 14 : 10; anchors.verticalCenter: parent.verticalCenter; name: root.personal ? (/\.(png|jpe?g|gif|bmp|webp|heic|jfif|tif)$/i.test(parent.modelData) ? "image-20" : "document-20") : "file-32"; size: 24; color: theme.textSecondary }
+                        FluentIcon { x: root.personal ? 14 : 10; anchors.verticalCenter: parent.verticalCenter; name: parent.video ? "ft-video-32" : root.personal ? (/\.(png|jpe?g|gif|bmp|webp|heic|jfif|tif)$/i.test(parent.modelData) ? "image-20" : "document-20") : "file-32"; size: 24; color: theme.textSecondary }
                         Column {
                             x: root.personal ? 52 : 40; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - x - 36
@@ -1332,7 +1335,7 @@ Item {
                                 color: theme.text
                             }
                             Text {
-                                visible: root.personal
+                                visible: root.personal && !parent.parent.video
                                 width: parent.width
                                 text: qsTr("Anyone with the link can edit")
                                 elide: Text.ElideRight

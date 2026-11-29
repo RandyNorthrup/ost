@@ -90,6 +90,9 @@ pub struct Attendee {
     pub proposed_start: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proposed_end: String,
+    /// A personal account's Teams contact invited by MRI (no address).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mri: String,
 }
 
 /// Events overlapping `[start, end)` (UTC, `YYYY-MM-DDTHH:MM:SSZ`).
@@ -223,7 +226,19 @@ fn personal_detail_json(id: &str, v: &serde_json::Value) -> serde_json::Value {
             name: s(a, "name"),
             address: s(a, "address"),
             kind: s(a, "type").to_ascii_lowercase(),
-            response: match s(a, "response").as_str() {
+            mri: a
+                .get("mri")
+                .and_then(|m| m.as_str())
+                .map(personal_mri)
+                .unwrap_or_default(),
+            // (The event's answer is under `status`.)
+            response: match a
+                .pointer("/status/response")
+                .and_then(|r| r.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| s(a, "response"))
+                .as_str()
+            {
                 "Accept" | "Accepted" => "accepted".into(),
                 "Tentative" | "TentativelyAccepted" => "tentativelyAccepted".into(),
                 "Decline" | "Declined" => "declined".into(),
@@ -436,6 +451,18 @@ fn on_series_date(form: &MeetingForm, master: &serde_json::Value) -> Option<Meet
     Some(f)
 }
 
+/// A personal account's MRI as Teams writes it: `8:live:.cid.` and the
+/// cid in hex without leading zeros (the calendar pads it to 16 digits).
+pub fn personal_mri(mri: &str) -> String {
+    match mri.strip_prefix("8:live:.cid.") {
+        Some(cid) if !cid.is_empty() && cid.chars().all(|c| c.is_ascii_hexdigit()) => {
+            let t = cid.trim_start_matches('0');
+            format!("8:live:.cid.{}", if t.is_empty() { "0" } else { t })
+        }
+        _ => mri.to_string(),
+    }
+}
+
 fn personal_update_body(
     form: &MeetingForm,
     me: &Me,
@@ -487,11 +514,19 @@ fn personal_update_body(
         // The invitees: the form's once it holds the event's own (it was
         // filled from them); else the event's are kept beside any added,
         // so a save that never loaded them doesn't drop them.
+        // (By address, or a Teams contact by MRI.)
         let address = |a: &serde_json::Value| {
-            a.get("address")
+            let addr = a
+                .get("address")
                 .and_then(|x| x.as_str())
                 .unwrap_or_default()
-                .to_ascii_lowercase()
+                .to_ascii_lowercase();
+            if addr.is_empty() {
+                personal_mri(a.get("mri").and_then(|x| x.as_str()).unwrap_or_default())
+                    .to_ascii_lowercase()
+            } else {
+                addr
+            }
         };
         let current: Vec<serde_json::Value> = cur
             .get("attendees")
@@ -500,11 +535,28 @@ fn personal_update_body(
             .flatten()
             .filter(|a| a.get("type").and_then(|t| t.as_str()) != Some("Organizer"))
             .cloned()
+            .map(|mut a| {
+                // The event names a Teams contact by a zero-padded cid
+                // ("8:live:.cid.0ca2…"), which the save can't resolve
+                // (FailedToInviteFewAttendees, Teams on the web too,
+                // 2026-11-29): their MRI as Teams writes it.
+                if let Some(m) = a.get("mri").and_then(|m| m.as_str()).map(personal_mri) {
+                    a["mri"] = m.into();
+                }
+                a
+            })
             .collect();
         let in_form: Vec<String> = form
             .attendees
             .iter()
-            .map(|a| a.address.to_ascii_lowercase())
+            .map(|a| {
+                if a.address.is_empty() {
+                    personal_mri(&a.mri).to_ascii_lowercase()
+                } else {
+                    a.address.to_ascii_lowercase()
+                }
+            })
+            .filter(|k| !k.is_empty())
             .collect();
         let loaded = current.iter().any(|a| in_form.contains(&address(a)));
         if !loaded && let Some(list) = o.get_mut("attendees").and_then(|a| a.as_array_mut()) {
@@ -1624,6 +1676,7 @@ fn attendees_of(e: &serde_json::Value) -> Vec<Attendee> {
                 &s(a, "/proposedNewTime/end/dateTime"),
                 &s(a, "/proposedNewTime/end/timeZone"),
             ),
+            mri: String::new(),
         })
         .collect()
 }
@@ -2735,6 +2788,10 @@ pub fn virtual_appointment_info(guests: &[FormGuest]) -> serde_json::Value {
 pub struct FormAttendee {
     pub address: String,
     pub name: String,
+    /// A personal account's Teams contact, invited by MRI (Teams for
+    /// personal use's attendee without an address).
+    #[serde(default)]
+    pub mri: String,
     /// "Required" or "Optional".
     #[serde(rename = "type")]
     pub kind: String,
@@ -2770,6 +2827,20 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
             "name": if a.name.is_empty() { &a.address } else { &a.name },
             "role": "Admin",
             "type": if a.kind == "Optional" { "Optional" } else { "Required" }
+        }));
+    }
+    // A Teams contact by MRI, as Teams for personal use invites one
+    // (captured 2026-11-29: type, name, mri and role User).
+    for a in form
+        .attendees
+        .iter()
+        .filter(|a| !a.address.contains('@') && a.mri.starts_with("8:"))
+    {
+        attendees.push(serde_json::json!({
+            "type": if a.kind == "Optional" { "Optional" } else { "Required" },
+            "name": a.name,
+            "mri": personal_mri(&a.mri),
+            "role": "User"
         }));
     }
     if let Some(g) = group_mail {
@@ -4471,6 +4542,44 @@ mod tests {
     }
 
     #[test]
+    fn personal_attendees_keep_teams_mris() {
+        // The event pads a Teams contact's cid; the save sends it as Teams
+        // wrote it at creation (2026-11-29).
+        assert_eq!(
+            super::personal_mri("8:live:.cid.0ca2738c364862c6"),
+            "8:live:.cid.ca2738c364862c6"
+        );
+        assert_eq!(
+            super::personal_mri("8:live:.cid.77ac230600c33285"),
+            "8:live:.cid.77ac230600c33285"
+        );
+        assert_eq!(super::personal_mri("8:orgid:0abc"), "8:orgid:0abc");
+        assert_eq!(super::personal_mri("8:live:.cid.000"), "8:live:.cid.0");
+        let form = super::MeetingForm {
+            subject: "S".into(),
+            start: "2026-11-29T11:00:00-08:00".into(),
+            end: "2026-11-29T11:30:00-08:00".into(),
+            time_zone: "PacificSt".into(),
+            ..Default::default()
+        };
+        let cur = serde_json::json!({"objectId": "AQMk1",
+            "attendees": [{"status": {"response": "None"}, "mri": "8:live:.cid.0ca2738c364862c6", "role": "User"}]});
+        let me = super::Me {
+            name: "P1".into(),
+            mail: "p1@outlook.com".into(),
+            mri: "8:live:.cid.77ac230600c33285".into(),
+        };
+        let b = super::personal_update_body(&form, &me, &cur).unwrap();
+        let people = b["updatedCalendarEvent"]["attendees"].as_array().unwrap();
+        assert!(
+            people
+                .iter()
+                .any(|a| a["mri"] == "8:live:.cid.ca2738c364862c6"),
+            "{people:?}"
+        );
+    }
+
+    #[test]
     fn personal_meeting_links_are_the_meet_now_chats() {
         // The thread of a link made in Teams for personal use's Meet app
         // (its `meeting` property as the web client wrote it, 2026-11-28).
@@ -4720,6 +4829,7 @@ mod tests {
                 address: "b@x.com".into(),
                 name: "B".into(),
                 kind: "Required".into(),
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -4739,6 +4849,7 @@ mod tests {
             address: "c@x.com".into(),
             name: "C".into(),
             kind: "Required".into(),
+            ..Default::default()
         });
         form.start = "2026-11-26T15:00:00-08:00".into();
         form.end = "2026-11-26T15:30:00-08:00".into();
@@ -4803,6 +4914,7 @@ mod tests {
                 address: "b@x.com".into(),
                 name: "B".into(),
                 kind: "Required".into(),
+                ..Default::default()
             }],
             recurrence: Some(serde_json::json!({
                 "pattern": { "patternType": 2, "weekly": { "interval": 1, "daysOfTheWeek": [4, 2] } },
@@ -4908,6 +5020,7 @@ mod tests {
                 address: "b@x.com".into(),
                 name: "B".into(),
                 kind: "Required".into(),
+                ..Default::default()
             }],
             scope: "following".into(),
             ..Default::default()
@@ -4932,6 +5045,7 @@ mod tests {
             address: "c@x.com".into(),
             name: "C".into(),
             kind: "Required".into(),
+            ..Default::default()
         });
         let r = super::update_event_request("O/1=", &occ, &form, "Pacific Standard Time").unwrap();
         let ups = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
@@ -4980,11 +5094,13 @@ mod tests {
                     address: "c@x.com".into(),
                     name: "C".into(),
                     kind: "Required".into(),
+                    ..Default::default()
                 },
                 super::FormAttendee {
                     address: "b@x.com".into(),
                     name: "B".into(),
                     kind: "Required".into(),
+                    ..Default::default()
                 },
             ],
             target_audience: 2,
@@ -5309,11 +5425,13 @@ mod older_tests {
                     address: "ost-test2@scnetsolutions.com".into(),
                     name: "OST Test 2".into(),
                     kind: "Required".into(),
+                    ..Default::default()
                 },
                 super::FormAttendee {
                     address: "ost-test3@scnetsolutions.com".into(),
                     name: "OST Test 3".into(),
                     kind: "Optional".into(),
+                    ..Default::default()
                 },
             ],
             time_zone: "PacificSt".into(),
@@ -5455,6 +5573,7 @@ mod older_tests {
                 address: "ost-test2@scnetsolutions.com".into(),
                 name: "OST Test 2".into(),
                 kind: "Optional".into(),
+                ..Default::default()
             }],
             locations: Some(places.iter().map(|p| p.to_string()).collect()),
             rooms: Some(rooms.iter().map(|r| r.to_string()).collect()),

@@ -3753,8 +3753,46 @@ Rectangle {
                             // (its media store preview).
                             // (Without the cached preview it stays a file chip.)
                             readonly property bool photo: root.personal && !!modelData.preview_url && !!modelData.preview_local
-                            width: tabLink ? tabCard.width : photo ? photoBox.width : fileCard.width
-                            height: tabLink ? tabCard.height : photo ? photoBox.height : fileCard.height
+                            // A message whose only file is a video: Teams
+                            // free's player over the file's chip (measured on
+                            // teams.live.com 2026-11-29: 364 wide, the player
+                            // 205 tall, 4 above the 56 tall chip; with other
+                            // files it stays a chip).
+                            readonly property bool video: root.personal && !tabLink && !photo && bubble.files.length === 1 && !!modelData.share_url
+                                && ["mp4", "mov", "m4v", "wmv", "avi", "webm", "mkv"].indexOf(t) >= 0
+                            width: tabLink ? tabCard.width : photo ? photoBox.width : video ? videoBox.width : fileCard.width
+                            height: tabLink ? tabCard.height : photo ? photoBox.height : video ? videoBox.height : fileCard.height
+                            Item {
+                                id: videoBox
+                                visible: fc.video
+                                width: Math.min(364, msg.maxBubble - 2 * bubble.pad); height: videoPlayer.height + 4 + videoChip.height
+                                FluentSurface { anchors.fill: parent; depth: 2; radius: 6; color: "transparent" }
+                                Loader {
+                                    id: videoLoader
+                                    active: fc.video
+                                    width: parent.width; height: width * 205 / 364
+                                    sourceComponent: VideoClipCard {
+                                        oneDrive: true
+                                        maxWidth: videoBox.width
+                                        background: bubble.color
+                                        clip: ({ id: "pv-" + Qt.md5(fc.modelData.share_url || ""), url: fc.modelData.share_url || "", name: fc.modelData.name || "",
+                                                 thumb_local: fc.modelData.preview_local || "", width: 364, height: 205 })
+                                        onOpenInBrowser: backend.openExternal(fc.modelData.share_url || fc.modelData.object_url)
+                                    }
+                                }
+                                Item { id: videoPlayer; width: parent.width; height: videoLoader.height }
+                                FileCard {
+                                    id: videoChip
+                                    y: videoPlayer.height + 4
+                                    compact: true; footer: true
+                                    width: parent.width
+                                    file: fc.modelData
+                                    onOpenRequested: backend.openExternal(fc.modelData.share_url || fc.modelData.object_url)
+                                    onMenuRequested: anchor => root.openFileCardMenu(fc.modelData, anchor)
+                                }
+                                function playerForTest() { return videoLoader.item }
+                                Component.onCompleted: root.videoCardsForTest[fc.modelData.share_url || ""] = videoBox
+                            }
                             // A picture file (Teams free, measured on
                             // teams.live.com 2026-11-28): fitted to 180 tall
                             // (an 800 x 600 one showed 240 x 180), a smaller
@@ -3795,7 +3833,7 @@ Rectangle {
                             }
                             FileCard {
                                 id: fileCard
-                                visible: !fc.tabLink && !fc.photo
+                                visible: !fc.tabLink && !fc.photo && !fc.video
                                 compact: root.personal
                                 width: Math.min(root.personal ? 254 : 320, msg.maxBubble - 2 * bubble.pad)
                                 file: fc.modelData
@@ -4685,13 +4723,16 @@ Rectangle {
     // message search; PersonalFilesTab, PersonalPhotosTab).
     function personalFilesForTest() { return personalFilesLoader.item }
     function personalPhotosForTest() { return personalPhotosLoader.item }
+    // (Kept while its uploads are on their way, hidden off the tab.)
+    property bool personalFilesBusy: false
     Loader {
         id: personalFilesLoader
-        active: root.personal && root.tab === "Files" && !root.isChannel
-        visible: active
+        active: root.personal && !root.isChannel && (root.tab === "Files" || root.personalFilesBusy)
+        visible: active && root.tab === "Files"
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: PersonalFilesTab {
             chatId: root.chatId
+            onBusyChanged: root.personalFilesBusy = busy
             messageCount: root.messages.length
             stamp: t => root.stamp(t)
             onToastRequested: d => root.toastRequested(d)
@@ -5529,6 +5570,8 @@ Rectangle {
     ShareFileDialog { id: cardShare }
     FileActions { id: cardActions; anchors.fill: parent; z: -1 }
     property var cardViewsForTest: ({})
+    /// Personal chats' video cards by link (harness).
+    property var videoCardsForTest: ({})
     function openFileCardMenuForTest(url) {
         const v = root.cardViewsForTest[url]
         if (v) root.openFileCardMenu(v.file, v.moreButtonForTest())

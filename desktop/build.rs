@@ -252,6 +252,8 @@ fn main() {
         "qml/CloudAttach.qml",
         "qml/FileCard.qml",
         "qml/PersonalFilesTab.qml",
+        "qml/PersonalEventPage.qml",
+        "qml/ShareMeetingInviteDialog.qml",
         "qml/PersonalPhotosTab.qml",
         "qml/PersonalCloudPicker.qml",
         "qml/CardResponseBar.qml",

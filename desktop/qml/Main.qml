@@ -2460,7 +2460,7 @@ Window {
     Timer {
         id: shotTimer
         interval: 15000
-        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !window.callTest && !window.typingTest && !window.reactTest && !window.editTest && !window.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && window.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0
+        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !window.callTest && !window.typingTest && !window.reactTest && !window.editTest && !window.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && window.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test="))
         onTriggered: {
             if (!backend.hasCredentials) {
                 if (!backend.signInPage) {
@@ -6635,7 +6635,7 @@ Window {
         readonly property string who: (args.find(a => a.startsWith("--personal-files-test=")) || "").slice(22)
         readonly property var sendPaths: (args.find(a => a.startsWith("--personal-send=")) || "").slice(16).split(",").filter(x => !!x)
         readonly property string cloudName: (args.find(a => a.startsWith("--personal-cloud=")) || "").slice(17)
-        running: who.length > 0 && backend.signedIn && chatList.chats.some(c => c.name === who)
+        running: who.length > 0 && args.indexOf("--files2") < 0 && backend.signedIn && chatList.chats.some(c => c.name === who)
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -6686,6 +6686,60 @@ Window {
             case 42: log("storage banner", v.composeForTest().storageBannerForTest().visible); cap("storage-full"); break
             case 43: v.composeForTest().storageFull = false; break
             case 44: Qt.quit(); return
+            }
+            step++
+        }
+    }
+
+    // --personal-files-test=<chat name> --files2 (TASK-0387, a personal
+    // account, a group chat): --personal-send=<video> sends a lone video
+    // from the compose box first; then the chat's video cards (logged,
+    // pictured, the newest played for a few seconds: a test pattern, never
+    // a camera), the Files tab's Upload menu, and --personal-tab-upload=
+    // <path> uploaded from the tab three times: new, then "This file
+    // already exists" answered Upload a copy, then Replace. Logs PFILES2.
+    Timer {
+        readonly property var args: Qt.application.arguments
+        readonly property string who: (args.find(a => a.startsWith("--personal-files-test=")) || "").slice(22)
+        readonly property var sendPaths: (args.find(a => a.startsWith("--personal-send=")) || "").slice(16).split(",").filter(x => !!x)
+        readonly property string tabPath: (args.find(a => a.startsWith("--personal-tab-upload=")) || "").slice(22)
+        running: who.length > 0 && args.indexOf("--files2") >= 0 && backend.signedIn && chatList.chats.some(c => c.name === who)
+        interval: 2500; repeat: true
+        property int step: 0
+        property int waited: 0
+        property int round: 0
+        onTriggered: {
+            const v = conversation
+            const cap = tag => (window.contentItem.parent || window.contentItem).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const log = (...a) => console.warn("PFILES2", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const videos = () => Object.keys(v.videoCardsForTest).filter(k => { const c = v.videoCardsForTest[k]; return c && c.visible })
+            const tab = () => v.personalFilesForTest()
+            switch (step) {
+            case 0: { const c = chatList.chats.find(c => c.name === who); backend.selectChat(c.id, c.name); break }
+            case 2: log("files", v.messages.reduce((a, m) => a.concat((m.files || []).map(f => ({ name: f.name, poster: !!f.preview_local }))), [])); if (!sendPaths.length) { step = 6; return } v.attachForTest(sendPaths); break
+            case 3: cap("video-compose"); v.sendForTest(); break
+            case 4: if (backend.busy && waited++ < 40) return; waited = 0; log("sent; status", backend.statusText); break
+            case 7: { const vs = videos(); log("video cards", vs.length, vs.map(k => v.videoCardsForTest[k].playerForTest().clip.thumb_local ? "poster" : "no poster")); cap("video-card"); break }
+            case 8: { const vs = videos(); if (!vs.length) { step = 12; return } v.videoCardsForTest[vs[vs.length - 1]].playerForTest().play(); break }
+            case 11: { const vs = videos(); const p = v.videoCardsForTest[vs[vs.length - 1]].playerForTest(); log("player", p.state_, p.error); cap("video-playing"); break }
+            case 13: v.tab = "Files"; break
+            case 16: log("files tab", tab() ? tab().stateForTest() : null); tab().uploadMenuForTest().popupUnder(tab()); break
+            case 17: log("upload menu", tab().uploadMenuForTest().items.map(i => i.label)); cap("tab-upload-menu"); break
+            case 18: tab().uploadMenuForTest().close(); if (!tabPath) { step = 40; return } break
+            case 19: tab().uploadForTest([tabPath]); break
+            case 20: {
+                const t = tab()
+                if (t.uploading && !t.conflictForTest() && waited++ < 30) return
+                waited = 0
+                const c = t.conflictForTest()
+                log("round", round, "conflict", c)
+                if (c) cap("tab-conflict-" + round); else step = 21
+                break
+            }
+            case 21: tab().answerConflictForTest(round === 1 ? "copy" : "replace"); break
+            case 22: { const t = tab(); if (t.uploading && waited++ < 30) return; waited = 0; log("round", round, "done", t.uploading); break }
+            case 25: { round++; log("files tab", tab().stateForTest()); cap("tab-after-" + round); if (round < 3) { tab().uploadForTest([tabPath]); step = 20; return } break }
+            case 41: Qt.quit(); return
             }
             step++
         }
@@ -18383,6 +18437,44 @@ Window {
             else if (step === 61) { log("cancelled gone", !calendarView.events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
         }
     }
+    // --personal-event-test=<subject> <shot.png> (TASK-0387, a personal
+    // account): the calendar's card for that meeting (today's week), its
+    // event page (read view logged and pictured), Share meeting invite,
+    // Cancel meeting's question (dismissed), Edit (the title gets " 2",
+    // Save), the page again, and with --personal-event-cancel Cancel
+    // meeting. Logs PEVENT lines.
+    Timer {
+        property int step: 0
+        readonly property string subject: (Qt.application.arguments.find(a => a.startsWith("--personal-event-test=")) || "").slice(22)
+        running: subject.length > 0 && backend.signedIn
+        interval: 3000; repeat: true
+        onTriggered: {
+            const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const log = (...a) => console.warn("PEVENT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const page = () => calendarView.personalPageForTest()
+            const reload = () => backend.loadCalendar(calendarView.iso(calendarView.start), calendarView.iso(new Date(calendarView.start.getTime() + 7 * 86400000)))
+            step++
+            // (This week from Sunday: a work week starting tomorrow would miss today.)
+            if (step === 3) { rail.current = "calendar"; calendarView.view = "week"; calendarView.start = calendarView.startFor(new Date()); reload() }
+            else if (step === 5) { const e = calendarView.eventBySubject(subject); log("event", !!e, e ? e.is_organizer : null); if (e) calendarView.personalPeekForTest().show(e, null) }
+            else if (step === 6) shot("card")
+            else if (step === 7) { calendarView.personalPeekForTest().close(); log("opened", calendarView.pageForTest(subject)) }
+            else if (step === 10) { log("page", page() ? page().stateForTest() : null); shot("page") }
+            else if (step === 11) page().shareDialogForTest().open()
+            else if (step === 12) { log("share", page().shareDialogForTest().inviteText()); shot("share") }
+            else if (step === 13) { page().shareDialogForTest().close(); page().cancelAskForTest().open() }
+            else if (step === 14) { shot("cancel-ask"); page().cancelAskForTest().close() }
+            else if (step === 15) page().editForTest()
+            else if (step === 16) { page().setTitleForTest(subject + " 2"); log("edit", page().stateForTest()); shot("edit") }
+            else if (step === 17) page().saveNow()
+            else if (step === 22) reload()
+            else if (step === 25) { log("renamed", calendarView.events.some(e => e.subject === subject + " 2")); log("opened again", calendarView.pageForTest(subject + " 2")) }
+            else if (step === 28) { log("page2", page() ? page().stateForTest() : null); shot("page2") }
+            else if (step === 29) { if (Qt.application.arguments.indexOf("--personal-event-cancel") < 0) { Qt.quit(); return } page().cancelMeeting() }
+            else if (step === 34) reload()
+            else if (step === 37) { log("cancelled gone", !calendarView.events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
+        }
+    }
     // --personal-calls-test (TASK-0299): a 1:1 video call to "OST Personal
     // 2", then the "OST TEST 299 personal group" chat's Audio call and its
     // Meet now; each waits up to 60 s to connect, stays 20 s (the call
@@ -18395,7 +18487,9 @@ Window {
         interval: 1000; repeat: true
         onTriggered: {
             const log = (...a) => console.warn("PCALLS", ...a)
-            const plan = [["OST Personal 2", "video"], ["OST TEST 299 personal group", "audio"], ["OST TEST 299 personal group", "meetnow"]]
+            // (--personal-calls-chat=<name>: that group chat's Audio call only.)
+            const only = (Qt.application.arguments.find(a => a.startsWith("--personal-calls-chat=")) || "").slice(22)
+            const plan = only ? [[only, "audio"]] : [["OST Personal 2", "video"], ["OST TEST 299 personal group", "audio"], ["OST TEST 299 personal group", "meetnow"]]
             ticks++
             if (stage >= plan.length) { if (ticks > 5) Qt.quit(); return }
             const [name, how] = plan[stage]
@@ -18410,10 +18504,69 @@ Window {
                 placed = true; ticks = 0
                 return
             }
-            if (ticks % 5 === 0) log(how, "state", backend.callState, "t", ticks)
+            if (ticks % 5 === 0) log(how, "state", backend.callState, "t", ticks, "failed pane", callFailedPane.visible)
+            if (ticks === 6 && callFailedPane.visible) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + "-failed.png")))
             if (ticks === 80 && backend.callState === "connected") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + ".png")))
             if (ticks === 82 || (ticks > 60 && backend.callState !== "connected" && backend.callState !== "")) { log(how, "hang up at", ticks, backend.callState); backend.hangUp() }
             if (ticks >= 90 || (ticks > 60 && backend.callState === "")) { stage++; placed = false; ticks = 0 }
+        }
+    }
+    // Teams for personal use's failed call (teams.live.com, 2026-11-29): the
+    // content area turns #F5F5F5 with "Sorry, we couldn't connect you."
+    // (24/32 semibold), "Something went wrong, you may need to call again
+    // in order to reconnect." (14) and Try again (brand) / Dismiss, 96 x 32,
+    // 8 apart, centred. A two-person group chat's Audio calls after its
+    // first end this way (409/5704, research §16.4).
+    Rectangle {
+        id: callFailedPane
+        property string chatId: ""
+        property string kind: "ring"
+        visible: false
+        z: 50
+        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+        Column {
+            anchors.centerIn: parent
+            spacing: 12
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Sorry, we couldn't connect you."); font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: theme.text }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Something went wrong, you may need to call again in order to reconnect."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Item { width: 1; height: 16 }
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 8
+                Rectangle {
+                    id: cfTry
+                    width: Math.max(96, cfTryText.implicitWidth + 32); height: 32; radius: 4
+                    color: cfTryHover.hovered ? theme.brandHover : theme.brandFill
+                    Text { id: cfTryText; anchors.centerIn: parent; text: qsTr("Try again"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(cfTry, theme.textOnBrand) }
+                    HoverHandler { id: cfTryHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: callFailedPane.retry() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Try again")
+                }
+                Rectangle {
+                    width: Math.max(96, cfDisText.implicitWidth + 32); height: 32; radius: 4
+                    color: cfDisHover.hovered ? theme.menuHover : theme.surface
+                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                    Text { id: cfDisText; anchors.centerIn: parent; text: qsTr("Dismiss"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    HoverHandler { id: cfDisHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: callFailedPane.visible = false }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss")
+                }
+            }
+        }
+        function retry() {
+            visible = false
+            const c = chatList.chats.find(c => c.id === chatId)
+            if (c && backend.currentChatId !== c.id) backend.selectChat(c.id, c.name)
+            if (kind === "join") backend.joinGroupCall(); else if (kind === "huddle") backend.meetNow(); else backend.startCall()
+        }
+        Connections {
+            target: backend
+            function onGroupCallFailed(chatId, kind, reason) {
+                console.warn("CALLFAILED", chatId, kind, reason)
+                callFailedPane.chatId = chatId; callFailedPane.kind = kind; callFailedPane.visible = true
+            }
         }
     }
     // Teams for personal use's Meet app (TASK-0298).

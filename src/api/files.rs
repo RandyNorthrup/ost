@@ -371,10 +371,21 @@ pub(crate) async fn upload_in_session(
     item_path: &str,
     bytes: Vec<u8>,
 ) -> Result<serde_json::Value> {
+    upload_in_session_as(client, item_path, bytes, "rename").await
+}
+
+/// [`upload_in_session`] with Graph's conflict behaviour for a name that
+/// is taken ("rename", "fail" or "replace").
+pub(crate) async fn upload_in_session_as(
+    client: &TeamsClient,
+    item_path: &str,
+    bytes: Vec<u8>,
+    conflict: &str,
+) -> Result<serde_json::Value> {
     let session: serde_json::Value = client
         .graph_post(
             &format!("{item_path}/createUploadSession"),
-            &serde_json::json!({ "item": { "@microsoft.graph.conflictBehavior": "rename" } }),
+            &serde_json::json!({ "item": { "@microsoft.graph.conflictBehavior": conflict } }),
         )
         .await?
         .json()
