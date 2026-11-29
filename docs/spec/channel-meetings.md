@@ -33,3 +33,18 @@ Measured on winpc (Teams desktop 26288, OST Test Team ▸ General) on 2026-11-10
 - **View:** the 48 px toolbar (12 in): the meeting picker (#F5F5F5, radius 4, 31.3 tall, "Wednesday, November 11, 2026 6:47 AM - 7:22 AM", chevron 20); More (filter glyph, 14/600, brand when hovered/open); Download at the right. The report 20 in: four cards in two columns 10 apart (93.3 tall, 0.67 #E0E0E0 border, radius 9, padding 14 24; value 32/600 with units 20/600; label 14 #424242): Attended, Start and end time, Meeting duration, Average attendance time. "Participants" 16/600 (24 above, 16 below). The table (0.67 #E0E0E0 border, radius 8, at least 320 tall): header 32 (12/16 #616161: Name, First join, Last leave, In-meeting duration, Role), rows 50 (picture 32, name 14 with the email 12 beside it, then 14/20 values).
 - **Picker list:** white, radius 4, padding 4; a group per day ("November 11", 12/600 #616161), meetings 32 tall ("6:47 AM - 1 attendees", check 16 on the chosen one), a line between days.
 - **More:** a popover (247.9 wide, padding 16): "Number of participants" 12/600; "Show greater than" with a number box (91 × 24, #F5F5F5); Apply (full width). It keeps meetings with more attendees and picks the first left.
+
+## The meeting's page from the Meetings pane, and its chips' free/busy (TASK-0392; winpc 2026-11-29)
+- A meeting picked in a channel's Meetings pane opens the team calendar's
+  event (`GET {mt}/v2.0/groups/smtp:<team>/calendars/events/<id>`), even
+  for its organizer, who has a copy in their own calendar: the organizer's
+  page as Teams edits a team event; an invitee's read-only page (Add to
+  calendar | Copy link, Forward, Show as).
+- The chips' free/busy (Teams' scheduling form, `getStatus`): Teams asks
+  `PUT {mt}/v2.0/me/calendars/schedules` (AttendeeAvailabilityOnly) from the
+  meeting day's local midnight for five days, then takes the strongest
+  status over the meeting's time (Free < Unknown < WorkingElsewhere <
+  Tentative < Busy < OOF). On the organizer's page, while the times are
+  unchanged, an invitee or room that accepted shows **Free**, and one that
+  answered Tentative and is Tentative shows Free: the meeting itself is
+  what makes them busy. So a booked room (which accepts) reads Free.

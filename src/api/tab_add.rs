@@ -135,8 +135,44 @@ pub fn append_reply_chain(property: &str, root: &str) -> Result<String> {
     ))
 }
 
-/// A conversation thread id, checked before it reaches a URL path.
+/// What follows a channel id to name one of its posts
+/// (`<channel>;messageid=<post>`, as Breakout rooms name a channel
+/// meeting's post).
+pub const POST_MARK: &str = ";messageid=";
+
+/// A channel meeting's tabs live on its channel post, not on a thread:
+/// the channel and post of `id` when it names a post
+/// (`<channel>;messageid=<post>`). Captured on winpc 2026-11-29 adding a
+/// Website tab to "Design review" (OST Test Team > General) with its page's
+/// "+": `PUT {chatsvc}/v1/users/ME/conversations/{channel}/messages/{post}/
+/// properties?name=tab::{id}` with the tab JSON, and Remove the same PUT
+/// with `""`.
+pub fn meeting_post(id: &str) -> Option<(&str, &str)> {
+    let (channel, post) = id.split_once(POST_MARK)?;
+    (!post.is_empty() && post.len() < 30 && post.bytes().all(|b| b.is_ascii_digit()))
+        .then_some((channel, post))
+}
+
+/// The tab property URL's path for `id` (a thread's, or a channel post's).
+fn properties_path(client: &TeamsClient, id: &str) -> String {
+    match meeting_post(id) {
+        Some((channel, post)) => format!(
+            "{}/v1/users/ME/conversations/{}/messages/{post}",
+            client.chat_service_url(),
+            tabs::encode_uri_component(channel)
+        ),
+        None => format!(
+            "{}/v1/threads/{}",
+            client.chat_service_url(),
+            tabs::encode_uri_component(id)
+        ),
+    }
+}
+
+/// A conversation thread id (or a channel post, [`meeting_post`]),
+/// checked before it reaches a URL path.
 fn check_thread(id: &str) -> Result<()> {
+    let id = meeting_post(id).map_or(id, |(c, _)| c);
     let ok = id.starts_with("19:")
         && id.len() < 200
         && id[3..]
@@ -183,13 +219,13 @@ fn str_at(t: &serde_json::Value, p: &str) -> String {
         .to_string()
 }
 
-/// A thread's properties (`GET {chatsvc}/v1/threads/{id}?view=msnp24Equivalent`).
+/// A thread's properties (`GET {chatsvc}/v1/threads/{id}?view=msnp24Equivalent`),
+/// or a channel post's ([`meeting_post`]: the message's own properties).
 pub async fn thread_properties(client: &TeamsClient, thread_id: &str) -> Result<serde_json::Value> {
     check_thread(thread_id)?;
     let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        tabs::encode_uri_component(thread_id)
+        "{}?view=msnp24Equivalent",
+        properties_path(client, thread_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -200,7 +236,8 @@ pub async fn thread_properties(client: &TeamsClient, thread_id: &str) -> Result<
     Ok(v.get("properties").cloned().unwrap_or_default())
 }
 
-/// Set (or, with `None`, clear) a thread's `tab::` property.
+/// Set (or, with `None`, clear) a thread's `tab::` property; a channel
+/// post's is cleared with `""`, as Teams' Remove clears it there.
 async fn put_property(
     client: &TeamsClient,
     thread_id: &str,
@@ -210,12 +247,14 @@ async fn put_property(
     check_thread(thread_id)?;
     tabs::check_tab(tab_id)?;
     let url = format!(
-        "{}/v1/threads/{}/properties?name={}",
-        client.chat_service_url(),
-        tabs::encode_uri_component(thread_id),
+        "{}/properties?name={}",
+        properties_path(client, thread_id),
         tabs::encode_uri_component(tab_id)
     );
-    let body = serde_json::json!({ tab_id: value });
+    let body = match (value, meeting_post(thread_id)) {
+        (None, Some(_)) => serde_json::json!({ tab_id: "" }),
+        _ => serde_json::json!({ tab_id: value }),
+    };
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
@@ -231,6 +270,7 @@ pub async fn put_thread_flag(
     on: bool,
 ) -> Result<()> {
     check_thread(thread_id)?;
+    anyhow::ensure!(meeting_post(thread_id).is_none(), "Not a conversation");
     anyhow::ensure!(
         name.starts_with("defaultTabHiddenApps::")
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':'),
@@ -722,7 +762,8 @@ pub async fn add_app_tab(
     let property = extension_property(&id, add_order(&orders), app_id, &name, settings, &now);
     put_property(client, thread_id, &id, Some(&property)).await?;
     record_used(app_id);
-    if post {
+    // (A channel meeting's form has no post.)
+    if post && meeting_post(thread_id).is_none() {
         let root = post_link(client, thread_id, &id, &name, announcement(channel)).await?;
         put_property(
             client,
@@ -1104,7 +1145,8 @@ pub async fn chat_member_upns(client: &TeamsClient, thread_id: &str) -> Result<V
         .collect())
 }
 
-/// A chat's own tabs (its `tab::` thread properties), with their menus:
+/// A chat's own tabs (its `tab::` thread properties), or a channel
+/// meeting's (its post's, [`meeting_post`]), with their menus:
 /// the channel menus without Move left / Move right (Teams' chat tabs
 /// can't be moved; a chat's website tab showed Copy link to tab, Rename,
 /// About this tab and Remove on winpc).
@@ -1120,9 +1162,13 @@ pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> 
         let mut tab = tab_from_property(&t, &ctx);
         let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
         let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
+        // (A channel meeting's tab has no Copy link to tab either: its
+        // chevron showed Rename, About this tab and Remove on winpc.)
+        let meeting = meeting_post(chat_id).is_some();
         let unmovable = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
             m.iter()
                 .filter(|i| i.key != "moveLeft" && i.key != "moveRight")
+                .filter(|i| !meeting || i.key != "copyLink")
                 .cloned()
                 .collect()
         };
@@ -1202,19 +1248,22 @@ pub async fn add_website(
     if let Some(e) = website_url_error(url) {
         bail!(e);
     }
-    let props = thread_properties(client, thread_id).await?;
-    let orders: Vec<f64> = property_tabs(&props)
-        .iter()
-        .map(order_of)
-        .filter(|o| o.is_finite() && *o < f64::MAX)
-        .collect();
+    let (orders, names) = existing_tabs(client, thread_id).await?;
     let id = format!("tab::{}", uuid::Uuid::new_v4());
     let now = crate::clock::now_iso_ms();
-    let name = name.trim();
+    // (A channel meeting's tab is named as Teams' meeting form stores it,
+    // URI-encoded: "Website%20(Link)"; its form has no post.)
+    let meeting = meeting_post(thread_id).is_some();
+    let stored = if meeting {
+        stored_name(name, &names)
+    } else {
+        name.trim().to_string()
+    };
+    let name = stored.as_str();
     let property = website_property(&id, add_order(&orders), url, &now, name);
     put_property(client, thread_id, &id, Some(&property)).await?;
     record_used(WEB_APP);
-    if post {
+    if post && !meeting {
         let root = post_link(client, thread_id, &id, name, announcement(channel)).await?;
         put_property(
             client,
@@ -1386,6 +1435,8 @@ pub async fn conversation_apps(
 ) -> Result<std::sync::Arc<Vec<serde_json::Value>>> {
     static CACHE: Mutex<Option<HashMap<String, std::sync::Arc<Vec<serde_json::Value>>>>> =
         Mutex::new(None);
+    // (A channel meeting's apps are its channel's.)
+    let thread_id = meeting_post(thread_id).map_or(thread_id, |(c, _)| c);
     check_thread(thread_id)?;
     if let Some(c) = CACHE
         .lock()
@@ -1535,6 +1586,17 @@ pub async fn tab_store(
             .is_some_and(|d| kind.supports(d))
     });
     sort_by_mru(&mut ids, &apps_usage(client).await);
+    // A meeting's picker puts its meeting apps first (Teams' hoistMeetingOptimizedApps
+    // for a meeting chat or a channel meeting's page: a stable partition
+    // after the recently-used order, module 828658 `v8`).
+    if matches!(kind, IcKind::TabMeeting | IcKind::TabChannelMeeting) {
+        let optimized = |id: &String| {
+            defs.get(&id.to_lowercase())
+                .is_some_and(|d| store_content::meeting_optimized(d, kind.scope()))
+        };
+        let (first, rest): (Vec<String>, Vec<String>) = ids.into_iter().partition(|i| optimized(i));
+        ids = first.into_iter().chain(rest).collect();
+    }
     // The configuration page's address stays a template: the host fills it
     // from the tab's context (the team's site for SharePoint's
     // `https://{teamSiteDomain}{teamSitePath}/…`), as Teams does.
@@ -1894,6 +1956,54 @@ mod tests {
         let usage = serde_json::json!({"appIds": ["a"], "appsMru": [{"appId": "b", "lastUsedTimeStamp": "x"}, {"appId": "c"}]});
         assert_eq!(mru_from(&usage), ["b", "c"]);
         assert_eq!(mru_from(&serde_json::json!({"appIds": ["a"]})), ["a"]);
+    }
+
+    #[test]
+    fn a_channel_meetings_tabs_live_on_its_post() {
+        let home =
+            "19:ekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1@thread.tacv2;messageid=1795643454739";
+        assert_eq!(
+            meeting_post(home),
+            Some((
+                "19:ekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1@thread.tacv2",
+                "1795643454739"
+            ))
+        );
+        assert!(check_thread(home).is_ok());
+        assert_eq!(meeting_post("19:abc@thread.tacv2"), None);
+        assert_eq!(meeting_post("19:abc@thread.tacv2;messageid="), None);
+        assert_eq!(meeting_post("19:abc@thread.tacv2;messageid=12/../x"), None);
+        assert!(check_thread("19:a b@thread.tacv2;messageid=1").is_err());
+        // Teams' meeting form stores the name URI-encoded ("Website%20(Link)").
+        assert_eq!(stored_name("Website (Link)", &[]), "Website%20(Link)");
+    }
+
+    #[test]
+    fn a_channel_meetings_picker_takes_team_tabs_for_meetings() {
+        let polls = serde_json::json!({"galleryTabs": [{"scopes": ["Team", "GroupChat"], "context": ["ChannelTab", "MeetingSidePanel", "MeetingStage"]}]});
+        let planner = serde_json::json!({"galleryTabs": [{"scopes": ["Team"]}]});
+        let loop_ =
+            serde_json::json!({"galleryTabs": [{"scopes": ["Team"], "context": ["ChannelTab"]}]});
+        let chat_only = serde_json::json!({"galleryTabs": [{"scopes": ["GroupChat"], "context": ["MeetingChatTab"]}]});
+        let side = serde_json::json!({"galleryTabs": [{"scopes": ["Team"], "context": ["ChannelTab"], "meetingSurfaces": ["SidePanel"]}]});
+        // Loop's: its team tab for the channel and the meeting's stage.
+        let stage = serde_json::json!({"galleryTabs": [{"scopes": ["Team"], "context": ["ChannelTab", "MeetingStage"]}]});
+        for (def, offered, first) in [
+            (&polls, true, true),
+            (&planner, true, false),
+            (&loop_, false, false),
+            (&chat_only, false, false),
+            (&side, false, true),
+            (&stage, false, true),
+        ] {
+            assert_eq!(IcKind::TabChannelMeeting.supports(def), offered, "{def}");
+            assert_eq!(
+                store_content::meeting_optimized(def, "team"),
+                first,
+                "{def}"
+            );
+        }
+        assert_eq!(IcKind::TabChannelMeeting.scope(), "team");
     }
 
     #[test]

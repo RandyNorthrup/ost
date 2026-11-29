@@ -165,6 +165,7 @@ fn main() {
         "qml/CaptionsPopout.qml",
         "qml/AppIcon.qml",
         "qml/TabAboutDialog.qml",
+        "qml/MeetingTabDialog.qml",
         "qml/TabConfigDialog.qml",
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",

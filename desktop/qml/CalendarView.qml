@@ -364,6 +364,9 @@ Item {
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
     /// backend.calendarAction(op, argsJson).
     signal calendarAction(string op, string argsJson)
+    /// A channel meeting's "+" (Add a tab): its tabs' home
+    /// ("<channel>;messageid=<post>") and its team.
+    signal addMeetingTab(string home, string teamId)
     signal searchPeople(string query)
     /// Join with an ID: the meeting ID and passcode.
     signal joinWithId(string meetingId, string passcode)
@@ -542,6 +545,9 @@ Item {
                 const floating = t => String(t || "").replace(/(\.\d+)?Z$/, "")
                 form.markAllDay(floating(form.event.start_utc), floating(form.event.end_utc))
             }
+            // (A team calendar's meeting is listed without its Show as:
+            // the event's, as Teams' page shows it, e.g. "Show as: Free".)
+            if (form.teamCalendarEvent && r.show_as && !form.dirty) form.takeShowAs(r.show_as)
             // (Your channel meeting from its team's calendar opened without
             // its people: the detail's, so Send update keeps them.)
             if (!(form.event.attendees || []).length) form.takeAttendees(r.attendees)
@@ -554,12 +560,6 @@ Item {
                   "driveFolders", "createFolder", "editorOptions", "setEditorOptions"].indexOf(op) >= 0) {
             form.actionDone(op, r, error)
             if (op === "newCategory" && !error) loadPrefs()
-        }
-        else if (op === "haveIcal" && channelMeetingAsked && (error || r.ical === channelMeetingAsked.meeting.ical_uid)) {
-            const a = channelMeetingAsked
-            channelMeetingAsked = null
-            if (!error && r.found) showMeeting("", a.meeting.ical_uid, a.meeting.start || "", true)
-            else showGroupMeeting(a.group, a.meeting)
         }
         else if (op === "prefs" && !error) applyPrefs(r)
         else if (op === "calendars" && !error) {
@@ -585,6 +585,7 @@ Item {
         }
         else if (op === "deleteView" && !error) { savedViews = savedViews.filter(x => x.id !== r.id); if (currentViewId === r.id) currentViewId = "" }
         else if (op === "propose" && !error) details.close()
+        else if (op === "meetingTabs" && !error) { if (r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
         else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) formLayer.visible = false
         else if (op === "joinById" && !error && r.joinUrl) root.joinMeeting(r.joinUrl, r.subject || qsTr("Meeting"))
@@ -1986,14 +1987,11 @@ Item {
                                           organizer: form.event.organizer || "", forwardable: form.forwardable, required: form.required.map(p => p.name), optional: form.optional.map(p => p.name), body: (form.detail.body_html || "").length } }
     function pageFormForTest() { return form }
     /// A meeting from a channel's Meetings pane (the team's group
-    /// calendar's): its page from your calendar when it is in yours (asked
-    /// by iCalUId), else the team calendar's.
-    property var channelMeetingAsked: null
-    function showChannelMeeting(groupId, m) {
-        if (!m.ical_uid) { showGroupMeeting(groupId, m); return }
-        channelMeetingAsked = { group: groupId, meeting: m }
-        calendarAction("haveIcal", JSON.stringify({ ical: m.ical_uid, start: m.start || "", end: m.end || m.start || "" }))
-    }
+    /// calendar's): its page from the team's calendar, as Teams opens it
+    /// there even when the meeting is in your calendar too (winpc as its
+    /// organizer and testpc2 as an invitee, 2026-11-29: Teams reads the
+    /// team's event, `GET {mt}/v2.0/groups/smtp:<team>/calendars/events/<id>`).
+    function showChannelMeeting(groupId, m) { showGroupMeeting(groupId, m) }
     /// A channel meeting that isn't in your calendar (the Meetings pane's
     /// meetings are the team's group calendar's): its page from the team's
     /// calendar, as Teams opens a channel event (calendarType Channel), with
@@ -3645,6 +3643,8 @@ Item {
             onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
             onSearchPeople: q => root.searchPeople(q)
             onClosed: formLayer.visible = false
+            // "+" on a channel meeting's page: Teams' Add a tab picker.
+            onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
             onAvailabilityWanted: mails => {
                 const s = form.startAt, e = form.endAt
                 root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))

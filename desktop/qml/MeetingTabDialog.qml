@@ -1,0 +1,149 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+// A channel meeting's added tab: Teams' Rename and Remove dialogs (the
+// platform dialog the channel tabs use, Conversation.qml's TabDialog: 600
+// wide, padding 24, radius 8, shadow 64; the title row with About and
+// Close). Measured on winpc 2026-11-29 on "Design review" (OST Test Team >
+// General): Remove reads "Want to remove this tab?" and "The Website (Link)
+// tab will be permanently removed." with one Remove button. The change goes
+// to the meeting's channel post (`home`, api::tab_add::meeting_post).
+Popup {
+    id: root
+    /// "rename" or "remove".
+    property string kind: "remove"
+    property var tab: null
+    property string home: ""
+    /// The other tabs' names (a new name must differ).
+    property var names: []
+    property bool busy: false
+    property string failure: ""
+    signal about(var tab)
+    readonly property string error: {
+        if (kind !== "rename") return ""
+        const v = field.text, t = v.trim()
+        if (t === "") return qsTr("Name is required")
+        if (v.length > 128) return qsTr("Tab name cannot exceed %1 characters.").arg(128)
+        if (names.map(n => String(n).trim().toLowerCase()).indexOf(t.toLowerCase()) >= 0) return qsTr("You already have a tab with that name. Try a different one.")
+        return ""
+    }
+    function start(k, t, h, others) {
+        kind = k; tab = t; home = h; names = others || []; busy = false; failure = ""
+        field.text = t ? t.name : ""
+        open()
+    }
+    function commit() {
+        if (busy || error || !tab) return
+        busy = true
+        backend.channelTabChange(kind, "", home, tab.id, kind === "rename" ? field.text.trim() : "")
+    }
+    Connections {
+        target: backend
+        enabled: root.opened && root.busy
+        function onChannelTabResultChanged() {
+            const r = JSON.parse(backend.channelTabResult || "{}")
+            if (r.op !== root.kind || !root.tab || r.tab !== root.tab.id) return
+            root.busy = false
+            if (r.ok) root.close()
+            else root.failure = root.kind === "rename" ? qsTr("Unable to save %1 tab configuration.").arg(root.tab.name) : qsTr("We couldn't remove your tab. Please try later.")
+        }
+    }
+    onOpened: if (kind === "rename") { field.forceActiveFocus(); field.cursorPosition = field.text.length }
+
+    anchors.centerIn: Overlay.overlay
+    modal: true; padding: 24; width: 600
+    background: FluentSurface { depth: 64; radius: 8 }
+    contentItem: Column {
+        Item { width: 1; height: 19.4 }
+        Item {
+            width: parent.width; height: 31.3
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.kind === "rename" ? qsTr("Rename %1").arg(root.tab ? root.tab.name : "") : qsTr("Want to remove this tab?")
+                font.family: theme.font; font.pointSize: 12.285; font.weight: Font.DemiBold; color: theme.text // 16.38 px
+            }
+            Row {
+                anchors.right: parent.right
+                Rectangle {
+                    id: aboutButton
+                    width: 96; height: 31.3; radius: 4
+                    color: aboutHover.hovered ? theme.menuHover : "transparent"
+                    Text { anchors.centerIn: parent; text: qsTr("About"); font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(aboutButton, theme.brandLink) }
+                    HoverHandler { id: aboutHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.about(root.tab) }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("About")
+                }
+                Rectangle {
+                    id: closeButton
+                    width: 32; height: 31.3; radius: 4
+                    color: closeHover.hovered ? theme.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeButton, theme.textStrong) }
+                    HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.close() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+                }
+            }
+        }
+        Item { width: 1; height: 20 }
+        // Rename: "Tab name", its error at the row's end, the field.
+        Item {
+            visible: root.kind === "rename"
+            width: parent.width; height: 20
+            Text { text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+            Text { anchors.right: parent.right; text: root.error; font.family: theme.font; font.pixelSize: theme.base; color: theme.danger; Accessible.role: Accessible.AlertMessage }
+        }
+        Item { visible: root.kind === "rename"; width: 1; height: 10 }
+        Rectangle {
+            visible: root.kind === "rename"
+            width: parent.width; height: 32; radius: 4; color: theme.inputFilled; border.color: theme.transparentStroke
+            TextInput {
+                id: field
+                x: 12; width: parent.width - 12 - 40; anchors.verticalCenter: parent.verticalCenter
+                font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
+                selectByMouse: true
+                Keys.onReturnPressed: root.commit()
+                Keys.onEnterPressed: root.commit()
+                Accessible.name: qsTr("Tab name")
+            }
+            Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+            FluentIcon {
+                anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                name: root.error ? "error-circle-20-filled" : "presence-available-20-regular"; size: 20
+                color: root.error ? theme.danger : theme.brandLink
+            }
+        }
+        // Remove: what goes.
+        Text {
+            visible: root.kind === "remove"
+            width: parent.width; wrapMode: Text.Wrap
+            text: qsTr("The %1 tab will be permanently removed.").arg(root.tab ? root.tab.name : "")
+            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+        }
+        Text {
+            width: parent.width; wrapMode: Text.Wrap
+            visible: !!root.failure
+            text: root.failure
+            font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
+        }
+        Item { width: 1; height: 20 }
+        Item {
+            width: parent.width; height: 31.3
+            Rectangle {
+                id: primary
+                anchors.right: parent.right
+                readonly property bool on: !root.busy && !root.error
+                width: 96; height: 31.3; radius: 4
+                color: !on ? theme.disabled : ph.hovered ? theme.brandHover : theme.brandFill
+                Text {
+                    anchors.centerIn: parent
+                    text: root.kind === "rename" ? qsTr("Save") : root.busy ? qsTr("Removing") : qsTr("Remove")
+                    color: theme.onFill(primary, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                }
+                HoverHandler { id: ph; cursorShape: primary.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                TapHandler { enabled: primary.on; onTapped: root.commit() }
+                Accessible.role: Accessible.Button
+                Accessible.name: root.kind === "rename" ? qsTr("Save") : qsTr("Remove")
+            }
+        }
+    }
+}

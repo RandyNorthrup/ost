@@ -1681,48 +1681,6 @@ fn attendees_of(e: &serde_json::Value) -> Vec<Attendee> {
         .collect()
 }
 
-/// Whether your calendar has the event with this iCalUId (a channel
-/// meeting from its team's calendar: your copy, if you have one), looked
-/// for in your calendar view over its time, so a series' occurrences (each
-/// with an iCalUId of its own, which `/me/events` doesn't list) count.
-/// `start` / `end`: the meeting's, ISO in UTC.
-pub async fn have_ical_uid(
-    client: &TeamsClient,
-    ical_uid: &str,
-    start: &str,
-    end: &str,
-) -> Result<bool> {
-    anyhow::ensure!(
-        !ical_uid.is_empty() && ical_uid.bytes().all(|b| b.is_ascii_hexdigit()),
-        "Not an iCalUId"
-    );
-    let t = |s: &str| s.parse::<jiff::Timestamp>().context("Meeting time");
-    let (s0, e0) = (t(start)?, t(end)?);
-    let day = jiff::SignedDuration::from_hours(24);
-    let (from, to) = (
-        crate::clock::iso_ms(s0.checked_sub(day)?),
-        crate::clock::iso_ms(e0.checked_add(day)?),
-    );
-    let enc = super::tabs::encode_uri_component;
-    let v: serde_json::Value = client
-        .graph_get(&format!(
-            "/me/calendarView?startDateTime={}&endDateTime={}&$select=iCalUId&$top=250",
-            enc(&from),
-            enc(&to)
-        ))
-        .await?
-        .json()
-        .await
-        .context("Calendar")?;
-    Ok(v["value"].as_array().is_some_and(|a| {
-        a.iter().any(|e| {
-            e["iCalUId"]
-                .as_str()
-                .is_some_and(|u| u.eq_ignore_ascii_case(ical_uid))
-        })
-    }))
-}
-
 /// The path of an event in `calendar`: yours (`""` or one of your
 /// calendars' ids, as `/me/events`), or a team's group calendar
 /// (`group:<id>`, the Meetings pane's channel meetings).
@@ -1751,7 +1709,7 @@ pub async fn event_detail(
     // (Its SkypeTeamsProperties too: a channel meeting's organizer is the
     // person in its `uid`, not the team Graph names.)
     let path = format!(
-        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay&$expand={}",
+        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay,showAs&$expand={}",
         event_path_in(calendar, id)?,
         super::tabs::encode_uri_component(&format!(
             "singleValueExtendedProperties($filter=id eq '{}')",
@@ -1825,6 +1783,8 @@ pub async fn event_detail(
         "hide_attendees": v.get("hideAttendees").and_then(|r| r.as_bool()).unwrap_or(false),
         // (A team calendar's meeting is listed without it.)
         "is_all_day": v.get("isAllDay").and_then(|r| r.as_bool()).unwrap_or(false),
+        // (and without its Show as: Teams' team event page shows the event's)
+        "show_as": v.get("showAs").and_then(|r| r.as_str()).unwrap_or_default(),
     }))
 }
 
@@ -2584,6 +2544,9 @@ pub async fn organizer(client: &TeamsClient, me: &Me) -> Me {
     out
 }
 
+/// How many days Teams' form asks free/busy for (from the meeting's day).
+const AVAILABILITY_DAYS: i64 = 5;
+
 /// Free/busy for people as Teams' form asks for it (`PUT
 /// {mt}/v2.0/me/calendars/schedules`, "AttendeeAvailabilityOnly"): each
 /// address's strongest status over `[start, end)` (RFC 3339), and your time
@@ -2614,7 +2577,11 @@ pub async fn availability(
     // The day's start at the time's own offset.
     let day0 =
         crate::clock::single(s.time_zone(), s.date().at(0, 0, 0, 0)).unwrap_or_else(|| s.clone());
-    let days = (e.duration_since(&day0).as_hours() + 23) / 24;
+    // Teams' form asks for five days from the meeting's day (its
+    // availability provider's getStatus, captured on winpc 2026-11-29:
+    // numberOfDays 5, the local midnight to five days on), or the meeting's
+    // own days when it is longer.
+    let days = ((e.duration_since(&day0).as_hours() + 23) / 24).max(AVAILABILITY_DAYS);
     let body = serde_json::json!({
         "attendees": attendees,
         "minimumSuggestionQuality": "Good",
