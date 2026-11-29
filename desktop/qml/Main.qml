@@ -11884,7 +11884,13 @@ Window {
                     cap(item); backend.setSetting("fileOpenIn", before); next()
                 }
             } else if (item === "sto" || item === "ir") {
-                if (tick === 0) { rail.current = "chat"; chatList.copilotOpen = false; const c = chatList.chats.find(c => c.id === chatId); if (c) backend.selectChat(c.id, c.name) }
+                if (tick === 0) {
+                    rail.current = "chat"; chatList.copilotOpen = false
+                    // (A channel, such as a Threads-layout one, too.)
+                    const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                    const c = chatList.chats.find(c => c.id === chatId) || teams.reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === chatId)
+                    if (c) backend.selectChat(c.id, c.name)
+                }
                 else if (tick === 3) {
                     const m = newest(); const h = conversation.messageHostForTest()
                     console.warn("EMBED", item, "message", !!m, m && item === "ir" ? JSON.stringify({ cards: (m.cards || []).length, reader: (m.reader_html || "").slice(0, 400) }) : "")
@@ -11894,7 +11900,7 @@ Window {
                     const h = conversation.messageHostForTest()
                     if (item === "sto") {
                         const d = h.shareToOutlookForTest.dialog
-                        console.warn("EMBED sto", JSON.stringify({ events: h.shareToOutlookForTest.events, dialog: d ? JSON.parse(d.stateForTest()).events : null }))
+                        console.warn("EMBED sto", JSON.stringify({ request: h.shareToOutlookForTest.lastRequest, events: h.shareToOutlookForTest.events, dialog: d ? JSON.parse(d.stateForTest()).events : null }))
                     } else console.warn("EMBED ir", h.immersiveReaderForTest.stateForTest())
                     cap(item)
                 } else if (tick === 10) {
@@ -15517,6 +15523,56 @@ Window {
         }
     }
 
+    // --replies-watch[=<seconds>] with --open-chat=<channel id> (TASK-0383):
+    // opens the channel and every 5 s logs each replies line ("Open N
+    // replies from …") with whether it is bold for unread replies, the
+    // channel's read horizon at open and the post's read state (REPLIESWATCH
+    // lines), for <seconds> (default 300), then quits. With
+    // --replies-watch-open=<seconds> it opens the newest post whose line is
+    // bold that long after start (as a click on the line) and goes back to
+    // the channel 15 s later. --shots=<dir> saves rw-<n>.png when lines
+    // change.
+    Timer {
+        readonly property bool on: Qt.application.arguments.some(a => a === "--replies-watch" || a.startsWith("--replies-watch="))
+        running: on && backend.signedIn && backend.teamsJson.length > 2
+        interval: 5000; repeat: true
+        property int tick: 0
+        property string last: ""
+        property string opened: ""
+        property int openedAt: -1
+        onTriggered: {
+            const args = Qt.application.arguments
+            const id = (args.find(a => a.startsWith("--open-chat=")) || "").slice(12)
+            const secs = Number((args.find(a => a.startsWith("--replies-watch=")) || "").slice(16)) || 300
+            const openAfter = Number((args.find(a => a.startsWith("--replies-watch-open=")) || "").slice(21)) || 0
+            const dir = (args.find(a => a.startsWith("--shots=")) || "").slice(8)
+            const log = (...a) => console.warn("REPLIESWATCH", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            if (tick === 0) {
+                const teams = JSON.parse(backend.teamsJson)
+                const ch = teams.reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                if (!ch) return
+                rail.current = "chat"; backend.selectChat(ch.id, ch.name)
+            } else {
+                const cp = conversation.channelPostsForTest()
+                const lines = (cp.posts || []).filter(g => g.replies.length > 3).map(g => {
+                    const r = cp.repliesForTest(g.id)
+                    return { post: g.id, line: r.line, bold: r.bold, hidden: g.replies[g.replies.length - 4].id, readTo: r.post ? r.post.thread_read_to : 0, bookmark: r.post ? r.post.thread_bookmark : 0 }
+                }).slice(-4)
+                const now = JSON.stringify(lines.map(l => [l.post, l.line, l.bold, l.readTo]))
+                log("t=" + tick * 5, "channelReadTo", cp.channelReadTo, "postView", conversation.postViewRoot || "-", lines)
+                if (now !== last && dir) window.contentItem.grabToImage(r => r.saveToFile(dir + "/rw-" + tick + ".png"))
+                last = now
+                if (openAfter && !opened && tick * 5 >= openAfter) {
+                    const b = lines.filter(l => l.bold).pop()
+                    if (b) { opened = b.post; openedAt = tick; log("open", b.post); conversation.openPostView(b.post) }
+                }
+                if (opened && openedAt >= 0 && tick === openedAt + 3) { log("back to channel"); conversation.postViewRoot = "" }
+                if (tick * 5 >= secs) { stop(); Qt.quit(); return }
+            }
+            tick++
+        }
+    }
+
     // --channel-rows-test=<post id> with --open-chat=<channel id>
     // --shots=<dir> (TASK-0380): that post's replies line (CHROWS line,
     // cr-posts.png); the post's ··· menu and its newest reply's from someone
@@ -15552,7 +15608,7 @@ Window {
                 post = r.post
                 theirs = r.replies.filter(m => !m.mine && !m.deleted).pop() || null
                 mine = r.replies.filter(m => m.mine && !m.deleted).pop() || null
-                console.warn("CHROWS line", JSON.stringify(r.line), "replies", r.replies.length, JSON.stringify(r.replies.map(m => (m.mine ? "you" : m.sender) + "@" + m.id)))
+                console.warn("CHROWS line", JSON.stringify(r.line), "bold", r.bold, "readTo", r.channelReadTo, "post", r.post ? r.post.thread_read_to + "/" + r.post.thread_bookmark : "", "replies", r.replies.length, JSON.stringify(r.replies.map(m => (m.mine ? "you" : m.sender) + "@" + m.id)))
             }
             else if (step === 3) shot("cr-posts")
             else if (step === 4 && post) conversation.openMessageMenu(post, conversation, false, conversation.width - 400, 150, "post")

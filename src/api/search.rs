@@ -1212,17 +1212,7 @@ pub async fn zero_state_people(
     my_mail: &str,
     my_name: &str,
 ) -> Result<Vec<serde_json::Value>> {
-    let token =
-        crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
-    let reply: serde_json::Value = reqwest::Client::new()
-        .post("https://substrate.office.com/search/api/v1/suggestions?scenario=peoplecache")
-        .bearer_auth(token)
-        .json(&zero_state_body())
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let reply = top_n_reply().await?;
     let reply = with_me(reply, my_oid, my_mail, my_name);
     let seen: Vec<String> = reply["Groups"]
         .as_array()
@@ -1270,6 +1260,186 @@ pub async fn zero_state_people(
         parse_recipients(&reply, my_oid),
         ZERO_STATE_COUNT,
     ))
+}
+
+/// Teams' top-N people store (its worker's substrate-suggestions-manager,
+/// Teams 26304): Substrate's people for an empty query
+/// (`scenarioNameForSubstrateTopN`, "peoplecache"; `maxTopNFetchSize`
+/// 500), kept with the time it was read and read again only once it is
+/// older than `topNSuggestionsCacheExpiry` (a day; Teams checks every hour
+/// and when it starts). Teams keeps it across restarts, so its list can be
+/// a day old: on winpc (2026-11-28) its second person was OST Guest 02 from
+/// the day before while Substrate already answered ost-personal2-0238, and
+/// after its next refresh Teams showed ost-personal2-0238 too. OST keeps
+/// the reply in the profile's folder the same way.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct TopNStore {
+    /// When the reply was read (ms since the epoch).
+    pub updated_at: i64,
+    pub reply: serde_json::Value,
+}
+
+/// Teams' top-N expiry (`SearchCommon.topNSuggestionsCacheExpiry`, live
+/// default 864e5 ms).
+const TOP_N_EXPIRY_MS: i64 = 86_400_000;
+
+/// Whether the store is due a refresh (Teams' `shouldRefreshTopN`: no data
+/// yet, or older than the expiry; an expiry of 0 keeps it).
+pub fn top_n_due(updated_at: i64, now_ms: i64, expiry_ms: i64) -> bool {
+    if updated_at <= 0 {
+        return true;
+    }
+    expiry_ms > 0 && now_ms - updated_at > expiry_ms
+}
+
+fn top_n_file() -> Option<std::path::PathBuf> {
+    let profile = crate::config::profile().unwrap_or_default();
+    crate::config::profile_dir(&profile)
+        .ok()
+        .map(|d| d.join("topn-people.json"))
+}
+
+static TOP_N: std::sync::Mutex<Option<TopNStore>> = std::sync::Mutex::new(None);
+/// One refresh at a time.
+static TOP_N_FETCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Teams' top-N reply as stored: the kept one while it is fresh, else
+/// Substrate's answer now (kept for next time). A failed refresh keeps the
+/// old list, as Teams' store does.
+pub async fn top_n_reply() -> Result<serde_json::Value> {
+    let _one = TOP_N_FETCH_LOCK.lock().await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let expiry = super::ecs::setting("searchCommon", "topNSuggestionsCacheExpiry")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(TOP_N_EXPIRY_MS);
+    let kept = {
+        let mut mem = TOP_N.lock().unwrap_or_else(|e| e.into_inner());
+        if mem.is_none() {
+            *mem = top_n_file()
+                .and_then(|f| std::fs::read(f).ok())
+                .and_then(|b| serde_json::from_slice::<TopNStore>(&b).ok());
+        }
+        mem.clone()
+    };
+    if let Some(k) = &kept
+        && !top_n_due(k.updated_at, now, expiry)
+    {
+        return Ok(k.reply.clone());
+    }
+    let scenario = super::ecs::setting("searchCommon", "scenarioNameForSubstrateTopN")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'))
+        .unwrap_or_else(|| "peoplecache".into());
+    let fetched = async {
+        let token =
+            crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
+        let mut body = zero_state_body();
+        body["Scenario"]["Name"] = serde_json::json!(scenario);
+        let reply: serde_json::Value = reqwest::Client::new()
+            .post(format!(
+                "https://substrate.office.com/search/api/v1/suggestions?scenario={scenario}"
+            ))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        anyhow::Ok(reply)
+    }
+    .await;
+    match fetched {
+        Ok(reply) => {
+            let store = TopNStore {
+                updated_at: now,
+                reply: reply.clone(),
+            };
+            if let Some(f) = top_n_file() {
+                if let Some(dir) = f.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Ok(b) = serde_json::to_vec(&store) {
+                    let _ = std::fs::write(f, b);
+                }
+            }
+            *TOP_N.lock().unwrap_or_else(|e| e.into_inner()) = Some(store);
+            tracing::info!(
+                people = top_n_store(&reply).len(),
+                "top-N people store refreshed"
+            );
+            Ok(reply)
+        }
+        Err(e) => match kept {
+            Some(k) => {
+                tracing::warn!("top-N refresh failed, keeping the stored list: {e:#}");
+                Ok(k.reply)
+            }
+            None => Err(e),
+        },
+    }
+}
+
+/// Teams' top-N store from its reply: the People group's suggestions in
+/// the order Substrate sent them, each given its place (`ItemRank`, 1 for
+/// the first). The store is keyed by Teams id (`MRI`), so suggestions
+/// without one (a personal contact, your own mailbox card) aren't kept
+/// and leave their rank unused; a second suggestion for the same person
+/// replaces the first.
+pub fn top_n_store(reply: &serde_json::Value) -> Vec<serde_json::Value> {
+    let people = reply["Groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|g| g["Type"] == "People")
+        .and_then(|g| g["Suggestions"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for (i, mut p) in people.into_iter().enumerate() {
+        let mri = p["MRI"].as_str().unwrap_or_default().to_ascii_lowercase();
+        if mri.is_empty() {
+            continue;
+        }
+        p["ItemRank"] = serde_json::json!(i + 1);
+        out.retain(|q| {
+            !q["MRI"]
+                .as_str()
+                .unwrap_or_default()
+                .eq_ignore_ascii_case(&mri)
+        });
+        out.push(p);
+    }
+    out.sort_by_key(|p| p["ItemRank"].as_u64().unwrap_or(u64::MAX));
+    out
+}
+
+/// Go-to's top people: Teams' stored top-N in ItemRank order, as person
+/// rows (their name, address and second line, and Teams id).
+pub fn goto_people(reply: &serde_json::Value, my_oid: &str) -> Vec<serde_json::Value> {
+    top_n_store(reply)
+        .into_iter()
+        .filter_map(|r| {
+            let mri = r["MRI"].as_str().unwrap_or_default().to_string();
+            let rank = r["ItemRank"].clone();
+            let mut p = parse_recipients(
+                &serde_json::json!({ "Groups": [{ "Type": "People", "Suggestions": [r] }] }),
+                my_oid,
+            )
+            .pop()?;
+            (p["kind"] == "person").then(|| {
+                p["mri"] = serde_json::json!(mri);
+                p["rank"] = rank;
+                if p["mail"].is_null() {
+                    p["mail"] = p["upn"].clone();
+                }
+                p
+            })
+        })
+        .collect()
 }
 
 /// The top-N list has you as a personal contact (no Teams id, your
@@ -1727,6 +1897,62 @@ mod tests {
         assert_eq!(z["EntityRequests"].as_array().unwrap().len(), 1);
         assert_eq!(z["EntityRequests"][0]["EntityType"], "People");
         assert_eq!(z["EntityRequests"][0]["Query"]["QueryString"], "");
+    }
+
+    #[test]
+    fn top_n_store_is_teams_people_store() {
+        // As winpc's store had it (2026-11-28): ranks are places in the
+        // reply; a suggestion without a Teams id isn't kept.
+        let reply = serde_json::json!({ "Groups": [{ "Type": "People", "Suggestions": [
+            { "DisplayName": "OST Test 2", "MRI": "8:orgid:b", "ExternalDirectoryObjectId": "b", "PeopleType": "Person", "PeopleSubtype": "OrganizationUser", "UserPrincipalName": "ost-test2@x.com" },
+            { "DisplayName": "ost-personal2-0238", "MRI": "8:orgid:c", "ExternalDirectoryObjectId": "c", "PeopleType": "Other", "PeopleSubtype": "Guest", "EmailAddresses": ["p2@outlook.com"], "UserPrincipalName": "p2_outlook.com#EXT#@x.onmicrosoft.com" },
+            { "DisplayName": "", "PeopleType": "Person", "PeopleSubtype": "PersonalContact", "EmailAddresses": [] },
+            { "DisplayName": "OST Test 1", "MRI": "8:orgid:a", "ExternalDirectoryObjectId": "a", "PeopleType": "Person", "PeopleSubtype": "OrganizationUser", "UserPrincipalName": "ost-test1@x.com" }
+        ] }], "LayoutHints": { "BestMatchSuggestions": [] } });
+        let store = top_n_store(&reply);
+        let ranks: Vec<(String, u64)> = store
+            .iter()
+            .map(|p| {
+                (
+                    p["DisplayName"].as_str().unwrap().to_string(),
+                    p["ItemRank"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            ranks,
+            [
+                ("OST Test 2".to_string(), 1),
+                ("ost-personal2-0238".to_string(), 2),
+                ("OST Test 1".to_string(), 4)
+            ]
+        );
+        let rows = goto_people(&reply, "a");
+        let names: Vec<String> = rows
+            .iter()
+            .map(|p| {
+                format!(
+                    "{} {} {}",
+                    p["name"].as_str().unwrap(),
+                    p["mri"].as_str().unwrap(),
+                    p["sub"].as_str().unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "OST Test 2 8:orgid:b OST-TEST2",
+                "ost-personal2-0238 8:orgid:c p2@outlook.com",
+                "OST Test 1 (You) 8:orgid:a OST-TEST1"
+            ]
+        );
+        // Refreshed once a day; a kept list with an expiry of 0 stays.
+        let day = 86_400_000;
+        assert!(top_n_due(0, 5, day));
+        assert!(!top_n_due(1_000, 1_000 + day, day));
+        assert!(top_n_due(1_000, 1_001 + day, day));
+        assert!(!top_n_due(1_000, 1_000 + 10 * day, 0));
     }
 
     #[test]

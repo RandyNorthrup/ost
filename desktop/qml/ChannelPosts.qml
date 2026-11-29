@@ -88,6 +88,29 @@ Item {
     }
     /// A post's "Open N replies from …": its conversation in the post view.
     signal openReplies(string rootId)
+    /// A post's replies read to `newestId` (its rcmetadata `ch`).
+    signal repliesRead(string rootId, string newestId)
+    // Teams' PostReplyL2CHUpdater (118491 529057, seen on winpc
+    // 2026-11-29): a post shown in the channel with replies you haven't
+    // read marks them read when none of them is hidden — every one is in
+    // the three shown, or the newest hidden one is read already — unless
+    // Mark as unread's bookmark is set. So replies that come in while you
+    // look stay unbolded until more than three are new.
+    property var repliesMarked: ({})
+    function markShownReplies(g) {
+        const n = g.replies.length
+        if (!n || !g.post || root.channelReadTo <= 0 || Qt.application.state !== Qt.ApplicationActive) return
+        if ((Number(g.post.thread_bookmark) || 0) > 0) return
+        const shown = g.replies.slice(Math.max(0, n - 3))
+        if (!shown.some(r => !r.mine && (Number(r.id) || 0) > root.channelReadTo)) return
+        const readTo = Number(g.post.thread_read_to) || 0
+        const hidden = n > 3 ? Number(g.replies[n - 4].id) || 0 : 0
+        const due = readTo ? shown.some(r => (Number(r.id) || 0) > readTo) && !(hidden > readTo) : !hidden
+        const newest = g.replies[n - 1].id
+        if (!due || !/^[0-9]+$/.test(String(newest)) || root.repliesMarked[g.id] === newest) return
+        const m = Object.assign({}, root.repliesMarked); m[g.id] = newest; root.repliesMarked = m
+        root.repliesRead(g.id, newest)
+    }
     // Teams' replies line (733522 `Fs`, channels:response_summary_{1..3}_
     // users_mf; seen on Teams web 2026-11-27): every reply counted, the
     // repliers newest first (each once, you as "you"), up to three named
@@ -111,6 +134,29 @@ Item {
         return others === 0 ? qsTr("Open %1 replies from %2, %3 and %4").arg(n).arg(names[0]).arg(names[1]).arg(names[2])
             : others === 1 ? qsTr("Open %1 replies from %2, %3, %4, and 1 other").arg(n).arg(names[0]).arg(names[1]).arg(names[2])
             : qsTr("Open %1 replies from %2, %3, %4, and %5 others").arg(n).arg(names[0]).arg(names[1]).arg(names[2]).arg(others)
+    }
+    /// Where you've read the channel to (its consumption horizon's arrival
+    /// time; Teams' L1 horizon), for the replies line's unread state.
+    property real channelReadTo: 0
+    // Teams' unread replies (763654 `$p`, used by 733522's response
+    // summary): the newest reply the line hides (its
+    // mostRecentOverflowMessage, the one before the three shown) is unread
+    // when it came after the Mark as unread bookmark set on the post; else,
+    // unless the post's read state has expired (older than 180 days and
+    // never read), when someone else sent it after you read the channel
+    // and after you read the post's replies (its rcmetadata `ch`).
+    function repliesUnread(g) {
+        const n = g.replies.length
+        if (n <= 3) return false
+        const hidden = g.replies[n - 4]
+        const t = Number(hidden.id) || 0
+        const post = g.post || {}
+        const bookmark = Number(post.thread_bookmark) || 0
+        if (bookmark > 0 && t) return t > bookmark
+        const readTo = Number(post.thread_read_to) || 0
+        const halfYear = 180 * 24 * 3600 * 1000
+        if (!readTo && (Number(g.id) || 0) + halfYear < Date.now()) return false
+        return !!(root.channelReadTo > 0 && t > root.channelReadTo && (!readTo || t > readTo) && !hidden.mine)
     }
     /// Long posts and replies opened with "see more" (by message id).
     property var seeMoreOpen: ({})
@@ -197,7 +243,7 @@ Item {
         if (i < 0) return null
         list.positionViewAtIndex(i, ListView.Beginning)
         const g = root.posts[i]
-        return { line: g.replies.length > 3 ? root.repliesSummary(g.replies) : "", post: g.post, replies: g.replies }
+        return { line: g.replies.length > 3 ? root.repliesSummary(g.replies) : "", bold: root.repliesUnread(g), channelReadTo: root.channelReadTo, post: g.post, replies: g.replies }
     }
     // Test hook: Join the newest live meeting's post.
     function joinLiveForTest() {
@@ -282,6 +328,11 @@ Item {
             readonly property bool open: root.replying === modelData.id
             // Teams shows the newest three replies under the post.
             readonly property var shown: replies.length <= 3 ? replies : replies.slice(replies.length - 3)
+            // (Shown in the list: its unread replies may be read already.)
+            readonly property string repliesKey: replies.length ? replies[replies.length - 1].id + ":" + (post ? post.thread_read_to + ":" + post.thread_bookmark : "") + ":" + root.channelReadTo : ""
+            function markShown() { const cp = root, g = modelData; Qt.callLater(() => { if (cp) cp.markShownReplies(g) }) }
+            onRepliesKeyChanged: markShown()
+            Component.onCompleted: markShown()
             // A channel meeting's post: live while a start (its own or a
             // rejoin's) has no end; then its subject says "ended".
             readonly property bool meeting: !!post && post.kind === "call"
@@ -648,6 +699,10 @@ Item {
                         x: 18; y: 12
                         text: parent.visible ? root.repliesSummary(card.replies) : ""
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        // Bold while it hides replies you haven't read
+                        // (Teams' isResponseSummaryBolded: weight 700 on
+                        // winpc, 2026-11-29).
+                        font.weight: parent.visible && root.repliesUnread(card.modelData) ? Font.Bold : Font.Normal
                         color: theme.brand
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openReplies(card.modelData.id) }

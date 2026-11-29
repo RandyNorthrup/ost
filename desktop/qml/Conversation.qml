@@ -2442,6 +2442,9 @@ Rectangle {
         myPresence: root.myPresence
         onStartAnnouncement: { root.posting = true; compose.announcement = true; compose.focusSubject() }
         messages: root.isChannel ? root.messages : []
+        // Teams' L1 horizon: where you'd read the channel to when it
+        // opened (the open channel's; a window's own channel has none).
+        channelReadTo: root.chatId === backend.currentChatId ? (Number(backend.chatReadTo) || 0) : 0
         myName: root.myName
         channelName: root.chatName
         liveRoster: root.liveRosterPeople
@@ -2449,6 +2452,7 @@ Rectangle {
         onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
         onSeeDetails: rootId => root.openPostView(rootId)
         onOpenReplies: rootId => root.openPostView(rootId)
+        onRepliesRead: (rootId, newestId) => backend.setThreadRead(rootId, "read", newestId)
         onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         busy: root.busy
         onReply: (id, text) => root.sendReply(id, text)

@@ -450,11 +450,15 @@ Rectangle {
     // read it, your affinity with it; your own chat counts as full
     // affinity), more of your top people after every three of them, ten in
     // all. A name matches when each typed word starts one of its words;
-    // group chats match their members' names too, and a named one shows its
-    // members under its topic.
+    // group and meeting chats match their members' names too (Teams'
+    // roster title, chatTitle.longTitle: every member, you included), and a
+    // named one shows its members under its topic. Your top people are
+    // Teams' stored top-N (its people store, in ItemRank order; see
+    // backend.loadGotoPeople).
     property bool gotoOn: false
     property var teams: []
     property var topPeople: []
+    readonly property var gotoPeople: { try { return JSON.parse(backend.gotoPeopleJson || "[]") } catch (e) { return [] } }
     Connections {
         target: backend
         function onSuggestJsonChanged() {
@@ -481,9 +485,11 @@ Rectangle {
             return -1
         }
         const key = m => String(m || "").toLowerCase()
-        const topOf = mri => topPeople.find(p => key(p.mri) === key(mri))
-        // Your top people that match, the first two.
-        const tops = topPeople.filter(p => match(p.plain_name || p.name, p.sub, p.mail || p.upn))
+        const store = gotoPeople.length ? gotoPeople : topPeople
+        const topOf = mri => store.find(p => key(p.mri) === key(mri))
+        // Your top people that match (Teams' full-text search of its store
+        // on the name and the address), the first two.
+        const tops = store.filter(p => match(p.plain_name || p.name, p.sub, p.mail || p.upn))
         const chatOf = mri => chats.find(c => !c.isGroup && !c.meeting && key(c.peerMri) === key(mri))
         const asPerson = p => { const c = chatOf(p.mri); return Object.assign({}, p, { kind: "person" }, c ? { chat: c.id } : {}) }
         const people = tops.slice(0, 2).map(asPerson)
@@ -498,29 +504,39 @@ Rectangle {
             if (c.isSelf) {
                 const b = bucket([c.plain_name || c.name])
                 if (b < 0) continue
-                cands.push({ b: b, horizon: c.horizon || 0, aff: 1, row: { kind: "person", oid: String(c.peerMri).split(":").pop(), mri: c.peerMri, name: c.name, plain_name: c.plain_name || c.name, you: true, sub: backend.userMail || "", chat: c.id } })
+                cands.push({ id: c.id, b: b, horizon: c.horizon || 0, aff: 1, row: { kind: "person", oid: String(c.peerMri).split(":").pop(), mri: c.peerMri, name: c.name, plain_name: c.plain_name || c.name, you: true, sub: backend.userMail || "", chat: c.id } })
             } else if (!c.isGroup && !c.meeting && c.peerMri) {
                 if (!words.length || shown[key(c.peerMri)] || c.unlisted) continue
                 const b = bucket([c.plain_name || c.name])
                 if (b < 0) continue
                 const t = topOf(c.peerMri)
-                cands.push({ b: b, horizon: c.horizon || 0, aff: 0, row: { kind: "person", oid: String(c.peerMri).split(":").pop(), mri: c.peerMri, name: c.name, plain_name: c.plain_name || c.name, you: false, sub: t ? (t.mail || t.upn || "") : "", chat: c.id } })
+                cands.push({ id: c.id, b: b, horizon: c.horizon || 0, aff: 0, row: { kind: "person", oid: String(c.peerMri).split(":").pop(), mri: c.peerMri, name: c.name, plain_name: c.plain_name || c.name, you: false, sub: t ? (t.mail || t.upn || "") : "", chat: c.id } })
             } else if ((c.isGroup || c.meeting) && !c.left && !(c.unlisted && !c.meeting) && !(c.alone && !c.named)) {
-                const members = (c.memberNames || []).join(" ")
-                const b = bucket(members ? [c.name, c.name + " " + members] : [c.name])
+                // Teams' titles (its go-to match, Teams 26304): a group
+                // chat's one title is its name and roster together; a
+                // meeting chat's its topic, then the topic with its roster.
+                const roster = (c.memberNames || []).join(", ")
+                const both = roster ? c.name + " " + roster : ""
+                const b = bucket(c.meeting ? [c.name, both] : [both || c.name])
                 if (b < 0) continue
-                cands.push({ b: b, horizon: c.horizon || 0, aff: affinity(c.id, "UGCMean", c.created), row: { kind: "chat", thread: c.id, title: c.name, meeting: !!c.meeting, named: !!c.named, time: c.time || "", sub: c.named && !c.meeting ? (c.memberTitle || "") : "" } })
+                cands.push({ id: c.id, b: b, horizon: c.horizon || 0, aff: affinity(c.id, "UGCMean", c.created), row: { kind: "chat", thread: c.id, title: c.name, meeting: !!c.meeting, named: !!c.named, time: c.time || "", sub: c.named && !c.meeting ? (c.memberTitle || "") : "" } })
             }
         }
         for (const t of teams) for (const ch of (t.channels || [])) {
             if (ch.shown === false || ch.archived) continue
             const b = bucket([ch.name, t.name, t.name + " " + ch.name])
             if (b < 0) continue
-            cands.push({ b: b, horizon: ch.horizon_ms || 0, aff: ch.general ? affinity(t.thread_id || ch.id, "UTMean", 0) : affinity(ch.id, "UCMean", 0), row: { kind: "channel", thread: ch.id, group: t.id, title: ch.name, sub: t.name, time: ch.last_active || "" } })
+            cands.push({ id: ch.id, b: b, horizon: ch.horizon_ms || 0, aff: ch.general ? affinity(t.thread_id || ch.id, "UTMean", 0) : affinity(ch.id, "UCMean", 0), row: { kind: "channel", thread: ch.id, group: t.id, title: ch.name, sub: t.name, time: ch.last_active || "" } })
         }
         // Teams' weighted relevance (gotoRelevanceWeights 33/33/34): the
         // match rank scaled over the candidates, recency 0.97 per hour since
-        // you read it, affinity.
+        // you read it, affinity. Its sort is stable over the candidates in
+        // match-bucket order, each bucket in its conversation store's order
+        // (by conversation id): conversations that score the same, such as
+        // never-read chats with no affinity (recency and affinity 0), keep
+        // that order (seen on winpc 2026-11-29: "and" lists the five
+        // unnamed "OST and OST Test 3" chats by id).
+        cands.sort((a, b) => a.b - b.b || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         const ranks = cands.map(x => 7 - x.b)
         const lo = Math.min.apply(null, ranks), hi = Math.max.apply(null, ranks)
         cands.forEach((x, i) => {
@@ -543,6 +559,7 @@ Rectangle {
     }
     function gotoMode() {
         backend.loadGotoAffinity()
+        backend.loadGotoPeople()
         root.gotoOn = true
         field.text = ""; root.kqlPicks = []
         root.searchOpen = true

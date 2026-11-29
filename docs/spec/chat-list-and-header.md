@@ -349,7 +349,15 @@ opened, then another chat was clicked.
   top-N people, fetched with `POST substrate.office.com/search/api/v1/
   suggestions?scenario=peoplecache` (an empty query, People only, up to
   `maxTopNFetchSize` 500, kept in IndexedDB for `topNSuggestionsCacheExpiry`)
-  and shown in rank order, ranks 1–20. So: **people only** (no bots, no
+  and shown in rank order, ranks 1–20. The store (Teams 26304's
+  substrate-suggestions-manager `people`, read on winpc 2026-11-28/29) gives
+  each suggestion its place in the reply as `ItemRank` and is keyed by
+  `MRI`, so suggestions without one (a personal contact, the mailbox's own
+  card) aren't kept and leave their rank unused. It is read again only
+  once it is a day old (checked hourly and at start), so Teams' list can
+  lag Substrate's by up to a day; go-to (Ctrl+G) searches the same store.
+  OST keeps the reply the same way, per profile (`topn-people.json`,
+  TASK-0385). So: **people only** (no bots, no
   chats, no Workflows), you once as "<name> (You)" where your rank puts
   you. Live: OST Test 2 · OST-TEST2, Randy Northrup · RANDY, OST Test 1
   (You) · OST-TEST1, then the guests OST Guest 08, 07, 06, 05, 01, 04,
