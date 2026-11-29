@@ -393,7 +393,7 @@ Item {
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false
         allDay = false; recurrence = null; location = ""; online = true
-        channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++
+        channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         showAs = "Busy"; tab = "Details"; dirty = false
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
@@ -3831,14 +3831,16 @@ Item {
         }
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && r.draft !== undefined && r.draft !== personalDraft) return
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
-            if (r.meeting) personalMeeting = r.meeting
+            if (op === "personalMeetingOptions") personalOptionsPending = false
+            // (the draft's first meeting stays its meeting)
+            if (r.meeting && !personalMeeting) personalMeeting = r.meeting
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
             meetingOptions.options = byName
             meetingOptions.people = { translations: r.translations || {} }
             if (optionsWanted) { optionsWanted = false; meetingOptions.open() }
         }
-        else if (op === "personalMeetingOptions" && error) optionsWanted = false
+        else if (op === "personalMeetingOptions" && error) { optionsWanted = false; personalOptionsPending = false }
         else if (op === "eventFacilitator" && !error) facilitatorOn = !!r.facilitator
         else if ((op === "uploadShare" || op === "shareLink") && !error && r.url) insertFileLink(r.url, r.name || "", r.icon || "")
         else if (op === "graphics") graphicsPane.answer(r, error)
@@ -3974,7 +3976,12 @@ Item {
     /// ignores the answers of the one before).
     property int personalDraft: 0
     signal upgradeRequested()
+    /// A Meeting options request is on its way (a second click waits for
+    /// it, so a draft makes one meeting).
+    property bool personalOptionsPending: false
     function openPersonalOptions() {
+        if (personalOptionsPending) return
+        personalOptionsPending = true
         optionsWanted = true
         calendarCall("personalMeetingOptions", { meeting: personalMeeting, draft: personalDraft })
     }
