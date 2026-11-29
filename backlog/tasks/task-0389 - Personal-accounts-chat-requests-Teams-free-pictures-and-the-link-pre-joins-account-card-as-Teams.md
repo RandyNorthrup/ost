@@ -3,11 +3,11 @@ id: TASK-0389
 title: >-
   Personal accounts: chat requests, Teams free pictures and the link pre-join's
   account card, as Teams
-status: In Progress
+status: Done
 assignee:
   - '@tperQ'
 created_date: '2026-11-29T19:40:00Z'
-updated_date: '2026-11-29T22:15:00Z'
+updated_date: '2026-11-29T22:35:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -31,10 +31,10 @@ Differences left:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A chat that becomes a request is listed as Teams free lists it
-- [ ] #2 The request view, Requests pane and People empty views use Teams free's pictures
-- [ ] #3 The pre-join for a Teams free link shows Teams' account card with Change
-- [ ] #4 A refused new chat shows Teams free's message, not the HTTP error
+- [x] #1 A chat that becomes a request is listed as Teams free lists it
+- [x] #2 The request view, Requests pane and People empty views use Teams free's pictures
+- [x] #3 The pre-join for a Teams free link shows Teams' account card with Change
+- [x] #4 A refused new chat shows Teams free's message, not the HTTP error
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -59,4 +59,12 @@ Research (2026-11-29, Teams 26304 on testpc2 as OST Personal 2, teams.live.com a
 - 403: account-side. teams.live.com as Personal 1 gets the same 403 'ChatService request failed' to its own POST /api/groups/v1/threads with OST Test 3 and shows the message as 'Failed to send.' (red bubble, Retry, Delete) in the new conversation.
 Built: requestListed (remembered Accept, state file chat-requests.json) lists such a request in Chats with 'New message'; Requests pane in place below 1024 px with a back arrow; Teams free's pictures in the request view, Requests pane and People empty views; the link pre-join's account card with Change ('Change account or org', the accounts that can join, Add another account); a refused new chat (api::ChatRefused) keeps the form with the person's header, Now chatting with, the time and the message under 'Failed to send.' with Retry and Delete; the preview card narrows to its bubble; a send-time preview shows at once (notes chat); an empty People reply no longer reads as an error; answered requests are forgotten once the list catches up, so a chat can become a request again.
 Not offered: 'Join without signing in' (OST has no anonymous join) and work accounts in Change account (OST joins a Teams free meeting only with the personal account).
+
+Live (testpc2, harness build of this branch, OST signed in as OST Personal 2 in its own config folder, beside Teams 26304's Personal 2 window): the request listed in Chats after an Accept made in OST and under Requests only with a fresh profile, as Teams; the Requests pane in place at 960 px with the back arrow and beside at 1400; the request view, Requests pane and People pictures; the pre-join from a teams.live.com/meet link with the account card and Change account or org; the refused new chat's form (shown through the harness, as backend.newChatRefused leaves it); a link card inside its bubble and on a notes-chat message at once. Not live in OST: the groups service's 403 itself, which only OST Personal 1 gets; Microsoft wouldn't send Personal 1 a sign-in code any more on 2026-11-29 ('We couldn't send the code', after three codes that day) and the tpercp1 profile's tokens on linuxlt had expired. The 403 and Teams free's message for it were checked on teams.live.com as Personal 1; ChatRefused is unit-tested.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Chat requests are listed as Teams free lists them (Chats too only for a chat you had accepted, kept like Teams' own interopconversationstatus), the Requests pane takes the list's place below 1024 px, Teams free's 3D pictures are used for requests and People's empty views, the link pre-join has the account card with Change, a refused new chat shows 'Failed to send.' with Retry and Delete, and link preview cards fit their bubble and show at once in a notes chat. The Personal 1 403 is account-side (teams.live.com gets it too).
+<!-- SECTION:FINAL_SUMMARY:END -->
