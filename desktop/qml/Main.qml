@@ -296,14 +296,16 @@ Window {
         // The message goes from the chat's compose box (the main window's
         // conversation, which opens the chat too), then the chat window opens.
         w.chosen.connect((oid, name, message) => {
+            // (Who was asked, for a refusal: the form in the main window.)
+            window.newChatAsked = { people: w.pickedPeople(), topic: "" }
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
             const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChat.chatWith(oid) : ""
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) { window.newGroupMessage = message; backend.startExternalChat(oid, name) }; return }
             if (existing) backend.selectChat(existing, name); else backend.openChatWith(oid, name)
-            if (message) conversation.adoptAndSend(JSON.parse(message))
+            if (message) window.sendFirstMessages(message)
         })
-        w.group.connect((oids, topic, message) => { window.popOutChatName = topic || qsTr("Group chat"); window.newGroupMessage = message; w.close(); backend.createGroupChat(oids, topic, "") })
+        w.group.connect((oids, topic, message) => { window.newChatAsked = { people: w.pickedPeople(), topic: topic }; window.popOutChatName = topic || qsTr("Group chat"); window.newGroupMessage = message; w.close(); backend.createGroupChat(oids, topic, "") })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; calendarView.newMeetingWith(attendees, "", "") })
         w.closing.connect(() => { window.newChatWin = null; w.destroy() })
         window.newChatWin = w
@@ -18487,8 +18489,25 @@ Window {
     function sendFirstMessages(json) {
         const m = JSON.parse(json)
         const list = Array.isArray(m) ? m : [m]
-        const next = () => { if (!list.length) return; conversation.adoptAndSend(list.shift()); Qt.callLater(next) }
-        next()
+        if (!list.length) return
+        conversation.adoptAndSend(list.shift())
+        firstMessages.queue = list
+        if (list.length) firstMessages.restart()
+    }
+    // The next one goes once the one before is on its way (a recorded
+    // clip uploads first: Conversation's sendAfterClip).
+    Timer {
+        id: firstMessages
+        interval: 200; repeat: true
+        property var queue: []
+        onTriggered: {
+            if (conversation.sendAfterClipForTest()) return
+            const q = queue.slice()
+            if (!q.length) { stop(); return }
+            conversation.adoptAndSend(q.shift())
+            queue = q
+            if (!q.length) stop()
+        }
     }
     Connections {
         target: backend
