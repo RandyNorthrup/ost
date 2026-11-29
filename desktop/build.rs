@@ -333,6 +333,9 @@ fn main() {
         "qml/CopilotUpsellView.qml",
         "qml/CommunitiesView.qml",
         "qml/PlansPage.qml",
+        "qml/ContactSyncQrDialog.qml",
+        "qml/ProfilePictureDialog.qml",
+        "qml/ReportUserDialog.qml",
         "qml/VideoTileMenu.qml",
     ];
     let mut resources: Vec<String> = Vec::new();

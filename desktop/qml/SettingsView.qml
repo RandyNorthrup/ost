@@ -42,6 +42,12 @@ Rectangle {
     readonly property bool personal: backend.personalAccount
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
+    /// Synced contacts' Sync or Remove (an account from contactSyncs).
+    function contactSync(a, on) { backend.changeSetting("personal", "contactSync", JSON.stringify({ id: a.id, source: a.source, account: a.account, on: on })) }
+    function syncedContactsForTest() { return JSON.stringify(root.pers.contactSyncs || []) }
+    function openContactSyncQrForTest() { syncQr.open() }
+    function closeContactSyncQrForTest() { syncQr.close() }
+    function contactSyncQrForTest() { return syncQr.stateForTest() }
     readonly property var personalPages: [
         { key: "general", label: qsTr("General"), icon: "settings-20" },
         { key: "appearance", label: qsTr("Appearance"), icon: "wand-20" },
@@ -2843,40 +2849,79 @@ Rectangle {
                     }
                 }
             }
-            // People › Synced contacts: the Outlook.com accounts your
-            // contacts come from (managing them is TASK-0295's).
-            Text {
+            // People › Synced contacts (Teams for personal use, measured on
+            // teams.live.com 2026-11-29, TASK-0386): "Choose where you'd
+            // like to sync your contacts from." with Learn more; From your
+            // mobile device (a 700 x 70 card with its chevron: the mobile
+            // app's QR code) and each account you can sync from (Sync);
+            // "Already synced" with each synced account (Remove); then how
+            // turning sync off works and the end of Google and Skype sync.
+            // Remove and Sync act at once, as in Teams.
+            Item {
+                id: syncPage
                 visible: root.page === "people" && root.subPage === "tflSync"
-                text: "<b>" + qsTr("Choose where you'd like to sync your contacts from.") + "</b> <a href=\"https://go.microsoft.com/fwlink/?linkid=2171816\">" + qsTr("Learn more") + "</a>"
-                textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                onLinkActivated: l => backend.openExternal(l)
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
-            }
-            Text {
-                visible: root.page === "people" && root.subPage === "tflSync" && (root.pers.contactSyncs || []).length > 0
-                text: qsTr("Already synced"); font.family: theme.font; font.pixelSize: 14; font.bold: true; color: theme.text
-            }
-            Repeater {
-                model: root.page === "people" && root.subPage === "tflSync" ? (root.pers.contactSyncs || []) : []
-                Rectangle {
-                    required property var modelData
-                    width: Math.min(parent.width, 700); height: 70; radius: 4
-                    color: "transparent"; border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 1
-                    FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 24; color: theme.brand }
-                    Column {
-                        x: 72; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: qsTr("From Outlook"); font.family: theme.font; font.pixelSize: 14; font.bold: true; color: theme.text }
-                        Text { text: modelData.account || ""; font.family: theme.font; font.pixelSize: 12; font.bold: true; color: theme.text }
+                width: parent.width; height: visible ? syncCol.height + 10 : 0
+                readonly property var syncs: root.pers.contactSyncs || []
+                readonly property var unsynced: syncs.filter(a => !a.synced)
+                readonly property var syncedList: syncs.filter(a => a.synced)
+                Column {
+                    id: syncCol
+                    y: 10; width: Math.min(parent.width, 700)
+                    spacing: 0
+                    Text {
+                        text: "<b>" + qsTr("Choose where you'd like to sync your contacts from.") + "</b> <a href=\"https://go.microsoft.com/fwlink/?linkid=2171816\"><b>" + qsTr("Learn more") + "</b></a>"
+                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
+                        onLinkActivated: l => backend.openExternal(l)
+                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    }
+                    Item { width: 1; height: 16 }
+                    SyncSource {
+                        mobile: true
+                        title: qsTr("From your mobile device")
+                        onAct: syncQr.open()
+                    }
+                    Repeater {
+                        model: syncPage.unsynced
+                        Column {
+                            required property var modelData
+                            Item { width: 1; height: 17 }
+                            SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Sync"); onAct: root.contactSync(parent.modelData, true) }
+                        }
+                    }
+                    Item { width: 1; height: 16; visible: syncPage.syncedList.length > 0 }
+                    Text {
+                        visible: syncPage.syncedList.length > 0
+                        text: qsTr("Already synced"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                    }
+                    Repeater {
+                        model: syncPage.syncedList
+                        Column {
+                            required property var modelData
+                            Item { width: 1; height: 16 }
+                            SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Remove"); onAct: root.contactSync(parent.modelData, false) }
+                        }
+                    }
+                    Item { width: 1; height: 16 }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: qsTr("If you change your mind at any time, you can turn off contact syncing. All synced contacts will be removed except some synced phone contacts that are present on Teams.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2115456\">" + qsTr("How can I export contacts?") + "</a>"
+                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
+                        onLinkActivated: l => backend.openExternal(l)
+                        font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    }
+                    Item { width: 1; height: 15 }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: qsTr("Contact sync from Google Contacts and Skype is no longer supported.") + " <a href=\"https://aka.ms/ContactSyncTeamsForLife\">" + qsTr("Learn more.") + "</a>"
+                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
+                        onLinkActivated: l => backend.openExternal(l)
+                        font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
                 }
-            }
-            Text {
-                visible: root.page === "people" && root.subPage === "tflSync"
-                width: Math.min(parent.width, 700); wrapMode: Text.Wrap
-                text: qsTr("Contact sync from Google Contacts and Skype is no longer supported.") + " <a href=\"https://aka.ms/ContactSyncTeamsForLife\">" + qsTr("Learn more.") + "</a>"
-                textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                onLinkActivated: l => backend.openExternal(l)
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text
+                ContactSyncQrDialog { id: syncQr }
             }
 
             // ---- Plans and upgrades (a personal account; Teams desktop
@@ -5968,4 +6013,47 @@ Rectangle {
     /// Test hook: General scrolled to the Translation card.
     function openTranslationTargetForTest(open) { if (open) translationTargetBox.openList(); else translationTargetBox.closeList() }
     function scrollToTranslationForTest() { content.contentY = Math.max(0, Math.min(pageCol.y + translationCard.y - 12, content.contentHeight - content.height)) }
+
+    // A Synced contacts source (Teams' sync source control, 700 x 70, a
+    // #D1D1D1 edge, radius 4): its 20 px glyph at 22, the source (14 bold)
+    // over the account (12 bold) at 72, and Sync or Remove (14 semibold,
+    // brand) at the end, or the mobile device's chevron.
+    component SyncSource: Rectangle {
+        id: src
+        property string title
+        property string account: ""
+        property string action: ""
+        property bool mobile: false
+        signal act()
+        width: 700; height: 70; radius: 4
+        color: src.mobile && srcHover.hovered ? theme.rowHover : "transparent"
+        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        FluentIcon {
+            x: 22; anchors.verticalCenter: parent.verticalCenter; size: 20
+            name: src.mobile ? "phone-mobile-20" : "outlook-logo-20"
+            color: src.mobile ? theme.hc("#6264A2", "#FFFFFF") : theme.textStrong
+        }
+        Column {
+            x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 120
+            Text { width: parent.width; elide: Text.ElideRight; text: src.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; text: src.account; font.family: theme.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        }
+        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: theme.textStrong }
+        Text {
+            id: actText
+            visible: !src.mobile && !!src.action
+            anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter
+            text: src.action; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandForeground1
+            font.underline: actHover.hovered
+            HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: src.act() }
+            Accessible.role: Accessible.Button
+            Accessible.name: src.title + " " + src.account + " " + src.action
+            Accessible.onPressAction: src.act()
+        }
+        HoverHandler { id: srcHover; enabled: src.mobile; cursorShape: Qt.PointingHandCursor }
+        TapHandler { enabled: src.mobile; onTapped: src.act() }
+        Accessible.role: src.mobile ? Accessible.Button : Accessible.Grouping
+        Accessible.name: src.title
+    }
 }

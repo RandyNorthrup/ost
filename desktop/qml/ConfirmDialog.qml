@@ -33,6 +33,9 @@ Popup {
     property string title: qsTr("End the meeting?")
     property string body: qsTr("You'll end the meeting for everyone.")
     property string confirmText: qsTr("End")
+    /// A glyph after the primary action's label (Teams' "Manage account"
+    /// with its open-in-new-window icon, iconPosition after).
+    property string confirmIcon: ""
     /// The dismissing button ("Close" in Teams' Discard draft message).
     property string cancelText: qsTr("Cancel")
     /// A glyph before the title ("alert-warning-16-filled").
@@ -142,7 +145,8 @@ Popup {
             property bool primary: false
             signal clicked()
             readonly property real labelWidth: root.fixedButtons ? 72 : Math.ceil(confirmMetrics.advanceWidth * 100) / 100
-            width: root.stacked ? root.width - 49.33 : primary && !root.fixedButtons ? Math.max(96, labelWidth + 25.33) : 96
+            readonly property bool iconAfter: primary && root.confirmIcon.length > 0
+            width: root.stacked ? root.width - 49.33 : primary && !root.fixedButtons ? Math.max(96, labelWidth + 25.33 + (iconAfter ? 26 : 0)) : 96
             height: label.length > 0 ? Math.max(31.33, dbText.height + 11.33) : 31.33
             radius: 4
             color: primary ? (dbHover.hovered ? theme.brandHover : theme.brandFill)
@@ -151,13 +155,19 @@ Popup {
             Text {
                 id: dbText
                 anchors.centerIn: parent
-                width: db.width - 24.67
+                anchors.horizontalCenterOffset: db.iconAfter ? -13 : 0
+                width: db.width - 24.67 - (db.iconAfter ? 26 : 0)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 text: db.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)
+            }
+            FluentIcon {
+                visible: db.iconAfter
+                x: db.width / 2 - 13 + dbText.contentWidth / 2 + 6; anchors.verticalCenter: parent.verticalCenter
+                name: root.confirmIcon; size: 20; color: theme.onFill(db, theme.textOnBrand)
             }
             HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: db.clicked() }

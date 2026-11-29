@@ -214,8 +214,11 @@ pub async fn unblock(client: &TeamsClient, mri: &str) -> Result<()> {
     .map(|_| ())
 }
 
-/// The accounts your contacts are synced from (Teams lists the ones it
-/// still syncs: Skype and Google sync ended).
+/// The accounts your contacts can sync from, as People ▸ Synced contacts
+/// lists them (Teams 26304 and teams.live.com, 2026-11-29): Outlook
+/// accounts (`{id, source, account, synced}`), synced when the setting's
+/// `isSyncAllowed` is true (Teams reads a missing one as false). Skype's
+/// and Google's sync ended, so Teams doesn't list them.
 pub async fn contact_syncs(client: &TeamsClient) -> Result<Vec<Value>> {
     let v = send(
         client,
@@ -233,14 +236,200 @@ pub fn synced_accounts(v: &Value) -> Vec<Value> {
         .into_iter()
         .flatten()
         .filter(|s| s.get("source").and_then(Value::as_str) == Some("Outlook"))
-        .filter(|s| s.get("isSyncAllowed").and_then(Value::as_bool) != Some(false))
+        .filter(|s| {
+            s.get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|i| !i.is_empty())
+        })
         .map(|s| {
             json!({
-                "source": s.get("source").cloned().unwrap_or(Value::Null),
+                "id": s.get("id").cloned().unwrap_or(Value::Null),
+                "source": "Outlook",
                 "account": s.get("accountId").cloned().unwrap_or(Value::Null),
+                "synced": s.get("isSyncAllowed").and_then(Value::as_bool) == Some(true),
             })
         })
         .collect()
+}
+
+/// The change Synced contacts' Remove (`on` false) and Sync (true) send:
+/// `PATCH {mt}/beta/contacts/syncSettings` with the setting turned off or
+/// on (captured on teams.live.com, 2026-11-29).
+pub fn sync_change_body(id: &str, source: &str, account: &str, on: bool) -> Value {
+    json!([{ "accountId": account, "isSyncAllowed": on, "source": source, "id": id }])
+}
+
+/// Synced contacts' Remove or Sync. Teams removes at once (no question)
+/// and, after Sync, pulls the account's contacts in (`GET {mt}/beta/
+/// contacts/sync/outlook?pagesize=300&accountid=…&toscd=true&
+/// enableranking=true`).
+pub async fn set_contact_sync(
+    client: &TeamsClient,
+    id: &str,
+    source: &str,
+    account: &str,
+    on: bool,
+) -> Result<()> {
+    anyhow::ensure!(
+        source == "Outlook"
+            && !id.is_empty()
+            && id.len() < 100
+            && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'),
+        "Not a contact sync setting"
+    );
+    anyhow::ensure!(
+        account.contains('@')
+            && account.len() < 320
+            && !account.contains(['/', '?', '#', '&', ' ']),
+        "Not an account"
+    );
+    let (base, token) = mt(client).await?;
+    let req = client
+        .http()
+        .patch(format!("{base}/beta/contacts/syncSettings"))
+        .header("x-ms-client-type", "cdlworker")
+        .header("x-ms-client-caller", "privacy-settings-container")
+        .header("if-match", "")
+        .header("content-type", "application/json;charset=UTF-8")
+        .body(sync_change_body(id, source, account, on).to_string());
+    client
+        .middle_tier_auth(req, &token)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Contact sync")?;
+    if on {
+        let account: String = url::form_urlencoded::byte_serialize(account.as_bytes()).collect();
+        let req = client
+            .http()
+            .get(format!(
+                "{base}/beta/contacts/sync/outlook?pagesize=300&accountid={account}&toscd=true&enableranking=true"
+            ))
+            .header("x-ms-client-type", "cdlworker")
+            .header("x-ms-client-caller", "privacy-settings-container");
+        if let Err(e) = client
+            .middle_tier_auth(req, &token)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+        {
+            tracing::debug!("contacts not pulled after sync: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// The link Synced contacts' "From your mobile device" shows as a QR code
+/// and copies (Teams' MobileSyncContactsDialog): `https://teams.live.com/
+/// l/contact-sync/<sign-in address>?claimCode=…&maxContacts=…&
+/// launchAgent=react-native-windows`, its claim code from `GET {mt}/beta/
+/// contacts/claimcode` (`{claimCode, uploadLimit}`; Teams asks again after
+/// five minutes). `entry` is Teams' `laEntry`: "qrcodeauth" for the code,
+/// "copyLink" for Copy Link.
+pub async fn contact_sync_link(client: &TeamsClient) -> Result<Value> {
+    let v = send(
+        client,
+        reqwest::Method::GET,
+        "beta/contacts/claimcode",
+        None,
+    )
+    .await?;
+    let address = client.user_principal_name().unwrap_or_default();
+    let link = contact_sync_link_from(&address, &v).context("Teams gave no claim code")?;
+    Ok(json!({ "link": link }))
+}
+
+pub fn contact_sync_link_from(address: &str, v: &Value) -> Option<String> {
+    let p = v.get("value").unwrap_or(v);
+    let code = p
+        .get("claimCode")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())?;
+    let limit = match p.get("uploadLimit") {
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::String(s)) => s.clone(),
+        _ => "2000".to_string(),
+    };
+    let enc = |s: &str| -> String { url::form_urlencoded::byte_serialize(s.as_bytes()).collect() };
+    let address = if address.contains('@') { address } else { "" };
+    Some(format!(
+        "https://teams.live.com/l/contact-sync/{address}?claimCode={}&maxContacts={}&launchAgent=react-native-windows",
+        enc(code),
+        enc(&limit)
+    ))
+}
+
+/// Your profile picture (People ▸ Your profile ▸ Change profile picture,
+/// "Profile picture" ▸ Upload ▸ Save; captured on teams.live.com
+/// 2026-11-29): `PATCH {mt}/beta/users/profilePicture` with the picture's
+/// own bytes as the body (labelled application/json all the same; a
+/// base64 body is refused, 400 "Unable to process image"). It becomes
+/// your Microsoft account's picture ("Changes will be reflected in your
+/// Microsoft account.").
+pub async fn set_picture(client: &TeamsClient, bytes: &[u8]) -> Result<()> {
+    picture_check(bytes)?;
+    let (base, token) = mt(client).await?;
+    let req = client
+        .http()
+        .patch(format!("{base}/beta/users/profilePicture"))
+        .header("x-ms-client-type", "cdlworker")
+        .header(
+            "x-ms-client-caller",
+            "edit-avatar-dialog:updateMsaProfileAvatar",
+        )
+        .header("x-ms-client-version", super::tfl_people::TFL_WEB_VERSION)
+        .header("content-type", "application/json")
+        .body(bytes.to_vec());
+    let r = client.middle_tier_auth(req, &token).send().await?;
+    let status = r.status();
+    if !status.is_success() {
+        let text = r.text().await.unwrap_or_default();
+        anyhow::bail!(
+            "Profile picture: {status} {}",
+            text.chars().take(300).collect::<String>()
+        );
+    }
+    Ok(())
+}
+
+/// Remove ▸ Save: `DELETE {mt}/beta/users/profilePicture` (back to your
+/// initials).
+pub async fn remove_picture(client: &TeamsClient) -> Result<()> {
+    let (base, token) = mt(client).await?;
+    let req = client
+        .http()
+        .delete(format!("{base}/beta/users/profilePicture"))
+        .header("x-ms-client-type", "cdlworker")
+        .header(
+            "x-ms-client-caller",
+            "edit-avatar-dialog:removeSelfProfilePicture",
+        )
+        .header("x-ms-client-version", super::tfl_people::TFL_WEB_VERSION)
+        .header("content-type", "application/json");
+    client
+        .middle_tier_auth(req, &token)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Profile picture")?;
+    Ok(())
+}
+
+/// The largest picture Teams takes ("The image is too big. Please choose an
+/// image smaller than 4 MB.").
+pub const PICTURE_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+/// Teams' checks on a picture before it's sent: PNG or JPEG ("Please use a
+/// valid photo file format."), at most 4 MB.
+pub fn picture_check(bytes: &[u8]) -> Result<()> {
+    let png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    let jpeg = bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    anyhow::ensure!(png || jpeg, "Please use a valid photo file format.");
+    anyhow::ensure!(
+        bytes.len() <= PICTURE_MAX_BYTES,
+        "The image is too big. Please choose an image smaller than 4 MB."
+    );
+    Ok(())
 }
 
 /// Whether you're in the Teams Insider program.
@@ -337,6 +526,28 @@ mod tests {
     }
 
     #[test]
+    fn contact_sync_link_as_teams_builds_it() {
+        let v = json!({ "claimCode": "MGMx.LFKW+TU=", "uploadLimit": 2000 });
+        assert_eq!(
+            contact_sync_link_from("p@outlook.com", &v).as_deref(),
+            Some(
+                "https://teams.live.com/l/contact-sync/p@outlook.com?claimCode=MGMx.LFKW%2BTU%3D&maxContacts=2000&launchAgent=react-native-windows"
+            )
+        );
+        assert_eq!(contact_sync_link_from("p@outlook.com", &json!({})), None);
+    }
+
+    #[test]
+    fn pictures_teams_takes() {
+        assert!(picture_check(b"\x89PNG\r\n\x1a\nrest").is_ok());
+        assert!(picture_check(&[0xFF, 0xD8, 0xFF, 0xE0]).is_ok());
+        assert!(picture_check(b"GIF89a").is_err());
+        let mut big = vec![0xFF, 0xD8, 0xFF];
+        big.resize(PICTURE_MAX_BYTES + 1, 0);
+        assert!(picture_check(&big).is_err());
+    }
+
+    #[test]
     fn bodies_as_teams_free_sends_them() {
         assert_eq!(
             searchability_body("a@outlook.com", true),
@@ -356,13 +567,24 @@ mod tests {
         );
         assert_eq!(b.len(), 2);
         assert_eq!(b[1]["mri"], json!("8:live:.cid.2"));
-        // OST Personal 1's sync settings: the Skype one is no longer shown.
+        // OST Personal 1's sync settings: the Skype one is no longer shown;
+        // an Outlook one without isSyncAllowed (as the answer to Remove
+        // has it) isn't synced.
         let s = synced_accounts(&json!({ "value": [
-            { "source": "Skype", "accountId": "p@outlook.com" },
-            { "source": "Outlook", "accountId": "p@outlook.com", "isSyncAllowed": true }] }));
+            { "id": "1ad219b8-42ea-4d1e-bcc3-332aa3eda1df", "source": "Skype", "accountId": "p@outlook.com" },
+            { "id": "4a62cd71-3ce8-4f87-ac0d-aab0c45d981e", "source": "Outlook", "accountId": "p@outlook.com", "isSyncAllowed": true }] }));
         assert_eq!(
             s,
-            vec![json!({ "source": "Outlook", "account": "p@outlook.com" })]
+            vec![
+                json!({ "id": "4a62cd71-3ce8-4f87-ac0d-aab0c45d981e", "source": "Outlook", "account": "p@outlook.com", "synced": true })
+            ]
+        );
+        let s = synced_accounts(&json!({ "value": [
+            { "id": "4a62cd71-3ce8-4f87-ac0d-aab0c45d981e", "source": "Outlook", "accountId": "p@outlook.com" }] }));
+        assert_eq!(s[0]["synced"], json!(false));
+        assert_eq!(
+            sync_change_body("4a62cd71", "Outlook", "p@outlook.com", false),
+            json!([{ "accountId": "p@outlook.com", "isSyncAllowed": false, "source": "Outlook", "id": "4a62cd71" }])
         );
         assert!(insider_from(&json!({ "value": true })));
         assert!(!insider_from(&json!({})));

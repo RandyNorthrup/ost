@@ -1506,7 +1506,8 @@ pub async fn start_external_chat(client: &TeamsClient, me: &str, other: &str) ->
 }
 
 /// Teams free's groups service token audience.
-const PERSONAL_GROUPS_SCOPE: &str = "https://groupssvc.fl.teams.microsoft.com/teams.readwrite";
+pub(crate) const PERSONAL_GROUPS_SCOPE: &str =
+    "https://groupssvc.fl.teams.microsoft.com/teams.readwrite";
 
 /// A new chat's body for Teams free's groups service, as its web client
 /// sends it (captured 2026-11-28): you and the others; a 1:1 chat as
