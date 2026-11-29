@@ -15,5 +15,11 @@ description: When OST asks you to sign in again.
   there once one works.
 - Signing out clears OST's web data too, so OST restarts and the next
   sign-in starts fresh: pick your account again.
+- A personal account renews its sign-in by itself. If Microsoft no longer
+  accepts it, OST shows the sign-in page again: sign in with the same
+  account.
+- "Multiple personal accounts aren't supported in Teams yet." means another
+  personal account is already signed in to OST on this computer. Sign out of
+  that one first, or use **Open Teams on the web**.
 - If your organisation requires a compliant device or blocks
   third-party clients, ask your IT admin.

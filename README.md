@@ -25,7 +25,8 @@ OST looks and works like Teams for Windows, screen for screen: chat,
 channels, calls and meetings, calendar, files and settings. It is written
 in Rust with a Qt Quick interface and has its own calling and media engine,
 so it runs as a real desktop app, not a web page in a window. Sign in with
-your Microsoft work or school account.
+your Microsoft work or school account, your personal Microsoft account
+(Teams for personal use), or both side by side.
 
 <p align="center"><img src="docs/screenshots/chat.png" alt="A group chat in OST with reactions and a shared PDF" width="100%"></p>
 
@@ -98,6 +99,11 @@ channels, and helps you write messages.
   dark and high-contrast themes; every Teams language.
 - **Teams Rooms and devices:** room mode, casting to a room, and headset
   call controls over USB and Bluetooth.
+- **Personal accounts:** one personal Microsoft account next to your work
+  accounts, each in its own window, with Teams for personal use's chats and
+  chat requests, Meet, People, calendar, calls and meetings, files and
+  photos, and its own settings and plans
+  ([Personal accounts](https://github.com/RandyNorthrup/ost/wiki/Personal-accounts)).
 - **Terminal client:** `teams-cli`, a full-screen terminal interface for
   chats and channels, plus commands for scripts.
 
