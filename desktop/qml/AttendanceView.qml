@@ -92,9 +92,23 @@ Rectangle {
         return rows
     }
 
+    /// No report yet (a meeting that hasn't happened): Teams' no-data page
+    /// (attendance-report-no-data, a channel meeting's Attendance tab on
+    /// winpc 2026-11-29): its 200 px picture and "Attendance info isn't
+    /// available yet. Check again later" (14/20 #242424) right under it,
+    /// centred, with no toolbar.
+    readonly property bool noData: mine && att.loading === false && !att.error && reports.length === 0 && !report
+    Column {
+        visible: root.noData
+        anchors.centerIn: parent
+        Image { anchors.horizontalCenter: parent.horizontalCenter; width: 200; height: 200; sourceSize: Qt.size(400, 400); source: "../assets/illustrations/attendance-no-data.png" }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Attendance info isn't available yet. Check again later"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+    }
+
     // The toolbar.
     Rectangle {
         id: bar
+        visible: !root.noData
         width: parent.width; height: 48
         color: theme.surface
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
@@ -156,6 +170,7 @@ Rectangle {
     // The report.
     Flickable {
         id: flick
+        visible: !root.noData
         y: bar.height; width: parent.width; height: parent.height - bar.height
         contentHeight: body.implicitHeight + 20
         clip: true

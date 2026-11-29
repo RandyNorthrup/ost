@@ -27,6 +27,9 @@ Rectangle {
     property bool meeting: false
     /// The meeting has an attendance report (its Shared files' Attendance).
     property bool hasAttendance: false
+    /// The meeting's date and time, for a meeting page's Recap tab ("" in
+    /// a chat).
+    property string when: ""
     signal openAttendance()
     color: theme.pane
     property string pill: "AI summary"
@@ -84,6 +87,13 @@ Rectangle {
         Item {
             id: recapHeader
             width: parent.width; height: 48
+            // (A meeting page's Recap tab names the meeting's time at the
+            // left, 14/20 #242424, 12 in: Teams' form, winpc 2026-11-29.)
+            Text {
+                visible: !!root.when
+                x: 12; anchors.verticalCenter: parent.verticalCenter; height: 20; verticalAlignment: Text.AlignVCenter
+                text: root.when; font.family: theme.font; font.pixelSize: 14; color: theme.text
+            }
             Rectangle {
                 id: more
                 anchors.right: parent.right; anchors.rightMargin: 20; y: 9

@@ -423,7 +423,13 @@ Item {
     function cancelMenuForTest() { cancelScopeMenu.openFor(cancelBtn) }
     property alias cancelScopeMenuForTest: cancelScopeMenu
     function confirmDeleteForTest() { root.deleteEvent(details.ev.id); details.close() }
-    function pageForTest(subject, scope) { const e = eventBySubject(subject); if (e) openPage(e, scope || ""); return !!e }
+    // ("<subject>#channel": the channel meeting of that title.)
+    function pageForTest(subject, scope) {
+        const ch = subject.endsWith("#channel"), t = ch ? subject.slice(0, -8) : subject
+        const e = ch ? root.events.find(x => x.subject === t && !!x.channel_id) : eventBySubject(t)
+        if (e) openPage(e, scope || "")
+        return !!e
+    }
     function respondForTest(response, series, note) { details.respond(response, series, note) }
     function monthDebug() { return { events: root.events.length, shown: root.shown.length, start: root.iso(root.start), days: root.days, weeks: root.monthWeeks, laid: monthArea.weeksLaid.map(w => w.bars.length), cellH: monthArea.cellH, rows: monthArea.rowsPerCell } }
     property alias formForTest: form
@@ -3528,6 +3534,9 @@ Item {
                     recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
                     outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null
                 }
+                // (A channel meeting's page sends its place chips and the
+                // rooms it keeps.)
+                if (f.locations) { out.locations = f.locations; out.rooms = f.rooms || [] }
                 if (f.recurrence) {
                     const r = f.recurrence, pattern = { patternType: r.patternType }
                     for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
