@@ -5,9 +5,9 @@ title: >-
   Tiles folder marks, Ask a question setup, Home loop rows
 status: To Do
 assignee:
-  - '@t372'
+  - '@tfsJ'
 created_date: '2026-11-27T21:01:00Z'
-updated_date: '2026-11-28T04:28:00Z'
+updated_date: '2026-11-29T16:49:00Z'
 labels:
   - desktop
   - files
@@ -22,7 +22,7 @@ Follow-up from TASK-0358 (PR #50). Left different or unverified: the Store quick
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The quick-start dialog's chat list follows Teams' rule (researched and documented) and matches Teams for the same account
+- [x] #1 The quick-start dialog's chat list follows Teams' rule (researched and documented) and matches Teams for the same account
 - [x] #2 The Open-only quick-start dialog (personal-scope-only app) is checked live against Teams
 - [x] #3 Shared folders and shortcuts show Teams' marks in Tiles view too
 - [ ] #4 Copilot Ask a question goes through OneDrive's knowledge-agent setup when Teams does
@@ -59,4 +59,14 @@ Follow-up from TASK-0358 (PR #50). Left different or unverified: the Store quick
 - Agent build (GitHub Actions) of 46bff52: api:: tests 590 passed.
 
 Built so far: PR #78 (merged 2026-11-27) built AC #2 (Open-only quick-start dialog, verified against Teams with Avatars), AC #3 (Tiles view people/shortcut marks), AC #5 (Home merges Teams' second recent-files request, so loop_loopThread and recap rows match Teams). Open: AC #1 (Store quick-start chat list: Teams' rule applied, but OST still shows 'OST large chat test' that Teams leaves out; likely Teams' local chat cache) and AC #4 (Copilot Ask a question knowledge-agent setup needs OneDrive's agent tools first, TASK-0379).
+
+- AC#1 (tfsJ, 2026-11-29): researched in Teams web as ost-test1 (own headless Chrome on linuxlt, read-only logpoints in Teams' worker and page code). Teams' resolver does return "OST large chat test" (13 chats; appInstallOptionChatLimit 1000; not external; membersLimited 3). The picker's section component `oo` (module 571721) caps every kind at 12 places (`slice(0,12)`), so the 13th chat is cut; a search for "OST" shows it. Documented with the rest of the section rule in docs/spec/store.md §9.
+- Built: View more and search lists capped at 12; View more always shown; while searching, "Channels"/"Chats"/"Meetings" headings, 12 rows, no View more, scope pills (measured), and the places that can't take the app in their own "Can't add to the following channels/meetings" section (hidden without a search, as Teams); the place picked when a view opened listed first (bubbled option); powerbar chats for searches of more than three letters (api::autosuggest::app_places_fetch / app_place_hits, events request appPlaceSearch).
+- Not copied: Teams web repeating a chat a powerbar suggestion found again; the "Preferred" badge and section order by the app's defaultInstallScope (no app with one checked live).
+- AC#4 stays open: Copilot Ask a question through OneDrive's knowledge-agent setup belongs to TASK-0379 (its own agent).
+
+- Live (2026-11-29, Power BI, ost-test1; OST on linuxlt with --quick-start-test=Power~BI beside Teams web in headless Chrome): chats' View more = Teams' 12 in Teams' order (no "OST large chat test"); search "OST" = OST Personal 2, OST Test 3, OST Test 2, OST group test, OST large chat test in both; with the Chats pill the same five; "Test 2" = OST Test 3, OST Test 2, OST group test, OST large chat test in both. Pills measured and matched (16 under the search, 24 tall, 8 apart).
+- Still different (not AC#1): channel order (Teams' last-read order differed between the two clients at the time), the meetings list (calendar loading/time), and searches where Teams adds local go-to suggestions from its IndexedDB store ("Just me" adds "Customer feedback" in Teams). Documented in docs/spec/store.md §9.
+
+Built so far (updated 2026-11-29): ACs 1, 2, 3, 5 built (PR #78 and the TASK-0372 AC#1 PR). Open: AC #4 only, which waits for OneDrive's knowledge-agent tools runtime in TASK-0379 (that task's agent owns it).
 <!-- SECTION:NOTES:END -->

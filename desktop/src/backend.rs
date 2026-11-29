@@ -29384,6 +29384,16 @@ impl qobject::Backend {
                             .collect();
                         Ok(json!({ "cfet": api::cfet_threads(&client, &ids).await }))
                     }
+                    // Its search (more than three letters): the chats and
+                    // people Teams' powerbar suggests, which the dialog adds
+                    // to its chats as Teams does.
+                    "appPlaceSearch" => {
+                        let me = api::autosuggest::Me { oid: client.object_id().unwrap_or_default(), ..Default::default() };
+                        let tenant = client.tenant_id().unwrap_or_default();
+                        let reply = api::autosuggest::app_places_fetch(&s("query"), &me, &tenant).await?;
+                        let (people, chats) = api::autosuggest::app_place_hits(&reply);
+                        Ok(json!({ "query": s("query"), "people": people, "chats": chats }))
+                    }
                     "townhallApps" => api::events::townhall_apps(&client, &s("thread")).await,
                     "townhallAppInstall" => api::events::townhall_app_install(&client, &s("thread"), &s("app")).await,
                     "townhallAppRemove" => api::events::townhall_app_remove(&client, &s("thread"), &s("app")).await,
