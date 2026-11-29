@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t367'
 created_date: '2026-11-27T18:19:00Z'
-updated_date: '2026-11-27T23:35:00Z'
+updated_date: '2026-11-29T20:05:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -57,6 +57,8 @@ Rebased on main after PR #54 (Calls history) merged; re-checked live: a missed c
 Cleanup: Teams web headless Chrome and its profile on linuxlt removed, tunnels closed, ost_t367 pactl modules unloaded, ~/ost-build-t367 removed; test calendars on ost-test1 removed (Calendar, United States holidays, Birthdays left).
 
 Removed the throwaway OST profile t367 on linuxlt (as TASK-0368 did): profiles/t367 config, keyring item ost / teams-tokens:t367, QtWebEngine storage and cache (ost-apps-t367), ost-desktop-t367.log and temp logs, and its accounts.json entry (the other six accounts untouched).
+
+PR #66 merged 2026-11-27 23:33 UTC; no Codex findings beyond the three fixed in 947d017a.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
