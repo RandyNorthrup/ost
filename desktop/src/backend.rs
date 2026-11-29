@@ -14757,6 +14757,25 @@ impl qobject::Backend {
                     .await
                     .map(|o| o.invitees)
                     .unwrap_or_default();
+                // A channel meeting's people are its invitees as well as the
+                // channel's members (someone invited from outside the channel
+                // isn't in its roster).
+                let mut members = members;
+                if message != "0" {
+                    for i in &invitees {
+                        let Some(mri) = i["mri"].as_str().filter(|m| teams_cli::identity::work_object_id(m).is_some()) else { continue };
+                        if members.iter().any(|m| m.mri.eq_ignore_ascii_case(mri)) {
+                            continue;
+                        }
+                        let text = |keys: &[&str]| keys.iter().find_map(|k| i[*k].as_str().filter(|v| !v.is_empty())).unwrap_or_default().to_string();
+                        members.push(api::Member {
+                            mri: mri.to_string(),
+                            name: text(&["displayName", "name"]),
+                            mail: text(&["upn", "userPrincipalName", "email", "mail"]),
+                            ..Default::default()
+                        });
+                    }
+                }
                 state["people"] = json!(members
                     .iter()
                     .filter(|m| teams_cli::identity::work_object_id(&m.mri).is_some() && m.mri.to_ascii_lowercase() != organizer_mri)

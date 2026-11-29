@@ -2781,7 +2781,8 @@ Item {
             id: whiteboardPage
             property string url: ""
             anchors.fill: parent
-            active: meetingTabPage.visible && root.tab === "Meeting Whiteboard"
+            // (once the organizer is known: the board goes by them)
+            active: meetingTabPage.visible && root.tab === "Meeting Whiteboard" && !!root.organizerOid
             onActiveChanged: if (active) url = root.whiteboardUrl()
             sourceComponent: WebApp { showHeader: false; appName: "Whiteboard"; appId: "95de633a-083e-42f5-b444-a4295d8e9314"; location: root.event.subject || ""; home: whiteboardPage.url
                 teamsHost: true; deepNaa: false; frameContext: "meetingStage"; hostThread: root.meetingThread; hostContext: ({ entityId: "", subEntityId: "" })
