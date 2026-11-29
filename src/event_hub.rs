@@ -83,7 +83,7 @@ pub fn unread_conversation_ids(json: &str, me: &str) -> Vec<String> {
             .get("resourceType")
             .and_then(|t| t.as_str())
             .is_some_and(|t| t == "NewMessage");
-        if !new_message || is_control(&ev) {
+        if !new_message || is_control(&ev) || is_read_horizon(&ev) {
             continue;
         }
         let from = ev
@@ -113,6 +113,45 @@ fn chat_events(json: &str) -> Vec<serde_json::Value> {
         Some(list) => list.clone(),
         None => vec![v],
     }
+}
+
+/// Someone read the chat (`ThreadActivity/MemberConsumptionHorizonUpdate`,
+/// how Teams free pushes a read receipt): it changes the Seen marks, not
+/// what is unread.
+fn is_read_horizon(ev: &serde_json::Value) -> bool {
+    ev.pointer("/resource/messagetype")
+        .and_then(|t| t.as_str())
+        .is_some_and(|t| t.eq_ignore_ascii_case("ThreadActivity/MemberConsumptionHorizonUpdate"))
+}
+
+/// The conversations a push names as Activity threads (Teams free's feed,
+/// threadType `streamofnotifications`, made when the first activity
+/// comes).
+pub fn notification_streams(json: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for ev in chat_events(json) {
+        let Some(r) = ev.get("resource") else {
+            continue;
+        };
+        let kind = [
+            "/threadtype",
+            "/threadProperties/threadType",
+            "/properties/threadType",
+        ]
+        .iter()
+        .find_map(|p| r.pointer(p).and_then(|t| t.as_str()));
+        if !kind.is_some_and(|k| k.eq_ignore_ascii_case("streamofnotifications")) {
+            continue;
+        }
+        let id = event_conversation_id(&ev)
+            .or_else(|| r.get("id").and_then(|i| i.as_str()).map(str::to_string));
+        if let Some(id) = id.filter(|i| i.starts_with("19:"))
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 /// Typing indicators and other control messages change nothing shown.
@@ -449,6 +488,36 @@ mod tests {
         // Every one of them still changes the list.
         assert_eq!(conversation_ids(batch).len(), 4);
         assert!(unread_conversation_ids("not json", "8:orgid:me").is_empty());
+    }
+
+    #[test]
+    fn read_receipts_change_seen_not_unread() {
+        // Teams free's read receipt (captured 2026-11-28): a NewMessage
+        // "from" the thread itself.
+        let ev = r#"{"type":"EventMessage","resourceType":"NewMessage","resource":{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","type":"Message","isactive":false,"from":"https://notifications.skype.net/v1/users/ME/contacts/19:uni01_x@thread.v2","conversationLink":"https://notifications.skype.net/v1/users/ME/conversations/19:uni01_x@thread.v2","content":"{\"user\":\"8:live:.cid.b\",\"consumptionhorizon\":\"1795869453021;1795869470632;242\"}"}}"#;
+        assert!(unread_conversation_ids(ev, "8:live:.cid.a").is_empty());
+        // The open chat still reloads (its Seen marks).
+        assert_eq!(conversation_ids(ev), vec!["19:uni01_x@thread.v2"]);
+        assert!(message_events(ev).is_empty());
+    }
+
+    #[test]
+    fn notification_streams_from_pushes() {
+        // The pushes that make a personal account's Activity thread and
+        // bring its first item (captured 2026-11-28).
+        let thread = r#"{"resourceLink":"https://notifications.skype.net/v1/threads/19:stream01_t3u@thread.v2","resourceType":"ThreadUpdate","resource":{"id":"19:stream01_t3u@thread.v2","properties":{"productContext":"TFL","threadType":"streamofnotifications"}}}"#;
+        let conv = r#"{"resourceLink":"https://notifications.skype.net/v1/users/ME/conversations/19:stream01_t3u@thread.v2","resourceType":"ConversationUpdate","resource":{"id":"19:stream01_t3u@thread.v2","threadProperties":{"threadType":"streamofnotifications"}}}"#;
+        let item = r#"{"resourceType":"NewMessage","resource":{"messagetype":"Text","from":"https://notifications.skype.net/v1/users/ME/contacts/8:live:.cid.a","conversationLink":"https://notifications.skype.net/v1/users/ME/conversations/19:stream01_t3u@thread.v2","threadtype":"streamofnotifications","properties":{"activity":{"activityType":"reactionInChat"}}}}"#;
+        for ev in [thread, conv, item] {
+            assert_eq!(
+                notification_streams(ev),
+                vec!["19:stream01_t3u@thread.v2"],
+                "{ev}"
+            );
+        }
+        let chat = r#"{"resourceType":"NewMessage","resource":{"messagetype":"RichText/Html","conversationLink":"https://x/v1/users/ME/conversations/19:uni01_x@thread.v2","threadtype":"chat"}}"#;
+        assert!(notification_streams(chat).is_empty());
+        assert!(notification_streams("not json").is_empty());
     }
 
     #[test]

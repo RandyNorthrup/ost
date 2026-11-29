@@ -12714,6 +12714,11 @@ impl qobject::Backend {
                 for t in teams_cli::event_hub::typing_events(&ev.json) {
                     let _ = qt.queue(move |mut this| this.as_mut().on_typing(t));
                 }
+                // A personal account's Activity thread, first named by the
+                // push that makes it.
+                for id in teams_cli::event_hub::notification_streams(&ev.json) {
+                    api::activity::note_personal_stream(&id);
+                }
                 let ids = teams_cli::event_hub::conversation_ids(&ev.json);
                 if ids.is_empty() {
                     continue;
@@ -20921,7 +20926,7 @@ impl qobject::Backend {
         let current = self.rust().current_chat_id.to_string();
         let mut list_changed = false;
         // New notifications: refresh Activity (and its badge).
-        if ids.iter().any(|i| i == "48:notifications") {
+        if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
             self.as_mut().load_activity();
         }
         // Followed threads and Saved changed: the list's Quick views recount.
@@ -20948,7 +20953,11 @@ impl qobject::Backend {
             }
         }
         let mut reload = false;
-        for id in ids.into_iter().filter(|i| !i.starts_with("48:")) {
+        // (a personal account's Activity thread is the feed, not a chat)
+        for id in ids
+            .into_iter()
+            .filter(|i| !i.starts_with("48:") && !api::activity::is_feed_conversation(i))
+        {
             // It changed: a read-back of its unread state taken before
             // this push no longer holds (UnreadChats::apply_read_back).
             self.as_mut().rust_mut().unread.touch(&id);
@@ -25597,10 +25606,15 @@ impl qobject::Backend {
                 // The badge counts what arrived since Activity was last
                 // opened (the feed's read position), as in Teams; each
                 // item's own bold state is separate.
-                let seen = api::messages::my_read_horizon(&client, "48:notifications")
-                    .await
-                    .unwrap_or(None)
-                    .unwrap_or(0);
+                // (a personal account's feed is a thread of its own,
+                // known once the feed is read)
+                let seen = match api::activity::feed_conversation(&client) {
+                    Some(feed) => api::messages::my_read_horizon(&client, &feed)
+                        .await
+                        .unwrap_or(None)
+                        .unwrap_or(0),
+                    None => 0,
+                };
                 anyhow::Ok((items, seen))
             }
             .await;
