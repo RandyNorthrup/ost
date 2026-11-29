@@ -2306,6 +2306,17 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         titled_meetings = meeting_ids.len(),
         "chat list read"
     );
+    // (A meeting chat whose roster changed since the sync listed its
+    // members makes the next sync due.)
+    super::chat_sync::note_meeting_rosters(conversations.iter().filter_map(|c| {
+        let id = c.id.as_deref().filter(|id| id.starts_with("19:meeting_"))?;
+        let p = c.thread_properties.as_ref()?;
+        let v = p
+            .extra
+            .get("rosterVersion")
+            .or_else(|| p.extra.get("version"))?;
+        Some((id.to_string(), v.to_string()))
+    }));
     let backrooms = super::chat_sync::meeting_kinds(client, &meeting_ids).await;
     // Meeting chats' members as the chat sync listed them (Teams names a
     // meeting chat's roster from its sync, for up to 50 members), with

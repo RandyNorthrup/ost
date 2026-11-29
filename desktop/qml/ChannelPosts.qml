@@ -94,12 +94,13 @@ Item {
     // 2026-11-29): a post shown in the channel with replies you haven't
     // read marks them read when none of them is hidden — every one is in
     // the three shown, or the newest hidden one is read already — unless
-    // Mark as unread's bookmark is set. So replies that come in while you
-    // look stay unbolded until more than three are new.
+    // Mark as unread's bookmark is set. It runs as a post comes into view,
+    // so replies that keep arriving while you look make the line bold once
+    // more than three are new, as in Teams.
     property var repliesMarked: ({})
-    function markShownReplies(g) {
+    function markShownReplies(g, inView) {
         const n = g.replies.length
-        if (!n || !g.post || root.channelReadTo <= 0 || Qt.application.state !== Qt.ApplicationActive) return
+        if (!inView || !root.visible || !n || !g.post || root.channelReadTo <= 0 || Qt.application.state !== Qt.ApplicationActive) return
         if ((Number(g.post.thread_bookmark) || 0) > 0) return
         const shown = g.replies.slice(Math.max(0, n - 3))
         if (!shown.some(r => !r.mine && (Number(r.id) || 0) > root.channelReadTo)) return
@@ -328,11 +329,16 @@ Item {
             readonly property bool open: root.replying === modelData.id
             // Teams shows the newest three replies under the post.
             readonly property var shown: replies.length <= 3 ? replies : replies.slice(replies.length - 3)
-            // (Shown in the list: its unread replies may be read already.)
-            readonly property string repliesKey: replies.length ? replies[replies.length - 1].id + ":" + (post ? post.thread_read_to + ":" + post.thread_bookmark : "") + ":" + root.channelReadTo : ""
-            function markShown() { const cp = root, g = modelData; Qt.callLater(() => { if (cp) cp.markShownReplies(g) }) }
-            onRepliesKeyChanged: markShown()
-            Component.onCompleted: markShown()
+            // (When it comes into view — shown in the active window's posts
+            // view, about a second after it appears, scrolled in or opened
+            // again — not as each reply arrives: on winpc, 2026-11-29,
+            // Teams wrote `ch` once, for the first reply of a burst, and
+            // the line went bold when more than three had come.)
+            readonly property bool inView: root.visible && Qt.application.state === Qt.ApplicationActive
+                && slot.y + slot.height > list.contentY && slot.y < list.contentY + list.height
+            onInViewChanged: if (inView) seen.restart()
+            Component.onCompleted: if (inView) seen.restart()
+            Timer { id: seen; interval: 1000; onTriggered: if (card.inView) root.markShownReplies(card.modelData, true) }
             // A channel meeting's post: live while a start (its own or a
             // rejoin's) has no end; then its subject says "ended".
             readonly property bool meeting: !!post && post.kind === "call"

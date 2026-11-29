@@ -96,8 +96,12 @@ Item {
         return ms.length ? ms[ms.length - 1].id : ""
     }
     property string markedTo: ""
+    // (Only while you can see it: in the active window; it catches up when
+    // the window is active again, as Teams' own read marking does.)
+    readonly property bool windowActive: Window.active
+    onWindowActiveChanged: if (windowActive) Qt.callLater(markRead)
     function markRead() {
-        if (chatThread || !post || !visible || !rootId) return
+        if (chatThread || !post || !visible || !windowActive || !rootId) return
         if ((Number(post.thread_bookmark) || 0) > 0 && markedTo !== "clear:" + rootId) {
             markedTo = "clear:" + rootId
             backend.setThreadRead(rootId, "clear", "")
