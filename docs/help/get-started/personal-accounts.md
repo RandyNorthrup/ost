@@ -31,14 +31,18 @@ Teams on the web**.
   **Requests** for chats from people who aren't your contacts yet:
   **Accept** or **Block**.
 - **Meet:** create a meeting link, join with a meeting ID, schedule a
-  meeting, and see your meeting links and recent calls.
+  meeting, and see your meeting links and **Calls** (your recent 1:1
+  calls, with Call, Chat, Block user and Remove from view).
 - **People:** your contacts and who's active now, with Chat, Call, Block,
   Delete and **Invite to Teams**.
 - **Calendar:** your calendar, with **Meet now**, **New meeting** and
   **Join with an ID**.
-- **Activity**, calls and meetings, your status and status message, and
-  Teams for personal use's own Settings, including Privacy and **Plans and
-  upgrades**.
+- **Calls and meetings:** audio and video calls from a chat, **Audio
+  call** and **Meet now** in a group chat, and meetings. When you schedule
+  a meeting, **Meeting options** sets who can bypass the lobby and who can
+  present.
+- **Activity**, your status and status message, and Teams for personal
+  use's own Settings, including Privacy and **Plans and upgrades**.
 
 Teams and channels, the Apps store and other work features don't show for a
 personal account, as in Teams.
@@ -49,8 +53,9 @@ personal account, as in Teams.
   possible, as in Teams: in a chat with someone from an organisation, the
   call buttons say "Calling isn't available in this chat."
 - With the free plan, meetings are for up to 100 people and up to 60
-  minutes, and recording needs a Microsoft 365 subscription: **Record**
-  offers Microsoft 365's plans. Files you share are stored in your
+  minutes, and recording needs a Microsoft 365 subscription: **Record** on
+  the call bar opens **Plans and upgrades**. Meeting options marked with a
+  diamond need Microsoft 365 too. Files you share are stored in your
   OneDrive (5 GB free); when it's full, OST says "Attachment storage is
   full".
 

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@tdocL'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T19:09:00Z'
+updated_date: '2026-11-29T19:43:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -50,6 +50,8 @@ Document personal-account support for users once it ships.
 - Wiki (pushed to the wiki repo, not part of the PR): new Personal-accounts page; Installation (requirements, new since 0.3.0), First sign-in, Differences from Teams (no guest invites; personal plan limits), FAQ, Meeting links (teams.live.com row was outdated), Settings, Presence and status, Home, sidebar.
 - Screenshots: OST Personal 1 (test account) in an isolated config on linuxlt (own XDG dirs, OST_NO_KEYRING, BROWSER=/bin/true, no-op URL handlers, virtual mic ost_tdocL_mic; no OST audio stream), grabbed by the harness from the window (--personal-shell-test, --personal-files-test without sending, --accounts-cmd flyout); no camera was on. Kept: personal-chat, personal-menu, personal-files, personal-people, personal-meet, personal-plans. The isolated profile, its tokens and web data were deleted afterwards.
 - Written as on main without PR #93 (group chat calls, Record on the bar, free Meeting options, Meet > Calls as Recent calls): to be added once #93 merges.
+
+- 2026-11-29 (tdocL) After PR #93 merged: rebased; Help article and wiki page now cover 1:1 video calls, group chat Audio call / Meet now (group call bar with Raise and React), Record on the bar (CallWindow RecordingButton -> openPlans for personal accounts), Meeting options on the new meeting form (MeetingOptionsDialog: Who can bypass the lobby, Who can present; isPremium options disabled with "Unlock all meeting options"), the form without Show as / Category / optional / Online meeting, Meet > Calls as Recent calls (1:1 only; Call, Chat, Block user, Remove from view). Checked against the merged code and #93's verified-live list. Noted as a gap: Record never records for a personal account (opens the plans even with Microsoft 365).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -65,5 +67,5 @@ Changes:
 
 Every claim was checked against the code or the tasks' and PRs' verified-live notes. Limits documented: one personal account per computer (as Teams), no calls between work and personal accounts (calls also off in chats over 20 people), the free plan's 60 minutes / 100 people (shown, not enforced; Teams did not end a free meeting either), recording needs Microsoft 365, 5 GB storage; missing parts from TASK-0386/0387 (Edit name, Change picture, Report a concern, Synced contacts, the Invite row, the personal event page, videos through Attach media).
 
-Not covered yet: PR #93 (group chat calls, Record on the bar, free Meeting options, Meet > Calls as Recent calls) is still open, so the docs describe main without it.
+PR #93's features are included after it merged (rebased on 6e36d6f9): 1:1 video calls, Audio call and Meet now in a group chat, Record on the call bar opening Plans and upgrades, the free plan's Meeting options (lobby and presenters; premium options locked under the Unlock banner), Meet > Calls as Recent calls. Gap noted: Record opens the plans for every personal account, so recording isn't available to subscribed personal accounts in OST.
 <!-- SECTION:FINAL_SUMMARY:END -->
