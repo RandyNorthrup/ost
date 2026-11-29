@@ -373,8 +373,12 @@ contributors, used under the GNU Lesser General Public License v3
 | regex | 1.13.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | regex-automata | 0.4.18 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | regex-syntax | 0.8.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| relative-path | 2.0.3 | MIT OR Apache-2.0 | https://github.com/udoprog/relative-path |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
 | ring | 0.17.14 | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
+| rquickjs | 0.14.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
+| rquickjs-core | 0.14.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
+| rquickjs-sys | 0.14.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
 | rustfft | 6.4.1 | MIT OR Apache-2.0 | https://github.com/ejmahler/RustFFT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
@@ -388,6 +392,7 @@ contributors, used under the GNU Lesser General Public License v3
 | schannel | 0.1.30 | MIT | https://github.com/steffengy/schannel-rs |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | https://github.com/bluss/scopeguard |
 | sctp-proto | 0.10.8 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
+| seccompiler | 0.5.0 | Apache-2.0 OR BSD-3-Clause | https://github.com/rust-vmm/seccompiler |
 | secret-service | 5.2.0 | MIT OR Apache-2.0 | https://github.com/hwchen/secret-service-rs.git |
 | security-framework | 3.7.0 | MIT OR Apache-2.0 | https://github.com/kornelski/rust-security-framework |
 | security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | https://github.com/kornelski/rust-security-framework |

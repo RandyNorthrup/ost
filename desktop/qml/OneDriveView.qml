@@ -1545,6 +1545,8 @@ Item {
     /// and the prompt asked (as Teams' OneDrive does).
     function summarize(card, prompt) { odspCopilot.ask(card.drive_id, card.item_id, card.file_name, prompt) }
     function copilotForTest() { return odspCopilot.stateForTest() }
+    function askQuestionForTest() { odspCopilot.askQuestion() }
+    function copilotSendForTest(cmd) { odspCopilot.send(cmd) }
     /// Test hooks: open a Shared column's menu (-1 closes), scroll Home.
     signal sharedMenuRequested(int i)
     function homeScrollForTest(y) { homePage.contentY = Math.min(y, Math.max(0, homePage.contentHeight - homePage.height)); return { y: homePage.contentY, h: homePage.contentHeight, view: homePage.height } }
