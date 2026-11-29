@@ -47,7 +47,8 @@ Item {
         loading = true
         calendarAction("meetingLinks", JSON.stringify({ threads: meetingChats }))
     }
-    onVisibleChanged: if (visible) reload()
+    // (Calls too when it's the page shown: a call made from it since.)
+    onVisibleChanged: if (visible) { reload(); if (page === "calls") loadCalls() }
     // A new meeting chat (a link made here or elsewhere) comes with the
     // chat list: read the links again once it settles.
     onMeetingChatsChanged: if (visible) chatsSettled.restart()

@@ -18258,7 +18258,9 @@ Window {
             const c = chatList.chats.find(c => c.peerMri === mri)
             rail.current = "chat"; window.composing = false
             if (c) backend.selectChat(c.id, c.name)
-            else callsView.openChatWith(mri, name)
+            // (a personal account's new chat with them, as the profile
+            // card's Chat starts it)
+            else profileCard.startChat(mri, name)
         }
         onCallPerson: (mri, name) => {
             const c = chatList.chats.find(c => c.peerMri === mri)

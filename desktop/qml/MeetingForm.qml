@@ -393,7 +393,7 @@ Item {
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false
         allDay = false; recurrence = null; location = ""; online = true
-        channel = null; personalInvites = false; facilitator = false; personalMeeting = null
+        channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++
         showAs = "Busy"; tab = "Details"; dirty = false
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
@@ -3829,6 +3829,7 @@ Item {
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
             else if (op === "setEventOptions") { meetingOptions.options = byName; meetingOptions.people = r }
         }
+        else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && r.draft !== undefined && r.draft !== personalDraft) return
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
             if (r.meeting) personalMeeting = r.meeting
             const byName = {}
@@ -3961,7 +3962,7 @@ Item {
     MeetingOptionsDialog {
         id: meetingOptions
         onApply: changes => {
-            if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes })
+            if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
             else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
         }
         onUpgrade: root.upgradeRequested()
@@ -3969,10 +3970,13 @@ Item {
     /// A personal account's new meeting, made when its Meeting options
     /// first open (the scheduling service's answer); Save books it.
     property var personalMeeting: null
+    /// Which draft the personal options' answers are for (a new form
+    /// ignores the answers of the one before).
+    property int personalDraft: 0
     signal upgradeRequested()
     function openPersonalOptions() {
         optionsWanted = true
-        calendarCall("personalMeetingOptions", { meeting: personalMeeting })
+        calendarCall("personalMeetingOptions", { meeting: personalMeeting, draft: personalDraft })
     }
     // Reminder ▸ Add email reminder (Outlook's "Email reminder" dialog).
     OutlookEmailReminder {
