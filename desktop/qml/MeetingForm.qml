@@ -477,6 +477,7 @@ Item {
         // chip, as Teams' form does; Outlook's form hides it.)
         if (ev.channel_id) setPlaces(placesOf(ev.location, ev.attendees))
         else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
+        roomsKnown = (ev.attendees || []).length > 0
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
         recurrenceAtLoad = recurrenceKey(recurrence)
         attendeesAtLoad = attendeeKey()
@@ -500,11 +501,12 @@ Item {
     /// them (your channel meeting read from its team's calendar): its
     /// people as the form edits them, so an update keeps them.
     function takeAttendees(list) {
-        if (mode !== "edit" || dirty) return
+        if (mode !== "edit") return
+        // The rooms among its places, even after edits (until they are
+        // known, an update keeps every room the meeting has).
+        if (channel) mergeRooms(list)
+        if (dirty) return
         loading = true
-        // (and the rooms among its places)
-        if (channel && (list || []).some(a => a.kind === "resource")) setPlaces(placesOf(event.location, list))
-        atLoad = Object.assign({}, atLoad, { location: location })
         if (required.length + optional.length > 0) { loading = false; return }
         const atts = (list || []).filter(a => a.kind !== "resource" && [event.organizer_address, event.group_address].every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
         required = atts.filter(a => a.kind !== "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
@@ -513,6 +515,29 @@ Item {
         attendeesAtLoad = attendeeKey()
         loading = false
         availabilityWanted(allMails())
+    }
+    /// Whether the page knows the meeting's rooms (its resources): a page
+    /// opened from your calendar does; one read from its team's calendar
+    /// once its detail is in. Until then an update sends no room list, so
+    /// the rooms stay booked.
+    property bool roomsKnown: false
+    /// The meeting's rooms on the chips the page has (edited or not): each
+    /// on its own chip or the first plain chip of its name, else a chip of
+    /// its own.
+    function mergeRooms(list) {
+        const was = loading; loading = true
+        const lc = x => String(x || "").trim().toLowerCase()
+        const out = places.map(p => Object.assign({}, p))
+        for (const r of (list || []).filter(a => a.kind === "resource" && a.address)) {
+            if (out.some(p => lc(p.address) === lc(r.address))) continue
+            const p = out.find(p => !p.room && (lc(p.name) === lc(r.name) || lc(p.name) === lc(r.address)))
+            if (p) { p.address = r.address; p.room = true }
+            else out.push({ name: r.name || r.address, address: r.address, room: true })
+        }
+        setPlaces(out)
+        if (!dirty) atLoad = Object.assign({}, atLoad, { location: location })
+        roomsKnown = true
+        loading = was
     }
     /// The chips of an event's place: its names (the place split at ";"),
     /// each of its rooms (resources) on the first name that is the room's
@@ -638,7 +663,7 @@ Item {
                 .concat(optional.map(p => ({ address: p.address, name: p.name, type: "Optional" }))),
             location: location,
             locations: placesListed ? places.map(p => p.name) : null,
-            rooms: placesListed ? places.filter(p => p.room).map(p => p.address) : null,
+            rooms: placesListed && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceChanged,
@@ -2740,7 +2765,8 @@ Item {
             property string url: ""
             anchors.fill: parent
             active: meetingTabPage.visible && root.tab === "Q&A"
-            onActiveChanged: if (active && !url) url = root.qnaUrl()
+            // (each time: the form is reused for other meetings)
+            onActiveChanged: if (active) url = root.qnaUrl()
             sourceComponent: WebApp { showHeader: false; appName: "Q&A"; appId: "5db56dd0-534d-467b-aeda-d622bee2574a"; location: root.event.subject || ""; home: qnaPage.url
                 teamsHost: true; deepNaa: false; hostThread: root.meetingThread; hostContext: ({ entityId: "", subEntityId: "" }) }
         }
@@ -2749,7 +2775,7 @@ Item {
             property string url: ""
             anchors.fill: parent
             active: meetingTabPage.visible && root.tab === "Meeting Whiteboard"
-            onActiveChanged: if (active && !url) url = root.whiteboardUrl()
+            onActiveChanged: if (active) url = root.whiteboardUrl()
             sourceComponent: WebApp { showHeader: false; appName: "Whiteboard"; appId: "95de633a-083e-42f5-b444-a4295d8e9314"; location: root.event.subject || ""; home: whiteboardPage.url
                 teamsHost: true; deepNaa: false; frameContext: "meetingStage"; hostThread: root.meetingThread; hostContext: ({ entityId: "", subEntityId: "" })
                 meetingBoard: ({ organizer: root.organizerOid, title: root.event.subject || "", params: {
