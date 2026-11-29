@@ -102,7 +102,7 @@ Item {
     // here because the list's delegates are made again whenever messages
     // change (a post already in view isn't "coming into view" again).
     property var postsInView: ({})
-    function forgetPostsInView() { root.postsInView = ({}); root.pendingMarks = ({}) }
+    function forgetPostsInView() { root.postsInView = ({}); root.pendingMarks = ({}); root.leftView = ({}) }
     // Each post that came into view is looked at a second later.
     property var pendingMarks: ({})
     function cameIntoView(id) {
@@ -111,12 +111,33 @@ Item {
         root.pendingMarks[id] = true
         if (!markTimer.running) markTimer.start()
     }
+    // A card that left the screen (not one made again by a messages
+    // change, which is still on it) comes into view anew when it's back.
+    function postOnScreen(id) {
+        const i = root.posts.findIndex(p => p.id === id)
+        const item = i >= 0 ? list.itemAtIndex(i) : null
+        return !!item && item.y + item.height > list.contentY && item.y < list.contentY + list.height
+    }
+    property var leftView: ({})
+    function wentOutOfView(id) { if (root.postsInView[id]) { root.leftView[id] = true; if (!leftTimer.running) leftTimer.start() } }
+    Timer {
+        id: leftTimer; interval: 500
+        onTriggered: {
+            for (const id of Object.keys(root.leftView)) if (!root.postOnScreen(id)) { delete root.postsInView[id]; delete root.pendingMarks[id] }
+            root.leftView = ({})
+        }
+    }
     Timer {
         id: markTimer; interval: 1000
         onTriggered: {
             const ids = Object.keys(root.pendingMarks)
             root.pendingMarks = ({})
-            for (const id of ids) { const g = root.posts.find(p => p.id === id); if (g) root.markShownReplies(g, true) }
+            // (Only if it is still on the screen: one scrolled away in the
+            // meantime is looked at when it comes back.)
+            for (const id of ids) {
+                if (!root.postOnScreen(id)) { delete root.postsInView[id]; continue }
+                root.markShownReplies(root.posts.find(p => p.id === id), true)
+            }
         }
     }
     onVisibleChanged: forgetPostsInView()
@@ -360,7 +381,7 @@ Item {
             // the line went bold when more than three had come.)
             readonly property bool inView: root.visible && Qt.application.state === Qt.ApplicationActive
                 && slot.y + slot.height > list.contentY && slot.y < list.contentY + list.height
-            onInViewChanged: if (inView) root.cameIntoView(modelData.id)
+            onInViewChanged: if (inView) root.cameIntoView(modelData.id); else root.wentOutOfView(modelData.id)
             Component.onCompleted: if (inView) root.cameIntoView(modelData.id)
             // A channel meeting's post: live while a start (its own or a
             // rejoin's) has no end; then its subject says "ended".
