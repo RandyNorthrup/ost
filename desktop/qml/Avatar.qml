@@ -42,7 +42,7 @@ Rectangle {
     // Your own picture changes from OST (a personal account's Change
     // profile picture): its file keeps its name, so each new one is asked
     // for under a fresh URL (the image cache would show the old one).
-    readonly property bool isSelf: photoId.length > 0 && photoId === backend.userMri
+    readonly property bool isSelf: photoId.length > 0 && (photoId === backend.userMri || photoId === "me")
     Connections {
         target: backend
         enabled: root.canAsk && root.isSelf

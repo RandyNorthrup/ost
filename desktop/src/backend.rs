@@ -30379,11 +30379,11 @@ impl qobject::Backend {
                             return Ok(json!({ "error": e.to_string(), "code": code }));
                         }
                         api::personal_settings::set_picture(&client, &bytes).await?;
-                        Ok(json!({ "ok": true, "me": client.self_mri().unwrap_or_default() }))
+                        Ok(json!({ "ok": true, "me": client.self_mri().unwrap_or_default(), "oid": client.object_id().unwrap_or_default() }))
                     }
                     "tflRemovePicture" => {
                         api::personal_settings::remove_picture(&client).await?;
-                        Ok(json!({ "ok": true, "me": client.self_mri().unwrap_or_default() }))
+                        Ok(json!({ "ok": true, "me": client.self_mri().unwrap_or_default(), "oid": client.object_id().unwrap_or_default() }))
                     }
                     // A picture's size and type before it's shown (Teams
                     // says so as soon as it's chosen).
@@ -30432,6 +30432,11 @@ impl qobject::Backend {
                     && let Some(me) = v["me"].as_str().filter(|m| !m.is_empty())
                 {
                     this.as_mut().forget_photos(me);
+                    // (The title bar asks for "me", cached by your object ID.)
+                    if let Some(oid) = v["oid"].as_str().filter(|o| !o.is_empty()) {
+                        this.as_mut().forget_photos(oid);
+                    }
+                    this.as_mut().forget_photos("me");
                 }
                 this.as_mut().events_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
             });
