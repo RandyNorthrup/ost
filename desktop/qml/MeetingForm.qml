@@ -501,11 +501,11 @@ Item {
     /// them (your channel meeting read from its team's calendar): its
     /// people as the form edits them, so an update keeps them.
     function takeAttendees(list) {
-        if (mode !== "edit") return
         // The rooms among its places, even after edits (until they are
-        // known, an update keeps every room the meeting has).
+        // known, an update keeps every room the meeting has); a read-only
+        // page's Tracking lists them too.
         if (channel) mergeRooms(list)
-        if (dirty) return
+        if (mode !== "edit" || dirty) return
         loading = true
         if (required.length + optional.length > 0) { loading = false; return }
         const atts = (list || []).filter(a => a.kind !== "resource" && [event.organizer_address, event.group_address].every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
