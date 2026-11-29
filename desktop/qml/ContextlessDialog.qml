@@ -35,8 +35,10 @@ import QtQuick.Controls.Basic
 // Places come as Teams' appInstallOptions resolver makes them: your
 // teams' channels (recently read first, then favourite teams, General, the
 // teams' order and name), your chats (no bots, meetings, hidden or system
-// threads) and your calendar's Teams meetings (upcoming first) with your
-// other meeting chats after them.
+// threads) and the Teams meetings Teams' calendar store holds (this week,
+// Sunday to Saturday midnight, cancelled ones too; upcoming first) with
+// your other meeting chats after them; a search adds the channel meetings
+// Teams' meeting search finds.
 // Each place shows as Teams' picker sections do (`oo` and `or`, Teams web
 // 2026-11-29, docs/spec/store.md §9): the places that can take the app,
 // the one picked when the view opened first, at most 12 of them; three
@@ -112,7 +114,7 @@ Popup {
 
     function show(a) {
         app = a; expanded = ""; picked = null; bubble = null; scope = ""; query = ""; search.text = ""; cfetIds = []; cfetChecked = false
-        found = []; fresh = []; powerQuery = ""
+        found = []; fresh = []; powerQuery = ""; meetingHits = []
         flick.contentY = 0
         backend.appDetailsLoad(a.id)
         backend.eventsRequest("appPlaceMeetings", meetingsTag, "{}")
@@ -136,6 +138,17 @@ Popup {
                     const v = JSON.parse(json)
                     if (v.query !== root.powerQuery) return
                     root.fresh = root.powerChats(v.people || [], v.chats || [])
+                } catch (e) { }
+                return
+            }
+            if (id === root.meetingSearchTag) {
+                try {
+                    const v = JSON.parse(json)
+                    // (Teams keeps what earlier searches added, as its
+                    // options' state does, until the dialog closes.)
+                    const have = {}
+                    root.meetingHits.forEach(h => { have[h.chat_id || h.message_id] = true })
+                    root.meetingHits = root.meetingHits.concat((v.meetings || []).filter(h => !have[h.chat_id || h.message_id]))
                 } catch (e) { }
                 return
             }
@@ -187,7 +200,13 @@ Popup {
     /// The harness: the last powerbar reply as it came.
     property string powerReplyForTest: ""
     readonly property string searchTag: meetingsTag + "s"
+    // Teams' meeting search (`useGetMeetingOptions` with the debounced
+    // text, any length: Substrate's `searchMeetings`): the meetings it
+    // finds, added to the meetings as `meetingPlaces` says.
+    property var meetingHits: []
+    readonly property string meetingSearchTag: meetingsTag + "m"
     onQueryChanged: {
+        if (query && (!d || places.meeting)) backend.eventsRequest("appPlaceMeetingSearch", meetingSearchTag, JSON.stringify({ query: query }))
         // (Teams moves a search's suggestions in with the others when the
         // search changes.)
         const ids = {}
@@ -281,8 +300,9 @@ Popup {
                 if (seen[m.chat_id]) continue
                 seen[m.chat_id] = true
                 out.push({ kind: "meeting", id: m.chat_id, name: m.title, sub: "", initialized: !!known[m.chat_id] })
-            } else if (channelIds[m.channel_id] && places.team) {
-                // A channel meeting takes the app as its channel does.
+            } else if (channelIds[m.channel_id] && places.team && !channelIds[m.channel_id].t.archived) {
+                // A channel meeting takes the app as its channel does
+                // (Teams' resolver leaves out those of an archived team).
                 // (Its channel's own checks apply: archived, permissions,
                 // private or shared channels.)
                 const t = channelIds[m.channel_id].t, c = channelIds[m.channel_id].c
@@ -293,6 +313,23 @@ Popup {
         // keeps (Teams adds its resolver's meeting chats, which pass the
         // same checks as the chats: not hidden, not left, not empty).
         for (const c of chatsList) if (isMeetingChat(c) && !seen[c.id] && chatListed(c)) { seen[c.id] = true; out.push({ kind: "meeting", id: c.id, name: c.name || "", sub: "" }) }
+        // Then what the meeting search found (Teams' `oj` and its merge):
+        // a channel meeting not listed yet, in a channel of your teams; a
+        // private one only when the dialog offers its chat (which the
+        // loop above has then listed already).
+        const posts = {}
+        out.forEach(p => { if (p.channelMeeting) posts[p.messageId] = true })
+        for (const h of meetingHits) {
+            if (h.channel_id) {
+                if (posts[h.message_id] || !channelIds[h.channel_id] || !places.team) continue
+                posts[h.message_id] = true
+                const t = channelIds[h.channel_id].t, c = channelIds[h.channel_id].c
+                out.push({ kind: "meeting", id: h.channel_id, messageId: h.message_id, name: h.title, sub: "", teamId: t.id, teamThread: t.thread_id, channelMeeting: true, why: unsupported(t, c) })
+            } else if (!seen[h.chat_id] && known[h.chat_id] && chatListed(known[h.chat_id])) {
+                seen[h.chat_id] = true
+                out.push({ kind: "meeting", id: h.chat_id, name: h.title, sub: "" })
+            }
+        }
         return out
     }
     function listOf(kind) {
@@ -635,7 +672,7 @@ Popup {
                                 sections: shownKinds.map(k => [k, rowsOf(k, false).slice(0, searching ? 12 : 3).map(p => p.name + (p.sub ? " (" + p.sub + ")" : ""))]),
                                 off: searching ? shownKinds.map(k => [k, rowsOf(k, true).map(p => p.name + " [" + p.why + "]")]) : [],
                                 more: expanded ? rowsOf(expanded, false).map(p => p.name) : [],
-                                meetings: meetings.length, picked: picked ? picked.name : "", expanded: expanded, scope: scope, sticky: sticky,
+                                meetings: meetings.length, meetingHits: meetingHits.map(h => h.title + (h.channel_id ? " [channel]" : "")), picked: picked ? picked.name : "", expanded: expanded, scope: scope, sticky: sticky,
                                 power: { query: powerQuery, fresh: fresh.map(p => p.name), found: found.map(p => p.name), reply: powerReplyForTest, why: powerWhyForTest() } })
     }
     function powerWhyForTest() {

@@ -29482,6 +29482,15 @@ impl qobject::Backend {
                         let (people, chats) = api::autosuggest::app_place_hits(&reply);
                         Ok(json!({ "query": s("query"), "people": people, "chats": chats }))
                     }
+                    // Its meeting search (any text): the meetings
+                    // Substrate's search finds, which the dialog adds as
+                    // Teams' `searchMeetings` step does.
+                    "appPlaceMeetingSearch" => {
+                        let (oid, tenant) = (client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default());
+                        let anchor = if oid.is_empty() || tenant.is_empty() { String::new() } else { format!("OID:{oid}@{tenant}") };
+                        let hits = api::app_places::meeting_search(&s("query"), &anchor).await?;
+                        Ok(json!({ "query": s("query"), "meetings": hits }))
+                    }
                     "townhallApps" => api::events::townhall_apps(&client, &s("thread")).await,
                     "townhallAppInstall" => api::events::townhall_app_install(&client, &s("thread"), &s("app")).await,
                     "townhallAppRemove" => api::events::townhall_app_remove(&client, &s("thread"), &s("app")).await,
