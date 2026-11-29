@@ -393,7 +393,7 @@ Item {
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false
         allDay = false; recurrence = null; location = ""; online = true
-        channel = null; personalInvites = false; facilitator = false
+        channel = null; personalInvites = false; facilitator = false; personalMeeting = null
         showAs = "Busy"; tab = "Details"; dirty = false
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
@@ -585,7 +585,7 @@ Item {
             recurrenceChanged: recurrenceChanged,
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
-            online: channel ? true : online,
+            online: channel || backend.personalAccount ? true : online,
             channel: channel,
             recurrence: recurrence ? { patternType: recurrence.patternType, daily: recurrence.daily, weekly: recurrence.weekly, monthly: recurrence.monthly, yearly: recurrence.yearly, range: { startDate: recurrence.start, endDate: recurrence.end } } : null,
             showAs: showAs,
@@ -596,7 +596,8 @@ Item {
             recordAutomatically: recordAuto === "On",
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
-            guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : []
+            guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
+            schedulingEvent: personalMeeting
         }
     }
     function primaryAction() {
@@ -758,9 +759,13 @@ Item {
     // ── command bar ─────────────────────────────────────────────────
     Item {
         id: bar
+        // (Teams for personal use's New meeting form has no command bar:
+        // no Show as or Category.)
+        readonly property bool personalNew: backend.personalAccount && !root.existing && !root.outlookPage
+        visible: !personalNew
         anchors.top: header.bottom; anchors.topMargin: root.outlookPage ? 8 : 0
         x: root.outlookPage ? 16 : 0
-        width: root.outlookPage ? root.width - 16 - 68 : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: root.outlookPage ? 40 : 41
+        width: root.outlookPage ? root.width - 16 - 68 : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: personalNew ? 0 : root.outlookPage ? 40 : 41
         // Outlook's command bar: a white card, radius 8, padding 4 8; its
         // buttons 31 tall (20 px glyph, 14 px #424242 label, a 12 px ▾).
         // Outlook's command bar (Teams' event page, winpc 2026-11-24):
@@ -1299,7 +1304,8 @@ Item {
                             }
                         }
                         LinkButton {
-                            visible: !root.readOnly && !root.showOptional && !root.attendeesLocked
+                            // (no optional attendees in Teams for personal use's form)
+                            visible: !root.readOnly && !root.showOptional && !root.attendeesLocked && !backend.personalAccount
                             anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                             label: "+ " + qsTr("Optional", "calendar:k3udpyy3u")
                             onClicked: { root.showOptional = true; optionalInput.forceActiveFocus() }
@@ -1612,11 +1618,43 @@ Item {
                         }
                     }
                     Row {
-                        visible: !root.channel && !root.readOnly && !root.virtualAppointment
+                        // (A personal account's meetings are always online.)
+                        visible: !root.channel && !root.readOnly && !root.virtualAppointment && !backend.personalAccount
                         anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                         spacing: 12
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Online meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                         SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.markDirty() } }
+                    }
+                }
+            }
+
+            // Meeting options (Teams for personal use's New meeting form,
+            // teams.live.com 2026-11-29): a bordered "Meeting options"
+            // button (32 tall, radius 4, 14/600, padding 12) and "Manage
+            // meeting access and participation." (12) after it, by the
+            // options glyph. It opens Teams' Meeting options dialog for the
+            // meeting, made then (personalMeetingOptions).
+            FieldRow {
+                visible: backend.personalAccount && !root.readOnly && !root.existing
+                icon: "options-20"; height: visible ? 32 : 0
+                Row {
+                    spacing: 8
+                    Rectangle {
+                        id: personalOptionsButton
+                        width: poLabel.implicitWidth + 24; height: 32; radius: 4
+                        color: poHover.hovered ? theme.rowHover : theme.surface
+                        border.color: theme.stroke; border.width: 1
+                        Text { id: poLabel; anchors.centerIn: parent; text: qsTr("Meeting options"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        HoverHandler { id: poHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.openPersonalOptions() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Meeting options")
+                        Accessible.onPressAction: root.openPersonalOptions()
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Manage meeting access and participation.")
+                        font.family: theme.font; font.pixelSize: 12; color: theme.text
                     }
                 }
             }
@@ -2476,7 +2514,9 @@ Item {
     // ── Options / Tracking pane ─────────────────────────────────────
     Item {
         id: optionsPane
-        visible: root.width >= 1000 && (!root.outlookPage || root.paneOpen)
+        // (Teams for personal use's form has its Meeting options button
+        // instead.)
+        visible: root.width >= 1000 && (!root.outlookPage || root.paneOpen) && !backend.personalAccount
         x: root.outlookPage ? (root.paneOpen ? root.width - 16 - 351 : root.width - 56) : root.paneOpen ? root.width - 368 : root.width - 56
         anchors { top: header.bottom; bottom: parent.bottom; topMargin: root.outlookPage ? 58 : 0; bottomMargin: root.outlookPage ? 16 : 0 }
         width: root.outlookPage && root.paneOpen ? 351 : root.width - x
@@ -3486,6 +3526,7 @@ Item {
     function addAttendeeForTest(mail, name) { addPerson({ address: mail, name: name || mail }, false) }
     function setTimesForTest(s, e) { startAt = new Date(s); endAt = new Date(e); markDirty() }
     /// A suggested meeting's title and details (an agent's Edit).
+    property alias meetingOptionsForTest: meetingOptions
     function prefill(subject, body) { titleInput.text = subject || ""; setBody(body || ""); markDirty() }
     function pickRepeatForTest(i) { pickRepeat(i) }
     function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.draft; markDirty(); recDialog.close() }
@@ -3788,6 +3829,15 @@ Item {
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
             else if (op === "setEventOptions") { meetingOptions.options = byName; meetingOptions.people = r }
         }
+        else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
+            if (r.meeting) personalMeeting = r.meeting
+            const byName = {}
+            for (const o of r.options || []) byName[o.name] = o
+            meetingOptions.options = byName
+            meetingOptions.people = { translations: r.translations || {} }
+            if (optionsWanted) { optionsWanted = false; meetingOptions.open() }
+        }
+        else if (op === "personalMeetingOptions" && error) optionsWanted = false
         else if (op === "eventFacilitator" && !error) facilitatorOn = !!r.facilitator
         else if ((op === "uploadShare" || op === "shareLink") && !error && r.url) insertFileLink(r.url, r.name || "", r.icon || "")
         else if (op === "graphics") graphicsPane.answer(r, error)
@@ -3910,7 +3960,19 @@ Item {
     // Options: Teams' Meeting options dialog for the event's meeting.
     MeetingOptionsDialog {
         id: meetingOptions
-        onApply: changes => root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
+        onApply: changes => {
+            if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes })
+            else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
+        }
+        onUpgrade: root.upgradeRequested()
+    }
+    /// A personal account's new meeting, made when its Meeting options
+    /// first open (the scheduling service's answer); Save books it.
+    property var personalMeeting: null
+    signal upgradeRequested()
+    function openPersonalOptions() {
+        optionsWanted = true
+        calendarCall("personalMeetingOptions", { meeting: personalMeeting })
     }
     // Reminder ▸ Add email reminder (Outlook's "Email reminder" dialog).
     OutlookEmailReminder {

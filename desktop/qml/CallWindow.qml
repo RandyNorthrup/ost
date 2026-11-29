@@ -823,6 +823,9 @@ Window {
     /// The effects pane's "Green screen settings" (Main shows Settings ▸
     /// Devices).
     signal greenScreenSettings()
+    /// A personal account's Record: Settings ▸ Plans and upgrades and the
+    /// Microsoft 365 offer (Main's openPlans).
+    signal openPlans()
     // Breakout rooms. As organizer: the meeting's rooms (its call lists
     // them), their settings and Teams' alerts for what you do; as a
     // participant (Main.qml moves you): whether your room is open to join,
@@ -2066,9 +2069,9 @@ Window {
         else if (name === "TranscriptPanelButton") toggleTranscript()
         else if (name === "RecordingButton" && backend.personalAccount && !recording) {
             // Teams for personal use: recording needs Microsoft 365; its
-            // Record offers the plans ("Record meetings, extend your calls,
-            // and more").
-            backend.openExternal("https://www.microsoft.com/microsoft-365/buy/compare-all-microsoft-365-products")
+            // Record opens Settings ▸ Plans and upgrades with the purchase
+            // offer ("Record meetings, extend your calls, and more").
+            win.openPlans()
         }
         else if (name === "RecordingButton") {
             if (recording) stopRecordingAsk.open()
@@ -6099,6 +6102,7 @@ Window {
             icon: entry.icon; label: entry.label; tip: entry.label
             checked: !!entry.checked
             enabled: entry.enabled !== false
+            premium: backend.personalAccount && ctl === "RecordingButton" && !win.recording
             onClicked: win.runControl(ctl)
         }
     }
@@ -6263,6 +6267,10 @@ Window {
         property int badge: 0
         /// Show the count as Teams' red alert badge (raised hands, lobby).
         property bool badgeAlert: false
+        /// Teams for personal use's premium mark: a diamond in a pale
+        /// brand circle over the glyph's top-left corner (Record on a free
+        /// account's bar, teams.live.com 2026-11-28).
+        property bool premium: false
         /// Teams' split buttons (Leave, Camera, Mic): a 22 px chevron
         /// after the 48 px button, in a 74 px slot.
         property bool split: false
@@ -6372,6 +6380,12 @@ Window {
                         font.family: theme.font; font.pixelSize: 10; font.weight: Font.Bold
                         color: "white"
                     }
+                }
+                Rectangle {
+                    visible: bb.premium
+                    x: -4; y: -3; width: 14; height: 14; radius: 7
+                    color: theme.pick("#E8EBFA", "#3D3E66", "#000000")
+                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: theme.onFill(hcFill15, theme.brand) }
                 }
                 Text {
                     visible: bb.badge > 0 && !bb.badgeAlert

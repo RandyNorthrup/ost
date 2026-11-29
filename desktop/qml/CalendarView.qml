@@ -367,6 +367,8 @@ Item {
     signal searchPeople(string query)
     /// Join with an ID: the meeting ID and passcode.
     signal joinWithId(string meetingId, string passcode)
+    /// A personal account's Upgrade (Meeting options' Microsoft 365 offer).
+    signal upgradeRequested()
 
     /// An hour's height for the time scale (Teams: 40 px slots at 60 and
     /// 30 minutes, else 30 px slots).
@@ -528,6 +530,7 @@ Item {
         }
         else if (op === "outlookEvent") { if (!error && form.event && r.id === form.event.id) form.outlookInfo = r }
         else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
+                  "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
                   "driveFolders", "createFolder", "editorOptions", "setEditorOptions"].indexOf(op) >= 0) {
             form.actionDone(op, r, error)
@@ -3497,6 +3500,7 @@ Item {
         MeetingForm {
             id: form
             anchors.fill: parent
+            onUpgradeRequested: root.upgradeRequested()
             teams: root.teams
             people: root.people
             me: root.me
@@ -3522,7 +3526,7 @@ Item {
                     editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
                     templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
                     recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
-                    outlook: f.outlook || {}
+                    outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null
                 }
                 if (f.recurrence) {
                     const r = f.recurrence, pattern = { patternType: r.patternType }

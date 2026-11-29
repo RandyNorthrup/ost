@@ -577,7 +577,7 @@ open and why).
    arrives on `/unifiedPresenceService`. Re-registration: no timed
    re-registration was seen within the 35 minutes observed (only after
    reloads), so use the registration `ttl` (3600 s).
-10. **Calling. Partly verified.** A personal meeting (Meet > Create a meeting
+10. **Calling. Verified.** A personal meeting (Meet > Create a meeting
     link > Join) joined from the web client: `POST https://api.flightproxy.skype.com/api/v2/cpconv`
     with `X-Skypetoken`, `X-Microsoft-Skype-Chain-ID`, `X-Microsoft-Skype-Message-ID`,
     `MS-Teams-Ring: general`, `X-Microsoft-Skype-Client: SkypeSpaces/1415/<build>/…/TsCallingVersion=2026.40.01.8/…`
@@ -593,9 +593,13 @@ open and why).
     `realm`, `username`, `password`, `expires`. Media: the web client
     answered the server's offer (`cc/v1/negotiations/…/answer`) in the
     browser dialect (BUNDLE, DTLS `a=fingerprint`/`a=setup:active`,
-    `a=ice-options:trickle`, H264). **Open:** whether consumer calls accept
-    OST's desktop dialect (SDES) can only be tested by sending OST's offer,
-    which needs the consumer calling code first (TASK-0298); the Windows
+    `a=ice-options:trickle`, H264). **Settled (2026-11-28/29, TASK-0299):**
+    OST's consumer calls don't use the desktop SDES dialect at all: like
+    Teams on the web it offers and answers DTLS-SRTP with BUNDLE
+    (`src/calling/webrtc_audio.rs`), and that is what consumer 1:1 calls,
+    group-chat calls and meetings accepted live (ICE, DTLS-SRTP, Opus, see
+    §10). Whether the consumer service would also take an SDES offer was
+    not tried, since nothing in OST or Teams free needs it. The Windows
     desktop client's dialect could not be captured because its DevTools
     endpoint hung.
 11. **ECS for consumers. Verified.** `GET https://config.teams.microsoft.com/config/v1/MicrosoftTeams/1415_1.0.0.0`
@@ -606,7 +610,7 @@ open and why).
     `agents=TflNorthstar,TeamsBuilds,Segmentation`, `ECSCanary=1`; no
     licence parameters and no auth header. The client also fetches
     `config/v1/Skype/1415_1.0.0.0` and `config.edge.skype.com/config/v1/CHILL/0.0.13`.
-12. **OneDrive. Verified, with one open point.** The Graph token
+12. **OneDrive. Verified** (the send was captured in §13). The Graph token
     (`Files.ReadWrite`) works for `GET /me/drive` and
     `/me/drive/root/children`; `/me`, `/me/calendarView`, `/me/contacts`
     and `/me/people` answer 403 and `/me/presence` 400. Chat file upload
@@ -938,11 +942,128 @@ socket.
   meeting? This will cancel the meeting for all participants."):
   `DELETE …/events/{objectId}` (204).
 
-### 10.4 Not seen
+### 10.4 The 60-minute limit (verified 2026-11-28/29)
 
-The 60-minute end of a free meeting and any warning before it (a meeting
-with two people was not kept running for an hour), a group call from a
-chat, video calls, and the Windows desktop client's calling dialect.
+A meeting link made in Meet by OST Personal 1 ("OST TEST 299 60min", web
+client `1415/26101516645`, two headless Chrome profiles on linuxlt) was
+joined by Personal 1 (organizer) and Personal 2 (admitted from the lobby)
+and left running with both present. Screenshots every 20 to 60 seconds
+from minute 45 on show **no warning, no banner, no upgrade prompt and no
+end** at 45, 50, 55, 59, 60, 61 or 80 minutes; the meeting was still
+running with both people after **27 h 24 min**, when it was left. (Personal
+1's tab was closed and rejoined once, at minute 4.) Leaving showed Teams
+free's "Stay connected after your meeting" page ("Chat with everyone or
+pick specific people", Everyone in the meeting / each person, Send a
+message, Dismiss; Rejoin the call, Need help?, Report a problem).
+
+Teams free's bundled settings (`config-life` bundle) do carry the paywall
+machinery: `maxMeetingDurationMinutes` 60, `maxMeetingParticipants` 100,
+`enableCallDurationLimitedByPaywallUX` and
+`enableCallCapacityLimitedByPaywallUX` true and `callPaywallLimitWarningGates`
+`{remainingDurationInMinutes: [15, 14, 13, 12], remainingPartipantCapacity: [0]}`,
+but in practice nothing was shown or enforced, so the only limit
+messages a free account sees are the New meeting form's note ("With your
+current Teams plan, you get up to 60 minutes per meeting with up to 100
+participants.") and Settings ▸ Plans and upgrades. OST does the same: it
+shows the note and doesn't warn or end a meeting.
+
+### 10.5 The call bar (verified 2026-11-29)
+
+Teams free uses work Teams' bar presets (`ubarLayoutPresets` in its
+`config-life` bundle equal work Teams' `Inline` and `InlineCentered`
+presets) with its own `ubarLayoutOverrides`: the `default` (meetings and
+group calls) and `oneToOneOrGroupCall` (1:1) entries lift **Record**
+(`RecordingButton`, `overflowBehaviour: AsLast`) onto the bar's
+`horizontalMiddleEnd`, and the 1:1 entry has no Hold, transfer or dial pad
+overrides. The `Inline` bar of a free meeting reads Record (with a diamond
+in a pale brand circle), Chat, People, Raise, React, View, More | Camera,
+Mic, Share | Leave; with Teams' new meeting controls (`InlineCentered`)
+it reads Mic, Camera, Share | React, Chat, People | Record | More … Leave.
+Record opens Settings ▸ Plans and upgrades with the Microsoft 365 offer.
+OST reads these overrides from `src/calling/ubar_layout.json`
+(`lifeOverrides`) for a personal account.
+
+### 10.6 Meet ▸ Calls (verified 2026-11-29)
+
+Meet ▸ Calls is "Recent calls" (16/700): one card per **1:1** call, newest
+first (920 x 66, radius 12, 1 px #E0E0E0, 8 apart; `role=row`, aria
+"Recent call item: outgoing call to OST Personal 2, 0m 14s 11/27"): the
+person's picture (40), their name (16/600), then the direction glyph (16,
+arrow up-right for outgoing, down-left for incoming) and the duration
+("0m 14s", "2m 3s"), or for a missed call a red (#BC2F32) missed-call glyph
+and "Missed call"; at the right the time for today's calls ("8:12 AM")
+or the date ("11/27"), **Call** (52 x 32, radius 8, #F5F5F5, 14/600) and
+More options (Chat, Block user, Remove from view). Group calls and
+meetings aren't listed (`callHistorySettings`: `showGroupCalls: false`,
+`itemLimit` 150, `uiItemLimit` 100). The rows come from the call log the
+client syncs (`48:calllogs`, `callHistorySyncSettings` every 30 minutes),
+not from a request made when the page opens.
+
+### 10.7 New meeting ▸ Meeting options (verified 2026-11-29)
+
+The free New meeting form has a "Meeting options" button and "Manage
+meeting access and participation." between Location and the details. The
+first click **makes the meeting**
+(`POST {mt}/beta/me/calendarEvents/privateMeeting/schedulingService/create`
+`{"isStreamEnabled":false,"meetingType":"Scheduled"}`), then reads its
+options: `GET {mt}/beta/meetings/v2/options/<meeting ID>` (the
+`teams.live.com/meet/<ID>` digits; bearer plus `x-skypetoken`). The reply
+has the work dialog's shape:
+
+```json
+{"options":[
+ {"values":["InvitedUsers","Everyone","OrganizerOnly"],"currentValue":"InvitedUsers","name":"AutoAdmittedUsers","type":"List","category":"MEETING_ACCESS","isDisabled":false},
+ {"values":["Everyone","OrganizerOnly"],"currentValue":"Everyone","name":"PresenterOption","type":"List","category":"ROLES","isDisabled":false},
+ {"values":["Enabled","Disabled","InMeeting"],"currentValue":"Enabled","name":"AllowMeetingChat","type":"List","category":"PARTICIPATION","isDisabled":true,"isPremium":true},
+ {"values":["UnRestricted","DisableAudio","DisableVideo"],"currentValue":"UnRestricted","invertToggleFlags":"011","name":"AttendeeRestrictions","type":"BitMask","category":"PARTICIPATION","isDisabled":true,"isPremium":true},
+ {"values":[true,false],"currentValue":true,"name":"AllowTeamsMeetingReactions","type":"Boolean","category":"PARTICIPATION","isDisabled":true,"isPremium":true}],
+ "translations":{"meetingsOptions_AutoAdmittedUsers_OrganizerOnly":"Only me", …}}
+```
+
+The dialog ("Meeting options") shows a banner "Unlock all meeting options /
+Upgrade your Microsoft 365 plan to access" with an Upgrade button, tabs
+Meeting access, Roles and Participation, then **Who can bypass the lobby?**
+(People who were invited, Everyone, Only me), **Who can present**
+(Everyone, Only me), and, disabled with a diamond ("Upgrade to access"),
+Meeting chat (On), Allow mic for attendees, Allow camera for attendees
+and Allow reactions; Apply. Apply posts every option back to the same URL
+(`{"options":[{"name","type","currentValue","isRecommended":null},…]}`,
+answer `success: true` with the options). Save then books the meeting
+already made: `POST {mt}/v2.0/me/calendars/default/events?isOnlineMeeting=true`
+with its `schedulingServiceEvent`. (The earlier note that the free form
+offers only "Bypass lobby and Share screen" was wrong.)
+
+### 10.8 Group chats and their calls (verified 2026-11-29)
+
+The web client didn't create a group chat with one other person: with a
+group name and Personal 2 as the only recipient, Send did nothing and no
+request was made. A chat with the two personal accounts and a topic was
+made through the chat service instead (`examples/group_chat_create`,
+`19:…@thread.v2`, productContext TFL); Teams free shows it as a group chat.
+
+- **Header:** a group chat has no Video call / Audio call buttons but
+  **Meet now** with a chevron whose menu holds **Audio call**, then the
+  people button (count) with Invite via link, People (n), Add people; and
+  the bar "Invite others to chat" with Share link.
+- **Audio call** (a group call): `POST …/cpconv` as for a 1:1 call
+  (`applicationType: "TFL"`, `conversationType: null`, the group call
+  properties `allowConversationWithoutHost`, `enableGroupCallEventMessages`)
+  with `groupChat: {"threadId": "<chat>", "messageId": null}`,
+  `meetingInfo: null` and `participants.to` = the other members; the
+  callee's notification has `groupChat` and
+  `conversationInvitation.groupCallInitiator` but `isMultiParty: false`
+  and no `conversationType`. The chat gets "Call ended 2m 11s". In the
+  call the web bar reads Record, Chat, People, Raise, React, View, More |
+  Camera, Mic, Share | Leave.
+- **Meet now**: the same request with `conversationType: "huddleGroupCall"`,
+  `callModalities: ["Audio", "ScreenViewer"]` and the members in `to`
+  without ringing them; the chat shows "You started a meeting." / "Meeting
+  ended 20s" and a live pill in the header, as work Teams' Meet now in a
+  chat.
+
+### 10.9 Not seen
+
+The Windows desktop client's calling dialect (its DevTools endpoint hangs).
 
 ## 11. People app, profile cards, block list and invites (verified 2026-11-28)
 

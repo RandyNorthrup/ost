@@ -50,6 +50,16 @@ Popup {
     /// What's been changed and not applied yet ({name: value}).
     property var changes: ({})
     signal apply(var changes)
+    /// Teams for personal use's Upgrade (the banner and the premium marks).
+    signal upgrade()
+    /// A personal account's dialog (Teams for personal use, teams.live.com
+    /// 2026-11-29): only the sections it has options in, its Participation
+    /// in Teams free's order (Meeting chat, mic, camera, reactions), and,
+    /// while some option needs Microsoft 365 (`isPremium`), the "Unlock all
+    /// meeting options" banner over the sections and a diamond after each
+    /// such option's label; those options are disabled (`isDisabled`).
+    readonly property bool freePlan: backend.personalAccount
+    readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
     onAboutToShow: changes = ({})
     function isPeople(o) { return !!o && (o.type === "PeopleSelection" || o.type === "PresenterSelection") }
     function value(n) {
@@ -144,7 +154,7 @@ Popup {
     })
     // The sections and their fields, in Teams' order. kind: "list",
     // "switch", "people", "audio"/"video" (AttendeeRestrictions' bits).
-    readonly property var sections: baseSections.map(sec => Object.assign({}, sec, {
+    readonly property var sections: (freePlan ? freeSections : baseSections).map(sec => Object.assign({}, sec, {
         title: fromReply(sec.key, sec.title),
         fields: sec.fields.map(f => Object.assign({}, f, {
             label: f.label && f.kind !== "audio" && f.kind !== "video" ? fromReply(f.name, f.label) : f.label,
@@ -190,6 +200,13 @@ Popup {
         { key: "ACCESSIBILITY", title: qsTr("Accessibility"), icon: "mo-accessibility", fields: [
             { name: "CARTExternalFeed", kind: "switch", label: qsTr("Provide CART Captions", "reply:meetingsOptions") }] }
     ]
+    readonly property var freeSections: baseSections
+        .map(sec => sec.key !== "PARTICIPATION" ? sec : Object.assign({}, sec, {
+            fields: ["AllowMeetingChat", "audio", "video", "AllowTeamsMeetingReactions"]
+                .map(k => sec.fields.find(f => f.name === k || f.kind === k))
+                .concat(sec.fields.filter(f => ["AllowMeetingChat", "AllowTeamsMeetingReactions"].indexOf(f.name) < 0 && f.kind !== "audio" && f.kind !== "video"))
+        }))
+        .filter(sec => sec.fields.some(f => !!options[f.name]))
     // AttendeeRestrictions as two switches (Teams' invertToggleFlags "011":
     // on while that bit isn't set).
     function bitOn(kind) {
@@ -268,10 +285,38 @@ Popup {
         }
     }
 
+    // Teams free's banner (a 1 px #E0E0E0 card, radius 4: the premium
+    // glyph (28), "Unlock all meeting options" 14/600 and "Upgrade your
+    // Microsoft 365 plan to access" 12, an outlined brand Upgrade button).
+    Rectangle {
+        id: freeBanner
+        visible: root.premiumBanner
+        x: 244; y: 74; width: 472; height: 54; radius: 4
+        color: theme.surface; border.color: theme.stroke; border.width: 1
+        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "premium-24"; size: 28; color: theme.textStrong }
+        Column {
+            x: 56; anchors.verticalCenter: parent.verticalCenter
+            Text { text: qsTr("Unlock all meeting options"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            Text { text: qsTr("Upgrade your Microsoft 365 plan to access"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        }
+        Rectangle {
+            id: upgradeButton
+            anchors.right: parent.right; anchors.rightMargin: 27; anchors.verticalCenter: parent.verticalCenter
+            width: upLabel.implicitWidth + 18; height: 24; radius: 4
+            color: upH.hovered ? theme.rowHover : theme.surface
+            border.color: theme.brand; border.width: 1
+            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+            HoverHandler { id: upH; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.upgrade() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Upgrade")
+            Accessible.onPressAction: root.upgrade()
+        }
+    }
     // The sections.
     Flickable {
         id: flick
-        x: 244; y: 78.5; width: 512.7; height: 413.8
+        x: 244; y: root.premiumBanner ? 136 : 78.5; width: 512.7; height: root.premiumBanner ? 356.3 : 413.8
         contentHeight: sectionsCol.implicitHeight + 24
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -375,6 +420,13 @@ Popup {
                                         color: theme.textSecondary
                                     }
                                     LabelButton { id: lockBtn; visible: !!field.opt.isLocked; glyph: "lock-closed-16"; tip: qsTr("This option is locked by admin."); label: field.modelData.label }
+                                    // Teams free: a diamond after an option a
+                                    // free plan can't change ("Upgrade to access").
+                                    LabelButton {
+                                        visible: root.freePlan && !!field.opt.isPremium && !!field.opt.isDisabled
+                                        glyph: "premium-24-filled"; regular: "premium-16"; tip: qsTr("Upgrade to access"); label: field.modelData.label
+                                        TapHandler { onTapped: root.upgrade() }
+                                    }
                                     LabelButton { id: infoBtn; visible: parent.valueInfo !== ""; glyph: "info-16"; regular: "info-16-regular"; tip: parent.valueInfo; label: field.modelData.label }
                                 }
                                 Text {

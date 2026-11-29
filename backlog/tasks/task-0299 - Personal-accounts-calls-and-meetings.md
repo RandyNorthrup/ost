@@ -1,11 +1,11 @@
 ---
 id: TASK-0299
 title: 'Personal accounts: calls and meetings'
-status: To Do
+status: In Progress
 assignee:
-  - '@tperC'
+  - '@tperG'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-28T08:06:00Z'
+updated_date: '2026-11-29T16:20:00Z'
 labels:
   - personal-accounts
 dependencies:

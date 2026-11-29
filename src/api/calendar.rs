@@ -2652,6 +2652,11 @@ pub struct MeetingForm {
     /// switch, Loop components' links ([`super::event_form::form_updates`]).
     #[serde(default)]
     pub outlook: serde_json::Value,
+    /// The Teams meeting made for this form already (the scheduling
+    /// service's answer, `value`): Teams for personal use makes it when its
+    /// Meeting options open, sets the options on it, and Save books it.
+    #[serde(default)]
+    pub scheduling_event: Option<serde_json::Value>,
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -2858,12 +2863,19 @@ pub async fn schedule(
     }
     let ev = mt_event(form, me, None)?;
     let body = if form.online {
-        let sse = post(
-            format!("{base}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
-            serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}),
-        )
-        .await?;
-        serde_json::json!({"calendarEvent": ev, "schedulingServiceEvent": sse.get("value").cloned().unwrap_or_default()})
+        // (Made already when a personal account's Meeting options opened.)
+        let sse = match form.scheduling_event.as_ref().filter(|e| e.is_object()) {
+            Some(e) => e.clone(),
+            None => post(
+                format!("{base}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
+                serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}),
+            )
+            .await?
+            .get("value")
+            .cloned()
+            .unwrap_or_default(),
+        };
+        serde_json::json!({"calendarEvent": ev, "schedulingServiceEvent": sse})
     } else {
         serde_json::json!({"calendarEvent": ev})
     };
@@ -2876,6 +2888,33 @@ pub async fn schedule(
         .get("value")
         .cloned()
         .unwrap_or_default())
+}
+
+/// A personal account's new meeting, made as Teams for personal use makes
+/// it when its New meeting form's Meeting options open (captured
+/// 2026-11-29): `POST {mt}/beta/me/calendarEvents/privateMeeting/
+/// schedulingService/create` with `{isStreamEnabled: false, meetingType:
+/// "Scheduled"}`. Answers its `value` (links.join, groupContext,
+/// meetingUrl…), which Save then books ([`MeetingForm::scheduling_event`]).
+pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json::Value> {
+    let (base, token) = crate::api::tabs::middle_tier(client).await?;
+    let v: serde_json::Value = client
+        .http()
+        .post(format!(
+            "{base}/beta/me/calendarEvents/privateMeeting/schedulingService/create"
+        ))
+        .headers(mt_headers(client, &token))
+        .json(&serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}))
+        .send()
+        .await?
+        .error_for_status()
+        .context("New meeting")?
+        .json()
+        .await?;
+    v.get("value")
+        .filter(|e| e.pointer("/links/join").is_some_and(|j| j.is_string()))
+        .cloned()
+        .context("The new meeting has no link")
 }
 
 /// Cast's meetings step (cast-app's CastWizard, read 2026-11-19): your

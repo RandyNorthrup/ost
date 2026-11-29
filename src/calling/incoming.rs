@@ -39,7 +39,13 @@ fn group_thread_of(v: &serde_json::Value) -> Option<String> {
         == Some(true)
         || v.pointer("/callNotification/conversationType")
             .and_then(|t| t.as_str())
-            .is_some_and(|t| t.eq_ignore_ascii_case("groupCall"));
+            .is_some_and(|t| t.eq_ignore_ascii_case("groupCall"))
+        // Teams for personal use's group chat call (its Audio call, captured
+        // 2026-11-29 in a two-person group chat): not multi-party, no
+        // conversation type, but the chat and its call's initiator.
+        || v.pointer("/conversationInvitation/groupCallInitiator")
+            .and_then(|t| t.as_str())
+            .is_some_and(|t| !t.is_empty());
     let thread = v
         .pointer("/groupChat/threadId")
         .and_then(|t| t.as_str())
@@ -2781,6 +2787,22 @@ impl CallAuth {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn personal_group_chat_call_is_a_group_call() {
+        let v = serde_json::json!({
+            "callNotification": {"links": {"attach": "https://x/attach"}},
+            "groupChat": {"threadId": "19:ZNoXnHtUXAVWpplgRjN26tJ6XXQQ-b1KLo1karvsi841@thread.v2", "messageId": null},
+            "conversationInvitation": {"isMultiParty": false, "groupCallInitiator": "8:live:.cid.ca2738c364862c6"}
+        });
+        assert_eq!(
+            group_thread_of(&v).as_deref(),
+            Some("19:ZNoXnHtUXAVWpplgRjN26tJ6XXQQ-b1KLo1karvsi841@thread.v2")
+        );
+        // A 1:1 call names no chat.
+        let one = serde_json::json!({"groupChat": null, "conversationInvitation": {"isMultiParty": false}});
+        assert_eq!(group_thread_of(&one), None);
+    }
+
     use super::*;
 
     #[test]

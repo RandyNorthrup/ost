@@ -280,9 +280,147 @@ pub async fn set(
     Ok(saved)
 }
 
+/// A personal meeting's options path (Teams for personal use's Meeting
+/// options dialog, captured on teams.live.com 2026-11-29): `{mt}/beta/
+/// meetings/v2/options/<meeting ID>`, the ID being the
+/// `teams.live.com/meet/<ID>` link's digits. The reply has the work
+/// dialog's shape (`options` with `values`, `currentValue`, `category`,
+/// `isDisabled`, plus `isPremium` on what a free plan can't change, and
+/// `translations`); Apply POSTs every option back, as for work meetings.
+pub fn personal_options_path(meeting_id: &str) -> Result<String> {
+    if meeting_id.is_empty() || !meeting_id.bytes().all(|b| b.is_ascii_digit()) {
+        bail!("Not a meeting ID");
+    }
+    Ok(format!("/beta/meetings/v2/options/{meeting_id}"))
+}
+
+/// A personal meeting's ID from its `teams.live.com/meet/<ID>?p=…` link.
+pub fn personal_meeting_id(join_url: &str) -> Option<String> {
+    let rest = join_url.strip_prefix(crate::calling::consumer::MEET_LINK_BASE)?;
+    let id = rest.split(['?', '/', '#']).next()?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_string())
+}
+
+/// A personal meeting's options (Teams free's middle tier, with the Skype
+/// token).
+pub async fn personal_get(client: &TeamsClient, meeting_id: &str) -> Result<MeetingOptions> {
+    let path = personal_options_path(meeting_id)?;
+    let (base, token) = super::tabs::middle_tier(client).await?;
+    let mut req = client.middle_tier_auth(client.http().get(format!("{base}{path}")), &token);
+    let lang = crate::i18n::locale();
+    if !lang.is_empty() {
+        req = req.header("accept-language", lang);
+    }
+    let v: Value = req
+        .send()
+        .await?
+        .error_for_status()
+        .context("Meeting options")?
+        .json()
+        .await?;
+    Ok(MeetingOptions::from_reply(&v))
+}
+
+/// Save a personal meeting's options (Teams free's Apply: every option,
+/// with `changes` applied). Returns them as saved.
+pub async fn personal_set(
+    client: &TeamsClient,
+    meeting_id: &str,
+    changes: &[(&str, Value)],
+) -> Result<MeetingOptions> {
+    let before = personal_get(client, meeting_id).await?;
+    for (name, _) in changes {
+        let o = before
+            .options
+            .iter()
+            .find(|o| o["name"].as_str() == Some(*name));
+        match o {
+            None => bail!("This meeting has no option {name}"),
+            Some(o) if o["isDisabled"] == json!(true) => bail!("{name} needs Microsoft 365"),
+            _ => {}
+        }
+    }
+    let path = personal_options_path(meeting_id)?;
+    let (base, token) = super::tabs::middle_tier(client).await?;
+    let resp = client
+        .middle_tier_auth(client.http().post(format!("{base}{path}")), &token)
+        .json(&post_body(&before.options, changes))
+        .send()
+        .await?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!(
+            "Meeting options: {status} {}",
+            text.chars().take(300).collect::<String>()
+        );
+    }
+    let v: Value = serde_json::from_str(&text).context("Meeting options")?;
+    if v["success"] != json!(true) {
+        bail!("Meeting options weren't saved");
+    }
+    let mut saved = MeetingOptions::from_reply(&v);
+    if !saved.translations.is_object() {
+        saved.translations = before.translations;
+    }
+    Ok(saved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn personal_meeting_ids() {
+        assert_eq!(
+            personal_meeting_id("https://teams.live.com/meet/9345427998231?p=nLcCwYAKpin3EtxYWZ")
+                .as_deref(),
+            Some("9345427998231")
+        );
+        assert_eq!(
+            personal_meeting_id("https://teams.microsoft.com/meet/123?p=x"),
+            None
+        );
+        assert_eq!(
+            personal_meeting_id("https://teams.live.com/meet/12a3"),
+            None
+        );
+        assert_eq!(
+            personal_options_path("9345427998231").unwrap(),
+            "/beta/meetings/v2/options/9345427998231"
+        );
+        assert!(personal_options_path("../x").is_err());
+    }
+
+    #[test]
+    fn personal_apply_posts_every_option() {
+        // Teams free's Apply (captured 2026-11-29): the five options of a
+        // free meeting, each as name, type, currentValue, isRecommended.
+        let options: Vec<Value> = serde_json::from_str(
+            r#"[{"values":["InvitedUsers","Everyone","OrganizerOnly"],"currentValue":"InvitedUsers","name":"AutoAdmittedUsers","type":"List","category":"MEETING_ACCESS","isDisabled":false},
+                {"values":["Everyone","OrganizerOnly"],"currentValue":"Everyone","name":"PresenterOption","type":"List","category":"ROLES","isDisabled":false},
+                {"values":["Enabled","Disabled","InMeeting"],"currentValue":"Enabled","name":"AllowMeetingChat","type":"List","category":"PARTICIPATION","isDisabled":true,"isPremium":true},
+                {"values":["UnRestricted","DisableAudio","DisableVideo"],"currentValue":"UnRestricted","invertToggleFlags":"011","name":"AttendeeRestrictions","type":"BitMask","category":"PARTICIPATION","isDisabled":true,"isPremium":true},
+                {"values":[true,false],"currentValue":true,"name":"AllowTeamsMeetingReactions","type":"Boolean","category":"PARTICIPATION","isDisabled":true,"isPremium":true}]"#,
+        )
+        .unwrap();
+        let body = post_body(
+            &options,
+            &[
+                ("AutoAdmittedUsers", json!("OrganizerOnly")),
+                ("PresenterOption", json!("OrganizerOnly")),
+            ],
+        );
+        assert_eq!(
+            body,
+            json!({"options":[
+                {"name":"AutoAdmittedUsers","type":"List","currentValue":"OrganizerOnly","isRecommended":null},
+                {"name":"PresenterOption","type":"List","currentValue":"OrganizerOnly","isRecommended":null},
+                {"name":"AllowMeetingChat","type":"List","currentValue":"Enabled","isRecommended":null},
+                {"name":"AttendeeRestrictions","type":"BitMask","currentValue":"UnRestricted","isRecommended":null},
+                {"name":"AllowTeamsMeetingReactions","type":"Boolean","currentValue":true,"isRecommended":null}]})
+        );
+    }
 
     #[test]
     fn path_uses_underscored_thread() {

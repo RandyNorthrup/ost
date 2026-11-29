@@ -378,17 +378,16 @@ Screenshots are kept outside the repo (coordinator PC,
    that is signed in to teams.live.com goes to the pre-join screen of the
    web client. How a pasted `teams.live.com/meet/…` link opens in the
    desktop app was not tried.
-8. **60-minute limit. Partly verified.** The authz response carries
-   `maxMeetingDurationMinutes: 60` and `maxMeetingParticipants: 100`, and
-   the New meeting form and Plans and upgrades state the 60-minute limit.
-   A personal meeting (started 09:58 from a meeting link) showed **no
-   warning and did not end** at 50, 55, 59 or 60 minutes and was still
-   running at 1:04; by then only the organizer was left, because the
-   second participant (OST Personal 1 on the web) dropped out after about
-   35 minutes when its headless browser stalled. So the warning and the
-   end of a meeting with two or more people present were not observed. The
-   20-participant limit for calls from a chat can't be tested with two
-   accounts.
+8. **60-minute limit. Verified: not enforced (2026-11-29).** The authz
+   response carries `maxMeetingDurationMinutes: 60` and
+   `maxMeetingParticipants: 100`, and the New meeting form and Plans and
+   upgrades state the 60-minute limit. A personal meeting started from a
+   meeting link (OST Personal 1 organizer, OST Personal 2 admitted, both on
+   teams.live.com) showed **no warning, no upgrade prompt and no end** at
+   45, 50, 55, 59, 60, 61 or 80 minutes and was still running with both
+   present after 27 h 24 min (protocol doc §10.4); TASK-0287's earlier
+   one-person meeting behaved the same. The 20-participant limit for calls
+   from a chat can't be tested with two accounts.
 9. **Chat request UI. Partly verified.** Checked the request a work user
    gets from a personal user (desktop, OST Test 2): the chat sits at the top
    of the list in bold; opening it shows "OST Personal 2
@@ -426,14 +425,20 @@ Screenshots are kept outside the repo (coordinator PC,
 11. **Skype Dial Pad. Verified: gone.** Settings and more holds Upgrade, Pin
     window on top, Settings, Zoom, Help, Feedback, Keyboard shortcuts, Get
     the mobile app (New), Teams Insider (New) and What's new.
-12. **Invites. Verified (desktop and web), partly (group chat link).**
+12. **Invites. Verified (desktop and web; group chat link on the web).**
     People > Invite to Teams copies a link ("Link copied to clipboard"). In
     a new chat, an email Teams can't find is offered with "Invite";
     choosing it copies an invite link ("Invite link copied"), from
     `POST mt/beta/join/template` →
     `https://teams.live.com/l/invite/<id>?v=g1` with the text "Let's chat
-    on Microsoft Teams! …". Teams sends no email or SMS itself. The group
-    chat QR code and join-link toggle were not checked.
+    on Microsoft Teams! …". Teams sends no email or SMS itself. **Group
+    chat link (web, 2026-11-29):** a group chat shows the bar "Invite others
+    to chat" with Share link ("Invite link copied to clipboard"); the
+    header's people button lists Invite via link, People (n) and Add
+    people, and Invite via link opens a dialog with the link
+    (`https://teams.live.com/l/invite/<id>?v=g1`), Copy and the switch
+    "Allow join via link" (on). The web client shows no QR code (a mobile
+    app feature); the desktop app's was not checked.
 13. **Captions, transcripts, Together mode (free account). Verified.** In a
     personal meeting, More > Language and speech offers Show live captions
     and Turn on RTT for this call; there is no transcript option. View

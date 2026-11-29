@@ -207,6 +207,12 @@ struct Config {
     /// `ubarLayoutPresets[1]`, the `InlineCentered` preset.
     centered: PresetNode,
     overrides: std::collections::HashMap<String, OverrideEntry>,
+    /// Teams for personal use's `ubarLayoutOverrides` (its `config-life`
+    /// bundle): the same presets, with Record lifted onto the bar
+    /// (`horizontalMiddleEnd`, AsLast) in meetings and 1:1 calls and no
+    /// Hold, transfer or dial pad overrides in a 1:1 call.
+    #[serde(rename = "lifeOverrides", default)]
+    life_overrides: std::collections::HashMap<String, OverrideEntry>,
 }
 
 #[derive(Deserialize)]
@@ -302,19 +308,44 @@ impl Layout {
         custom: &Customization,
         shown: &dyn Fn(&str) -> bool,
     ) -> Layout {
-        let mut layout = Self::build_preset(name, centered, shown);
+        Self::build_for(name, centered, false, custom, shown)
+    }
+
+    /// [`Self::build_with`] for a personal account (`personal`): Teams for
+    /// personal use's layout overrides instead of work Teams'.
+    pub fn build_for(
+        name: LayoutName,
+        centered: bool,
+        personal: bool,
+        custom: &Customization,
+        shown: &dyn Fn(&str) -> bool,
+    ) -> Layout {
+        let mut layout = Self::build_preset(name, centered, personal, shown);
         if centered {
             layout.customize(custom, shown);
         }
         layout
     }
 
-    fn build_preset(name: LayoutName, centered: bool, shown: &dyn Fn(&str) -> bool) -> Layout {
+    fn build_preset(
+        name: LayoutName,
+        centered: bool,
+        personal: bool,
+        shown: &dyn Fn(&str) -> bool,
+    ) -> Layout {
         let cfg = config();
         let preset = if centered { &cfg.centered } else { &cfg.preset };
-        let entry = cfg
-            .overrides
-            .get(name.config_name())
+        // Teams for personal use has only its default and 1:1 entries; its
+        // other calls (consult, 1:1 PSTN, town halls) don't happen there.
+        let life = if personal {
+            cfg.life_overrides
+                .get(name.config_name())
+                .or_else(|| cfg.life_overrides.get("default"))
+        } else {
+            None
+        };
+        let entry = life
+            .or_else(|| cfg.overrides.get(name.config_name()))
             .or_else(|| cfg.overrides.get("default"))
             .expect("default layout");
         let available = |n: &str| entry.available.iter().any(|a| a == n);
@@ -989,9 +1020,10 @@ pub fn arrange(
     divider: f64,
     available: f64,
 ) -> Arranged {
-    let layout = Layout::build_with(
+    let layout = Layout::build_for(
         layout_for(facts.p2p, facts.pstn, facts.consult, facts.streaming),
         facts.centered,
+        facts.personal,
         &facts.customization,
         &|n| facts.shows(n),
     );
@@ -1141,6 +1173,56 @@ mod tests {
             settings[1].sections[0].items[0].name,
             "DeviceSettingsButton"
         );
+    }
+
+    #[test]
+    fn personal_teams_free_puts_record_on_the_bar() {
+        // Teams for personal use's bars (teams.live.com, 2026-11-28/29):
+        // meeting "Record, Chat, People, Raise, React, View, More | Camera,
+        // Mic, Share | Leave"; a 1:1 call the same without Raise, and no
+        // Hold or dial pad lifted onto it.
+        let rule = |n: &str| {
+            matches!(
+                n,
+                "RecordingButton"
+                    | "ChatButton"
+                    | "RosterButton"
+                    | "ReactionButton"
+                    | "ViewModeButton"
+                    | "VideoButton"
+                    | "MicrophoneButton"
+                    | "ShareButton"
+                    | "CallButton"
+                    | "HoldButton"
+                    | "DialpadButton"
+            )
+        };
+        let none = Customization::default();
+        for name in [LayoutName::Default, LayoutName::OneToOneOrGroupCall] {
+            let l = Layout::build_for(name, false, true, &none, &rule);
+            let bar: Vec<String> = names(&l).into_iter().filter(|n| n != "|").collect();
+            assert_eq!(
+                bar.first().map(String::as_str),
+                Some("RecordingButton"),
+                "{bar:?}"
+            );
+            assert!(bar.iter().any(|n| n == "ChatButton"), "{bar:?}");
+            assert!(
+                !bar.iter()
+                    .any(|n| n == "HoldButton" || n == "DialpadButton"),
+                "{bar:?}"
+            );
+            // Record is on the bar, not in More.
+            assert!(
+                !l.more
+                    .iter()
+                    .flat_map(|s| &s.items)
+                    .any(|i| i.name == "RecordingButton" || i.name == "RecordingMenuControl")
+            );
+        }
+        // Work Teams' 1:1 bar keeps Hold and the dial pad.
+        let work = Layout::build_for(LayoutName::OneToOneOrGroupCall, false, false, &none, &rule);
+        assert!(names(&work).iter().any(|n| n == "HoldButton"));
     }
 
     #[test]
