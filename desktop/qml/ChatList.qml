@@ -30,9 +30,12 @@ Rectangle {
     // ---- A personal account's list (Teams free on testpc2, 2026-11-28):
     // no Quick views, Teams and channels or Communities; the pills Unread,
     // Meeting chats and Unmuted; chat requests (chats from people you
-    // haven't talked to) not in the list but behind one "Requests" row
-    // above Favorites (Teams' mail icon, bold with a count while any is
-    // unread), which opens them beside the list (RequestsView).
+    // haven't talked to) behind one "Requests" row above Favorites (Teams'
+    // mail icon, bold with a count while any is unread), which opens them
+    // (RequestsView). A request is listed in Chats too only when you had
+    // accepted that chat before (`requestListed`: the other person deleted
+    // you, then wrote), with "New message" for its last message (bold while
+    // unread, as any chat).
     readonly property bool personal: backend.personalAccount
     property bool requestsOpen: false
     signal openRequests()
@@ -459,7 +462,7 @@ Rectangle {
         // empty one-on-ones and chats you hid, unless open (api::chat's
         // unlisted); chats nothing has been said in are listed.
         if ((c.unlisted || c.hidden) && c.id !== root.currentId) return false
-        if (root.personal && c.request) return false
+        if (root.personal && c.request && !c.requestListed) return false
         if (category === "channels" || category === "communities") return false
         if (category === "chats" && isMeeting(c)) return false
         if (category === "meetings" && !isMeeting(c)) return false
@@ -1258,6 +1261,8 @@ Rectangle {
     /// Group chats' member counts, by chat id (loaded as menus open).
     readonly property var memberCounts: backend.chatMemberCountsJson ? JSON.parse(backend.chatMemberCountsJson) : ({})
     function previewOf(c) {
+        // A request's messages stay hidden until you accept it.
+        if (c.request === true) return qsTr("New message")
         if (!c.preview) return ""
         if (c.previewSystem) return c.preview
         const mine = !!c.sender && c.sender === backend.userName

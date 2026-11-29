@@ -3,10 +3,11 @@ id: TASK-0389
 title: >-
   Personal accounts: chat requests, Teams free pictures and the link pre-join's
   account card, as Teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@tperQ'
 created_date: '2026-11-29T19:40:00Z'
-updated_date: '2026-11-29T19:56:00Z'
+updated_date: '2026-11-29T22:15:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -36,8 +37,26 @@ Differences left:
 - [ ] #4 A refused new chat shows Teams free's message, not the HTTP error
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research on Teams 26304 (testpc2, Personal 2's window) and teams.live.com (Personal 1, own headless Chrome): request listing, Requests pane width, pictures, link pre-join card, the 403.
+2. Chat list: list a request in Chats the way Teams' worker does; Requests pane in the list's place in a narrow window.
+3. Teams free's 3D pictures (request view, Requests pane, People empty views).
+4. Pre-join from a teams.live.com link: account card with Change.
+5. Refused new chat (groups service 403): Teams free's 'Failed to send.' with Retry and Delete.
+6. Preview card fits its bubble.
+7. Harness build, live check OST as Personal 1 (testpc2 WSL) beside Teams desktop and web.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-- Also seen: OST's link preview card in a sent message reaches past the bubble's right edge (Teams fits it inside), and in the notes chat the card appeared only after the chat was reopened (in a 1:1 it showed at once).
+Research (2026-11-29, Teams 26304 on testpc2 as OST Personal 2, teams.live.com as OST Personal 1 in a headless Chrome on linuxlt; docs/research/personal-accounts-features.md item 9):
+- Which requests Chats lists: Teams' worker (recentsChats, excludeChatRequests) leaves requests (relationshipState.inQuarantine) out of Chats unless the chat's interopconversationstatus is Accepted, which Teams writes only to its own store when you press Accept. So a 1:1 you had accepted in that client stays in Chats with 'New message' when it becomes a request again (desktop, both times), and a request never accepted there is under Requests only (teams.live.com after a reload; OST with a fresh profile). A brand-new request has never been accepted, so it is Requests only.
+- Requests pane: in the chat list's place with a back arrow at 960, 980 and 1000 px; beside the list from 1024 px (Personal 2's window resized). The row border seen on 2026-11-29 was the keyboard focus, not a card.
+- Pictures: request view chat bubbles (256), Requests pane picture (192) from Teams' hashed assets; People's person-toggle-on / person-hint (192) from evergreen assets; light and dark.
+- 403: account-side. teams.live.com as Personal 1 gets the same 403 'ChatService request failed' to its own POST /api/groups/v1/threads with OST Test 3 and shows the message as 'Failed to send.' (red bubble, Retry, Delete) in the new conversation.
+Built: requestListed (remembered Accept, state file chat-requests.json) lists such a request in Chats with 'New message'; Requests pane in place below 1024 px with a back arrow; Teams free's pictures in the request view, Requests pane and People empty views; the link pre-join's account card with Change ('Change account or org', the accounts that can join, Add another account); a refused new chat (api::ChatRefused) keeps the form with the person's header, Now chatting with, the time and the message under 'Failed to send.' with Retry and Delete; the preview card narrows to its bubble; a send-time preview shows at once (notes chat); an empty People reply no longer reads as an error; answered requests are forgotten once the list catches up, so a chat can become a request again.
+Not offered: 'Join without signing in' (OST has no anonymous join) and work accounts in Change account (OST joins a Teams free meeting only with the personal account).
 <!-- SECTION:NOTES:END -->

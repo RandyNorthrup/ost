@@ -67,14 +67,18 @@ Rectangle {
             visible: !root.previewing
             width: parent.width
             spacing: 0
-            Item { width: 1; height: 1 }
+            Item { width: 1; height: root.personal ? 0 : 1 }
+            // (Teams free draws its own 3D chat bubbles, 256 square right
+            // under the header, the title 39 under them.)
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
-                source: "../assets/illustrations/chat-request.svg"
-                sourceSize: Qt.size(200, 200)
-                width: 200; height: 200
+                source: root.personal ? (theme.dark ? "../assets/illustrations/tfl-chat-request-d.png" : "../assets/illustrations/tfl-chat-request-l.png")
+                    : "../assets/illustrations/chat-request.svg"
+                sourceSize: root.personal ? Qt.size(192, 192) : Qt.size(200, 200)
+                width: root.personal ? 256 : 200; height: width
+                smooth: true; mipmap: true
             }
-            Item { width: 1; height: 43 }
+            Item { width: 1; height: root.personal ? 39 : 43 }
             Text {
                 width: Math.min(parent.width - 48, 800); anchors.horizontalCenter: parent.horizontalCenter
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
@@ -88,7 +92,7 @@ Rectangle {
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
-            Item { width: 1; height: 17 }
+            Item { width: 1; height: root.personal ? 12 : 17 }
             Rectangle {
                 id: box
                 anchors.horizontalCenter: parent.horizontalCenter

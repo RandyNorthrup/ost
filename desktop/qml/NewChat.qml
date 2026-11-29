@@ -74,13 +74,35 @@ Rectangle {
         return c ? c.id : ""
     }
     readonly property string existingChat: allowHistory && picked.length === 1 && !nameField.text.trim() ? chatWith(picked[0].id) : ""
-    readonly property bool history: existingChat.length > 0
+    readonly property bool history: existingChat.length > 0 && !refused
     onExistingChatChanged: if (visible) root.previewChat(existingChat, existingChat ? picked[0].name : "")
     color: history ? "transparent" : theme.surface
 
     onVisibleChanged: if (visible) reset()
+    /// Teams free refused to make the chat (its groups service's 403,
+    /// api::ChatRefused): as on teams.live.com (2026-11-29), the
+    /// conversation stays with the person's header, Teams free's start
+    /// ("Now chatting with …"), the time, and your message in a red bubble
+    /// under "Failed to send." with Retry and Delete at its left and the
+    /// red warning at its right. {message: the message() sent, time}.
+    property var refused: null
+    /// Show the refusal for `people` ([{id, name, mail}]) and `topic`.
+    function showRefused(people, topic, message) {
+        picked = people; nameField.text = topic || ""; naming = !!topic
+        field.text = ""; suggestOpen = false
+        refused = { message: message ? JSON.parse(message) : { text: "" }, time: new Date() }
+    }
+    /// Retry: the chat is asked for again with the same message.
+    function retryRefused() {
+        if (!refused || picked.length === 0) return
+        const m = JSON.stringify(refused.message)
+        refused = null
+        if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
+        else root.group(picked.map(p => p.id).join(","), nameField.text.trim(), m)
+    }
     /// An empty form (shown afresh, or filled by a new-chat link).
     function reset() {
+        refused = null
         picked = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
         highlight = -1; suggestOpen = true; field.forceActiveFocus()
         root.search("")
@@ -141,6 +163,7 @@ Rectangle {
     }
     function submit() {
         if (picked.length === 0) return
+        refused = null
         const m = root.message()
         if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
         else root.group(picked.map(p => p.id).join(","), nameField.text.trim(), m)
@@ -173,6 +196,7 @@ Rectangle {
     function attachForTest(paths) { root.pendingFiles = paths }
     function cloudForTest() { return cloudAttach }
     function plusForTest() { compose.plusForTest() }
+    function pickFirstForTest() { if (suggestions.length > 0) pick(suggestions[0]) }
     function setFieldForTest(t) { field.text = t; root.suggestOpen = true; field.forceActiveFocus(); root.search(t) }
 
     // ---- Suggestions ----
@@ -336,13 +360,144 @@ Rectangle {
         return line
     }
 
+    // ---- A refused chat (`refused`) ----
+    readonly property bool refusedOne: !!refused && picked.length === 1 && !nameField.text.trim()
+    // The person's header in the To row's place (teams.live.com: the 32 px
+    // picture 20 in, the name 20/28 bold at 64 and the address 12/16 under
+    // it).
+    Rectangle {
+        visible: root.refusedOne
+        z: 4
+        width: parent.width; height: rows.height
+        color: theme.surface
+        Avatar {
+            x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
+            name: root.refusedOne ? root.picked[0].name : ""
+            photoId: root.refusedOne ? (String(root.picked[0].id).indexOf("8:") === 0 ? root.picked[0].id : Mri.work(root.picked[0].id)) : ""
+        }
+        Column {
+            x: 64; anchors.verticalCenter: parent.verticalCenter
+            Text { text: root.refusedOne ? root.picked[0].name : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { visible: text.length > 0; text: root.refusedOne ? (root.picked[0].mail || "") : ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.divider }
+    }
+    // Over the compose box: Teams free's start (their 96 px picture, "Now
+    // chatting with {name}" 20/28 bold, "{name} is in your contacts"
+    // 14/20), the time (12/16, NeutralForeground3) and the failed message.
+    Column {
+        id: refusedCol
+        visible: !!root.refused
+        anchors { left: compose.left; right: compose.right; bottom: compose.top; bottomMargin: 34 }
+        spacing: 0
+        Avatar {
+            visible: root.refusedOne
+            anchors.horizontalCenter: parent.horizontalCenter
+            size: 96
+            name: root.refusedOne ? root.picked[0].name : ""
+            photoId: root.refusedOne ? (String(root.picked[0].id).indexOf("8:") === 0 ? root.picked[0].id : Mri.work(root.picked[0].id)) : ""
+        }
+        Item { visible: root.refusedOne; width: 1; height: 20 }
+        Text {
+            visible: root.refusedOne
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.refusedOne ? qsTr("Now chatting with %1").arg(root.picked[0].name) : ""
+            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+            lineHeight: 28; lineHeightMode: Text.FixedHeight
+            color: theme.text
+        }
+        Item { visible: root.refusedOne; width: 1; height: 8 }
+        Text {
+            visible: root.refusedOne
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.refusedOne ? qsTr("%1 is in your contacts").arg(root.picked[0].name) : ""
+            font.family: theme.font; font.pixelSize: 14
+            lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.text
+        }
+        // (148 as measured, less in a short window.)
+        Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, compose.y - 34 - rows.height - 40 - 264 - failedBubble.height + 36)) }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.refused ? qsTr("Today %1").arg(theme.time(root.refused.time)) : ""
+            font.family: theme.font; font.pixelSize: 12
+            lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: theme.textSecondary
+        }
+        Item { width: 1; height: 20 }
+        Text {
+            anchors.right: parent.right; anchors.rightMargin: 14
+            text: qsTr("Failed to send.", "messaging:kmkig6iv")
+            font.family: theme.font; font.pixelSize: 12
+            lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: theme.redForeground1
+            Accessible.role: Accessible.StaticText; Accessible.name: text
+        }
+        Item { width: 1; height: 4 }
+        Item {
+            width: parent.width; height: failedBubble.height
+            Rectangle {
+                id: failedBubble
+                x: parent.width - width
+                width: Math.min(failedText.implicitWidth + 24, parent.width * 0.75); height: failedText.height + 16
+                radius: 4
+                color: theme.redBackground1; border.color: theme.redBorder1; border.width: 1
+                Text {
+                    id: failedText
+                    x: 12; y: 8; width: parent.width - 24
+                    wrapMode: Text.Wrap
+                    text: root.refused ? (root.refused.message.text || "") : ""
+                    font.family: theme.font; font.pixelSize: 14
+                    lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
+            }
+            FluentIcon {
+                x: parent.width + 8; y: failedBubble.height - 14
+                name: "warning-12-filled"; size: 12; color: theme.redForeground1
+                Accessible.name: qsTr("Failed")
+            }
+            // Retry and Delete (icon only, transparent; Delete in red).
+            Row {
+                spacing: 4
+                x: failedBubble.x - 8 - width
+                y: Math.max(0, (Math.min(failedBubble.height, 36) - 24) / 2)
+                Repeater {
+                    model: [{ key: "retry", icon: "arrow-clockwise-16", tip: qsTr("Retry"), name: qsTr("Retry") },
+                            { key: "delete", icon: "delete-16", tip: qsTr("Delete"), name: qsTr("Delete this message") }]
+                    Rectangle {
+                        id: refusedBtn
+                        required property var modelData
+                        width: 24; height: 24; radius: 4
+                        color: refusedHover.hovered ? theme.menuHover : "transparent"
+                        FluentIcon {
+                            anchors.centerIn: parent; size: 16; name: refusedBtn.modelData.icon
+                            color: theme.onFill(refusedBtn, refusedBtn.modelData.key === "delete" ? theme.redForeground1 : theme.textStrong)
+                        }
+                        HoverHandler { id: refusedHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: refusedBtn.modelData.key === "retry" ? root.retryRefused() : (root.refused = null) }
+                        ToolTip {
+                            visible: refusedHover.hovered; delay: 500
+                            y: parent.height + 4
+                            padding: 8
+                            background: FluentSurface { depth: 16; radius: 4 }
+                            contentItem: Text { text: refusedBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.name
+                    }
+                }
+            }
+        }
+    }
+
     // The note, with nobody picked or for a new conversation (measured on
     // winpc 2026-11-16): Teams' chat-pencil illustration (256), the heading
     // 23.3 under it and the line 23.2 under that, centred between the To
     // row and the compose box; the picture only where it fits.
     Column {
         id: note
-        visible: !root.history
+        visible: !root.history && !root.refused
         anchors.horizontalCenter: parent.horizontalCenter
         readonly property real room: compose.y - rows.height
         readonly property bool art: room >= 344.5 + 32

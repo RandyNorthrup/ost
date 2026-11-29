@@ -13,14 +13,24 @@ import QtQuick.Controls.Basic
 //   "Select a chat request item to accept or block." (16/22 bold) under
 //   it; a picked request opens beside the pane as Teams' request
 //   (ChatRequestView: "… wants to chat with you", Block and Accept).
+// In a narrow window (Teams 26304, a 944 px window, 2026-11-29) the pane
+// takes the chat list's place instead (`inPlace`, as wide as the list):
+// a back arrow (Teams' ArrowBack, 20) 28 in before "Requests" at 65, which
+// goes back to the list (Teams 26304 on testpc2, 2026-11-29: in the list's
+// place at 960 to 1000 px, beside it from 1024).
 Rectangle {
     id: root
     color: theme.surface
     /// The requests (chat list entries with `request`), newest first.
     property var requests: []
     property string selectedId: ""
-    readonly property real paneWidth: 380
+    /// The pane in the chat list's place (narrow window), `listWidth` wide.
+    property bool inPlace: false
+    property real listWidth: 280
+    readonly property real paneWidth: inPlace ? listWidth : 380
     signal openRequest(string id, string name)
+    /// The back arrow (in the list's place): back to the chat list.
+    signal back()
 
     readonly property var ordered: requests.slice().sort((a, b) => String(b.time || "").localeCompare(String(a.time || "")))
     function stamp(t) {
@@ -34,8 +44,16 @@ Rectangle {
     Item {
         id: pane
         width: root.paneWidth; height: parent.height
+        BarButton {
+            visible: root.inPlace
+            x: 20; y: 14.5
+            icon: "arrow-left-20"; tip: qsTr("Back")
+            onClicked: root.back()
+            Accessible.role: Accessible.Button
+            Accessible.name: tip
+        }
         Text {
-            x: 32; y: 19
+            x: root.inPlace ? 65 : 32; y: 19
             text: qsTr("Requests")
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
@@ -101,21 +119,22 @@ Rectangle {
         }
     }
     Rectangle { x: root.paneWidth; width: 0.67; height: parent.height; color: theme.divider }
-    // Nothing picked yet: Teams' empty state in the rest.
+    // Nothing picked yet: Teams free's picture (192, light or dark) and the
+    // line 6 under it, centred under a header's height (61) in the rest.
     Item {
         visible: !root.selectedId
         x: root.paneWidth + 1; width: parent.width - x; height: parent.height
         Image {
             id: pic
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(16, parent.height / 2 - height + 20)
-            source: "../assets/illustrations/chat-request.svg"
-            sourceSize: Qt.size(160, 160)
-            width: 160; height: 160
+            y: Math.max(16, (61 + parent.height - (192 + 6 + 22)) / 2)
+            source: theme.dark ? "../assets/illustrations/tfl-requests-select-d.png" : "../assets/illustrations/tfl-requests-select-l.png"
+            width: 192; height: 192
+            smooth: true
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: pic.y + pic.height + 52
+            y: pic.y + pic.height + 6
             width: Math.min(parent.width - 48, 480)
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: qsTr("Select a chat request item to accept or block.")

@@ -2304,6 +2304,7 @@ Window {
                 } else {
                     preJoin.openFor(l.url, qsTr("Microsoft Teams meeting"), "", "")
                     preJoin.titleFromDetails = true
+                    preJoin.fromLink = true
                 }
                 return true
             }
@@ -2395,7 +2396,7 @@ Window {
             // meeting" whatever the meeting is called (testpc2, 2026-11-29).
             else Qt.callLater(() => {
                 if (!preJoin.visible) return
-                if (backend.personalAccount) preJoin.subject = qsTr("Microsoft Teams meeting")
+                if (backend.personalAccount) { preJoin.subject = qsTr("Microsoft Teams meeting"); preJoin.fromLink = true }
                 else preJoin.titleFromDetails = true
             })
         }
@@ -14948,6 +14949,35 @@ Window {
                 else if (c === "hub-state") console.warn("ACCT hub", JSON.stringify(mtmaHub.pinStateForTest()))
                 else if (c === "pin") console.warn("ACCT pinned", mtmaHub.pinFirstForTest())
                 else if (c === "unpin") mtmaHub.unpinAllForTest()
+                // (TASK-0389) Teams free's requests, pictures, link pre-join
+                // and refused new chats: size <w> <h> | requests | request
+                // <name> | back | select <name> | list (RQ lines) | people
+                // <all|active> | link <url> | prejoin-shot <name> | change |
+                // change-close | prejoin-cancel | send <text> | newchat
+                // <query> | newchat-pick | newchat-send <text> | refused (RQ
+                // line) | refused-show <mri> <name> | accept.
+                else if (c === "size") { const wh = arg.split(" "); window.width = Number(wh[0]); window.height = Number(wh[1] || window.height) }
+                else if (c === "requests") { rail.current = "chat"; chatList.openRequests() }
+                else if (c === "request") { const r = chatList.requests.find(x => (x.inviterName || x.name) === arg); if (r) requestsView.openRequest(r.id, r.name || "") }
+                else if (c === "back") requestsView.back()
+                else if (c === "select") { const ch = chatList.chats.find(x => x.name === arg); if (ch) chatList.chatSelected(ch.id, ch.name) }
+                else if (c === "list") console.warn("RQ list", JSON.stringify(chatList.chats.filter(x => x.request || x.requestListed).map(x => ({ name: x.name, request: x.request, listed: !!x.requestListed, shown: chatList.chatShown(x) }))), "requests", chatList.requests.length, "inPlace", window.requestsInPlace)
+                else if (c === "people") { rail.current = "people"; Qt.callLater(() => { if (personalPeople.item) personalPeople.item.view = arg || "all" }) }
+                else if (c === "link") conversation.openLink(arg)
+                else if (c === "prejoin-shot") preJoin.contentItem.grabToImage(r => { r.saveToFile(dir + arg + ".png"); console.warn("ACCT shot", arg) })
+                else if (c === "change") preJoin.changeAccountForTest(true)
+                else if (c === "change-close") preJoin.changeAccountForTest(false)
+                else if (c === "prejoin-cancel") preJoin.cancel()
+                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + arg.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                else if (c === "people-empty") { if (personalPeople.item) personalPeople.item.data_ = { personal: true, contacts: [], blocked: [] } }
+                else if (c === "newchat") { rail.current = "chat"; window.startNewChat(); Qt.callLater(() => newChat.setFieldForTest(arg)) }
+                else if (c === "newchat-pick") newChat.pickFirstForTest()
+                else if (c === "newchat-send") { newChat.setMessage(arg); newChat.submit() }
+                else if (c === "refused") console.warn("RQ refused", JSON.stringify(newChat.refused), "composing", window.composing, "status", backend.statusText)
+                // (The form as backend.newChatRefused leaves it, for a look
+                // without the service's 403: refused-show <mri> <name>.)
+                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); backend.newChatRefused() }
+                else if (c === "accept") backend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
             }
         }
     }
@@ -18432,6 +18462,7 @@ Window {
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !newChat.chatWith(oid)) {
                 if (!message) return
                 window.newGroupMessage = message
+                window.newChatAsked = { people: newChat.picked.slice(), topic: "" }
                 backend.startExternalChat(oid, name)
                 return
             }
@@ -18440,7 +18471,7 @@ Window {
             else backend.openChatWith(oid, name)
             if (message) conversation.adoptAndSend(JSON.parse(message))
         }
-        onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; backend.createGroupChat(oids, topic, "") }
+        onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; window.newChatAsked = { people: newChat.picked.slice(), topic: topic }; backend.createGroupChat(oids, topic, "") }
         onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; calendarView.newMeetingWith(attendees, "", "") }
         // A chat picked from the typed suggestions: Teams opens it.
         onOpenChat: (id, name) => { window.composing = false; backend.selectChat(id, name) }
@@ -18448,8 +18479,20 @@ Window {
     }
     /// A new group chat's first message, sent once the chat is made.
     property string newGroupMessage: ""
+    /// Who the new chat form last asked a chat with: {people, topic}.
+    property var newChatAsked: null
     Connections {
         target: backend
+        // Teams free refused the chat: the form again, with the message
+        // "Failed to send." (NewChat.refused), as teams.live.com shows it.
+        function onNewChatRefused() {
+            const asked = window.newChatAsked, message = window.newGroupMessage
+            window.newGroupMessage = ""; window.newChatAsked = null
+            if (!asked) return
+            rail.current = "chat"
+            window.composing = true
+            Qt.callLater(() => newChat.showRefused(asked.people, asked.topic, message))
+        }
         function onGroupChatCreated(id) {
             if (!window.newGroupMessage) return
             const m = JSON.parse(window.newGroupMessage)
@@ -19518,7 +19561,7 @@ Window {
         onManageTags: id => window.openManageTeam(id, "tags")
         // An expanded tab takes the list's place (Teams' Expand tab), as
         // does a channel meeting's Attendance view.
-        visible: rail.current === "chat" && !conversation.tabExpanded && !conversation.channelAttendance && !window.teamPage
+        visible: rail.current === "chat" && !conversation.tabExpanded && !conversation.channelAttendance && !window.teamPage && !window.requestsInPlace
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
         chats: backend.chatsJson ? JSON.parse(backend.chatsJson) : []
         teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
@@ -19613,12 +19656,21 @@ Window {
             else chatList.requestsOpen = false
         }
     }
+    /// Teams free's Requests pane takes the chat list's place in a narrow
+    /// window, with a back arrow to the list, and opens beside the list in
+    /// a wider one (Teams 26304 resized on testpc2, 2026-11-29: in place at
+    /// 960, 980 and 1000 px, beside at 1024 and wider).
+    readonly property real requestsInPlaceBelow: 1024
+    readonly property bool requestsInPlace: rail.current === "chat" && chatList.requestsOpen && window.width < requestsInPlaceBelow
     RequestsView {
         id: requestsView
         visible: rail.current === "chat" && chatList.requestsOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        inPlace: window.requestsInPlace
+        listWidth: chatList.width
+        anchors { top: appBanner.bottom; bottom: statusBar.top; left: inPlace ? rail.right : chatList.right; right: parent.right }
         requests: chatList.requests
         onOpenRequest: (id, name) => { requestsView.selectedId = id; backend.selectChat(id, name) }
+        onBack: chatList.requestsOpen = false
     }
     QuickListView {
         id: quickView
@@ -19988,7 +20040,7 @@ Window {
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
             left: conversation.tabExpanded || conversation.channelAttendance ? rail.right : rail.current === "activity" ? activityView.right : chatList.right
-            leftMargin: rail.current === "chat" && (chatList.mentionsOpen || !!chatList.quickOpen) ? mentionsView.paneWidth : rail.current === "chat" && chatList.requestsOpen ? requestsView.paneWidth + 1 : 0 }
+            leftMargin: rail.current === "chat" && (chatList.mentionsOpen || !!chatList.quickOpen) ? mentionsView.paneWidth : rail.current === "chat" && chatList.requestsOpen ? (requestsView.inPlace ? 1 : requestsView.paneWidth + 1) : 0 }
         chatName: backend.currentChatName
         // A group chat you left (Teams keeps it listed): its roster without
         // you, the box disabled with Teams' words.

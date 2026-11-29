@@ -162,15 +162,20 @@ async fn mt_get(client: &TeamsClient, path: &str, caller: &str) -> Result<Value>
         .get(format!("{base}/beta/{path}"))
         .header("x-ms-client-type", "cdlworker")
         .header("x-ms-client-caller", caller);
-    client
+    let text = client
         .middle_tier_auth(req, &token)
         .send()
         .await?
         .error_for_status()
         .with_context(|| format!("People ({caller})"))?
-        .json()
+        .text()
         .await
-        .context("People reply")
+        .context("People reply")?;
+    // (An empty list can come back with no body.)
+    if text.trim().is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(&text).context("People reply")
 }
 
 async fn mt_post(client: &TeamsClient, path: &str, caller: &str, body: &Value) -> Result<Value> {

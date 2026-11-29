@@ -551,10 +551,20 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
 }
 
 /// One run of the POST, with the transport's retries.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PostResult {
-    Delivered { id: String, arrival_ms: i64 },
-    Failed { status: Option<u16>, body: String },
+    /// `url_preview`: the preview found as it went (a send-time preview,
+    /// `url_preview_on_send`), for the message shown until the service's
+    /// copy is read.
+    Delivered {
+        id: String,
+        arrival_ms: i64,
+        url_preview: Option<super::url_preview::UrlPreview>,
+    },
+    Failed {
+        status: Option<u16>,
+        body: String,
+    },
 }
 
 /// The server id from the reply's `Location` (`…/messages/{id}`).
@@ -618,6 +628,7 @@ pub async fn post(o: &Outgoing) -> PostResult {
             Ok(id) if !id.is_empty() => PostResult::Delivered {
                 id,
                 arrival_ms: o.arrival_ms,
+                url_preview: o.url_preview.clone(),
             },
             Ok(_) => PostResult::Failed {
                 status: Some(500),
@@ -650,7 +661,11 @@ pub async fn post(o: &Outgoing) -> PostResult {
                     .and_then(|t| t.as_i64())
                     .unwrap_or(o.arrival_ms);
                 return match id {
-                    Some(id) => PostResult::Delivered { id, arrival_ms },
+                    Some(id) => PostResult::Delivered {
+                        id,
+                        arrival_ms,
+                        url_preview: o.url_preview.clone(),
+                    },
                     // No id: Teams' InvalidResponse.
                     None => PostResult::Failed {
                         status: Some(500),
@@ -806,6 +821,9 @@ pub fn lie_view(o: &Outgoing) -> MessageView {
             .split_once(";messageid=")
             .map(|(_, post)| post.to_string())
             .unwrap_or_default(),
+        // Its link preview (from compose, or found as it went), as the
+        // service's copy will carry it.
+        url_preview: o.url_preview.clone().filter(|p| p.enabled && p.is_valid()),
         ..Default::default()
     }
 }
@@ -998,11 +1016,20 @@ impl Outbox {
     /// Record a run's outcome. Returns whether the queue may go on.
     fn settle(&self, o: &Outgoing, result: PostResult, final_retry: bool, expired: bool) -> bool {
         match result {
-            PostResult::Delivered { id, arrival_ms } => {
+            PostResult::Delivered {
+                id,
+                arrival_ms,
+                url_preview,
+            } => {
                 self.update(&o.client_message_id, |e| {
                     e.state = SendState::Delivered;
                     e.server_id = Some(id);
                     e.arrival_ms = arrival_ms;
+                    // A preview found as it went shows at once (a notes
+                    // chat gets no push of your own message to reload it).
+                    if url_preview.is_some() {
+                        e.url_preview = url_preview;
+                    }
                     e.queued = false;
                     e.pipeline_status = None;
                 });
@@ -1075,7 +1102,11 @@ impl Outbox {
                     None
                 };
                 let result = match copy {
-                    Some((id, arrival_ms)) => PostResult::Delivered { id, arrival_ms },
+                    Some((id, arrival_ms)) => PostResult::Delivered {
+                        id,
+                        arrival_ms,
+                        url_preview: None,
+                    },
                     None => post(&head).await,
                 };
                 let delivered = matches!(result, PostResult::Delivered { .. });
@@ -1092,6 +1123,55 @@ impl Outbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_being_sent_shows_its_link_preview() {
+        let mut o = Outgoing {
+            conversation_id: "48:notes".into(),
+            client_message_id: "1".into(),
+            content: "<p><a href=\"https://example.com/a\">https://example.com/a</a></p>".into(),
+            display_name: "Me".into(),
+            sender_mri: "8:live:.cid.x".into(),
+            compose_time: "2026-01-01T00:00:00.000Z".into(),
+            arrival_ms: 1_767_225_600_000,
+            created_ms: 0,
+            state: SendState::Delivered,
+            pipeline_status: None,
+            failures: 0,
+            queued: false,
+            server_id: Some("1767225600000".into()),
+            quote: None,
+            importance: String::new(),
+            mentions: String::new(),
+            subject: String::new(),
+            title: String::new(),
+            banner_theme: None,
+            banner_image: None,
+            shared_in_main: false,
+            threads_layout: false,
+            ams_references: Vec::new(),
+            blur_hash: Vec::new(),
+            url_preview: None,
+            url_preview_on_send: true,
+            app_card: None,
+            bot_message_back: false,
+            loop_component: None,
+            reply_permission: String::new(),
+            cross_post_channels: Vec::new(),
+        };
+        assert!(lie_view(&o).url_preview.is_none());
+        o.url_preview = Some(super::super::url_preview::UrlPreview {
+            url: "https://example.com/a".into(),
+            title: "Example".into(),
+            description: "An example page".into(),
+            enabled: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            lie_view(&o).url_preview.map(|p| p.title).as_deref(),
+            Some("Example")
+        );
+    }
 
     #[test]
     fn a_new_one_on_one_is_created_with_the_other_person() {
