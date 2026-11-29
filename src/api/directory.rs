@@ -251,6 +251,20 @@ pub fn merged_picture_users(members: &[(String, String)]) -> String {
 /// Whether a Teams free MRI's id (`live:.cid.0ca2…`, `live:skypename`)
 /// is safe in a request path: its kind, a colon, then letters, digits and
 /// `.`, `_`, `-` only.
+/// A Teams free person's Microsoft account picture address, as Teams free
+/// passes it to `profilepicturev2` (`imageUri`, from their profile's
+/// `imageUri`): `https://substrate.office.com/profile/v1.0/users/cid:<CID>/
+/// image/$value?hashKey=''` for an `8:live:.cid.<cid>` MRI.
+pub fn consumer_image_uri(mri: &str) -> Option<String> {
+    let cid = mri.strip_prefix("8:live:.cid.")?;
+    (!cid.is_empty() && cid.len() <= 32 && cid.bytes().all(|b| b.is_ascii_hexdigit())).then(|| {
+        format!(
+            "https://substrate.office.com/profile/v1.0/users/cid:{}/image/$value?hashKey=''",
+            cid.to_ascii_uppercase()
+        )
+    })
+}
+
 pub fn consumer_id_ok(id: &str) -> bool {
     id.split_once(':').is_some_and(|(kind, rest)| {
         !kind.is_empty()
@@ -349,7 +363,18 @@ pub async fn photo(
             crate::identity::work_object_id(&mri).is_some_and(|o| uuid::Uuid::parse_str(o).is_ok())
         };
         anyhow::ensure!(ok, "Not a person's id");
-        format!("{base}/beta/users/{mri}/profilepicturev2?displayname={name}&size=HR196x196")
+        // (A Teams free person's own picture comes only with its Microsoft
+        // account image address, as Teams free asks; without it the
+        // service draws the initials even after Change profile picture.)
+        let image = consumer_image_uri(&mri)
+            .map(|u| {
+                format!(
+                    "&imageUri={}",
+                    url::form_urlencoded::byte_serialize(u.as_bytes()).collect::<String>()
+                )
+            })
+            .unwrap_or_default();
+        format!("{base}/beta/users/{mri}/profilepicturev2?displayname={name}{image}&size=HR196x196")
     } else if owner == PhotoOwner::Consumer {
         let mri = crate::identity::user_mri(id);
         anyhow::ensure!(
@@ -378,11 +403,18 @@ pub async fn photo(
     let req = client.http().get(&url);
     // Teams free's pictures are read with the cookie its middle tier sets
     // (`POST {mt}/beta/imageauth/cookie`); a bearer alone gets 401.
+    // (Since 2026-11 the service also wants the page's origin, as a
+    // browser sends it: the cookie request without one is refused 403
+    // "Cookie will not return as request does not contains origin
+    // information.", the picture 401.)
     let req = if client.is_personal() {
+        let origin = web_origin(&base);
         req.header(
             reqwest::header::COOKIE,
             picture_cookie(client, &base, &token).await?,
         )
+        .header(reqwest::header::ORIGIN, origin.as_str())
+        .header(reqwest::header::REFERER, format!("{origin}/v2/"))
     } else {
         req.bearer_auth(token)
     };
@@ -414,6 +446,7 @@ async fn picture_cookie(client: &TeamsClient, base: &str, token: &str) -> Result
         .http()
         .post(format!("{base}/beta/imageauth/cookie"))
         .header("x-ms-client-type", "web")
+        .header(reqwest::header::ORIGIN, web_origin(base))
         .header(reqwest::header::CONTENT_LENGTH, "0");
     let resp = client
         .middle_tier_auth(req, token)
@@ -432,6 +465,16 @@ async fn picture_cookie(client: &TeamsClient, base: &str, token: &str) -> Result
     Ok(cookie)
 }
 
+/// The web client's origin for a middle tier address
+/// (`https://teams.live.com/api/mt` → `https://teams.live.com`).
+fn web_origin(base: &str) -> String {
+    url::Url::parse(base)
+        .ok()
+        .map(|u| u.origin().ascii_serialization())
+        .filter(|o| o.starts_with("https://"))
+        .unwrap_or_else(|| "https://teams.live.com".to_string())
+}
+
 /// `Set-Cookie` values as one `Cookie` header (their `name=value` parts).
 fn cookie_pairs<'a>(set: impl Iterator<Item = &'a str>) -> String {
     set.filter_map(|c| c.split(';').next())
@@ -444,6 +487,27 @@ fn cookie_pairs<'a>(set: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod group_picture_tests {
     use super::*;
+
+    #[test]
+    fn origin_of_the_middle_tier() {
+        assert_eq!(
+            web_origin("https://teams.live.com/api/mt"),
+            "https://teams.live.com"
+        );
+        assert_eq!(web_origin("not a url"), "https://teams.live.com");
+    }
+
+    #[test]
+    fn consumer_picture_address() {
+        assert_eq!(
+            consumer_image_uri("8:live:.cid.77ac230600c33285").as_deref(),
+            Some(
+                "https://substrate.office.com/profile/v1.0/users/cid:77AC230600C33285/image/$value?hashKey=''"
+            )
+        );
+        assert_eq!(consumer_image_uri("8:live:someone"), None);
+        assert_eq!(consumer_image_uri("8:live:.cid.x/../y"), None);
+    }
 
     #[test]
     fn teams_free_profiles_read_as_short_profiles() {

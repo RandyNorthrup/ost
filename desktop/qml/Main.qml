@@ -11345,7 +11345,7 @@ Window {
             case 1: if (!ready() && ++wait < 60) return; wait = 0; v.view = "all"; log("list", v.stateForTest()); log("menu", v.profileMenuForTest()); cap("list"); break
             case 2: v.openEditNameForTest(); break
             case 3: cap("edit-name"); break
-            case 4: v.openPictureForTest(); break
+            case 4: v.closeEditNameForTest(); v.openPictureForTest(); break
             case 5: cap("picture"); log("picture", pic().stateForTest()); if (!picture) { pic().close(); step = 20; return } pic().choose("file://" + picture); break
             case 6: if (!pic().chosen && !pic().error && ++wait < 10) return; wait = 0; log("chosen", pic().stateForTest()); cap("picture-chosen"); pic().save(); break
             case 7: if (pic().opened && !pic().error && ++wait < 15) return; wait = 0; log("saved", pic().stateForTest()); if (pic().error) { pic().close(); step = 20; return } break
