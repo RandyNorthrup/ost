@@ -37,6 +37,19 @@ import QtQuick.Controls.Basic
 // teams' order and name), your chats (no bots, meetings, hidden or system
 // threads) and your calendar's Teams meetings (upcoming first) with your
 // other meeting chats after them.
+// Each place shows as Teams' picker sections do (`oo` and `or`, Teams web
+// 2026-11-29, docs/spec/store.md §9): the places that can take the app,
+// the one picked when the view opened first, at most 12 of them; three
+// under the place's title with View more (always there), all 12 in View
+// more or while searching. While searching a section is headed by the
+// place ("Channels", "Chats", "Meetings"), has no View more, and the places
+// that can't take the app follow in their own section ("Can't add to the
+// following channels"), at most 12; without a search they aren't shown.
+// Searching also shows Teams' scope pills (8 apart, 16 under the search,
+// 24 tall, 12/16 text, #E8EBFA; picked: brand, white text): one keeps only
+// its place. A search of more than three letters asks Teams' powerbar
+// (800 ms after typing) and adds the chats it suggests, and the 1:1 chats
+// of the people it suggests, after the chats that match.
 Popup {
     id: root
     /// The Store card's app ({id, name, icon, config_url, features}).
@@ -66,6 +79,11 @@ Popup {
     /// "", or the place whose whole list shows (Teams' L2).
     property string expanded: ""
     property var picked: null
+    /// The place picked when the view (the dialog or View more) opened:
+    /// Teams lists it first among its place's rows (its bubbled option).
+    property var bubble: null
+    /// While searching: "" or the place a scope pill keeps.
+    property string scope: ""
     property string query: ""
     property var meetings: []
     readonly property string meetingsTag: "appplaces" + Math.floor(Math.random() * 1e9).toString(36)
@@ -79,7 +97,8 @@ Popup {
     readonly property string chatsTag: meetingsTag + "c"
 
     function show(a) {
-        app = a; expanded = ""; picked = null; query = ""; search.text = ""; cfetIds = []; cfetChecked = false
+        app = a; expanded = ""; picked = null; bubble = null; scope = ""; query = ""; search.text = ""; cfetIds = []; cfetChecked = false
+        found = []; fresh = []; powerQuery = ""
         flick.contentY = 0
         backend.appDetailsLoad(a.id)
         backend.eventsRequest("appPlaceMeetings", meetingsTag, "{}")
@@ -96,6 +115,14 @@ Popup {
                 if (root.picked && root.picked.kind === "chat" && root.cfetIds.indexOf(root.picked.id) >= 0) root.picked = null
                 return
             }
+            if (id === root.searchTag) {
+                try {
+                    const v = JSON.parse(json)
+                    if (v.query !== root.powerQuery) return
+                    root.fresh = root.powerChats(v.people || [], v.chats || [])
+                } catch (e) { }
+                return
+            }
             if (id !== root.meetingsTag) return
             try { const v = JSON.parse(json); root.meetings = v.meetings || [] } catch (e) { root.meetings = [] }
         }
@@ -108,6 +135,69 @@ Popup {
     function searched(list) {
         if (!tokens.length) return list
         return list.map((p, i) => ({ p: p, n: matches([p.name, p.sub]), i: i })).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map(x => x.p)
+    }
+
+    readonly property bool searching: tokens.length > 0
+    /// The places shown: while searching with a pill on, only its place.
+    readonly property var shownKinds: searching && scope && !expanded && kinds.indexOf(scope) >= 0 ? [scope] : kinds
+    function samePlace(a, b) { return !!a && !!b && a.kind === b.kind && a.id === b.id && a.messageId === b.messageId }
+    /// A place's rows as Teams' `oo` makes them: the bubbled place first,
+    /// then those that can (or, `off`, can't) take the app, at most 12.
+    function rowsOf(kind, off) {
+        let l = listOf(kind)
+        if (bubble && bubble.kind === kind && l.some(p => samePlace(p, bubble)))
+            l = [bubble].concat(l.filter(p => !samePlace(p, bubble)))
+        return l.filter(p => !!p.why === !!off).slice(0, 12)
+    }
+
+    // Teams' powerbar step (useGetPowerbarOptions, 800 ms after the search
+    // settles, more than three letters): the chats and the people's 1:1
+    // chats it suggests that the chat list didn't offer, as its `oh` check
+    // lets them (not hidden, yours, no bot, external or meeting chat).
+    // `fresh` are this search's, listed after the matching chats as they
+    // come; `found` are earlier searches', matched like the rest.
+    property var found: []
+    property var fresh: []
+    property string powerQuery: ""
+    readonly property string searchTag: meetingsTag + "s"
+    onQueryChanged: {
+        // (Teams moves a search's suggestions in with the others when the
+        // search changes.)
+        const ids = {}
+        found.forEach(p => { ids[p.id] = true })
+        found = found.concat(fresh.filter(p => !ids[p.id]))
+        fresh = []
+        powerQuery = ""
+        powerDelay.restart()
+    }
+    Timer {
+        id: powerDelay; interval: 800
+        onTriggered: {
+            if (root.query.length <= 3 || !root.places.chat) return
+            root.powerQuery = root.query
+            backend.eventsRequest("appPlaceSearch", root.searchTag, JSON.stringify({ query: root.query }))
+        }
+    }
+    function powerOk(c) {
+        return !!c && !c.isSelf && !c.hidden && !c.unlisted && !c.left && !c.bot && !c.external && !isMeetingChat(c)
+               && !String(c.id).startsWith("48:") && !String(c.peerMri || "").startsWith("28:")
+    }
+    function powerChats(people, ids) {
+        // (Suggested chats the list already offers aren't asked again.)
+        const offered = {}
+        chats.forEach(p => { offered[p.id] = true })
+        const out = [], seen = {}
+        const add = c => { if (powerOk(c) && !seen[c.id]) { seen[c.id] = true; out.push({ kind: "chat", id: c.id, name: c.name || "", sub: "", chat: c, muted: !!c.muted }) } }
+        const byId = {}
+        chatsList.forEach(c => { byId[c.id] = c })
+        const groupChats = ids.filter(id => !offered[id]).map(id => byId[id]).filter(c => !!c)
+        const ones = people.map(m => chatsList.find(c => c.isGroup !== true && String(c.peerMri || "").toLowerCase() === String(m).toLowerCase())).filter(c => !!c)
+        // (One of each at a time, as Teams' picker resolves them.)
+        for (let i = 0; i < Math.max(groupChats.length, ones.length); i++) {
+            if (i < ones.length) add(ones[i])
+            if (i < groupChats.length) add(groupChats[i])
+        }
+        return out
     }
 
     readonly property var teamsList: { try { return JSON.parse(backend.teamsJson || "[]") } catch (e) { return [] } }
@@ -166,9 +256,18 @@ Popup {
         for (const c of chatsList) if (isMeetingChat(c) && !seen[c.id] && !c.hidden) { seen[c.id] = true; out.push({ kind: "meeting", id: c.id, name: c.name || "", sub: "" }) }
         return out
     }
-    function listOf(kind) { return searched(kind === "channel" ? channels : kind === "chat" ? chats : meetingPlaces) }
+    function listOf(kind) {
+        if (kind !== "chat") return searched(kind === "channel" ? channels : meetingPlaces)
+        if (!searching) return chats
+        const ids = {}
+        const out = searched(chats.concat(found.filter(p => !chats.some(c => c.id === p.id))))
+        out.forEach(p => { ids[p.id] = true })
+        return out.concat(fresh.filter(p => !ids[p.id]))
+    }
     function title(kind) { return kind === "channel" ? qsTr("Select a channel") : kind === "chat" ? qsTr("Select a chat") : qsTr("Select a meeting") }
     function heading(kind) { return kind === "channel" ? qsTr("Channels") : kind === "chat" ? qsTr("Chats") : qsTr("Meetings") }
+    /// The section of places that can't take the app (while searching).
+    function offTitle(kind) { return kind === "channel" ? qsTr("Can't add to the following channels") : kind === "chat" ? qsTr("Chats") : qsTr("Can't add to the following meetings") }
     readonly property string placeholder: {
         const k = expanded ? [expanded] : kinds
         if (k.length === 1) return k[0] === "channel" ? qsTr("Search for a channel") : k[0] === "chat" ? qsTr("Search for a chat") : qsTr("Search for a meeting")
@@ -193,7 +292,9 @@ Popup {
         root.useIn(a, p)
     }
 
-    onClosed: { picked = null; expanded = "" }
+    onClosed: { picked = null; expanded = ""; bubble = null; scope = "" }
+    /// View more and Back: the view opens with what's picked first.
+    function openView(kind) { bubble = picked; expanded = kind; flick.contentY = 0 }
 
     // A place's row: the radio, the picture and its names.
     component PlaceRow: Item {
@@ -244,28 +345,30 @@ Popup {
         Accessible.checked: pr.on
     }
 
-    // A place's section: its title, View more and its first three rows.
+    // A place's section: its title, View more and its first three rows
+    // (twelve while searching); `off`, its places that can't take the app.
     component PlaceSection: Column {
         id: ps
         property string kind
-        readonly property var list: root.listOf(kind)
-        visible: list.length > 0
+        property bool off: false
+        readonly property var list: root.rowsOf(kind, off)
+        visible: list.length > 0 && (!off || root.searching)
         width: 456
         Item { width: 1; height: 20 }
         Item {
             width: 456; height: 20
-            Text { width: 360; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: root.title(ps.kind); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+            Text { width: 360; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: ps.off ? root.offTitle(ps.kind) : root.searching ? root.heading(ps.kind) : root.title(ps.kind); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
             Text {
-                visible: ps.list.length > 3
+                visible: !ps.off && !root.searching
                 anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter
                 text: qsTr("View more"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { root.expanded = ps.kind; flick.contentY = 0 } }
+                TapHandler { onTapped: root.openView(ps.kind) }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("View more %1").arg(root.heading(ps.kind))
             }
         }
         Item { width: 1; height: 12 }
-        Repeater { model: ps.list.slice(0, 3); PlaceRow { required property var modelData; place: modelData } }
+        Repeater { model: ps.list.slice(0, root.searching ? 12 : 3); PlaceRow { required property var modelData; place: modelData } }
     }
 
     Flickable {
@@ -358,13 +461,45 @@ Popup {
                 }
                 Timer { id: queryDelay; interval: 300; onTriggered: root.query = search.text }
             }
+            // Searching: Teams' scope pills.
+            Row {
+                id: pills
+                visible: root.searching && !root.expanded
+                x: 32; y: searchBox.y + searchBox.height + 16; spacing: 8
+                Repeater {
+                    model: pills.visible ? root.kinds : []
+                    Rectangle {
+                        id: pill
+                        required property string modelData
+                        readonly property bool on: root.scope === modelData
+                        width: pillText.implicitWidth + 18; height: 24; radius: 12
+                        // (Hovered: #DCE0FA, or the picked one #4F52B2, under a
+                        // #C7C7C7 border; measured in light mode only.)
+                        color: on ? (pillHover.hovered ? theme.brandHover : theme.brandFill)
+                                  : pillHover.hovered && !theme.dark && !theme.highContrast ? "#DCE0FA" : theme.brandTint
+                        border.width: 1; border.color: theme.highContrast ? theme.stroke : pillHover.hovered && !theme.dark ? "#C7C7C7" : color
+                        Text { id: pillText; anchors.centerIn: parent; text: root.heading(pill.modelData); font.family: theme.font; font.pixelSize: 12; color: pill.on ? theme.textOnBrand : theme.text }
+                        HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.scope = pill.on ? "" : pill.modelData }
+                        Accessible.role: Accessible.Button; Accessible.name: pillText.text; Accessible.checkable: true; Accessible.checked: pill.on
+                    }
+                }
+            }
             Column {
                 id: placesCol
                 visible: !root.expanded
-                x: 32; y: searchBox.y + searchBox.height
-                Repeater { model: root.kinds; PlaceSection { required property var modelData; kind: modelData } }
+                x: 32; y: pills.visible ? pills.y + pills.height : searchBox.y + searchBox.height
+                Repeater {
+                    model: root.shownKinds
+                    Column {
+                        id: kindCol
+                        required property string modelData
+                        PlaceSection { kind: kindCol.modelData }
+                        PlaceSection { kind: kindCol.modelData; off: true }
+                    }
+                }
                 Column {
-                    visible: root.tokens.length > 0 && root.kinds.every(k => root.listOf(k).length === 0)
+                    visible: root.searching && root.shownKinds.every(k => root.listOf(k).length === 0)
                     width: 456; topPadding: 40; spacing: 4
                     Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("No results found"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                     Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Check your spelling and spacing or try another search"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
@@ -375,7 +510,8 @@ Popup {
                 id: listCol
                 visible: !!root.expanded
                 x: 32; y: searchBox.y + searchBox.height + 12
-                Repeater { model: root.expanded ? root.listOf(root.expanded) : []; PlaceRow { required property var modelData; place: modelData } }
+                Repeater { model: root.expanded ? root.rowsOf(root.expanded, false) : []; PlaceRow { required property var modelData; place: modelData } }
+                PlaceSection { visible: !!root.expanded && root.searching && list.length > 0; kind: root.expanded; off: true }
             }
         }
     }
@@ -420,7 +556,7 @@ Popup {
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-left-20"; size: 20; color: theme.icon }
             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.expanded = ""; flick.contentY = 0 } }
+            TapHandler { onTapped: root.openView("") }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
         }
         Rectangle {
@@ -439,10 +575,14 @@ Popup {
     // Test hooks.
     function stateForTest() {
         return JSON.stringify({ app: app ? app.name : "", loaded: !!d, short: shortDialog, personal: personal, kinds: kinds, placeholder: placeholder, sub: subText,
-                                sections: kinds.map(k => [k, listOf(k).slice(0, 3).map(p => p.name + (p.sub ? " (" + p.sub + ")" : "") + (p.why ? " [" + p.why + "]" : ""))]),
-                                meetings: meetings.length, picked: picked ? picked.name : "", expanded: expanded, sticky: sticky })
+                                sections: shownKinds.map(k => [k, rowsOf(k, false).slice(0, searching ? 12 : 3).map(p => p.name + (p.sub ? " (" + p.sub + ")" : ""))]),
+                                off: searching ? shownKinds.map(k => [k, rowsOf(k, true).map(p => p.name + " [" + p.why + "]")]) : [],
+                                more: expanded ? rowsOf(expanded, false).map(p => p.name) : [],
+                                meetings: meetings.length, picked: picked ? picked.name : "", expanded: expanded, scope: scope, sticky: sticky })
     }
     function pickForTest(kind, i) { const l = listOf(kind); if (l[i]) picked = l[i]; return picked ? picked.name : "" }
     function scrollForTest(y) { flick.contentY = Math.min(y, Math.max(0, flick.contentHeight - flick.height)) }
     function searchForTest(t) { search.text = t; root.query = t }
+    function expandForTest(kind) { openView(kind) }
+    function scopeForTest(kind) { scope = kind }
 }

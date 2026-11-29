@@ -136,6 +136,105 @@ pub async fn fetch(query: &str, me: &Me, tenant: &str) -> Result<Value> {
     }
 }
 
+/// The Store quick-start dialog's search (Teams' `searchBoxFetchSuggestions`
+/// with no context, captured from Teams web 2026-11-29): the typed powerbar
+/// request without the people-centric dimension, its ids all zeros.
+pub fn app_places_body(query: &str) -> Value {
+    const ZERO: &str = "00000000-0000-0000-0000-000000000000";
+    let mut b = typed_body(query, ZERO, ZERO);
+    if let Some(o) = b.as_object_mut() {
+        o.remove("dataSource");
+    }
+    b["Scenario"] = json!({ "Name": "powerbar" });
+    b
+}
+
+/// Ask the suggestions service as the quick-start dialog's search does.
+pub async fn app_places_fetch(query: &str, me: &Me, tenant: &str) -> Result<Value> {
+    send(
+        &format!("{URL}?scenario=powerbar&setflight={SET_FLIGHT}"),
+        Some(app_places_body(query)),
+        me,
+        tenant,
+    )
+    .await
+}
+
+/// What the quick-start dialog takes from a search reply (its chat options'
+/// powerbar step, `useGetPowerbarOptions` and `useGetChatOptions`): the
+/// suggested chats (the Chats group without the top hits, then the top hits'
+/// chats) and people (the People group without the top hits, then the top
+/// hits' people, by MRI), each once, in that order.
+pub fn app_place_hits(reply: &Value) -> (Vec<String>, Vec<String>) {
+    let mut best: Vec<(String, String)> = Vec::new();
+    for hint in reply["LayoutHints"]["BestMatchSuggestions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        best.push((s(&hint["Group"]), s(&hint["ReferenceId"])));
+    }
+    let suggestions = |group: &str| -> Vec<Value> {
+        reply["Groups"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|g| g["Type"] == group)
+            .flat_map(|g| g["Suggestions"].as_array().cloned().unwrap_or_default())
+            .collect()
+    };
+    let is_best = |group: &str, r: &Value| {
+        best.iter()
+            .any(|(g, id)| g == group && !id.is_empty() && *id == s(&r["ReferenceId"]))
+    };
+    // Best matches in their own order.
+    let best_of = |group: &str| -> Vec<Value> {
+        let all = suggestions(group);
+        best.iter()
+            .filter(|(g, _)| g == group)
+            .filter_map(|(_, id)| all.iter().find(|r| s(&r["ReferenceId"]) == *id).cloned())
+            .collect()
+    };
+    let chat_id = |r: &Value| {
+        (r["ThreadType"] == "Chat")
+            .then(|| s(&r["ThreadId"]))
+            .filter(|t| !t.is_empty())
+    };
+    let person_id = |r: &Value| {
+        let mri = s(&r["MRI"]);
+        if !mri.is_empty() {
+            return Some(mri);
+        }
+        let oid = s(&r["ExternalDirectoryObjectId"]);
+        (!oid.is_empty()).then(|| format!("8:orgid:{oid}"))
+    };
+    let mut chats: Vec<String> = Vec::new();
+    for r in suggestions("Chat")
+        .iter()
+        .filter(|r| !is_best("Chat", r))
+        .chain(best_of("Chat").iter())
+    {
+        if let Some(id) = chat_id(r)
+            && !chats.contains(&id)
+        {
+            chats.push(id);
+        }
+    }
+    let mut people: Vec<String> = Vec::new();
+    for r in suggestions("People")
+        .iter()
+        .filter(|r| !is_best("People", r))
+        .chain(best_of("People").iter())
+    {
+        if let Some(id) = person_id(r)
+            && !people.iter().any(|p| p.eq_ignore_ascii_case(&id))
+        {
+            people.push(id);
+        }
+    }
+    (people, chats)
+}
+
 /// One request to the suggestions service (a POST when there's a body).
 async fn send(url: &str, body: Option<Value>, me: &Me, tenant: &str) -> Result<Value> {
     let token = crate::auth::oauth::access_token_for(SCOPE)
@@ -1599,6 +1698,46 @@ mod tests {
             mail: "me@x.test".into(),
             name: "Ada Lovelace".into(),
         }
+    }
+
+    #[test]
+    fn app_places_body_is_the_dialogs() {
+        let b = app_places_body("Test 2");
+        assert_eq!(b["Scenario"], json!({ "Name": "powerbar" }));
+        assert_eq!(b["Cvid"], "00000000-0000-0000-0000-000000000000");
+        assert_eq!(b["LogicalId"], "00000000-0000-0000-0000-000000000000");
+        assert!(b.get("dataSource").is_none());
+        assert_eq!(b["EntityRequests"][0]["EntityType"], "People");
+        assert_eq!(b["EntityRequests"][0]["Size"], 5);
+        assert_eq!(b["EntityRequests"][2]["EntityType"], "Chat");
+        assert_eq!(b["EntityRequests"][2]["Size"], 5);
+    }
+
+    #[test]
+    fn app_place_hits_take_groups_then_top_hits() {
+        let reply = json!({
+            "Groups": [
+                { "Type": "People", "Suggestions": [
+                    { "ReferenceId": "p1", "MRI": "8:orgid:one", "DisplayName": "One" },
+                    { "ReferenceId": "p2", "ExternalDirectoryObjectId": "two", "DisplayName": "Two" }
+                ] },
+                { "Type": "Chat", "Suggestions": [
+                    { "ReferenceId": "c1", "ThreadId": "19:a@thread.v2", "ThreadType": "Chat" },
+                    { "ReferenceId": "c2", "ThreadId": "19:b@thread.v2", "ThreadType": "Chat" },
+                    { "ReferenceId": "c3", "ThreadId": "19:meeting_x@thread.v2", "ThreadType": "Meeting" }
+                ] },
+                { "Type": "Channel", "Suggestions": [{ "ReferenceId": "h1", "ThreadId": "19:c@thread.tacv2" }] }
+            ],
+            "LayoutHints": { "BestMatchSuggestions": [
+                { "Group": "People", "ReferenceId": "p1" },
+                { "Group": "Chat", "ReferenceId": "c1" },
+                { "Group": "Channel", "ReferenceId": "h1" }
+            ] }
+        });
+        let (people, chats) = app_place_hits(&reply);
+        assert_eq!(people, vec!["8:orgid:two", "8:orgid:one"]);
+        assert_eq!(chats, vec!["19:b@thread.v2", "19:a@thread.v2"]);
+        assert_eq!(app_place_hits(&json!({})), (vec![], vec![]));
     }
 
     #[test]
