@@ -144,8 +144,11 @@ Popup {
             if (id === root.meetingSearchTag) {
                 try {
                     const v = JSON.parse(json)
-                    // (Teams keeps what earlier searches added, as its
-                    // options' state does, until the dialog closes.)
+                    // (Only the latest search's reply counts, as Teams'
+                    // request id check; Teams keeps what earlier searches
+                    // added, as its options' state does, until the dialog
+                    // closes.)
+                    if (v.query !== root.query) return
                     const have = {}
                     root.meetingHits.forEach(h => { have[h.chat_id || h.message_id] = true })
                     root.meetingHits = root.meetingHits.concat((v.meetings || []).filter(h => !have[h.chat_id || h.message_id]))
