@@ -1,11 +1,11 @@
 ---
 id: TASK-0287
 title: 'Personal accounts: test accounts and live protocol capture'
-status: In Progress
+status: To Do
 assignee:
   - '@tperP'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T19:55:00Z'
+updated_date: '2026-11-29T20:17:00Z'
 labels:
   - personal-accounts
 dependencies: []
