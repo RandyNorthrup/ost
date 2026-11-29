@@ -15498,12 +15498,21 @@ Window {
             }
             else if (step === 4) { clipProbe.text = ""; clipProbe.paste(); log("copied", clipProbe.text); log("join url", m.join_url) }
             else if (step === 5) window.openChannelMeeting(channelMeetings.withOrganizer(m), conversation.teamId)
-            else if (step === 9) { log("page", calendarView.openPageForTest()); shot("cmp-page") }
+            else if (step === 9) { log("page", calendarView.openPageForTest()); log("state", form.pageStateForTest()); shot("cmp-page") }
             else if (step === 10) {
+                // (TASK-0384) --rsvp-open: an answered invitation's answer
+                // menu (cmp-rsvp.png); --page-tab=<tab>: that tab (cmp-tab.png);
+                // --remove-place=<name>: that location chip removed and the
+                // update sent.
+                if (args.indexOf("--rsvp-open") >= 0 && form.readOnly) { form.openRsvpForTest(); return step++ }
+                if (arg("page-tab")) { form.openTabForTest(arg("page-tab")); return step++ }
+                if (!form.readOnly && arg("remove-place")) { log("removed", form.removePlaceForTest(arg("remove-place"))); log("state", form.pageStateForTest()); shot("cmp-removed"); form.submitForTest(); log("update sent", arg("remove-place")); return step++ }
                 if (form.readOnly && form.forwardable) form.openForwardForTest()
                 else if (!form.readOnly && arg("edit-title")) { form.typeTitleForTest(arg("edit-title")); form.submitForTest(); log("update sent", arg("edit-title")) }
             }
-            else if (step === 11 && form.readOnly) { log("forward", form.forwardForTest); shot("cmp-forward"); form.typeForwardForTest("ost test") }
+            else if (step === 11 && (args.indexOf("--rsvp-open") >= 0 || arg("page-tab"))) { log("rsvp open", [form.rsvpOpenForTest, form.rsvpItemsForTest]); shot(arg("page-tab") ? "cmp-tab" : "cmp-rsvp") }
+            else if (step === 12 && (args.indexOf("--rsvp-open") >= 0 || arg("page-tab"))) { step = 21 }
+            else if (step === 11 && form.readOnly && !arg("remove-place")) { log("forward", form.forwardForTest); shot("cmp-forward"); form.typeForwardForTest("ost test") }
             else if (step === 13 && form.readOnly) { log("forward search", form.forwardForTest); shot("cmp-forward-search") }
             else if (step === 14 && form.readOnly && arg("forward-to")) form.addForwardForTest(arg("forward-to"), arg("forward-name") || arg("forward-to"))
             else if (step === 15 && form.readOnly) { log("forward picked", form.forwardForTest); shot("cmp-forward-chip") }

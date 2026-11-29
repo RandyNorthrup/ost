@@ -647,6 +647,20 @@ fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
 /// false), and the meeting's SkypeTeamsProperties name you (`uid`). Teams
 /// shows you as the organizer and opens its editable page; the team's
 /// address is kept as `group_address`.
+/// Whether an event's SkypeTeamsProperties put it in a channel (its `cid`
+/// a channel's thread, not a meeting chat's).
+fn in_a_channel(e: &serde_json::Value) -> bool {
+    let props: serde_json::Value = e
+        .pointer("/singleValueExtendedProperties/0/value")
+        .and_then(|v| v.as_str())
+        .and_then(|v| serde_json::from_str(v).ok())
+        .unwrap_or_default();
+    props
+        .get("cid")
+        .and_then(|c| c.as_str())
+        .is_some_and(|c| c.ends_with("@thread.tacv2") || c.ends_with("@thread.skype"))
+}
+
 fn mark_channel_organizer(
     events: &mut [CalendarEvent],
     v: &serde_json::Value,
@@ -1681,9 +1695,15 @@ pub async fn event_detail(
         return personal_event_detail(client, id).await;
     }
     let group = calendar.starts_with("group:");
+    // (Its SkypeTeamsProperties too: a channel meeting's organizer is the
+    // person in its `uid`, not the team Graph names.)
     let path = format!(
-        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay",
-        event_path_in(calendar, id)?
+        "{}?$select=body,attendees,recurrence,onlineMeeting,type,seriesMasterId,createdDateTime,isReminderOn,reminderMinutesBeforeStart,responseRequested,hideAttendees,isAllDay&$expand={}",
+        event_path_in(calendar, id)?,
+        super::tabs::encode_uri_component(&format!(
+            "singleValueExtendedProperties($filter=id eq '{}')",
+            super::channel_meetings::TEAMS_PROPERTY
+        ))
     );
     // (A group calendar's ids are the ones its calendarView gave, not
     // immutable ones.)
@@ -1718,8 +1738,28 @@ pub async fn event_detail(
             .cloned()
             .unwrap_or(serde_json::Value::Null);
     }
+    // A channel meeting (the team is its organizer in Graph): who set it
+    // up, as Teams' Tracking names them.
+    let uid = super::channel_meetings::teams_uid(&v);
+    let oid = crate::identity::work_object_id(&uid).filter(|o| uuid::Uuid::parse_str(o).is_ok());
+    let organizer = if let Some(oid) = oid.filter(|_| in_a_channel(&v)) {
+        let u: serde_json::Value = match client
+            .graph_get(&format!("/users/{oid}?$select=displayName,mail"))
+            .await
+        {
+            Ok(r) => r.json().await.unwrap_or_default(),
+            Err(e) => {
+                tracing::debug!("Channel meeting organizer {oid}: {e:#}");
+                serde_json::Value::Null
+            }
+        };
+        serde_json::json!({ "mri": uid, "name": u["displayName"], "address": u["mail"] })
+    } else {
+        serde_json::Value::Null
+    };
     Ok(serde_json::json!({
         "id": id,
+        "teams_organizer": organizer,
         "body_html": v.pointer("/body/content").and_then(|c| c.as_str()).unwrap_or_default(),
         "attendees": attendees_of(&v),
         "recurrence": recurrence,
@@ -2657,6 +2697,13 @@ pub struct MeetingForm {
     /// Meeting options open, sets the options on it, and Save books it.
     #[serde(default)]
     pub scheduling_event: Option<serde_json::Value>,
+    /// The places as the form lists them (Teams' location chips on a
+    /// channel meeting's page), in order; `None` when the form sends only
+    /// `location`.
+    pub locations: Option<Vec<String>>,
+    /// The rooms (their addresses) the form keeps; with `locations`, a
+    /// room whose chip was removed comes off the meeting.
+    pub rooms: Option<Vec<String>>,
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -3993,7 +4040,8 @@ pub struct TeamEventRef {
 /// title, times (in the form's zone) and all day; the repeat and the
 /// details when they changed; the place; and the people (the loaded ones
 /// the form kept, with their answers and kinds as the form has them, then
-/// the ones it added; you, the team and rooms stay). Show as stays as
+/// the ones it added; you and the team stay, and the rooms whose chips
+/// the form kept). Show as stays as
 /// loaded: Teams greys it on a team event's page.
 fn team_event_changes(
     ev: &mut serde_json::Value,
@@ -4025,21 +4073,34 @@ fn team_event_changes(
             }
         }
     }
-    // (The form hides an online meeting's own "Microsoft Teams Meeting";
-    // emptied, the place goes back to it.)
-    let place = if form.location.is_empty() && form.online {
-        "Microsoft Teams Meeting"
+    if let Some(names) = &form.locations {
+        team_event_places(ev, names, form.online);
     } else {
-        form.location.as_str()
-    };
-    if ev["location"].as_str() != Some(place) {
-        ev["location"] = serde_json::json!(place);
-        ev["meetingLocations"] = if place.is_empty() {
-            serde_json::json!([])
+        // (The form hides an online meeting's own "Microsoft Teams Meeting";
+        // emptied, the place goes back to it.)
+        let place = if form.location.is_empty() && form.online {
+            "Microsoft Teams Meeting"
         } else {
-            serde_json::json!([{ "locationType": "Default", "displayName": place }])
+            form.location.as_str()
         };
+        if ev["location"].as_str() != Some(place) {
+            ev["location"] = serde_json::json!(place);
+            ev["meetingLocations"] = if place.is_empty() {
+                serde_json::json!([])
+            } else {
+                serde_json::json!([{ "locationType": "Default", "displayName": place }])
+            };
+        }
     }
+    // A room whose chip the form removed (Teams' form takes it off the
+    // locations, and so off the meeting).
+    let kept_room = |a: &serde_json::Value| {
+        form.rooms.as_ref().is_none_or(|rooms| {
+            a["address"]
+                .as_str()
+                .is_some_and(|x| rooms.iter().any(|r| r.eq_ignore_ascii_case(x)))
+        })
+    };
     let wanted: Vec<&FormAttendee> = form
         .attendees
         .iter()
@@ -4076,9 +4137,14 @@ fn team_event_changes(
             continue;
         }
         let address = a["address"].as_str().unwrap_or_default();
-        // (The form doesn't list rooms; they stay booked.)
-        let organizer = matches!(a["type"].as_str(), Some("Organizer" | "Resource"))
-            || address.eq_ignore_ascii_case(team_mail);
+        if a["type"].as_str() == Some("Resource") {
+            if kept_room(&a) {
+                people.push(a);
+            }
+            continue;
+        }
+        let organizer =
+            a["type"].as_str() == Some("Organizer") || address.eq_ignore_ascii_case(team_mail);
         if organizer {
             people.push(a);
         } else if let Some(f) = wanted
@@ -4105,6 +4171,51 @@ fn team_event_changes(
         }
     }
     ev["attendees"] = serde_json::Value::Array(people);
+}
+
+/// A team event's places as the form lists them (`names`, Teams' location
+/// chips): unchanged when they are the ones loaded (its `location`, split
+/// at "; "); else the loaded entries kept by name (a room's keeps its
+/// address and kind), the new ones typed in, and `location` their names
+/// joined. None left on an online meeting: its "Microsoft Teams Meeting".
+fn team_event_places(ev: &mut serde_json::Value, names: &[String], online: bool) {
+    let mut names: Vec<&str> = names
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+        .collect();
+    if names.is_empty() && online {
+        names.push("Microsoft Teams Meeting");
+    }
+    let loaded: Vec<&str> = ev["location"]
+        .as_str()
+        .unwrap_or_default()
+        .split(';')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    if loaded == names {
+        return;
+    }
+    let mut pool = ev["meetingLocations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let places: Vec<serde_json::Value> = names
+        .iter()
+        .map(|n| {
+            match pool.iter().position(|l| {
+                l["displayName"]
+                    .as_str()
+                    .is_some_and(|d| d.trim().eq_ignore_ascii_case(n))
+            }) {
+                Some(i) => pool.remove(i),
+                None => serde_json::json!({ "locationType": "Default", "displayName": n }),
+            }
+        })
+        .collect();
+    ev["location"] = serde_json::json!(names.join("; "));
+    ev["meetingLocations"] = serde_json::Value::Array(places);
 }
 
 /// An event's start as the middle tier's `fetchEventContract` takes it
@@ -5300,6 +5411,142 @@ mod older_tests {
         assert_eq!(
             ev["meetingLocations"][0]["displayName"],
             "Microsoft Teams Meeting"
+        );
+    }
+
+    /// A channel meeting's SkypeTeamsProperties put it in a channel; a
+    /// meeting chat's don't.
+    #[test]
+    fn a_channel_meeting_is_told_by_its_thread() {
+        let ev = |cid: &str| serde_json::json!({"singleValueExtendedProperties": [{"value": serde_json::json!({"cid": cid, "uid": "8:orgid:o1"}).to_string()}]});
+        assert!(super::in_a_channel(&ev(
+            "19:ekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1@thread.tacv2"
+        )));
+        assert!(!super::in_a_channel(&ev("19:meeting_MjhjODAx@thread.v2")));
+        assert!(!super::in_a_channel(&serde_json::json!({})));
+    }
+
+    /// The page's location chips: unchanged chips leave the places as
+    /// loaded; removing a room's chip takes the room off the meeting.
+    #[test]
+    fn a_team_update_removes_a_room_chip() {
+        let loaded = serde_json::json!({
+            "location": "Microsoft Teams Meeting; OST Test Room",
+            "meetingLocations": [
+                {"locationType": "Default", "displayName": "Microsoft Teams Meeting"},
+                {"locationType": "ConferenceRoom", "displayName": "OST Test Room", "locationUri": "ost-test-room@scnetsolutions.com"}
+            ],
+            "attendees": [
+                {"address": "ost-test2@scnetsolutions.com", "type": "Optional", "role": "User"},
+                {"address": "ost-test-room@scnetsolutions.com", "name": "OST Test Room", "type": "Resource", "role": "User"}
+            ]
+        });
+        let me = super::Me {
+            name: "OST Test 1".into(),
+            mail: "ost-test1@scnetsolutions.com".into(),
+            mri: "8:orgid:4287e791-1b98-4963-8b94-281c50472683".into(),
+        };
+        let form = |places: &[&str], rooms: &[&str]| super::MeetingForm {
+            subject: "Design review".into(),
+            start: "2026-12-01T14:00:00-08:00".into(),
+            end: "2026-12-01T14:30:00-08:00".into(),
+            online: true,
+            attendees: vec![super::FormAttendee {
+                address: "ost-test2@scnetsolutions.com".into(),
+                name: "OST Test 2".into(),
+                kind: "Optional".into(),
+            }],
+            locations: Some(places.iter().map(|p| p.to_string()).collect()),
+            rooms: Some(rooms.iter().map(|r| r.to_string()).collect()),
+            ..Default::default()
+        };
+        let apply = |f: &super::MeetingForm| {
+            let mut ev = loaded.clone();
+            let changes = super::mt_event(f, &me, Some("OSTTestTeam@scnetsolutions.com")).unwrap();
+            super::team_event_changes(&mut ev, &changes, f, "OSTTestTeam@scnetsolutions.com");
+            ev
+        };
+        let addresses = |ev: &serde_json::Value| -> Vec<String> {
+            ev["attendees"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a["address"].as_str().unwrap().to_string())
+                .collect()
+        };
+        // As loaded: the places and the room stay.
+        let ev = apply(&form(
+            &["Microsoft Teams Meeting", "OST Test Room"],
+            &["ost-test-room@scnetsolutions.com"],
+        ));
+        assert_eq!(ev["meetingLocations"], loaded["meetingLocations"]);
+        assert!(addresses(&ev).contains(&"ost-test-room@scnetsolutions.com".to_string()));
+        // The room's chip removed: its place and the room are gone.
+        let ev = apply(&form(&["Microsoft Teams Meeting"], &[]));
+        assert_eq!(ev["location"], "Microsoft Teams Meeting");
+        assert_eq!(
+            ev["meetingLocations"],
+            serde_json::json!([{"locationType": "Default", "displayName": "Microsoft Teams Meeting"}])
+        );
+        assert_eq!(
+            addresses(&ev),
+            [
+                "ost-test1@scnetsolutions.com",
+                "ost-test2@scnetsolutions.com"
+            ]
+        );
+        // A place added after the loaded ones keeps theirs (the room's kind).
+        let ev = apply(&form(
+            &["Microsoft Teams Meeting", "OST Test Room", "Lobby"],
+            &["ost-test-room@scnetsolutions.com"],
+        ));
+        assert_eq!(
+            ev["location"],
+            "Microsoft Teams Meeting; OST Test Room; Lobby"
+        );
+        assert_eq!(ev["meetingLocations"][1]["locationType"], "ConferenceRoom");
+        assert_eq!(
+            ev["meetingLocations"][2],
+            serde_json::json!({"locationType": "Default", "displayName": "Lobby"})
+        );
+        // Every chip removed: an online meeting's own place.
+        let ev = apply(&form(&[], &[]));
+        assert_eq!(ev["location"], "Microsoft Teams Meeting");
+    }
+
+    /// A place written as one (several names joined by "; ") is read as
+    /// its chips: unchanged chips leave it as it is.
+    #[test]
+    fn joined_places_read_as_chips() {
+        let mut ev = serde_json::json!({
+            "location": "Microsoft Teams Meeting; OST Test Room; Microsoft Teams Meeting; OST Test Room",
+            "meetingLocations": [
+                {"locationType": "Default", "displayName": "Microsoft Teams Meeting"},
+                {"locationType": "Default", "displayName": "OST Test Room"},
+                {"locationType": "Default", "displayName": "Microsoft Teams Meeting; OST Test Room"}
+            ]
+        });
+        let before = ev.clone();
+        let names: Vec<String> = [
+            "Microsoft Teams Meeting",
+            "OST Test Room",
+            "Microsoft Teams Meeting",
+            "OST Test Room",
+        ]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+        super::team_event_places(&mut ev, &names, true);
+        assert_eq!(ev, before);
+        super::team_event_places(&mut ev, &names[..3], true);
+        assert_eq!(
+            ev["location"],
+            "Microsoft Teams Meeting; OST Test Room; Microsoft Teams Meeting"
+        );
+        assert_eq!(ev["meetingLocations"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            ev["meetingLocations"][2],
+            serde_json::json!({"locationType": "Default", "displayName": "Microsoft Teams Meeting"})
         );
     }
 

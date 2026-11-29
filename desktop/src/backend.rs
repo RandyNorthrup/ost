@@ -14728,8 +14728,11 @@ impl qobject::Backend {
             let result = async {
                 let client = TeamsClient::new().await?;
                 let tenant = client.tenant_id().unwrap_or_default();
-                // A chat meeting's own coordinates: message "0".
-                let main = api::breakout_rooms::Coords::new(&tenant, &organizer, &thread, "0")?;
+                // A chat meeting's own coordinates: message "0"; a channel
+                // meeting's its post ("<channel>;messageid=<post>", as
+                // Teams names a channel meeting's thread).
+                let (chat, message) = thread.split_once(";messageid=").unwrap_or((thread.as_str(), "0"));
+                let main = api::breakout_rooms::Coords::new(&tenant, &organizer, chat, message)?;
                 let mut state = breakout_run_at(&action, &args, &main, "").await?;
                 // Teams' card menu ▸ Room options: the room's own Meeting
                 // options page (meetingOptionsUrl, the thread's ":" as "_").
@@ -14749,7 +14752,7 @@ impl qobject::Backend {
                 // meeting roles from the meeting's options (presenters can
                 // manage rooms).
                 let organizer_mri = teams_cli::identity::user_mri(&organizer).to_ascii_lowercase();
-                let members = api::chat_members(&client, &thread).await.unwrap_or_default();
+                let members = api::chat_members(&client, chat).await.unwrap_or_default();
                 let invitees = api::meeting_options::get(&client, &main.tenant, &main.organizer, &main.thread, &main.message)
                     .await
                     .map(|o| o.invitees)

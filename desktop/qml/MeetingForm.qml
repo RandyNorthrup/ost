@@ -86,6 +86,15 @@ Item {
     property bool allDay: false
     property var recurrence: null      // {unit, interval, days, start, end, patternType, …}
     property string location: ""
+    /// Teams' location chips (a channel meeting's page lists each place,
+    /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
+    /// a room with its mailbox (one of the meeting's resources). `location`
+    /// is their names joined by "; ".
+    property var places: []
+    function setPlaces(list) { places = list; location = list.map(p => p.name).join("; ") }
+    /// The page lists its places as chips and sends them (your channel
+    /// meeting's page, Teams' team event form).
+    readonly property bool placesListed: existing && !!channel && !outlookPage
     property bool online: true
     property var channel: null         // {teamId, teamName, channelId, channelName}
     property bool personalInvites: false
@@ -109,6 +118,21 @@ Item {
     property bool paneOpen: true
     property var collapsedTeams: ({})
 
+    /// The page's tabs ([key, label]): Teams for personal use has none of
+    /// its own; a new meeting Details and Scheduling Assistant; a
+    /// meeting's page Chat too; a channel meeting's its meeting tabs: your
+    /// own Chat, Details, Scheduling Assistant, Recap, Attendance, Meeting
+    /// Whiteboard, Breakout rooms, Q&A (winpc as ost-test1, 2026-11-29),
+    /// one read from its team's calendar Chat, Details, Recap, Meeting
+    /// Whiteboard, Q&A (testpc2 as OST Test 2).
+    readonly property var tabNames: backend.personalAccount ? [["Details", qsTr("Details")]]
+        : !existing ? [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
+        : meetingTabs && readOnly ? [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Recap", qsTr("Recap")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")], ["Q&A", qsTr("Q&A")]]
+        : [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
+            .concat(meetingTabs ? [["Recap", qsTr("Recap")], ["Attendance", qsTr("Attendance")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")],
+                                   ["Breakout rooms", qsTr("Breakout rooms")], ["Q&A", qsTr("Q&A")]] : [])
+    readonly property bool meetingTabs: existing && !!channel && !outlookPage && !!event.join_url
+    function openTab(t) { if (t === "Chat") root.openChat(); else root.tab = t }
     readonly property bool existing: mode !== "new"
     /// Your own event's page (not a channel meeting) is Outlook's event
     /// form on Teams desktop (winpc, 2026-11-23/24, CSS px): a 48 px title
@@ -121,8 +145,12 @@ Item {
     /// details are in docs/spec/calendar.md and the parts below). An
     /// invitation's page (someone else's event) is Outlook's reading form:
     /// "<subject> - Meeting - Calendar", the answers in the command bar,
-    /// the fields read-only.
-    readonly property bool outlookPage: existing && !channel
+    /// the fields read-only. A channel meeting in your calendar that you
+    /// were invited to is an invitation like any other (Teams desktop on
+    /// testpc2 as OST Test 2, 2026-11-29: Calendar ▸ View event opens
+    /// Outlook's reading form); your own channel meeting and one read from
+    /// its team's calendar are Teams' channel event page.
+    readonly property bool outlookPage: existing && (!channel || (mode === "view" && !teamCalendarEvent))
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
@@ -130,6 +158,13 @@ Item {
     /// A channel meeting someone else set up (an invitation, or read from
     /// its team's calendar): Teams' page has Copy link and Forward.
     readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel)
+    /// Who set the meeting up: a channel meeting's person (its
+    /// SkypeTeamsProperties' uid, from the detail), not the team Graph
+    /// names; your own page, you.
+    readonly property string organizerName: (detail && detail.teams_organizer && detail.teams_organizer.name) || event.organizer || (mode === "edit" ? me.name : "") || ""
+    /// An invitation you have answered: the answer Outlook's reading form
+    /// shows in place of the answers ("" until you answer).
+    readonly property string outlookAnswer: ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined") })[event.response] || ""
     readonly property bool outlookRead: outlookPage && readOnly
     readonly property bool outlookEdit: outlookPage && !readOnly
     readonly property bool readOnly: mode === "view"
@@ -361,7 +396,8 @@ Item {
     function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") }
     onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(bodyHtml()); loading = was }
 
-    function allMails() { return required.concat(optional).map(p => (p.address || "").toLowerCase()).filter(m => m) }
+    // (and the rooms', whose chips show their free/busy)
+    function allMails() { return required.concat(optional).concat(places.filter(p => p.room)).map(p => (p.address || "").toLowerCase()).filter(m => m) }
     function fmtTime(d) { return theme.fmtTime(d, "h:mm AP") }
     function fmtDate(d) { return theme.fmtDate(d, "M/d/yyyy") }
     // Teams' scheduling form duration: "1d 2h 30m" (its calendar_meeting_
@@ -397,7 +433,7 @@ Item {
         showAs = "Busy"; tab = "Details"; dirty = false
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
-        channelInput.text = ""; locationInput.text = ""
+        channelInput.text = ""; locationInput.text = ""; places = []
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -436,8 +472,11 @@ Item {
         optional = atts.filter(a => a.kind === "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
         showOptional = optional.length > 0
         online = !!ev.join_url
-        location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
         channel = ev.channel_id ? { teamId: ev.team_id || "", teamName: ev.team_name || "", channelId: ev.channel_id, channelName: ev.channel_name || "" } : null
+        // (A channel meeting's page keeps its "Microsoft Teams Meeting" as a
+        // chip, as Teams' form does; Outlook's form hides it.)
+        if (ev.channel_id) setPlaces(placesOf(ev.location, ev.attendees))
+        else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
         recurrenceAtLoad = recurrenceKey(recurrence)
         attendeesAtLoad = attendeeKey()
@@ -461,8 +500,12 @@ Item {
     /// them (your channel meeting read from its team's calendar): its
     /// people as the form edits them, so an update keeps them.
     function takeAttendees(list) {
-        if (mode !== "edit" || dirty || required.length + optional.length > 0) return
+        if (mode !== "edit" || dirty) return
         loading = true
+        // (and the rooms among its places)
+        if (channel && (list || []).some(a => a.kind === "resource")) setPlaces(placesOf(event.location, list))
+        atLoad = Object.assign({}, atLoad, { location: location })
+        if (required.length + optional.length > 0) { loading = false; return }
         const atts = (list || []).filter(a => a.kind !== "resource" && [event.organizer_address, event.group_address].every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
         required = atts.filter(a => a.kind !== "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
         optional = atts.filter(a => a.kind === "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
@@ -470,6 +513,20 @@ Item {
         attendeesAtLoad = attendeeKey()
         loading = false
         availabilityWanted(allMails())
+    }
+    /// The chips of an event's place: its names (the place split at ";"),
+    /// each of its rooms (resources) on the first name that is the room's
+    /// name or address (Teams' form, winpc 2026-11-29: the room's chip, the
+    /// other names alike plain places), then any room it doesn't name.
+    function placesOf(loc, attendees) {
+        const lc = x => String(x || "").trim().toLowerCase()
+        const list = String(loc || "").split(";").map(n => n.trim()).filter(n => n).map(n => ({ name: n, address: "", room: false }))
+        for (const r of (attendees || []).filter(a => a.kind === "resource" && a.address)) {
+            const p = list.find(p => !p.room && (lc(p.name) === lc(r.name) || lc(p.name) === lc(r.address)))
+            if (p) { p.address = r.address; p.room = true }
+            else list.push({ name: r.name || r.address, address: r.address, room: true })
+        }
+        return list
     }
     /// The event turns out to be all day (a team calendar's meeting is
     /// listed without it): all day on its own dates, keeping any edits
@@ -580,6 +637,8 @@ Item {
             attendees: required.map(p => ({ address: p.address, name: p.name, type: "Required" }))
                 .concat(optional.map(p => ({ address: p.address, name: p.name, type: "Optional" }))),
             location: location,
+            locations: placesListed ? places.map(p => p.name) : null,
+            rooms: placesListed ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceChanged,
@@ -632,7 +691,7 @@ Item {
     function alias(mail) { return "(" + ((mail || "").split("@")[0] || "").toUpperCase() + ")" }
     function availability(mail) { return freeBusy[(mail || "").toLowerCase()] || "" }
     function availabilityText(a) { return ({ Free: qsTr("Free"), Busy: qsTr("Busy"), Tentative: qsTr("Tentative"), Oof: qsTr("Away"), WorkingElsewhere: qsTr("Working elsewhere"), Unknown: qsTr("Unknown") })[a] || "" }
-    function availabilityColor(a) { return a === "Free" ? theme.hc("#107C10", "#3FF23F") : a === "Busy" || a === "Oof" ? theme.hc("#C4314B", "#FFFFFF") : a === "Tentative" ? theme.hc("#8764B8", "#FFFFFF") : theme.textSecondary }
+    function availabilityColor(a) { return a === "Free" ? theme.hc(outlookPage ? "#107C10" : "#237B4B", "#3FF23F") : a === "Busy" || a === "Oof" ? theme.hc("#C4314B", "#FFFFFF") : a === "Tentative" ? theme.hc("#8764B8", "#FFFFFF") : theme.textSecondary }
 
     // ── times ───────────────────────────────────────────────────────
     function parseTime(t, base) {
@@ -712,35 +771,76 @@ Item {
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             color: theme.text
         }
+        // The tabs (Teams' form, measured on winpc 2026-11-29: each tab
+        // its name 14/20 with 8 either side, 56.33 tall from 2 down, 6
+        // after the title; the picked one 600 with a 3 px brand line; your
+        // channel meeting's page has Chat, Details, Scheduling Assistant,
+        // Recap, Attendance, Meeting Whiteboard, Breakout rooms and Q&A;
+        // those that don't fit before the buttons go under "+N").
+        FontMetrics { id: tabFont; font.family: theme.font; font.pixelSize: 14 }
+        FontMetrics { id: tabFontSel; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
         Row {
+            id: tabRow
             visible: !root.outlookPage
-            x: titleText.x + titleText.width + 4; height: parent.height
+            x: titleText.x + titleText.width + 6; height: parent.height
+            readonly property var fit: {
+                const names = root.tabNames
+                const sel = Math.max(0, names.map(n => n[0]).indexOf(root.tab))
+                const w = names.map((n, i) => (i === sel ? tabFontSel : tabFont).advanceWidth(n[1]) + 16)
+                const avail = headerButtons.x - tabRow.x - 10
+                if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
+                let budget = avail - tabFont.advanceWidth("+" + names.length) - 4 - w[sel]
+                const shown = [sel]
+                for (let i = 0; i < names.length; i++) {
+                    if (i === sel) continue
+                    if (w[i] > budget) break
+                    budget -= w[i]; shown.push(i)
+                }
+                return shown.sort((a, b) => a - b)
+            }
+            readonly property var hidden: root.tabNames.map((n, i) => i).filter(i => fit.indexOf(i) < 0)
             Repeater {
-                // (Teams for personal use's form has no tabs of its own.)
-                model: backend.personalAccount ? [["Details", qsTr("Details")]]
-                    : root.existing ? [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]] : [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
+                model: tabRow.fit.map(i => root.tabNames[i])
                 Item {
                     id: tabItem
                     required property var modelData
                     readonly property bool on: root.tab === modelData[0]
-                    width: tabLabel.implicitWidth + 24; height: 56; y: 2
+                    width: tabLabel.implicitWidth + 16; height: 56.33; y: 2
                     Text {
                         id: tabLabel
                         anchors.centerIn: parent
                         text: tabItem.modelData[1]
                         font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.on ? Font.DemiBold : Font.Normal
-                        color: tabItem.on || tabHover.hovered ? theme.text : theme.textSecondary
+                        color: tabItem.on || tabHover.hovered ? theme.text : theme.textStrong
                     }
                     Rectangle { visible: tabItem.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 3; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: theme.brand }
                     HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { if (tabItem.modelData[0] === "Chat") root.openChat(); else root.tab = tabItem.modelData[0] } }
+                    TapHandler { onTapped: root.openTab(tabItem.modelData[0]) }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: on
                 }
             }
+            // "+N" (Teams' tab-overflow-button: 14 px #616161, padding 0 2).
+            Item {
+                id: tabMore
+                visible: tabRow.hidden.length > 0
+                y: 2; width: tabMoreText.implicitWidth + 4; height: 56.33
+                Text { id: tabMoreText; x: 2; anchors.verticalCenter: parent.verticalCenter; text: "+" + tabRow.hidden.length; font.family: theme.font; font.pixelSize: 14; color: tabMoreHover.hovered ? theme.text : theme.textSecondary }
+                HoverHandler { id: tabMoreHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: tabMoreMenu.open() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("%1 more tabs.").arg(tabRow.hidden.length)
+                MenuPopup {
+                    id: tabMoreMenu
+                    x: 5; y: parent.height + 5
+                    items: tabRow.hidden.map(i => ({ label: root.tabNames[i][1] }))
+                    onPicked: k => root.openTab(root.tabNames[tabRow.hidden[k]][0])
+                }
+            }
         }
         Row {
+            id: headerButtons
             visible: !root.outlookPage
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -786,9 +886,42 @@ Item {
             anchors.fill: parent; depth: 4; radius: 8; color: theme.surface
             Row {
                 x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                // An answered invitation: one menu with your answer
+                // (Teams' event page on testpc2 as OST Test 2, 2026-11-29:
+                // "✓ Accepted ▾", 112 wide; its menu the other answers, then
+                // RSVP with note and Propose new time).
+                OutlookBarButton {
+                    id: obAnswer
+                    visible: root.outlookRead && !!root.outlookAnswer
+                    icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
+                    iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
+                    label: root.outlookAnswer; chevron: true
+                    onClicked: obAnswerMenu.open()
+                    MenuPopup {
+                        id: obAnswerMenu
+                        y: obAnswer.height + 1
+                        readonly property var answers: [
+                            { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
+                            { r: "Decline", key: "declined", label: qsTr("Decline"), icon: "dismiss-20", iconColor: theme.hc("#A4262C", "#FFFFFF") },
+                            { r: "Follow", key: "following", label: qsTr("Follow"), icon: "calendar-eye-20", iconColor: theme.hc("#881798", "#FFFFFF") },
+                            { r: "Tentative", key: "tentativelyAccepted", label: qsTr("Tentative"), icon: "question-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }
+                        ].filter(a => a.key !== root.event.response)
+                        items: answers.map(a => ({ label: a.label, icon: a.icon, iconColor: a.iconColor }))
+                            .concat([{ label: qsTr("RSVP with note"), icon: "note-20" }])
+                            .concat(root.event.allow_new_time_proposals !== false ? [{ label: qsTr("Propose new time"), icon: "calendar-clock-20" }] : [])
+                        onPicked: i => {
+                            if (i < answers.length) {
+                                const r = answers[i].r
+                                if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
+                                else root.respond(r, true, "", false)
+                            } else if (i === answers.length) rsvpDialog.openFor()
+                            else root.command("owa:Propose new time")
+                        }
+                    }
+                }
                 // An invitation's answers.
                 Repeater {
-                    model: root.outlookRead ? [
+                    model: root.outlookRead && !root.outlookAnswer ? [
                         { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F") },
                         { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF") },
                         { r: "Follow", t: qsTr("Follow"), icon: "calendar-eye-20", c: theme.hc("#881798", "#FFFFFF") }
@@ -803,11 +936,11 @@ Item {
                         }
                     }
                 }
-                OutlookBarButton { visible: root.outlookRead; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-                OutlookBarButton { visible: root.outlookRead && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.command("owa:Propose new time") }
+                OutlookBarButton { visible: root.outlookRead && !root.outlookAnswer; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
+                OutlookBarButton { visible: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.command("owa:Propose new time") }
                 OutlookBarButton {
                     id: obRespMore
-                    visible: root.outlookRead
+                    visible: root.outlookRead && !root.outlookAnswer
                     icon: "chevron-down-20"; accessible: qsTr("More options")
                     onClicked: obRespMoreMenu.open()
                     MenuPopup {
@@ -929,9 +1062,12 @@ Item {
                 OutlookBarButton { visible: !!root.event.join_url; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.command("apps") }
                 ObSep { visible: !!root.event.join_url }
                 OutlookBarButton { icon: "print-20"; accessible: qsTr("Print"); onClicked: root.command("owa:Print") }
+                // (Answered, the bar has room for Save as .ics; otherwise
+                // it waits under ···.)
+                OutlookBarButton { visible: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.command("owa:Save as .ics") }
                 OutlookBarButton {
                     id: obMore
-                    visible: root.outlookRead || !!root.event.join_url
+                    visible: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
                     icon: "more-horizontal-20"; accessible: qsTr("More options")
                     onClicked: obMoreMenu.open()
                     MenuPopup {
@@ -988,26 +1124,6 @@ Item {
                 onClicked: root.addToCalendar()
             }
             Rectangle { visible: root.readOnly && root.teamCalendarEvent; width: 1; height: 20; y: 10; color: theme.divider }
-            // An invitation.
-            Repeater {
-                model: root.readOnly && !root.teamCalendarEvent ? [
-                    { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F"), on: root.event.response === "accepted" },
-                    { r: "Tentative", t: qsTr("Tentative"), icon: "question-circle-20", c: theme.hc("#881798", "#FFFFFF"), on: root.event.response === "tentativelyAccepted" },
-                    { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF"), on: root.event.response === "declined" },
-                    { r: "Follow", t: qsTr("Follow"), icon: "star-20", c: theme.textStrong, on: root.event.response === "following" }
-                ] : []
-                BarButton2 {
-                    id: rsvpBtn
-                    required property var modelData
-                    icon: modelData.icon; iconColor: modelData.c; label: modelData.t; checked: modelData.on
-                    onClicked: {
-                        if (root.isSeries) { seriesMenu.response = modelData.r; seriesMenu.parent = rsvpBtn; seriesMenu.y = rsvpBtn.height; seriesMenu.open() }
-                        else root.respond(modelData.r, true, "", false)
-                    }
-                }
-            }
-            BarButton2 { visible: root.readOnly && !root.teamCalendarEvent; icon: "note-edit-20"; label: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-            Rectangle { visible: root.readOnly && !root.teamCalendarEvent; width: 1; height: 20; y: 10; color: theme.divider }
             BarButton2 { visible: (root.mode === "edit" || root.forwardable) && !!root.event.join_url; icon: "link-20"; label: qsTr("Copy link"); onClicked: root.copyLink() }
             // A channel meeting you're invited to or read from its team's
             // calendar: Forward (Teams desktop on testpc2 as OST Test 2,
@@ -1257,21 +1373,29 @@ Item {
             }
 
             // Attendees (and the organizer line on an invitation)
+            // (Teams' form, measured on winpc 2026-11-29: the required and
+            // the optional people each in a 50 tall box, 4 apart; a person
+            // a 34 tall white pill (radius 15) in a 44 cell, 8 in and 5
+            // down; the optional box starts with "Optional:" (14/500
+            // #616161, 11 in) and has no hint of its own. A channel meeting
+            // read from its team's calendar has no attendee field at all:
+            // Tracking lists the people.)
             Column {
+                id: attendeeField
+                visible: !(root.readOnly && root.teamCalendarEvent)
                 width: parent.width
                 spacing: 4
                 FieldRow {
-                    icon: "person-add-20"; height: Math.max(50, reqFlow.height + 8)
+                    icon: "person-add-20"; height: Math.max(50, reqFlow.height + 6)
                     FieldBox {
                         width: scroller.fieldW; height: parent.height
                         focused: peopleInput.activeFocus
                         Flow {
                             id: reqFlow
-                            x: 8; y: 4; width: parent.width - (root.readOnly ? 16 : 100)
-                            spacing: 4
+                            x: 0; y: 2; width: parent.width - (root.readOnly ? 8 : 92)
                             Repeater {
                                 model: root.required
-                                PersonChip {
+                                FieldPersonChip {
                                     required property var modelData
                                     required property int index
                                     name: modelData.name; mail: modelData.address
@@ -1284,9 +1408,9 @@ Item {
                             TextInput {
                                 id: peopleInput
                                 visible: !root.readOnly && !root.attendeesLocked
-                                width: Math.max(160, reqFlow.width - 8); height: 42
+                                width: Math.max(160, reqFlow.width - reqFlow.rowEnd); height: 44
                                 verticalAlignment: TextInput.AlignVCenter
-                                leftPadding: 4
+                                leftPadding: 12
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = peopleInput; suggest.optionalField = false }
@@ -1294,14 +1418,19 @@ Item {
                                 Keys.onEnterPressed: suggest.pickFirst(peopleInput, false)
                                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.required.length) { root.required = root.required.slice(0, -1); e.accepted = true } }
                                 Accessible.name: qsTr("Add required attendees")
-                                Text { visible: !peopleInput.text && root.required.length === 0; anchors.verticalCenter: parent.verticalCenter; x: 4; text: root.virtualAppointment ? qsTr("Add attendees within my organization") : qsTr("Add required attendees"); color: theme.textSecondary; font: peopleInput.font }
+                                Text { visible: !peopleInput.text && root.required.length === 0; anchors.verticalCenter: parent.verticalCenter; x: 12; text: root.virtualAppointment ? qsTr("Add attendees within my organization") : qsTr("Add required attendees"); color: theme.textSecondary; font: peopleInput.font }
                             }
                             Text {
                                 visible: root.readOnly
-                                height: 42; verticalAlignment: Text.AlignVCenter
-                                text: [root.event.organizer].concat(root.required.map(p => p.name)).filter(n => n).join("; ")
+                                leftPadding: 12
+                                height: 44; verticalAlignment: Text.AlignVCenter
+                                text: [root.organizerName].concat(root.required.map(p => p.name)).filter(n => n).join("; ")
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                             }
+                            // Where the last row of chips ends (the input
+                            // fills the rest of it).
+                            property real rowEnd: 0
+                            onPositioningComplete: rowEnd = root.rowEndIn(reqFlow, peopleInput)
                         }
                         LinkButton {
                             // (no optional attendees in Teams for personal use's form)
@@ -1314,17 +1443,22 @@ Item {
                 }
                 FieldRow {
                     visible: root.showOptional
-                    icon: ""; height: Math.max(50, optFlow.height + 8)
+                    icon: ""; height: Math.max(50, optFlow.height + 6)
                     FieldBox {
                         width: scroller.fieldW; height: parent.height
                         focused: optionalInput.activeFocus
                         Flow {
                             id: optFlow
-                            x: 8; y: 4; width: parent.width - 16
-                            spacing: 4
+                            x: 0; y: 2; width: parent.width - 8
+                            property real rowEnd: 0
+                            onPositioningComplete: rowEnd = root.rowEndIn(optFlow, optionalInput)
+                            Item {
+                                width: optLabel.implicitWidth + 14; height: 44
+                                Text { id: optLabel; x: 11; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Optional:"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium; color: theme.textSecondary }
+                            }
                             Repeater {
                                 model: root.optional
-                                PersonChip {
+                                FieldPersonChip {
                                     required property var modelData
                                     required property int index
                                     name: modelData.name; mail: modelData.address
@@ -1337,9 +1471,9 @@ Item {
                             TextInput {
                                 id: optionalInput
                                 visible: !root.readOnly && !root.attendeesLocked
-                                width: Math.max(160, optFlow.width - 8); height: 42
+                                width: Math.max(160, optFlow.width - optFlow.rowEnd); height: 44
                                 verticalAlignment: TextInput.AlignVCenter
-                                leftPadding: 4
+                                leftPadding: 12
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = optionalInput; suggest.optionalField = true }
@@ -1347,7 +1481,6 @@ Item {
                                 Keys.onEnterPressed: suggest.pickFirst(optionalInput, true)
                                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.optional.length) { root.optional = root.optional.slice(0, -1); e.accepted = true } }
                                 Accessible.name: qsTr("Add optional attendees")
-                                Text { visible: !optionalInput.text && root.optional.length === 0; anchors.verticalCenter: parent.verticalCenter; x: 4; text: qsTr("Add optional attendees"); color: theme.textSecondary; font: optionalInput.font }
                             }
                         }
                     }
@@ -1558,69 +1691,109 @@ Item {
             }
 
             // Location and Online meeting
+            // (Teams' form, a channel meeting's page measured on winpc
+            // 2026-11-29: each place a white chip, 32 tall, radius 4, in a
+            // 42 cell 8 in and 5 down, the cells wrapping 45 apart: the
+            // place's 20 px pin in 32, the name 12/16 #424242 one in and,
+            // under it, "Unknown" 10/16 semibold (a room: its free/busy),
+            // then a 30 wide ✕ (12 px); the field 2 taller than its rows;
+            // "Add location" after the chips, filling the row.)
             FieldRow {
-                icon: "location-20"; height: 50
+                icon: "location-20"; height: locArea.height
+                // (A team calendar's page, read only, writes the place as a
+                // line of text: Teams on testpc2, 2026-11-29.)
                 FieldBox {
-                    width: scroller.fieldW; height: 50
+                    id: locArea
+                    width: scroller.fieldW; height: root.readOnly ? 32 : Math.max(50, layout.rows * 45 + 2)
+                    color: root.readOnly ? "transparent" : theme.inputFilled
                     focused: locationInput.activeFocus
-                    Row {
-                        id: locRowItem
-                        x: 8; height: parent.height
-                        spacing: 8
+                    readonly property bool removable: !root.readOnly
+                    FontMetrics { id: locName; font.family: theme.font; font.pixelSize: 12 }
+                    FontMetrics { id: locSub; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold }
+                    function chipWidth(p) { return 34 + Math.ceil(Math.max(locName.advanceWidth(p.name), locSub.advanceWidth(root.placeStatus(p)))) + (removable ? 30 : 8) }
+                    // The chips' cells and the input's, row by row.
+                    readonly property var layout: {
+                        const w = width, cells = []
+                        let x = 0, y = 0
+                        for (const p of root.places) {
+                            const cw = chipWidth(p) + 10
+                            if (x > 0 && x + cw > w) { x = 0; y += 45 }
+                            cells.push({ x: x, y: y, w: cw - 10 })
+                            x += cw
+                        }
+                        let iw = w - x
+                        if (!root.readOnly && x > 0 && iw < 160) { x = 0; y += 45; iw = w }
+                        return { cells: cells, input: { x: x, y: y, w: iw }, rows: y / 45 + 1 }
+                    }
+                    Text {
+                        visible: root.readOnly && root.places.length > 0
+                        anchors.verticalCenter: parent.verticalCenter; width: parent.width; elide: Text.ElideRight
+                        text: root.location; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    }
+                    Repeater {
+                        model: root.readOnly ? [] : root.places
                         Rectangle {
                             id: locChip
-                            visible: root.location.length > 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: locRow.implicitWidth + (root.readOnly ? 16 : 36); height: 34; radius: 4
+                            required property var modelData
+                            required property int index
+                            readonly property var cell: locArea.layout.cells[index] || { x: 0, y: 0, w: 0 }
+                            x: cell.x + 8; y: cell.y + 5; width: cell.w; height: 32; radius: 4
                             color: theme.surface
-                            Row {
-                                id: locRow
-                                x: 8; anchors.verticalCenter: parent.verticalCenter
-                                spacing: 6
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "location-20"; size: 16; color: theme.textStrong }
-                                Column {
-                                    Text { text: root.location; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                                    Text { text: qsTr("Unknown"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.text }
-                                }
-                            }
+                            FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: locChip.modelData.room ? "conference-room-20" : "location-20"; size: 20; color: theme.textStrong }
+                            Text { x: 33; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; text: locChip.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                            Text { x: 33; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; text: root.placeStatus(locChip.modelData); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                                   color: locChip.modelData.room ? root.availabilityColor(root.availability(locChip.modelData.address)) : theme.textStrong }
                             Item {
-                                visible: !root.readOnly
-                                anchors.right: parent.right; width: 24; height: parent.height
-                                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.textSecondary }
+                                visible: locArea.removable
+                                anchors.right: parent.right; width: 30; height: parent.height
+                                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { root.location = ""; root.markDirty() } }
+                                TapHandler { onTapped: root.removePlace(locChip.index) }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Remove %1").arg(root.location)
+                                Accessible.name: locChip.modelData.room ? qsTr("Remove %1, availability %2").arg(locChip.modelData.name).arg(root.placeStatus(locChip.modelData)) : qsTr("Remove %1").arg(locChip.modelData.name)
                             }
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: locChip.modelData.name
                         }
-                        TextInput {
-                            id: locationInput
-                            // (Outlook's form: its location field, after
-                            // the place.)
-                            parent: root.outlookEdit ? oLocSlot : locRowItem
-                            visible: !root.readOnly
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: root.outlookEdit ? oLocSlot.width - (oLocText.visible ? oLocText.width + 8 : 0) : scroller.fieldW - (locChip.visible ? locChip.width + 8 : 0) - 200
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
-                            clip: true; selectByMouse: true
-                            Keys.onReturnPressed: root.commitLocation()
-                            Keys.onEnterPressed: root.commitLocation()
-                            Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.location) { root.location = ""; root.markDirty(); e.accepted = true } }
-                            onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
-                            Accessible.name: qsTr("Add location")
-                            Text { visible: !locationInput.text && !root.location && !root.outlookPage; text: qsTr("Add location"); color: theme.textSecondary; font: locationInput.font }
+                    }
+                    Item {
+                        id: locSlot
+                        x: locArea.layout.input.x; y: locArea.layout.input.y + 6.33
+                        width: locArea.layout.input.w; height: 30
+                    }
+                    TextInput {
+                        id: locationInput
+                        // (Outlook's form: its location field, after
+                        // the place.)
+                        parent: root.outlookEdit ? oLocSlot : locSlot
+                        visible: !root.readOnly
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: root.outlookEdit ? 0 : 12
+                        width: root.outlookEdit ? oLocSlot.width - (oLocText.visible ? oLocText.width + 8 : 0) : Math.max(0, locSlot.width - 12 - (onlineRow.visible ? onlineRow.width + 24 : 0))
+                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        clip: true; selectByMouse: true
+                        Keys.onReturnPressed: root.commitLocation()
+                        Keys.onEnterPressed: root.commitLocation()
+                        Keys.onPressed: e => {
+                            if (e.key !== Qt.Key_Backspace || text) return
+                            if (root.outlookPage && root.location) { root.location = ""; root.markDirty(); e.accepted = true }
+                            else if (!root.outlookPage && root.places.length) { root.removePlace(root.places.length - 1); e.accepted = true }
                         }
-                        Text {
-                            visible: root.readOnly && !root.location
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("No location added")
-                            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
-                        }
+                        onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
+                        Accessible.name: qsTr("Add location")
+                        Text { visible: !locationInput.text && !root.location && !root.outlookPage; text: qsTr("Add location"); color: theme.textSecondary; font: locationInput.font }
+                    }
+                    Text {
+                        visible: root.readOnly && root.places.length === 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("No location added")
+                        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                     }
                     Row {
                         // (A personal account's meetings are always online.)
+                        id: onlineRow
                         visible: !root.channel && !root.readOnly && !root.virtualAppointment && !backend.personalAccount
-                        anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right; anchors.rightMargin: 12; y: 25 - height / 2
                         spacing: 12
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Online meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                         SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.markDirty() } }
@@ -2511,6 +2684,80 @@ Item {
     property alias graphicsPane: formPane
     property alias accessibilityPane: formPane
 
+    // ── your channel meeting's meeting tabs ─────────────────────────
+    // (Teams' form shows them in its own window, under the header: the
+    // meeting's Recap, its attendance report, its whiteboard, breakout
+    // rooms and Q&A, for the meeting its channel post holds.)
+    readonly property string organizerOid: String((detail && detail.teams_organizer && detail.teams_organizer.mri) || (mode === "edit" ? me.mri || "" : "")).replace(/^8:orgid:/, "")
+    readonly property string meetingThread: event.channel_id || ""
+    readonly property string meetingMessage: event.channel_message_id || ""
+    /// Teams' meeting id for apps: base64 "0#<thread>#<post>".
+    readonly property string meetingIdB64: meetingThread ? Qt.btoa("0#" + meetingThread + "#" + (meetingMessage || "0")) : ""
+    function newGuid() {
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
+    }
+    function qnaUrl() {
+        return "https://web.yammer.com/teamsmeeting/teams-meeting/" + Qt.btoa(JSON.stringify({ _type: "TeamsMeeting", id: meetingIdB64 }))
+            + "?client=teams&qnaAppType=native&meetingTenantId=" + encodeURIComponent(backend.tenantId() || "")
+            + "&entryPoint=meetingDetailsTab&appSessionId=" + newGuid()
+    }
+    function whiteboardUrl() {
+        return "https://app.whiteboard.microsoft.com/meeting?embed=1&meetingTitle=" + encodeURIComponent(event.subject || "").replace(/%20/g, "+")
+            + "&tabStartTime=" + Date.now() + "&correlationId=" + newGuid() + "&culture=en-us&enableReactApp=1"
+            + "&isInitiator=" + (organizerOid === backend.userOid ? 1 : 0) + "&isEduUser=0&meetingId=" + encodeURIComponent(meetingIdB64)
+            + "&teamsEnvV2=prod&client=TeamsModern&userRole=Member&isEU=false&userId=" + encodeURIComponent(backend.userOid)
+            + "&userTenantId=" + encodeURIComponent(backend.tenantId() || "") + "&isNAAEnabled=true"
+    }
+    Rectangle {
+        id: meetingTabPage
+        visible: root.meetingTabs && ["Recap", "Attendance", "Meeting Whiteboard", "Breakout rooms", "Q&A"].indexOf(root.tab) >= 0
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        z: 10
+        color: theme.surface
+        Loader {
+            anchors.fill: parent
+            active: meetingTabPage.visible && root.tab === "Recap"
+            sourceComponent: RecapTab {
+                meeting: true
+                when: theme.fmtDate(root.startAt, "dddd, MMMM d, yyyy") + " " + root.fmtTime(root.startAt) + " -  " + root.fmtTime(root.endAt)
+                // (the organizer's page lists the meeting's Attendance file)
+                hasAttendance: root.mode === "edit"
+                onOpenAttendance: root.tab = "Attendance"
+            }
+        }
+        Loader {
+            anchors.fill: parent
+            active: meetingTabPage.visible && root.tab === "Attendance" && !!root.organizerOid
+            sourceComponent: AttendanceView { thread: root.meetingThread; organizer: root.organizerOid; message: root.meetingMessage }
+        }
+        Loader {
+            anchors.fill: parent
+            active: meetingTabPage.visible && root.tab === "Breakout rooms" && !!root.organizerOid
+            sourceComponent: BreakoutTab { thread: root.meetingThread + (root.meetingMessage ? ";messageid=" + root.meetingMessage : ""); organizer: root.organizerOid }
+        }
+        Loader {
+            id: qnaPage
+            property string url: ""
+            anchors.fill: parent
+            active: meetingTabPage.visible && root.tab === "Q&A"
+            onActiveChanged: if (active && !url) url = root.qnaUrl()
+            sourceComponent: WebApp { showHeader: false; appName: "Q&A"; appId: "5db56dd0-534d-467b-aeda-d622bee2574a"; location: root.event.subject || ""; home: qnaPage.url
+                teamsHost: true; deepNaa: false; hostThread: root.meetingThread; hostContext: ({ entityId: "", subEntityId: "" }) }
+        }
+        Loader {
+            id: whiteboardPage
+            property string url: ""
+            anchors.fill: parent
+            active: meetingTabPage.visible && root.tab === "Meeting Whiteboard"
+            onActiveChanged: if (active && !url) url = root.whiteboardUrl()
+            sourceComponent: WebApp { showHeader: false; appName: "Whiteboard"; appId: "95de633a-083e-42f5-b444-a4295d8e9314"; location: root.event.subject || ""; home: whiteboardPage.url
+                teamsHost: true; deepNaa: false; frameContext: "meetingStage"; hostThread: root.meetingThread; hostContext: ({ entityId: "", subEntityId: "" })
+                meetingBoard: ({ organizer: root.organizerOid, title: root.event.subject || "", params: {
+                    tabStart: Date.now(), correlation: root.newGuid(), initiator: root.organizerOid === backend.userOid, meetingId: root.meetingIdB64,
+                    user: backend.userOid, tenant: backend.tenantId() || "" } }) }
+        }
+    }
+
     // ── Options / Tracking pane ─────────────────────────────────────
     Item {
         id: optionsPane
@@ -2720,48 +2967,65 @@ Item {
                 }
             }
         }
-        // Tracking
+        // Tracking (Teams' form: calv2-sf-tracking-view, measured on winpc
+        // 2026-11-29, from the pane's edge): the organizer (the 32 px
+        // picture at 25, 22 down; the name 14/16 #424242 at 69 and
+        // "Organizer" 12/16 #616161 under it); a #F0F0F0 line at 13, 71
+        // down; then the required people (no heading), "Optional" and
+        // "Rooms" (12/600 #242424 at 23), each person in a 55 tall row
+        // (the picture at 35, the name at 79, their answer under it:
+        // Accepted #237B4B, Declined #C4314B, else #616161), ordered by
+        // answer as Teams sorts them.
         Flickable {
             visible: root.paneOpen && root.existing && !root.outlookPage
-            x: 12; y: 56; width: parent.width - 24; height: parent.height - 56
-            contentHeight: tracking.height
+            y: 40; width: parent.width; height: parent.height - y
+            contentHeight: tracking.height + 12
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
             Column {
                 id: tracking
                 width: parent.width
-                spacing: 8
-                Text { text: qsTr("Organizer"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                TrackRow { name: root.event.organizer || (root.mode === "edit" ? root.me.name : "") || ""; sub: root.mode === "edit" ? qsTr("Organizer") : "" }
-                Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
-                Text {
-                    visible: root.trackPeople.length > 0
-                    text: qsTr("Attendees"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                Item {
+                    width: parent.width; height: 71
+                    Avatar { x: 25; y: 22; size: 32; name: root.organizerName }
+                    Text { x: 69; y: 21; height: 18.67; verticalAlignment: Text.AlignVCenter; text: root.organizerName; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                    Text { x: 69; y: 39.5; height: 16; verticalAlignment: Text.AlignVCenter; text: qsTr("Organizer"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: root.organizerName + ", " + qsTr("Organizer")
                 }
+                Rectangle { x: 13; width: parent.width - 26; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
                 Repeater {
                     model: [
-                        { key: "accepted", label: qsTr("Accepted") },
-                        { key: "tentativelyAccepted", label: qsTr("Tentative") },
-                        { key: "declined", label: qsTr("Declined") },
-                        { key: "following", label: qsTr("Following") },
-                        { key: "none", label: qsTr("No response", "calendar:k65z5m1zz") }
+                        { title: "", people: root.trackSorted(root.trackPeople.filter(p => p.kind !== "optional")) },
+                        { title: qsTr("Optional", "calendar:k3udpyy3u"), people: root.trackSorted(root.trackPeople.filter(p => p.kind === "optional")) },
+                        { title: qsTr("Rooms"), people: root.trackSorted(root.trackRooms) }
                     ]
                     Column {
-                        id: group
+                        id: tgroup
                         required property var modelData
-                        readonly property var members: root.trackPeople.filter(p => root.responseKey(p.response) === modelData.key)
-                        property bool open: true
-                        visible: members.length > 0
+                        visible: modelData.people.length > 0
                         width: parent.width
-                        spacing: 4
-                        Row {
-                            spacing: 6
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: group.open ? "chevron-down-12" : "chevron-right-12"; size: 12; color: theme.textSecondary }
-                            Text { text: qsTr("%1: %2").arg(group.modelData.label).arg(group.members.length); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                            TapHandler { onTapped: group.open = !group.open }
+                        Item {
+                            visible: !!tgroup.modelData.title
+                            width: parent.width; height: visible ? 33.14 : 0
+                            Text { x: 23; y: 15; height: 18.14; verticalAlignment: Text.AlignVCenter; text: tgroup.modelData.title; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                         }
                         Repeater {
-                            model: group.open ? group.members : []
-                            TrackRow { required property var modelData; name: modelData.name || modelData.address; sub: modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required") }
+                            model: tgroup.modelData.people
+                            Item {
+                                id: tperson
+                                required property var modelData
+                                readonly property string answer: root.trackAnswer(modelData.response)
+                                width: parent.width; height: 55
+                                Avatar { visible: tperson.modelData.kind !== "resource"; x: 35; y: 14; size: 32; name: tperson.modelData.name || tperson.modelData.address }
+                                // (a room: its glyph, as Teams' Rooms list draws it)
+                                FluentIcon { visible: tperson.modelData.kind === "resource"; x: 41; y: 20; name: "conference-room-20"; size: 20; color: theme.textStrong }
+                                Text { x: 79; y: 13.17; height: 18.67; verticalAlignment: Text.AlignVCenter; text: tperson.modelData.name || tperson.modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                                Text { x: 79; y: 31.5; height: 16; verticalAlignment: Text.AlignVCenter; text: tperson.answer; font.family: theme.font; font.pixelSize: 12
+                                       color: tperson.modelData.response === "accepted" ? theme.hc("#237B4B", "#3FF23F") : tperson.modelData.response === "declined" ? theme.hc("#C4314B", "#FFFFFF") : theme.textSecondary }
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: (tperson.modelData.name || tperson.modelData.address) + " " + tperson.answer
+                            }
                         }
                     }
                 }
@@ -2769,7 +3033,26 @@ Item {
         }
     }
     readonly property var trackPeople: ((detail && detail.attendees) || event.attendees || [])
-        .filter(a => a.kind !== "resource" && [event.organizer_address, event.group_address].every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
+        // (Teams' channel event page lists who set the meeting up only as
+        // its organizer; Outlook's form among the attendees too.)
+        .filter(a => a.kind !== "resource" && [event.organizer_address, event.group_address, !outlookPage && detail && detail.teams_organizer ? detail.teams_organizer.address : ""]
+            .every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
+    /// The rooms Tracking lists (Teams': the rooms among the places), with
+    /// their answers.
+    readonly property var trackRooms: places.filter(p => p.room).map(p => {
+        const a = ((detail && detail.attendees) || event.attendees || []).find(x => (x.address || "").toLowerCase() === p.address.toLowerCase())
+        return { name: p.name, address: p.address, response: a ? a.response : "", kind: "resource" }
+    })
+    /// Teams' Tracking order: accepted, tentative, declined, no response,
+    /// unknown.
+    function trackSorted(list) {
+        const rank = r => ({ accepted: 2, tentativelyAccepted: 3, declined: 4, notResponded: 5 })[r] || 6
+        return list.map((p, i) => ({ p: p, i: i })).sort((a, b) => rank(a.p.response) - rank(b.p.response) || a.i - b.i).map(x => x.p)
+    }
+    /// An answer as Teams' Tracking words it.
+    function trackAnswer(r) {
+        return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined"), notResponded: qsTr("No response", "calendar:k65z5m1zz") })[r] || qsTr("Unknown")
+    }
     function responseKey(r) { return ["accepted", "tentativelyAccepted", "declined", "following"].indexOf(r) >= 0 ? r : "none" }
     /// Tracking's people as Outlook lists them (searched, sorted).
     readonly property var trackList: {
@@ -2795,11 +3078,28 @@ Item {
 
 
     // ── behaviour ───────────────────────────────────────────────────
+    /// Where a field's last row of chips ends (its input fills the rest).
+    function rowEndIn(flow, input) {
+        let y = 0, end = 0
+        for (const c of flow.children) {
+            if (c === input || !c.visible || c.width <= 0 || c.height <= 0) continue
+            if (c.y > y) { y = c.y; end = 0 }
+            if (c.y === y) end = Math.max(end, c.x + c.width)
+        }
+        return end
+    }
+    /// A place chip's second line: a room's free/busy, else "Unknown"
+    /// (Teams' form has no free/busy for a typed place).
+    function placeStatus(p) { return (p.room ? availabilityText(availability(p.address)) : "") || qsTr("Unknown") }
     function commitLocation() {
         const t = locationInput.text.trim()
         if (!t) return
-        location = t; locationInput.text = ""; markDirty()
+        // (Teams' form adds a chip for each place typed; Outlook's has one.)
+        if (outlookPage) location = t
+        else setPlaces(places.concat([{ name: t, address: "", room: false }]))
+        locationInput.text = ""; markDirty()
     }
+    function removePlace(i) { setPlaces(places.filter((_, j) => j !== i)); markDirty() }
     function wrapSelection(open, close) {
         const s = editor.selectionStart, e = editor.selectionEnd
         if (s === e) { if (open.indexOf("<li>") >= 0) { editor.insert(s, open + close); markDirty() } return }
@@ -3522,6 +3822,22 @@ Item {
     }
 
     // ── harness ─────────────────────────────────────────────────────
+    /// The channel meeting page as drawn (--channel-meeting-page-test).
+    function pageStateForTest() {
+        return { tabs: tabRow.fit.map(i => tabNames[i][0]), moreTabs: tabRow.hidden.map(i => tabNames[i][0]), tab: tab,
+                 attendeeField: attendeeField.visible, optionalLabel: showOptional, required: required.map(p => p.name), optional: optional.map(p => p.name),
+                 places: places.map(p => p.name + (p.room ? " [room " + p.address + ", " + placeStatus(p) + "]" : " [" + placeStatus(p) + "]")),
+                 organizer: organizerName, tracking: { required: trackSorted(trackPeople.filter(p => p.kind !== "optional")).map(p => (p.name || p.address) + ": " + trackAnswer(p.response)),
+                     optional: trackSorted(trackPeople.filter(p => p.kind === "optional")).map(p => (p.name || p.address) + ": " + trackAnswer(p.response)),
+                     rooms: trackRooms.map(p => p.name + ": " + trackAnswer(p.response)) },
+                 outlook: outlookPage, answered: outlookAnswer, bar: primaryLabel, dirty: dirty }
+    }
+    function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
+    /// An answered invitation's response menu (Accepted ▾), opened.
+    function openRsvpForTest() { obAnswer.clicked() }
+    readonly property bool rsvpOpenForTest: obAnswerMenu.opened
+    readonly property var rsvpItemsForTest: obAnswerMenu.items.map(i => i.label)
+    function openTabForTest(t) { openTab(t) }
     function typeTitleForTest(t) { titleInput.text = t; markDirty() }
     function addAttendeeForTest(mail, name) { addPerson({ address: mail, name: name || mail }, false) }
     function setTimesForTest(s, e) { startAt = new Date(s); endAt = new Date(e); markDirty() }
@@ -4622,6 +4938,41 @@ Item {
         Accessible.name: sw.accessible
         Accessible.checked: sw.on
     }
+    // A person in the form's attendee fields (Teams' CalendarPersonaPill,
+    // measured on winpc 2026-11-29): a 44 tall cell, the pill 8 in and 5
+    // down, 34 tall, white, radius 15; the 32 px picture at its start, the
+    // name 12/16 #424242 12 after it and the free/busy 10/16 semibold
+    // under it, then a 30 wide ✕ (11 px).
+    component FieldPersonChip: Item {
+        id: fpc
+        property string name
+        property string mail
+        property string status
+        property color statusColor
+        property bool removable: true
+        signal remove()
+        width: fpcPill.width + 10; height: 44
+        Rectangle {
+            id: fpcPill
+            x: 8; y: 5; height: 34; radius: 15
+            width: 44 + Math.ceil(Math.max(fpcName.implicitWidth, fpcStatus.visible ? fpcStatus.implicitWidth : 0)) + 1 + (fpc.removable ? 30 : 11)
+            color: theme.surface
+            Avatar { x: 0; y: 0; size: 32; name: fpc.name }
+            Text { id: fpcName; x: 44; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; text: fpc.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+            Text { id: fpcStatus; visible: !!fpc.status; x: 44; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; text: fpc.status; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: fpc.statusColor }
+            Item {
+                visible: fpc.removable
+                anchors.right: parent.right; width: 30; height: parent.height
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: theme.text }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: fpc.remove() }
+                Accessible.role: Accessible.Button
+                Accessible.name: fpc.status ? qsTr("Remove %1, availability %2").arg(fpc.name).arg(fpc.status) : qsTr("Remove %1").arg(fpc.name)
+            }
+        }
+        Accessible.role: Accessible.ListItem
+        Accessible.name: fpc.status ? qsTr("%1, availability %2").arg(fpc.name).arg(fpc.status) : fpc.name
+    }
     // A picked person: 32 tall, the avatar, the name (12) over their
     // availability (10/600), a dismiss.
     component PersonChip: Rectangle {
@@ -4756,18 +5107,6 @@ Item {
             y: pd.height + 2
             items: pd.options.map(o => ({ label: o[1], checked: o[0] === pd.value }))
             onPicked: i => pd.chosen(pd.options[i][0])
-        }
-    }
-    component TrackRow: Row {
-        id: tr
-        property string name
-        property string sub
-        spacing: 12
-        Avatar { anchors.verticalCenter: parent.verticalCenter; size: 32; name: tr.name }
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
-            Text { text: tr.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { visible: !!tr.sub; text: tr.sub; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
         }
     }
 }
