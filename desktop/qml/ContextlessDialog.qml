@@ -116,7 +116,8 @@ Popup {
         flick.contentY = 0
         backend.appDetailsLoad(a.id)
         backend.eventsRequest("appPlaceMeetings", meetingsTag, "{}")
-        backend.eventsRequest("appPlaceChats", chatsTag, JSON.stringify({ chats: chatsList.filter(c => c.isGroup === true && !c.hidden && !c.unlisted && !isMeetingChat(c)).map(c => c.id) }))
+        // (Hidden ones too: a search can offer them.)
+        backend.eventsRequest("appPlaceChats", chatsTag, JSON.stringify({ chats: chatsList.filter(c => c.isGroup === true && !c.unlisted && !isMeetingChat(c)).map(c => c.id) }))
         open()
     }
     Connections {

@@ -744,9 +744,12 @@ Item {
                 // More replies than shown: Teams' response summary (a 41 px
                 // row, the 12/16 brand text 18 in and 12 down; measured on
                 // Teams web 2026-11-27), which opens the post's conversation.
+                // (When every reply was deleted the summary names nobody and
+                // Teams' line has no text (733522 `Fs`: no names, no line),
+                // so no row shows.)
                 Item {
                     objectName: "repliesSummary"
-                    visible: card.replies.length > card.shown.length && !root.selecting
+                    visible: card.replies.length > card.shown.length && !root.selecting && root.repliesSummary(card.replies) !== ""
                     width: parent.width; height: visible ? 41 : 0
                     Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
                     Text {
