@@ -34667,7 +34667,7 @@ impl qobject::Backend {
                                 &client,
                                 value["id"].as_str().unwrap_or_default(),
                                 value["source"].as_str().unwrap_or_default(),
-                                value["account"].as_str().unwrap_or_default(),
+                                value["owner"].as_str().unwrap_or_default(),
                                 on,
                             )
                             .await?

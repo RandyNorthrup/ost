@@ -255,19 +255,19 @@ pub fn synced_accounts(v: &Value) -> Vec<Value> {
 /// The change Synced contacts' Remove (`on` false) and Sync (true) send:
 /// `PATCH {mt}/beta/contacts/syncSettings` with the setting turned off or
 /// on (captured on teams.live.com, 2026-11-29).
-pub fn sync_change_body(id: &str, source: &str, account: &str, on: bool) -> Value {
-    json!([{ "accountId": account, "isSyncAllowed": on, "source": source, "id": id }])
+pub fn sync_change_body(id: &str, source: &str, owner: &str, on: bool) -> Value {
+    json!([{ "accountId": owner, "isSyncAllowed": on, "source": source, "id": id }])
 }
 
 /// Synced contacts' Remove or Sync. Teams removes at once (no question)
-/// and, after Sync, pulls the account's contacts in (`GET {mt}/beta/
+/// and, after Sync, pulls that account's contacts in (`GET {mt}/beta/
 /// contacts/sync/outlook?pagesize=300&accountid=…&toscd=true&
 /// enableranking=true`).
 pub async fn set_contact_sync(
     client: &TeamsClient,
     id: &str,
     source: &str,
-    account: &str,
+    owner: &str,
     on: bool,
 ) -> Result<()> {
     anyhow::ensure!(
@@ -278,9 +278,7 @@ pub async fn set_contact_sync(
         "Not a contact sync setting"
     );
     anyhow::ensure!(
-        account.contains('@')
-            && account.len() < 320
-            && !account.contains(['/', '?', '#', '&', ' ']),
+        owner.contains('@') && owner.len() < 320 && !owner.contains(['/', '?', '#', '&', ' ']),
         "Not an account"
     );
     let (base, token) = mt(client).await?;
@@ -291,7 +289,7 @@ pub async fn set_contact_sync(
         .header("x-ms-client-caller", "privacy-settings-container")
         .header("if-match", "")
         .header("content-type", "application/json;charset=UTF-8")
-        .body(sync_change_body(id, source, account, on).to_string());
+        .body(sync_change_body(id, source, owner, on).to_string());
     client
         .middle_tier_auth(req, &token)
         .send()
@@ -299,11 +297,11 @@ pub async fn set_contact_sync(
         .error_for_status()
         .context("Contact sync")?;
     if on {
-        let account: String = url::form_urlencoded::byte_serialize(account.as_bytes()).collect();
+        let owner: String = url::form_urlencoded::byte_serialize(owner.as_bytes()).collect();
         let req = client
             .http()
             .get(format!(
-                "{base}/beta/contacts/sync/outlook?pagesize=300&accountid={account}&toscd=true&enableranking=true"
+                "{base}/beta/contacts/sync/outlook?pagesize=300&accountid={owner}&toscd=true&enableranking=true"
             ))
             .header("x-ms-client-type", "cdlworker")
             .header("x-ms-client-caller", "privacy-settings-container");
