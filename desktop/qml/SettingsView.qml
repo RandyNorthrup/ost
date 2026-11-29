@@ -43,7 +43,7 @@ Rectangle {
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
     /// Synced contacts' Sync or Remove (an account from contactSyncs).
-    function contactSync(a, on) { backend.changeSetting("personal", "contactSync", JSON.stringify({ id: a.id, source: a.source, account: a.account, on: on })) }
+    function contactSync(a, on) { backend.changeSetting("personal", "contactSync", JSON.stringify({ id: a.id, source: a.source, owner: a.account, on: on })) }
     function syncedContactsForTest() { return JSON.stringify(root.pers.contactSyncs || []) }
     function openContactSyncQrForTest() { syncQr.open() }
     function closeContactSyncQrForTest() { syncQr.close() }
