@@ -1,4 +1,5 @@
-//! The Activity feed: Teams' `48:notifications` stream. Each message
+//! The Activity feed: Teams' `48:notifications` stream (a personal
+//! account's is a thread of its own, see [`feed`]). Each message
 //! carries a `properties.activity` record (what happened, who did it,
 //! where, and a preview), which Teams words as "Randy reacted to your
 //! message", "Missed call from Randy", and so on.
@@ -71,20 +72,111 @@ struct Pending {
 
 /// The newest notifications, newest first.
 pub async fn feed(client: &TeamsClient, limit: usize) -> Result<Vec<ActivityItem>> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/48:notifications/messages?pageSize={}&view=msnp24Equivalent",
-        client.chat_service_url(),
-        limit
-    );
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("Activity reply")?;
+    let personal = client.is_personal();
+    let url = if personal {
+        // Teams free keeps the feed in a thread of its own (`19:stream01_…`,
+        // threadType streamofnotifications), made when the first activity
+        // comes; its chat service serves it as `streams/notifications`
+        // (teams.live.com's worker, 2026-11-28).
+        format!(
+            "{}/v1/users/ME/streams/notifications/messages?view=msnp24Equivalent|supportsMessageProperties|supportsExtendedHistory&pageSize={}&startTime=1",
+            client.chat_service_url(),
+            limit
+        )
+    } else {
+        format!(
+            "{}/v1/users/ME/conversations/48:notifications/messages?pageSize={}&view=msnp24Equivalent",
+            client.chat_service_url(),
+            limit
+        )
+    };
+    let resp = if personal {
+        // (no stream yet: nothing has happened to you)
+        match client.chat_get(&url).await {
+            Ok(r) => r,
+            Err(e)
+                if e.chain().any(|c| {
+                    c.downcast_ref::<super::client::HttpError>()
+                        .is_some_and(|h| h.status == 404)
+                }) =>
+            {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(e),
+        }
+    } else {
+        client.chat_get(&url).await?
+    };
+    let text = resp.text().await.context("Activity reply")?;
+    if personal && let Some(id) = stream_of(&text) {
+        note_personal_stream(&id);
+    }
     let mut items = parse_feed(&text);
+    if personal {
+        name_personal_chats(&mut items);
+    }
     resolve(client, &mut items).await;
     Ok(items)
+}
+
+/// A personal account's Activity thread, once known (from its feed or a
+/// push about it).
+static PERSONAL_STREAM: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Remember a personal account's Activity thread.
+pub fn note_personal_stream(id: &str) {
+    if id.starts_with("19:") {
+        *PERSONAL_STREAM.write().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());
+    }
+}
+
+/// The conversation that holds the Activity feed: `48:notifications`, or a
+/// personal account's own thread (None until it is known).
+pub fn feed_conversation(client: &TeamsClient) -> Option<String> {
+    if client.is_personal() {
+        PERSONAL_STREAM
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    } else {
+        Some("48:notifications".to_string())
+    }
+}
+
+/// Whether a pushed conversation is the Activity feed (work's
+/// `48:notifications` or the personal account's thread).
+pub fn is_feed_conversation(id: &str) -> bool {
+    id == "48:notifications"
+        || PERSONAL_STREAM
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_deref()
+            == Some(id)
+}
+
+/// The Activity thread a `streams/notifications` reply came from (each
+/// message names its conversation).
+fn stream_of(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    v.get("messages")?
+        .as_array()?
+        .iter()
+        .find_map(|m| m.get("conversationid")?.as_str())
+        .map(str::to_string)
+}
+
+/// Teams free names where a chat activity happened "Chat with <name>"
+/// (its activity string `Chat with {displayName}` with the person's short
+/// name, seen 2026-11-28); its records don't carry the thread type that
+/// work's "In chat with you" goes by.
+fn name_personal_chats(items: &mut [ActivityItem]) {
+    for it in items.iter_mut() {
+        if !it.context.is_empty() || !it.thread_id.starts_with("19:") || it.actor_name.is_empty() {
+            continue;
+        }
+        let short = it.actor_name.split_whitespace().next().unwrap_or_default();
+        it.context = crate::i18n::tr_id("Chat with %1", "activity:k7dq4zo7i").replace("%1", short);
+    }
 }
 
 /// What a thread tells the feed: its topic, the team and channel names
@@ -440,9 +532,11 @@ pub async fn mark_item_read(client: &TeamsClient, id: &str) -> Result<()> {
     if !id.chars().all(|c| c.is_ascii_digit()) {
         anyhow::bail!("Not a message id");
     }
+    let feed = feed_conversation(client).context("No Activity feed yet")?;
     let url = format!(
-        "{}/v1/users/ME/conversations/48:notifications/messages/{}/properties?name=isread",
+        "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=isread",
         client.chat_service_url(),
+        feed,
         id
     );
     client
@@ -458,7 +552,8 @@ pub async fn mark_item_read(client: &TeamsClient, id: &str) -> Result<()> {
 /// Mark the feed read up to its newest item (Teams does this when the
 /// Activity view is shown).
 pub async fn mark_read(client: &TeamsClient, newest_id: &str) -> Result<()> {
-    super::messages::mark_read(client, "48:notifications", newest_id, newest_id).await
+    let feed = feed_conversation(client).context("No Activity feed yet")?;
+    super::messages::mark_read(client, &feed, newest_id, newest_id).await
 }
 
 /// Parse a `48:notifications/messages` reply.
@@ -783,6 +878,40 @@ mod tests {
         assert_eq!(items[1].thread_id, "19:x@unq.gbl.spaces");
         assert_eq!(items[2].context, "OST call");
         assert!(parse_feed("not json").is_empty());
+    }
+
+    #[test]
+    fn personal_feed_names_its_thread_and_chats() {
+        // teams.live.com's `streams/notifications` reply (2026-11-28).
+        let reply = serde_json::json!({ "messages": [{
+            "conversationid": "19:stream01_t3u@thread.v2",
+            "id": "1795869616309",
+            "properties": {
+                "activity": {"activityType":"reactionInChat","activitySubtype":"like",
+                    "activityTimestamp":"2026-11-28T12:40:15.294Z",
+                    "sourceThreadId":"19:uni01_ru6@thread.v2","sourceMessageId":1795869453021_i64,
+                    "sourceUserId":"8:live:.cid.ca2738c364862c6",
+                    "sourceUserImDisplayName":"OST Personal 2",
+                    "messagePreview":"OST TEST 294 read receipt check 1"},
+                "isread": false
+            }
+        }]})
+        .to_string();
+        assert_eq!(
+            stream_of(&reply).as_deref(),
+            Some("19:stream01_t3u@thread.v2")
+        );
+        assert_eq!(stream_of(r#"{"messages":[]}"#), None);
+        let mut items = parse_feed(&reply);
+        name_personal_chats(&mut items);
+        assert_eq!(items[0].title, "OST Personal 2 reacted to your message");
+        assert_eq!(items[0].context, "Chat with OST");
+        assert_eq!(items[0].thread_id, "19:uni01_ru6@thread.v2");
+        assert!(items[0].unread);
+        note_personal_stream("19:stream01_t3u@thread.v2");
+        assert!(is_feed_conversation("19:stream01_t3u@thread.v2"));
+        assert!(is_feed_conversation("48:notifications"));
+        assert!(!is_feed_conversation("19:uni01_ru6@thread.v2"));
     }
 
     #[test]

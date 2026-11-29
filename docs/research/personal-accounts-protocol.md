@@ -1118,3 +1118,55 @@ OST implements this in `src/api/personal_files.rs`.
 - Note: the support page says photos sent through Media aren't stored in
   OneDrive; the web client does store them there (and in the media store
   for the preview).
+
+## 14. Read receipts, Activity and being found by email (verified 2026-11-28)
+
+Checked for TASK-0294 and TASK-0289 with OST Personal 1 and 2 in two
+isolated headless Chrome profiles on linuxlt (teams.live.com, web client
+`1415/26101516645`), with a network and WebSocket capture that kept only
+token shapes.
+
+- **Read receipts.** Teams free shows "Seen" under your last message in a
+  1:1 chat. When the other person opens the chat their client PUTs its
+  `consumptionhorizon` (`{chatsvc}/v1/users/ME/conversations/<id>/properties?name=consumptionhorizon`,
+  `"<message id>;<now>;<client message id>"`), and within a second your
+  chat socket gets a `/messaging` push: `resourceType` NewMessage with
+  `resource.messagetype` **`ThreadActivity/MemberConsumptionHorizonUpdate`**,
+  `from` the thread itself (`…/contacts/19:uni01_…@thread.v2`),
+  `isactive: false`, and `content` the JSON
+  `{"user":"8:live:…","consumptionhorizon":"…","messageVisibilityTime":…,"version":…}`.
+  The client then reads `GET {chatsvc}/v1/threads/<id>/consumptionhorizons`
+  (both members' horizons, as for work chats) and marks the message Seen.
+  It is not a new message: it leaves the chat's unread state alone.
+- **Reactions** arrive as `MessageUpdate` of the message (its
+  `properties.emotions`) and, for the person reacted to, as an Activity
+  item.
+- **Activity.** Teams free has no `48:notifications` stream. Its feed is a
+  thread of its own, `19:stream01_…@thread.v2` with threadType
+  `streamofnotifications` (`productContext` TFL, `isStickyThread`, the user
+  its only member, Owner), which the service makes when the first activity
+  comes: a ThreadUpdate and a ConversationUpdate for it, then a NewMessage
+  in it whose `properties.activity` is work Teams' activity record
+  (`activityType` reactionInChat, `sourceThreadId`, `sourceMessageId`,
+  `sourceUserId`, `sourceUserImDisplayName`, `messagePreview`, … but no
+  `sourceThreadType`), `from` yourself and `threadtype`
+  streamofnotifications. The web client reads it as
+  `GET {chatsvc}/v1/users/ME/streams/notifications/messages?view=msnp24Equivalent|supportsMessageProperties|supportsExtendedHistory&pageSize=200&startTime=1`
+  (each message names the thread in `conversationid`; the reply's header
+  `threadtype: streamofnotifications`), marks an item read with
+  `isread`, and the feed read with the thread's `consumptionhorizon`. The
+  item reads "OST Personal 2 reacted to your message", the preview, and
+  "Chat with OST" (Teams' `Chat with {displayName}` with the person's
+  short name).
+- **Being found by email (work side, TASK-0289).** Settings ▸ Privacy ▸
+  Manage contact information's email switch posts
+  `{mt}/beta/scd/searchability?ggEnabled=true`
+  `{"msaEmails":[{"address":…,"searchable":true}],"msaPhones":[]}`
+  (`x-ms-client-caller: people-manage-alias-privacy`; 200, empty body), but
+  on both test accounts `users/me` still answers `searchable: false` and
+  the switch shows off again after a reload (tried 2026-11-27 on Teams
+  desktop and twice on 2026-11-28/29 on the web). Privacy ▸ Manage profile ▸
+  email Show (`PATCH {mt}/beta/users/me`
+  `{"msaEmails":[{"address":…,"visibility":"Public"}],"msaPhones":[]}`)
+  does stick (`visibility: "Public"`). Both accounts are adults
+  (`ageGroup` 3; Microsoft's support page says minors can't be found).

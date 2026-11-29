@@ -3,9 +3,9 @@ id: TASK-0289
 title: 'Work accounts: chats with personal-account people'
 status: To Do
 assignee:
-  - '@t289'
+  - '@tperH'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-28T00:31:00Z'
+updated_date: '2026-11-29T16:50:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -70,6 +70,9 @@ Personal-account users can already chat with work users when the tenant allows i
 Built so far: everything in PR #68 (merged 2026-11-27): names/pictures via fetchTflProfiles, 1:1 chats, External UI, disabled calls/share/attach, Block/Accept chat requests (Accept verified live), messages both ways, new chat by Teams ID. Left for AC #2: starting a chat from a typed personal email address, end to end. Teams' external people search returns nothing for both test personal accounts (discoverability on for OST Personal 2 since 2026-11-27 ~14:00); retry when search finds them. Block was built from Teams' code but not run.
 
 2026-11-27: lookup check with a real personal account (Randy's, search only, nothing sent): externalsearchv3 found it from ost-test1, OST Test 2 and OST Test 3 (TflConsumer, 8:live:<skype name> MRI, email visibility Public), and OST's To: box listed it with the External tag. So OST's email lookup works; AC #2 waits only on a test personal account whose email Teams' search returns (both test accounts' emails come back Private or not at all). Never test the chat itself with a real person's account.
+
+- 2026-11-29 (tperH) Retried AC #2. Teams free's email switch (Settings > Privacy > Manage contact information) posts {mt}/beta/scd/searchability {msaEmails:[{address, searchable:true}]} and gets 200, but users/me still answers searchable:false and the switch is off again after a reload, on both OST Personal 1 and 2 (tried on the web 2026-11-28 and 2026-11-29; the 2026-11-27 Teams desktop attempt had reverted the same way). Both accounts are adults (ageGroup 3). Showing the email on the profile card (PATCH users/me visibility Public) does stick but doesn't make it searchable: OST Test 3's new chat To: box (--external-search-test on linuxlt, build 4443f78e) still gave 'No people found' for both addresses (externalsearchv3 []). Personal 2's email was set back to Hide; nothing else changed. Details in protocol doc §14.
+- Left for AC #2: unchanged. OST's search > External row > sticky thread path is built and was verified from the found-person step (by MRI) and with a real discoverable account's lookup; only an end-to-end run from a typed test address is missing, and it needs a personal test account whose email Microsoft lets be searchable (the switch doesn't persist on these new accounts; a different or older account, or Microsoft support, may be needed).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
