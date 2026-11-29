@@ -1,11 +1,11 @@
 ---
 id: TASK-0287
 title: 'Personal accounts: test accounts and live protocol capture'
-status: In Progress
+status: To Do
 assignee:
   - '@tperG'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T16:20:00Z'
+updated_date: '2026-11-29T17:11:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -23,7 +23,7 @@ Teams for personal use (personal Microsoft accounts: outlook.com, hotmail, live.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every item of 'Must verify live' in personal-accounts-protocol.md is confirmed or corrected from captures, and the doc marks each as verified
+- [x] #1 Every item of 'Must verify live' in personal-accounts-protocol.md is confirmed or corrected from captures, and the doc marks each as verified
 - [ ] #2 Every item of 'Verify on real Teams' in personal-accounts-features.md is checked on winpc's Teams desktop with a personal account next to ost-test1, with screenshots kept outside the repo
 - [x] #3 The test tenant's setting for chat with personal accounts (AllowTeamsConsumer) is known, and enabled if it is off
 - [x] #4 Two personal test accounts exist (created or signed in by an agent or the user) and are recorded in ~/coding/.secrets/creds.md
@@ -52,6 +52,10 @@ Teams for personal use (personal Microsoft accounts: outlook.com, hotmail, live.
 
 Reopened 2026-11-27 (Codex review on PR #51): AC #1 and #2 are not fully met.
 Built so far: all AC #3/#4 work done; protocol doc items verified or corrected except consumer SDES acceptance (needs consumer calling code, TASK-0298); features doc verified except: meeting warning/end at 60 min with 2+ people present, personal-to-personal chat request (Teams answered NotFound for both personal emails), delivery of a file message from headless Chrome, the 20-person limit for calls from a chat (needs more accounts), opening a pasted teams.live.com/meet link in Teams desktop, and the group-chat QR code. See PR #46 docs.
+
+- 2026-11-29 (tperG): AC #1 done: every item of protocol doc §7 is now Verified/Corrected/Not needed. Item 10 (calling) settled: OST's consumer calls use the browser dialect (DTLS-SRTP, BUNDLE), which consumer 1:1 calls, group chat calls and meetings accepted live; an SDES offer was never needed or tried. Item 12 (OneDrive) points to §13's captured send.
+- Features doc: item 8 (60-minute limit) verified with two people present: no warning, no end after 27 h 24 min (§10.4); item 12 (invites) group chat link checked on the web (Invite others to chat ▸ Share link, Invite via link dialog with Allow join via link; no QR code on the web).
+- Still open for AC #2 (why): 7, opening a pasted teams.live.com/meet link in Teams desktop, and the desktop's group chat QR code (testpc2's Teams desktop holds OST Personal 2 but the shared-PC rules say its windows aren't to be touched, and winpc's Teams is ost-test1 and must be left as found); 9, a personal-to-personal chat request (the two accounts are already contacts and email search answered NotFound); 10, delivery of a personal user's file message to a work user; 13, a subscribed (Microsoft 365) account (none exists).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

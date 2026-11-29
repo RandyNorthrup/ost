@@ -1,11 +1,11 @@
 ---
 id: TASK-0298
 title: 'Personal accounts: Meet app, calendar and meeting links'
-status: In Progress
+status: Done
 assignee:
   - '@tperG'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T16:20:00Z'
+updated_date: '2026-11-29T17:11:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -24,7 +24,7 @@ The Meet app creates meeting links, schedules meetings, joins with an ID and lis
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The Meet app works as in Teams desktop for a personal account
+- [x] #1 The Meet app works as in Teams desktop for a personal account
 - [x] #2 The Calendar shows what Teams shows for a personal account (Outlook.com events or Teams meetings, as verified) with Meet now and New meeting
 - [x] #3 teams.live.com/meet links open in OST, from any account
 <!-- AC:END -->
@@ -53,4 +53,12 @@ Built so far: OST takes teams.live.com/meet, meetup-join and fqdn=teams.live.com
 - Live (--personal-meet-test, PR #84): the Meet app listed 4 links (made on the web, by Meet now and here) and Create a meeting link added one; the calendar toolbar had Join with an ID, Meet now and New meeting; New meeting showed "With your current Teams plan, you get up to 60 minutes per meeting with up to 100 participants." (Facilitator, channel, agenda and Scheduling Assistant left out for a personal account; the Options pane is still the work one). Event page, save and Cancel meeting go through the middle tier (GET/PUT/DELETE v2.0/me/calendars/events/{objectId}, captured; unit-tested, not run from OST).
 
 Built so far (PR #84): AC #2 and #3 done. Left for AC #1: Meet ▸ Calls opens OST's Calls app (Teams free's recent-calls list wasn't captured), and the Meet app's Join and Share link weren't clicked live (they use the checked join path); the New meeting form's Options pane should offer only Bypass lobby and Share screen.
+
+- 2026-11-29 (tperG): Meet ▸ Calls captured (protocol doc §10.6) and built: Recent calls (1:1 calls only, as Teams free's showGroupCalls false; picture, name, direction arrow and duration or red Missed call, time today or date, Call, More options: Chat, Block user, Remove from view) from the call log. Live (--personal-meet2-test): Recent calls listed 6-8 calls matching Teams' list; Share link copied the card's link; Join opened the pre-join and connected; New meeting ▸ Meeting options (Teams free's dialog), Save, event page edit and Cancel meeting all went through.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The Meet app for personal accounts as Teams for personal use: Meeting links (create, Join, Share link), Join with a meeting ID, Schedule a meeting and Calls (Recent calls, 1:1 only); the calendar through Teams free's middle tier with Meet now and New meeting (Meeting options as Teams free); teams.live.com links joined in the personal account. All checked live (PR #84 and this PR).
+<!-- SECTION:FINAL_SUMMARY:END -->
