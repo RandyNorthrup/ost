@@ -990,11 +990,12 @@ pub async fn context(
 pub async fn meeting_board(
     client: &TeamsClient,
     thread: &str,
+    message: &str,
     organizer_oid: &str,
     title: &str,
 ) -> Result<String> {
     let (base, token) = super::tabs::middle_tier(client).await?;
-    let q = board_query(client, thread, organizer_oid);
+    let q = board_query(client, thread, message, organizer_oid);
     let v: serde_json::Value = client
         .http()
         .get(format!(
@@ -1067,7 +1068,7 @@ pub async fn save_meeting_annotation_board(
         .http()
         .post(format!(
             "{base}/beta/meetings/annotation?{}",
-            board_query(client, thread, organizer_oid)
+            board_query(client, thread, "0", organizer_oid)
         ))
         .bearer_auth(&token)
         .json(&url)
@@ -1125,11 +1126,19 @@ pub fn shared_board_frame_url(
     Some(u.to_string())
 }
 
-fn board_query(client: &TeamsClient, thread: &str, organizer_oid: &str) -> String {
+/// A meeting's coordinates: its thread and post ("0" for a meeting chat; a
+/// channel meeting's post id).
+fn board_query(client: &TeamsClient, thread: &str, message: &str, organizer_oid: &str) -> String {
     let e = super::tabs::encode_uri_component;
+    let message = if !message.is_empty() && message.bytes().all(|b| b.is_ascii_digit()) {
+        message
+    } else {
+        "0"
+    };
     format!(
-        "threadId={}&messageId=0&organizerId={}&tenantId={}",
+        "threadId={}&messageId={}&organizerId={}&tenantId={}",
         e(thread),
+        message,
         e(&crate::identity::user_mri(organizer_oid)),
         e(&client.tenant_id().unwrap_or_default())
     )
@@ -1168,6 +1177,7 @@ pub fn board_url_to_save(url: &str) -> Option<String> {
 pub async fn save_meeting_board(
     client: &TeamsClient,
     thread: &str,
+    message: &str,
     organizer_oid: &str,
     url: &str,
 ) -> Result<()> {
@@ -1177,7 +1187,7 @@ pub async fn save_meeting_board(
         .http()
         .post(format!(
             "{base}/beta/meetings/v2/whiteboard?{}",
-            board_query(client, thread, organizer_oid)
+            board_query(client, thread, message, organizer_oid)
         ))
         .bearer_auth(&token)
         .json(&url)

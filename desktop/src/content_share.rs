@@ -294,7 +294,7 @@ impl qobject::Backend {
                     api::app_host::save_meeting_annotation_board(&client, &thread, &organizer, &url)
                         .await
                 } else {
-                    api::app_host::save_meeting_board(&client, &thread, &organizer, &url).await
+                    api::app_host::save_meeting_board(&client, &thread, "0", &organizer, &url).await
                 }
             }
             .await;
@@ -850,7 +850,8 @@ async fn start_content(
         // Teams' WhiteboardProvider: the meeting's own board (fluidboard),
         // with who started it and when.
         "whiteboard" => {
-            let meeting = api::app_host::meeting_board(&client, &thread, &organizer, title).await?;
+            let meeting =
+                api::app_host::meeting_board(&client, &thread, "0", &organizer, title).await?;
             let url = format!(
                 "{meeting}{}initiatorId={me_oid}&initiatorTimestamp={now}",
                 if meeting.contains('?') { "&" } else { "?" }

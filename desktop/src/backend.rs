@@ -27088,7 +27088,7 @@ impl qobject::Backend {
                 // (Teams' fluidboard), and keeping the board Whiteboard
                 // reports (changeWhiteboardUrl).
                 "board" => {
-                    let r = async { api::app_host::meeting_board(&TeamsClient::new().await?, &thread, &s("organizer"), &s("title")).await }.await;
+                    let r = async { api::app_host::meeting_board(&TeamsClient::new().await?, &thread, &s("message"), &s("organizer"), &s("title")).await }.await;
                     match r {
                         Ok(u) => json!({ "url": u }).to_string(),
                         Err(e) => {
@@ -27098,7 +27098,7 @@ impl qobject::Backend {
                     }
                 }
                 "saveBoard" => {
-                    let r = async { api::app_host::save_meeting_board(&TeamsClient::new().await?, &thread, &s("organizer"), &s("url")).await }.await;
+                    let r = async { api::app_host::save_meeting_board(&TeamsClient::new().await?, &thread, &s("message"), &s("organizer"), &s("url")).await }.await;
                     if let Err(e) = &r {
                         tracing::warn!("saving the meeting board for {thread} failed: {}", short_error(e));
                     }

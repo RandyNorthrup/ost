@@ -1737,8 +1737,11 @@ Item {
                     FontMetrics { id: locSub; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold }
                     function chipWidth(p) { return 34 + Math.ceil(Math.max(locName.advanceWidth(p.name), locSub.advanceWidth(root.placeStatus(p)))) + (removable ? 30 : 8) }
                     // The chips' cells and the input's, row by row.
+                    // (A new meeting's Online meeting switch sits at the
+                    // right of the first row: the chips and the input keep
+                    // clear of it.)
                     readonly property var layout: {
-                        const w = width, cells = []
+                        const w = width - (onlineRow.visible ? onlineRow.width + 24 : 0), cells = []
                         let x = 0, y = 0
                         for (const p of root.places) {
                             const cw = chipWidth(p) + 10
@@ -1794,7 +1797,7 @@ Item {
                         visible: !root.readOnly
                         anchors.verticalCenter: parent.verticalCenter
                         x: root.outlookEdit ? 0 : 12
-                        width: root.outlookEdit ? oLocSlot.width - (oLocText.visible ? oLocText.width + 8 : 0) : Math.max(0, locSlot.width - 12 - (onlineRow.visible ? onlineRow.width + 24 : 0))
+                        width: root.outlookEdit ? oLocSlot.width - (oLocText.visible ? oLocText.width + 8 : 0) : Math.max(0, locSlot.width - 12)
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                         clip: true; selectByMouse: true
                         Keys.onReturnPressed: root.commitLocation()
@@ -2778,7 +2781,8 @@ Item {
             onActiveChanged: if (active) url = root.whiteboardUrl()
             sourceComponent: WebApp { showHeader: false; appName: "Whiteboard"; appId: "95de633a-083e-42f5-b444-a4295d8e9314"; location: root.event.subject || ""; home: whiteboardPage.url
                 teamsHost: true; deepNaa: false; frameContext: "meetingStage"; hostThread: root.meetingThread; hostContext: ({ entityId: "", subEntityId: "" })
-                meetingBoard: ({ organizer: root.organizerOid, title: root.event.subject || "", params: {
+                // (the channel post holds the meeting: its board goes by it)
+                meetingBoard: ({ organizer: root.organizerOid, message: root.meetingMessage, title: root.event.subject || "", params: {
                     tabStart: Date.now(), correlation: root.newGuid(), initiator: root.organizerOid === backend.userOid, meetingId: root.meetingIdB64,
                     user: backend.userOid, tenant: backend.tenantId() || "" } }) }
         }
