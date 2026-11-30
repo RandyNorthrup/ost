@@ -544,6 +544,9 @@ Item {
             root.personalAnswer = null
             if (!error && a.response && personalLayer.visible && personalPage.event && personalPage.event.id === a.id && !personalPage.editing)
                 personalPage.event = Object.assign({}, personalPage.event, { response: a.response })
+            // (and the card, still open on Accept and Tentative)
+            if (!error && a.response && personalPeek.visible && personalPeek.ev.id === a.id)
+                personalPeek.ev = Object.assign({}, personalPeek.ev, { response: a.response })
         }
         if (op === "detail" && !error && formLayer.visible && form.event && r.id === form.event.id) {
             // A team calendar's meeting invites the team itself: Teams'
@@ -2058,6 +2061,10 @@ Item {
             const e = root.events.find(x => x.id === personalPage.event.id)
             if (e && e.response !== personalPage.event.response) personalPage.event = Object.assign({}, personalPage.event, { response: e.response })
         }
+        if (personalPeek.visible && personalPeek.ev.id) {
+            const e = root.events.find(x => x.id === personalPeek.ev.id)
+            if (e && e.response !== personalPeek.ev.response) personalPeek.ev = Object.assign({}, personalPeek.ev, { response: e.response })
+        }
     }
     /// Your meeting's attendee tracking line on the card, as Outlook's
     /// peek writes it (its AttendeeTrackingDetails): one or two attendees
@@ -3548,7 +3555,9 @@ Item {
             onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
             onUpgradeRequested: root.upgradeRequested()
             // An invitee's RSVP, Remove from calendar and Open meeting chat.
-            onRespond: response => root.personalRespond(personalPage.event, response)
+            // (Decline takes the event off the calendar: Teams free's page
+            // goes back to the calendar at once.)
+            onRespond: response => { const e = personalPage.event; if (response === "Decline") personalLayer.visible = false; root.personalRespond(e, response) }
             onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
             onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
             // Save goes back to the calendar, as Teams' does.
@@ -3574,8 +3583,9 @@ Item {
         root.personalAnswer = { id: e.id, response: ({ Accept: "accepted", Tentative: "tentativelyAccepted", Decline: "declined" })[response] || "" }
         root.calendarAction("respond", JSON.stringify({ id: e.id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
     }
-    /// Remove from calendar (an invitee's cancelled meeting), by iCalUID.
-    function personalRemove(e) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", icalUid: e.ical_uid || "" })) }
+    /// Remove from calendar (an invitee's cancelled meeting): the page's by
+    /// iCalUID (and Teams' toast), the card's by objectId.
+    function personalRemove(e, card) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", icalUid: e.ical_uid || "", card: !!card })) }
     // Teams for personal use's event card (teams.live.com, 2026-11-29): 290
     // wide, radius 8: "My calendar" (14, #616161) with Expand (open the
     // page) at the right, the title 20/28 semibold, the day and times (14,
@@ -3592,6 +3602,14 @@ Item {
         property var ev: ({})
         readonly property bool cancelled: !!ev.is_cancelled
         readonly property bool invitee: !!ev.id && !ev.is_organizer
+        readonly property bool inviteeLocation: invitee && !!ev.location
+        readonly property bool inviteeLink: invitee && !!ev.join_url && !cancelled
+        readonly property bool inviteeRows: inviteeLocation || inviteeLink
+        function pickForTest(i) { ppRsvp.pickForTest(i) }
+        function removeForTest() { const e = ev; close(); root.personalRemove(e, true) }
+        function stateForTest() { return { open: visible, subject: ev.subject || "", rsvp: ppRsvp.visible ? personalPage.rsvpLabel(ppRsvp.answer) : "",
+                                           rsvpIcon: ppRsvp.visible ? personalPage.rsvpIcon(ppRsvp.answer) : "", remove: ppRemove.visible,
+                                           location: inviteeLocation ? ev.location : "", link: inviteeLink } }
         function show(e, item) {
             ev = e
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
@@ -3667,10 +3685,14 @@ Item {
                     HoverHandler { id: ppRsvpHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { ppRsvpMenu.x = 0; ppRsvpMenu.y = ppRsvp.height + 4; ppRsvpMenu.open() } }
                     Accessible.role: Accessible.Button; Accessible.name: personalPage.rsvpLabel(ppRsvp.answer)
+                    function pickForTest(i) { ppRsvpMenu.picked(i) }
                     MenuPopup {
                         id: ppRsvpMenu
-                        items: [{ label: qsTr("Accept"), icon: "checkmark-circle-20" }, { label: qsTr("Tentative"), icon: "question-circle-20" }, { label: qsTr("Decline"), icon: "dismiss-circle-20" }]
-                        onPicked: i => { const e = personalPeek.ev; personalPeek.close(); root.personalRespond(e, ["Accept", "Tentative", "Decline"][i]) }
+                        items: [{ label: qsTr("Accept"), icon: "checkmark-20" }, { label: qsTr("Tentative"), icon: "question-20" }, { label: qsTr("Decline"), icon: "dismiss-20" }]
+                        // (Teams free's card stays open on Accept and
+                        // Tentative and names the answer once it is saved;
+                        // Decline takes the event off the calendar.)
+                        onPicked: i => { const e = personalPeek.ev, r = ["Accept", "Tentative", "Decline"][i]; if (r === "Decline") personalPeek.close(); root.personalRespond(e, r) }
                     }
                 }
                 Rectangle {
@@ -3681,11 +3703,53 @@ Item {
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
                     Text { id: ppRemoveText; anchors.centerIn: parent; text: qsTr("Remove from calendar"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                     HoverHandler { id: ppRemoveHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.personalRemove(e) } }
+                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.personalRemove(e, true) } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove from calendar")
                 }
             }
-            // An invitee's: Open meeting chat, a divider and the organizer.
+            // An invitee's: the location and the meeting link (each under a
+            // divider; a Teams meeting invitation from OST Test 3 seen as
+            // OST Personal 2, 2026-11-29, TASK-0397), Open meeting chat, a
+            // divider and the organizer.
+            Item { visible: personalPeek.inviteeRows; width: 1; height: 16 }
+            Rectangle { visible: personalPeek.inviteeLocation; width: 258; height: 1; color: theme.divider }
+            Item {
+                visible: personalPeek.inviteeLocation
+                width: 258; height: 46
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "location-20"; color: theme.text }
+                Text { x: 32; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight
+                    text: personalPeek.ev.location || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Light; color: theme.text }
+            }
+            Rectangle { visible: personalPeek.inviteeLink; width: 258; height: 1; color: theme.divider }
+            Item { visible: personalPeek.inviteeLink; width: 1; height: 10 }
+            Item {
+                id: ppLink
+                visible: personalPeek.inviteeLink
+                width: 258; height: 32
+                property bool copied: false
+                Rectangle {
+                    width: 200; height: 32; radius: 4
+                    color: ppLinkHover.hovered ? theme.menuHover : "transparent"
+                    FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "link-20"; color: theme.brandForeground1 }
+                    Text { x: 34; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 42; elide: Text.ElideRight
+                        text: personalPeek.ev.join_url || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Light; color: theme.brandForeground1 }
+                    HoverHandler { id: ppLinkHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.joinMeeting(e.join_url, e.subject || qsTr("Meeting")) } }
+                    Accessible.role: Accessible.Link; Accessible.name: personalPeek.ev.join_url || ""
+                }
+                // Copy link: the copy icon turns into a checkmark.
+                Rectangle {
+                    x: 206; width: 32; height: 32; radius: 4
+                    color: ppCopyHover.hovered ? theme.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 16; name: ppLink.copied ? "checkmark-20" : "copy-20"; color: theme.brandForeground1 }
+                    HoverHandler { id: ppCopyHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { backend.copyText(personalPeek.ev.join_url || ""); ppLink.copied = true } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Copy link")
+                }
+                Connections { target: personalPeek; function onEvChanged() { ppLink.copied = false } }
+            }
+            Item { visible: personalPeek.inviteeLink; width: 1; height: 10 }
+            Rectangle { visible: personalPeek.inviteeRows; width: 258; height: 1; color: theme.divider }
             Item { visible: personalPeek.invitee; width: 1; height: 10 }
             Item {
                 visible: personalPeek.invitee && !!personalPeek.ev.join_url
@@ -3693,7 +3757,7 @@ Item {
                 Row {
                     x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 10
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chat-20"; color: theme.brandForeground1 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open meeting chat"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandForeground1 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open meeting chat"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Light; color: theme.brandForeground1 }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting")) } }

@@ -33085,10 +33085,13 @@ impl qobject::Backend {
                         Ok(json!({ "home": home, "tabs": tabs }))
                     }
                     // A personal account's Remove from calendar (an
-                    // invitee's cancelled meeting), by its iCalUID.
+                    // invitee's cancelled meeting): from the event page by
+                    // its iCalUID, from the card by its objectId (Teams
+                    // free's, {card}).
                     "personalRemove" => {
-                        api::calendar::personal_remove_from_calendar(&client, &s("icalUid")).await?;
-                        Ok(json!({ "id": s("id") }))
+                        let card = args["card"].as_bool() == Some(true);
+                        api::calendar::personal_remove_from_calendar(&client, &s(if card { "id" } else { "icalUid" })).await?;
+                        Ok(json!({ "id": s("id"), "card": card }))
                     }
                     "availability" => {
                         let people: Vec<(String, String)> = args["people"]
@@ -33118,8 +33121,9 @@ impl qobject::Backend {
                         this.as_mut().refresh_calendar();
                     }
                 }
-                // Teams for personal use's toast after Remove from calendar.
-                if op2 == "personalRemove" && error.is_empty() {
+                // Teams for personal use's toast after the event page's
+                // Remove from calendar (the card's has none).
+                if op2 == "personalRemove" && error.is_empty() && !text.contains("\"card\":true") {
                     this.as_mut().toast(&tr("Event was successfully removed"), "success");
                 }
                 tracing::info!(op = %op2, ok = error.is_empty(), "calendar action");
