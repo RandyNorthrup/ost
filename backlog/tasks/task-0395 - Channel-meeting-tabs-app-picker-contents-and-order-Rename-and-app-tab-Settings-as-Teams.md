@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@tcmV'
 created_date: '2026-11-30T00:52:00Z'
-updated_date: '2026-11-30T02:00:00Z'
+updated_date: '2026-11-30T02:04:00Z'
 labels:
   - teams
 dependencies: []
@@ -45,7 +45,7 @@ Follow-ups from TASK-0392 (PR #103): the meeting's + app picker lacks Polly and 
 - Live run 2 (new build): picker = Visio, Excel, PowerPoint, OneNote, Polly, Whiteboard, Word, Polls, Forms, SharePoint, Website (Link), Viva Learning, Power BI, Workflows, Planner, PDF, SharePoint Pages, Power Apps (Files/Shared gone). After restarting Teams on winpc (it had run since 11-27 with a stale usage cache; restarted with wv2on.ps1, debug value removed again), Teams' picker listed exactly the same 18 apps in the same order.
 - Run 2: SharePoint tab added on the post (same property shape as Teams': id/order/definitionId/directive/name/type/settings{subtype,url,websiteUrl,entityId,dateAdded}), opened with the chevron, chevron menu Reload tab, Open in browser, Rename, Settings, About this tab, Remove; overflow menu Open in browser, Rename, Settings, About this tab, Remove (as Teams). Rename to "OST TEST 395 run 2", Settings to News (page re-framed at news.aspx), Remove. Teams' own Home tab removed in Teams; the post's properties afterwards: languageStamp, meeting, s2spartnername, no tab::.
 - No calendar change was made (OST page stayed dirty:false, nothing sent).
-- Move left/Move right (in Teams' open-tab chevron) left for TASK-0396.
+- Move left/Move right (in Teams' open-tab chevron) not built here; a follow-up task covers them.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -69,5 +69,5 @@ Tests: tab_add unit tests (picker order from Teams' captured data, MRU merge rul
 
 Live (linuxlt as ost-test1 beside Teams on winpc as ost-test1, "Design review"): picker identical to Teams after Teams' restart; SharePoint tab added, page hosted, renamed, Settings re-pointed to News, removed; Teams-added tab removed; the post has no tab property left.
 
-Follow-up: TASK-0396 (Move left / Move right on the open added tab).
+Not built here: Move left / Move right on the open added tab (a follow-up task).
 <!-- SECTION:FINAL_SUMMARY:END -->
