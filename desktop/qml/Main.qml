@@ -3147,6 +3147,7 @@ Window {
         running: Qt.application.arguments.indexOf("--calls-app-test") >= 0 && backend.signedIn
         interval: 2500; repeat: true
         property int step: 0
+        property var popout: null
         readonly property string dial: (Qt.application.arguments.find(a => a.startsWith("--calls-app-dial=")) || "").slice(17)
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ca-" + n + ".png"))) }
         onTriggered: {
@@ -3160,12 +3161,40 @@ Window {
             else if (step === 6) { d.closeMenusForTest(); callsView.openUnparkForTest(); shot("5-unpark") }
             else if (step === 7) { callsView.closeUnparkForTest(); callsView.paOpen = true; log("pa-open"); shot("6-pa-splash") }
             else if (step === 8) { pa.stepForTest("voice"); log("pa-voice"); shot("7-pa-voice") }
-            else if (step === 9) { pa.stepForTest("exceptions"); shot("8-pa-exceptions") }
-            else if (step === 10) { pa.stepForTest("review"); shot("9-pa-review") }
+            else if (step === 9) {
+                pa.stepForTest("exceptions"); shot("8-pa-exceptions")
+                // Exemptions' Continue with a VIP save that fails, then
+                // succeeds (results handed in: nothing reaches the account).
+                pa.dryForTest = true
+                const m = "8:orgid:00000000-0000-0000-0000-0000000000a1"
+                pa.addVipForTest(m); pa.continueVipsForTest()
+                console.warn("CALLSAPP vip-saving", JSON.stringify(pa.vipStateForTest))
+                pa.vipResultForTest(m, false)
+                console.warn("CALLSAPP vip-failed", JSON.stringify(pa.vipStateForTest))
+                shot("8b-pa-vip-failed")
+            }
+            else if (step === 10) {
+                const m = "8:orgid:00000000-0000-0000-0000-0000000000a1"
+                pa.continueVipsForTest(); pa.vipResultForTest(m, true)
+                console.warn("CALLSAPP vip-saved", JSON.stringify(pa.vipStateForTest))
+                pa.dryForTest = false
+                pa.stepForTest("review"); shot("9-pa-review")
+            }
             else if (step === 11) { callsView.paOpen = false; log("pa-closed"); shot("10-speed-dial") }
-            else if (step === 12 && dial) { d.typeForTest(dial); d.callForTest(); console.warn("CALLSAPP dialing", backend.callState, backend.callPeer) }
-            else if (step === 18 && dial) { console.warn("CALLSAPP call", backend.callState, backend.callPeer, backend.statusText); shot("11-call"); backend.hangUp() }
-            else if (step >= (dial ? 20 : 13)) { stop(); Qt.quit() }
+            // The Calls pop-out's Device settings opens Settings ▸ Devices
+            // in this window.
+            else if (step === 12) { const w = window.popOutCore("calls"); callsAppTest.popout = w; console.warn("CALLSAPP popout", !!w) }
+            else if (step === 13) {
+                const v = callsAppTest.popout ? callsAppTest.popout.callsViewForTest() : null
+                const pd = v ? v.dialPaneForTest() : null
+                if (pd) { pd.refreshDevices(); pd.pickDeviceForTest(pd.deviceItemsForTest.length - 1) }
+                console.warn("CALLSAPP popout-settings", !!pd, rail.current, settingsView.page)
+                shot("10b-popout-settings")
+            }
+            else if (step === 14) { if (callsAppTest.popout) callsAppTest.popout.close(); callsAppTest.popout = null; rail.current = "calls" }
+            else if (step === 15 && dial) { d.typeForTest(dial); d.callForTest(); console.warn("CALLSAPP dialing", backend.callState, backend.callPeer) }
+            else if (step === 21 && dial) { console.warn("CALLSAPP call", backend.callState, backend.callPeer, backend.statusText); shot("11-call"); backend.hangUp() }
+            else if (step >= (dial ? 23 : 16)) { stop(); Qt.quit() }
             step++
         }
     }
@@ -19124,6 +19153,9 @@ Window {
             if (kind === "toast") { window.showToast(d); return }
             if (kind === "calendar") { rail.current = "calendar"; return }
             if (kind === "notificationSettings") { window.launchSettings("notifications"); return }
+            // Settings at a section (Teams' launchSection id), e.g. the
+            // Calls window's More Settings or Device settings.
+            if (kind === "settings") { window.launchSettings(d.id); return }
             // A missed call or voicemail from the Activity window: Calls,
             // its History on Missed / Voicemail.
             if (kind === "callsHistory") { rail.current = "calls"; callsView.showFilter(d.filter); return }

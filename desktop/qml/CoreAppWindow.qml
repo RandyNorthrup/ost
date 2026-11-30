@@ -33,6 +33,8 @@ Window {
         return { chat: win.chatId, pills: l.pillRows.first.map(p => p.label), more: l.pillRows.second.map(p => p.label),
                  sections: l.sections.map(s => [s.folder ? s.folder.kind : s.kind, (s.rows || []).filter(r => r.type === "slice").map(r => r.label)]) }
     }
+    /// The Calls app shown in this window (harness --calls-app-test).
+    function callsViewForTest() { return callsLoader.item }
     /// The chat shown beside the list or the feed.
     property string chatId: ""
     property string chatName: ""
@@ -174,6 +176,7 @@ Window {
         }
 
         Loader {
+            id: callsLoader
             anchors.fill: parent
             active: win.app === "calls"
             sourceComponent: CallsView {
@@ -182,6 +185,9 @@ Window {
                 onSearchPeople: q => backend.searchPeople(q)
                 onOpenChatWith: (mri, name) => win.openInMain("chatWithMri", { mri: mri, name: name })
                 onCallPerson: (oid, name) => win.openInMain("callBack", { oid: oid, name: name })
+                // More Settings, Device settings and the delegation pane's
+                // links: Settings in the main window, at Teams' section id.
+                onOpenSettings: id => win.openInMain("settings", { id: id })
             }
         }
         Loader {

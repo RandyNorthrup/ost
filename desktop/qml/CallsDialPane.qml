@@ -13,7 +13,10 @@ import QtQuick.Controls.Basic
 //   holding 0 for a second types "+";
 // - Call (351.3 down, 347.3 x 32): enabled once someone is picked or
 //   anything is typed; with no one picked it calls what's typed as a
-//   phone number;
+//   phone number. Without PSTN calling ("Type a name", no keypad) Teams
+//   does the same: its isCallButtonEnabled is `picked || typed` whatever
+//   the policy (zl), and its onStartCall (Fl/Ll) sends the typed text to
+//   startPstnCall as a 4: id with no policy check; Microsoft refuses it;
 // - the dial pad's #F0F0F0 bottom border at 401.3, then "Parked calls"
 //   (426 down, centred, 31.3 tall, padding 20, a #D1D1D1 edge) for an
 //   Enterprise Voice user with a call park policy: Pick up a parked call;
