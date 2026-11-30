@@ -11,10 +11,15 @@ import QtQuick.Window
 // - Activity: the feed and, beside it, the item's chat.
 // - Calls and Events: the app's page as in the main window; what they open
 //   (a chat, a meeting) goes to the main window.
+// - OneDrive (Teams pops it out as a platform app with a personal tab,
+//   TASK-0402): the whole app, its own place apart from the main window's;
+//   at 946 wide it has no left pane (OneDrive's shows from 1024).
 Window {
     id: win
-    /// The app: "chat", "activity", "calls" or "events".
+    /// The app: "chat", "activity", "calls", "events" or "onedrive".
     property string app: "chat"
+    /// OneDrive's For you offers Summarize (Copilot on for you).
+    property bool copilotOn: false
     property string appName: ""
     property bool pinned: false
     /// The main window shows chats and channels apart (Teams' split view).
@@ -194,6 +199,25 @@ Window {
             }
         }
         Loader {
+            id: oneDriveLoader
+            anchors.fill: parent
+            active: win.app === "onedrive"
+            sourceComponent: OneDriveView {
+                feed: backend.driveJson ? JSON.parse(backend.driveJson) : ({})
+                busy: backend.driveBusy
+                userName: backend.userName
+                copilotOn: win.copilotOn
+                onLoad: (v, d, i) => backend.driveLoad(v, d, i)
+                onDownload: json => backend.driveDownload(json)
+                onUpload: (d, f, paths) => backend.driveUpload(d, f, paths)
+                onNewFolder: (d, p, name) => backend.driveNewFolder(d, p, name)
+                onRemove: (d, i) => backend.driveDelete(d, i)
+                onFavorite: (d, i, on) => backend.driveFavorite(d, i, on)
+                onRestore: ids => backend.driveRestore(ids)
+                onPurge: ids => backend.drivePurge(ids)
+            }
+        }
+        Loader {
             anchors.fill: parent
             id: eventsLoader
             active: win.app === "events"
@@ -233,6 +257,7 @@ Window {
     function conversationForTest() { return chat }
     function tabPickerForTest() { return tabPicker }
     function eventsForTest() { return eventsLoader.item }
+    function oneDriveForTest() { return oneDriveLoader.item }
 
     // Teams' picture viewer for this window's chat (its messages' pictures
     // and a personal chat's Photos tab), as the main window's.

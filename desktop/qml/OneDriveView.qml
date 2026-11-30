@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "onedrive_layout.mjs" as Od
 
 // The OneDrive app, laid out as Teams desktop's (measured at 1x): a
 // 280 px pane with "OneDrive", Create or upload, and the views (Home,
@@ -9,10 +10,50 @@ import QtQuick.Dialogs
 // the content shows the view's title and a white card with the files
 // table (Name, Modified, Modified By, File size, Sharing). Libraries are
 // your teams' SharePoint document libraries.
+// Narrower than 1024 (a 946 wide window), OneDrive leaves the pane out and
+// the files start at the left (onedrive_layout.mjs, TASK-0402).
 Item {
     id: root
-    /// The backend's drive_json, parsed.
+    /// The backend's drive_json, parsed: what the backend loaded last, for
+    /// whichever OneDrive asked (the main window's or OneDrive's own
+    /// window). This view keeps the answers to its own requests.
+    property var feed: ({})
+    /// What this view shows (the backend's answer to its last request).
     property var driveData: ({})
+    /// The place this view asked for last ({view, drive_id, item_id}), and
+    /// whether its answer is still to come.
+    property var asked: null
+    property bool pending: false
+    function samePlace(a, b) { return !!a && !!b && a.view === b.view && (a.drive_id || "") === (b.drive_id || "") && (a.item_id || "") === (b.item_id || "") }
+    function request(v, d, i) {
+        asked = { view: v, drive_id: d || "", item_id: i || "" }
+        // The backend's answer for this place is in already (the other
+        // window's): show it while it loads again; an unchanged answer
+        // doesn't come back as a change.
+        const had = samePlace(feed || {}, asked)
+        if (had) driveData = feed
+        pending = !had
+        load(v, d || "", i || "")
+    }
+    onFeedChanged: {
+        const f = feed || {}
+        // (An error carries no place: it is this view's while it waits.)
+        if (samePlace(f, asked) || (pending && f.error !== undefined && f.view === undefined)) {
+            pending = false
+            driveData = f
+        }
+    }
+    /// The backend serves one OneDrive place at a time (its reloads after
+    /// an upload, a delete or a column filter go to the place it loaded
+    /// last): the window you turn to asks for its own place again.
+    function claim() { if (asked && !pending && !samePlace(feed || {}, asked)) request(asked.view, asked.drive_id, asked.item_id) }
+    onVisibleChanged: if (visible) claim()
+    Connections {
+        target: root.Window.window
+        function onActiveChanged() { if (root.Window.window && root.Window.window.active && root.visible) root.claim() }
+    }
+    /// OneDrive's pane shows from 1024 wide.
+    readonly property bool navShown: Od.navShown(width)
     property bool busy: false
     property string userName: ""
     signal load(string view, string driveId, string itemId)
@@ -77,17 +118,17 @@ Item {
     function open(v) {
         view = v; trail = []; person = ""; personId = ""; selectedIds = []
         pills = []; nameFilter = ""; sharedTab = "with"
-        load(v === "myfiles" ? "folder" : v, "", "")
+        request(v === "myfiles" ? "folder" : v, "", "")
         if (v === "myfiles") { view = "folder"; trail = [{ name: qsTr("My files"), drive_id: "", item_id: "" }] }
     }
     function openFolder(name, driveId, itemId) {
         view = "folder"
         trail = trail.concat([{ name: name, drive_id: driveId, item_id: itemId }])
-        load("folder", driveId, itemId)
+        request("folder", driveId, itemId)
     }
     function back(i) {
         trail = trail.slice(0, i + 1)
-        load("folder", here.drive_id, here.item_id)
+        request("folder", here.drive_id, here.item_id)
     }
     readonly property string title: ({ recent: qsTr("Home"), shared: qsTr("Shared"), libraries: qsTr("Libraries"), favorites: qsTr("Favorites"),
         recycle: qsTr("Recycle bin"), meetings: qsTr("Meetings"), media: qsTr("Media"), people: person || qsTr("People") })[view]
@@ -342,10 +383,11 @@ Item {
 
     Rectangle { anchors.fill: parent; color: theme.pane }
 
-    // The left pane
+    // The left pane (from 1024 wide, as OneDrive's)
     Item {
         id: pane
-        width: 280; height: parent.height
+        visible: root.navShown
+        width: Od.NAV_WIDTH; height: parent.height
         Text {
             x: 24; y: 31
             text: qsTr("OneDrive")
@@ -468,10 +510,12 @@ Item {
         Accessible.name: modelData.off ? qsTr("%1 (not available in OST yet)").arg(modelData.label) : modelData.label
     }
 
-    // Content
+    // Content: from 16 right of the pane (of the left edge without it) to
+    // 24 short of the right edge, so the card ends 40 from it as
+    // OneDrive's does (its 14 px scroll bar and 26).
     Item {
         id: content
-        anchors { left: pane.right; right: parent.right; top: parent.top; bottom: parent.bottom }
+        anchors { left: root.navShown ? pane.right : parent.left; leftMargin: Od.CARD_LEFT; right: parent.right; rightMargin: Od.CARD_RIGHT - 16; top: parent.top; bottom: parent.bottom }
         // Title, or the folder trail.
         Row {
             visible: (root.selection.length === 0 || root.sub) && root.view !== "recent" && root.view !== "shared"
@@ -668,7 +712,8 @@ Item {
             id: homePage
             z: -1
             visible: root.view === "recent"
-            anchors.fill: parent
+            // (Its scroll bar at the app's right edge, as OneDrive's.)
+            anchors { fill: parent; rightMargin: -(Od.CARD_RIGHT - 16) }
             contentWidth: width; contentHeight: card.y + card.height + 16
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
@@ -690,7 +735,9 @@ Item {
             id: card
             parent: root.view === "recent" ? homePage.contentItem : content
             x: 0; y: root.sub ? 144.67 : root.view === "recent" ? 360 : root.view === "people" && !root.person ? 88.67 : 76
-            width: content.width - 16 - (details.visible ? 304 + 2 : 0)
+            // (With Details, OneDrive's pane is 304 wide, 2 from the card,
+            // and ends 14 short of where the card ends without it.)
+            width: content.width - 16 - (details.visible ? 304 + 2 + 14 : 0)
             height: root.view === "recent" ? Math.max(homePage.height - y - 16, spartanList.fullHeight) : content.height - y - 16
             radius: 4
             border.width: root.spartan ? 0.67 : 0; border.color: root.hairline
@@ -1243,7 +1290,7 @@ Item {
     function showSharedTab(tab) {
         if (sharedTab === tab) return
         sharedTab = tab; pills = []; nameFilter = ""; selectedIds = []
-        load(tab === "by" ? "shared_by_you" : "shared", "", "")
+        request(tab === "by" ? "shared_by_you" : "shared", "", "")
     }
     /// The pills: Home's (Word, Excel, PowerPoint, PDF), Shared's with
     /// Folders first; More ▾ holds the rest (OneDrive's filterPivots and
@@ -1254,18 +1301,35 @@ Item {
         return view === "shared" ? [{ id: "Folder", label: qsTr("Folders"), icon: "ft-folder-20" }].concat(base) : base
     }
     readonly property var morePillDefs: {
-        const L = [{ id: "FluidNote", label: "OneNote", icon: "brand-onenote-20" }, { id: "GenericList", label: qsTr("Lists"), icon: "brand-lists-20", aria: qsTr("Microsoft Lists") },
+        const L = [{ id: "FluidNote", label: "OneNote", icon: "brand-onenote-20" }, { id: "GenericList", label: qsTr("Lists"), icon: "brand-lists-20", aria: qsTr("Filter by Microsoft Lists") },
                    { id: "Video", label: qsTr("Videos"), icon: "ft-video-20" }, { id: "Fluid", label: "Loop", icon: "brand-loop-20" }]
         if (view === "shared") L.push({ id: "Image", label: qsTr("Photos"), icon: "ft-photo-20" })
         L.push({ id: "Whiteboard", label: "Whiteboard", icon: "brand-whiteboard-20" }, { id: "PowerBI", label: "PowerBI", icon: "brand-powerbi-20" },
                { id: "Markdown", label: qsTr("Markdown"), icon: "ft-md-20" }, { id: "Html", label: "HTML", icon: "ft-html-20" })
-        if (view === "shared") L.push({ id: "Agent", label: qsTr("Agent"), icon: "copilot-16" }, { id: "Hidden", label: qsTr("Hidden"), icon: "eye-off-20", mono: true })
+        // (Home's More lists Agent too: Teams on winpc, 2026-11-30.)
+        L.push({ id: "Agent", label: qsTr("Agent"), icon: "copilot-16" })
+        if (view === "shared") L.push({ id: "Hidden", label: qsTr("Hidden"), icon: "eye-off-20", mono: true })
         return L
     }
 
     component SpartanHeader: Item {
         id: sh
         height: root.view === "recent" ? 342 : 58
+        /// The Recent row as laid out (harness --onedrive-narrow-test):
+        /// pills and the filter box in the view's coordinates.
+        function layoutForTest() {
+            const at = it => { const p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
+            const pills = []
+            for (let i = 0; i < pillRow.children.length; i++) {
+                const c = pillRow.children[i]
+                if (c.fullWidth !== undefined) pills.push({ name: c.name, text: c.shownText, shown: c.visible, labeled: c.labeled, chevron: c.chevron, picked: c.picked, at: at(c) })
+            }
+            return { mode: sh.pillMode, room: Math.round((sh.width - 240 - sh.pillsX) * 100) / 100, labeledRow: Math.round(sh.labeledRowWidth * 100) / 100,
+                     iconRow: Math.round(sh.iconRowWidth * 100) / 100, pills: pills, filter: at(filterBox) }
+        }
+        function openPillMenuForTest() { if (sh.pillMode === "menu") allMenu.open(); else moreFilters.open() }
+        function closePillMenusForTest() { allMenu.close(); moreFilters.close() }
+        function pillMenuForTest() { return (sh.pillMode === "menu" ? allMenu : moreFilters).defs.map(d => (d.id ? (root.pills.indexOf(d.id) >= 0 ? "[x] " : "") : (root.pills.length ? "" : "[x] ")) + d.label) }
         // Home: "For you" (18/600 at 8,29) and its cards from 70.
         Text {
             visible: root.view === "recent" && forYou.count > 0
@@ -1306,62 +1370,65 @@ Item {
             x: 8; y: 310; height: 32; verticalAlignment: Text.AlignVCenter
             text: qsTr("Recent"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ink
         }
-        // The pills: All (its text), the types (a 20 px icon, 45 wide),
-        // More (the filter glyph); round (radius 18), a 0.67 #D1D1D1 rim,
-        // picked ones #E9EAF6 with a #5B5FC7 rim; 8.33 apart.
+        // The pills: All (its text), the types (a 20 px brand icon) and More
+        // (the filter glyph); round (radius 18), a 0.67 #D1D1D1 rim, picked
+        // ones #E9EAF6 with a #5B5FC7 rim; 8 apart. OneDrive fits them to
+        // the room left of the filter box (onedrive_layout.mjs): with the
+        // types' names while they fit with 20 to spare, their icons alone
+        // while those fit with 29, else one "All ▾" pill whose menu picks
+        // any type.
+        readonly property real pillsX: root.view === "recent" ? 67 : 180
+        readonly property real labeledRowWidth: {
+            const w = []
+            for (let i = 0; i < pillRow.children.length; i++) { const c = pillRow.children[i]; if (c.fullWidth !== undefined) w.push(c.fullWidth) }
+            return Od.rowWidth(w)
+        }
+        readonly property real iconRowWidth: {
+            const w = []
+            for (let i = 0; i < pillRow.children.length; i++) { const c = pillRow.children[i]; if (c.iconOnlyWidth !== undefined) w.push(c.iconOnlyWidth) }
+            return Od.rowWidth(w)
+        }
+        readonly property string pillMode: Od.pillMode(sh.width - 240 - pillsX, labeledRowWidth, iconRowWidth)
         Row {
             id: pillRow
             visible: !root.byYou
-            x: root.view === "recent" ? 67 : 180; y: root.view === "recent" ? 310 : 26
-            spacing: 8.33
-            Pill { label: qsTr("All"); picked: root.pills.length === 0; aria: qsTr("Filter by All files"); onClicked: root.togglePill("") }
+            x: sh.pillsX; y: root.view === "recent" ? 310 : 26
+            spacing: Od.PILL_SPACING
+            Pill {
+                id: allPill
+                name: qsTr("All"); mode: sh.pillMode
+                chevron: sh.pillMode === "menu"
+                shownText: chevron ? root.menuPillText : name
+                picked: chevron || root.pills.length === 0
+                aria: chevron && root.pills.length ? root.pillAria(root.pills[0]) : qsTr("Filter by All files")
+                onClicked: chevron ? allMenu.open() : root.togglePill("")
+                PillMenu { id: allMenu; anchor: allPill; radio: true; defs: [{ id: "", label: qsTr("All"), icon: "" }].concat(root.pillDefs, root.morePillDefs) }
+            }
             Repeater {
                 model: root.pillDefs
                 Pill {
                     required property var modelData
+                    visible: sh.pillMode !== "menu"
+                    name: modelData.label; mode: sh.pillMode
                     icon: modelData.icon; picked: root.pills.indexOf(modelData.id) >= 0
-                    aria: modelData.id === "Folder" ? qsTr("Filter by Folders") : qsTr("Filter by %1 files").arg(modelData.label)
+                    aria: root.pillAria(modelData.id)
                     onClicked: root.togglePill(modelData.id)
                 }
             }
             Pill {
                 id: morePill
-                icon: "filter-20"; mono: true; width: 49
+                visible: sh.pillMode !== "menu"
+                name: qsTr("More"); mode: sh.pillMode; more: true
+                icon: "filter-20"; mono: true
                 picked: root.morePillDefs.some(d => root.pills.indexOf(d.id) >= 0)
                 aria: qsTr("More")
                 onClicked: moreFilters.open()
-                Popup {
-                    id: moreFilters
-                    x: 5; y: morePill.height + 5
-                    width: 180; padding: 4
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                    background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
-                    contentItem: Column {
-                        spacing: 2
-                        Repeater {
-                            model: root.morePillDefs
-                            Rectangle {
-                                id: mf
-                                required property var modelData
-                                readonly property bool on: root.pills.indexOf(modelData.id) >= 0
-                                width: 171.33; height: 32; radius: 4
-                                color: mfh.hovered ? theme.rowHover : theme.surface
-                                FluentIcon { visible: mf.on; x: 6; y: 8; name: "checkmark-16"; size: 16; color: theme.onFill(mf, theme.textStrong) }
-                                FluentIcon { x: 30; y: 6; name: mf.modelData.icon; size: 20; color: mf.modelData.mono ? theme.onFill(mf, theme.textStrong) : theme.icon }
-                                Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: mf.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mf, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                                HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.togglePill(mf.modelData.id) }
-                                Accessible.role: Accessible.CheckBox
-                                Accessible.name: mf.modelData.aria || (mf.modelData.id === "Hidden" ? mf.modelData.label : qsTr("Filter by %1 files").arg(mf.modelData.label))
-                                Accessible.checked: mf.on
-                            }
-                        }
-                    }
-                }
+                PillMenu { id: moreFilters; anchor: morePill; defs: root.morePillDefs }
             }
         }
         // "Filter by name or person": 240 x 32 at the card's right edge.
         FilterBox {
+            id: filterBox
             visible: !root.byYou
             x: sh.width - width; y: root.view === "recent" ? 310 : 26
             width: 240
@@ -1395,24 +1462,103 @@ Item {
         }
     }
 
+    /// A filter pill (OneDrive's filterButton, 32 tall): All is its text
+    /// 20.67 in from either side; a type its 20 px icon at 12.67 and, with
+    /// names, the name at 39.67; More the filter glyph at 14.67 and "More"
+    /// at 43.67; "All ▾" adds a 16 px chevron 7 after the text.
     component Pill: Rectangle {
         id: pill
-        property string label: ""
+        /// The pill's name ("All", "Word", …), and the text it shows (the
+        /// menu pill shows the type picked).
+        property string name: ""
+        property string shownText: name
         property string icon: ""
         property bool mono: false
+        property bool more: false
+        property bool chevron: false
         property bool picked: false
-        property string aria: label
+        /// "labels", "icons" or "menu" (SpartanHeader.pillMode).
+        property string mode: "icons"
+        property string aria: name
         signal clicked()
-        width: label ? pillText.implicitWidth + 40.67 : 45.33; height: 32; radius: 18
+        readonly property bool labeled: !icon || mode === "labels"
+        /// Its width with its name and with its icon alone, as OneDrive
+        /// reckons them for the fit (Segoe UI's widths for Teams' names).
+        readonly property real fitText: Od.fitTextWidth(name, nameMetrics.advanceWidth)
+        readonly property real fullWidth: !icon ? Od.allPillWidth(fitText) : more ? Od.morePillWidth(fitText, true) : Od.typePillWidth(fitText, true)
+        readonly property real iconOnlyWidth: !icon ? fullWidth : more ? Od.morePillWidth(0, false) : Od.typePillWidth(0, false)
+        TextMetrics { id: nameMetrics; text: pill.name; font: pillText.font }
+        width: chevron ? Od.menuPillWidth(pillText.implicitWidth) : !icon ? Od.allPillWidth(pillText.implicitWidth)
+             : !labeled ? iconOnlyWidth : more ? Od.morePillWidth(pillText.implicitWidth, true) : Od.typePillWidth(pillText.implicitWidth, true)
+        height: 32; radius: 18
         color: picked ? root.selectedFill : pillh.hovered ? theme.rowHover : "transparent"
         border.width: 0.67; border.color: picked ? root.accent : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        Text { id: pillText; visible: !!pill.label; anchors.centerIn: parent; text: pill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, root.ink) }
-        FluentIcon { visible: !!pill.icon; anchors.centerIn: parent; name: pill.icon; size: 20; color: pill.mono ? theme.onFill(pill, root.ink) : theme.icon }
+        FluentIcon { visible: !!pill.icon; x: pill.more ? 14.67 : 12.67; anchors.verticalCenter: parent.verticalCenter; name: pill.icon; size: 20; color: pill.mono ? theme.onFill(pill, root.ink) : theme.icon }
+        Text {
+            id: pillText
+            visible: pill.labeled
+            x: !pill.icon ? 20.67 : pill.more ? 43.67 : 39.67; anchors.verticalCenter: parent.verticalCenter
+            text: pill.shownText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, root.ink)
+        }
+        FluentIcon { visible: pill.chevron; x: pillText.x + pillText.implicitWidth + 7; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: theme.onFill(pill, root.ink) }
         HoverHandler { id: pillh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: aria
         Accessible.checked: picked
+    }
+    /// A pill's menu (180 wide, 32 tall items: a check at 6, the icon at 30,
+    /// the name at 58): More's types add up; the "All ▾" pill's are picked
+    /// one at a time (OneDrive's menuitemradio).
+    component PillMenu: Popup {
+        id: pm
+        property Item anchor
+        property var defs: []
+        property bool radio: false
+        x: 5; y: anchor ? anchor.height + 5 : 0
+        width: 180; padding: 4
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+        contentItem: Column {
+            spacing: 2
+            Repeater {
+                model: pm.defs
+                Rectangle {
+                    id: mf
+                    required property var modelData
+                    readonly property bool on: mf.modelData.id ? root.pills.indexOf(mf.modelData.id) >= 0 : root.pills.length === 0
+                    width: 171.33; height: 32; radius: 4
+                    color: mfh.hovered ? theme.rowHover : theme.surface
+                    FluentIcon { visible: mf.on; x: 6; y: 8; name: "checkmark-16"; size: 16; color: theme.onFill(mf, theme.textStrong) }
+                    FluentIcon { visible: !!mf.modelData.icon; x: 30; y: 6; name: mf.modelData.icon || "filter-20"; size: 20; color: mf.modelData.mono ? theme.onFill(mf, theme.textStrong) : theme.icon }
+                    Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: mf.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mf, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
+                    TapHandler {
+                        onTapped: {
+                            if (pm.radio) { root.pills = mf.modelData.id ? [mf.modelData.id] : []; pm.close() }
+                            else root.togglePill(mf.modelData.id)
+                        }
+                    }
+                    Accessible.role: pm.radio ? Accessible.RadioButton : Accessible.CheckBox
+                    Accessible.name: mf.modelData.id ? root.pillAria(mf.modelData.id) : qsTr("Filter by All files")
+                    Accessible.checked: mf.on
+                }
+            }
+        }
+    }
+    /// A pill's accessible name, as OneDrive's ("Filter by Word files",
+    /// "Filter by Folders", "Filter by Microsoft Lists", "Hidden").
+    function pillAria(id) {
+        const d = pillDefs.concat(morePillDefs).find(x => x.id === id)
+        if (!d) return qsTr("Filter by All files")
+        if (id === "Folder") return qsTr("Filter by Folders")
+        if (id === "Hidden") return d.label
+        return d.aria || qsTr("Filter by %1 files").arg(d.label)
+    }
+    /// The "All ▾" pill's text: the type picked, else All.
+    readonly property string menuPillText: {
+        const d = pills.length ? pillDefs.concat(morePillDefs).find(x => x.id === pills[0]) : null
+        return d ? d.label : qsTr("All")
     }
 
     // For you (OneDrive's RecommendedStrip): 312 x 202 cards 16 apart (354
@@ -2227,7 +2373,7 @@ Item {
         canWrite: root.canWrite
         folder: root.view === "folder" ? { drive_id: root.here.drive_id, item_id: root.here.item_id } : { drive_id: "-", item_id: "-" }
         // Shared's By you reloads By you's own list.
-        onChanged: root.load(root.byYou ? "shared_by_you" : root.view, root.here.drive_id, root.here.item_id)
+        onChanged: root.request(root.byYou ? "shared_by_you" : root.view, root.here.drive_id, root.here.item_id)
         onDeleteItem: it => root.remove(it.drive_id, it.id)
         onFavoriteItem: (it, on) => root.favorite(it.drive_id, it.id, on)
         onDownloadItem: it => root.download(JSON.stringify(it))
@@ -2451,6 +2597,15 @@ Item {
     function previewCloseForTest() { viewer.close() }
 
     // Test harness hooks
+    /// Home's layout (harness --onedrive-narrow-test): the pane, the card
+    /// and the Recent row, in this view's coordinates.
+    function homeLayoutForTest() {
+        const at = it => { const p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
+        return Object.assign({ width: root.width, nav: pane.visible, card: at(card), shows: (driveData || {}).view || "", asked: asked ? asked.view : "" }, spartanHead.layoutForTest())
+    }
+    function openPillMenuForTest() { spartanHead.openPillMenuForTest() }
+    function closePillMenusForTest() { spartanHead.closePillMenusForTest() }
+    function pillMenuForTest() { return spartanHead.pillMenuForTest() }
     /// Show row `i` as hovered (grabToImage has no pointer).
     property int hoverForTest: -1
     function selectForTest(names) { selectedIds = items.filter(i => names.indexOf(i.name) >= 0).map(i => i.id); return selectedIds.length }

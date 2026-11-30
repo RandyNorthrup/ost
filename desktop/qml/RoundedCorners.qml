@@ -14,12 +14,30 @@ Canvas {
     /// The background as a top-to-bottom gradient instead ([{at, color}],
     /// `at` from 0 to 1), for corners over a shaded band.
     property var stops: []
+    /// A squircle's outline inside its edge (CSS outline with a negative
+    /// offset, e.g. Teams' app tiles: 1 px colorNeutralStrokeAlpha);
+    /// transparent for none.
+    property color outline: "transparent"
+    property real outlineWidth: 0.67
     onStopsChanged: requestPaint()
     onSquircleChanged: requestPaint()
     onRadiusChanged: requestPaint()
     onBackgroundChanged: requestPaint()
+    onOutlineChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
+    // The squircle |x|^4 + |y|^4 = 1 over the box, `inset` in from its edge.
+    function squirclePath(ctx, inset) {
+        const cx = width / 2, cy = height / 2, a = cx - inset, b = cy - inset, steps = 96
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps * 2 * Math.PI
+            const c = Math.cos(t), s = Math.sin(t)
+            const x = cx + a * Math.sign(c) * Math.sqrt(Math.abs(c))
+            const y = cy + b * Math.sign(s) * Math.sqrt(Math.abs(s))
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+        }
+        ctx.closePath()
+    }
     onPaint: {
         const ctx = getContext("2d")
         ctx.reset()
@@ -33,17 +51,16 @@ Canvas {
         // The whole box, minus the rounded rectangle (even-odd fill).
         ctx.rect(0, 0, width, height)
         if (squircle) {
-            const cx = width / 2, cy = height / 2, steps = 96
-            for (let i = 0; i <= steps; i++) {
-                const t = i / steps * 2 * Math.PI
-                const c = Math.cos(t), s = Math.sin(t)
-                const x = cx + cx * Math.sign(c) * Math.sqrt(Math.abs(c))
-                const y = cy + cy * Math.sign(s) * Math.sqrt(Math.abs(s))
-                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
-            }
-            ctx.closePath()
+            squirclePath(ctx, 0)
             ctx.fillRule = Qt.OddEvenFill
             ctx.fill()
+            if (outline.a > 0) {
+                ctx.beginPath()
+                squirclePath(ctx, outlineWidth / 2)
+                ctx.lineWidth = outlineWidth
+                ctx.strokeStyle = outline
+                ctx.stroke()
+            }
             return
         }
         ctx.moveTo(r, 0)

@@ -320,6 +320,38 @@ Teams' OneDrive app draws Home, Shared and a person's files with OneDrive's
 newer ("Spartan") list, not the files table. Measured on winpc on
 2026-11-26, from the list card's left edge:
 
+**The frame at any width** (TASK-0402; Teams' OneDrive window on winpc,
+resized from 600 to 1300 wide on 2026-11-30, its file browser frame read at
+each width; `desktop/qml/onedrive_layout.mjs`, tested by
+`desktop/tests/onedrive_layout.test.mjs`)
+- OneDrive's left pane (280 wide) shows only while the frame is at least
+  1024 wide, in every view. Narrower, it isn't drawn at all (no button brings
+  it back) and the files start at the left edge. Teams' main window gives the
+  frame the window less the 68 px app bar, so a 946 wide main window and
+  OneDrive's own 946 wide window both show OneDrive without its pane.
+- The files area starts at the pane's edge (or the frame's). The list card
+  runs from 16 into it to 40 short of the frame's right edge (its 14 px scroll
+  bar and 26), in Home, Shared and My files alike: 890 wide at 946, 964 at
+  1300 with the pane. With Details open the card ends 320 sooner: Details is
+  304 wide, 2 from the card, and ends 14 short of the card's full width.
+- Home's (and Shared's) pills fit the room between the first pill (Home: 59
+  right of "Recent", i.e. 67 into the card; Shared: 180) and the 240 px filter
+  box, which ends at the card's right edge:
+  - with the types' names (icon and name) while all six fit with 20 to
+    spare: All 20.67 + the text + 20.67 (58.05), a type 12.67 + its 20 px icon
+    + 7 + the name + 12.67 (Word 87.35, Excel 84.1, PowerPoint 124.51, PDF
+    77.59), More 14.67 + the filter glyph + 9 + "More" + 12.67 (90.14), 8
+    apart (83 to 645);
+  - else their icons alone while those fit with 29 to spare (types 45.33,
+    More 49.33; 83 to 412);
+  - else one "All ▾" pill (picked style; the type picked, or All, then a 16 px
+    chevron 7 after it; 81.05 for All), whose menu (171 wide items, menu
+    radio) lists All, the types and More's types and picks one at a time.
+  - Teams without the pane: names from 945 wide, icons from 721, the menu
+    below; with the pane: icons from 1024, names from 1225. Shared (with
+    Folders) folds the same way: icons at 946, the menu at 800 and, with the
+    pane, at 1100.
+
 **Home**
 - "For you" (18, 600) at 8,29, then the cards from y 70. They come from
   `{personal}/_api/sp.RecentFileCollection.GetRecommendations` (verbose
@@ -363,13 +395,13 @@ newer ("Spartan") list, not the files table. Measured on winpc on
   2026-11-27: Teams' Home on testpc1 shows both loop_loopThread rows and
   both Highlights rows; OST's now does too (`recent_files::merge_home`).
 - "Recent" (16, 600) at 8,310. Then the pills, from 67: All, Word, Excel,
-  PowerPoint, PDF and More, 8.33 apart. They are 32 tall and round, with a
+  PowerPoint, PDF and More, 8 apart. They are 32 tall and round, with a
   0.67 #D1D1D1 rim; a picked pill is #E9EAF6 with a #5B5FC7 rim. All is
-  text, the types are 45 wide with a 20 px brand icon, and More (the filter
-  glyph) is 49 wide.
+  text; the types have a 20 px brand icon and More the filter glyph, with or
+  without their names as the room allows (above).
   - More ▾ (a 180 wide menu, 32 tall checkable items) holds OneNote, Lists,
-    Videos, Loop, Whiteboard, PowerBI, Markdown and HTML. More looks picked
-    while one of them is.
+    Videos, Loop, Whiteboard, PowerBI, Markdown, HTML and Agent (Agent seen
+    in Home's on 2026-11-30). More looks picked while one of them is.
   - Pills add up; All clears them. They match OneDrive's type for the file
     (`Visualization.Type`), and Markdown and HTML by extension.
 - "Filter by name or person": 240 x 32 at the card's right edge (16 px

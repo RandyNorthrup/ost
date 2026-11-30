@@ -115,7 +115,12 @@ Rectangle {
     signal customizeRequested()
     signal newMessageRequested(bool inWindow)
     signal blockBotRequested(string chatId, bool block)
-    readonly property var coreWindowKeys: ["chat", "teams", "activity", "calls", "events"]
+    /// The apps OST draws itself that open in a window of their own
+    /// (CoreAppWindow): Teams' own apps its ECS core.allowedCoreAppsPopOut
+    /// names (simple collab, chat, channel, activity, calling, events), and
+    /// OneDrive, a platform app with a personal tab, which Teams pops out
+    /// as such (Extensibility enablePersonalAppsPopOut; TASK-0402).
+    readonly property var coreWindowKeys: ["chat", "teams", "activity", "calls", "events", "onedrive"]
     /// A bot app's 1:1 chat with you, if you have one (Teams offers Block
     /// bot conversation only then; Unblock when its messaging is off).
     /// Blocks changed here since the bar loaded ({chat id: blocked}).
@@ -241,9 +246,8 @@ Rectangle {
         if (entry.store) return inBar
             ? [[{ key: "unpinStore", label: qsTr("Unpin"), icon: "nmc-unpin" }], [{ key: "customize", label: qsTr("Customize app bar"), icon: "nmc-settings" }]]
             : [[{ key: "pinStore", label: qsTr("Pin"), icon: "nmc-pin" }]]
-        // OST opens a hosted app's page in a window of its own, and Teams'
-        // own apps its ECS core.allowedCoreAppsPopOut names (simple collab,
-        // chat, channel, activity, calling, events).
+        // OST opens a hosted app's page in a window of its own, and the
+        // apps of coreWindowKeys (Teams' core pop-outs and OneDrive).
         if (!!hostedIds[entry.key] || entry.key.indexOf("app:") === 0 || entry.key === "copilot" || coreWindowKeys.indexOf(entry.key) >= 0)
             groups.push([{ key: "popOut", label: qsTr("Open in new window"), icon: "open-window-20" }])
         const g2 = []
@@ -580,9 +584,16 @@ Rectangle {
         runMenu(e, m.key)
         return true
     }
+    /// View more apps' rows as drawn (harness --onedrive-narrow-test).
+    function flyoutRowsForTest() {
+        const out = []
+        for (let i = 0; i < listView.count; i++) { const r = listView.itemAtIndex(i); if (r) out.push(r.tileForTest()) }
+        return out
+    }
     component FlyoutRow: Rectangle {
         id: row
         property var entry: ({})
+        function tileForTest() { return { label: entry.label, tile: tile.visible, at: [tile.x, Math.round(tile.y * 100) / 100, tile.width, tile.height], text: rowLabel.x } }
         width: 269; height: 40; radius: theme.radius
         color: rowHover.hovered ? theme.rowHover : "transparent"
         // A platform app's colour icon; Teams' own apps a 28 px tile with
@@ -594,15 +605,31 @@ Rectangle {
             color: theme.surface; border.color: theme.stroke; border.width: 1
             FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: theme.onFill(row, theme.text) }
         }
-        Image {
+        // A platform app's tile as Teams draws it (read on winpc
+        // 2026-11-30, TASK-0402): its icon stretched over a 24 px <img> 4
+        // in, on colorNeutralBackground2 (#FAFAFA), clipped to a squircle
+        // (border-radius 50% with corner-shape squircle) with a 1 px
+        // colorNeutralStrokeAlpha outline inside its edge.
+        Item {
+            id: tile
             visible: !!row.entry.tile
-            x: 6; anchors.verticalCenter: parent.verticalCenter
-            width: 24; height: 24; sourceSize: Qt.size(48, 48)
-            source: row.entry.tile || ""
-            fillMode: Image.PreserveAspectFit; smooth: true
+            x: 4; anchors.verticalCenter: parent.verticalCenter
+            width: 24; height: 24
+            Rectangle { anchors.fill: parent; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
+            Image {
+                anchors.fill: parent; sourceSize: Qt.size(48, 48)
+                source: row.entry.tile || ""
+                fillMode: Image.Stretch; smooth: true; asynchronous: true
+            }
+            RoundedCorners {
+                anchors.fill: parent; squircle: true
+                background: rowHover.hovered ? theme.rowHover : theme.menu
+                outline: theme.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "#FFFFFF")
+            }
         }
         Text {
-            x: 42; width: parent.width - 50; anchors.verticalCenter: parent.verticalCenter
+            id: rowLabel
+            x: 40; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
             text: row.entry.label || ""; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
