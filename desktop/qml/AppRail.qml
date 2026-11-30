@@ -633,7 +633,7 @@ Rectangle {
     // Teams' app bar tooltip (Fluent's Tooltip, "after" the button; read
     // over CDP in Teams 2026-11-29): 4 px right of the bar, centred on the
     // button, 28 tall; colorNeutralBackground1 with the depth-8 shadow,
-    // radius 4, padding 4 11 6, 12/16 text; after Fluent's 250 ms. A popup,
+    // radius 4, a 1 px transparent border and padding 4 11 6, 12/16 text; after Fluent's 250 ms. A popup,
     // so it shows over the list or pane beside the bar.
     component ToolTipLabel: ToolTip {
         id: tipBox
@@ -642,8 +642,9 @@ Rectangle {
         delay: 250
         x: parent ? parent.width + 4 : 0
         y: parent ? (parent.height - height) / 2 : 0
+        // (Fluent's padding inside its 1 px transparent border: 28 tall.)
         padding: 0
-        leftPadding: 11; rightPadding: 11; topPadding: 4; bottomPadding: 6
+        leftPadding: 12; rightPadding: 12; topPadding: 5; bottomPadding: 7
         background: FluentSurface { depth: 8; radius: 4 }
         contentItem: Text {
             text: tipBox.text
