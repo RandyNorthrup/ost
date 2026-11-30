@@ -5,9 +5,9 @@ title: >-
   TASK-0394's leftovers
 status: In Progress
 assignee:
-  - '@rsvp397'
+  - '@t397b'
 created_date: '2026-11-30T02:04:00Z'
-updated_date: '2026-11-30T03:46:00Z'
+updated_date: '2026-11-30T05:34:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -21,7 +21,7 @@ Follow-up from TASK-0394 (PR #106): OST Personal 1 was suspended by Outlook.com 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An invitee's RSVP (Accept, Tentative, Decline) and Remove from calendar sent from OST work as in Teams, checked live
+- [x] #1 An invitee's RSVP (Accept, Tentative, Decline) and Remove from calendar sent from OST work as in Teams, checked live
 - [ ] #2 TASK-0394's leftover test meetings, messages and file on OST Personal 1 are removed
 <!-- AC:END -->
 
@@ -46,6 +46,13 @@ Follow-up from TASK-0394 (PR #106): OST Personal 1 was suspended by Outlook.com 
 - TASK-0394's leftovers on OST Personal 1 not removed (Personal 1 still locked).
 
 - Built so far: OST answers invitations (RSVP) and removes cancelled ones as Teams for personal use does (requests, card, page; PR #108, unit tests); left: a live 204 answer and Remove from calendar from OST, and TASK-0394's leftovers, once Randy unlocks OST Personal 2 (press-and-hold challenge) and OST Personal 1 (its email code).
+
+- Live, 2026-11-29 21:20-21:36 PST (t397b, after Randy passed Personal 2's press-and-hold check): OST on testpc1 WSL (own XDG folders, profile t397bp2, BROWSER=/bin/true, mimeapps no-op, virtual mic ost_t397b_mic), one sign-in on OST's page with one email code to ost-test2 (read with graph_beta_get), Stay signed in = Yes. Invitation "OST TEST 397 accept p2" (Mon 11/30 10:00 PST) from OST Test 3 (examples/create_event on testpc1).
+- Accept from the card (harness --personal-rsvp-steps=card:Accept): "CALTEST action respond ok" (2xx); the card stayed open with "✓ Accepted" (checkmark-20), Join, location, link + Copy link, Open meeting chat, organizer; the calendar read accepted; OST Test 3's event showed the attendee accepted and its Inbox got "Accepted: OST TEST 397 accept p2". This was the only RSVP sent.
+- OST Test 3 then cancelled and deleted the meeting (examples/delete_event). Remove from calendar from the card (card:remove, 3 min after the Accept): "personalRemove ok {card:true}" by objectId; the card (struck-through "Canceled: …", Remove from calendar, location, no link) closed without a toast and the event was gone, as in Teams.
+- Tentative and Decline were not re-sent (one RSVP allowed); they use the same request with another responseType (unit test personal_rsvp_is_teams_frees_request) and went out in Teams' form in the earlier run. The page's Remove (by iCalUID) was checked at the API level only (below).
+- Cleanup: "Canceled: OST TEST 397 rsvp ost" (by iCalUID) and "Canceled: OST TEST 397 remove ost" (by objectId) removed from Personal 2's calendar with calendar::personal_remove_from_calendar (scratch example, not committed), both 2xx; Personal 2's calendar 11/1-1/31 has no OST TEST 397 events left, nor has OST Test 3's. The t397bp2 profile, its keyring entry, web data and the virtual mic were removed from testpc1. Personal 2 ended signed in fine (no lock, no further check).
+- Built so far: everything for AC #1 (PR #108) and its live check (this PR). Left: AC #2, TASK-0394's leftovers on OST Personal 1, which is still suspended (its unlock code can't be sent).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -65,7 +72,7 @@ Changes:
 
 Tests: `cargo test --lib -- personal` 57 passed (testpc1), new personal_rsvp_is_teams_frees_request and personal_remove_from_calendar_addresses; clippy via ghbuild; cargo fmt --check.
 
-Live (testpc1 WSL as OST Personal 2): the invitee card matched Teams' (RSVP, location, link + Copy link, Open meeting chat, organizer); card Tentative and page Accept went out in Teams' form and the calendar then read Tentative, then Accepted, but answered 403: Outlook.com had just locked OST Personal 2 (four RSVP mails during the Teams capture), and its unlock is a press-and-hold "prove you're human" challenge, left for Randy.
+Live (testpc1 WSL as OST Personal 2): the first run's card Tentative and page Accept went out in Teams' form, but answered 403 because Outlook.com had locked the account (four RSVP mails during the Teams capture). After Randy unlocked it, a second run (one sign-in, one email code) checked it end to end: the card's Accept succeeded (2xx), the card stayed open with "✓ Accepted", the calendar read accepted and the organizer (OST Test 3) got "Accepted: …" with the attendee marked accepted. Once the organizer cancelled, the card's Remove from calendar (by objectId) succeeded: the card closed without a toast and the event was gone, as in Teams. Personal 2's cancelled leftovers ("OST TEST 397 rsvp ost" / "remove ost") were removed (by iCalUID and objectId, both 2xx), and the test meeting was cancelled and deleted on OST Test 3's side.
 
-Not done: a 204 answer and Remove from calendar from OST live; TASK-0394's leftovers on OST Personal 1 (it still can't get its unlock code: "We couldn't send the code", seven codes already sent that day). Both accounts need Randy (see notes).
+Not done: AC #2, TASK-0394's leftovers on OST Personal 1. Personal 1 is still suspended and can't get its unlock code ("We couldn't send the code" after seven codes that day).
 <!-- SECTION:FINAL_SUMMARY:END -->

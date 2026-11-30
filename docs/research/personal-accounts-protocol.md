@@ -1707,3 +1707,17 @@ they reached the Inbox and the calendar) and cancellations of some of them.
   still changed the invitee's copy (Tentative, then Accepted showed in its
   calendar): only the mail to the organizer was refused. Keep answers on
   test accounts to one or two a day.
+- **OST, live, once Randy had unlocked Personal 2** (2026-11-29, OST on
+  testpc1 WSL, one sign-in with one email code; invitation "OST TEST 397
+  accept p2" from OST Test 3): the card's **Accept** went out as Teams
+  free's request and succeeded (no error, so 2xx); the card stayed open
+  with "✓ Accepted" and Join, location, link + Copy link, Open meeting chat
+  and organizer; the calendar read `accepted`; OST Test 3's copy showed the
+  attendee `accepted` and its Inbox got "Accepted: OST TEST 397 accept p2".
+  After OST Test 3 cancelled it, the card (struck-through "Canceled: …",
+  Remove from calendar, location, no link) sent **Remove from calendar** by
+  objectId: it succeeded, the card closed without a toast and the event
+  was gone, as in Teams. The leftovers "Canceled: OST TEST 397 rsvp ost"
+  (by iCalUID, the page's form) and "… remove ost" (by objectId) were
+  removed with the same `personal_remove_from_calendar` call; both 2xx.
+  Personal 2 stayed unlocked.
