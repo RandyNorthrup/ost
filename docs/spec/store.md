@@ -299,6 +299,15 @@ a63f7012…, People 7831feaf…, Meeting Recaps 981bbfd0…, Store ac40aa4a…,
 Copilot b5abf2ae… (a platform app). Store keeps its own place after the
 pinned apps; Copilot opens the Microsoft 365 Copilot app's page full screen.
 
+**Tooltips** (Fluent's Tooltip, read over CDP 2026-11-29, TASK-0407): hovering
+an app shows its name and shortcut ("Calendar (Ctrl+3)"; on the web
+Ctrl+Shift+3) after Fluent's 250 ms, positioned "after" the button: 4 px right
+of the 68 px bar, centred on the button, 28 tall. colorNeutralBackground1, a
+1 px transparent stroke (white in High contrast), radius 4, padding 4 11 6,
+12/16 colorNeutralForeground1, the depth-8 shadow (0 0 2 and 0 4 8), at most
+240 wide. It is a layer of its own, over the chat list or whatever pane is
+beside the bar.
+
 **Pinning** (worker `appBarManager`; captured): Pin gives the app the highest
 order + 1; Unpin removes it and moves every app after it up one; Move up /
 Move down give the app its visible neighbour's order (`reorderApp`: the apps

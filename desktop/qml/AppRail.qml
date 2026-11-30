@@ -440,7 +440,9 @@ Rectangle {
                 function menuForTest() { openMenu(); return railMenu.entries.map(e => e.separator ? "|" : e.label) }
                 function closeMenu() { railMenu.close() }
                 function pickForTest(label) { const i = railMenu.entries.findIndex(e => e.label === label); if (i < 0) return false; railMenu.close(); root.runMenu(modelData, railMenu.entries[i].key); return true }
-                ToolTipLabel { text: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label; shown: hover.hovered }
+                ToolTipLabel { id: railTip; text: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label; shown: hover.hovered || railItem.tipShownForTest }
+                property bool tipShownForTest: false
+                function tipForTest() { return railTip }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label
             }
@@ -628,15 +630,25 @@ Rectangle {
         Accessible.name: entry.label || ""
     }
 
-    // Teams' tooltip: white, hairline border, 12 px text, beside the button.
-    component ToolTipLabel: Rectangle {
-        property string text
+    // Teams' app bar tooltip (Fluent's Tooltip, "after" the button; read
+    // over CDP in Teams 2026-11-29): 4 px right of the bar, centred on the
+    // button, 28 tall; colorNeutralBackground1 with the depth-8 shadow,
+    // radius 4, padding 4 11 6, 12/16 text; after Fluent's 250 ms. A popup,
+    // so it shows over the list or pane beside the bar.
+    component ToolTipLabel: ToolTip {
+        id: tipBox
         property bool shown
         visible: shown
-        x: parent.width - 6; y: parent.height / 2 - height / 2 - 14
-        width: tip.implicitWidth + 22; height: 26; radius: theme.radius
-        color: theme.menu; z: 10
-        border.color: theme.divider
-        Text { id: tip; anchors.centerIn: parent; text: parent.text; color: theme.text; font.family: theme.font; font.pixelSize: theme.small }
+        delay: 250
+        x: parent ? parent.width + 4 : 0
+        y: parent ? (parent.height - height) / 2 : 0
+        padding: 0
+        leftPadding: 11; rightPadding: 11; topPadding: 4; bottomPadding: 6
+        background: FluentSurface { depth: 8; radius: 4 }
+        contentItem: Text {
+            text: tipBox.text
+            color: theme.text
+            font.family: theme.font; font.pixelSize: theme.small; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        }
     }
 }

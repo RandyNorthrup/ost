@@ -19,6 +19,7 @@ fn main() {
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
         "qml/CalendarView.qml",
+        "qml/calendar_layout.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
         "qml/OutlookFormPane.qml",
