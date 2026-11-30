@@ -35,6 +35,9 @@ Rectangle {
     /// Shown as a side pane (in the call window): a plain "Chat" header
     /// with a close button instead of the title, tabs and actions.
     property bool pane: false
+    /// A pane whose compose offers Loop components (Teams' in-meeting
+    /// chat pane).
+    property bool paneLoop: false
     /// A chat in its own window (the chat menu's Open in new window): no
     /// tab row, and the compose sends to this chat rather than the open one.
     property bool popout: false
@@ -666,6 +669,29 @@ Rectangle {
     property bool attendanceTab: false
     property string attendanceCall: ""
     function openAttendance(call) { attendanceCall = call; attendanceTab = true; tab = "Attendance" }
+    // Teams' Attendance card under a meeting chat's call end (591536 `It`):
+    // enableMeetingChatAttendance, allowedReportDelayInMs (300000) after
+    // the end, and the thread's hasAttendanceReport (services-meeting-
+    // artifacts `S`): the organizer or a co-organizer, not a town hall,
+    // and not in a chat of one or two members (the card asks with
+    // hideOneOnOneMeetingReport, and Teams' work config turns on
+    // enableHidingOneOnOneMeetingAttendanceReportEntrances). So a solo
+    // Meet now has none (OST AUDITD 1 on winpc, 2026-11-29).
+    readonly property int attendanceDelay: 300000
+    property double attendanceClock: Date.now()
+    function showsAttendanceCard(m) {
+        if (!root.isMeetingChat || !root.canSeeAttendance || m.kind !== "call" || m.call_state !== "ended" || !m.call_id) return false
+        const n = root.chatMembers.length
+        if (n > 0 && n <= 2) return false
+        return root.attendanceClock - new Date(m.time).getTime() >= root.attendanceDelay
+    }
+    // The clock moves on while a call end in this chat is younger than the
+    // delay (its card then shows).
+    Timer {
+        interval: 15000; repeat: true
+        running: root.isMeetingChat && root.canSeeAttendance && root.messages.some(m => m.kind === "call" && m.call_state === "ended" && root.attendanceClock - new Date(m.time).getTime() < root.attendanceDelay)
+        onTriggered: root.attendanceClock = Date.now()
+    }
     // A channel meeting's report, over the channel (Teams' channel
     // Attendance view): {organizer, message, call}.
     property var channelAttendance: null
@@ -1103,6 +1129,15 @@ Rectangle {
     function composeForTest() { return compose }
     function hoverTitleForTest(on) { if (on) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
     function channelPostsForTest() { return channelPosts }
+    /// The control and call rows on show, oldest first (TASK-0400).
+    function rowsForTest() {
+        const out = []
+        for (let i = list.count - 1; i >= 0; i--) {
+            const it = list.itemAtIndex(i)
+            if (it && it.isRow) out.push(it.rowForTest())
+        }
+        return out
+    }
     /// Start an @mention of a bot just added here (Teams puts "@{bot}" in
     /// the compose box).
     function mentionBot(name, mri) { compose.focusEditor(); compose.insertMentionOf({ mri: mri, name: name }) }
@@ -1305,10 +1340,18 @@ Rectangle {
     }
     function dayLabel(t) { return msgHost.dayLabel(t) }
 
+    /// A meeting chat's "Meeting started" row (Teams' Event/Call start,
+    /// module 121919 `Ga`): shown until its end comes (Teams' message list
+    /// drops a start whose call's end follows it, 212529 `$t`), as
+    /// "<time>  Meeting started" (OST AUDITD 1 on winpc, 2026-11-29).
+    function meetingStartRow(m) {
+        return root.isMeetingChat && m.kind === "call" && m.call_state === "started" && !m.call_huddle && (m.call_active || !m.call_id)
+    }
     function annotate(msgs) {
-        // A call's start shows only for Meet now ("… started a meeting.").
-        // An event's or meeting's group chat shows it too ("{title} has started.").
-        const out = msgs.filter(m => !(m.kind === "call" && m.call_state === "started" && !m.call_huddle && !root.backroom)).map(m => Object.assign({}, m))
+        // A call's start shows for Meet now ("… started a meeting.") and,
+        // until it ends, in a meeting's chat ("Meeting started"). An
+        // event's or meeting's group chat shows it too ("{title} has started.").
+        const out = msgs.filter(m => !(m.kind === "call" && m.call_state === "started" && !m.call_huddle && !root.backroom && !root.meetingStartRow(m))).map(m => Object.assign({}, m))
         let unreadSeen = false, lastReadPlaced = false
         for (let i = 0; i < out.length; i++) {
             const prev = i > 0 ? out[i - 1] : null, cur = out[i]
@@ -2596,6 +2639,8 @@ Rectangle {
             // always on top: raise the message while its bar shows.
             z: actions.visible ? 2 : 1
             function focusReactions() { actions.focusReactions() }
+            // (A control or call row as shown, for the harness.)
+            function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLabel.text, attendance: attendanceCard } }
             readonly property bool reactionsFocused: actions.activeFocus
             // In channels every post is a left-aligned card, yours included.
             readonly property bool mine: modelData.mine && !root.postsLayout
@@ -2652,9 +2697,9 @@ Rectangle {
             // the place of the attendance card: the row 28, the card 14
             // under it, 162 tall.
             readonly property bool recapCard: isCall && modelData.call_state === "ended" && !!modelData.recap
-            readonly property bool attendanceCard: isCall && root.isMeetingChat && root.canSeeAttendance && !recapCard
-                && modelData.call_state !== "started" && modelData.call_state !== "missed" && !!modelData.call_id
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : 28)
+            readonly property bool attendanceCard: isCall && !recapCard && root.showsAttendanceCard(modelData)
+            // (A control row whose text wraps, in a narrow pane, grows.)
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, callRow.height + 12))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property int maxBubble: root.postsLayout ? Math.min(900, list.width - 144) : root.compact ? list.width - 64 - root.gutR : Math.min(640, list.width * 0.7)
@@ -2708,8 +2753,9 @@ Rectangle {
                 size: 20
                 // A meeting chat's calls are meetings (Teams: the video icon).
                 name: msg.isCall ? (msg.modelData.call_huddle || root.isMeetingChat ? "video-20" : msg.modelData.call_state === "missed" ? "call-missed-20" : "call-20")
-                    : ({ AddMember: "person-add-20", DeleteMember: "person-arrow-left-20", TopicUpdate: "edit-20", ModalityUpdate: "edit-20",
+                    : ({ AddMember: "person-add-20", SelfJoined: "person-add-20", DeleteMember: "person-arrow-left-20", TopicUpdate: "edit-20", ModalityUpdate: "edit-20",
                          PictureUpdate: "person-circle-20", MemberJoined: "calendar-add-20", LobbyJoined: "calendar-add-20", MemberLeft: "person-arrow-left-20",
+                         MeetingPolicyUpdated: "error-circle-20",
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
@@ -2728,6 +2774,7 @@ Rectangle {
                     color: theme.textSecondary
                 }
                 Text {
+                    id: rowLabel
                     width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR)
                     wrapMode: Text.Wrap
                     // Unverified visitors' names carry Teams' 16 px badge.
@@ -2770,6 +2817,8 @@ Rectangle {
                         const brTitle = root.backroom ? root.escapeHtml(root.chatTopic || root.chatName) : ""
                         if (brTitle && msg.modelData.call_state === "started")
                             return root.backroom === "event" ? qsTr("%1 has started.", "messaging:k15ntfp7n").arg(brTitle) : qsTr("%1 has started.", "messaging:kd3dbdxsw").arg(brTitle)
+                        // A meeting chat's start (Teams' calling_meeting_started).
+                        if (root.meetingStartRow(msg.modelData)) return qsTr("Meeting started", "messaging:k3eqdu5b0")
                         if (msg.modelData.call_state === "started")
                             return msg.mine ? qsTr("You started a meeting.") : qsTr("%1 started a meeting.").arg(root.escapeHtml(msg.modelData.sender || root.memberName(msg.modelData.sender_mri) || qsTr("Someone")))
                         if (msg.modelData.call_state === "missed") return qsTr("Call missed")
@@ -4519,7 +4568,11 @@ Rectangle {
             if (!backend.messagesLoadingOlder) backend.loadOlderMessages()
         } else seekId = ""
     }
-    onMessagesChanged: if (seekId) Qt.callLater(seek)
+    onMessagesChanged: {
+        // (A call end that just came is judged by the time now.)
+        attendanceClock = Date.now()
+        if (seekId) Qt.callLater(seek)
+    }
     function marked(id, html) { return id && id === findMark.id ? theme.markTerms(html, findMark.terms) : html }
 
     // An expanded tab (Teams' Expand tab, measured on winpc 2026-11-09):
@@ -5712,9 +5765,13 @@ Rectangle {
             if (root.hasFiles) {
                 backend.sendChatWindowFiles(root.chatId, root.fileLines(), root.plainText())
                 root.clearFiles()
-            } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0) {
-                backend.sendChatWindowMessage(root.chatId, compose.formattedText(), JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
+            } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 || compose.loop) {
+                // (A Loop component goes even with no text, as Teams'.)
+                backend.sendChatWindowMessage(root.chatId, root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 ? compose.formattedText() : "", JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
             }
+            // (The component goes with this message only.)
+            backend.setNextLoop("")
+            if (compose.loop) compose.loopSent()
             compose.clear()
             root.quoting = null
             compose.formatting = false
@@ -6048,7 +6105,9 @@ Rectangle {
 
         onCloseRequested: { compose.resetPost(); compose.clear(); root.posting = false }
         // Under 480 px Teams' compose is compact: its tools on their own row.
-        compact: !root.pane && root.width < 480
+        // The meeting chat pane's always is (Teams 26304 at 540 wide, with
+        // Loop components among its seven tools: winpc 2026-11-29).
+        compact: (!root.pane && root.width < 480) || root.paneLoop
         sendTo: root.threadPane ? "thread" : ""
         sendToInline: root.composeSendToInline
         threadSubject: root.threadsLayout
@@ -6079,8 +6138,11 @@ Rectangle {
         onFileRemoved: path => root.pendingFiles = root.pendingFiles.filter(p => p !== path)
         onEmojiRequested: a => root.openEmojiFor(compose)
         cloudFiles: root.pendingCloud
-        // Loop components from the chat's or channel's own box.
-        loopHost: !root.popout && !root.threadRoot && !root.pane
+        // Loop components from the chat's or channel's own box, a chat's
+        // pop-out window and the in-meeting chat pane (Teams 26304: the
+        // meeting pane's and a chat window's compose have Loop components,
+        // winpc 2026-11-29).
+        loopHost: !root.threadRoot && (!root.pane || root.paneLoop)
         onComposeAppCommand: (app, cmd, anchor) => root.runComposeCommand(app, cmd, anchor)
         onGetMoreAppsRequested: root.getMoreApps()
         // A suggested app's Permissions: its details.

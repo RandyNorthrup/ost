@@ -3,9 +3,11 @@ id: TASK-0400
 title: >-
   Meeting chat as Teams: Loop components in the pane, Meeting started row, join
   and chat-enabled messages, Attendance card
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t400'
 created_date: '2026-11-30T05:44:00Z'
+updated_date: '2026-11-30T06:27:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -25,6 +27,16 @@ From the 2026-11-29 parity audit (scope D), which compared Teams desktop 26304 o
 - [ ] #4 D-12: The meeting chat shows Teams' control message "Chat has been turned on for this meeting.", as Teams desktop does it, checked side by side
 - [ ] #5 D-13: The Attendance card under "Meeting ended" appears only where Teams shows it (not under a solo Meet now), as Teams desktop does it, checked side by side
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research Teams 26304 bundles (121919 control messages ma/za/da/Ga, 212529 $t, 591536 attendance chiclet, services-meeting-artifacts recalcHasAttendanceReport, config-prod).
+2. Rust: AddMember self-join as its own kind (SelfJoined: "joined the conversation." everywhere, PersonAdd icon); MeetingPolicyUpdated parsed and worded as Teams ba; unit tests.
+3. QML: Meeting started row in meeting chats until the call ends; Attendance card only for organizer/co-organizer, chat > 2 members, 5 min after the end; Loop components in the meeting pane and chat pop-out (chat window send carries the component).
+4. ids.json rows for the new strings; spec in messages-and-composer.md.
+5. Harness --meeting-chat-parity-test (+ --meeting-chat-rows, --meeting-chat-stay, --meeting-chat-loop); live check OST (ost-test1, linuxlt Xvfb) vs Teams desktop on winpc (ost-test1).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

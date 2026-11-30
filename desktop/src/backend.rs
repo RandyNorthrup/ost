@@ -23012,7 +23012,11 @@ impl qobject::Backend {
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        if html.trim().is_empty() {
+        // The window's compose Loop component (set just before), which
+        // goes even without text, as from the main window.
+        let mut this = self;
+        let loop_component = this.as_mut().rust_mut().next_loop.take();
+        if html.trim().is_empty() && loop_component.is_none() {
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -23022,7 +23026,7 @@ impl qobject::Backend {
         };
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
-        let o = self.outgoing(
+        let mut o = this.outgoing(
             &format!("win:{chat}"),
             chat.clone(),
             html,
@@ -23030,7 +23034,8 @@ impl qobject::Backend {
             quote,
             String::new(),
         );
-        self.submit_outgoing(o);
+        o.loop_component = loop_component;
+        this.submit_outgoing(o);
     }
 
     pub fn send_chat_window_files(

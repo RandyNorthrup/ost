@@ -1232,8 +1232,9 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ChatEvent {
     /// Teams' control type: AddMember, DeleteMember, TopicUpdate,
-    /// PictureUpdate, MemberJoined, MemberLeft, MemberRenamed. Its icon is
-    /// Teams' (module 349533 `ir`).
+    /// PictureUpdate, MemberJoined, MemberLeft, MemberRenamed,
+    /// MeetingPolicyUpdated; SelfJoined is an AddMember of only its
+    /// initiator. Its icon is Teams' (module 349533 `ir`).
     pub kind: String,
     pub actor: String,
     pub targets: Vec<String>,
@@ -1451,8 +1452,14 @@ pub fn chat_event(message_type: &str, content: &str) -> Option<ChatEvent> {
             let joined = targets.iter().all(|t| *t == actor);
             let actor_added = targets.contains(&actor);
             targets.retain(|t| *t != actor);
+            // Someone adding only themselves: Teams' self-join (module
+            // 121919 `ma`: isSelfJoin, tmp_messages_memberJoinedOneMember
+            // with the AddMember icon), "… joined the conversation." even
+            // in a meeting chat (a Meet now's organizer, winpc
+            // 2026-11-29), unlike a meeting's own MemberJoined ("… was
+            // invited to the meeting.").
             if joined {
-                return Some(ev("MemberJoined", vec![actor.clone()], String::new(), None));
+                return Some(ev("SelfJoined", vec![actor.clone()], String::new(), None));
             }
             let event_time: i64 = first("eventtime").parse().unwrap_or(-1);
             let share: i64 = first("sharehistorytime").parse().unwrap_or(-1);
@@ -1478,6 +1485,12 @@ pub fn chat_event(message_type: &str, content: &str) -> Option<ChatEvent> {
             (!targets.is_empty()).then(|| ev(kind, targets, String::new(), None))
         }
         "MemberRenamed" => Some(ev("MemberRenamed", Vec::new(), first("value"), None)),
+        // A meeting chat's chat setting (<value>ChatEnabled, ChatDisabled,
+        // InMeeting, …): Teams' "Chat has been turned on for this
+        // meeting." and the like (module 121919 `da`/`ba`).
+        "MeetingPolicyUpdated" => {
+            Some(ev("MeetingPolicyUpdated", Vec::new(), first("value"), None))
+        }
         // An app added to or removed from the chat (its name in
         // <targetName>).
         "AddCustomApp" | "DeleteCustomApp" => {
@@ -1510,12 +1523,14 @@ pub fn backroom_event_text(
     title: &str,
 ) -> Option<String> {
     use crate::i18n::{fill, tr_id, tr_id_n};
-    if !matches!(e.kind.as_str(), "AddMember" | "MemberJoined") || e.targets.is_empty() {
+    // (Only AddMember events, as Teams' `ma`: a meeting's own MemberJoined
+    // reads there as in any meeting chat, module 121919 `za`.)
+    if !matches!(e.kind.as_str(), "AddMember" | "SelfJoined") || e.targets.is_empty() {
         return None;
     }
     let event = kind == "event";
     let ts = &e.targets;
-    let self_join = e.kind == "MemberJoined" || (ts.len() == 1 && ts[0] == e.actor);
+    let self_join = e.kind == "SelfJoined" || (ts.len() == 1 && ts[0] == e.actor);
     // Someone added by another (not adding themselves too): Teams' plain
     // meeting-chat line, without shared history ("OST Test 1 added OST
     // Test 3 to the chat.", seen on winpc 2026-11-20).
@@ -1758,6 +1773,13 @@ pub fn event_text(e: &ChatEvent, name: &dyn Fn(&str) -> String, meeting: bool) -
             ),
             None,
         ),
+        // Teams' self-join: tmp_messages_memberJoinedOneMember in every
+        // chat (key 3 of each row of its table `es`), the one who joined.
+        "SelfJoined" => fill(
+            &tr_id("%1 joined the conversation.", "messaging:k6pfb94o4"),
+            &[&t(0)],
+        ),
+        "MeetingPolicyUpdated" => meeting_policy_text(&e.value),
         "MemberJoined" => targets(
             tr_id("%1 joined the conversation.", "messaging:k6pfb94o4"),
             tr_id("%1 and %2 joined the conversation.", "messaging:k8x71szs5"),
@@ -2050,7 +2072,48 @@ pub async fn read_timeline_page(
 /// (testpc2, 2026-11-27).
 pub fn hidden_control(chat_id: &str, m: &MessageView) -> bool {
     (chat_id.ends_with("@unq.gbl.spaces") || super::chat::known_one_on_one_thread(chat_id))
-        && m.event.as_ref().is_some_and(|e| e.kind == "AddMember")
+        && m.event
+            .as_ref()
+            .is_some_and(|e| e.kind == "AddMember" || e.kind == "SelfJoined")
+}
+
+/// Teams' sentence for a meeting chat's chat setting changing (module
+/// 121919 `ba`, by the event's <value>). The anonymous forms are the V2
+/// ones Teams' work config turns on
+/// (enableMeetingChatEnabledExceptAnonymousModeV2).
+pub fn meeting_policy_text(value: &str) -> String {
+    use crate::i18n::tr_id;
+    match value {
+        "ChatEnabled" => tr_id(
+            "Chat has been turned on for this meeting.",
+            "messaging:k26w21lg5",
+        ),
+        "ChatDisabled" => tr_id(
+            "Chat has been turned off for this meeting.",
+            "messaging:kdk7w5x90",
+        ),
+        "InMeetingRestrictOrganizer" => tr_id(
+            "Chat has been turned on for the duration of the meeting due to org policy.",
+            "messaging:khq4h0ve",
+        ),
+        "ChatEnabledAnonymousDisabled" => tr_id(
+            "Due to org policy, external people might not have access to the meeting chat.",
+            "messaging:kd83bbcs",
+        ),
+        "InMeetingAnonymousDisabled" => tr_id(
+            "Due to org policy, external people might not have access to the meeting chat.",
+            "messaging:kca28i0jv",
+        ),
+        "InMeetingAnonymousDisabledRestrictOrganizer" => tr_id(
+            "Due to org policy, external people might not have access to the meeting chat, and chat has been turned on for the duration of the meeting.",
+            "messaging:k5uvpkgkc",
+        ),
+        // InMeeting, and Teams' default for any other value.
+        _ => tr_id(
+            "Chat has been turned on for the duration of the meeting.",
+            "messaging:kluxap89",
+        ),
+    }
 }
 
 /// People's display names by MRI, learnt from messages, events and Graph
@@ -7826,16 +7889,21 @@ mod paging_and_event_tests {
             _ => "Di".to_string(),
         };
         let t = "OST TEST 217 town hall 2";
-        let joined = ChatEvent {
-            kind: "MemberJoined".into(),
-            actor: "8:orgid:a".into(),
-            targets: vec!["8:orgid:a".into()],
-            ..Default::default()
-        };
+        let joined = chat_event(
+            "ThreadActivity/AddMember",
+            "<addmember><initiator>8:orgid:a</initiator><target>8:orgid:a</target></addmember>",
+        )
+        .unwrap();
         assert_eq!(
             backroom_event_text(&joined, &names, "event", t).unwrap(),
             "Ann joined the Event Group Chat: OST TEST 217 town hall 2 for organizers, presenters, and people helping with the event."
         );
+        // A meeting's own MemberJoined isn't one of these (Teams' `za`).
+        let invited = ChatEvent {
+            kind: "MemberJoined".into(),
+            ..joined.clone()
+        };
+        assert_eq!(backroom_event_text(&invited, &names, "event", t), None);
         // added together with the one who added them (Teams' `p`)
         let with = ChatEvent {
             kind: "AddMember".into(),
@@ -7882,6 +7950,82 @@ mod paging_and_event_tests {
         assert!(hidden_control("19:a_b@unq.gbl.spaces", &add));
         assert!(!hidden_control("19:a_b@unq.gbl.spaces", &text));
         assert!(!hidden_control("19:abc@thread.v2", &add));
+        // (A self-join is an AddMember too: Teams filters by message type.)
+        let joined = MessageView {
+            event: Some(ChatEvent {
+                kind: "SelfJoined".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(hidden_control("19:a_b@unq.gbl.spaces", &joined));
+        assert!(!hidden_control("19:meeting_x@thread.v2", &joined));
+    }
+
+    /// TASK-0400 (D-11, D-12): a Meet now chat as Teams desktop showed
+    /// "OST AUDITD 1" (winpc, 2026-11-29): the organizer's own join reads
+    /// "joined the conversation." (an AddMember of only themselves, Teams'
+    /// self-join), a meeting's MemberJoined still "was invited to the
+    /// meeting.", and the chat setting's control message.
+    #[test]
+    fn meet_now_chat_rows_read_as_teams() {
+        let names = |id: &str| match id {
+            "8:orgid:a" => "OST Test 1".to_string(),
+            _ => "OST Guest 1".to_string(),
+        };
+        let joined = chat_event(
+            "ThreadActivity/AddMember",
+            "<addmember><eventtime>1795410780000</eventtime><initiator>8:orgid:a</initiator><target>8:orgid:a</target></addmember>",
+        )
+        .unwrap();
+        assert_eq!(joined.kind, "SelfJoined");
+        assert_eq!(
+            event_text(&joined, &names, true),
+            "OST Test 1 joined the conversation."
+        );
+        assert_eq!(
+            event_text(&joined, &names, false),
+            "OST Test 1 joined the conversation."
+        );
+        let invited = chat_event(
+            "ThreadActivity/MemberJoined",
+            r#"{"initiator":"8:orgid:a","members":[{"id":"8:orgid:b","friendlyname":"OST Guest 1"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            event_text(&invited, &names, true),
+            "OST Guest 1 was invited to the meeting."
+        );
+        let policy = chat_event(
+            "ThreadActivity/MeetingPolicyUpdated",
+            "<meetingpolicyupdated><eventtime>1795410780100</eventtime><initiator>8:orgid:a</initiator><value>ChatEnabled</value></meetingpolicyupdated>",
+        )
+        .unwrap();
+        assert_eq!(
+            (policy.kind.as_str(), policy.value.as_str()),
+            ("MeetingPolicyUpdated", "ChatEnabled")
+        );
+        assert_eq!(
+            event_text(&policy, &names, true),
+            "Chat has been turned on for this meeting."
+        );
+        for (value, text) in [
+            ("ChatDisabled", "Chat has been turned off for this meeting."),
+            (
+                "InMeeting",
+                "Chat has been turned on for the duration of the meeting.",
+            ),
+            (
+                "Unknown",
+                "Chat has been turned on for the duration of the meeting.",
+            ),
+            (
+                "InMeetingAnonymousDisabled",
+                "Due to org policy, external people might not have access to the meeting chat.",
+            ),
+        ] {
+            assert_eq!(meeting_policy_text(value), text, "{value}");
+        }
     }
 
     #[test]
