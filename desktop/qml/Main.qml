@@ -20215,7 +20215,7 @@ Window {
         onOpenCopilot: window.leaving(() => { window.composing = false; draftsOpen = false; mentionsOpen = false; requestsOpen = false; yourTeamsOpen = false; quickOpen = ""; window.manage = null; window.manageTeamId = ""; copilotOpen = true })
         onOpenYourTeams: window.leaving(() => window.openYourTeams("teams"))
         onOpenChatWindow: (id, name, photo, presence) => window.openChatWindow(id, name, photo, presence)
-        onManageChatApps: (id, name) => { window.composing = false; draftsOpen = false; mentionsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; if (backend.currentChatId !== id) backend.selectChat(id, name); conversation.manageApps = true }
+        onManageChatApps: (id, name) => { window.composing = false; draftsOpen = false; mentionsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityOpen = ""; if (backend.currentChatId !== id) backend.selectChat(id, name); conversation.manageApps = true }
         onChatWorkflows: (id, name) => workflowsDialog.startChat(id, name)
         onMarkAllRead: appType => backend.markAllRead(appType)
         onCustomizeView: { window.composing = false; window.launchSettings("chats_and_channels") }
