@@ -18490,26 +18490,32 @@ Window {
         const m = JSON.parse(json)
         const list = Array.isArray(m) ? m : [m]
         if (!list.length) return
-        conversation.adoptAndSend(list.shift())
-        firstMessages.chatId = conversation.chatId
-        firstMessages.queue = list
-        if (list.length) firstMessages.restart()
+        const id = conversation.chatId
+        const queues = Object.assign({}, firstMessages.queues)
+        // (Behind any still waiting for that chat.)
+        queues[id] = (queues[id] || []).concat(list)
+        firstMessages.queues = queues
+        firstMessages.restart()
     }
-    // The next one goes once the one before is on its way (a recorded
-    // clip uploads first: Conversation's sendAfterClip), and only into the
-    // chat they were written for: while another chat is open they wait.
+    // Each chat's first messages, sent one at a time: the next goes once
+    // the one before is on its way (a recorded clip uploads first:
+    // Conversation's sendAfterClip), and only into the chat they were
+    // written for (they wait while another chat is open).
     Timer {
         id: firstMessages
         interval: 200; repeat: true
-        property var queue: []
-        property string chatId: ""
+        triggeredOnStart: true
+        property var queues: ({})
         onTriggered: {
-            if (conversation.chatId !== chatId || conversation.sendAfterClipForTest()) return
-            const q = queue.slice()
-            if (!q.length) { stop(); return }
-            conversation.adoptAndSend(q.shift())
-            queue = q
-            if (!q.length) stop()
+            const id = conversation.chatId
+            const q = (queues[id] || []).slice()
+            if (q.length && !conversation.sendAfterClipForTest()) {
+                conversation.adoptAndSend(q.shift())
+                const all = Object.assign({}, queues)
+                if (q.length) all[id] = q; else delete all[id]
+                queues = all
+            }
+            if (Object.keys(queues).length === 0) stop()
         }
     }
     Connections {

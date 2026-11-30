@@ -3748,7 +3748,9 @@ Rectangle {
                     width: Math.min(460, bubble.width - 2 * bubble.pad)
                     preview: bubble.urlPreview
                     clickable: true
-                    removable: msg.mine
+                    // (Not before it's sent: the service's copy is what
+                    // Remove changes.)
+                    removable: msg.mine && !msg.sendPending && !msg.sendFailed
                     onRemoveRequested: backend.removeUrlPreview(JSON.stringify(msg.modelData))
                 }
                 // File cards (FileCard: Teams' card with its location, Share
