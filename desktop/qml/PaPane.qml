@@ -377,6 +377,8 @@ Item {
                     color: theme.input; border.color: vipField.activeFocus ? theme.brand : theme.stroke
                     TextInput {
                         id: vipField
+                        // (The list can't change while Continue saves it.)
+                        enabled: !root.savingVips
                         x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
                         onTextEdited: if (text.trim().length > 1) vipDelay.restart()
@@ -399,6 +401,7 @@ Item {
                             Text { x: 44; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcVipHit, theme.text) }
                             HoverHandler { id: vhh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
+                                enabled: !root.savingVips
                                 onTapped: {
                                     const m = Mri.work(parent.modelData.id)
                                     const pn = Object.assign({}, root.pickedNames); pn[m] = parent.modelData.name || ""; root.pickedNames = pn
@@ -425,7 +428,7 @@ Item {
                             color: rmh.hovered ? theme.rowHover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcRemove, theme.textStrong) }
                             HoverHandler { id: rmh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { const m = parent.parent.modelData; root.added = root.added.filter(x => x !== m); if (root.removed.indexOf(m) < 0) root.removed = root.removed.concat([m]) } }
+                            TapHandler { enabled: !root.savingVips; onTapped: { const m = parent.parent.modelData; root.added = root.added.filter(x => x !== m); if (root.removed.indexOf(m) < 0) root.removed = root.removed.concat([m]) } }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1 from exemptions").arg(root.nameOf(parent.modelData))
                         }
                     }
