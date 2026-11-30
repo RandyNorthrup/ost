@@ -119,6 +119,10 @@ Popup {
     /// callout, #1B1A19, padding 4, rows 36 tall with radius 2, #F3F2F1.
     property bool darkCallout: false
     padding: darkCallout ? 4 : newStyle ? 12.67 : viewStyle ? 16.67 : fabric ? 0 : 4
+    // Never past the window's edges (Fluent's shift): a menu that doesn't
+    // fit where its host put it is pushed inside, so every row can be
+    // reached (Qt's default, -1, let it run off the window).
+    margins: 0
     /// Rows at least this wide (Teams' More menu and its submenus: 230).
     property real minRowWidth: 0
     /// Labels too long for the widest menu wrap (Fluent's MenuItem, as
@@ -497,6 +501,72 @@ Popup {
             const top = root.contentItem.mapToItem(null, 0, sub.y).y
             if (top + sub.height > win.height) sub.y = Math.max(-top + sub.y + 8, sub.y - (top + sub.height - win.height) - 8)
         })
+    }
+    // Fluent's placement, as Teams' ··· menus use it (measured in Teams on
+    // the web, 2026-11-29: a chat row's More chat options, a channel row's
+    // More channel options, a message's More options): `below-start`, the
+    // surface's left edge at its button's left and its top at the button's
+    // bottom; `top-start` (its bottom at the button's top) when it doesn't
+    // fit below but does above; its end at the button's end when it would
+    // leave the window's right; neither fitting, it's kept in the window
+    // (Teams' message menu then ends at the window's bottom). Opened at a
+    // point (a right-click), the point is the anchor.
+    /// The anchor of the last openFor / openAt, in the overlay's
+    /// coordinates (null: the host placed the menu itself).
+    property var anchorBox: null
+    function overlayOf(item) { return item ? item.Overlay.overlay : null }
+    /// Open under (or above) `item`, start-aligned.
+    function openFor(item) { openBy(item, 0, 0, item ? item.width : 0, item ? item.height : 0) }
+    /// Open at the point (x, y) of `item` (a right-click).
+    function openAt(item, x, y) { openBy(item, x, y, 0, 0) }
+    function openBy(item, x, y, w, h) {
+        const ov = overlayOf(item)
+        if (!ov) { anchorBox = null; open(); return }
+        const p = item.mapToItem(ov, x, y)
+        anchorBox = { x: p.x, y: p.y, w: w, h: h }
+        place()
+        open()
+        // Once laid out with its rows (its size can lag new items).
+        Qt.callLater(place)
+    }
+    /// Where Fluent puts a surface of w x h by an anchor box (all in the
+    /// overlay's coordinates, the overlay ow x oh): { x, y, above }.
+    function fluentPlace(b, w, h, ow, oh) {
+        let y = b.y + b.h, above = false
+        if (y + h > oh) {
+            if (b.y - h >= 0) { y = b.y - h; above = true }
+            else y = Math.max(0, oh - h)
+        }
+        let x = b.x
+        if (x + w > ow) x = b.x + b.w - w >= 0 ? b.x + b.w - w : Math.max(0, ow - w)
+        return { x: x, y: y, above: above }
+    }
+    function place() {
+        const ov = overlayOf(root.parent)
+        if (!anchorBox || !ov || !root.parent) return
+        const w = root.opened && root.width > 0 ? root.width : root.implicitWidth
+        const h = root.opened && root.height > 0 ? root.height : root.implicitHeight
+        const f = fluentPlace(anchorBox, w, h, ov.width, ov.height)
+        const q = root.parent.mapFromItem(ov, f.x, f.y)
+        root.x = q.x; root.y = q.y
+    }
+    // A menu whose view goes away (switching apps hides the chat list)
+    // closes, as Teams' menus go with their trigger. Only when something
+    // its button is in was hidden (an item still in the window): a button
+    // that shows on hover may hide itself as the pointer moves onto its
+    // menu.
+    Connections {
+        target: root.opened && !root.ownerMenu ? root.parent : null
+        ignoreUnknownSignals: true
+        function onVisibleChanged() {
+            const p = root.parent
+            if (!p || p.visible) return
+            let top = p
+            while (top.parent && !top.parent.visible) top = top.parent
+            // (A list's row taken out to be made again isn't hidden: the
+            // menu stays, as it did.)
+            if (top !== p && top.parent) root.close()
+        }
     }
     onAboutToHide: closing = true
     onClosed: {

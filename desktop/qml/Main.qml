@@ -521,6 +521,13 @@ Window {
         onLoaded: item.win = window
     }
     property alias kCallWindow: callWindow
+    property alias kTitleBar: titleBar
+    property alias kCalendar: calendarView
+    Loader {
+        active: Qt.application.arguments.indexOf("--flyouts-test") >= 0
+        source: "FlyoutsTest.qml"
+        onLoaded: item.win = window
+    }
     Loader {
         active: Qt.application.arguments.indexOf("--kb-dialog-test") >= 0
         source: "KbDialogTest.qml"
@@ -18494,7 +18501,35 @@ Window {
             window.navRecord()
             if (current === "calls") backend.loadCalls()
             if (current === "activity") backend.markActivityRead()
+            Qt.callLater(window.focusApp)
         }
+    }
+    // Switching apps moves the keyboard into the new app (Teams on the web,
+    // 2026-11-29: Chat puts it on the chat list's open row, Calendar in its
+    // grid, Activity on its first item, Calls in the dial box), so it's
+    // never left in the app that's now hidden (or on the app bar). Where
+    // the switch itself put it in the app (a meeting form's field, a
+    // chat's message box) it stays.
+    function appView(key) {
+        const views = { chat: chatList, calendar: calendarView, calls: callsView, meet: meetView, activity: activityView,
+                        settings: settingsView, search: searchView, add: store, onedrive: oneDrive, office: officeView,
+                        help: helpApp, events: eventsView, recaps: recapsView, "tfl-copilot": tflCopilot, "tfl-communities": tflCommunities,
+                        people: backend.personalAccount ? personalPeople : peopleApp }
+        let v = views[key] || null
+        for (let i = 0; !v && i < hostedApps.count; i++) {
+            const h = hostedApps.itemAt(i)
+            if (h && h.modelData && h.modelData.key === key) v = h
+        }
+        // (A Loader's page, once loaded.)
+        return v && v.item !== undefined ? (v.item || v) : v
+    }
+    function within(item, outer) { for (let p = item; p; p = p.parent) if (p === outer) return true; return false }
+    function focusApp() {
+        const v = window.appView(rail.current)
+        const a = window.activeFocusItem
+        const inContent = !!a && a.visible && a !== window.contentItem && !window.within(a, rail) && !window.within(a, titleBar)
+        if (v && v.visible) { if (!inContent) v.forceActiveFocus(Qt.OtherFocusReason) }
+        else if (a && !a.visible) window.contentItem.forceActiveFocus(Qt.OtherFocusReason)
     }
 
     /// Microsoft's Microsoft 365 plans page ("See all Microsoft 365

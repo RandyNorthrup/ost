@@ -851,6 +851,26 @@ as read"** / **"Chat marked as unread"**.
 `enableRenameGeneralChannel` (live on) and team owner; otherwise owner,
 or member with the `createTopic` setting for standard channels.
 
+**Teams 26304, checked 2026-11-29 (TASK-0404).** The chat list's channel
+row (Teams' `ChannelListItem` entry point; channel menu builder in chunk
+282015) reads, on Teams desktop: **Open in new window** | **Mark as
+unread** (Mark as read when unread), **Manage notifications ▸**, **Move
+to section ▸**, **Hide** | **Edit channel**, **Manage channel**, **Copy
+link**, **Get email address**, **Workflows** | **Archive channel**,
+**Delete channel**. Teams on the web leaves out Open in new window and
+Mark as unread (desktop only), and a member's General row has no Edit
+channel. Two items are not on the row:
+- **See new posts at top / bottom**: `enableReverseScrollMessageList` is
+  `!!caller && …`, and only the channel's header passes it.
+- **Recommend for everyone / Stop recommending for everyone**:
+  `enableSetChannelRecommendation` holds only on Manage team's Channels
+  tab (`TrinityChannelsTab`) for a standard channel other than General,
+  for the team's admins.
+
+Archive channel needs `enableArchiveChannel`, not General, the team not
+archived, and the channel's admin (or the team's, for its own team's
+channel). Delete channel follows `canDelete` above.
+
 ### 5.6 Team ··· menu (module 274871 `Xn`, classic)
 
 | # | label | condition |
@@ -1528,6 +1548,39 @@ Read from Teams 26304's discover-surface bundles and worker
 - Quick view menu: **Open in new window** (`canOpenInPopOut`), **Start
   reordering**, divider, **Show ▸ Always / When unread** (slice
   gestures), divider, **Hide**.
+
+### 5.8 ··· menus: placement, keyboard and focus (TASK-0404)
+
+Measured in Teams on the web (OST Test 3, 1280 x 680, 2026-11-29), whose
+Fluent menus are Teams desktop's; Esc and outside clicks checked on Teams
+desktop on winpc by the 2026-11-29 audit.
+
+- **Placement** (Fluent `below-start`, `flip`, `shift`): a row's ··· (More
+  chat options, More channel options) and a message's ··· (More options)
+  open the popover (padding 4) with its left edge at the button's left and
+  its top at the button's bottom, no gap (`data-popper-placement`
+  bottom-start). When it doesn't fit below but fits above, it flips to
+  `top-start`: its bottom at the button's top (a chat row near the list's
+  bottom: popover 278..603 over a button at 603). A menu that would leave
+  the window's right ends at the button's end (a channel post's ···).
+  When neither side fits, it's kept inside the window, ending at its
+  bottom (Teams desktop's message menu, auditC). Opened by a right-click,
+  the pointer is the anchor.
+- **Keyboard.** Opened with a click, the menu takes the focus on its
+  first item; Esc closes it and the focus goes back to its ··· button.
+- **The row.** Clicking a channel row's ··· opens only its menu: it
+  doesn't open the channel (nor, for a team's ···, fold the team).
+- **Switching apps** moves the focus into the new app: Chat to the chat
+  list's open row, Calendar into its grid (the first time slot), Activity
+  to its first item, Calls to the dial box. A menu goes with its trigger
+  when the view is hidden.
+
+OST: `MenuPopup.openFor(item)` / `openAt(item, x, y)` place a menu this
+way (`fluentPlace`); every MenuPopup has `margins: 0`, so one a host put
+too low is pushed back into the window; a menu closes when the view its
+button is in is hidden. `Main.focusApp` moves the keyboard into the app
+after each switch unless the switch already put it in that app. Harness:
+`--flyouts-test`.
 
 ## 6. Keyboard shortcuts in this area (Windows desktop keymap, async-entry)
 

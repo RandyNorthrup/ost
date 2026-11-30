@@ -33,6 +33,7 @@ fn main() {
         "qml/KeysTest.qml",
         "qml/KbDialogTest.qml",
         "qml/MenuKeysTest.qml",
+        "qml/FlyoutsTest.qml",
         "qml/MentionsView.qml",
         "qml/PreJoin.qml",
         "qml/RoomHome.qml",
