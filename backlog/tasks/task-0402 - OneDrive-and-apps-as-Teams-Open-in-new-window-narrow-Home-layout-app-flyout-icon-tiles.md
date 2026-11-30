@@ -3,9 +3,11 @@ id: TASK-0402
 title: >-
   OneDrive and apps as Teams: Open in new window, narrow Home layout, app flyout
   icon tiles
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t402'
 created_date: '2026-11-30T05:44:00Z'
+updated_date: '2026-11-30T06:36:00Z'
 labels: []
 dependencies: []
 priority: low
@@ -23,6 +25,16 @@ From the 2026-11-29 parity audit (scope D), which compared Teams desktop 26304 o
 - [ ] #2 D-18: OneDrive Home at narrow widths (946 x 593) keeps the Recent type pills and the filter box apart, as Teams desktop does it, checked side by side
 - [ ] #3 D-19: The app flyout (View more apps) draws each app icon in Teams' 24 px rounded, bordered tile, as Teams desktop does it, checked side by side
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research Teams live on winpc (ost-test1): OneDrive's app bar menu and its pop-out, OneDrive's file browser frame resized 600-1300 wide (pane, card, Recent pills, filter box), the View more apps tiles' CSS.
+2. D-17: OneDrive in coreWindowKeys; CoreAppWindow hosts OneDriveView; each OneDriveView keeps its own place over the backend's single drive feed (request/claim).
+3. D-18: onedrive_layout.mjs (pane from 1024, card 16/40 margins, pill fit labels/icons/menu) used by OneDriveView; All ▾ menu; Node unit tests.
+4. D-19: flyout tiles as Teams' (24 px img on #FAFAFA, squircle clip, 1 px 5% outline); RoundedCorners outline.
+5. Harness --onedrive-narrow-test; spec (onedrive-rows.md, store.md); live side by side on testpc2 vs winpc Teams.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

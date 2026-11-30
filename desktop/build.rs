@@ -375,6 +375,16 @@ fn main() {
         }
     }
     resources.push("assets/logo.png".into());
+    // QML's JavaScript modules (qml/*.mjs), served beside the QML files that
+    // import them (the QML module only takes .qml files); Node's tests in
+    // tests/ import the same files.
+    for entry in std::fs::read_dir("qml").expect("qml dir") {
+        let path = entry.expect("qml entry").path();
+        if path.extension().and_then(|e| e.to_str()) == Some("mjs") {
+            println!("cargo:rerun-if-changed={}", path.display());
+            resources.push(path.to_string_lossy().into_owned());
+        }
+    }
     // OST's strings keyed to Teams' string ids (i18n/l10n.py writes them;
     // the engine's translator, teams_cli::i18n, compiles them in). The
     // translations are built on the device from Teams' own resources

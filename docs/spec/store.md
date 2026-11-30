@@ -343,7 +343,13 @@ the M365 calendar's own action). Measured on winpc 2026-11-20: each opens a
 946 x 593 window with Teams' 32 px child-window title row (the app's name,
 Settings and more) and no app bar; Chat: the whole chat list (280 wide), the
 picked chat's header (61) and messages beside it; Activity: the feed (280)
-and the item beside it; Calls: its page as in the main window.
+and the item beside it; Calls: its page as in the main window. OneDrive (a
+platform app with a personal tab; TASK-0402, winpc 2026-11-30): Open in new
+window | About | Share app | Move up | Move down | Unpin | Customize app bar,
+and its window titled OneDrive holds the whole app (OneDrive's file browser
+frame, 946 x 561 under the title row), so at that width without OneDrive's
+left pane (it shows from 1024; see onedrive-rows.md). The window keeps its
+own place: the main window's OneDrive can be in My files while it shows Home.
 
 **Block bot conversation** (Unblock when blocked) follows About and Share app
 for a platform app with a bot when you have a 1:1 chat with that bot (Teams'
@@ -359,8 +365,17 @@ app names' switch (its focus outline drawn).
 
 **The flyout**: 300 wide, centred on View more apps, a 268 x 32 search box 15
 in and 13 down, rows 269 x 40 on a 42 px pitch from 55 (eight in view, the rest
-scroll): a platform app's colour icon (24), a core app's glyph in a bordered
-28 px tile, the name at 42.
+scroll): a platform app's tile, a core app's glyph in a bordered 28 px tile,
+the name at 40.
+- A platform app's tile (TASK-0402, read on winpc 2026-11-30) is the app's
+  colour icon stretched over a 24 x 24 <img> 4 in from the row's left: its
+  background colorNeutralBackground2 (#FAFAFA) shows through the icon's
+  clear parts, `border-radius: 50%` with `corner-shape: squircle` (the
+  curve |x|^4 + |y|^4 = 1) clips it, and a 1 px colorNeutralStrokeAlpha outline
+  (rgba(0, 0, 0, 0.05); offset -1 px) runs inside its edge. So SharePoint,
+  Loop, Visio, Excel and PowerPoint (clear icons) sit on a light squircle with
+  a faint rim, and Updates and Shifts (square purple icons) are purple
+  squircles.
 
 ## 9. Quick start ("Let's go", TASK-0358; measured on testpc1 2026-11-27)
 
