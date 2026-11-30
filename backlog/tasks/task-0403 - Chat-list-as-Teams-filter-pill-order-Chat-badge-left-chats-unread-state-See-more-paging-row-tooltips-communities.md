@@ -3,10 +3,11 @@ id: TASK-0403
 title: >-
   Chat list as Teams: filter pill order, Chat badge, left chats' unread state,
   See more paging, row tooltips, communities
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t403'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T05:49:00Z'
+updated_date: '2026-11-30T06:57:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -29,3 +30,16 @@ Built so far: the pills, More filters and their shortcuts (TASK-0045, ChatList.q
 - [ ] #5 C-05: Hovering a chat, team or channel row shows Teams' tooltip (the name; for a channel the name and its type, e.g. Standard), checked side by side
 - [ ] #6 C-06: The Communities section lists the Viva Engage communities you belong to, and picking one opens its community page (header card, Conversations / About / Analytics / Events, the post box, the side panel) as Teams does, checked side by side
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research Teams 26304 bundles (shared worker resolvers, simple-collab tooltip, badge publishers) and live Teams (winpc desktop; Teams web as ost-test1 and OST Test 2 in my own headless Chrome on linuxlt).
+2. C-01: explicit pill order per view (no unstable sort); More filters rows wrap.
+3. C-02: Chat badge = listed unread unmuted chats (not unlisted/hidden) + quick view counts (Teams mvt/getSliceCount).
+4. C-03: Teams' unread rule (any message kind, control messages by initiator); left group chats stay listed.
+5. C-04: Chats paging 20/25 + See more 25 with the unread count; Communities 10/10.
+6. C-05: Fluent row tooltips (title; channel type; team visibility) at Teams' position and delay.
+7. C-06: communities from the CSA v3 sync (engageCommunities), rows, and the community page (Engage teams-branded-exp in the Teams app host).
+8. Unit tests (Rust), harness --chatlist-parity-test, spec update, live side-by-side checks, PR.
+<!-- SECTION:PLAN:END -->

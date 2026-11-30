@@ -32,7 +32,12 @@ struct Conversation {
 /// - an empty one-on-one chat;
 /// - a meeting's lobby chat (`threadSubType` LobbyChat);
 /// - a breakout room's chat (a meeting thread with no `meetingChatPolicy`);
-/// - a chat you aren't a member of any more (see `left`).
+/// - a meeting's chat you aren't a member of any more (see `left`).
+///
+/// A group chat you left stays listed: Teams lists "OST TEST 348 invite"
+/// and "OST TEST 348 invite B" for ost-test1 and OST Test 2 after both
+/// left them (winpc and Teams web, 2026-11-29), unread while someone
+/// else's message is the last one.
 ///
 /// Your membership's `interest` doesn't count: someone added to a new chat
 /// has none (OST Test 3 in "OST 0.2.0 release", 2026-11-23, even after
@@ -47,7 +52,7 @@ fn unlisted(
     (empty && one_on_one)
         || s("threadSubType") == "LobbyChat"
         || (meeting && !thread.contains_key("meetingChatPolicy"))
-        || left(thread)
+        || (meeting && left(thread))
 }
 
 /// Whether a one-on-one chat is a bot's (see `ChatInfo::bot`).
@@ -1996,7 +2001,7 @@ pub struct ChatInfo {
     /// Nothing has been said in it yet (`isemptyconversation`).
     pub empty: bool,
     /// Teams' chat list leaves it out (an empty one-on-one, a lobby or
-    /// breakout room chat, one you left; see `unlisted`).
+    /// breakout room chat, a meeting chat you left; see `unlisted`).
     pub unlisted: bool,
     /// When it last saw activity, for Teams' Most recent order: its last
     /// message, or when you joined it (an empty chat), whichever is later
@@ -3946,6 +3951,11 @@ mod list_preview_tests {
         let back = props(
             serde_json::json!({"threadType": "chat", "lastjoinat": "1795230311399", "lastleaveat": "1795230311398"}),
         );
+        // OST TEST 348 invite: ost-test1 was added, then left.
+        let left_group = props(
+            serde_json::json!({"threadType": "chat", "productThreadType": "Chat", "lastjoinat": "1795779453930", "lastleaveat": "1795783909711"}),
+        );
+        assert!(!unlisted(&left_group, false, false));
         // An empty group chat and an empty Meet now chat are listed, and so
         // is a chat you were added to (no `interest`) or came back to.
         assert!(!unlisted(&group, true, false));

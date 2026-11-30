@@ -41,6 +41,9 @@ const QUERY: &str = "isPrefetch=false&enableMembershipSummary=true\
 
 /// The shortest time between two delta syncs.
 const DELTA_EVERY: Duration = Duration::from_secs(60);
+/// How long the communities a sync named stand before the list asks
+/// again (Teams' engageCommunitySyncIntervalInMs, 600000 in production).
+const COMMUNITIES_EVERY: Duration = Duration::from_secs(600);
 /// The first wait after a refused sync that named no `Retry-After`.
 const BACKOFF_FIRST: Duration = Duration::from_secs(5);
 /// The longest wait after refused syncs.
@@ -75,6 +78,142 @@ struct SyncState {
     failures: u32,
     /// Syncs asked for this session (for the start-up log).
     requests: u32,
+    /// The Viva Engage communities you belong to, by thread id, once a
+    /// sync named them, and when that was.
+    communities: Option<HashMap<String, Community>>,
+    communities_at: Option<Instant>,
+}
+
+/// A Viva Engage community you belong to, as Teams' chat list lists it
+/// under Communities: the sync's `engageCommunities` (Teams 26304 keeps
+/// them as EngageCommunity conversations; read for ost-test1 on
+/// 2026-11-29).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct Community {
+    /// Its conversation id, `19:{communityId}@EngageCommunity`.
+    pub id: String,
+    /// Viva Engage's group id (base64 of `{"_type":"Group","id":…}`), which
+    /// its community page is addressed by.
+    pub community_id: String,
+    pub name: String,
+    /// Its Microsoft 365 group.
+    pub group_id: String,
+    pub official: bool,
+    pub admin: bool,
+    pub all_company: bool,
+    /// Its picture's address (`{width}x{height}` to fill in, Viva Engage's
+    /// sign-in needed); empty for the default picture, where Teams shows
+    /// the initials.
+    pub picture: String,
+    /// Its last activity (ISO time) and the same in milliseconds, for
+    /// Teams' Most recent order.
+    pub last: String,
+    pub last_ms: i64,
+    /// Activity since you last read it (its last message's arrival after
+    /// your consumption horizon).
+    pub unread: bool,
+}
+
+/// The communities in a sync's reply, and the ids it says were deleted.
+pub(crate) fn communities_from(v: &serde_json::Value) -> (Vec<Community>, Vec<String>) {
+    let s = |c: &serde_json::Value, k: &str| {
+        c.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let b = |c: &serde_json::Value, k: &str| c.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
+    let mut out = Vec::new();
+    let mut gone = Vec::new();
+    for c in v
+        .get("engageCommunities")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let id = s(c, "id");
+        if id.is_empty() {
+            continue;
+        }
+        if b(c, "isDeleted") {
+            gone.push(id);
+            continue;
+        }
+        let last = c
+            .pointer("/lastMessage/originalArrivalTime")
+            .and_then(|t| t.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let last_ms = crate::clock::parse_instant(&last)
+            .map(crate::clock::millis)
+            .unwrap_or(0);
+        let horizon = c
+            .pointer("/consumptionHorizon/originalArrivalTime")
+            .and_then(|t| t.as_i64())
+            .unwrap_or(0);
+        let picture = c
+            .get("picture")
+            .and_then(|p| p.as_str())
+            .filter(|p| !p.is_empty())
+            .or_else(|| {
+                c.get("pictureRequiresAuthentication")
+                    .and_then(|p| p.as_str())
+            })
+            .unwrap_or_default();
+        out.push(Community {
+            community_id: Some(s(c, "communityId"))
+                .filter(|i| !i.is_empty())
+                .unwrap_or_else(|| {
+                    id.trim_start_matches("19:")
+                        .trim_end_matches("@EngageCommunity")
+                        .to_string()
+                }),
+            name: s(c, "displayName"),
+            group_id: s(c, "officeUnifiedGroupId"),
+            official: b(c, "isOfficial"),
+            admin: b(c, "isAdmin"),
+            all_company: b(c, "isAllCompany"),
+            // Viva Engage's stand-in picture: Teams draws the initials.
+            picture: if picture.ends_with("/group_profile.png") {
+                String::new()
+            } else {
+                picture.to_string()
+            },
+            unread: last_ms > 0 && last_ms > horizon,
+            last,
+            last_ms,
+            id,
+        });
+    }
+    (out, gone)
+}
+
+/// Keep a sync's communities: a clean sync names them all, a delta only
+/// the ones that changed.
+fn absorb_communities(s: &mut SyncState, v: &serde_json::Value, delta: bool, now: Instant) {
+    let (found, gone) = communities_from(v);
+    let have = s.communities.get_or_insert_with(HashMap::new);
+    if !delta {
+        have.clear();
+    }
+    for c in found {
+        have.insert(c.id.clone(), c);
+    }
+    for id in gone {
+        have.remove(&id);
+    }
+    s.communities_at = Some(now);
+}
+
+/// The communities kept, newest activity first (Teams' Most recent).
+fn communities_list(s: &SyncState) -> Vec<Community> {
+    let mut list: Vec<Community> = s
+        .communities
+        .as_ref()
+        .map(|m| m.values().cloned().collect())
+        .unwrap_or_default();
+    list.sort_by(|a, b| b.last_ms.cmp(&a.last_ms).then_with(|| a.name.cmp(&b.name)));
+    list
 }
 
 static STATE: std::sync::Mutex<Option<SyncState>> = std::sync::Mutex::new(None);
@@ -258,6 +397,7 @@ pub(crate) async fn meeting_kinds(
         match answer {
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
+                absorb_communities(s, &v, delta, now);
                 s.members.extend(members_from(&v));
                 // (A changed roster the delta left out keeps its old
                 // members; it isn't asked about again until it changes.)
@@ -305,9 +445,152 @@ pub(crate) async fn meeting_kinds(
     })
 }
 
+/// Whether the communities are due again: never named, or named longer
+/// ago than COMMUNITIES_EVERY, and no refused sync's wait is running.
+fn communities_due(s: &SyncState, now: Instant) -> bool {
+    if s.retry_at.is_some_and(|at| now < at) {
+        return false;
+    }
+    s.communities_at
+        .is_none_or(|at| now >= at + COMMUNITIES_EVERY)
+}
+
+/// The Viva Engage communities you belong to, as Teams' Communities section
+/// lists them (newest activity first). They come with the chat sync: the
+/// first call reads Teams' clean sync, later ones a delta at most every
+/// ten minutes; in between, and after a refused sync, the ones known.
+pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> {
+    if !with_state(|s| communities_due(s, Instant::now())) {
+        return Ok(with_state(|s| communities_list(s)));
+    }
+    let _one = IN_FLIGHT.lock().await;
+    let Some(token) = with_state(|s| {
+        communities_due(s, Instant::now()).then(|| {
+            s.requests += 1;
+            s.token.clone()
+        })
+    }) else {
+        return Ok(with_state(|s| communities_list(s)));
+    };
+    let delta = token.is_some();
+    let answer = sync(client, token.as_deref()).await;
+    with_state(|s| {
+        let now = Instant::now();
+        match answer {
+            Ok(v) => {
+                let (kinds, next) = kinds_from(&v);
+                absorb_communities(s, &v, delta, now);
+                s.members.extend(members_from(&v));
+                s.kinds.extend(kinds);
+                if next.is_some() {
+                    s.token = next;
+                }
+                s.synced_at = Some(now);
+                s.retry_at = None;
+                s.failures = 0;
+                tracing::info!(
+                    delta,
+                    communities = s.communities.as_ref().map_or(0, |c| c.len()),
+                    requests = s.requests,
+                    "chat sync read (communities)"
+                );
+                Ok(communities_list(s))
+            }
+            Err(e) => {
+                s.failures += 1;
+                let retry_after = e
+                    .chain()
+                    .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+                    .and_then(|h| h.retry_after);
+                s.retry_at = Some(now + backoff(s.failures, retry_after));
+                if s.communities.is_some() {
+                    tracing::warn!(delta, "chat sync failed, communities kept: {e:#}");
+                    Ok(communities_list(s))
+                } else {
+                    Err(e)
+                }
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sync_names_your_communities() {
+        // ost-test1's clean sync (2026-11-29), trimmed.
+        let v = serde_json::json!({"engageCommunities": [
+            {"communityId": "eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0",
+             "consumptionHorizon": {"clientMessageId": "0", "originalArrivalTime": 1796017046000_i64, "timeStamp": 1796017046000_i64},
+             "displayName": "OST Test Community",
+             "id": "19:eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0@EngageCommunity",
+             "isAdmin": false, "isAllCompany": false, "isDeleted": false, "isOfficial": false,
+             "lastMessage": {"originalArrivalTime": "2026-11-15T22:45:57.5770000+00:00", "previewText": ""},
+             "officeUnifiedGroupId": "050efb54-da64-4201-951e-023aafbf036a",
+             "picture": null,
+             "pictureRequiresAuthentication": "https://www.yammer.com/mugshot/images/redirect/{width}x{height}/group_profile.png",
+             "threadType": "EngageCommunity"},
+            {"id": "19:new@EngageCommunity", "communityId": "new", "displayName": "Newer",
+             "lastMessage": {"originalArrivalTime": "2026-11-28T10:00:00.0000000+00:00"},
+             "pictureRequiresAuthentication": "https://www.yammer.com/mugshot/images/redirect/{width}x{height}/abc.png"},
+            {"id": "19:gone@EngageCommunity", "isDeleted": true}
+        ]});
+        let (found, gone) = communities_from(&v);
+        assert_eq!(gone, ["19:gone@EngageCommunity"]);
+        assert_eq!(found.len(), 2);
+        let c = &found[0];
+        assert_eq!(c.name, "OST Test Community");
+        assert_eq!(
+            c.community_id,
+            "eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0"
+        );
+        assert_eq!(c.group_id, "050efb54-da64-4201-951e-023aafbf036a");
+        // The stand-in picture: initials.
+        assert_eq!(c.picture, "");
+        assert!(c.last_ms > 0);
+        // Read since (the horizon is after the last activity).
+        assert!(!c.unread);
+        assert!(found[1].unread);
+        assert!(found[1].picture.ends_with("/abc.png"));
+
+        // Kept by id, newest first; a delta changes only what it names.
+        let mut s = SyncState::default();
+        let now = Instant::now();
+        assert!(communities_due(&s, now));
+        absorb_communities(&mut s, &v, false, now);
+        assert_eq!(
+            communities_list(&s)
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Newer", "OST Test Community"]
+        );
+        assert!(!communities_due(&s, now + Duration::from_secs(60)));
+        assert!(communities_due(&s, now + COMMUNITIES_EVERY));
+        let delta = serde_json::json!({"engageCommunities": [{"id": "19:new@EngageCommunity", "isDeleted": true}]});
+        absorb_communities(&mut s, &delta, true, now);
+        assert_eq!(
+            communities_list(&s)
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["OST Test Community"]
+        );
+        // A clean sync starts over.
+        absorb_communities(
+            &mut s,
+            &serde_json::json!({"engageCommunities": []}),
+            false,
+            now,
+        );
+        assert!(communities_list(&s).is_empty());
+        // A refused sync's wait holds them back.
+        s.communities_at = None;
+        s.retry_at = Some(now + Duration::from_secs(30));
+        assert!(!communities_due(&s, now));
+    }
 
     #[test]
     fn a_sync_names_backrooms_by_their_template() {
