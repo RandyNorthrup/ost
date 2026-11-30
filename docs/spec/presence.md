@@ -619,6 +619,8 @@ For a forced status, Never (the 9999 date) means **no**
 ## Profile flyout pages, as measured (winpc, 2026-11-06)
 These were read from the live client's DOM over read-only CDP. Values are CSS px relative to the 320-wide flyout surface; the devicePixelRatio of 1.5 is factored out.
 
+**Header row** (Teams' me control, read over CDP 2026-11-29, TASK-0407): a grid with 16 px padding and columns 8fr 1fr 7fr (144, 18 and 126 of the 288 inside). The organization name is in the first, at (16, 16): 14/20 bold (700), colorNeutralForeground1, one line cut with "…" ("Secure Coast Netw…"). Sign out (12/16, #424242) sits at the right of the third column, 16 in from the edge.
+
 **Set status message** (`me-control-set-status-message`, 320 × 522)
 - Back button: 21 × 21 at (16, 16), ChevronLeft20Regular, colour #424242.
 - Title "Set status message" at (53, 17), 14/20 semibold #242424. The UPN is at (53, 37), 12/16 #616161.

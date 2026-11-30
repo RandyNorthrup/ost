@@ -69,6 +69,8 @@ Rectangle {
     function openProfileForTest() { menu.visible = true; statusMenu.open() }
     function profilePageForTest(page) { statusMenu.close(); if (page === "duration") durationPage.start(); if (page === "note") notePage.start(); menu.visible = true; menu.page = page }
     function closeProfileForTest() { menu.visible = false }
+    /// The flyout's organization line: its text, box and whether "…" cut it.
+    function orgLineForTest() { return { text: orgLine.text, x: orgLine.x, width: orgLine.width, weight: orgLine.font.weight, px: orgLine.font.pixelSize, truncated: orgLine.truncated } }
     function pauseForTest(what) {
         if (what === "flyout") { statusMenu.close(); menu.page = "main"; menu.visible = true }
         else if (what === "menu") pauseMenu.open()
@@ -1252,17 +1254,24 @@ Rectangle {
                 id: menuCol
                 visible: menu.page === "main"
                 width: parent.width
+                // The organization and Sign out (Teams' me control, read over
+                // CDP 2026-11-29): a grid 16 in, its columns 8fr 1fr 7fr, so
+                // the name gets 144 px of the 320 flyout, 14/20 bold (700),
+                // colorNeutralForeground1, cut with "…"; Sign out 12/16 at
+                // the right, 16 in.
                 Item {
                     width: parent.width; height: 48
                     Text {
-                        x: 18; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 120; elide: Text.ElideRight
+                        id: orgLine
+                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        width: (parent.width - 32) * 8 / 16; elide: Text.ElideRight
                         text: root.personal ? qsTr("Personal") : (root.orgName || qsTr("Signed in"))
-                        font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                        font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; textFormat: Text.PlainText
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
                         color: theme.text
                     }
                     Text {
-                        anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Sign out")
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.textStrong

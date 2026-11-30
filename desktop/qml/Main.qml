@@ -1412,7 +1412,7 @@ Window {
         onTriggered: {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
             if (step === 0) titleBar.openProfileForTest()
-            else if (step === 1) shot("profile")
+            else if (step === 1) { console.warn("STATUS org line", JSON.stringify(titleBar.orgLineForTest())); shot("profile") }
             else if (step === 2) titleBar.profilePageForTest("duration")
             else if (step === 3) shot("duration")
             else if (step === 4) titleBar.profilePageForTest("note")
@@ -5872,13 +5872,34 @@ Window {
                 }
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
+            else if (args.indexOf("--cal-narrow") >= 0) {
+                // TASK-0407: the calendar at Teams' widths. For each
+                // --cal-narrow-widths (default 1280,1000,900) the window is
+                // made that wide, then a CALTEST narrow line (labels, the
+                // folded pane, what went into "…", where the range and the
+                // view button are and whether they overlap, the week shown
+                // and the tiles' lines) and cal-narrow-<width>.png; then,
+                // at the second width, the pane opened over the calendar
+                // (cal-narrow-overlay.png) and its "…" menu
+                // (cal-narrow-more.png). Quits after.
+                const cv = calendarView
+                const widths = arg("cal-narrow-widths", "1280,1000,900").split(",").map(Number)
+                const log = tag => console.warn("CALTEST narrow", tag, cv.narrowStateForTest())
+                const seq = []
+                for (const w of widths) seq.push(() => { window.width = w }, () => { log(w); cap("narrow-" + w) })
+                seq.push(() => { window.width = widths[Math.min(1, widths.length - 1)] },
+                         () => { cv.togglePane() }, () => { log("overlay"); cap("narrow-overlay") },
+                         () => { cv.paneOverlayOpen = false; cv.moreMenuForTest.open() }, () => { log("more"); cap("narrow-more") },
+                         () => { cv.moreMenuForTest.close(); if (args.indexOf("--cal-stay") < 0) Qt.quit() })
+                if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
+            }
             else if (args.indexOf("--cal-extras") >= 0) {
                 // TASK-0220: Filter, view menu, Time scale, Day count, Saved
                 // views, Copilot, the Event form. Every setting changed is
                 // put back (they roam to Teams).
                 const cv = calendarView, st = () => console.warn("CALTEST state", cv.filterStateForTest())
                 const fmenu = () => cv.filterInline ? cv.filterMenuForTest : cv.moreMenuForTest.subMenu
-                const openFilter = () => { if (cv.filterInline) cv.filterMenuForTest.open(); else { cv.moreMenuForTest.open(); cv.moreMenuForTest.openSubmenuForTest(0) } }
+                const openFilter = () => { if (cv.filterInline) cv.filterMenuForTest.open(); else { cv.moreMenuForTest.open(); cv.moreMenuForTest.openSubmenuForTest(cv.moreMenuItems.findIndex(x => x.act === "filter")) } }
                 const saved = JSON.stringify(cv.filterMap), seq = [
                     st, () => { st(); cap("extras-start") },
                     () => openFilter(), () => { st(); cap("filter-menu") },
@@ -12073,8 +12094,28 @@ Window {
     // move:<app>:<order> (Teams' reorder to that order), storeunpin /
     // storepin, customize (Activity ▸ Customize app bar, app-bar-
     // customize.png), block:<app> / unblock:<app> (Block / Unblock bot
-    // conversation), botchat:<app> (the bot's 1:1 chat and its state). <app> is the app's name as the bar or the flyout
+    // conversation), botchat:<app> (the bot's 1:1 chat and its state), tip:<app> (its tooltip, an APPBAR tip line and
+    // app-bar-tip-<app>.png). <app> is the app's name as the bar or the flyout
     // shows it. Quits unless --app-bar-stay.
+    // --app-bar-test's tip:<app>: 600 ms after showing it (past Fluent's
+    // 250 ms delay), where the tooltip is and what is under it.
+    Timer {
+        id: tipCheck
+        property var target: null
+        property string key: ""
+        interval: 600
+        onTriggered: if (target) {
+            const tip = target.tipForTest(), box = tip.background
+            const p = box.mapToItem(window.contentItem, 0, 0), b = target.mapToItem(window.contentItem, 0, 0)
+            // A popup sits in the window's overlay, above every pane, not
+            // inside the bar (whose neighbours are drawn over it).
+            let inOverlay = true
+            for (let it = box; it; it = it.parent) if (it === rail) { inOverlay = false; break }
+            console.warn("APPBAR tip", key, JSON.stringify({ text: tip.text, opened: tip.opened, x: p.x, y: p.y, w: box.width, h: box.height,
+                gapFromBar: p.x - (rail.mapToItem(window.contentItem, 0, 0).x + rail.width), centreOffset: (p.y + box.height / 2) - (b.y + target.height / 2), inOverlay: inOverlay }))
+            window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-app-bar-tip-" + key + ".png")))
+        }
+    }
     Timer {
         id: pickerShot
         property var target: null
@@ -12162,6 +12203,19 @@ Window {
                 const w = window.appWindows[name]; const ev = w && w.eventsForTest ? w.eventsForTest() : null
                 r = JSON.stringify({ window: ev ? JSON.parse(ev.stateForTest()) : null, past: ev && ev.discoverData ? (ev.discoverData.past || []).map(c => c.title) : null })
             } else if (verb === "wclose") { const w = window.appWindows[name]; if (w) { w.close(); r = true } }
+            // tip:<app>: that tile's tooltip shown (as on hover), then its
+            // place in the window and whether it is a popup over the panes
+            // beside the bar (Teams: 4 px right of the bar, centred on the
+            // button), and app-bar-tip-<app>.png; tip:<app>:off hides it.
+            else if (verb === "tip") {
+                const t = tile(name)
+                if (t) {
+                    tipCheck.target = t; tipCheck.key = name.replace(/\W/g, "")
+                    t.tipShownForTest = arg !== "off"
+                    if (arg !== "off") tipCheck.restart()
+                    r = arg !== "off" ? "shown" : "hidden"
+                }
+            }
             else if (verb === "block") r = pickIn(name, qsTr("Block bot conversation"))
             else if (verb === "unblock") r = pickIn(name, qsTr("Unblock bot conversation"))
             else if (verb === "botchat") { const a = rail.barApps.find(x => x.name === name); const c = rail.botChat(a); r = JSON.stringify({ bot: a ? a.bot_id : "", chat: c ? c.id : "", blocked: c ? !!c.messagingDisabled : null }) }

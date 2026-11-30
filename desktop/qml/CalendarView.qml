@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
+import "calendar_layout.js" as CalLayout
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -27,7 +28,7 @@ Item {
     id: root
     property var events: []
     /// The first day shown (local midnight).
-    property date start: mondayOf(new Date())
+    property date start: CalLayout.workWeekStart(new Date(), 0)
     /// "workweek" (Mon-Fri), "week" (Sun-Sat), "day" or "month".
     property string view: "workweek"
     property bool paneShown: true
@@ -345,11 +346,42 @@ Item {
                 numDaysInDayRange: numDays, viewIcon: String(icon), filterState: JSON.stringify(Object.keys(filterMap).map(k => [k, filterMap[k]])) }
         calendarAction("saveView", JSON.stringify({ view: v }))
     }
-    /// Teams' toolbar overflow: Filter goes into "More options" when the
-    /// toolbar is short of room (measured on winpc: inline from a 1321 px
-    /// calendar, 28.5 px or more between the date and the view button).
-    readonly property bool filterInline: !copilotOpen && bar.dabX - 12 - (viewButton.width + filterBtn.width + 32 + 1 + (backend.personalAccount ? personalRow.width : meetRow.width + newRow.width) + 5 * rightRow.spacing)
-                                         - (leftRow.x + leftRow.width) >= 28.5
+    // ── the toolbar at narrow widths (Outlook's hosted calendar, read from
+    // Teams' bundle and swept in Teams on the web, 2026-11-29) ───────────
+    /// The width Outlook buckets: the calendar's, less Copilot's pane.
+    readonly property real frameWidth: width - copilotWidth
+    /// Today, Meet now and New keep their labels from 1000 px; below they
+    /// are icons.
+    readonly property bool toolbarLabels: CalLayout.toolbarLabels(frameWidth)
+    readonly property int dayColumns: monthView ? 7 : days * (splitActive ? splitCalendars.length : 1)
+    /// Narrow (under 1000 px with four or more day columns, 692 with
+    /// fewer, 1080 in Month) the navigation pane folds away; its toggle
+    /// then opens it over the calendar.
+    readonly property bool paneOverlay: CalLayout.paneOverlay(frameWidth, monthView, dayColumns)
+    property bool paneOverlayOpen: false
+    onPaneOverlayChanged: paneOverlayOpen = false
+    readonly property bool paneInline: paneShown && !paneOverlay
+    function togglePane() { if (paneOverlay) paneOverlayOpen = !paneOverlayOpen; else paneShown = !paneShown }
+    function showPane() { if (paneOverlay) paneOverlayOpen = true; else paneShown = true }
+    /// Teams' toolbar overflow (Fluent's priority overflow with a 102 px
+    /// padding): the toolbar's items at their widths, in order, with their
+    /// priorities; what doesn't fit goes into "More options" (Filter, then
+    /// the view, the range, the arrows, Today, then New, Meet now). The
+    /// toolbar is 18 px narrower than the calendar right of the pane (1
+    /// more with the pane folded, and Copilot's pane less 2 when open, as
+    /// measured at 1920); the divider items are 16, the arrows 64 and the
+    /// sync indicator's slot 36, as Teams'.
+    readonly property var toolbarItems: [
+        { key: "toggle", w: 32, p: 3 }, { key: "div1", w: 16, p: 9 },
+        { key: "today", w: todayBtn.naturalWidth, p: 1 }, { key: "nav", w: 64, p: 1 },
+        { key: "range", w: rangeBtn.naturalWidth, p: 1 }, { key: "sync", w: 36, p: 3 },
+        { key: "view", w: viewButton.naturalWidth, p: 1 }, { key: "filter", w: filterBtn.naturalWidth, p: 1 },
+        { key: "div2", w: 16, p: 9 }]
+        .concat(backend.personalAccount ? [{ key: "personal", w: personalRow.naturalWidth, p: 3 }]
+                : [{ key: "meet", w: meetRow.naturalWidth, p: 3 }, { key: "new", w: newRow.naturalWidth, p: 3 }])
+    readonly property var toolbarHidden: CalLayout.overflowKeys(bar.width - 18 - (paneInline ? 0 : 1) - (copilotOpen ? copilotWidth - 2 : 0) - CalLayout.OVERFLOW_PADDING, toolbarItems, 32)
+    function toolbarShows(key) { return toolbarHidden.indexOf(key) < 0 }
+    readonly property bool filterInline: toolbarShows("filter")
     /// Copilot's pane in the calendar (Teams' "Chat with Copilot").
     property bool copilotOpen: false
     readonly property real copilotWidth: copilotOpen ? 580 : 0
@@ -451,6 +483,23 @@ Item {
     property alias charmPickerForTest: charmPicker
     property alias composeForTest: composeHost
     property alias copilotForTest: copilotHost
+    /// --cal-narrow: the toolbar, the pane, the week shown and the tiles'
+    /// lines, as Teams lays them out at this width (TASK-0407).
+    function narrowStateForTest() {
+        const r = it => { if (!it || !it.visible) return null; const p = it.mapToItem(root, 0, 0); return [Math.round(p.x), Math.round(it.width)] }
+        const range = r(rangeBtn), viewB = r(viewButton)
+        const tiles = [], bars = []
+        for (let i = 0; i < eventRepeater.count; i++) {
+            const t = eventRepeater.itemAt(i)
+            if (t) tiles.push({ s: t.ev.subject, w: Math.round(t.width), h: Math.round(t.height), place: t.place, by: t.by, lines: t.lines ? [t.lines.subject, t.lines.location, t.lines.organizer, t.lines.organizerInline] : "one line" })
+        }
+        for (let i = 0; i < stripRepeater.count; i++) { const b = stripRepeater.itemAt(i); if (b) bars.push({ s: b.ev.subject, details: b.details }) }
+        return JSON.stringify({ width: width, frameWidth: frameWidth, labels: toolbarLabels, paneOverlay: paneOverlay, paneInline: paneInline, overlayOpen: paneOverlayOpen,
+            hidden: toolbarHidden, today: r(todayBtn), range: range, view: viewB, overlap: !!(range && viewB && range[0] + range[1] > viewB[0]),
+            rows: [Math.round(leftRow.mapToItem(root, 0, 0).x + leftRow.width), Math.round(rightRow.mapToItem(root, 0, 0).x)],
+            start: theme.fmtDate(start, "yyyy-MM-dd ddd"), weekRow: theme.fmtDate(sundayOf(start), "yyyy-MM-dd"), rangeLabel: rangeLabel,
+            more: moreMenuItems.filter(x => !x.separator).map(x => x.label), tiles: tiles, bars: bars })
+    }
     function filterStateForTest() { return JSON.stringify({ inline: filterInline, applied: filterApplied, map: filterMap, shown: shown.length, events: events.length, timeScale: timeScale, hourHeight: hourHeight, numDays: numDays, days: days, views: savedViews.map(v => v.viewName + ":" + v.id), current: currentViewId, categories: categories.length, bar: bar.width }) }
 
     /// Alt+N: schedule a meeting.
@@ -610,11 +659,6 @@ Item {
     }
 
     // ── dates ───────────────────────────────────────────────────────────
-    function mondayOf(d) {
-        const m = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-        m.setDate(m.getDate() - (m.getDay() + 6) % 7)
-        return m
-    }
     function sundayOf(d) {
         const m = new Date(d.getFullYear(), d.getMonth(), d.getDate())
         m.setDate(m.getDate() - m.getDay())
@@ -623,7 +667,10 @@ Item {
     function startFor(d) {
         const day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
         if (view === "month") { focusMonth = new Date(day.getFullYear(), day.getMonth(), 1); return sundayOf(focusMonth) }
-        return view === "day" ? day : view === "week" ? sundayOf(day) : mondayOf(day)
+        // Work week: the work days of the Sunday-first week holding the
+        // day, so a Sunday opens on the coming week (Outlook's WorkWeek
+        // range; Teams, 2026-11-29).
+        return view === "day" ? day : view === "week" ? sundayOf(day) : CalLayout.workWeekStart(day, 0)
     }
     function dayAt(i) { const d = new Date(start); d.setDate(d.getDate() + i); return d }
     function shift(n) {
@@ -1037,11 +1084,32 @@ Item {
     }
     property var closedGroups: ({})
     function toggleGroupOpen(key) { const m = Object.assign({}, closedGroups); m[key] = !m[key]; closedGroups = m }
+    // Narrow, the pane opens over the calendar (Outlook's left nav overlay,
+    // a Fabric panel): 256 wide under the toolbar, its shadow, and the rest
+    // under a 40 % black scrim that closes it.
+    Rectangle {
+        id: paneScrim
+        visible: root.paneOverlay && root.paneOverlayOpen
+        anchors.fill: parent
+        z: 9
+        color: theme.hc("#66000000", "#99000000")
+        MouseArea { anchors.fill: parent; onClicked: root.paneOverlayOpen = false }
+    }
+    FluentSurface {
+        visible: paneScrim.visible
+        x: 0; y: pane.y; width: pane.width; height: pane.height
+        z: 9
+        depth: 64; radius: 0
+        color: root.calPane
+    }
     Rectangle {
         id: pane
-        visible: root.paneShown
-        width: visible ? 235 : 0; height: parent.height
+        visible: root.paneInline || paneScrim.visible
+        y: paneScrim.visible ? bar.height - 1 : 0
+        z: paneScrim.visible ? 10 : 0
+        width: !visible ? 0 : paneScrim.visible ? 256 : 235; height: parent.height - y
         color: root.calPane
+        Keys.onEscapePressed: root.paneOverlayOpen = false
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.calLine; z: 2 }
         Flickable {
             id: paneFlick
@@ -1327,6 +1395,25 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: tip
     }
+    // An event tile's field: its lines (16 px each), clipped. One line
+    // breaks anywhere, more between words (Outlook's wordBreakAll /
+    // wordBreakNormal); nothing is elided.
+    component TileText: Text {
+        property int lines
+        visible: lines > 0 && !!text
+        width: parent ? parent.width : 0; height: lines * 16
+        clip: true
+        maximumLineCount: Math.max(1, lines)
+        wrapMode: lines > 1 && /\s/.test(text) ? Text.WordWrap : Text.WrapAnywhere
+        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+    }
+    // A field's natural wrapped height at the tile's width (not drawn).
+    component TileMeasure: Text {
+        opacity: 0
+        wrapMode: /\s/.test(text) ? Text.WordWrap : Text.WrapAnywhere
+        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        Accessible.ignored: true
+    }
     component BarButton2: Rectangle {
         id: bb
         property string icon
@@ -1339,12 +1426,22 @@ Item {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         border.width: outlined ? 0.67 : 0
         border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
-        width: bbRow.implicitWidth + 20; height: 32; radius: theme.radius
+        /// Just the icon (Teams' narrow toolbar): a 32 px button, 20 px icon.
+        readonly property bool iconOnly: !!icon && !label && !chevron
+        width: iconOnly ? 32 : bbRow.implicitWidth + 20; height: 32; radius: theme.radius
+        /// The width it takes when shown (the toolbar's overflow counts it
+        /// while it is hidden too).
+        readonly property real naturalWidth: {
+            if (iconOnly) return 32
+            const parts = [icon ? 16 : 0, label ? bbMetrics.advanceWidth : 0, chevron ? 12 : 0].filter(x => x > 0)
+            return parts.reduce((a, b) => a + b, 0) + 6 * Math.max(0, parts.length - 1) + 20
+        }
+        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary ? Font.DemiBold : Font.Normal; text: bb.label }
         color: primary ? (bbh.hovered ? theme.brandHover : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
+            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
             Text { visible: !!bb.label; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
             FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
         }
@@ -1357,7 +1454,8 @@ Item {
     // ── toolbar ─────────────────────────────────────────────────────────
     Item {
         id: bar
-        anchors { left: pane.right; right: parent.right }
+        // (Teams' folded pane keeps 1 px.)
+        anchors { left: root.paneInline ? pane.right : parent.left; leftMargin: root.paneInline ? 0 : 1; right: parent.right }
         height: 61
         z: 2
         /// Copilot's button: 10 from the edge, or 8.67 left of its pane.
@@ -1410,17 +1508,22 @@ Item {
             id: leftRow
             x: 8; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            // With Copilot's pane open Teams keeps only the pane toggle here.
-            readonly property bool narrow: root.copilotOpen
-            NavButton { icon: "panel-left-20"; tip: root.paneShown ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.paneShown = !root.paneShown }
+            // The divider goes with the items after it (all in "…": only
+            // the pane toggle stays, as with Copilot's pane open on winpc).
+            readonly property bool narrow: !root.toolbarShows("today") && !root.toolbarShows("nav") && !root.toolbarShows("range")
+            // (Teams' PanelContract / PanelExpand: the pane shown or not.)
+            readonly property bool paneOpen: root.paneOverlay ? root.paneOverlayOpen : root.paneShown
+            NavButton { visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
             Rectangle { visible: !leftRow.narrow; width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.dividerSoft }
-            BarButton2 { visible: !leftRow.narrow; icon: "calendar-ltr-20"; label: qsTr("Today"); onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
-            NavButton { visible: !leftRow.narrow; icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
-            NavButton { visible: !leftRow.narrow; icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
+            // Under 1000 px Today is its icon (Teams' hide-text rule).
+            BarButton2 { id: todayBtn; visible: root.toolbarShows("today"); icon: "calendar-ltr-20"; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
+            NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
+            NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
             BarButton2 {
-                visible: !leftRow.narrow
+                id: rangeBtn
+                visible: root.toolbarShows("range")
                 label: root.rangeLabel; chevron: true
-                onClicked: { month.shown = new Date(root.start.getFullYear(), root.start.getMonth(), 1); root.paneShown = true }
+                onClicked: { month.shown = new Date(root.start.getFullYear(), root.start.getMonth(), 1); root.showPane() }
                 Accessible.name: qsTr("%1, Jump to a specific date or date range.").arg(root.rangeLabel)
             }
         }
@@ -1431,7 +1534,7 @@ Item {
             spacing: 4
             BarButton2 {
                 id: viewButton
-                visible: !root.copilotOpen
+                visible: root.toolbarShows("view")
                 icon: ({ day: "calendar-day-20", workweek: "calendar-work-week-20", week: "calendar-week-numbers-20", month: "calendar-month-20" })[root.view]
                 label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[root.view]
                 chevron: true
@@ -1486,19 +1589,22 @@ Item {
             // 2026-11-28): Join with an ID, Meet now and New meeting.
             Row {
                 id: personalRow
-                visible: backend.personalAccount && !root.copilotOpen
+                visible: backend.personalAccount && !root.copilotOpen && root.toolbarShows("personal")
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
-                BarButton2 { icon: "number-symbol-20"; label: qsTr("Join with an ID"); onClicked: joinId.openFresh() }
-                BarButton2 { icon: "video-20"; label: qsTr("Meet now"); onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
-                BarButton2 { primary: true; icon: "add-20"; label: qsTr("New meeting"); onClicked: root.openForm(null, [], null) }
+                readonly property real naturalWidth: pJoin.naturalWidth + pMeet.naturalWidth + pNew.naturalWidth + 2 * spacing
+                BarButton2 { id: pJoin; icon: "number-symbol-20"; label: qsTr("Join with an ID"); onClicked: joinId.openFresh() }
+                BarButton2 { id: pMeet; icon: "video-20"; label: qsTr("Meet now"); onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
+                BarButton2 { id: pNew; primary: true; icon: "add-20"; label: qsTr("New meeting"); onClicked: root.openForm(null, [], null) }
             }
             // Meet now ▾: Start a meeting now; the chevron: Join with an ID.
+            // Under 1000 px Meet now is its icon.
             Row {
                 id: meetRow
-                visible: !backend.personalAccount
+                visible: !backend.personalAccount && root.toolbarShows("meet")
                 anchors.verticalCenter: parent.verticalCenter
-                BarButton2 { icon: "video-20"; label: qsTr("Meet now"); onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
+                readonly property real naturalWidth: meetMain.naturalWidth + 28
+                BarButton2 { id: meetMain; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
                 BarButton2 {
                     chevron: true; width: 28
                     onClicked: meetMenu.open()
@@ -1518,10 +1624,11 @@ Item {
             // with that template.
             Row {
                 id: newRow
-                visible: !root.copilotOpen && !backend.personalAccount
+                visible: !backend.personalAccount && root.toolbarShows("new")
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
-                BarButton2 { primary: true; icon: "calendar-add-20"; label: qsTr("New"); onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
+                readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
+                BarButton2 { id: newMain; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
                     primary: true; chevron: true; width: 24
                     onClicked: newMenu.open()
@@ -1548,7 +1655,7 @@ Item {
     Item {
         id: gridArea
         visible: !root.monthView
-        anchors { top: bar.bottom; bottom: parent.bottom; left: pane.right; right: parent.right; rightMargin: root.copilotWidth }
+        anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right; rightMargin: root.copilotWidth }
         // Day headers (54) and the all-day strip.
         clip: true
         Item {
@@ -1595,6 +1702,7 @@ Item {
                 }
             }
             Repeater {
+                id: stripRepeater
                 model: root.splitStripBars
                 Rectangle {
                     id: sb
@@ -1606,10 +1714,30 @@ Item {
                     radius: 4
                     color: root.fillOf(ev)
                     ShowAsBar { ev: sb.ev; height: parent.height }
-                    Text {
-                        anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 18)
-                        text: root.evTitle(sb.ev); elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.textOf(sb.ev)
+                    // Outlook's all-day item: the subject (10/600), then the
+                    // location (not once ended) and a meeting's organizer
+                    // (10/400), 4 apart, centred; a canceled or declined
+                    // event only its subject.
+                    readonly property var fields: CalLayout.tileFields(!!ev.location, root.evIsMeeting(ev), !!ev.organizer, root.isPast(ev), root.isCanceled(ev))
+                    readonly property string details: [fields.location ? ev.location : "", fields.organizer ? ev.organizer : ""].filter(x => x).join(" ")
+                    Row {
+                        id: sbRow
+                        readonly property real room: sb.width - 18
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Text {
+                            id: sbSubject
+                            width: Math.min(implicitWidth, sbRow.room)
+                            text: root.evTitle(sb.ev); elide: Text.ElideRight
+                            font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.textOf(sb.ev)
+                        }
+                        Text {
+                            visible: !!text && sbRow.room - sbSubject.width - 4 > 0
+                            width: Math.min(implicitWidth, sbRow.room - sbSubject.width - 4)
+                            clip: true
+                            text: sb.details
+                            font.family: theme.font; font.pixelSize: 10; color: root.textOf(sb.ev)
+                        }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.peek(sb.ev, sb) }
@@ -1708,19 +1836,45 @@ Item {
                     color: root.fillOf(ev)
                     TileEdge { ev: evTile.ev; selected: details.visible && details.ev.id === evTile.ev.id }
                     ShowAsBar { ev: evTile.ev; height: parent.height }
-                    // Short: one line (title, location, organizer); else stacked.
-                    Text {
+                    // What the tile says (Outlook's surface item, read from
+                    // Teams' bundle 2026-11-29): the subject, the location
+                    // (not once the event has ended) and, for a meeting,
+                    // the organizer (you too); a canceled or declined event
+                    // only its subject. Text is clipped, never elided.
+                    readonly property var fields: CalLayout.tileFields(!!ev.location, root.evIsMeeting(ev), !!ev.organizer, root.isPast(ev), root.isCanceled(ev))
+                    readonly property string place: fields.location ? ev.location : ""
+                    readonly property string by: fields.organizer ? ev.organizer : ""
+                    // Under 40 px: one line, the subject then the location
+                    // and organizer.
+                    Item {
                         visible: evTile.shortOne
-                        x: 12; y: 4; width: parent.width - 16 - (joinTile.visible ? joinTile.width + 6 : 0) - (seriesIcon.visible ? 20 : 0)
-                        elide: Text.ElideRight; textFormat: Text.StyledText
-                        text: "<b>" + root.evTitle(evTile.ev).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</b> " + [evTile.ev.location, evTile.ev.is_organizer ? "" : evTile.ev.organizer].filter(x => x).join(" ").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-                        font.family: theme.font; font.pixelSize: 12; color: root.textOf(evTile.ev)
+                        x: 12; y: 4; width: parent.width - 16 - (joinTile.visible ? joinTile.width + 6 : 0) - (seriesIcon.visible ? 20 : 0); height: 16
+                        clip: true
+                        Row {
+                            Text { text: root.evTitle(evTile.ev); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.textOf(evTile.ev) }
+                            Text {
+                                visible: !!text
+                                leftPadding: 4
+                                text: [evTile.place, evTile.by].filter(x => x).join(" ")
+                                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.textOf(evTile.ev)
+                            }
+                        }
                     }
+                    // 40 px or more: each field on as many lines as Outlook
+                    // gives it (calendar_layout.js tileLines), from the
+                    // fields' wrapped heights at the tile's width.
+                    readonly property var lines: shortOne ? null
+                        : CalLayout.tileLines(height - 8, { subject: natSubject.lineCount * 16, location: natPlace.lineCount * 16, organizer: natBy.lineCount * 16 },
+                                              { location: !!place, organizer: !!by }, seriesIcon.visible)
+                    TileMeasure { id: natSubject; width: evTile.width - 16; text: root.evTitle(evTile.ev); font.weight: Font.DemiBold }
+                    TileMeasure { id: natPlace; width: evTile.width - 16; text: evTile.place }
+                    TileMeasure { id: natBy; width: evTile.width - 16; text: evTile.by }
                     Column {
                         visible: !evTile.shortOne
                         x: 12; y: 4; width: parent.width - 16
-                        Text { width: parent.width; elide: Text.ElideRight; text: root.evTitle(evTile.ev); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.textOf(evTile.ev) }
-                        Text { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: Math.max(1, Math.floor((evTile.height - 24) / 16)); elide: Text.ElideRight; visible: !!text; text: [evTile.ev.location, evTile.ev.is_organizer ? "" : evTile.ev.organizer].filter(x => x).join(" "); font.family: theme.font; font.pixelSize: 12; color: root.textOf(evTile.ev) }
+                        TileText { lines: evTile.lines ? evTile.lines.subject : 0; text: root.evTitle(evTile.ev); font.weight: Font.DemiBold; color: root.textOf(evTile.ev) }
+                        TileText { lines: evTile.lines ? evTile.lines.location : 0; text: evTile.place + (evTile.lines && evTile.lines.organizerInline ? " " + evTile.by : ""); color: root.textOf(evTile.ev) }
+                        TileText { lines: evTile.lines ? evTile.lines.organizer : 0; text: evTile.by; color: root.textOf(evTile.ev) }
                     }
                     FluentIcon {
                         id: seriesIcon
@@ -1863,7 +2017,7 @@ Item {
     Item {
         id: monthArea
         visible: root.monthView
-        anchors { top: bar.bottom; bottom: parent.bottom; left: pane.right; right: parent.right }
+        anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right }
         readonly property real cellW: width / 7
         readonly property real cellH: (height - 28) / root.monthWeeks
         readonly property int rowsPerCell: Math.max(1, Math.floor((cellH - 32 - 4) / 26))
@@ -2786,23 +2940,25 @@ Item {
         }
     }
     // The toolbar's "…" (Outlook's CalendarSurfaceToolbar overflow): what
-    // doesn't fit (Filter; with Copilot's pane open, the toolbar's own
-    // items), Share (a submenu of your calendars when more than one can be
-    // shared), Print, Calendar settings.
+    // doesn't fit (toolbarHidden), Share (a submenu of your calendars when
+    // more than one can be shared), Print, Calendar settings.
     readonly property var shareable: calendarList.filter(c => c.can_share)
     readonly property var moreMenuItems: {
         const out = []
-        // With the pane open (measured on winpc): Go to today, previous,
-        // next, the range, the view, Filter, a divider, New (split), then
-        // Share, Print, Calendar settings.
-        if (copilotOpen) out.push(
-            { label: qsTr("Go to today"), icon: "calendar-today-20", act: "today" },
+        // The toolbar's items that don't fit, in its order (with Copilot's
+        // pane open, measured on winpc: Go to today, previous, next, the
+        // range, the view, Filter, a divider, New (split)), then Share,
+        // Print, Calendar settings.
+        const hidden = k => !toolbarShows(k)
+        if (hidden("today")) out.push({ label: qsTr("Go to today"), icon: "calendar-today-20", act: "today" })
+        if (hidden("nav")) out.push(
             { label: monthView ? qsTr("Go to previous month") : view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week"), icon: "chevron-left-20", act: "prev" },
-            { label: monthView ? qsTr("Go to next month") : view === "day" ? qsTr("Go to next day") : qsTr("Go to next week"), icon: "chevron-right-20", act: "next" },
-            { label: rangeLabel, icon: "calendar-month-20", act: "range" },
-            { label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[view], icon: "calendar-work-week-20", submenu: viewMenuItems.filter(x => !x.separator && !x.heading && x.act), act: "view" })
-        if (!filterInline || copilotOpen) out.push({ label: filterApplied ? qsTr("Filter applied") : qsTr("Filter"), icon: "filter-20", outlined: filterApplied, submenu: filterMenuItems, act: "filter" }, { separator: true })
-        if (copilotOpen) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "new", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "new" }] })
+            { label: monthView ? qsTr("Go to next month") : view === "day" ? qsTr("Go to next day") : qsTr("Go to next week"), icon: "chevron-right-20", act: "next" })
+        if (hidden("range")) out.push({ label: rangeLabel, icon: "calendar-month-20", act: "range" })
+        if (hidden("view")) out.push({ label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[view], icon: "calendar-work-week-20", submenu: viewMenuItems.filter(x => !x.separator && !x.heading && x.act), act: "view" })
+        if (hidden("filter")) out.push({ label: filterApplied ? qsTr("Filter applied") : qsTr("Filter"), icon: "filter-20", outlined: filterApplied, submenu: filterMenuItems, act: "filter" }, { separator: true })
+        if (hidden("meet")) out.push({ label: qsTr("Meet now"), icon: "video-20", act: "meetNow" })
+        if (hidden("new")) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "new", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "new" }] })
         out.push(shareable.length > 1
             ? { label: qsTr("Share"), icon: "share-20", submenu: shareable.map(c => ({ label: c.name, icon: "calendar-ltr-20", act: "share:" + c.name })), act: "share" }
             : { label: qsTr("Share"), icon: "share-20", act: "share" },
@@ -2820,7 +2976,8 @@ Item {
         else if (a === "today") start = startFor(new Date())
         else if (a === "prev") shift(-1)
         else if (a === "next") shift(1)
-        else if (a === "range") { month.shown = new Date(start.getFullYear(), start.getMonth(), 1); paneShown = true }
+        else if (a === "range") { month.shown = new Date(start.getFullYear(), start.getMonth(), 1); showPane() }
+        else if (a === "meetNow") meetNowDialog.openFresh()
         else if (a === "newEvent") openEventForm()
         else if (a === "new") openForm(null, [], null)
     }
