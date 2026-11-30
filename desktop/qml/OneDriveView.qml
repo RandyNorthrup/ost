@@ -31,22 +31,35 @@ Item {
     /// (onedrive_place.mjs).
     readonly property int placeToken: Place.newToken()
     function samePlace(a, b) { return !!a && !!b && a.view === b.view && (a.drive_id || "") === (b.drive_id || "") && (a.item_id || "") === (b.item_id || "") }
-    function inUse() { return visible && !!root.Window.window && root.Window.window.active }
+    function inUse() { const w = root.Window.window; return visible && !!w && w.visible && w.active }
+    /// The column filters this view's place is shown with (Filter by); an
+    /// answer for the place with other filters isn't this view's.
+    property var wantFilters: []
+    function isAnswer(f) { return samePlace(f, asked) && Place.sameFilters(f.filters, wantFilters) }
     function request(v, d, i) {
-        asked = { view: v, drive_id: d || "", item_id: i || "" }
+        const next = { view: v, drive_id: d || "", item_id: i || "" }
+        // The same place again keeps its column filters (another place
+        // starts without, as OneDrive's).
+        const keep = samePlace(next, asked) ? wantFilters.slice() : []
+        const wasServed = Place.owner() === placeToken
+        asked = next
+        wantFilters = keep
         // The backend's answer for this place is in already (the other
         // window's): show it while it loads again (an unchanged answer
         // doesn't come back as a change).
-        if (samePlace(feed || {}, asked)) driveData = feed
+        if (isAnswer(feed || {})) driveData = feed
         pending = true
         Place.asked(placeToken)
         load(v, d || "", i || "")
+        // The backend dropped the filters if it served another view's place
+        // meanwhile: set them again (it loads the place again with them).
+        if (keep.length && !wasServed) backend.driveSetFilters(JSON.stringify(keep))
     }
     onFeedChanged: {
         const f = feed || {}
         if (!asked) return
         const mine = Place.owner() === placeToken
-        if (samePlace(f, asked)) { pending = false; driveData = f; return }
+        if (isAnswer(f)) { pending = false; driveData = f; return }
         // An error carries no place: it is the answer to the last request.
         if (f.error !== undefined && f.view === undefined) { if (mine) { pending = false; driveData = f } return }
         // Another view's place came in: while this view is the one in use,
@@ -54,7 +67,8 @@ Item {
         if (!mine && inUse()) claim()
     }
     /// The window you turn to asks for its own place again, unless it was
-    /// the last to ask.
+    /// the last to ask, with its column filters (the backend drops them
+    /// when it moves to another place).
     function claim() { if (asked && Place.owner() !== placeToken) request(asked.view, asked.drive_id, asked.item_id) }
     /// Before asking the backend about the place it serves (column
     /// filters), make it this view's.
@@ -110,8 +124,18 @@ Item {
     function setFilter(field, values, labels) {
         const out = filters.filter(f => f.field !== field)
         if (values.length) out.push({ field: field, values: values, labels: labels })
+        applyFilters(out)
+    }
+    /// The folder's column filters set to `list` (the backend loads the
+    /// place again with them).
+    function applyFilters(list) {
         own()
-        backend.driveSetFilters(JSON.stringify(out))
+        wantFilters = list
+        pending = true
+        // (The backend's last answer may be it already: an unchanged
+        // answer doesn't come back as a change.)
+        if (isAnswer(feed || {})) driveData = feed
+        backend.driveSetFilters(JSON.stringify(list))
     }
     function removeFilterValue(field, value) {
         const f = filterOf(field)
@@ -983,7 +1007,7 @@ Item {
                         Text { id: clearText; x: 9; y: 2; text: qsTr("Clear"); font.family: theme.font; font.pixelSize: 13; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                         FluentIcon { x: clearText.x + clearText.implicitWidth + 10; y: 3; name: "dismiss-12"; size: 16; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                         HoverHandler { id: clearPillHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.driveSetFilters("[]") }
+                        TapHandler { onTapped: root.applyFilters([]) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Clear")
                     }

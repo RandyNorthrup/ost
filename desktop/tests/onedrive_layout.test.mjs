@@ -93,3 +93,14 @@ test("the backend's place belongs to the view that asked last", () => {
     Place.asked(popOut);
     assert.equal(Place.owner(), popOut);
 });
+
+test("an answer is a view's only with the column filters it asked for", () => {
+    const editor = { field: "Editor", values: ["i:0#.f|membership|a@b"], labels: ["A"] };
+    const day = { field: "Modified", values: ["2026-11-30"], labels: ["11/30/2026"] };
+    assert.ok(Place.sameFilters([], undefined));
+    assert.ok(Place.sameFilters([editor, day], [day, Object.assign({}, editor, { labels: [] })]));
+    // The backend drops a folder's filters when another view's place comes
+    // between: its unfiltered answer isn't the filtered view's.
+    assert.ok(!Place.sameFilters([], [editor]));
+    assert.ok(!Place.sameFilters([editor], [day]));
+});

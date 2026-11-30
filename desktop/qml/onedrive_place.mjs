@@ -23,3 +23,11 @@ export function asked(token) {
 export function owner() {
     return last;
 }
+
+/// Whether two lists of column filters ([{field, values, labels}]) filter
+/// the same way (order and labels aside): an answer for a view's place is
+/// its own only with the filters it asked for.
+export function sameFilters(a, b) {
+    const key = list => (list || []).map(f => f.field + "=" + (f.values || []).join("|")).sort().join(";");
+    return key(a) === key(b);
+}
