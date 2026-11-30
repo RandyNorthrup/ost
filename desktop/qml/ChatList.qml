@@ -2002,8 +2002,10 @@ Rectangle {
         property int indent: 64
         readonly property bool selected: channel.id === root.currentId
         readonly property bool unread: channel.unread === true && !selected
-        Component.onCompleted: { if (channel && channel.id && !root.rowsForTest[channel.id]) root.rowsForTest[channel.id] = chRow; reg() }
-        Component.onDestruction: { if (channel && root.rowsForTest[channel.id] === chRow) delete root.rowsForTest[channel.id]; if (regGroup) root.unregisterDrag(regGroup, regKey, chRow) }
+        // (Also under "ch:" + id, the newest row: a team's rows are made
+        // again before the old ones go.)
+        Component.onCompleted: { if (channel && channel.id) { if (!root.rowsForTest[channel.id]) root.rowsForTest[channel.id] = chRow; root.rowsForTest["ch:" + channel.id] = chRow } reg() }
+        Component.onDestruction: { if (channel && root.rowsForTest[channel.id] === chRow) delete root.rowsForTest[channel.id]; if (channel && root.rowsForTest["ch:" + channel.id] === chRow) delete root.rowsForTest["ch:" + channel.id]; if (regGroup) root.unregisterDrag(regGroup, regKey, chRow) }
         width: list.width; height: 28
         Rectangle {
             x: 16; width: parent.width - 32; height: 28; radius: theme.radius
