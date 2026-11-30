@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t403'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T06:57:00Z'
+updated_date: '2026-11-30T07:08:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -43,3 +43,15 @@ Built so far: the pills, More filters and their shortcuts (TASK-0045, ChatList.q
 7. C-06: communities from the CSA v3 sync (engageCommunities), rows, and the community page (Engage teams-branded-exp in the Teams app host).
 8. Unit tests (Rust), harness --chatlist-parity-test, spec update, live side-by-side checks, PR.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Research (2026-11-29, Teams 26304 bundles from winpc, read on linuxlt; Teams web as ost-test1 and OST Test 2 in my own headless Chrome on linuxlt):
+- Pills: live combined order Unread, Channels, Chats | Meeting chats, Unmuted | Communities. OST sorted pillDefs with a comparator returning 0 (unstable in V4).
+- Badge: shared worker mvt = getChatPillCountIds (folder chats unread, !muted, !hidden with enableExcludingHiddenChatsForBadgeCount) + getSliceCount (mentions, tag mentions, followed threads).
+- Unread: 37184 V/j: lastMessage time > horizon and author != me, any message kind, control messages by <initiator>. Left group chats stay listed (OST TEST 348 invite/invite B/ost for ost-test1 and OST Test 2).
+- Paging: znn/pnn/ewe: 20 when hasUserEnabledMeetingChatSection or hasUserEnabledMutedChatSection on or unset, else 25; See more +25; communities 10/10; selectedIdHint appended; See more badge = remaining unread unmuted.
+- Tooltip: 158033 SimpleCollabLeftRailListItemTooltip, 1250 ms, above/end/crossAxis=width; measured on Teams web.
+- Communities: CSA v3 sync engageCommunities; page = engage.cloud.microsoft/teams-branded-exp/groups/{id}/all iframe for app 683f3525 (whole page is Engage web, incl. header and tabs).
+<!-- SECTION:NOTES:END -->
