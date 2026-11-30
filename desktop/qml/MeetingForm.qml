@@ -2880,7 +2880,9 @@ Item {
     // channel's app tab is, for the meeting's channel).
     Loader {
         id: hostedTabPage
-        readonly property string key: root.hostedAddedTab ? root.tabHome + "|" + root.hostedAddedTab.id : ""
+        // (Its address too: Settings may point the tab elsewhere, and
+        // the page is then framed afresh at its new address.)
+        readonly property string key: root.hostedAddedTab ? root.tabHome + "|" + root.hostedAddedTab.id + "|" + root.hostedAddedTab.content_template + "|" + root.hostedAddedTab.entity_id : ""
         property var shown: null
         onKeyChanged: { active = false; shown = root.hostedAddedTab; active = !!key }
         active: false
