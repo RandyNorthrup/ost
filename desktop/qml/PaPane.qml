@@ -57,22 +57,25 @@ Item {
     // shows Teams' "We couldn't save your settings" here.
     property string enabling: ""
     property bool saveFailed: false
-    function enable(then) { saveFailed = false; enabling = then; set({ isEnabled: true }) }
+    // The enabling save's own body: other attendant saves (a screening
+    // choice still on its way) neither finish nor fail it.
+    readonly property string enableBody: JSON.stringify({ isEnabled: true })
+    function enable(then) { saveFailed = false; enabling = then; backend.changeSetting("mt", "attendant", enableBody) }
     function enableNow() { enable("confirm") }
     function enableAndComplete() { enable("congrats") }
     function enableAndTest() { enable("test") }
     Connections {
         target: backend
-        function onSettingSaved(name) {
-            if (name !== "attendant" || !root.enabling) return
+        function onSettingSaved(name, value) {
+            if (name !== "attendant" || value !== root.enableBody || !root.enabling) return
             const then = root.enabling
             root.enabling = ""
             root.markCompleted()
             if (then === "test") backend.callPersonalAttendant()
             root.step = then === "confirm" ? "confirm" : "congrats"
         }
-        function onSettingsErrorChanged() {
-            if (backend.settingsError === "attendant" && root.enabling) { root.enabling = ""; root.saveFailed = true }
+        function onSettingFailed(name, value) {
+            if (name === "attendant" && value === root.enableBody && root.enabling) { root.enabling = ""; root.saveFailed = true }
         }
     }
 
