@@ -74,11 +74,16 @@ Teams' order (call history row menu `jt`):
 So a phone number's menu is Call back | Remove from view | Add to speed dial
 | Add contact | Block | Report call.
 
+Add contact on a phone number opens the Add contact form with the number
+in Phone ("+1 805-697-1662"), as Teams' contact editor does.
+
 Block and Unblock change Teams' block list, the same one as Settings ▸
 Privacy ▸ Blocked contacts: `POST {mt}/beta/userSettings/blocklist/manage`
 with `{"add": [mri]}` or `{"remove": [mri]}`. OST reads the list when the
-app shows and again after each change. A failure is only logged, as in
-Teams.
+app shows. After an accepted change it updates its own copy, as Teams does
+(the service can return the old list for a while). A failure is only
+logged, as in Teams. Teams and OST share the list: a number blocked in one
+reads as blocked in the other (checked live in both directions).
 
 ## Details
 
@@ -122,6 +127,10 @@ glyph.
 - Details' name, badge and buttons;
 - the report dialog's Block.
 
-It captures `pstn-*.png` and never sends a report. With
-`--calls-pstn-block`, it also blocks the number from the menu, checks the
-menu reads Unblock, and unblocks it.
+It captures `pstn-*.png` and never sends a report. Further options:
+
+- `--calls-pstn-block` also blocks the number from the menu, checks that
+  the menu reads Unblock, and unblocks it.
+- `--calls-pstn-block-only` stops once the number is blocked.
+- `--calls-pstn-unblock` only unblocks it.
+- `--calls-pstn-contact` captures the Add contact form.

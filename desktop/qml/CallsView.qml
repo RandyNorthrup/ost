@@ -217,8 +217,15 @@ Item {
             let r = {}
             try { r = JSON.parse(backend.channelActionResult || "{}") } catch (e) { return }
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = r.data.mris || []
-            // (a failed Block or Unblock is only logged, as Teams does)
-            else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked" && r.ok) root.loadBlocked()
+            // Teams updates its copy of the list when the change is accepted
+            // (setCallBlockingQueryCache): the service's list can still be
+            // the old one for a while after. (A failed Block or Unblock is
+            // only logged, as Teams does.)
+            else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked" && r.ok) {
+                const m = String(r.mri || "").toLowerCase()
+                const rest = root.blocked.filter(b => String(b).toLowerCase() !== m)
+                root.blocked = r.op === "people-list-add" ? rest.concat([m]) : rest
+            }
         }
     }
     /// The person (or chat) Call back, Chat and the Details buttons reach.
@@ -256,7 +263,9 @@ Item {
         else if (key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
         else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; backend.removeCall(c.message_id) }
         else if (key === "speeddial") root.saveSpeedDial(root.speedDial.concat([{ id: oidOf(c.peer_mri), name: c.peer_name }]))
-        else if (key === "contact") root.addContact({ mri: c.peer_mri, name: c.peer_name })
+        // (a phone number: a new contact with that number, as Teams' editor
+        // opens for one)
+        else if (key === "contact") root.addContact(isPstn(c) ? { phone: c.peer_name } : { mri: c.peer_mri, name: c.peer_name })
         else if (key === "block" || key === "unblock") setBlocked(c.peer_mri, key === "block")
         else if (key === "report") reportDialog.start(c)
     }
@@ -279,7 +288,8 @@ Item {
         }
         Text {
             id: headerTitle
-            x: hcFill1.x + hcFill1.width + 16; anchors.verticalCenter: parent.verticalCenter
+            // (its text 1 above the emblem's middle, as Teams draws it)
+            x: hcFill1.x + hcFill1.width + 16; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -2.5
             text: qsTr("Calls")
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             color: theme.text
