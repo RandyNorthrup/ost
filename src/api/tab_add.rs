@@ -1384,6 +1384,68 @@ pub fn sort_by_mru(ids: &mut [String], mru: &[String]) {
     ids.sort_by_key(|i| pos.get(&i.to_lowercase()).copied().unwrap_or(usize::MAX));
 }
 
+/// Whether an app definition has a capability in `scope` (Teams' worker
+/// module 37924 `z`: a bot, connector, static or gallery tab or message
+/// extension whose scopes include it).
+pub fn has_scope(def: &serde_json::Value, scope: &str) -> bool {
+    [
+        "bots",
+        "connectors",
+        "staticTabs",
+        "galleryTabs",
+        "configurableTabs",
+        "inputExtensions",
+        "composeExtensions",
+    ]
+    .iter()
+    .any(|k| {
+        def.get(*k)
+            .and_then(|l| l.as_array())
+            .into_iter()
+            .flatten()
+            .any(|x| {
+                x.get("scopes")
+                    .and_then(|s| s.as_array())
+                    .into_iter()
+                    .flatten()
+                    .any(|s| s.as_str().is_some_and(|s| s.eq_ignore_ascii_case(scope)))
+            })
+    })
+}
+
+/// Whether a recently used app is one Teams offers unconsented in
+/// `scope`: its ContextlessAppsSyncStrategy keeps a usage app unless it
+/// is a custom app (an external id without a tenant) or only personal,
+/// and the merge (module 37924 `C`) keeps it where it has the scope.
+pub fn unconsented_mru_app(def: &serde_json::Value, scope: &str) -> bool {
+    let s = |k: &str| def.get(k).and_then(|x| x.as_str()).unwrap_or_default();
+    let custom = !s("externalId").is_empty() && s("tenantId").is_empty();
+    let personal_only =
+        has_scope(def, "personal") && !has_scope(def, "team") && !has_scope(def, "groupChat");
+    !custom && !personal_only && has_scope(def, scope)
+}
+
+/// Whether you may add apps where the picker opened (Teams'
+/// useIsUserAllowedToInstall): anywhere but a team; in a team as its
+/// owner, or as a member when its settings let members add apps.
+async fn may_add_apps(client: &TeamsClient, kind: IcKind, team_thread: Option<&str>) -> bool {
+    if kind.scope() != "team" {
+        return true;
+    }
+    let Some(t) = team_thread else { return false };
+    match super::teams::list_teams_csa(client).await {
+        Ok(teams) => teams
+            .iter()
+            .find(|x| x.thread_id.eq_ignore_ascii_case(t))
+            .is_some_and(|x| match x.role.as_str() {
+                "admin" => true,
+                "guest" => x.guest_apps,
+                _ => x.member_apps,
+            }),
+        Err(_) => false,
+    }
+}
+
 /// The states Teams' picker leaves out (module 143369 `h3`).
 pub fn offered_state(state: &str) -> bool {
     !matches!(
@@ -1559,6 +1621,54 @@ pub async fn tab_store(
             }
         }
     }
+    let mru = apps_usage(client).await;
+    let mut defs: HashMap<String, serde_json::Value> = conv
+        .iter()
+        .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d.clone())))
+        .collect();
+    // Apps you used lately that aren't here yet (Polly, Workflows): Teams
+    // offers them too when you may add apps here (its unconsented MRU
+    // apps, merged into the conversation's apps as RequireConsent).
+    if may_add_apps(client, kind, team_thread).await {
+        let candidates: Vec<String> = mru
+            .iter()
+            .filter(|m| {
+                // (Hidden or deprecated here stays so, as Teams' merge
+                // keeps them; Files is every channel's Shared tab.)
+                !m.eq_ignore_ascii_case(tabs::FILES_APP)
+                    && !apps.iter().any(|(id, state)| {
+                        id.eq_ignore_ascii_case(m)
+                            && (offered_state(state)
+                                || matches!(
+                                    state.as_str(),
+                                    "InstalledAndHidden" | "InstalledAndDeprecated"
+                                ))
+                    })
+            })
+            .cloned()
+            .collect();
+        let missing: Vec<String> = candidates
+            .iter()
+            .filter(|i| !defs.contains_key(&i.to_lowercase()))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            defs.extend(definitions(client, &missing).await.unwrap_or_default());
+        }
+        for id in candidates {
+            if defs
+                .get(&id.to_lowercase())
+                .is_some_and(|d| unconsented_mru_app(d, kind.scope()))
+            {
+                apps.retain(|(i, _)| !i.eq_ignore_ascii_case(&id));
+                apps.push((id, "RequireConsent".into()));
+            }
+        }
+    }
+    // Teams lists the conversation's own apps first and appends the
+    // merged ones (module 37924 `C`): PreConsented and RequireConsent last.
+    let merged = |s: &str| matches!(s, "PreConsented" | "RequireConsent");
+    apps.sort_by_key(|(_, state)| merged(state));
     let mut seen = HashSet::new();
     let mut ids: Vec<String> = apps
         .iter()
@@ -1568,10 +1678,6 @@ pub async fn tab_store(
                 && seen.insert(id.to_lowercase())
         })
         .map(|(id, _)| id.clone())
-        .collect();
-    let mut defs: HashMap<String, serde_json::Value> = conv
-        .iter()
-        .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d.clone())))
         .collect();
     let missing: Vec<String> = ids
         .iter()
@@ -1585,18 +1691,7 @@ pub async fn tab_store(
         defs.get(&id.to_lowercase())
             .is_some_and(|d| kind.supports(d))
     });
-    sort_by_mru(&mut ids, &apps_usage(client).await);
-    // A meeting's picker puts its meeting apps first (Teams' hoistMeetingOptimizedApps
-    // for a meeting chat or a channel meeting's page: a stable partition
-    // after the recently-used order, module 828658 `v8`).
-    if matches!(kind, IcKind::TabMeeting | IcKind::TabChannelMeeting) {
-        let optimized = |id: &String| {
-            defs.get(&id.to_lowercase())
-                .is_some_and(|d| store_content::meeting_optimized(d, kind.scope()))
-        };
-        let (first, rest): (Vec<String>, Vec<String>) = ids.into_iter().partition(|i| optimized(i));
-        ids = first.into_iter().chain(rest).collect();
-    }
+    let ids = picker_order(ids, &defs, &mru, kind);
     // The configuration page's address stays a template: the host fills it
     // from the tab's context (the team's site for SharePoint's
     // `https://{teamSiteDomain}{teamSitePath}/…`), as Teams does.
@@ -1615,6 +1710,28 @@ pub async fn tab_store(
         installed,
         collections,
     })
+}
+
+/// The picker grid's order (Teams' module 143369 `v8`): by place in your
+/// recently used apps (the rest after, in their own order); a meeting's
+/// picker then puts its meeting apps first (hoistMeetingOptimizedApps, for
+/// a meeting chat or a channel meeting's page: a stable partition).
+pub fn picker_order(
+    mut ids: Vec<String>,
+    defs: &HashMap<String, serde_json::Value>,
+    mru: &[String],
+    kind: IcKind,
+) -> Vec<String> {
+    sort_by_mru(&mut ids, mru);
+    if matches!(kind, IcKind::TabMeeting | IcKind::TabChannelMeeting) {
+        let optimized = |id: &String| {
+            defs.get(&id.to_lowercase())
+                .is_some_and(|d| store_content::meeting_optimized(d, kind.scope()))
+        };
+        let (first, rest): (Vec<String>, Vec<String>) = ids.into_iter().partition(|i| optimized(i));
+        return first.into_iter().chain(rest).collect();
+    }
+    ids
 }
 
 /// The picker's search: the Store's matches that have a tab here.
@@ -1980,7 +2097,11 @@ mod tests {
 
     #[test]
     fn a_channel_meetings_picker_takes_team_tabs_for_meetings() {
-        let polls = serde_json::json!({"galleryTabs": [{"scopes": ["Team", "GroupChat"], "context": ["ChannelTab", "MeetingSidePanel", "MeetingStage"]}]});
+        // Polls' tab as Teams' picker had it on "Design review" (2026-11-29).
+        let polls = serde_json::json!({"galleryTabs": [{"scopes": ["GroupChat", "Team"], "context": ["MeetingChatTab", "MeetingDetailsTab", "MeetingSidePanel"]}]});
+        // A tab for the channel and the meeting's side panel only: Teams'
+        // filter maps no store feature to the side panel.
+        let panel = serde_json::json!({"galleryTabs": [{"scopes": ["Team"], "context": ["ChannelTab", "MeetingSidePanel"]}]});
         let planner = serde_json::json!({"galleryTabs": [{"scopes": ["Team"]}]});
         let loop_ =
             serde_json::json!({"galleryTabs": [{"scopes": ["Team"], "context": ["ChannelTab"]}]});
@@ -1995,6 +2116,7 @@ mod tests {
             (&chat_only, false, false),
             (&side, false, true),
             (&stage, false, true),
+            (&panel, false, true),
         ] {
             assert_eq!(IcKind::TabChannelMeeting.supports(def), offered, "{def}");
             assert_eq!(
@@ -2004,6 +2126,141 @@ mod tests {
             );
         }
         assert_eq!(IcKind::TabChannelMeeting.scope(), "team");
+    }
+
+    #[test]
+    fn recently_used_apps_join_the_picker_unless_custom_or_personal_only() {
+        // Polly and Workflows as Teams' picker had them (PreConsented,
+        // ost-test1 had used them; neither is installed in the team).
+        let polly = serde_json::json!({"id": "1542629c-01b3-4a6d-8f76-1938b779e48d", "externalId": null, "tenantId": null,
+            "galleryTabs": [{"scopes": ["Team", "GroupChat"], "context": ["ChannelTab", "PrivateChatTab", "MeetingChatTab", "MeetingDetailsTab", "MeetingSidePanel"]}],
+            "staticTabs": [{"scopes": ["Personal"]}]});
+        let workflows = serde_json::json!({"id": "c3a1996d-db0f-4857-a6ea-7aabf0266b00",
+            "configurableTabs": [{"scopes": ["team"]}], "staticTabs": [{"scopes": ["personal"]}]});
+        let personal = serde_json::json!({"staticTabs": [{"scopes": ["personal"]}], "bots": [{"scopes": ["personal"]}]});
+        let custom = serde_json::json!({"externalId": "x", "tenantId": "", "configurableTabs": [{"scopes": ["team"]}]});
+        let lob = serde_json::json!({"externalId": "x", "tenantId": "t", "configurableTabs": [{"scopes": ["team"]}]});
+        let bot_only_chat = serde_json::json!({"bots": [{"scopes": ["groupChat"]}]});
+        assert!(unconsented_mru_app(&polly, "team"));
+        assert!(unconsented_mru_app(&polly, "groupchat"));
+        assert!(unconsented_mru_app(&workflows, "team"));
+        assert!(!unconsented_mru_app(&workflows, "groupChat"));
+        assert!(!unconsented_mru_app(&personal, "team"));
+        assert!(!unconsented_mru_app(&custom, "team"));
+        assert!(unconsented_mru_app(&lob, "team"));
+        assert!(!unconsented_mru_app(&bot_only_chat, "team"));
+        // It then still needs a tab for the meeting.
+        assert!(IcKind::TabChannelMeeting.supports(&polly));
+        assert!(IcKind::TabChannelMeeting.supports(&workflows));
+    }
+
+    #[test]
+    fn a_channel_meetings_picker_orders_as_teams() {
+        // Teams' picker on "Design review" (winpc as ost-test1, 2026-11-29):
+        // its apps' tabs and its own usage store's order (apps-usage-manager
+        // appsMru, the picker's apps only).
+        let meeting = |ctx: &[&str]| serde_json::json!({"galleryTabs": [{"scopes": ["GroupChat", "Team"], "context": ctx}]});
+        let plain = serde_json::json!({"galleryTabs": [{"scopes": ["Team", "GroupChat"]}]});
+        let apps: Vec<(&str, serde_json::Value)> = vec![
+            (
+                "word",
+                meeting(&["ChannelTab", "MeetingDetailsTab", "MeetingChatTab"]),
+            ),
+            (
+                "whiteboard",
+                meeting(&["ChannelTab", "MeetingChatTab", "MeetingStage"]),
+            ),
+            (
+                "polly",
+                meeting(&["ChannelTab", "MeetingChatTab", "MeetingSidePanel"]),
+            ),
+            (
+                "polls",
+                meeting(&["MeetingChatTab", "MeetingDetailsTab", "MeetingSidePanel"]),
+            ),
+            (
+                "onenote",
+                meeting(&["ChannelTab", "MeetingChatTab", "MeetingDetailsTab"]),
+            ),
+            (
+                "powerpoint",
+                meeting(&["ChannelTab", "MeetingChatTab", "MeetingDetailsTab"]),
+            ),
+            (
+                "excel",
+                meeting(&["ChannelTab", "MeetingDetailsTab", "MeetingChatTab"]),
+            ),
+            (
+                "visio",
+                meeting(&["ChannelTab", "MeetingChatTab", "MeetingDetailsTab"]),
+            ),
+            (
+                "forms",
+                meeting(&["ChannelTab", "MeetingChatTab", "MeetingSidePanel"]),
+            ),
+            ("website", plain.clone()),
+            ("sharepoint", plain.clone()),
+            ("workflows", plain.clone()),
+            ("planner", plain.clone()),
+            ("powerbi", plain.clone()),
+            ("pdf", plain.clone()),
+            ("sharepointpages", plain.clone()),
+            ("powerapps", plain.clone()),
+        ];
+        let defs: HashMap<String, serde_json::Value> = apps
+            .iter()
+            .map(|(i, d)| (i.to_string(), d.clone()))
+            .collect();
+        let mru: Vec<String> = [
+            "sharepoint",
+            "website",
+            "workflows",
+            "word",
+            "whiteboard",
+            "planner",
+            "polly",
+            "powerbi",
+            "polls",
+            "onenote",
+            "powerpoint",
+            "excel",
+            "pdf",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        // Whatever order the conversation listed them in.
+        let mut listed: Vec<String> = apps.iter().map(|(i, _)| i.to_string()).collect();
+        listed.reverse();
+        listed
+            .retain(|i| !["visio", "forms", "sharepointpages", "powerapps"].contains(&i.as_str()));
+        listed.extend(["visio", "forms", "sharepointpages", "powerapps"].map(String::from));
+        let got = picker_order(listed, &defs, &mru, IcKind::TabChannelMeeting);
+        assert_eq!(
+            got,
+            [
+                "word",
+                "whiteboard",
+                "polly",
+                "polls",
+                "onenote",
+                "powerpoint",
+                "excel",
+                "visio",
+                "forms",
+                "sharepoint",
+                "website",
+                "workflows",
+                "planner",
+                "powerbi",
+                "pdf",
+                "sharepointpages",
+                "powerapps"
+            ]
+        );
+        // A channel's picker doesn't hoist.
+        let got = picker_order(got, &defs, &mru, IcKind::TabChannel);
+        assert_eq!(got[..3], ["sharepoint", "website", "workflows"]);
     }
 
     #[test]
