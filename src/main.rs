@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser)]
-#[command(name = "teams-cli")]
+#[command(name = "teams-cli", version)]
 #[command(about = "Lightweight CLI client for Microsoft Teams", long_about = None)]
 struct Cli {
     #[command(subcommand)]

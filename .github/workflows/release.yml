@@ -113,7 +113,7 @@ jobs:
       - name: Install the .debs (their dependencies are the AppImage's Qt modules and plugins)
         run: |
           apt-get install -y -q ./out/ost-desktop_*.deb ./out/teams-cli_*.deb
-          ost-desktop --version && teams-cli --help | head -n 1
+          ost-desktop --version && teams-cli --version && teams-cli --help | head -n 1
       - name: AppImage
         run: |
           sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage"

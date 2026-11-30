@@ -178,6 +178,11 @@ jobs:
         run: cargo build --locked -p ost-desktop --features test-harness
       - name: Build teams-cli
         run: cargo build --locked --bin teams-cli --features audio
+      - name: teams-cli --version names Cargo.toml's version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          out=$(target/debug/teams-cli --version)
+          [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
       - name: Engine tests
         run: cargo test --locked --features audio,video --lib
       - name: Desktop tests
