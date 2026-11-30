@@ -226,19 +226,22 @@ pub fn places(def: &serde_json::Value) -> Places {
     let team_tab = IcKind::TabChannel.supports(&configurable);
     let chat_tab = IcKind::TabChat.supports(&configurable);
     // A meeting takes a group chat tab made for any meeting surface (its
-    // chat, details, side panel or stage; Teams' meeting features).
+    // chat, details, side panel or stage, or the side panel surface;
+    // Teams' meeting features).
     let meeting_tab = IcKind::TabMeeting.supports(&configurable)
         || ["configurableTabs", "galleryTabs"].iter().any(|k| {
             list(k).iter().any(|t| {
                 has(t, "scopes", "groupChat")
-                    && t.get("context")
-                        .and_then(|c| c.as_array())
-                        .is_some_and(|c| {
-                            c.iter().any(|x| {
-                                x.as_str()
-                                    .is_some_and(|x| x.to_ascii_lowercase().starts_with("meeting"))
-                            })
-                        })
+                    && (has(t, "meetingSurfaces", "sidePanel")
+                        || t.get("context")
+                            .and_then(|c| c.as_array())
+                            .is_some_and(|c| {
+                                c.iter().any(|x| {
+                                    x.as_str().is_some_and(|x| {
+                                        x.to_ascii_lowercase().starts_with("meeting")
+                                    })
+                                })
+                            }))
             })
         });
     // Which places the picker offers (app details 597282's install options
@@ -2018,7 +2021,9 @@ mod tests {
         assert!(p.meeting && p.meeting_chat && !p.meeting_channel);
         // The side panel surface counts as a meeting context.
         let surf = serde_json::json!({ "configurableTabs": [{ "scopes": ["groupChat"], "context": ["privateChatTab"], "meetingSurfaces": ["sidePanel"] }] });
-        assert!(places(&surf).meeting_chat);
+        // (Go then sets its tab up in the meeting.)
+        let p = places(&surf);
+        assert!(p.meeting_chat && p.meeting_tab);
         // A chat tab with no meeting context: no meetings.
         let chat_tab = serde_json::json!({ "configurableTabs": [{ "scopes": ["groupChat"], "context": ["privateChatTab"] }] });
         let p = places(&chat_tab);

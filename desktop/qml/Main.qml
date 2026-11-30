@@ -19851,8 +19851,8 @@ Window {
     /// (its bot or connector) and, for a bot, start an @mention.
     property var pendingUse: null
     function useAppIn(app, place) {
-        // A channel meeting (offered only for apps that work in channels)
-        // takes the app in its channel.
+        // A channel meeting (pickable only for apps with meeting support in
+        // teams) takes the app in its channel.
         const channel = place.kind === "channel" || !!place.channelMeeting
         rail.current = "chat"
         // As picking it in the chat list: the place shows, not a subview.
