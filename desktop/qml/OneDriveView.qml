@@ -41,7 +41,8 @@ Item {
         // The same place again keeps its column filters (another place
         // starts without, as OneDrive's).
         const keep = samePlace(next, asked) ? wantFilters.slice() : []
-        const wasServed = Place.owner() === placeToken
+        // (Another view asked last: the backend's filters may be its.)
+        const otherServed = Place.owner() !== 0 && Place.owner() !== placeToken
         asked = next
         wantFilters = keep
         // The backend's answer for this place is in already (the other
@@ -51,9 +52,10 @@ Item {
         pending = true
         Place.asked(placeToken)
         load(v, d || "", i || "")
-        // The backend dropped the filters if it served another view's place
-        // meanwhile: set them again (it loads the place again with them).
-        if (keep.length && !wasServed) backend.driveSetFilters(JSON.stringify(keep))
+        // After another view's place the backend has dropped this view's
+        // filters, or kept the other view's on the same folder: set this
+        // view's (none included; it loads the place again with them).
+        if (otherServed && (keep.length || v === "folder")) backend.driveSetFilters(JSON.stringify(keep))
     }
     onFeedChanged: {
         const f = feed || {}
