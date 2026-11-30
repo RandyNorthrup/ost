@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-task-0354'
 created_date: '2026-11-27T17:31:00Z'
-updated_date: '2026-11-27T18:08:00Z'
+updated_date: '2026-11-30T00:26:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -22,11 +22,11 @@ From the 2026-11-27 parity audit (scope B), which compared Teams desktop on winp
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 B-01: Calls app: dial pad and number entry for Teams Phone users, as Teams desktop does it, checked side by side
-- [ ] #2 B-02: Calls app: "Parked calls" button under the dial pad, as Teams desktop does it, checked side by side
-- [ ] #3 B-03: Calls app: call forwarding quick menu ("Don't forward ▾"), as Teams desktop does it, checked side by side
-- [ ] #4 B-04: Calls app: audio device button ("Custom Setup ▾" with Device settings), as Teams desktop does it, checked side by side
-- [ ] #5 B-05: Calls app: Intelligent call delegation banner and onboarding pane, as Teams desktop does it, checked side by side
-- [ ] #6 B-10: Calls app: speed dial empty-state illustration, as Teams desktop does it, checked side by side
+- [x] #2 B-02: Calls app: "Parked calls" button under the dial pad, as Teams desktop does it, checked side by side
+- [x] #3 B-03: Calls app: call forwarding quick menu ("Don't forward ▾"), as Teams desktop does it, checked side by side
+- [x] #4 B-04: Calls app: audio device button ("Custom Setup ▾" with Device settings), as Teams desktop does it, checked side by side
+- [x] #5 B-05: Calls app: Intelligent call delegation banner and onboarding pane, as Teams desktop does it, checked side by side
+- [x] #6 B-10: Calls app: speed dial empty-state illustration, as Teams desktop does it, checked side by side
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -44,4 +44,29 @@ From the 2026-11-27 parity audit (scope B), which compared Teams desktop on winp
 <!-- SECTION:NOTES:BEGIN -->
 - Research (Teams 26304 bundles on testpc1): dial pad shows when callingSupportService.isPSTNCallingAllowed (allowPrivateCalling, isSfbCloud, isEvEnabled, Online pstnType or own trunk); placeholder dialpad_placeholder vs _no_pstn; keys append to the picker, holding 0 for 1 s types +; Call is enabled with someone picked or any text, text-only dials 4:<number>. Parked calls (UnparkCallButtonRenderer) needs CallParkEnabled (teamsCallParkPolicy.allowCallPark) and EV. Forwarding quick menu (non-enhanced, ECS default): header Forwarding, Don't forward / Forward to voicemail / call group / delegates / Forward to <favourite>, More Settings -> Settings > Calls; hidden when isForwardingAllowed is false or Intelligent call delegation is on. Audio device menu: Audio Devices header, paired mic+speaker devices, Custom Setup (checked) when mic and speaker are on different devices, Device settings. PA banner when isUserPAEligible (ECS enablePersonalAttendant, Copilot licence, policy); onboarding splash/Voice/Exemptions/Review/confirm. Speed dial empty state: evergreen avatar-add-multiple illustration, 20rem tall.
 - Teams desktop on winpc/testpc1/testpc2 was in use by other agents (CDP sessions open), so measurements come from the audit's 1x screenshots of Teams and the bundle code.
+
+- Live on linuxlt (ost-test1, profile t354, build 92b294c0, rebased on TASK-0355), --calls-app-test captures: policy pstn/park/forwarding/ev true (matches Teams showing the dial pad and Parked calls); keypad typed "425" into "Type a name or number" and Call enabled; Parked calls opened Pick up a parked call; forwarding menu Forwarding / Don't forward (checked) / Forward to voicemail / More Settings; device menu Audio Devices / PC Mic and Speakers / Custom Setup (checked, the virtual test mic is on another card) / Device settings; banner "Intelligent call delegation · Requires setup" (eligible: ECS, Copilot licence, policy EnabledUserOverride) toggles the pane: splash, Voice, Exemptions, Review settings (nothing saved: no Continue/Enable pressed); speed dial empty state with Teams' avatar-add-multiple illustration. Microphone: every OST stream on ost_t354_mic, watcher saw no alsa_input stream.
+- Teams side: dial pane, banner and badge measured read-only over CDP on winpc (Calls page, 1x CSS px); menus from the audit screenshots and bundle code (winpc/testpc Teams were in use by other agents, so no clicks there).
+- Dial-out: Call with "8056971662" (the coordinator-approved test number) placed a 1:1 call to 4:+18056971662, shown as "+1 805-697-1662"; Microsoft answered "Get Outbound routing - No viable path (403)" because ost-test1 has no phone number yet (KYC pending). A connected PSTN call is unverified.
+- Fixed during live checks: a menu heading rendered "true"; the delegation banner binding stopped at an ECS lookup and never re-evaluated; a fractional font size broke the pane.
+- Not changed on the account: forwarding, delegation and the delegation settings were only read (menus opened, nothing picked).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The Calls app's controls as Teams 26304 draws them for a Teams Phone user.
+
+Changes:
+- Calling policy: Teams' callingSupportService checks (isPSTNCallingAllowed from allowPrivateCalling, isSfbCloud, isEvEnabled and the trunk; CallParkEnabled; isForwardingAllowed) from the effective policies and voice aggregates.
+- Dial pad (CallsDialPane): "Type a name or number", the 12-key keypad (hold 0 for +), Call enabled with someone picked or any text; typed text dials the dial-plan-normalized 4: number (outgoing::call_phone, Placement::Phone).
+- Parked calls button under the dial pad (park policy + EV); the header's ··· menu is gone.
+- Forwarding quick menu (Forwarding header, Don't forward, Forward to voicemail, call group, delegates, favourite targets, More Settings), hidden while call delegation is on.
+- Audio device menu: PipeWire cards with a mic and speaker as Teams' audio devices (built-in = PC Mic and Speakers), Custom Setup, Device settings.
+- Intelligent call delegation banner (ECS + Copilot licence + policy) with its status badge, and its pane (PaPane): splash, Voice, Exemptions, Review settings, done screens and summary.
+- Speed dial empty state with Teams' avatar-add-multiple illustration.
+
+Tests: preferences::calls_app_controls_follow_teams_policy_checks, pw_defaults::cards_with_a_mic_and_a_speaker_are_devices, backend::dial_pad_tests; --calls-app-test live on linuxlt.
+
+Unverified: a connected outbound PSTN call (ost-test1 has no phone number yet; the attempt reached Microsoft and got 403 No viable path). AC1 stays open for that.
+<!-- SECTION:FINAL_SUMMARY:END -->
