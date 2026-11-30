@@ -837,16 +837,11 @@ Rectangle {
             if (r.error) { console.warn("CLIP upload failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, error: r.error }); return }
             box.clip = Object.assign({}, box.clip, { uploading: false, id: r.id, url: r.url })
             console.info("CLIP stored", box === compose ? "compose" : "edit")
-            if (box === compose && root.sendAfterClip) {
-                root.sendAfterClip = false; root.sendCompose()
-                root.restoreKeptBox()
-            }
+            if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() }
         }
     }
     /// A new conversation's message waits for its clip to be stored.
     property bool sendAfterClip: false
-    /// What your box held while a kept message's clip uploaded.
-    property var boxAfterKept: null
     /// The new chat form's message, once its chat is open here: what was
     /// written ({text, html, media}), its delivery option, files from this
     /// device, cloud files and a recorded clip go as from this chat's own
@@ -869,41 +864,19 @@ Rectangle {
         root.sendCompose()
     }
     function sendAfterClipForTest() { return root.sendAfterClip }
-    function restoreBox(b) {
-        compose.setDraftState(b.keep); compose.importance = b.importance
-        root.pendingFiles = b.files; cloudAttach.pending = b.cloud; compose.clip = b.clip
+    /// The compose box holds nothing you're writing.
+    function boxEmpty() {
+        return !compose.plainText().trim() && compose.mediaInUse().length === 0 && !compose.clip && !compose.loop
+            && !compose.appCard && !compose.quote && root.pendingFiles.length === 0 && cloudAttach.pending.length === 0
     }
-    /// Put back the box set aside for a kept message's clip, once it's
-    /// sent and only in the chat it belongs to.
-    function restoreKeptBox() {
-        if (!root.boxAfterKept || root.sendAfterClip || root.boxAfterKept.chat !== root.chatId) return
-        const b = root.boxAfterKept
-        root.boxAfterKept = null
-        root.restoreBox(b)
-    }
-    /// Send a kept first message (Main's first-message queue) without
-    /// losing what you're writing: the box gets it back afterwards. Returns
-    /// whether it went (false while a clip of an earlier one uploads).
+    /// Send a kept first message (Main's first-message queue) from the
+    /// compose box, only while the box holds nothing of yours (and no clip
+    /// of an earlier one is uploading): what you're writing is never
+    /// touched, and the kept messages go once it's sent or cleared.
+    /// Returns whether it went.
     function sendKept(p) {
-        // (Not while a clip is on its way, nor over a Loop component you're
-        // writing, which the box can't set aside: the queue waits.)
-        if (root.sendAfterClip || compose.loop || root.boxAfterKept) return false
-        // What the box holds: text, delivery option, files, cloud files and
-        // a clip.
-        const keep = compose.draftState()
-        const importance = compose.importance
-        const files = root.pendingFiles.slice()
-        const cloud = cloudAttach.pending.slice()
-        const clip = compose.clip
-        // (Your clip stays out of the kept message.)
-        compose.clip = null
+        if (root.sendAfterClip || !root.boxEmpty()) return false
         root.adoptAndSend(p)
-        // (A clip uploads first; the box is left to it until it's sent.)
-        const box = { chat: root.chatId, keep: keep, importance: importance, files: files, cloud: cloud, clip: clip }
-        // (A kept message with a clip of its own: your box comes back once
-        // that one is sent, `onVideoClipUploaded`.)
-        if (root.sendAfterClip) root.boxAfterKept = box
-        else root.restoreBox(box)
         return true
     }
     function clipRecorderForTest() { return clipRecorder }
@@ -1173,8 +1146,6 @@ Rectangle {
         tabExpanded = false
         tabConversationTab = null
         openedAt = new Date()
-        // (Back in the chat a kept message's clip went to: your box.)
-        Qt.callLater(root.restoreKeptBox)
         tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false; posting = false
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
@@ -6129,9 +6100,8 @@ Rectangle {
                 if (compose.clip.spec) for (const sg of compose.clip.spec.segments) backend.removeRecorderFile(sg.path)
             }
             compose.clip = null
-            // (Nothing waits for it any more; your box comes back.)
+            // (Nothing waits for it any more.)
             root.sendAfterClip = false
-            root.restoreKeptBox()
         }
         onClipRetry: {
             compose.clip = Object.assign({}, compose.clip, { uploading: true, error: "", rendering: !compose.clip.path })

@@ -18491,16 +18491,21 @@ Window {
         const list = Array.isArray(m) ? m : [m]
         if (!list.length) return
         const id = conversation.chatId
+        // The first goes at once, as the form's message always has (the
+        // chat's box takes it); any more wait their turn, behind any still
+        // waiting for that chat.
+        if (!(firstMessages.queues[id] || []).length) conversation.adoptAndSend(list.shift())
+        if (!list.length) return
         const queues = Object.assign({}, firstMessages.queues)
-        // (Behind any still waiting for that chat.)
         queues[id] = (queues[id] || []).concat(list)
         firstMessages.queues = queues
         firstMessages.restart()
     }
-    // Each chat's first messages, sent one at a time: the next goes once
-    // the one before is on its way (a recorded clip uploads first:
-    // Conversation's sendAfterClip), and only into the chat they were
-    // written for (they wait while another chat is open).
+    // Each chat's kept first messages, sent one at a time: the next goes
+    // once the one before is on its way (a recorded clip uploads first)
+    // and the box holds nothing of yours (Conversation.sendKept), and only
+    // into the chat they were written for (they wait while another chat is
+    // open).
     Timer {
         id: firstMessages
         interval: 200; repeat: true
