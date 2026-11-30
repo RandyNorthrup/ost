@@ -4,11 +4,11 @@ title: >-
   Calendar and app shell as Teams: weekend work week, event tile organizer and
   all-day location, header at narrow widths, app bar tooltips, profile flyout
   header
-status: In Progress
+status: Done
 assignee:
   - '@t407'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T07:23:00Z'
+updated_date: '2026-11-30T07:40:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -55,3 +55,19 @@ Built: desktop/qml/calendar_layout.js (+ node tests desktop/tests/calendar_layou
 
 Live (testpc1, OST under WSLg 1000x720 as ost-test1 next to Teams desktop 1024x720): --cal-narrow at 1280/1000/900 gave the same hidden items, labels, folded pane and tile lines as Teams (1280: Work week + Filter in "…"; 1000: pane folded, icons, Filter in "…", range and Work week clear; 900: Work week in "…"); week Nov 30 – Dec 4 with row 29–5; overlay pane; real hover shows "Calendar (Ctrl+3)" over the chat list; flyout "Secure Coast Netw…" bold 144 px.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Calendar and app shell now follow Teams (audit C-22..C-26), from the hosted Outlook calendar bundles Teams loads and live checks against Teams on the web and desktop (ost-test1).
+
+- C-22: Work week = the work days of the Sunday-first week holding the day (Sunday 11/29 opens on Nov 30 – Dec 4; Saturday stays on its week, as Teams).
+- C-23: tiles show the location (hidden once ended) and a meeting's organizer (you too) with Outlook's line sharing, clipped not elided; all-day bars add location and organizer.
+- C-24: app bar tooltips are popups (Fluent Tooltip: 4 px right of the bar, centred, 28 tall, depth-8 shadow, 250 ms) over the pane beside the bar.
+- C-25: profile flyout org line 14/20 bold, 144 px, 16 in.
+- C-26: below a 1000 px frame Today / Meet now / New are icons and the pane folds (toggle opens a 256 px overlay with a scrim; Esc or a click closes it); the toolbar overflows into "…" by Fluent's priority rules (padding 102), so the range and the view button never overlap; "…" lists overflowed items in toolbar order (Meet now keeps Join with an ID; personal accounts' actions too).
+
+Tests: desktop/tests/calendar_layout.test.mjs (20 cases, node --test in CI) for calendar_layout.js; harness --cal-narrow, --app-bar-test tip:<app>, STATUS org line. Live on testpc1 next to Teams desktop at 1024 (see notes). Spec: calendar.md, store.md, presence.md, desktop.md.
+
+PR #121.
+<!-- SECTION:FINAL_SUMMARY:END -->
