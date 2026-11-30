@@ -5,6 +5,7 @@ Measured on winpc on 2026-11-15, with ost-test1 on Teams Public Preview.
 ## The menu
 
 - **Popover.** 238.47 wide, centred under the ··· button and 8 below it. Radius 4, padding 4, 0.67 transparent border, the depth-16 shadow.
+- **Closing** (Teams desktop 26304, auditC 2026-11-29): Esc closes it, and so does a click anywhere else (the click still goes on to what's there); a click on the ··· button closes it again. The profile flyout behaves the same. OST: both are Popups in their buttons (TitleBar's `TitleFlyout`, `CloseOnEscape | CloseOnPressOutsideParent`) that take the keyboard while open; Feedback ▸ is a popup inside the menu.
 - **Rows.** 32 tall and 2 apart, radius 4.
   - A 20 px icon sits 6 in, and the label (14/20, #424242) at 30.
   - Shortcuts (12/16, #616161) are right-aligned 8 in.

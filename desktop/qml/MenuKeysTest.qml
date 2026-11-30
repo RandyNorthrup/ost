@@ -360,6 +360,14 @@ Item {
             else if (s === 100) {
                 const mm = w.kConversation.messageMenuForTest()
                 root.check("··· opens the message menu, no reactions in it (Teams)", mm.opened && !mm.rightClick && mm.headerKeys().length === 0)
+                // Teams' Fluent placement (TASK-0404): its left edge at the
+                // button's, or its end at the button's end at the window's
+                // right; under the button, or above it.
+                const mb = w.kConversation.hoverBarForTest(root.msgId).moreButtonForTest
+                const b = mb.mapToItem(null, 0, 0), q = mm.contentItem.parent.mapToItem(null, 0, 0)
+                root.check("··· menu: start-aligned with its button (or end-aligned at the window's right), under or above it",
+                           (Math.abs(q.x - b.x) <= 1 || Math.abs(q.x + mm.width - b.x - mb.width) <= 1)
+                           && (Math.abs(q.y - b.y - mb.height) <= 1 || Math.abs(q.y + mm.height - b.y) <= 1 || q.y + mm.height >= w.contentItem.height - 9))
                 // The pointer leaves the bar; only the menu keeps it up.
                 w.kConversation.forceBarId = ""
                 t.mouseMove(w.contentItem, 4, 4)

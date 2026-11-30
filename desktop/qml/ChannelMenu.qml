@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// A channel's menu, as Teams has it in the channel's header (More channel
-// options) and on its row in the chat list (measured on winpc, 2026-11-09):
+// A channel's menu. The chat list's rows have Teams' own row menu
+// (`listRow`, below); the channel's own window (More channel options) keeps
+// the menu measured on winpc, 2026-11-09:
 // See new posts at top | Open in new window | Manage notifications ▸,
 // Move to section ▸, Hide | Edit channel, Manage channel, Copy link, Get
 // email address, Workflows. (Hide reads Show for a hidden channel.) On the
@@ -48,6 +49,11 @@ Item {
         menu.x = px; menu.y = py
         menu.open()
     }
+    /// The chat list's rows: under the row's ··· (or above it near the
+    /// window's bottom), start-aligned, as Teams' Fluent menu; or at the
+    /// point of a right-click.
+    function showFor(anchor) { menu.parent = anchor; menu.openFor(anchor) }
+    function showAt(anchor, px, py) { menu.parent = anchor; menu.openAt(anchor, px, py) }
     function moveTargets() {
         const out = folderList.filter(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.id !== holder)
             .map(f => ({ label: f.title, to: f.id }))
@@ -62,6 +68,38 @@ Item {
     // channel); an archived channel has Teams' short menu.
     readonly property bool teamOwner: { const t = JSON.parse(backend.teamsJson || "[]").find(t => t.id === root.teamId); return !!t && t.owner === true }
     readonly property bool ownedChannel: (root.channel.owner === true || teamOwner) && root.channel.general !== true
+    /// The chat list's channel row (Teams' ChannelListItem entry point,
+    /// Teams desktop 26304 on winpc, 2026-11-29, and its channel menu
+    /// builder): Open in new window | Mark as unread, Manage notifications
+    /// ▸, Move to section ▸, Hide | Edit channel, Manage channel, Copy link,
+    /// Get email address, Workflows | Archive channel, Delete channel. No
+    /// See new posts at top (Teams passes enableReverseScrollMessageList
+    /// only from the channel's header) and no Recommend for everyone (only
+    /// Manage team's channel list, TrinityChannelsTab, has it).
+    property bool listRow: false
+    readonly property var listRowItems: [].concat(
+        [{ key: "window", label: qsTr("Open in new window"), icon: "open-window-20" }],
+        root.reorderGroup ? [{ key: "reorder", label: qsTr("Start reordering"), icon: "arrow-sort-20", endIcon: "accessibility-20" }] : [],
+        [{ separator: true },
+         root.channel.unread === true
+            ? { key: "read", label: qsTr("Mark as read"), icon: "glasses-20" }
+            : { key: "unread", label: qsTr("Mark as unread"), icon: "glasses-off-20" },
+         { key: "notify", label: qsTr("Manage notifications"), icon: "alert-20", flyout: true },
+         { key: "move", label: qsTr("Move to section"), icon: "star-20", submenu: root.moveTargets() },
+         root.channel.shown === false ? { key: "show", label: qsTr("Show"), icon: "eye-20" } : { key: "hide", label: qsTr("Hide"), icon: "eye-off-20" },
+         { separator: true },
+         root.channel.channel_type === 1 && (root.channel.owner === true || root.teamOwner) ? { key: "addMembers", label: qsTr("Add members"), icon: "person-add-20" } : null,
+         // (General: its owners only, as in the header; Teams on the web
+         // shows a member's General row without it.)
+         root.channel.general !== true || root.teamOwner ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
+         root.threads ? null : { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
+         { key: "link", label: qsTr("Copy link"), icon: "link-20" },
+         { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
+         { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" }],
+        root.ownedChannel && !root.threads || root.canDelete ? [{ separator: true }] : [],
+        root.ownedChannel && !root.threads ? [{ key: "archive", label: qsTr("Archive channel"), icon: "archive-20" }] : [],
+        root.canDelete ? [{ key: "delete", label: qsTr("Delete channel"), icon: "delete-20" }] : []
+    ).filter(i => i !== null)
     readonly property var archivedItems: [
         { key: "window", label: qsTr("Open in new window"), icon: "open-window-20" },
         { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
@@ -135,7 +173,7 @@ Item {
     MenuPopup {
         id: menu
         margins: 8
-        items: root.channel.archived === true ? root.archivedItems : root.header ? root.headerItems : (root.manageMode
+        items: root.channel.archived === true ? root.archivedItems : root.header ? root.headerItems : root.listRow ? root.listRowItems : (root.manageMode
             ? [{ key: "go", label: qsTr("Go to channel"), icon: "channel-20" },
                { key: "window", label: qsTr("Open in new window"), icon: "open-window-20" },
                { separator: true }]

@@ -297,9 +297,11 @@ Item {
         messageMenu.context = context || "chat"
         messageMenu.items = messageMenuItems(m, rightClick, messageMenu.context)
         messageMenu.parent = anchor
-        messageMenu.x = rightClick ? px : anchor.width - messageMenu.implicitWidth
-        messageMenu.y = py
-        messageMenu.open()
+        // ···: under the button, start-aligned (over the conversation), or
+        // above it when it doesn't fit below, as Teams' Fluent menu
+        // (MenuPopup.openFor); a right-click: at the point.
+        if (rightClick) messageMenu.openAt(anchor, px, py)
+        else messageMenu.openFor(anchor)
     }
     MenuPopup {
         id: messageMenu

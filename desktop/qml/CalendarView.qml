@@ -1992,6 +1992,13 @@ Item {
     }
 
     // ── the peek card ───────────────────────────────────────────────────
+    /// An event's card closed: the keyboard goes back to its event (or to
+    /// the calendar), not to where it was before the card.
+    function cardClosed(tile) {
+        if (!root.visible) return
+        if (tile && tile.visible) tile.forceActiveFocus()
+        else root.forceActiveFocus()
+    }
     property var pendingMeeting: null
     /// Show a meeting's card (from its chat's Meeting details): its week,
     /// then its card (with `page`, its event page: a channel meeting's
@@ -2116,8 +2123,16 @@ Item {
         readonly property bool answered: ["accepted", "tentativelyAccepted", "declined", "following"].indexOf(ev.response) >= 0
         readonly property bool series: ev.event_type === "occurrence" || ev.event_type === "exception"
         readonly property bool live: !!ev.start_utc && root.now >= new Date(root.evStart(ev) - 5 * 60000) && root.now < root.evEnd(ev)
+        // Teams' card takes the keyboard (an invitation's in its message
+        // box, as Teams' card puts it there); Esc closes it and the focus
+        // goes back to its event (Teams on the web, 2026-11-29).
+        focus: true
+        property Item tile: null
+        onOpened: if (note.visible && note.enabled) note.forceActiveFocus()
+        onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             ev = e; confirming = false; cancelScope = ""; cancelNote.text = ""; changing = false; emailOrganizer = true; note.text = ""
+            tile = item || null
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
             const p = item.mapToItem(root, 0, 0)
             x = p.x - width - 8 >= 0 ? p.x - width - 8 : Math.min(root.width - width - 8, p.x + item.width + 8)
@@ -3610,8 +3625,13 @@ Item {
         function stateForTest() { return { open: visible, subject: ev.subject || "", rsvp: ppRsvp.visible ? personalPage.rsvpLabel(ppRsvp.answer) : "",
                                            rsvpIcon: ppRsvp.visible ? personalPage.rsvpIcon(ppRsvp.answer) : "", remove: ppRemove.visible,
                                            location: inviteeLocation ? ev.location : "", link: inviteeLink } }
+        // (The keyboard as in the work card.)
+        focus: true
+        property Item tile: null
+        onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             ev = e
+            tile = item || null
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
             const p = item.mapToItem(root, 0, 0)
             x = Math.max(8, Math.min(root.width - width - 8, p.x))

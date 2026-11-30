@@ -1405,6 +1405,7 @@ Rectangle {
             color: theme.brand
         }
         readonly property bool showMore: (hover.hovered || row.menuOpen) && !row.reorderingThis
+        readonly property Item moreForTest: moreButton
         Rectangle {
             id: moreButton
             visible: row.showMore
@@ -1412,12 +1413,12 @@ Rectangle {
             color: moreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, theme.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: row.openMenu(parent.x, parent.y + parent.height) }
+            TapHandler { onTapped: row.openMenu(0, 0, moreButton) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More chat options")
         }
         HoverHandler { id: hover }
-        TapHandler { onTapped: if (!moreHover.hovered) { root.keyboardNav = false; root.chatSelected(row.chat.id, row.chat.name) } }
+        TapHandler { onTapped: point => { if (!root.onButton(moreButton, row, point)) { root.keyboardNav = false; root.chatSelected(row.chat.id, row.chat.name) } } }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: ev => row.openMenu(ev.position.x, ev.position.y) }
         // Teams' chat menu (measured on winpc 2026-11-09), in Teams' order:
         // Open in new window | Mark as read/unread, Move to section ▸,
@@ -1436,7 +1437,10 @@ Rectangle {
             for (const s of root.userSections) if (s.id !== row.holder) out.push({ id: s.id, label: s.title })
             return out
         }
-        function openMenu(px, py) {
+        // From its ··· (`anchor`): under it, start-aligned, or above it
+        // near the window's bottom (MenuPopup.openFor, Fluent's placement);
+        // from a right-click: at the point.
+        function openMenu(px, py, anchor) {
             if (row.chat.isGroup && !row.chat.peerMri && row.members === undefined) backend.chatMemberCountsLoad(row.chat.id)
             const dest = destinations()
             const sub = dest.map(d => ({ label: d.label, to: d.id }))
@@ -1470,9 +1474,8 @@ Rectangle {
                 root.isMeeting(row.chat) ? { separator: true } : null,
                 root.isMeeting(row.chat) ? { key: "report", label: qsTr("Report a concern"), icon: "shield-error-20" } : null
             ].filter(i => i !== null)
-            rowMenu.x = Math.min(px, row.width - rowMenu.implicitWidth - 8)
-            rowMenu.y = py
-            rowMenu.open()
+            if (anchor) rowMenu.openFor(anchor)
+            else rowMenu.openAt(row, px, py)
         }
         // Teams shows Manage notifications for a group chat (not a meeting
         // or one-on-one chat) when granular chat settings are on.
@@ -1673,6 +1676,16 @@ Rectangle {
         onManageChannel: root.manageChannel(channel.id, channel.name)
         onWorkflows: root.channelWorkflows(channel.id)
         onStartReordering: (group, id) => root.startReorder(group, id)
+        listRow: true
+    }
+    // From a row's ··· (px null): under it or above it (Fluent's
+    // placement); from a right-click: at the point.
+    // A row's tap landed on its ··· (both the row's TapHandler and the
+    // button's see that click: the row then mustn't act too).
+    function onButton(button, row, point) {
+        if (!button.visible) return false
+        const p = button.mapFromItem(row, point.position.x, point.position.y)
+        return p.x >= 0 && p.y >= 0 && p.x < button.width && p.y < button.height
     }
     function openChannelMenu(channel, team, anchor, px, py, group) {
         channelMenu.reorderGroup = root.singlePointReordering && group ? group : ""
@@ -1680,8 +1693,8 @@ Rectangle {
         channelMenu.teamId = team ? team.id : ""
         channelMenu.teamName = team ? team.name : ""
         channelMenu.postsAtBottom = !backend.channelPostsAtTop
-        channelMenu.postsOrder = channel.id === root.currentId
-        channelMenu.show(anchor, px, py)
+        if (px === null || px === undefined) channelMenu.showFor(anchor)
+        else channelMenu.showAt(anchor, px, py)
     }
     function channelMenuForTest() { return channelMenu }
 
@@ -1744,7 +1757,9 @@ Rectangle {
             color: chRow.unread ? theme.text : theme.textSecondary
         }
         HoverHandler { id: chHover }
-        TapHandler { onTapped: { root.keyboardNav = false; root.chatSelected(chRow.channel.id, chRow.channel.name) } }
+        // (Not for its ···: both TapHandlers see that click, and opening
+        // the channel took the keyboard from the menu it opened.)
+        TapHandler { onTapped: point => { if (!root.onButton(chMore, chRow, point)) { root.keyboardNav = false; root.chatSelected(chRow.channel.id, chRow.channel.name) } } }
         // Reordering: in Favorites or one of your sections (a channel
         // doesn't move within its team, as in Teams).
         readonly property string dragGroup: chRow.section && root.sectionReorderable(chRow.section) ? chRow.section.id : ""
@@ -1772,6 +1787,7 @@ Rectangle {
         // Its menu: ··· on hover (and while open), or a right-click (Teams'
         // channel row menu, as in the channel's header).
         readonly property bool menuOpen: channelMenu.menu.opened && channelMenu.channel.id === chRow.channel.id
+        readonly property Item moreForTest: chMore
         Rectangle {
             id: chMore
             visible: (chHover.hovered || chRow.menuOpen) && !chRow.reorderingThis
@@ -1780,7 +1796,7 @@ Rectangle {
             color: chMoreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(chMore, chRow.menuOpen ? theme.brand : theme.textStrong) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, 0, chMore.height + 4, chRow.dragGroup) }
+            TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options for %1").arg(chRow.channel.name)
         }
@@ -1894,7 +1910,8 @@ Rectangle {
             }
             NewBadge { id: teamNew; visible: !!teamRows.team.new; x: teamName.x + teamName.width + 8; anchors.verticalCenter: parent.verticalCenter }
             HoverHandler { id: teamHover }
-            TapHandler { onTapped: teamRows.userOpen = !teamRows.userOpen }
+            // (Not for its ···, which opens the team's menu.)
+            TapHandler { onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) teamRows.userOpen = !teamRows.userOpen } }
             // Its menu: "More team options" (24 x 23.3, 8 from the row's
             // end) on hover, or a right-click (Teams' team menu).
             readonly property bool menuOpen: teamMenu.menu.opened && teamMenu.team.id === teamRows.team.id
