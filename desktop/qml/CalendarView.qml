@@ -1094,6 +1094,8 @@ Item {
         z: 9
         color: theme.hc("#66000000", "#99000000")
         MouseArea { anchors.fill: parent; onClicked: root.paneOverlayOpen = false }
+        // Esc closes it too (Fabric's panel).
+        Shortcut { sequence: "Escape"; enabled: paneScrim.visible; onActivated: root.paneOverlayOpen = false }
     }
     FluentSurface {
         visible: paneScrim.visible
@@ -1109,7 +1111,6 @@ Item {
         z: paneScrim.visible ? 10 : 0
         width: !visible ? 0 : paneScrim.visible ? 256 : 235; height: parent.height - y
         color: root.calPane
-        Keys.onEscapePressed: root.paneOverlayOpen = false
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.calLine; z: 2 }
         Flickable {
             id: paneFlick
@@ -2957,7 +2958,13 @@ Item {
         if (hidden("range")) out.push({ label: rangeLabel, icon: "calendar-month-20", act: "range" })
         if (hidden("view")) out.push({ label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[view], icon: "calendar-work-week-20", submenu: viewMenuItems.filter(x => !x.separator && !x.heading && x.act), act: "view" })
         if (hidden("filter")) out.push({ label: filterApplied ? qsTr("Filter applied") : qsTr("Filter"), icon: "filter-20", outlined: filterApplied, submenu: filterMenuItems, act: "filter" }, { separator: true })
-        if (hidden("meet")) out.push({ label: qsTr("Meet now"), icon: "video-20", act: "meetNow" })
+        // Meet now keeps its ▾ (Join with an ID) as a split row, as Teams'
+        // overflowed split button does; Teams for personal use's group
+        // goes in as its three actions.
+        if (hidden("meet")) out.push({ label: qsTr("Meet now"), icon: "video-20", split: true, act: "meetNow", submenu: [{ label: qsTr("Join with an ID"), icon: "number-symbol-20", act: "joinId" }] })
+        if (hidden("personal")) out.push({ label: qsTr("Join with an ID"), icon: "number-symbol-20", act: "joinId" },
+                                         { label: qsTr("Meet now"), icon: "video-20", act: "meetNow" },
+                                         { label: qsTr("New meeting"), icon: "add-20", act: "new" })
         if (hidden("new")) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "new", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "new" }] })
         out.push(shareable.length > 1
             ? { label: qsTr("Share"), icon: "share-20", submenu: shareable.map(c => ({ label: c.name, icon: "calendar-ltr-20", act: "share:" + c.name })), act: "share" }
@@ -2978,6 +2985,7 @@ Item {
         else if (a === "next") shift(1)
         else if (a === "range") { month.shown = new Date(start.getFullYear(), start.getMonth(), 1); showPane() }
         else if (a === "meetNow") meetNowDialog.openFresh()
+        else if (a === "joinId") joinId.openFresh()
         else if (a === "newEvent") openEventForm()
         else if (a === "new") openForm(null, [], null)
     }
