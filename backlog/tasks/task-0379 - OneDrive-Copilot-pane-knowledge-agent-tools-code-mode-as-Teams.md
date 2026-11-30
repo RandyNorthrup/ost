@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@t379b'
 created_date: '2026-11-28T02:13:00Z'
-updated_date: '2026-11-30T02:59:00Z'
+updated_date: '2026-11-30T04:20:00Z'
 labels:
   - desktop
   - files
@@ -53,4 +53,14 @@ Design (narrow):
 - Live 2 (linuxlt, 2026-11-29): "Read ost-share-test.txt and ost-attachment-test.txt … count the words … using a plan": Copilot planned ("Reasoning completed in 5 steps"), read both files and counted (10 and 9 words), again without a request-tool-invocation to the host. Why: the chat page (chunk 144) merges a server tool catalog over the host's tools and, with `preferServerToolsOnNameCollision` (on unless a kill switch is set), the server's own execute_plan replaces the client one ("Server-tool catalog replaced client tool"), so plans run on Microsoft's side. Whether Teams desktop also gets server-side plans today wasn't checked: winpc's Teams was busy with another agent's meeting test.
 - Built so far for AC #2: the sandbox, protocol, progress and completeToolInvocation are built and tested; only the live host-side execute_plan run (and its side-by-side with Teams) is missing.
 - Codex review: call records keep previews only (inputs capped at 1 MiB, outputs previewed); files.find says truncated when a listing or search stopped early; answers stream back to the VM as each call finishes (Promise.race test) and an answer over 8 MiB becomes OUTPUT_TOO_LARGE; the child drops waiting promise functions before the VM is freed. Coordinator: tests for NO_NEW_PRIVS + filter on every thread (/proc task status), the arch check first in the BPF, and i386 (int 0x80) and x32 calls killed.
+
+- AC #2 settled (t379b, 2026-11-30). Teams does run Copilot's plans in its host:
+  - Teams desktop on testpc1 (ost-test1, MSTeams 26304; WebView2 debugging for the run, then restarted without it) and Teams web (own headless Chrome on linuxlt): My files ▸ Copilot ▸ Ask a question, "Find my files whose names start with ost- and tell me what ost-share-test.txt says, then count the words in it." Both log `[KA-ToolInvoke] chatodsp → HOST: sending request-tool-invocation for execute_plan` and `HOST: execute_plan … completed` (desktop two plans, 1327 and 429 ms; web one, 1521 ms). So whatever the chat page merges from the server tool catalog (preferServerToolsOnNameCollision is on: its kill switch 007093bb… isn't in the page context's killSwitches), it does not take execute_plan's place for this tenant and build.
+  - Teams' messages captured in its host (MessagePort hook, Teams web): registerRemoteTools puts execute_plan and 118 other knowledge agent tools in `registeredToolSchemaJSONStrings` (AugLoop-registered; 2003 `_publishActiveToolSnapshot`), publish_page in toolSchemaJSONStrings, resolve_data_ref in noOrchestration. The plan (args {code, data, context, items, lists}) called files.find and files.read; host pre-calls lists.discover and lists.getItems (callId index -1); completion {result, sourceAttributions (12), progressExecutionId, primitiveCalls (with outcome), codeExecutionMs, totalDurationMs}.
+- Why OST never got request-tool-invocation: two differences, both fixed.
+  1. OST registered execute_plan in `toolSchemaJSONStrings` (the host's own tools). With a signed-in page (old default profile, page true) Copilot still never called it (2026-11-29 runs). Now in `registeredToolSchemaJSONStrings`, as Teams.
+  2. A fresh OST web profile has no SharePoint cookie, so chat.aspx came signed out: `isKnowledgeAgentEnabled: false`, the agent off (the prefetch's own refresh fails). Teams' frames carry `SPOIDCRL` (seen in Teams web's cookie jar for both SharePoint hosts). The pane now signs its profile in to your OneDrive's host first (`/_api/SP.OAuth.NativeClient/Authenticate` with OST's SharePoint token, isolated world, never logged); the chat page then has your page context (page true).
+- Completion like Teams': sourceAttributions (module 12108: a find's first 10 items then the library; each file read; deduped by id; at most 20; Teams' type/referenceType map and `?web=1&EntityRepresentationId=` links), per-call `outcome` (2097 gQ), `progressExecutionId` `cm-{conversation}-{n}`; files.find's uniqueId now `{GUID}` upper case as Teams'.
+- Live OST (linuxlt, ost-test1 in a fresh profile, harness --ka-test, same question): "OneDrive sign-in ok", "knowledge agent on (page true)", request-tool-invocation → execute_plan run in OST's sandbox (files.find, files.read) → completeToolInvocation; Copilot's answer as Teams' (9 files, the file's text, 11 words).
+- Not in OST (documented in docs/spec/onedrive-rows.md): plan reuse handles (`<plan_reuse>`, load/save), the host's context pre-calls (lists.discover/getItems), Teams' other 118 tools.
 <!-- SECTION:NOTES:END -->

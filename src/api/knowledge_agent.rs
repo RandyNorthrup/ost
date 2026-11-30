@@ -786,8 +786,7 @@ pub fn current_list(scope: &Scope) -> Value {
     json!({ "list": list, "currentViewId": null, "appliedQuickFilters": [] })
 }
 
-const ITEM_SELECT: &str =
-    "$select=id,name,size,lastModifiedDateTime,folder,file,parentReference,eTag,sharepointIds";
+const ITEM_SELECT: &str = "$select=id,name,size,lastModifiedDateTime,folder,file,parentReference,eTag,sharepointIds,webUrl";
 
 /// A Graph item as files.find gives it.
 pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> {
@@ -802,12 +801,21 @@ pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> 
         .split_once("root:")
         .map(|(_, r)| percent_decode(r))
         .unwrap_or_default();
-    let path = format!(
-        "{}{}/{}",
-        scope.root.trim_end_matches('/'),
-        below.trim_end_matches('/'),
-        name
-    );
+    let path = match parent
+        .is_empty()
+        .then(|| path_from_web_url(scope, v))
+        .flatten()
+    {
+        // (Graph's search results carry no parent path: the item's own
+        // address gives its folder.)
+        Some(p) => p,
+        None => format!(
+            "{}{}/{}",
+            scope.root.trim_end_matches('/'),
+            below.trim_end_matches('/'),
+            name
+        ),
+    };
     let unique = unique_id(v);
     let mut row = json!({
         "spItemUrl": scope.sp_item_url(id),
@@ -828,6 +836,19 @@ pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> 
         row["relevanceRank"] = (r + 1).into();
     }
     Some(row)
+}
+
+/// An item's server-relative path from its `webUrl`, when that is the
+/// item's own address in your library (not an Office `Doc.aspx` link).
+fn path_from_web_url(scope: &Scope, v: &Value) -> Option<String> {
+    let url = v["webUrl"].as_str()?;
+    let (head, tail) = (url.get(..scope.host.len())?, url.get(scope.host.len()..)?);
+    if !head.eq_ignore_ascii_case(&scope.host) || tail.contains('?') || tail.contains('#') {
+        return None;
+    }
+    let path = percent_decode(tail);
+    scope.relative(&path)?;
+    Some(path)
 }
 
 /// A Graph item's list item unique id as Teams' primitives give it
@@ -1705,6 +1726,19 @@ mod tests {
         assert_eq!(
             find_row(&s, &hit, None).unwrap()["uniqueId"],
             "{1DD3508E-41D2-4FB6-8358-D55E775D08EB}"
+        );
+        // Nor a parent path: its address gives the folder.
+        let deep = json!({ "id": "01W", "name": "c d.txt", "parentReference": { "driveId": "b!abcDEF_12-x" },
+                           "webUrl": "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents/Chat%20Files/c%20d.txt" });
+        assert_eq!(
+            find_row(&s, &deep, None).unwrap()["path"],
+            "/personal/ann_contoso_com/Documents/Chat Files/c d.txt"
+        );
+        let doc = json!({ "id": "01V", "name": "e.docx", "parentReference": {},
+                          "webUrl": "https://contoso-my.sharepoint.com/personal/ann_contoso_com/_layouts/15/Doc.aspx?sourcedoc=x" });
+        assert_eq!(
+            find_row(&s, &doc, None).unwrap()["path"],
+            "/personal/ann_contoso_com/Documents/e.docx"
         );
         let bad = json!({ "id": "01Z", "name": "b.txt", "parentReference": { "path": "/drive/root:" }, "sharepointIds": { "listItemUniqueId": "x" } });
         assert!(find_row(&s, &bad, None).unwrap().get("uniqueId").is_none());
