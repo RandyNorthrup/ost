@@ -28,10 +28,13 @@ pub const CHILD_FLAG: &str = "--ka-sandbox";
 /// Each protocol line starts with this (anything else is ignored).
 const PREFIX: &str = "OSTKA1 ";
 /// The longest protocol line either side accepts.
-const MAX_LINE: usize = 24 * 1024 * 1024;
+const MAX_LINE: usize = 64 * 1024 * 1024;
 /// The VM's heap and stack, as Teams' `sandbox_init(992 MiB, 1 MiB)`.
 const VM_MEMORY: usize = 992 * 1024 * 1024;
 const VM_STACK: usize = 1024 * 1024;
+/// The largest answer one call hands back (escaped into a protocol line,
+/// it stays under MAX_LINE).
+const MAX_RESULT_BYTES: usize = 8 * 1024 * 1024;
 /// Calls a plan may have waiting at once inside the VM.
 const MAX_QUEUED: usize = 1000;
 
@@ -179,13 +182,21 @@ impl Logs {
     }
 }
 
-/// Run a plan in this process's VM. `host` answers each batch of calls
-/// (None: the parent went away).
+/// The VM's side of the host: calls go out as they are made, answers come
+/// back as each call finishes (so a fast call isn't held behind a slow one).
+pub trait Host {
+    /// Hand new calls to the host (false: it went away).
+    fn send(&mut self, calls: Vec<Call>) -> bool;
+    /// Wait for the next answers (None: the host went away).
+    fn recv(&mut self) -> Option<Vec<CallResult>>;
+}
+
+/// Run a plan in this process's VM.
 pub fn run_vm(
     rt: &rquickjs::Runtime,
     ctx: &rquickjs::Context,
     plan: &Plan,
-    host: &mut dyn FnMut(Vec<Call>) -> Option<Vec<CallResult>>,
+    host: &mut dyn Host,
 ) -> Finish {
     use rquickjs::{CatchResultExt, Promise, promise::PromiseState};
     use std::cell::RefCell;
@@ -203,9 +214,12 @@ pub fn run_vm(
     let limit_text = format!("the plan time limit ({}s)", timeout.as_secs());
 
     ctx.with(|ctx| {
+        // (Every promise function the plan left waiting is dropped before
+        // the VM is: QuickJS frees a runtime only with no objects left.)
         let pending: Pending = Rc::new(RefCell::new(HashMap::new()));
         let queue: Rc<RefCell<Vec<Call>>> = Rc::new(RefCell::new(Vec::new()));
         let logs: Rc<RefCell<Logs>> = Rc::new(RefCell::new(Logs::default()));
+        let finish = (|| -> Finish {
         let host_call = host_call_fn(&ctx, pending.clone(), queue.clone(), logs.clone());
         let Ok(host_call) = host_call else {
             return fail("The sandbox could not start", "sandboxInitialization");
@@ -266,10 +280,13 @@ pub fn run_vm(
                 PromiseState::Pending => {}
             }
             let calls: Vec<Call> = std::mem::take(&mut *queue.borrow_mut());
-            if calls.is_empty() {
+            if !calls.is_empty() && !host.send(calls) {
+                return fail("The sandbox's host went away", "sandboxExecution");
+            }
+            if pending.borrow().is_empty() {
                 return fail("Workflow stalled: awaiting with no outstanding tool calls.", "sandboxExecution");
             }
-            let Some(results) = host(calls) else {
+            let Some(results) = host.recv() else {
                 return fail("The sandbox's host went away", "sandboxExecution");
             };
             for r in results {
@@ -289,6 +306,10 @@ pub fn run_vm(
                 let _ = if r.success { resolve.call::<_, ()>((value,)) } else { reject.call::<_, ()>((value,)) };
             }
         }
+        })();
+        pending.borrow_mut().clear();
+        queue.borrow_mut().clear();
+        finish
     })
 }
 
@@ -323,7 +344,9 @@ fn host_call_fn<'js>(
                 resolve.call::<_, ()>((rquickjs::Value::new_null(ctx.clone()),))?;
                 return Ok(promise);
             }
-            if args.len() > MAX_LINE / 4 || queue.borrow().len() >= MAX_QUEUED {
+            if args.len() > teams_cli::api::knowledge_agent::MAX_CALL_INPUT
+                || queue.borrow().len() >= MAX_QUEUED
+            {
                 let e = rquickjs::Exception::from_message(
                     ctx.clone(),
                     "The call's input is too large, or too many calls are waiting.",
@@ -399,13 +422,19 @@ fn child_run() -> Result<(), String> {
     let Some(ToChild::Exec(plan)) = read_line(&mut input) else {
         return Err("no plan".into());
     };
-    let finish = run_vm(&rt, &ctx, &plan, &mut |calls| {
-        write_line(&FromChild::ToolCallBatch { calls }).ok()?;
-        match read_line(&mut input)? {
-            ToChild::ToolResults { results } => Some(results),
-            ToChild::Exec(_) => None,
+    struct Pipes<'a, R: BufRead>(&'a mut R);
+    impl<R: BufRead> Host for Pipes<'_, R> {
+        fn send(&mut self, calls: Vec<Call>) -> bool {
+            write_line(&FromChild::ToolCallBatch { calls }).is_ok()
         }
-    });
+        fn recv(&mut self) -> Option<Vec<CallResult>> {
+            match read_line(self.0)? {
+                ToChild::ToolResults { results } => Some(results),
+                ToChild::Exec(_) => None,
+            }
+        }
+    }
+    let finish = run_vm(&rt, &ctx, &plan, &mut Pipes(&mut input));
     write_line(&FromChild::Result(finish)).map_err(|e| e.to_string())
 }
 
@@ -594,12 +623,102 @@ where
             exec_ms: 0,
         };
     };
-    let mut reader = BufReader::new(stdout);
+    // Lines from the child, read in a task of their own (a read can't be
+    // dropped halfway), each already checked for size and the prefix.
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<FromChild, Finish>>(8);
+    let reader = tokio::spawn(async move {
+        let mut reader = BufReader::new(stdout);
+        let mut noise = 0;
+        loop {
+            let mut buf = Vec::new();
+            let n = (&mut reader)
+                .take(MAX_LINE as u64 + 1)
+                .read_until(b'\n', &mut buf)
+                .await
+                .unwrap_or(0);
+            let msg = if n == 0 {
+                Err(fail("The sandbox stopped unexpectedly", "sandboxExecution"))
+            } else if buf.len() > MAX_LINE {
+                Err(fail(
+                    "The sandbox sent too much at once",
+                    "sandboxExecution",
+                ))
+            } else {
+                let line = String::from_utf8_lossy(&buf);
+                let line = line.trim_end();
+                // (Anywhere in the line: a test harness may print before it.)
+                match line.find(PREFIX).map(|i| &line[i + PREFIX.len()..]) {
+                    Some(rest) => serde_json::from_str::<FromChild>(rest).map_err(|_| {
+                        fail("The sandbox sent an unreadable message", "sandboxExecution")
+                    }),
+                    None => {
+                        noise += 1;
+                        if noise <= 64 {
+                            continue;
+                        }
+                        Err(fail(
+                            "The sandbox sent unexpected output",
+                            "sandboxExecution",
+                        ))
+                    }
+                }
+            };
+            let end = msg.is_err() || matches!(msg, Ok(FromChild::Result(_)));
+            if tx.send(msg).await.is_err() || end {
+                return;
+            }
+        }
+    });
     let send = |msg: ToChild| {
         format!(
             "{PREFIX}{}\n",
             serde_json::to_string(&msg).unwrap_or_default()
         )
+    };
+    let refused = |c: &Call, code: &str, message: String| CallResult {
+        call_id: c.call_id,
+        success: false,
+        result_json: None,
+        error_json: Some(error_json(
+            code,
+            &message,
+            &c.tool.chars().take(64).collect::<String>(),
+        )),
+    };
+    // A call that ran: its answer, or a timeout, and never more than the
+    // child takes in one line (an answer past the cap is a size error).
+    let start = |c: Call| {
+        let (id, tool) = (c.call_id, c.tool.clone());
+        let fut = call(c);
+        async move {
+            let r = match tokio::time::timeout(bounds.call_timeout, fut).await {
+                Ok(r) => CallResult { call_id: id, ..r },
+                Err(_) => CallResult {
+                    call_id: id,
+                    success: false,
+                    result_json: None,
+                    error_json: Some(error_json("TIMEOUT", "The call took too long.", &tool)),
+                },
+            };
+            let size = r.result_json.as_ref().map_or(0, String::len)
+                + r.error_json.as_ref().map_or(0, String::len);
+            if size > MAX_RESULT_BYTES {
+                return CallResult {
+                    call_id: id,
+                    success: false,
+                    result_json: None,
+                    error_json: Some(error_json(
+                        "OUTPUT_TOO_LARGE",
+                        &format!(
+                            "The result ({} MB) is too large to load into the workflow. Request fewer or smaller items per call (for files.read, fewer files).",
+                            size >> 20
+                        ),
+                        &tool,
+                    )),
+                };
+            }
+            r
+        }
     };
 
     let work = async {
@@ -612,112 +731,44 @@ where
                     "sandboxInitialization",
                 )
             })?;
-        let mut noise = 0;
+        let mut waiting: std::collections::VecDeque<Call> = std::collections::VecDeque::new();
+        let mut running = futures::stream::FuturesUnordered::new();
         loop {
-            let mut buf = Vec::new();
-            let n = (&mut reader)
-                .take(MAX_LINE as u64 + 1)
-                .read_until(b'\n', &mut buf)
-                .await
-                .unwrap_or(0);
-            if n == 0 {
-                return Err(fail("The sandbox stopped unexpectedly", "sandboxExecution"));
+            while running.len() < bounds.parallel.max(1) {
+                let Some(c) = waiting.pop_front() else { break };
+                running.push(start(c));
             }
-            if buf.len() > MAX_LINE {
-                return Err(fail(
-                    "The sandbox sent too much at once",
-                    "sandboxExecution",
-                ));
-            }
-            let line = String::from_utf8_lossy(&buf);
-            // (Anywhere in the line: a test harness may print before it.)
-            let Some(rest) = line
-                .trim_end()
-                .find(PREFIX)
-                .map(|i| &line.trim_end()[i + PREFIX.len()..])
-            else {
-                noise += 1;
-                if noise > 64 {
-                    return Err(fail(
-                        "The sandbox sent unexpected output",
-                        "sandboxExecution",
-                    ));
-                }
-                continue;
-            };
-            match serde_json::from_str::<FromChild>(rest) {
-                Ok(FromChild::Result(f)) => return Ok(f),
-                Ok(FromChild::ToolCallBatch { calls }) => {
-                    let mut ready: Vec<Option<CallResult>> = Vec::new();
-                    let mut todo: Vec<(usize, Call)> = Vec::new();
-                    for c in calls {
-                        if !allowed(&c.tool) {
-                            ready.push(Some(CallResult {
-                                call_id: c.call_id,
-                                success: false,
-                                result_json: None,
-                                error_json: Some(error_json(
-                                    "TOOL_NOT_ALLOWED",
-                                    &format!(
-                                        "Tool not available: {}",
-                                        c.tool.chars().take(64).collect::<String>()
-                                    ),
-                                    "",
-                                )),
-                            }));
-                        } else if tool_calls >= bounds.max_calls {
-                            budget_spent = true;
-                            ready.push(Some(CallResult { call_id: c.call_id, success: false, result_json: None, error_json: Some(error_json("FUEL_EXHAUSTED", &format!("Tool-call budget exhausted: this run already made {0} of {0} allowed tool calls. STOP CALLING TOOLS NOW and return what you have; batch reads instead of calling per item.", bounds.max_calls), &c.tool)) }));
-                        } else {
-                            tool_calls += 1;
-                            todo.push((ready.len(), c));
-                            ready.push(None);
-                        }
-                    }
-                    let answers: Vec<(usize, CallResult)> = futures::stream::iter(todo)
-                        .map(|(i, c)| {
-                            let id = c.call_id;
-                            let tool = c.tool.clone();
-                            let fut = call(c);
-                            async move {
-                                match tokio::time::timeout(bounds.call_timeout, fut).await {
-                                    Ok(r) => (i, CallResult { call_id: id, ..r }),
-                                    Err(_) => (
-                                        i,
-                                        CallResult {
-                                            call_id: id,
-                                            success: false,
-                                            result_json: None,
-                                            error_json: Some(error_json(
-                                                "TIMEOUT",
-                                                "The call took too long.",
-                                                &tool,
-                                            )),
-                                        },
-                                    ),
-                                }
+            // Answers go back one by one as calls finish, in that order.
+            let reply = tokio::select! {
+                msg = rx.recv() => match msg {
+                    None => return Err(fail("The sandbox stopped unexpectedly", "sandboxExecution")),
+                    Some(Err(f)) => return Err(f),
+                    Some(Ok(FromChild::Result(f))) => return Ok(f),
+                    Some(Ok(FromChild::ToolCallBatch { calls })) => {
+                        let mut now = Vec::new();
+                        for c in calls {
+                            if !allowed(&c.tool) {
+                                now.push(refused(&c, "TOOL_NOT_ALLOWED", format!("Tool not available: {}", c.tool.chars().take(64).collect::<String>())));
+                            } else if c.args.len() > teams_cli::api::knowledge_agent::MAX_CALL_INPUT {
+                                now.push(refused(&c, "INVALID_INPUT", "The call's input is too large.".into()));
+                            } else if tool_calls >= bounds.max_calls {
+                                budget_spent = true;
+                                now.push(refused(&c, "FUEL_EXHAUSTED", format!("Tool-call budget exhausted: this run already made {0} of {0} allowed tool calls. STOP CALLING TOOLS NOW and return what you have; batch reads instead of calling per item.", bounds.max_calls)));
+                            } else {
+                                tool_calls += 1;
+                                waiting.push_back(c);
                             }
-                        })
-                        .buffered(bounds.parallel.max(1))
-                        .collect()
-                        .await;
-                    for (i, r) in answers {
-                        ready[i] = Some(r);
+                        }
+                        now
                     }
-                    let results: Vec<CallResult> = ready.into_iter().flatten().collect();
-                    stdin
-                        .write_all(send(ToChild::ToolResults { results }).as_bytes())
-                        .await
-                        .map_err(|_| {
-                            fail("The sandbox stopped unexpectedly", "sandboxExecution")
-                        })?;
-                }
-                Err(_) => {
-                    return Err(fail(
-                        "The sandbox sent an unreadable message",
-                        "sandboxExecution",
-                    ));
-                }
+                },
+                Some(r) = running.next(), if !running.is_empty() => vec![r],
+            };
+            if !reply.is_empty() {
+                stdin
+                    .write_all(send(ToChild::ToolResults { results: reply }).as_bytes())
+                    .await
+                    .map_err(|_| fail("The sandbox stopped unexpectedly", "sandboxExecution"))?;
             }
         }
     };
@@ -729,6 +780,7 @@ where
             "runTimeout",
         ),
     };
+    reader.abort();
     let _ = child.start_kill();
     let _ = child.wait().await;
     Run {
@@ -792,34 +844,51 @@ mod tests {
     }
 
     /// Run in this process's VM with a host that answers `tools.echo`.
+    /// A host in this process: it answers one call at a time, the newest
+    /// first (so completion order differs from call order); `echo` gives
+    /// back its input, `slow`/`fast` their names, anything else an error.
+    struct TestHost(std::collections::VecDeque<Call>);
+    impl Host for TestHost {
+        fn send(&mut self, calls: Vec<Call>) -> bool {
+            self.0.extend(calls);
+            true
+        }
+        fn recv(&mut self) -> Option<Vec<CallResult>> {
+            let c = self.0.pop_back()?;
+            let ok = |j: String| CallResult {
+                call_id: c.call_id,
+                success: true,
+                result_json: Some(j),
+                error_json: None,
+            };
+            Some(vec![match c.tool.as_str() {
+                "echo" => ok(c.args.clone()),
+                "slow" | "fast" => ok(format!("\"{}\"", c.tool)),
+                _ => CallResult {
+                    call_id: c.call_id,
+                    success: false,
+                    result_json: None,
+                    error_json: Some(r#"{"code":"TOOL_NOT_ALLOWED","message":"no"}"#.into()),
+                },
+            }])
+        }
+    }
+
+    /// Run in this process's VM.
     fn vm(p: &Plan) -> Finish {
         let (rt, ctx) = new_vm().unwrap();
-        run_vm(&rt, &ctx, p, &mut |calls| {
-            Some(
-                calls
-                    .into_iter()
-                    .map(|c| {
-                        if c.tool == "echo" {
-                            CallResult {
-                                call_id: c.call_id,
-                                success: true,
-                                result_json: Some(c.args),
-                                error_json: None,
-                            }
-                        } else {
-                            CallResult {
-                                call_id: c.call_id,
-                                success: false,
-                                result_json: None,
-                                error_json: Some(
-                                    r#"{"code":"TOOL_NOT_ALLOWED","message":"no"}"#.into(),
-                                ),
-                            }
-                        }
-                    })
-                    .collect(),
-            )
-        })
+        run_vm(&rt, &ctx, p, &mut TestHost(Default::default()))
+    }
+
+    #[test]
+    fn answers_settle_as_they_finish() {
+        // The fast call's answer comes first, so it wins the race.
+        let mut p = plan("return await Promise.race([tools.slow({}), tools.fast({})]);");
+        p.globals = vec![(
+            "tools".into(),
+            teams_cli::api::knowledge_agent::tools_shim(&["slow", "fast"]),
+        )];
+        assert_eq!(returned(&vm(&p)), "fast");
     }
 
     fn returned(f: &Finish) -> String {
@@ -968,6 +1037,25 @@ mod tests {
                     "socket" => (unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }) >= 0,
                     "open" => std::fs::File::open("/etc/hostname").is_ok(),
                     "exec" => std::process::Command::new("/bin/true").status().is_ok(),
+                    // A 32-bit (int 0x80) getpid: another arch in the
+                    // filter's arch check.
+                    #[cfg(target_arch = "x86_64")]
+                    "i386" => {
+                        let r: i64;
+                        unsafe {
+                            std::arch::asm!("int 0x80", inlateout("rax") 20i64 => r, options(nostack))
+                        };
+                        r >= 0
+                    }
+                    // An x32 getpid: x86_64's arch with bit 30 set in the number.
+                    #[cfg(target_arch = "x86_64")]
+                    "x32" => (unsafe { libc::syscall(0x4000_0000 | libc::SYS_getpid) }) >= 0,
+                    // Hardened and waiting, for the parent to look at it.
+                    "wait" => {
+                        let mut b = [0u8; 1];
+                        let _ = std::io::stdin().read(&mut b);
+                        true
+                    }
                     _ => true,
                 };
                 let _ = writeln!(std::io::stdout(), "{PREFIX}survived {survived}");
@@ -975,6 +1063,95 @@ mod tests {
             }
             Err(_) => {}
         }
+    }
+
+    #[test]
+    fn filter_checks_the_arch_first() {
+        // seccompiler's program starts by loading seccomp_data.arch and
+        // killing the process unless it is this build's arch, so a 32-bit
+        // (i386) call can't take another table past the filter; x32 calls
+        // carry bit 30 in their number and match nothing allowed.
+        let prog = filter().unwrap();
+        #[cfg(target_arch = "x86_64")]
+        let audit = 0xC000_003Eu32;
+        #[cfg(target_arch = "aarch64")]
+        let audit = 0xC000_00B7u32;
+        assert_eq!(
+            (prog[0].code, prog[0].k),
+            ((libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16, 4)
+        );
+        assert_eq!(
+            (prog[1].code, prog[1].k),
+            ((libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16, audit)
+        );
+        assert_eq!(
+            (prog[2].code, prog[2].k),
+            (
+                (libc::BPF_RET | libc::BPF_K) as u16,
+                libc::SECCOMP_RET_KILL_PROCESS
+            )
+        );
+    }
+
+    #[test]
+    fn hardened_child_has_no_new_privs_and_a_filter() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ka_sandbox::tests::sandbox_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD_ENV, "wait")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // Every thread of it is filtered (TSYNC); the thread that set it
+        // up (the process's only one in production) has no_new_privs.
+        let tasks = format!("/proc/{}/task", child.id());
+        let read = || -> Vec<String> {
+            std::fs::read_dir(&tasks)
+                .map(|d| {
+                    d.flatten()
+                        .filter_map(|e| std::fs::read_to_string(e.path().join("status")).ok())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let field = |text: &str, k: &str| {
+            text.lines()
+                .find(|l| l.starts_with(k))
+                .map(|l| l[k.len()..].trim().to_string())
+                .unwrap_or_default()
+        };
+        // (The test may itself run under a filter, so its own count is the
+        // baseline: the child must have one more, on every thread.)
+        let own: u32 = field(
+            &std::fs::read_to_string("/proc/self/status").unwrap_or_default(),
+            "Seccomp_filters:",
+        )
+        .parse()
+        .unwrap_or(0);
+        let filtered = |x: &String| {
+            field(x, "Seccomp:") == "2"
+                && field(x, "Seccomp_filters:").parse::<u32>().unwrap_or(0) > own
+        };
+        let t = Instant::now();
+        let mut all = read();
+        while t.elapsed() < Duration::from_secs(10) && (all.is_empty() || !all.iter().all(filtered))
+        {
+            std::thread::sleep(Duration::from_millis(50));
+            all = read();
+        }
+        drop(child.stdin.take());
+        let _ = child.wait();
+        assert!(!all.is_empty());
+        assert!(all.iter().all(filtered), "every thread filtered: {all:?}");
+        assert!(
+            all.iter().all(|x| field(x, "NoNewPrivs:") == "1"),
+            "no_new_privs: {all:?}"
+        );
     }
 
     fn child_cmd(mode: &str) -> tokio::process::Command {
@@ -1139,6 +1316,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn oversized_answers_become_errors() {
+        let mut p = plan(
+            "try { await tools.files.read({}); return 'loaded'; } catch (e) { return e.code; }",
+        );
+        p.globals = vec![(
+            "tools".into(),
+            teams_cli::api::knowledge_agent::tools_shim(&["files.read"]),
+        )];
+        let run = run(
+            child_cmd("run"),
+            p,
+            bounds(),
+            |_| true,
+            |c: Call| async move {
+                let big = format!("\"{}\"", "x".repeat(MAX_RESULT_BYTES + 1));
+                CallResult {
+                    call_id: c.call_id,
+                    success: true,
+                    result_json: Some(big),
+                    error_json: None,
+                }
+            },
+        )
+        .await;
+        assert_eq!(returned(&run.finish), "OUTPUT_TOO_LARGE");
+    }
+
+    #[tokio::test]
     async fn sandbox_process_times_out() {
         let mut p = plan("while (true) {}");
         p.timeout_ms = 500;
@@ -1163,7 +1368,11 @@ mod tests {
     #[test]
     fn filter_kills_forbidden_calls() {
         use std::os::unix::process::ExitStatusExt;
-        for probe in ["socket", "open", "exec"] {
+        #[cfg(target_arch = "x86_64")]
+        let probes = ["socket", "open", "exec", "i386", "x32"];
+        #[cfg(not(target_arch = "x86_64"))]
+        let probes = ["socket", "open", "exec"];
+        for probe in probes {
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",

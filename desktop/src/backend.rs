@@ -6475,24 +6475,23 @@ async fn odsp_ka_run(
                 (scope.clone(), records.clone(), qt.clone(), emit.clone());
             async move {
                 let t0 = teams_cli::clock::now_ms();
-                let mut rec = ka::CallRecord {
-                    path: c.tool.clone(),
-                    call_id: format!("{}:{}:{t0}", c.tool, c.call_id),
-                    input: c.args.clone(),
-                    started: t0,
-                    ended: t0,
-                    ..Default::default()
-                };
+                let mut rec = ka::CallRecord::new(
+                    &c.tool,
+                    format!("{}:{}:{t0}", c.tool, c.call_id),
+                    &c.args,
+                    t0,
+                );
                 emit(&qt, ka::progress(&rec, false));
                 let answer = ka::call(client, &scope, &c.tool, &c.args).await;
                 rec.ended = teams_cli::clock::now_ms();
                 let result = match answer {
                     Ok(v) => {
-                        rec.output = v.to_string();
+                        let out = v.to_string();
+                        rec.set_output(&out);
                         crate::ka_sandbox::CallResult {
                             call_id: c.call_id,
                             success: true,
-                            result_json: Some(rec.output.clone()),
+                            result_json: Some(out),
                             error_json: None,
                         }
                     }

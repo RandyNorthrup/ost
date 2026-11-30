@@ -252,15 +252,15 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Some(v) = s
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Some(v) = s
                 .get(i + 1..i + 3)
                 .and_then(|h| u8::from_str_radix(h, 16).ok())
-            {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        {
+            out.push(v);
+            i += 3;
+            continue;
         }
         out.push(b[i]);
         i += 1;
@@ -798,6 +798,9 @@ async fn find(client: &TeamsClient, scope: &Scope, args: &Value) -> Result<Value
     let mut rows: Vec<Value> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut matched = 0usize;
+    // Whether every search and listing was read to its end (OST stops at
+    // 600 hits per search and 1,000 items or 50 folders per listing).
+    let mut complete = true;
     for q in &queries {
         let mut found: Vec<Value> = Vec::new();
         let ranked = !q.text.is_empty();
@@ -808,19 +811,25 @@ async fn find(client: &TeamsClient, scope: &Scope, args: &Value) -> Result<Value
                 folder_base(q),
                 encode_query(&quoted)
             );
-            for _ in 0..3 {
+            for page in 0..3 {
                 let v = graph_json(client, &url).await?;
                 found.extend(v["value"].as_array().cloned().unwrap_or_default());
                 match v["@odata.nextLink"]
                     .as_str()
                     .and_then(|n| n.strip_prefix("https://graph.microsoft.com/v1.0"))
                 {
-                    Some(n) if found.len() < 600 => url = n.to_string(),
-                    _ => break,
+                    Some(n) if found.len() < 600 && page < 2 => url = n.to_string(),
+                    Some(_) => {
+                        complete = false;
+                        break;
+                    }
+                    None => break,
                 }
             }
         } else {
-            found = walk(client, q).await?;
+            let (items, all) = walk(client, q).await?;
+            found = items;
+            complete &= all;
         }
         let kept: Vec<&Value> = found.iter().filter(|v| wanted(&q.item_type, v)).collect();
         matched += kept.len();
@@ -834,16 +843,38 @@ async fn find(client: &TeamsClient, scope: &Scope, args: &Value) -> Result<Value
             }
         }
     }
+    Ok(find_result(rows, matched, complete, top, count_only))
+}
+
+/// files.find's answer: a count only, or the first `top` rows; either says
+/// `truncated` when it isn't the whole scope (a partial count is never
+/// given as exact).
+pub fn find_result(
+    mut rows: Vec<Value>,
+    matched: usize,
+    complete: bool,
+    top: usize,
+    count_only: bool,
+) -> Value {
+    let hint = if complete {
+        "More items matched than were returned; narrow with query, contentHints or folderPath, or raise top."
+    } else {
+        "The scope is larger than OST lists in one call, so this is not every match: narrow with query, contentHints or folderPath."
+    };
     if count_only {
-        return Ok(json!({ "items": [], "count": rows.len(), "totalMatched": matched }));
+        let mut out = json!({ "items": [], "count": rows.len(), "totalMatched": matched, "truncated": !complete });
+        if !complete {
+            out["scopeHint"] = hint.into();
+        }
+        return out;
     }
-    let truncated = rows.len() > top;
+    let truncated = rows.len() > top || !complete;
     rows.truncate(top);
     let mut out = json!({ "items": rows, "count": rows.len(), "totalMatched": matched, "truncated": truncated });
     if truncated {
-        out["scopeHint"] = "More items matched than were returned; narrow with query, contentHints or folderPath, or raise top.".into();
+        out["scopeHint"] = hint.into();
     }
-    Ok(out)
+    out
 }
 
 fn encode_query(q: &str) -> String {
@@ -857,24 +888,27 @@ fn encode_query(q: &str) -> String {
         .collect()
 }
 
-/// Every item below a folder (breadth first, bounded).
-async fn walk(client: &TeamsClient, q: &FindQuery) -> Result<Vec<Value>, PrimitiveError> {
+/// Every item below a folder (breadth first, bounded), and whether that
+/// was all of them.
+async fn walk(client: &TeamsClient, q: &FindQuery) -> Result<(Vec<Value>, bool), PrimitiveError> {
     let mut out = Vec::new();
     let mut folders = vec![folder_base(q)];
     let mut visited = 0;
+    let mut complete = true;
     while let Some(base) = folders.pop() {
         visited += 1;
         if visited > 50 || out.len() >= 1000 {
+            complete = false;
             break;
         }
         let mut url = format!("{base}/children?{ITEM_SELECT}&$top=200");
         loop {
             let v = graph_json(client, &url).await?;
             for it in v["value"].as_array().cloned().unwrap_or_default() {
-                if it["folder"].is_object() {
-                    if let Some(id) = it["id"].as_str().filter(|i| safe_id(i)) {
-                        folders.insert(0, format!("/me/drive/items/{id}"));
-                    }
+                if it["folder"].is_object()
+                    && let Some(id) = it["id"].as_str().filter(|i| safe_id(i))
+                {
+                    folders.insert(0, format!("/me/drive/items/{id}"));
                 }
                 out.push(it);
             }
@@ -883,11 +917,15 @@ async fn walk(client: &TeamsClient, q: &FindQuery) -> Result<Vec<Value>, Primiti
                 .and_then(|n| n.strip_prefix("https://graph.microsoft.com/v1.0"))
             {
                 Some(n) if out.len() < 1000 => url = n.to_string(),
-                _ => break,
+                Some(_) => {
+                    complete = false;
+                    break;
+                }
+                None => break,
             }
         }
     }
-    Ok(out)
+    Ok((out, complete))
 }
 
 /// One file a read names, as given.
@@ -1080,12 +1118,19 @@ pub fn code_output(text: &str) -> (String, &'static str) {
 pub struct CallRecord {
     pub path: String,
     pub call_id: String,
-    pub input: String,
-    pub output: String,
+    /// The call's input and output, cut to a preview (only their lengths
+    /// are kept whole, so a plan can't make OST hold its payloads).
+    input: String,
+    output: String,
+    input_chars: usize,
+    output_chars: usize,
     pub error_code: Option<String>,
     pub started: i64,
     pub ended: i64,
 }
+
+/// Teams' limit for a call's input (a plan's `tools.*` argument).
+pub const MAX_CALL_INPUT: usize = 1024 * 1024;
 
 fn preview(s: &str) -> String {
     if s.chars().count() > 2000 {
@@ -1096,14 +1141,29 @@ fn preview(s: &str) -> String {
 }
 
 impl CallRecord {
+    pub fn new(path: &str, call_id: String, input: &str, started: i64) -> Self {
+        CallRecord {
+            path: path.to_string(),
+            call_id,
+            input: preview(input),
+            input_chars: input.chars().count(),
+            started,
+            ended: started,
+            ..Default::default()
+        }
+    }
+    pub fn set_output(&mut self, output: &str) {
+        self.output = preview(output);
+        self.output_chars = output.chars().count();
+    }
     pub fn to_json(&self) -> Value {
         let mut v = json!({
             "path": self.path,
             "sideEffect": side_effect(&self.path).unwrap_or("read"),
-            "input": preview(&self.input),
-            "output": preview(&self.output),
-            "inputChars": self.input.len(),
-            "outputChars": self.output.len(),
+            "input": self.input,
+            "output": self.output,
+            "inputChars": self.input_chars,
+            "outputChars": self.output_chars,
             "startTimeEpochMs": self.started,
             "endTimeEpochMs": self.ended,
             "durationMs": self.ended - self.started,
@@ -1201,7 +1261,7 @@ pub fn progress(rec: &CallRecord, finished: bool) -> Value {
     });
     if finished {
         if !rec.output.is_empty() {
-            v["output"] = preview(&rec.output).into();
+            v["output"] = rec.output.clone().into();
         }
         v["endedAt"] = rec.ended.into();
         if let Some(c) = &rec.error_code {
@@ -1391,6 +1451,25 @@ mod tests {
     }
 
     #[test]
+    fn partial_finds_say_so() {
+        let rows: Vec<Value> = (0..5).map(|i| json!({ "name": i })).collect();
+        let c = find_result(rows.clone(), 1000, false, 50, true);
+        assert_eq!(
+            (c["count"].as_u64(), c["truncated"].as_bool()),
+            (Some(5), Some(true))
+        );
+        let c = find_result(rows.clone(), 5, true, 50, true);
+        assert_eq!(c["truncated"], false);
+        let r = find_result(rows.clone(), 5, false, 50, false);
+        assert_eq!(r["truncated"], true);
+        let r = find_result(rows, 5, true, 2, false);
+        assert_eq!(
+            (r["count"].as_u64(), r["truncated"].as_bool()),
+            (Some(2), Some(true))
+        );
+    }
+
+    #[test]
     fn read_targets_checked() {
         let s = scope();
         assert_eq!(
@@ -1479,15 +1558,17 @@ mod tests {
     fn output_as_teams() {
         let (o, _) = code_output("a<b>\u{202E}c");
         assert_eq!(o, "<code_output>\na&lt;b&gt;c\n</code_output>");
-        let rec = CallRecord {
-            path: "files.read".into(),
-            call_id: "files.read:1:5".into(),
-            input: "{}".into(),
-            output: "{}".into(),
-            error_code: None,
-            started: 5,
-            ended: 9,
-        };
+        let mut rec = CallRecord::new(
+            "files.read",
+            "files.read:1:5".into(),
+            &"i".repeat(10_000),
+            5,
+        );
+        rec.set_output("{}");
+        rec.ended = 9;
+        // Only previews are kept, with the whole lengths.
+        assert!(rec.input.chars().count() <= 2001);
+        assert_eq!(rec.to_json()["inputChars"], 10_000);
         let v = plan_output(
             &PlanEnd::Returned("42".into()),
             std::slice::from_ref(&rec),

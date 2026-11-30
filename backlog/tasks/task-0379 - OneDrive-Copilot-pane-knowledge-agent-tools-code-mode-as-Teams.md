@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@t379'
 created_date: '2026-11-28T02:13:00Z'
-updated_date: '2026-11-29T23:24:00Z'
+updated_date: '2026-11-30T00:01:00Z'
 labels:
   - desktop
   - files
@@ -49,4 +49,8 @@ Design (narrow):
 - Built: desktop/src/ka_sandbox.rs (QuickJS via rquickjs 0.14 in `ost-desktop --ka-sandbox`: env cleared, cwd /, only its pipes, rlimits CPU 330/340 s, data 1.5 GiB, no core/file writes, fds closed, seccomp allow-list that kills on open/socket/exec/clone; VM memory 992 MiB + interrupt deadline; parent caps lines at 24 MiB, checks every call against the announced list, 500-call budget, 6 parallel, 120 s per call, kills the child at plan time + 5 s). src/api/knowledge_agent.rs: six read-only primitives (context.now/getDateTimeInfo/onedrive/currentList, files.find, files.read) scoped to the signed-in user's own OneDrive library (other webs, lists, hosts, drives and paths refused), Teams' result and progress shapes. OdspCopilotPane: page context read from the chat page itself (OneDrive's .aspx pages answer OST's bearer token with 401), chatConfig.isKnowledgeAgent, updateKnowledgeAgentState, registerRemoteTools (execute_plan only), request-tool-invocation -> backend odspKaRun -> progress + completeToolInvocation. Harness --ka-test.
 - Tests: knowledge_agent 9 (lib), ka_sandbox 13 (desktop) incl. the filter killing socket/open/exec with SIGSYS, no inherited env/fds, limits, a silent child killed at the deadline, unannounced/writes refused.
 - Live (linuxlt, ost-test1, 2026-11-29): the pane turns the agent on from the page context (page true, 3 tool URLs), sends the state, registers execute_plan; Copilot answered "Find my files whose names start with ost- and tell me what ost-share-test.txt says" correctly in knowledge-agent mode ("Reasoning completed in 7 steps": 58 files, the file's text). That run did not send request-tool-invocation to the host (Copilot used its server tools), so execute_plan through OST's sandbox was not exercised live yet: AC #2 stays open.
+
+- Live 2 (linuxlt, 2026-11-29): "Read ost-share-test.txt and ost-attachment-test.txt … count the words … using a plan": Copilot planned ("Reasoning completed in 5 steps"), read both files and counted (10 and 9 words), again without a request-tool-invocation to the host. Why: the chat page (chunk 144) merges a server tool catalog over the host's tools and, with `preferServerToolsOnNameCollision` (on unless a kill switch is set), the server's own execute_plan replaces the client one ("Server-tool catalog replaced client tool"), so plans run on Microsoft's side. Whether Teams desktop also gets server-side plans today wasn't checked: winpc's Teams was busy with another agent's meeting test.
+- Built so far for AC #2: the sandbox, protocol, progress and completeToolInvocation are built and tested; only the live host-side execute_plan run (and its side-by-side with Teams) is missing.
+- Codex review: call records keep previews only (inputs capped at 1 MiB, outputs previewed); files.find says truncated when a listing or search stopped early; answers stream back to the VM as each call finishes (Promise.race test) and an answer over 8 MiB becomes OUTPUT_TOO_LARGE; the child drops waiting promise functions before the VM is freed. Coordinator: tests for NO_NEW_PRIVS + filter on every thread (/proc task status), the arch check first in the BPF, and i386 (int 0x80) and x32 calls killed.
 <!-- SECTION:NOTES:END -->
