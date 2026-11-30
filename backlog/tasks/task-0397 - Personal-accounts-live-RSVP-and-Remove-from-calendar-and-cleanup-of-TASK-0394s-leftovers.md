@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@rsvp397'
 created_date: '2026-11-30T02:04:00Z'
-updated_date: '2026-11-30T03:22:00Z'
+updated_date: '2026-11-30T03:46:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -44,6 +44,8 @@ Follow-up from TASK-0394 (PR #106): OST Personal 1 was suspended by Outlook.com 
 - Not verified live: OST's answer with a 204 (only the state change), Remove from calendar from OST (card or page).
 - Test meetings: OST TEST 397 rsvp teams / rsvp ost / decline page cancelled by OST Test 3 (organizer side gone); remove teams and remove page were removed from P2's calendar in Teams; left in OST Personal 2's calendar (locked): cancelled copies of "OST TEST 397 rsvp ost" and "OST TEST 397 remove ost" (and of the two declined ones, if Outlook.com kept them).
 - TASK-0394's leftovers on OST Personal 1 not removed (Personal 1 still locked).
+
+- Built so far: OST answers invitations (RSVP) and removes cancelled ones as Teams for personal use does (requests, card, page; PR #108, unit tests); left: a live 204 answer and Remove from calendar from OST, and TASK-0394's leftovers, once Randy unlocks OST Personal 2 (press-and-hold challenge) and OST Personal 1 (its email code).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
