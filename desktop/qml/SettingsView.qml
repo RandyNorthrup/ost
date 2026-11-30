@@ -77,7 +77,96 @@ Rectangle {
         { key: "apppermissions", label: qsTr("App permissions"), icon: "shield-20" },
         { key: "recognition", label: qsTr("Recognition"), icon: "slide-text-20" },
     ]
-    property string filter: ""
+    // ---- Find in Settings (Teams' Juno search; settings_search.rs) ----
+    /// The box's text, and what was last searched (300 ms later).
+    property string query: ""
+    property string searched: ""
+    property var searchResults: []
+    function runSearch() {
+        searched = query
+        searchResults = query.trim() ? JSON.parse(backend.settingsSearch(query, JSON.stringify(searchContext()))) : []
+    }
+    /// What the index depends on: the account, and the conditional
+    /// settings these pages show right now.
+    function searchContext() {
+        const work = !personal
+        const u = backend.updateJson ? JSON.parse(backend.updateJson) : ({})
+        const shownFlags = {
+            copilot: !!window.copilotState.settingsToggle && window.copilotInstalled && work,
+            copilotHistory: !!window.copilotState.deleteHistory && work,
+            earlyAccess: !!u.previewAllowed && work,
+            attendant: pa.offered && work,
+            callGroup: fwd.ev && fwd.pol.allowCallGroups === true && work,
+            delegates: fwd.ev && fwd.pol.allowDelegation === true && work,
+            forwardAll: fwd.controls && work,
+            alsoRing: fwd.controls && !fwd.immediate && work,
+            unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll)) && work,
+            ringDelay: ((fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll && calls.toVoicemail)) && work,
+            moreRingtones: fwd.ev && work
+        }
+        return {
+            personal: personal,
+            flags: Object.keys(shownFlags).filter(k => shownFlags[k]),
+            downloadDir: backend.downloadLocation(),
+            apps: (mt.appNotifications || []).map(a => ({ id: a.id, name: a.name }))
+        }
+    }
+    /// A result's page icon (the pages' own; About's info).
+    function categoryIcon(category) {
+        const key = teamsPages[category] || category
+        const p = pages.find(x => x.key === key)
+        return p ? p.icon : key === "about" ? "info-20" : "settings-20"
+    }
+    /// A result picked: its page at the setting (Teams' launchSection with
+    /// the setting, its section and focus ids; OST finds them by their
+    /// titles).
+    function openSearchResult(hit) {
+        launchSection(hit.category + "-" + hit.id, { settingCategory: hit.category, settingId: hit.id, settingSectionId: hit.section, focusId: hit.focus, searchTitle: hit.title, searchSection: hit.sectionTitle, navigationSource: "SearchResult" })
+    }
+    /// The visible item on the page showing `text`: a card titled so
+    /// first, else a row, heading or label, depth first under `scope`.
+    function itemTitled(scope, text, cardsOnly) {
+        if (!scope || !text) return null
+        const walk = it => {
+            for (let i = 0; i < it.children.length; i++) {
+                const c = it.children[i]
+                if (!c.visible) continue
+                const hit = cardsOnly ? (c.radius === 8 && c.title === text)
+                    : (c.title === text || c.label === text || (typeof c.text === "string" && c.text === text))
+                if (hit) return c
+                const deeper = walk(c)
+                if (deeper) return deeper
+            }
+            return null
+        }
+        return walk(scope)
+    }
+    function searchSectionItem(title) { return itemTitled(pageCol, title, true) || itemTitled(pageCol, title, false) }
+    function searchTargetItem(sectionTitle, title) {
+        const section = searchSectionItem(sectionTitle)
+        if (section && (!title || title === sectionTitle)) return section
+        return itemTitled(section, title, false) || itemTitled(pageCol, title, true) || itemTitled(pageCol, title, false) || section
+    }
+    function searchForTest(q) { find.text = q; searchDebounce.stop(); runSearch(); return searchResults }
+    function searchUiForTest() {
+        const rows = []
+        for (let i = 0; i < results.count; i++) {
+            const r = results.itemAtIndex(i)
+            if (r) rows.push([Math.round(r.mapToItem(root, 0, 0).y * 10) / 10, Math.round(r.height), r.modelData.label])
+        }
+        return { query: find.text, clear: clearFind.visible, pages: !nav.searching, results: rows, none: nav.searching && results.count === 0, focus: find.activeFocus ? "box" : results.activeFocus ? "results:" + results.currentIndex : "" }
+    }
+    function pickResultForTest(i) { const r = results.itemAtIndex(i); if (r) r.pick() }
+    /// Opens a result and says what it found: the setting's element and
+    /// its section's, by the text they show.
+    function resolveHitForTest(hit) {
+        openSearchResult(hit)
+        const t = settingItem(hit.focus || hit.id) || searchTargetItem(hit.sectionTitle, hit.title)
+        const s = settingItem(hit.section) || (hit.sectionTitle ? searchSectionItem(hit.sectionTitle) : null)
+        const words = it => !it ? null : String(it.title ? it.title : it.label ? it.label : it.text !== undefined ? it.text : it)
+        return { id: hit.id, page: page + (subPage ? "/" + subPage : ""), target: words(t), section: words(s), exact: !!t && (words(t) === hit.title || !!settingItem(hit.focus || hit.id)) }
+    }
+    function findBoxForTest() { return find }
     function appPermsForTest() { return { n: (appPerms.data_.apps || []).length, names: (appPerms.data_.apps || []).map(a => a.name), loading: !!appPerms.data_.loading } }
     function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
     onPageChanged: {
@@ -85,7 +174,12 @@ Rectangle {
         if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
         if (page === "apppermissions") backend.loadPermissionApps(JSON.stringify((backend.teamsJson ? JSON.parse(backend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
     }
-    onVisibleChanged: if (visible) backend.loadSettings()
+    // (Teams unmounts Settings when you leave it: Find in Settings starts
+    // empty next time.)
+    onVisibleChanged: {
+        if (visible) backend.loadSettings()
+        else if (find.text) { find.text = ""; searchDebounce.stop(); runSearch() }
+    }
 
     // Synced settings (user properties parsed; the middle tier's).
     readonly property var synced: backend.settingsJson ? JSON.parse(backend.settingsJson) : ({ props: {}, mt: {} })
@@ -388,24 +482,54 @@ Rectangle {
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
             color: theme.text
         }
-        Rectangle {
-            x: 32; y: 73; width: 332; height: 32; radius: 4
-            color: theme.surface
-            border.color: find.activeFocus ? theme.brand : "transparent"; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: find.activeFocus ? 2 : 0.67; color: find.activeFocus ? theme.brand : theme.textSecondary }
+        // Find in Settings (Teams' juno-search-settings-input, measured on
+        // winpc 2026-11-29): 332 x 32 at 32, 73, the input's Fluent shadow 2
+        // and radius 4, a 2 px brand line along its bottom while focused;
+        // the text 12.7 in (14/20); with text, Clear filter text (24 x 23.3,
+        // a 20 px dismiss) 10.7 from its end. Esc clears it, Down goes to
+        // the results.
+        Item {
+            id: findBox
+            x: 32; y: 73; width: 332; height: 32
+            FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: theme.input }
+            Rectangle {
+                visible: find.activeFocus
+                anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
+                color: theme.brand
+            }
             TextInput {
                 id: find
-                x: 12.7; width: parent.width - 25
+                x: 12.7; width: parent.width - x - (clearFind.visible ? 36.7 : 12)
                 anchors.verticalCenter: parent.verticalCenter
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.text
+                selectionColor: theme.brand; selectedTextColor: "white"
                 clip: true
-                onTextChanged: root.filter = text.trim().toLowerCase()
-                Text { visible: !find.text; text: qsTr("Find in Settings") + " (Ctrl+F)"; color: theme.textSecondary; font: find.font }
-                Accessible.name: qsTr("Find in Settings")
+                onTextChanged: { root.query = text; searchDebounce.restart() }
+                Keys.onEscapePressed: e => { if (text.length > 0) { text = ""; e.accepted = true } else e.accepted = false }
+                Keys.onDownPressed: if (results.count > 0) { results.currentIndex = 0; results.forceActiveFocus() }
+                Text { visible: !find.text; width: find.width; elide: Text.ElideRight; text: qsTr("Find in Settings") + " (Ctrl+F)"; color: theme.textSecondary; font: find.font }
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Find in settings", "framework:k69llrdua")
+            }
+            Rectangle {
+                id: clearFind
+                visible: find.text.length > 0
+                x: parent.width - 10.7 - width; anchors.verticalCenter: parent.verticalCenter
+                width: 24; height: 23.3; radius: 4
+                color: clfh.hovered ? theme.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: clfh.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: theme.onFill(clearFind, theme.textStrong) }
+                HoverHandler { id: clfh; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { find.text = ""; find.forceActiveFocus() } }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Clear filter text", "framework:k1ivynsw2")
+                Accessible.onPressAction: { find.text = ""; find.forceActiveFocus() }
             }
         }
         Shortcut { sequence: "Ctrl+F"; enabled: root.visible; onActivated: find.forceActiveFocus() }
+        // Teams runs the search 300 ms after the last keystroke
+        // (junoSearchInputDebounceInterval).
+        Timer { id: searchDebounce; interval: 300; onTriggered: root.runSearch() }
         component NavItem: Rectangle {
             id: ni
             property var def
@@ -427,15 +551,100 @@ Rectangle {
             Accessible.name: def.label
             Accessible.selected: sel
         }
+        // While the box has a query its results take the pages' place
+        // (About too).
+        readonly property bool searching: root.searched.trim().length > 0
         Column {
+            visible: !nav.searching
             x: 17; y: 120
             spacing: 1
             Repeater {
-                model: root.pages.filter(p => !root.filter || p.label.toLowerCase().indexOf(root.filter) >= 0)
+                model: root.pages
                 NavItem { required property var modelData; def: modelData }
             }
         }
-        NavItem { x: 17; y: parent.height - 49; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        NavItem { visible: !nav.searching; x: 17; y: parent.height - 49; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        // The results (Teams' search-results list, measured on winpc
+        // 2026-11-29): from 117 down, rows 346 x 40 (radius 4) at 17, 46
+        // apart; each the page's icon (20, 14 in) and "Page > Setting" (14/20,
+        // NeutralForeground1, one line, elided) 42 in; white under the
+        // pointer.
+        ListView {
+            id: results
+            visible: nav.searching && count > 0
+            x: 0; y: 117; width: parent.width; height: parent.height - y
+            topMargin: 9; bottomMargin: 8
+            clip: true
+            spacing: 6
+            model: root.searchResults
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            keyNavigationEnabled: true
+            Keys.onUpPressed: e => { if (currentIndex <= 0) { find.forceActiveFocus(); e.accepted = true } else decrementCurrentIndex() }
+            Keys.onReturnPressed: if (currentItem) currentItem.pick()
+            Keys.onEnterPressed: if (currentItem) currentItem.pick()
+            Keys.onSpacePressed: if (currentItem) currentItem.pick()
+            delegate: Item {
+                id: hitItem
+                required property var modelData
+                required property int index
+                width: results.width; height: 40
+                function pick() { root.openSearchResult(modelData) }
+                Rectangle {
+                    id: hitRow
+                    readonly property var modelData: hitItem.modelData
+                    readonly property int index: hitItem.index
+                    x: 17; width: 346; height: 40; radius: 4
+                    color: hith.hovered ? theme.hc(theme.surface, theme.hcHighlight) : "transparent"
+                    function pick() { hitItem.pick() }
+                    // The keyboard's focus ring (2 px NeutralForeground1).
+                    Rectangle {
+                        visible: results.activeFocus && results.currentIndex === hitRow.index
+                        anchors.fill: parent; radius: 4
+                        color: "transparent"; border.width: 2; border.color: theme.text
+                    }
+                    FluentIcon {
+                        x: 14; anchors.verticalCenter: parent.verticalCenter; size: 20
+                        name: root.categoryIcon(hitRow.modelData.category)
+                        color: theme.onFill(hitRow, theme.text)
+                    }
+                    Text {
+                        x: 42; width: 288; anchors.verticalCenter: parent.verticalCenter
+                        text: hitRow.modelData.label
+                        elide: Text.ElideRight; maximumLineCount: 1
+                        font.family: theme.font; font.pixelSize: 14
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: theme.onFill(hitRow, theme.text)
+                    }
+                    HoverHandler { id: hith; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { results.currentIndex = hitRow.index; hitRow.pick() } }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: modelData.accessible
+                    Accessible.onPressAction: hitRow.pick()
+                }
+            }
+            Accessible.role: Accessible.List
+        }
+        // Nothing found: Teams' picture (200 x 181) and "We didn't find any
+        // matches." under it, centred under the box.
+        Column {
+            visible: nav.searching && results.count === 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: findBox.y + findBox.height + (parent.height - findBox.y - findBox.height - height) / 2
+            Image {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 200; height: 181
+                sourceSize: Qt.size(400, 362)
+                source: "../assets/illustrations/settings-search-no-results.svg"
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("We didn't find any matches.", "framework:kkp4kzog")
+                font.family: theme.font; font.pixelSize: 14
+                lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: theme.text
+            }
+        }
     }
 
 
@@ -5857,8 +6066,12 @@ Rectangle {
         property bool hadFocus: false
         onTriggered: {
             if (withSetting) {
+                // (a Find in Settings result: by its own and its section's
+                // titles where OST has no element for Teams' id)
                 const target = root.settingItem(opts.focusId || opts.settingId)
-                const section = root.settingItem(opts.settingSectionId) || target
+                    || (opts.searchTitle !== undefined ? root.searchTargetItem(opts.searchSection, opts.searchTitle) : null)
+                const section = root.settingItem(opts.settingSectionId)
+                    || (opts.searchSection ? root.searchSectionItem(opts.searchSection) : null) || target
                 if (!target || !target.visible) return
                 // scrollIntoView({block: "center"}), smooth
                 const y = target.mapToItem(content.contentItem, 0, 0).y
