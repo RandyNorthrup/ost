@@ -994,6 +994,17 @@ Window {
                 () => chatList.seeMore("RecentChats"),
                 () => { log("see-more", { rows: rowsOf("RecentChats").length, tail: rowsOf("RecentChats").slice(-2) }); grab("see-more") },
                 () => chatList.resetPages(),
+                // The keyboard: Down from the page's last chat reaches See
+                // more, Enter shows the next page.
+                () => {
+                    chatList.enterToOpen = true; chatList.forceActiveFocus()
+                    const last = chatList.others[chatList.firstPage("RecentChats") - 1]
+                    if (last) { chatList.focusId = last.id; chatList.moveFocus(1) }
+                    const at = chatList.focusId
+                    chatList.openFocused()
+                    log("see-more-keys", { focus: at, rows: rowsOf("RecentChats").length })
+                    chatList.enterToOpen = false; chatList.resetPages()
+                },
                 // Tooltips: each row brought into view, then hovered (as its
                 // HoverHandler does), then read after Teams' 1250 ms.
                 () => { const c = chatList.others[1] || chatList.others[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
@@ -18838,9 +18849,11 @@ Window {
         // counts: in the combined list mentions and followed threads, in the
         // separate view's Chat the mentions in chats.
         noneChosen: !!window.teamPage && rail.current === "chat"
-        unreadChats: chatList.badgeChats + (chatList.pane === "chats"
+        // (By the layout, not the pane shown: browsing the separate Teams
+        // app keeps the Chat badge as it is.)
+        unreadChats: chatList.badgeChats + (window.splitView
             ? mentionsView.mentions.filter(m => m.unread && !(m.thread_id || "").endsWith("@thread.tacv2")).length
-            : chatList.pane === "combined" ? chatList.mentionsUnread + chatList.followedUnread : 0)
+            : chatList.mentionsUnread + chatList.followedUnread)
         unreadActivity: backend.activityUnread
         // --view=<app> opens that rail app (for captures).
         Component.onCompleted: {
@@ -20229,8 +20242,13 @@ Window {
             hostContext: ({ entityId: communityPage.community ? communityPage.community.community_id : "" })
         }
     }
-    // Another chat opened from anywhere closes the community's page.
+    // Another chat opened from anywhere closes the community's page, as do
+    // Manage team / channel and the Create or Join team pages, which take
+    // the same place.
     Connections { target: backend; function onCurrentChatIdChanged() { chatList.communityOpen = "" } }
+    onManageTeamIdChanged: if (manageTeamId) chatList.communityOpen = ""
+    onManageChanged: if (manage) chatList.communityOpen = ""
+    onTeamPageChanged: if (teamPage) chatList.communityOpen = ""
     // Copilot from the chat list's top row, as Teams hosts it (docs/spec/
     // app-host.md "Copilot"): the Microsoft 365 Copilot app (b5abf2ae…)'s
     // personal page in Teams' app host beside the list, full screen and
