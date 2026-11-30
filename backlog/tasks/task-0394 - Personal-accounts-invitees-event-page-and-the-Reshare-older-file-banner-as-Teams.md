@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@tperT'
 created_date: '2026-11-29T23:16:00Z'
-updated_date: '2026-11-30T00:33:00Z'
+updated_date: '2026-11-30T01:16:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -45,6 +45,8 @@ Follow-ups from TASK-0387 (PR #97): only the organizer's personal event page was
 - Live (linuxlt, OST with its own XDG folders, OST_MIC_DEVICE=ost_tperT_mic, no calls): as P1 (tpercp1 copy) and as P2 (own profile tperT2, OST_NO_KEYRING): attach a taken name → banner, chip "OST TEST 394 reshare 1.txt", hover card, Reshare → chip shows the older name, Send posts the older file (encoded objectUrl, its existing link); Teams web shows OST's reshared message as its own chip. Invitee card/page rendered from the captured invitation (cancelled and not) and compared with Teams' captures.
 - Not verified live: RSVP on a live invitation (needs a new invitation from P1, suspended); Remove from calendar from OST (the only invitee event was removed in the Teams capture).
 - Cleanup: P2 self-chat test messages deleted (4), P2's "OST TEST 394 reshare.txt" deleted (twice), the invite mail deleted, the cancelled PR #97 event removed from P2's calendar. Left on P1 (locked, every call 401/403): meetings "OST TEST 394 invitee email" (objectId …AAvwAAAE=) and "OST TEST 394 invitee mri" (…AAvwBAAAA) on Tue 12/1, two file messages 1795996095237 / 1795996153017 in chat 19:uni01_ru62pr7flyfldfokj4wjvg67uunk34y2tfz54g22b5253v2a5sfa@thread.v2, and Microsoft Teams Chat Files/OST TEST 394 reshare.txt (77AC230600C33285!s2295996dfc004da59fdc408390c0931b).
+
+- Codex review (PR #106): the page now names the RSVP answer only once it is saved (refreshed from the calendar too); the reshare banner moves on to the next taken name after Reshare or Close. Rechecked live after the fixes (P2, a taken name, banner → Reshare → chip shows the older name; nothing sent).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
