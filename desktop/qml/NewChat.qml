@@ -106,7 +106,14 @@ Rectangle {
         if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
         else root.group(picked.map(p => p.id).join(","), nameField.text.trim(), m)
     }
-    function retryRefused() { if (refused) askAgain("") }
+    /// Retry: what you've written since goes too (after them), so none of
+    /// it is left behind in a form that closes.
+    function retryRefused() {
+        if (!refused) return
+        const m = root.message()
+        askAgain(m)
+        if (m) { compose.clear(); compose.importance = ""; compose.clip = null; root.clearAttachments() }
+    }
     /// Delete one refused message (the form is empty again with none left).
     function deleteRefused(i) {
         if (!refused) return
