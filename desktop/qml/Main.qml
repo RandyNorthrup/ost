@@ -3167,7 +3167,7 @@ Window {
                 // succeeds (results handed in: nothing reaches the account).
                 pa.dryForTest = true
                 const m = "8:orgid:00000000-0000-0000-0000-0000000000a1"
-                pa.addVipForTest(m); pa.continueVipsForTest()
+                pa.addVipForTest(m, "Harness VIP"); pa.continueVipsForTest()
                 console.warn("CALLSAPP vip-saving", JSON.stringify(pa.vipStateForTest))
                 pa.vipResultForTest(m, false)
                 console.warn("CALLSAPP vip-failed", JSON.stringify(pa.vipStateForTest))

@@ -107,6 +107,10 @@ Item {
     property var added: []
     property var removed: []
     readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    // The names of people picked here (from the search result), for the
+    // rows of additions not saved yet.
+    property var pickedNames: ({})
+    function nameOf(m) { return names[m] || pickedNames[m] || "" }
     readonly property var shownVips: vips.filter(m => removed.indexOf(m) < 0).concat(added.filter(m => vips.indexOf(m) < 0 && removed.indexOf(m) < 0))
     function loadVips() { backend.channelAction("people-list", "", "", JSON.stringify({ list: "priority" })) }
     // Teams' Exemptions Continue: the error hides, the button says "Saving
@@ -155,10 +159,10 @@ Item {
     // The harness's VIP save without the network: Continue sends nothing
     // and the results are handed in (the account's list stays as it is).
     property bool dryForTest: false
-    function addVipForTest(m) { removed = removed.filter(x => x !== m); if (added.indexOf(m) < 0) added = added.concat([m]) }
+    function addVipForTest(m, name) { if (name) { const pn = Object.assign({}, pickedNames); pn[m] = name; pickedNames = pn } removed = removed.filter(x => x !== m); if (added.indexOf(m) < 0) added = added.concat([m]) }
     function continueVipsForTest() { saveVips() }
     function vipResultForTest(m, ok) { vipSaved({ op: "people-list-add", list: "priority", mri: m, ok: ok }) }
-    readonly property var vipStateForTest: ({ step: step, saving: savingVips, failed: saveFailed, shown: shownVips, added: added })
+    readonly property var vipStateForTest: ({ step: step, saving: savingVips, failed: saveFailed, shown: shownVips.map(m => [m, nameOf(m)]), added: added })
     readonly property string stepNow: step
 
     // Teams' pane background: a lilac wash from the top right.
@@ -397,6 +401,7 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     const m = Mri.work(parent.modelData.id)
+                                    const pn = Object.assign({}, root.pickedNames); pn[m] = parent.modelData.name || ""; root.pickedNames = pn
                                     root.removed = root.removed.filter(x => x !== m)
                                     if (root.added.indexOf(m) < 0) root.added = root.added.concat([m])
                                     vipField.text = ""
@@ -411,8 +416,8 @@ Item {
                     Item {
                         required property string modelData
                         width: parent.width; height: 40
-                        Avatar { anchors.verticalCenter: parent.verticalCenter; size: 28; name: root.names[parent.modelData] || ""; photoId: parent.modelData }
-                        Text { x: 40; width: parent.width - 80; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: root.names[parent.modelData] || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Avatar { anchors.verticalCenter: parent.verticalCenter; size: 28; name: root.nameOf(parent.modelData); photoId: parent.modelData }
+                        Text { x: 40; width: parent.width - 80; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: root.nameOf(parent.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: hcRemove
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -421,7 +426,7 @@ Item {
                             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcRemove, theme.textStrong) }
                             HoverHandler { id: rmh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { const m = parent.parent.modelData; root.added = root.added.filter(x => x !== m); if (root.removed.indexOf(m) < 0) root.removed = root.removed.concat([m]) } }
-                            Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1 from exemptions").arg(root.names[parent.modelData] || "")
+                            Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1 from exemptions").arg(root.nameOf(parent.modelData))
                         }
                     }
                 }
