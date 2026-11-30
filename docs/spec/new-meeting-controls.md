@@ -379,9 +379,10 @@ Built (CallWindow.qml, MenuPopup.qml, SettingsView.qml,
 - [x] Copilot (licensed users; call-and-meeting-window.md §1.8j).
 - [x] Join info ▸ Call me (with dial-in; call-and-meeting-window.md
   §1.8k).
-- [ ] Facilitator ▾ in More's grid (the current controls' More ▸
-  Facilitator ▸ is built, §1.8h) and Interpreter (OST has no AI
-  interpretation).
+- [x] Facilitator ▾ in More's grid: the item turns Facilitator on and
+  off, its chevron holds only Enable / Disable voice (Teams' split
+  controls, live on 2026-11-29; call-and-meeting-window.md §12b).
+- [ ] Interpreter (OST has no AI interpretation).
 - [x] Dark and High contrast as measured (§7; Theme.qml `nmc*`): the bar's
   #292929 in dark, Teams' hover pair on split buttons, Leave's red tints
   and #DC626D, checked glyph and underline (white in High contrast), the

@@ -189,6 +189,28 @@ fn event_conversation_id(ev: &serde_json::Value) -> Option<String> {
         .filter(|i| i.starts_with("19:") || i.starts_with("48:") || i.starts_with("8:"))
 }
 
+/// Whether a chat-service push says a call started or ended in a chat
+/// (a NewMessage of type `Event/Call`: a meeting or call starting, or its
+/// `<ended/>` record). Your call on another device starts and ends with
+/// one, so the user call store is worth reading again then (Teams hears
+/// of it as SlimCore's pushed ActiveCallStart / ActiveCallEnd).
+pub fn call_activity(json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    let events: Vec<&serde_json::Value> = match v.get("eventMessages").and_then(|e| e.as_array()) {
+        Some(list) => list.iter().collect(),
+        None => vec![&v],
+    };
+    events.into_iter().any(|ev| {
+        ev.get("resourceType").and_then(|t| t.as_str()) == Some("NewMessage")
+            && ev
+                .pointer("/resource/messagetype")
+                .and_then(|t| t.as_str())
+                .is_some_and(|t| t.eq_ignore_ascii_case("Event/Call"))
+    })
+}
+
 /// A chat message pushed to us.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushedMessage {
@@ -372,6 +394,21 @@ pub fn typing_events(json: &str) -> Vec<Typing> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn call_activity_is_a_call_event_message() {
+        use super::call_activity;
+        let started = r#"{"resourceType":"NewMessage","resource":{"messagetype":"Event/Call","content":"<partlist alt=\"\"></partlist>"}}"#;
+        assert!(call_activity(started));
+        let ended = r#"{"eventMessages":[{"resourceType":"ThreadUpdate","resource":{}},{"resourceType":"NewMessage","resource":{"messagetype":"Event/Call","content":"<ended/>"}}]}"#;
+        assert!(call_activity(ended));
+        let text =
+            r#"{"resourceType":"NewMessage","resource":{"messagetype":"Text","content":"hi"}}"#;
+        assert!(!call_activity(text));
+        let topic = r#"{"resourceType":"NewMessage","resource":{"messagetype":"ThreadActivity/TopicUpdate"}}"#;
+        assert!(!call_activity(topic));
+        assert!(!call_activity("not json"));
+    }
 
     #[test]
     fn mentions_and_channel_replies() {

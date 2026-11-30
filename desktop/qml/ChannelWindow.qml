@@ -211,7 +211,7 @@ Window {
         z: 4
         visible: win.meetingsOpen
         anchors { top: titleRow.bottom; right: parent.right; bottom: parent.bottom }
-        width: visible ? theme.endSlotWidth(win.width, 0) : 0
+        width: visible ? theme.endSlotWidth(win.contentItem.width, 0) : 0
         teamId: win.teamId
         channelId: win.channelId
         onClosed: win.meetingsOpen = false

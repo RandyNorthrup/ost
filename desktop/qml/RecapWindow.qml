@@ -977,7 +977,7 @@ Window {
     Rectangle {
         id: copilotPane
         visible: win.copilotOpen
-        x: files.x; y: header.y + header.height + files.y; width: files.width; height: win.height - y - 14
+        x: files.x; y: header.y + header.height + files.y; width: files.width; height: win.contentItem.height - y - 14
         radius: 8; color: theme.surface; clip: true
         border.color: theme.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
         Rectangle {

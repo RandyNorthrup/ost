@@ -1,5 +1,6 @@
 //! API client module for Microsoft Teams
 
+pub mod active_calls;
 pub mod activity;
 pub mod app_bar;
 pub mod app_details;

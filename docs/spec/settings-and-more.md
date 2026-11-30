@@ -31,6 +31,7 @@ Measured on winpc on 2026-11-15, with ost-test1 on Teams Public Preview.
 - From 60% to 400% in 5% steps. Reset goes back to 100%. Ctrl+- zooms out and Ctrl+0 resets; Teams documents Ctrl+= for zoom in.
 - The whole window scales, menus and dialogs included.
 - OST does this by scaling the window's root item and laying it out at the window size divided by the zoom. The level is kept in the setting `zoomPercent`.
+- It is the app's one level (TASK-0399, Teams 26304 on winpc 2026-11-29): every pop-out's Settings and more has the same Zoom row (between Pin window on top and Report a problem), and Zoom in there zoomed the main window and every other pop-out alike. OST's pop-outs, pre-join and meeting window apply `zoomPercent` the same way and take Ctrl+= / Ctrl+- / Ctrl+0 (call-and-meeting-window.md §12b).
 
 ## Unlock Teams Premium
 
