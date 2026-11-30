@@ -467,6 +467,11 @@ pub mod qobject {
         /// {checked (Teams' "Checking for dial-in info…" until true),
         /// available}.
         #[qproperty(QString, prejoin_phone_json)]
+        /// The call this account is in on another device that every window's
+        /// banner offers ("You're in <title> on another device. Want to join
+        /// on this one?"): api::active_calls::UserCall as JSON ({id, thread,
+        /// message, participants, organizer, tenant, joined}), "" for none.
+        #[qproperty(QString, other_device_call_json)]
         /// The pre-join window's town hall facts once its call is preheated
         /// ({joinAs: "Organizer" | "Presenter"}, "" otherwise): Teams'
         /// split Join now ("Join as Organizer" / "Preview as Attendee") for
@@ -2194,6 +2199,17 @@ pub mod qobject {
         /// are given: Q&A's side pane), or "" outside a call.
         #[qinvokable]
         fn current_call_id(self: &Backend) -> QString;
+        /// Read the account's calls on its devices again (Teams' user call
+        /// store) and update other_device_call_json.
+        #[qinvokable]
+        fn refresh_other_device_calls(self: Pin<&mut Backend>);
+        /// The banner's Close or Join call: that call's banner is gone for
+        /// this session (the next call's shows).
+        #[qinvokable]
+        fn dismiss_other_device_call(self: Pin<&mut Backend>, id: &QString);
+        /// Work out the banner's call again (this device's own call changed).
+        #[qinvokable]
+        fn update_other_device_banner(self: Pin<&mut Backend>);
         /// Keep the board Whiteboard reported for the meeting (`kind`
         /// "whiteboard" or "annotation"), as Teams does.
         #[qinvokable]
@@ -4169,6 +4185,12 @@ pub struct BackendRust {
     prejoin_phone_json: QString,
     prejoin_event_json: QString,
     prejoin_info_json: QString,
+    other_device_call_json: QString,
+    /// The account's calls on all its devices (the user call store), the
+    /// banner's dismissed calls, and a read in flight.
+    other_device_calls: Vec<api::active_calls::UserCall>,
+    other_device_dismissed: HashSet<String>,
+    other_device_reading: bool,
     /// The phone "Call me" put in the meeting (for Disconnect).
     phone_mri: String,
     call_notes_url: QString,
@@ -4408,6 +4430,8 @@ pub struct BackendRust {
 
 #[path = "content_share.rs"]
 mod content_share;
+#[path = "other_device.rs"]
+mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
 
@@ -13094,6 +13118,11 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Call {
                     on_call_event(&qt, &ev.json).await;
                     continue;
+                }
+                // A call started or ended in one of our chats: maybe on
+                // another device of ours (the banner).
+                if teams_cli::event_hub::call_activity(&ev.json) {
+                    let _ = qt.queue(|mut this| this.as_mut().other_device_calls_changed());
                 }
                 for m in teams_cli::event_hub::message_events(&ev.json) {
                     let qt2 = qt.clone();

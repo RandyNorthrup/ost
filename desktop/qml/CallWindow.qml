@@ -1183,7 +1183,7 @@ Window {
     }
     // Under 480 px wide Teams' bar turns compact: 40 tall, 32 px buttons
     // without labels (measured with New meeting controls on).
-    readonly property bool compactBar: newControls && width < 480
+    readonly property bool compactBar: newControls && contentItem.width < 480
     readonly property var ubarFacts: ({
         p2p: !meeting, pstn: pstnCall, consult: false, scheduled: scheduled, adhoc: adhocMeeting,
         organizer: organizer, onHold: held, canPopOut: (presenting || contentShown) && !contentPoppedOut,
@@ -1306,12 +1306,20 @@ Window {
         anchors.fill: parent
         phone: win.phone
     }
-    /// More ▸ Facilitator ▸: Turn on / Turn off Facilitator, Enable /
-    /// Disable voice (Teams' FacilitatorButton menu, measured 2026-11-16).
+    /// Facilitator's chevron menu ("More options for Facilitator"): Enable
+    /// / Disable voice only. Teams 26304 splits the control
+    /// (enableUbarMultiModalAiSplitControls, on live; winpc 2026-11-29):
+    /// the item itself turns Facilitator on and off, the chevron holds
+    /// facilitator-speech-button (disabled until Facilitator is on).
     readonly property var facilitatorItems: [
-        { name: "FacilitatorToggle", label: aiFacilitator ? qsTr("Turn off %1", "calling:k2hy66cyv").arg("Facilitator") : qsTr("Turn on %1", "calling:k4o9pjbg6").arg("Facilitator"), icon: "ai-facilitator", enabled: organizer },
         { name: "FacilitatorVoice", label: backend.callAiFacilitatorVoice ? qsTr("Disable voice") : qsTr("Enable voice"), icon: "sound-wave-circle-20", enabled: aiFacilitator && organizer }
     ]
+    /// Facilitator pinned to the bar: its chevron's menu.
+    function openFacilitatorMenu(button) {
+        if (facilitatorBarMenu.visible) { facilitatorBarMenu.close(); return }
+        facilitatorBarMenu.parent = button || barItem("FacilitatorButton")
+        facilitatorBarMenu.open()
+    }
     function facilitatorAction(name) {
         if (name === "FacilitatorToggle") {
             if (aiFacilitator) { backend.meetingAction("facilitatorOff"); return }
@@ -1510,12 +1518,9 @@ Window {
                 else { interpreterBarMenu.parent = barItem(name); interpreterBarMenu.open() }
             } else interpreterAction(name)
         }
-        // Facilitator pinned to the bar: its menu under it (Turn on / off,
-        // Enable / Disable voice).
-        else if (name === "FacilitatorButton") {
-            if (facilitatorBarMenu.visible) facilitatorBarMenu.close()
-            else { facilitatorBarMenu.parent = barItem(name); facilitatorBarMenu.open() }
-        }
+        // Facilitator (the bar's, the grid's or the list's item): turns it
+        // on or off; Enable voice is in its chevron's menu.
+        else if (name === "FacilitatorButton") facilitatorAction("FacilitatorToggle")
         else if (name === "StartBreakoutRoomButton") { side = side === "rooms" ? "" : "rooms"; if (side === "rooms") backend.breakoutAction("refresh", "{}") }
         else if (name === "ReturnToBreakoutRoomButton") joinBreakoutRoom()
         else if (name === "BreakoutRoomReturnToMainButton") returnToMainMeeting()
@@ -1649,7 +1654,9 @@ Window {
             sec.forEach(it => {
                 const row = Object.assign({ name: it.name }, moreLabel(it.name))
                 if (it.sections) row.submenu = submenuOf(it)
-                if (it.name === "FacilitatorButton") row.submenu = facilitatorItems
+                // Facilitator: the label part turns it on / off, the
+                // chevron part holds Enable voice (a split row).
+                if (it.name === "FacilitatorButton") { row.submenu = facilitatorItems; row.split = true; row.splitLabel = qsTr("More options for %1").arg(row.label) }
                 out.push(row)
             })
             if (i < sections.length - 1 && sec.length > 1) out.push({ separator: true })
@@ -1825,7 +1832,7 @@ Window {
         id: copilotAsk
         visible: false
         z: 50
-        x: (win.width - width) / 2; y: bar.height + 10.7
+        x: (win.contentItem.width - width) / 2; y: bar.y + bar.height + 10.7
         width: 320; height: win.facilitatorAsk ? 138 : askText.y + askText.implicitHeight + 12 + 31.3 + 12.7; radius: 8
         color: theme.pick("#FAFAFA", "#292929", "#000000")
         border.width: theme.highContrast || win.facilitatorAsk ? 1 : 0
@@ -1897,7 +1904,7 @@ Window {
         id: joinedInRoom
         visible: false
         z: 50
-        x: ((win.width - (sidePane.visible ? sidePane.width : 0)) - width) / 2; y: bar.height + 10.7
+        x: ((win.contentItem.width - (sidePane.visible ? sidePane.width : 0)) - width) / 2; y: bar.y + bar.height + 10.7
         width: 320; height: roomUfdText.y + roomUfdText.implicitHeight + 12 + 31.3 + 12.7; radius: 8
         color: theme.pick("#FAFAFA", "#292929", "#000000")
         border.width: theme.highContrast ? 1 : 0
@@ -1955,7 +1962,7 @@ Window {
         id: copilotOnNotice
         visible: false
         z: 50
-        x: ((win.width - (sidePane.visible ? sidePane.width : 0)) - width) / 2; y: bar.height + 10.67
+        x: ((win.contentItem.width - (sidePane.visible ? sidePane.width : 0)) - width) / 2; y: bar.y + bar.height + 10.67
         width: 320; height: noticeText.y + noticeText.implicitHeight + 8.67; radius: 8
         color: theme.pick("#FAFAFA", "#292929", "#000000")
         border.width: theme.highContrast ? 1 : 0.67
@@ -2087,9 +2094,27 @@ Window {
 
     Rectangle { anchors.fill: parent; color: theme.surface }
 
+    // Teams' child-window title row over the bar (the meeting's title;
+    // Teams 26304 on winpc, 2026-11-29: "OST AUDITD 1" and Settings and
+    // more with Pin window on top, Zoom and Report a problem). Full screen
+    // has none.
+    property bool pinned: false
+    flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
+    readonly property Item titleRowForTest: titleRow
+    readonly property Item barForTest: bar
+    ChildWindowTitleBar {
+        id: titleRow
+        visible: win.visibility !== Window.FullScreen
+        height: visible ? implicitHeight : 0
+        title: win.peer
+        pinned: win.pinned
+        onTogglePin: win.pinned = !win.pinned
+    }
+
     // Meeting bar
     Rectangle {
         id: bar
+        y: titleRow.height
         // The compact bar (new controls under 480 px): 40 tall.
         width: parent.width; height: win.compactBar ? 40 : 60
         // The new controls' bar is Teams' NeutralBackground1 (#292929 in
@@ -2590,7 +2615,7 @@ Window {
         filterProfanity: win.accessibility.profanityFilterEnabled === true
         languageName: win.languageName(win.captionsLanguage)
         styles: win.captionStyles
-        windowHeight: win.height
+        windowHeight: win.contentItem.height
         areaHeight: win.contentItem.height - bar.y - bar.height
         rttOn: win.rttOn
         rttInitiator: win.rttInitiator
@@ -3779,7 +3804,7 @@ Window {
         // Teams' end slot (app-layout-area--end) by window width: 32rem
         // under 947, 36rem to 1439, 42rem to 1679, 48rem to 1919, then 60rem
         // (its layout map; measured 360 at 1280 for Copilot and the panes).
-        width: win.width < 947 ? 320 : win.width < 1440 ? 360 : win.width < 1680 ? 420 : win.width < 1920 ? 480 : 600
+        width: win.contentItem.width < 947 ? 320 : win.contentItem.width < 1440 ? 360 : win.contentItem.width < 1680 ? 420 : win.contentItem.width < 1920 ? 480 : 600
         color: win.side === "people" || win.side === "info" || win.side === "audio" || win.side === "transcript" || win.side === "captionStyles" || win.side === "accessibility" || win.side === "callHealth" || win.side === "rooms" || win.side === "video" || win.side === "notes" ? theme.pane : theme.surface
         clip: true
         Conversation {
@@ -4724,7 +4749,7 @@ Window {
         // that would leave the window (the new controls' Mic and Camera).
         x: !parent ? 0 : parent.mapToItem(null, parent.width - width, 0).x < 0 ? 0 : parent.width - width
         y: parent ? parent.height : 60
-        maxHeight: win.height - 60 - 5
+        maxHeight: win.contentItem.height - 60 - 5
     }
     function openAudioOptions(button) { audioFlyout.parent = button; audioFlyout.open() }
     /// The Mic flyout opened at the top right (harness pictures).
@@ -4749,7 +4774,7 @@ Window {
     Rectangle {
         id: parkedView
         visible: win.parkCode !== ""
-        anchors.fill: parent
+        anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 50
         color: theme.surface
         Column {
@@ -5039,8 +5064,8 @@ Window {
         id: controlsMenu
         viewStyle: true
         parent: win.contentItem
-        x: Math.max(4, Math.min(win.width - width - 4, win.controlsButton ? win.controlsButton.mapToItem(win.contentItem, 0, 0).x : 4))
-        y: 59.3
+        x: Math.max(4, Math.min(win.contentItem.width - width - 4, win.controlsButton ? win.controlsButton.mapToItem(win.contentItem, 0, 0).x : 4))
+        y: bar.y + 59.3
         width: 263.3
         items: win.controlsItems
         onPicked: i => win.pickControl(items[i].key)
@@ -5182,11 +5207,10 @@ Window {
         }
         else if (name === "MeetingFacilitatorTimerButton") e = timerCanView ? { label: qsTr("Timer"), icon: "nmc-timer", checked: timerVisible } : null
         // Facilitator (Teams' FacilitatorButton in the grid: its glyph and
-        // "Facilitator", the chevron "More options for Facilitator" with
-        // Turn on / off Facilitator and Enable / Disable voice; the item
-        // itself opens that menu, as enableUbarMultiModalAiSplitControls
-        // is off).
-        else if (name === "FacilitatorButton") e = { label: qsTr("Facilitator"), icon: "ai-facilitator", checked: aiFacilitator, submenu: facilitatorItems, menuOnly: true }
+        // "Facilitator"; the item turns Facilitator on and off, organizers
+        // only, and the chevron "More options for Facilitator" holds Enable
+        // / Disable voice, as enableUbarMultiModalAiSplitControls is on).
+        else if (name === "FacilitatorButton") e = { label: qsTr("Facilitator"), icon: "ai-facilitator", checked: aiFacilitator, submenu: facilitatorItems, enabled: organizer }
         // Interpreter (Teams' More grid, measured on winpc 2026-11-20).
         else if (name === "AiInterpretationButtonForAll") { e = interpreterShown ? { label: qsTr("Interpreter"), icon: "sound-wave-circle-sparkle-20", checked: interpreterInGroup } : null; if (e && interpreterItems.length) e.submenu = interpreterItems }
         else if (name === "MeetingDetailsButton") e = { label: qsTr("Notes"), icon: "nmc-notes", checked: side === "notes" }
@@ -5318,7 +5342,7 @@ Window {
         function openAt(button) {
             const p = button.mapToItem(win.contentItem, 0, 0)
             const bx = p.x + (win.compactBar ? 2 : 4), bw = win.compactBar ? 32 : 48
-            x = bx + width > win.width ? bx + bw - width : bx
+            x = bx + width > win.contentItem.width ? bx + bw - width : bx
             y = p.y + (win.compactBar ? 3.7 + 32 : 6 + 48) + 5.33
             open()
         }
@@ -5338,6 +5362,21 @@ Window {
         }
     }
     function newMoreForTest() { newMore.openAt(barItem("MoreButton")); return newMore }
+    /// More's grid item `name`'s chevron, tapped (tests): its menu, open.
+    function gridChevronMenuForTest(name) {
+        const find = it => {
+            if (!it) return null
+            if (it.cellName === name && it.chevronForTest) return it.chevronForTest
+            for (let i = 0; i < it.children.length; i++) { const f = find(it.children[i]); if (f) return f }
+            return null
+        }
+        const chev = find(newMore.contentItem)
+        if (!chev) return null
+        cellMenu.items = gridEntry(name).submenu
+        cellMenu.parent = chev
+        cellMenu.open()
+        return { menu: cellMenu, chevron: chev }
+    }
     Component {
         id: newMoreGrid
         Item {
@@ -5383,6 +5422,9 @@ Window {
                     required property int index
                     readonly property bool on: modelData.enabled !== false
                     readonly property bool hasMenu: !!modelData.submenu
+                    /// (Tests: the item's chevron part.)
+                    readonly property string cellName: modelData.name || ""
+                    readonly property Item chevronForTest: hcFillCellChev
                     x: 12 + (index % 3) * 96; y: Math.floor(index / 3) * 58
                     width: hasMenu ? 92 : 70; height: 52
                     Rectangle {
@@ -5433,10 +5475,12 @@ Window {
                         visible: cell.hasMenu
                         x: 70; width: 22; height: 52
                         topRightRadius: 4; bottomRightRadius: 4
-                        color: chevHoverCell.hovered ? theme.nmcHover : "transparent"
-                        FluentIcon { x: 3; y: 18; size: 16; name: "call-chevron"; color: theme.onFill(hcFillCellChev, theme.textStrong) }
-                        HoverHandler { id: chevHoverCell; cursorShape: Qt.PointingHandCursor }
+                        color: chevHoverCell.hovered && cell.on ? theme.nmcHover : "transparent"
+                        FluentIcon { x: 3; y: 18; size: 16; name: "call-chevron"; color: theme.onFill(hcFillCellChev, cell.on ? theme.textStrong : theme.disabled) }
+                        HoverHandler { id: chevHoverCell; cursorShape: cell.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         TapHandler {
+                            // (Teams disables the chevron with its item.)
+                            enabled: cell.on
                             onTapped: {
                                 cellMenu.items = cell.modelData.submenu
                                 cellMenu.parent = hcFillCellChev
@@ -5485,12 +5529,15 @@ Window {
         x: 0; y: parent ? parent.height + 4 : 0
         onPicked: i => win.facilitatorAction(win.facilitatorItems[i].name)
     }
-    // A grid item's own menu (Transcribe ▸ Show transcript).
+    // A grid item's own menu (Transcribe ▸ Show transcript, Facilitator ▸
+    // Enable voice): under its chevron, right edges level (Teams 26304 on
+    // winpc, 2026-11-29: the chevron 1170-1192 x 104-156, the surface
+    // 936.67-1192 from 156).
     MenuPopup {
         id: cellMenu
         viewStyle: true; newStyle: true
         minRowWidth: 230
-        x: parent ? parent.width : 0; y: 0
+        x: parent ? parent.width - width : 0; y: parent ? parent.height : 0
         onPicked: i => { const n = items[i].name; newMore.close(); win.recordControl(n) }
     }
 
@@ -5513,7 +5560,7 @@ Window {
         arrangeTarget = name
         arrangeMenu.items = rows
         const q = item.mapToItem(win.contentItem, p.x, p.y)
-        arrangeMenu.x = Math.min(q.x - 5, win.width - arrangeMenu.implicitWidth)
+        arrangeMenu.x = Math.min(q.x - 5, win.contentItem.width - arrangeMenu.implicitWidth)
         arrangeMenu.y = q.y - 4
         arrangeMenu.open()
     }
@@ -5525,7 +5572,7 @@ Window {
         rows.push({ action: "reset", label: qsTr("Reset meeting controls"), icon: "nmc-reset" })
         arrangeTarget = name
         arrangeMenu.items = rows
-        arrangeMenu.x = Math.min(q.x - 5, win.width - arrangeMenu.implicitWidth)
+        arrangeMenu.x = Math.min(q.x - 5, win.contentItem.width - arrangeMenu.implicitWidth)
         arrangeMenu.y = q.y - 4
         arrangeMenu.open()
     }
@@ -6105,7 +6152,12 @@ Window {
             checked: !!entry.checked
             enabled: entry.enabled !== false
             premium: backend.personalAccount && ctl === "RecordingButton" && !win.recording
+            // Facilitator: a split button, its chevron's menu (Enable voice).
+            split: ctl === "FacilitatorButton"
+            chevronLabel: qsTr("More options for %1").arg(entry.label)
+            chevronChecked: facilitatorBarMenu.visible && facilitatorBarMenu.parent === this
             onClicked: win.runControl(ctl)
+            onChevronClicked: win.openFacilitatorMenu(this)
         }
     }
     // Teams' contextual text buttons (the layout's "button" template): a
@@ -6422,7 +6474,7 @@ Window {
         Accessible.name: bb.label
     }
     RetryScreen {
-        anchors.fill: parent
+        anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 100
         visible: win.retryReason !== ""
         reason: win.retryReason
@@ -6450,9 +6502,9 @@ Window {
     }
     function openShareTray() {
         const b = barItem("ShareButton")
-        const c = b && b !== bar ? b.mapToItem(win.contentItem, b.width / 2, 0).x : win.width / 2
-        shareTray.x = Math.max(8, Math.min(win.width - 360 - 8, c - 180))
-        shareTray.y = bar.height - 0.7
+        const c = b && b !== bar ? b.mapToItem(win.contentItem, b.width / 2, 0).x : win.contentItem.width / 2
+        shareTray.x = Math.max(8, Math.min(win.contentItem.width - 360 - 8, c - 180))
+        shareTray.y = bar.y + bar.height - 0.7
         shareTray.open()
         // PowerPoint Live's and Excel Live's recent files (Office's MRU).
         backend.contentRecentLoad()
@@ -6665,7 +6717,7 @@ Window {
     function qualitySurveyForTest() { return qualitySurveyView }
     CallQualitySurvey {
         id: qualitySurveyView
-        anchors.fill: parent
+        anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 100
         visible: win.state === "ended" && !!win.qualitySurvey
         survey: win.qualitySurvey || ({})
@@ -6685,7 +6737,7 @@ Window {
     function testReportForTest() { return testReportView }
     TestCallReport {
         id: testReportView
-        anchors.fill: parent
+        anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 100
         visible: win.testCall && win.state === "ended" && win.testReport.length > 0
         rows: win.testReport

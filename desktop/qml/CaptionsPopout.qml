@@ -81,7 +81,7 @@ Window {
     }
     Item {
         id: header
-        y: 32; width: parent.width; height: 56.02
+        y: titleRow.height; width: parent.width; height: 56.02
         Text {
             x: 20; y: 13.4; height: 28.57
             verticalAlignment: Text.AlignVCenter
@@ -95,7 +95,7 @@ Window {
         Item {
             id: captionsSwitch
             visible: win.rttOn
-            x: win.width - 272.07; y: 9.68
+            x: win.contentItem.width - 272.07; y: 9.68
             width: 150.07; height: 36
             Rectangle {
                 x: 8; y: 8; width: 40; height: 20; radius: 10

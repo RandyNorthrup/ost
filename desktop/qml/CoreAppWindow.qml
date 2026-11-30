@@ -63,6 +63,7 @@ Window {
     }
     onClosing: closeShown()
 
+    readonly property Item titleRowForTest: titleRow
     ChildWindowTitleBar {
         id: titleRow
         title: win.title
@@ -90,7 +91,7 @@ Window {
                 chats: win.chats
                 teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
                 currentId: win.chatId
-                windowWidth: win.width
+                windowWidth: win.contentItem.width
                 onChatSelected: (id, name) => win.showChat(id, name)
                 draftIds: (backend.draftsJson ? JSON.parse(backend.draftsJson) : []).map(d => d.id)
                 hasMentions: win.hasMentions

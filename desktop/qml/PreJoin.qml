@@ -210,7 +210,7 @@ Window {
         }
     }
     // The pre-join content shrinks to fit beside the pane, as Teams' does.
-    readonly property real fit: Math.min(1, (width - sidePaneW - 48) / (508 + 16 + 449))
+    readonly property real fit: Math.min(1, (contentItem.width - sidePaneW - 48) / (508 + 16 + 449))
 
     width: 1280; height: 680
     minimumWidth: 1000; minimumHeight: 640
@@ -322,6 +322,24 @@ Window {
     }
     Rectangle { anchors.fill: parent; color: theme.pane }
 
+    // Teams' child-window title row: "Meeting join | <title>" and Settings
+    // and more (Pin window on top, Zoom, Report a problem; Teams 26304 on
+    // winpc, 2026-11-29). The page's places below are Teams' page places,
+    // which count this row.
+    property bool pinned: false
+    flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
+    readonly property Item titleRowForTest: titleRow
+    /// The other-device banner under the title row pushes the page down.
+    readonly property real bannerHeight: titleRow.height - 32
+    readonly property Item titleBoxForTest: titleBox
+    ChildWindowTitleBar {
+        id: titleRow
+        z: 3
+        title: win.title
+        pinned: win.pinned
+        onTogglePin: win.pinned = !win.pinned
+    }
+
     // Teams free's account card, when a meeting link opened the pre-join
     // (Teams 26304, a teams.live.com/meet link clicked in a chat, testpc2
     // 2026-11-29): a card hanging from the top, centred (shadow4, radius 4
@@ -334,7 +352,8 @@ Window {
         visible: win.fromLink && !win.lobby
         depth: 4; radius: 4
         color: theme.surface
-        y: -4
+        // (Hanging from the title row.)
+        y: titleRow.height - 4
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         width: 13 + 40 + 12 + Math.max(cardName.implicitWidth, cardMail.implicitWidth) + 12 + changeLink.implicitWidth + 13
@@ -375,7 +394,7 @@ Window {
         id: accountsDialog
         parent: QC.Overlay.overlay
         modal: true; dim: true
-        x: (win.width - width) / 2; y: (win.height - height) / 2
+        x: (win.contentItem.width - width) / 2; y: (win.contentItem.height - height) / 2
         width: 440; height: 540; padding: 0
         QC.Overlay.modal: Rectangle { color: theme.pick("#66000000", "#99000000", "#CC000000") }
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
@@ -476,7 +495,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: accountCard.visible ? accountCard.height - 4 + 24 : 73
+        y: accountCard.visible ? titleRow.height + accountCard.height - 4 + 24 : 73 + win.bannerHeight
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -484,35 +503,58 @@ Window {
             sourceSize: Qt.size(80, 80); fillMode: Image.PreserveAspectFit; smooth: true
         }
         Item { width: 1; height: 8 }
+        // Meet now: Teams' 28 tall heading 139.76 down (the field under it).
+        Item { visible: win.meetNow; width: 1; height: 0.76 }
         // The title, or in the lobby Teams' lobby text in its place.
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
+            height: win.meetNow ? 28 : implicitHeight
+            verticalAlignment: Text.AlignVCenter
             text: win.meetNow ? qsTr("OST meeting") : !win.lobby ? win.subject
                 : win.presenterConnected ? qsTr("Hi, %1. Someone will let you in shortly.").arg(win.firstName)
                 : qsTr("Hi, %1. Someone will let you in when the meeting starts.").arg(win.firstName)
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
             color: theme.text
         }
-        // Meet now: the meeting's title, to edit before joining.
+        // Meet now: the meeting's title, to edit before joining. Teams'
+        // Fluent Input (Teams 26304 on winpc, 2026-11-29): a white box
+        // 301.33 x 33.33 (radius 4, a 0.67 NeutralStroke1 edge, #C7C7C7
+        // under the pointer) 176.76 down, its text (16/500, padded 3) 270
+        // wide 15.67 in; a 2 px brand line along its bottom while focused.
         Item {
             visible: win.meetNow
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 270; height: visible ? 32 : 0
-            TextInput {
-                id: titleField
-                anchors.fill: parent; leftPadding: 3; rightPadding: 3
-                verticalAlignment: TextInput.AlignVCenter
-                text: win.subject
-                onTextEdited: win.subject = text
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Medium
-                color: theme.text
-                clip: true
-                maximumLength: 256
-                Accessible.name: qsTr("Meeting title")
-            }
+            width: 301.33; height: visible ? 3 + 33.33 : 0
             Rectangle {
-                anchors.bottom: parent.bottom; width: parent.width; height: titleField.activeFocus ? 2 : 1
-                color: titleField.activeFocus ? theme.brand : theme.pick("#757575", "#ADADAD", "#000000")
+                id: titleBox
+                y: 3; width: parent.width; height: 33.33; radius: 4
+                color: theme.surface
+                border.width: theme.highContrast ? 1 : 0.67
+                border.color: titleHover.hovered && !titleField.activeFocus ? theme.strokeHover : theme.stroke
+                clip: true
+                HoverHandler { id: titleHover; cursorShape: Qt.IBeamCursor }
+                TextInput {
+                    id: titleField
+                    x: 15.67; y: 0.67; width: 270; height: 32
+                    leftPadding: 3; rightPadding: 3
+                    verticalAlignment: TextInput.AlignVCenter
+                    text: win.subject
+                    onTextEdited: win.subject = text
+                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Medium
+                    color: theme.text
+                    selectionColor: theme.brand; selectedTextColor: theme.textOnBrand
+                    clip: true
+                    maximumLength: 256
+                    Accessible.name: qsTr("Meeting title")
+                }
+                // Fluent's focus underline: inside the box's rounded bottom.
+                Rectangle {
+                    visible: titleField.activeFocus
+                    anchors.bottom: parent.bottom
+                    width: parent.width; height: 2
+                    bottomLeftRadius: 4; bottomRightRadius: 4
+                    color: theme.brand
+                }
             }
         }
         Text {
@@ -531,7 +573,8 @@ Window {
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         scale: win.fit
         transformOrigin: Item.Top
-        y: 211
+        // (Meet now's field pushes the panels down: Teams' 226.76.)
+        y: (win.meetNow ? 226.76 : 211) + win.bannerHeight
         spacing: 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
@@ -1338,7 +1381,7 @@ Window {
     // Teams' "More video effects" pane before joining.
     VideoEffectsPane {
         visible: win.effectsPaneOpen && win.lobbyPaneW === 0
-        anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+        anchors { top: titleRow.bottom; bottom: parent.bottom; right: parent.right }
         width: 360
         inCall: false
         avatarsOnly: win.effectsPaneKind === "avatars"
@@ -1352,7 +1395,7 @@ Window {
     // The Lobby pane.
     Rectangle {
         visible: win.lobbyPaneW > 0
-        anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+        anchors { top: titleRow.bottom; bottom: parent.bottom; right: parent.right }
         width: 360
         color: theme.surface
         Item {
@@ -1536,7 +1579,7 @@ Window {
         Accessible.name: dt.mic ? qsTr("Selected microphone: %1, open microphone options").arg(dt.label) : qsTr("Selected speaker: %1, open speaker options").arg(dt.label)
     }
     RetryScreen {
-        anchors.fill: parent
+        anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 10
         visible: win.retryReason !== ""
         reason: win.retryReason

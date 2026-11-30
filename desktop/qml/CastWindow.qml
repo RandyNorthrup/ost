@@ -136,7 +136,7 @@ Window {
     }
     // Teams' isCastHeader: grey 700, 60 tall, 6 / 20 padding.
     Rectangle {
-        y: 32; width: parent.width; height: 60
+        y: titleRow.height; width: parent.width; height: 60
         color: theme.hc("#292929", "#000000")
         Rectangle {
             id: hcFill1
@@ -157,7 +157,7 @@ Window {
     // ── the body (Teams' isCastBody: 12 under the band) ────────────────
     Item {
         id: body
-        y: 104; width: parent.width
+        y: titleRow.height + 72; width: parent.width
         height: footer.y - y
         clip: true
 
@@ -183,7 +183,7 @@ Window {
                 FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "bluetooth-disabled-24"; size: 24; color: "#FFFFFF" }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, win.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
+                    width: Math.min(implicitWidth, win.contentItem.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Turn on Bluetooth to automatically detect nearby rooms.")
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                     color: "#FFFFFF"
@@ -240,7 +240,7 @@ Window {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(implicitWidth, win.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
+                    width: Math.min(implicitWidth, win.contentItem.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     text: qsTr("By joining, you'll also share your screen with everyone in the meeting.")
                     font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: "#ADADAD"

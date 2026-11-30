@@ -121,7 +121,7 @@ Window {
     Item {
         id: form
         visible: !win.sent && !win.reviewing
-        x: 24; y: 58; width: parent.width - 48; height: parent.height - y
+        x: 24; y: titleRow.height + 26; width: parent.width - 48; height: parent.height - y
         Text {
             x: 24; y: 24; height: 28
             text: qsTr("Submit feedback to OST")
@@ -320,7 +320,7 @@ Window {
     Item {
         id: review
         visible: win.reviewing && !win.sent
-        x: 24; y: 58; width: parent.width - 48; height: parent.height - y
+        x: 24; y: titleRow.height + 26; width: parent.width - 48; height: parent.height - y
         Text {
             x: 24; y: 24; height: 28
             text: qsTr("Before your browser opens")
@@ -401,7 +401,7 @@ Window {
     // After Submit: finish on GitHub.
     Item {
         visible: win.sent
-        x: 48; y: 82; width: parent.width - 96; height: parent.height - y
+        x: 48; y: titleRow.height + 50; width: parent.width - 96; height: parent.height - y
         Text {
             id: thanks
             text: qsTr("Thank you for your feedback")

@@ -1,15 +1,29 @@
 import QtQuick
+import QtQuick.Window
 
 // The title row of Teams' child windows (title-bar of the Help window and
 // the captions pop-out; measured on winpc, 2026-11-09): 32 tall on the
 // window chrome (#EBEBEB), a 0.67
 // rgba(0,0,0,0.06) line under it; the title (12/16) 8 in, 7.67 down; at
-// the right "Settings and more" (24 x 23.33, 4.42 down, radius 4) whose
-// menu offers "Pin window on top" / "Unpin window" (Ctrl+Shift+T). Teams'
-// menu also has Zoom (tracked with the main window's, docs/parity) and
-// "Report a problem", which here opens OST's feedback form (to its GitHub).
+// the right "Settings and more" (24 x 23.33, 4.42 down, radius 4).
+// Its menu (every pop-out's, the pre-join's and the meeting window's;
+// Teams 26304 on winpc, 2026-11-29): "Pin window on top" / "Unpin window"
+// (Ctrl+Shift+T), a divider, the Zoom row (Zoom out, "(100)%", Zoom in,
+// Reset zoom), a divider, "Report a problem" (Ctrl+Alt+Shift+R), which
+// here opens OST's feedback form (to its GitHub). The rows are 245.4 wide
+// in a 4.67 padded surface, centred under the button (kept in the
+// window), as Teams' Fluent menu sits.
+// Zoom is the app's one level (Teams' windowcontrols zoom: a pop-out's
+// Zoom in zooms the main window and every pop-out alike, 5% steps, kept by
+// the main window's `zoomPercent`); this row applies it to its window
+// (the window's root item drawn scaled, as the main window's) and takes
+// Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0 there too.
 // `leading` holds buttons before the title (the captions' Pop in);
 // `trailing` buttons go before Settings and more (the captions' pin).
+// Under the row, while this account is in a call on another device, Teams'
+// "You're in <title> on another device" banner (OtherDeviceBanner, 36
+// tall): the row's height takes it in, so what's anchored under the row
+// moves down for it, as Teams' notification area pushes the page down.
 Rectangle {
     id: root
     property string title: ""
@@ -19,20 +33,62 @@ Rectangle {
     property alias trailing: trail.data
     readonly property real leadingWidth: lead.width
     signal togglePin()
-    function settingsMenuForTest() { menu.parent = more; menu.x = more.width - menu.implicitWidth; menu.y = more.height + 4; menu.open() }
+    /// The menu, for tests.
+    readonly property var settingsMenu: menu
+    function settingsMenuForTest() {
+        menu.parent = more
+        // Centred under the button, kept 4 inside the window's right edge.
+        const w = menu.implicitWidth
+        const right = root.width - more.x - 4
+        menu.x = Math.min(more.width / 2 - w / 2, right - w)
+        menu.y = more.height + 0.33
+        menu.open()
+    }
     width: parent ? parent.width : 0
-    height: 32
+    implicitHeight: 32 + otherDevice.height
+    height: implicitHeight
     // Teams' window chrome (#EBEBEB, measured).
     color: theme.chrome
 
-    Row { id: lead; height: parent.height }
+    // The app's zoom (the main window's), applied to this window.
+    readonly property var app: typeof window !== "undefined" ? window : null
+    readonly property int zoomPercent: app && app.zoomPercent ? app.zoomPercent : 100
+    readonly property real zoom: zoomPercent / 100
+    readonly property var hostWindow: Window.window
+    function applyZoom() {
+        const w = hostWindow
+        if (!w || !w.contentItem || w === app) return
+        const c = w.contentItem
+        c.transformOrigin = Item.TopLeft
+        c.scale = zoom
+        c.width = w.width / zoom
+        c.height = w.height / zoom
+    }
+    onZoomChanged: applyZoom()
+    onHostWindowChanged: applyZoom()
+    Component.onCompleted: applyZoom()
+    Connections {
+        target: root.hostWindow
+        function onWidthChanged() { Qt.callLater(root.applyZoom) }
+        function onHeightChanged() { Qt.callLater(root.applyZoom) }
+        function onVisibleChanged() { Qt.callLater(root.applyZoom) }
+    }
+    function zoomAction(a) {
+        if (!app) return
+        if (a === "in") app.zoomIn()
+        else if (a === "out") app.zoomOut()
+        else app.zoomReset()
+    }
+
+    Row { id: lead; height: 32 }
     Text {
         x: lead.width + 8; y: 7.67; height: 16
         width: Math.min(implicitWidth, trail.x - x - 8)
         elide: Text.ElideRight
         text: root.title
         font.family: theme.font; font.pixelSize: 12
-        color: theme.text
+        // Teams greys the title while its window is inactive (#BDBDBD).
+        color: root.hostWindow && !root.hostWindow.active ? theme.disabled : theme.text
     }
     Row {
         id: trail
@@ -52,11 +108,24 @@ Rectangle {
     }
     MenuPopup {
         id: menu
+        padding: 4.67
+        separatorHeight: 8.67
+        // Teams' rows are 245.4 wide (its keys fit them).
+        implicitWidth: 245.4 + 2 * padding
         items: [{ label: root.pinned ? qsTr("Unpin window") : qsTr("Pin window on top"), icon: "pin-20", keys: "Ctrl+Shift+T" },
+                { separator: true },
+                { zoom: true, label: qsTr("Zoom"), percent: root.zoomPercent },
+                { separator: true },
                 { label: qsTr("Report a problem"), icon: "bug-20", keys: "Ctrl+Alt+Shift+R" }]
         onPicked: i => i === 0 ? root.togglePin() : backend.requestFeedback("problem", root.title, "")
+        onZoomPicked: a => root.zoomAction(a)
     }
     Shortcut { sequence: "Ctrl+Shift+T"; onActivated: root.togglePin() }
     Shortcut { sequence: "Ctrl+Alt+Shift+R"; onActivated: backend.requestFeedback("problem", root.title, "") }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: Qt.rgba(0, 0, 0, 0.06) }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.zoomAction("in") }
+    Shortcut { sequence: "Ctrl+-"; onActivated: root.zoomAction("out") }
+    Shortcut { sequence: "Ctrl+0"; onActivated: root.zoomAction("reset") }
+    Rectangle { y: 31.33; width: parent.width; height: 0.67; color: Qt.rgba(0, 0, 0, 0.06) }
+    readonly property Item otherDeviceBanner: otherDevice
+    OtherDeviceBanner { id: otherDevice; y: 32; width: parent.width }
 }

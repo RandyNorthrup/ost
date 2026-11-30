@@ -20,6 +20,12 @@ import QtQuick.Window
 // submenu is Fluent's MenuSplitGroup (Teams' Mark all as read): the label
 // part picks the row, and a 32 px chevron part after a 1 x 20 divider
 // opens the submenu on hover or click.
+// A `zoom` row is Teams' Zoom row in Settings and more (the main window's
+// and every pop-out's, measured on winpc 2026-11-29): 27.33 tall, "Zoom"
+// 8 in, and at the right, 8 apart and 8 from the edge, Zoom out, the
+// level ("(100)%", the row's `percent`), Zoom in and Reset zoom (24 x
+// 23.33 buttons, each its own keyboard stop); a button emits
+// zoomPicked("out" | "in" | "reset") and the menu stays open, as Teams'.
 // Teams' calendar menus add: `persist` rows that keep the menu open when
 // picked (the Filter menu's checkboxes); `group` label rows (14/400, 8 in:
 // "I'm the organizer"); `secondary` text at the row's end (Time scale's
@@ -56,6 +62,8 @@ Popup {
     /// A pick in a submenu's own submenu (the new controls' More ▸ View ▸
     /// Gallery size ▸).
     signal subSubPicked(int index, int subIndex, int subSubIndex)
+    /// A zoom row's button: "out", "in" or "reset" (the menu stays open).
+    signal zoomPicked(string action)
     /// A row with `flyout: true` (a chevron) opens its owner's own popup
     /// beside it on hover, as a submenu would (Teams' Manage notifications):
     /// row is the row item, to place it by; -1 when another row is hovered.
@@ -154,6 +162,8 @@ Popup {
             let w = 0
             for (const i of root.items) {
                 if (i.separator) continue
+                // A zoom row: "Zoom", then its buttons and level.
+                if (i.zoom) { w = Math.max(w, Math.ceil(8 + metrics.advanceWidth(i.label || "") + 16 + 3 * 24 + 4 * 8 + metrics.advanceWidth("(" + (i.percent || 100) + ")%") + 8)); continue }
                 let row = (i.toggle ? 60 : root.rowLabelX(i)) + metrics.advanceWidth(i.label || "") + (i.toggle ? 8 : 6)
                 // A split row (Teams' Mark all as read): the keys 8.7 after
                 // the label, then 8.6 to the 31 px chevron part.
@@ -212,6 +222,7 @@ Popup {
         for (let i = 0; i < items.length; i++) {
             const it = items[i]
             if (!isStop(it)) continue
+            if (it.zoom) { s.push({ i: i, part: "out" }, { i: i, part: "in" }, { i: i, part: "reset" }); continue }
             s.push({ i: i, part: "" })
             if (it.split && it.submenu) s.push({ i: i, part: "chevron" })
         }
@@ -243,7 +254,7 @@ Popup {
             return
         }
         const r = rowAt(current)
-        const target = !r ? contentItem : currentPart === "chevron" && r.chevronItem ? r.chevronItem : r.focusItem
+        const target = !r ? contentItem : currentPart === "chevron" && r.chevronItem ? r.chevronItem : r.zoomPart(currentPart) || r.focusItem
         if (target !== a) target.forceActiveFocus()
     }
     // Take the keyboard back (from a submenu, or as a row is hovered).
@@ -274,6 +285,7 @@ Popup {
         }
         const it = items[i]
         if (!isStop(it) || it.enabled === false) return
+        if (it.zoom) { if (part) zoomPicked(part); return }
         if (it.split && part === "chevron") { if (it.submenu) hoverRow(i, rowAt(i), "chevron", true); return }
         if ((it.submenu || it.flyout) && !it.split) { hoverRow(i, rowAt(i), "", true); return }
         if (it.toggle || it.persist) { picked(i); return }
@@ -438,7 +450,7 @@ Popup {
     function hoverRow(i, rowItem, part, viaKeys) {
         const it0 = items[i]
         // Fluent: the hovered row takes the focus (back from a submenu).
-        if (isStop(it0)) { current = i; currentPart = part === "chevron" && it0.split ? "chevron" : "" }
+        if (isStop(it0)) { current = i; currentPart = part === "chevron" && it0.split ? "chevron" : it0.zoom ? (part || currentPart || "out") : "" }
         if (!viaKeys) takeKeys()
         // A split row's label part never opens its submenu.
         if (it0 && it0.split && part !== "chevron") {
@@ -590,6 +602,35 @@ Popup {
         const rows = contentItem.children.filter(c => c.index === i)
         if (rows.length) hoverRow(i, rows[0], "chevron")
     }
+    // A zoom row's button (Zoom out, Zoom in, Reset zoom).
+    component ZoomPartButton: Rectangle {
+        id: zpb
+        property string part
+        property string icon
+        property string label
+        property string keys
+        /// The zoom row (its index and item).
+        property int rowIndex: -1
+        property Item rowItem: null
+        width: 24; height: 23.33; radius: 4
+        color: zph.hovered ? theme.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: zpb.icon; size: 20; color: theme.onFill(zpb, zph.hovered ? theme.text : theme.textStrong) }
+        HoverHandler { id: zph; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.hoverRow(zpb.rowIndex, zpb.rowItem, zpb.part) }
+        TapHandler { onTapped: { root.current = zpb.rowIndex; root.currentPart = zpb.part; root.zoomPicked(zpb.part) } }
+        // The keyboard's outline around the button.
+        Rectangle {
+            visible: root.focusRing && root.keysHere && root.current === zpb.rowIndex && root.currentPart === zpb.part
+            x: -2; y: -2; width: parent.width + 4; height: parent.height + 4
+            radius: 4; color: "transparent"
+            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+        }
+        ToolTip.visible: zph.hovered; ToolTip.delay: 500; ToolTip.text: zpb.label
+        activeFocusOnTab: false
+        Accessible.role: Accessible.MenuItem
+        Accessible.name: zpb.label
+        Accessible.description: zpb.keys
+        Accessible.onPressAction: root.zoomPicked(zpb.part)
+    }
     contentItem: Column {
         spacing: root.rowSpacing
         focus: true
@@ -626,6 +667,8 @@ Popup {
                 // a split row's chevron part. A disabled row can't take the
                 // focus there, so the row itself does, named for it.
                 readonly property Item chevronItem: splitPart
+                /// A zoom row's button for a keyboard part.
+                function zoomPart(part) { return !row.modelData.zoom ? null : part === "out" ? zoomOutButton : part === "in" ? zoomInButton : part === "reset" ? zoomResetButton : null }
                 readonly property Item focusItem: row.on ? hcFill1 : row
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: row.modelData.label || ""
@@ -635,7 +678,7 @@ Popup {
                 width: root.width - 2 * root.padding
                 // A divider takes 1 px plus 4 above and below (the column's
                 // 2 px gaps count towards those).
-                height: modelData.separator ? root.separatorHeight : modelData.outlined ? 33.33 : root.rowHeight > 0 && !modelData.heading ? root.rowHeight : modelData.toggle || root.fabric ? 36
+                height: modelData.separator ? root.separatorHeight : modelData.zoom ? 27.33 : modelData.outlined ? 33.33 : root.rowHeight > 0 && !modelData.heading ? root.rowHeight : modelData.toggle || root.fabric ? 36
                     : root.wrapLabels ? Math.max(32, rowLabel.implicitHeight + 12) : 32
                 readonly property bool wrapped: height > 32 && root.wrapLabels
                 Rectangle {
@@ -671,7 +714,7 @@ Popup {
                     id: hcFill1
                     visible: !row.modelData.separator && !row.modelData.heading && !row.modelData.group
                     anchors.fill: parent; radius: root.darkCallout ? 2 : root.fabric ? 0 : 4
-                    color: (mh.hovered || (root.subIndex === row.index && (row.modelData.outlined || (!!row.modelData.submenu && !!root.subMenu && root.subMenu.visible)))) && row.on && !row.modelData.toggle && !row.modelData.split ? (root.darkCallout ? theme.hc("#323130", "#1AEBFF") : row.modelData.danger ? theme.redBackground1 : theme.menuHover) : "transparent"
+                    color: (mh.hovered || (root.subIndex === row.index && (row.modelData.outlined || (!!row.modelData.submenu && !!root.subMenu && root.subMenu.visible)))) && row.on && !row.modelData.toggle && !row.modelData.split && !row.modelData.zoom ? (root.darkCallout ? theme.hc("#323130", "#1AEBFF") : row.modelData.danger ? theme.redBackground1 : theme.menuHover) : "transparent"
                     border.width: row.modelData.outlined ? 0.67 : 0
                     border.color: theme.hc("#BDBDBD", "#FFFFFF")
                     // A split row: the label part and the chevron part
@@ -704,7 +747,7 @@ Popup {
                     // strokeFocus2, 2 px outside the row or the split part).
                     Rectangle {
                         readonly property bool chevronPart: !!row.modelData.split && root.currentPart === "chevron"
-                        visible: root.focusRing && root.keysHere && root.current === row.index && root.currentPart !== "header"
+                        visible: root.focusRing && root.keysHere && root.current === row.index && root.currentPart !== "header" && !row.modelData.zoom
                         x: (chevronPart ? parent.width - 31 : 0) - 2; y: -2
                         width: (chevronPart ? 31 : row.modelData.split ? parent.width - 31 : parent.width) + 4
                         height: parent.height + 4
@@ -771,9 +814,26 @@ Popup {
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.onFill(hcFill1, row.on ? theme.textSecondary : theme.disabled)
                     }
+                    // A zoom row's buttons and level (see the top).
+                    Row {
+                        visible: !!row.modelData.zoom
+                        anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+                        ZoomPartButton { id: zoomOutButton; rowIndex: row.index; rowItem: row; part: "out"; icon: "subtract-20"; label: qsTr("Zoom out"); keys: "Ctrl+-" }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "(" + (row.modelData.percent || 100) + ")%"
+                            font.family: theme.font; font.pixelSize: theme.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: theme.onFill(hcFill1, theme.textStrong)
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: qsTr("Zoom %1%").arg(row.modelData.percent || 100)
+                        }
+                        ZoomPartButton { id: zoomInButton; rowIndex: row.index; rowItem: row; part: "in"; icon: "add-20"; label: qsTr("Zoom in"); keys: "Ctrl+=" }
+                        ZoomPartButton { id: zoomResetButton; rowIndex: row.index; rowItem: row; part: "reset"; icon: "page-fit-20"; label: qsTr("Reset zoom"); keys: "Ctrl+0" }
+                    }
                     Text {
                         id: rowLabel
-                        x: row.modelData.toggle ? 60 : root.viewStyle && !row.modelData.icon ? 10 : root.rowLabelX(row.modelData); y: row.wrapped ? 6 : (parent.height - height) / 2
+                        x: row.modelData.toggle ? 60 : row.modelData.zoom ? 8 : root.viewStyle && !row.modelData.icon ? 10 : root.rowLabelX(row.modelData); y: row.wrapped ? 6 : (parent.height - height) / 2
                         width: parent.width - x - 6 - (secondaryText.visible ? secondaryText.implicitWidth + 8 : 0)
                             - (root.wrapLabels && row.modelData.keys ? 24 + keysText.implicitWidth : 0)
                         elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight
@@ -834,7 +894,7 @@ Popup {
                         }
                     }
                     TapHandler {
-                        enabled: row.on
+                        enabled: row.on && !row.modelData.zoom
                         onTapped: (ev) => {
                             // A split row's chevron part has its own tap.
                             if (row.modelData.split && ev.position.x > hcFill1.width - 31) return
@@ -843,7 +903,7 @@ Popup {
                             root.close(); root.picked(row.index)
                         }
                     }
-                    Accessible.role: row.modelData.toggle ? Accessible.CheckBox : Accessible.MenuItem
+                    Accessible.role: row.modelData.toggle ? Accessible.CheckBox : row.modelData.zoom ? Accessible.StaticText : Accessible.MenuItem
                     Accessible.checkable: !!row.modelData.toggle
                     Accessible.checked: !!row.modelData.toggle && row.modelData.checked === true
                     Accessible.name: row.modelData.label || ""
