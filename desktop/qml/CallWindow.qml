@@ -1321,6 +1321,8 @@ Window {
         facilitatorBarMenu.open()
     }
     function facilitatorAction(name) {
+        // (Organizers only, as Teams disables the item for anyone else.)
+        if (!organizer) return
         if (name === "FacilitatorToggle") {
             if (aiFacilitator) { backend.meetingAction("facilitatorOff"); return }
             backend.meetingAction("facilitatorOn")
@@ -1656,7 +1658,7 @@ Window {
                 if (it.sections) row.submenu = submenuOf(it)
                 // Facilitator: the label part turns it on / off, the
                 // chevron part holds Enable voice (a split row).
-                if (it.name === "FacilitatorButton") { row.submenu = facilitatorItems; row.split = true; row.splitLabel = qsTr("More options for %1").arg(row.label) }
+                if (it.name === "FacilitatorButton") { row.submenu = facilitatorItems; row.split = true; row.splitLabel = qsTr("More options for %1").arg(row.label); row.enabled = organizer }
                 out.push(row)
             })
             if (i < sections.length - 1 && sec.length > 1) out.push({ separator: true })
