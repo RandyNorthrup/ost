@@ -770,7 +770,10 @@ Window {
     // menu, Details' name, badge and buttons, the report dialog's Block) and
     // captures pstn-*.png (list, hover, menu, details, report; never sent).
     // --calls-pstn-block then blocks the number from the menu, logs the menu
-    // (Unblock), unblocks it and logs the menu again (Block).
+    // (Unblock), unblocks it and logs the menu again (Block);
+    // --calls-pstn-block-only stops once it's blocked, --calls-pstn-unblock
+    // only unblocks it; --calls-pstn-contact captures Add contact's form
+    // (pstn-contact.png, nothing saved).
     Timer {
         readonly property var args: Qt.application.arguments
         running: args.indexOf("--calls-pstn-test") >= 0 && backend.signedIn
@@ -788,7 +791,7 @@ Window {
                 console.warn("CALLS pstn header", JSON.stringify(v.headerForTest()))
                 if (row < 0) { console.warn("CALLS pstn no phone call in the history"); Qt.quit(); return }
                 const c = v.shown[row]
-                console.warn("CALLS pstn row", row, v.rowsForTest()[row], "mri", c.peer_mri, "pstn", c.pstn, "blocked", v.isBlocked(c.peer_mri), "pstnCalling", v.pstnCalling)
+                console.warn("CALLS pstn row", row, v.rowsForTest()[row], "mri", c.peer_mri, "pstn", c.pstn, "blocked", v.isBlocked(c.peer_mri), "pstnCalling", v.pstnCalling, "block list", JSON.stringify(v.blocked))
                 shot("list")
             }
             else if (step === 3) { v.testHover = row; shot("hover") }
@@ -800,14 +803,24 @@ Window {
             else if (step === 9) { console.warn("CALLS pstn report", JSON.stringify(v.reportBlockForTest())); shot("report") }
             else if (step === 10) {
                 v.closeReportForTest()
-                if (args.indexOf("--calls-pstn-block") < 0) { Qt.quit(); return }
+                // (--calls-pstn-contact: Add contact's form for the number)
+                if (args.indexOf("--calls-pstn-contact") >= 0) { v.actForTest(row, "contact"); step = 20; return }
+                // (--calls-pstn-unblock: only unblock a number left blocked)
+                if (args.indexOf("--calls-pstn-unblock") >= 0) { console.warn("CALLS pstn unblocking", v.shown[row].peer_mri); v.actForTest(row, "unblock"); step = 15; return }
+                if (args.indexOf("--calls-pstn-block") < 0 && args.indexOf("--calls-pstn-block-only") < 0) { Qt.quit(); return }
                 console.warn("CALLS pstn blocking", v.shown[row].peer_mri); v.actForTest(row, "block")
             }
-            else if (step === 12) { console.warn("CALLS pstn menu after block", JSON.stringify(v.menuForTest(row)), "blocked", v.isBlocked(v.shown[row].peer_mri)); v.closeMenusForTest() }
+            else if (step === 12) {
+                console.warn("CALLS pstn menu after block", JSON.stringify(v.menuForTest(row)), "blocked", v.isBlocked(v.shown[row].peer_mri)); v.closeMenusForTest()
+                // (--calls-pstn-block-only leaves it blocked, to compare with Teams)
+                if (args.indexOf("--calls-pstn-block-only") >= 0) { Qt.quit(); return }
+            }
             else if (step === 13) { v.reportForTest(row) }
             else if (step === 14) { console.warn("CALLS pstn report when blocked", JSON.stringify(v.reportBlockForTest())); v.closeReportForTest(); v.actForTest(row, "unblock") }
             else if (step === 16) { console.warn("CALLS pstn menu after unblock", JSON.stringify(v.menuForTest(row)), "blocked", v.isBlocked(v.shown[row].peer_mri)); v.closeMenusForTest() }
             else if (step === 17) Qt.quit()
+            else if (step === 22) shot("contact")
+            else if (step === 23) { peopleApp.openForTest("close"); Qt.quit() }
             step++
         }
     }
