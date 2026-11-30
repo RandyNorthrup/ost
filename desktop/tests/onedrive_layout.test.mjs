@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as L from "../qml/onedrive_layout.mjs";
+import * as Place from "../qml/onedrive_place.mjs";
 
 // Teams' pills at 1x: All 58.05, Word 87.35, Excel 84.1, PowerPoint 124.51,
 // PDF 77.59, More 90.14 with their names; 45.33 and 49.33 without.
@@ -76,4 +77,19 @@ test("the filter box never covers the pills", () => {
         const end = pills + (mode === "labels" ? L.rowWidth(widths(true)) : mode === "icons" ? L.rowWidth(widths(false)) : L.menuPillWidth(textWidths.all));
         assert.ok(end <= filter, `at ${w}: pills end ${end}, filter at ${filter}`);
     }
+});
+
+// Which OneDrive view the backend serves (desktop/qml/onedrive_place.mjs),
+// shared by the main window's OneDrive and OneDrive's own window.
+test("the backend's place belongs to the view that asked last", () => {
+    const main = Place.newToken(), popOut = Place.newToken();
+    assert.notEqual(main, popOut);
+    assert.ok(main > 0 && popOut > 0);
+    Place.asked(main);
+    assert.equal(Place.owner(), main);
+    // OneDrive's window asks for Home: the backend's reloads and errors are
+    // its own from then on, whatever answer came in last, and the main
+    // window has to ask again.
+    Place.asked(popOut);
+    assert.equal(Place.owner(), popOut);
 });

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "onedrive_layout.mjs" as Od
+import "onedrive_place.mjs" as Place
 
 // The OneDrive app, laid out as Teams desktop's (measured at 1x): a
 // 280 px pane with "OneDrive", Create or upload, and the views (Home,
@@ -24,33 +25,44 @@ Item {
     /// whether its answer is still to come.
     property var asked: null
     property bool pending: false
+    /// The backend serves one OneDrive place at a time, and its reloads
+    /// (after an upload, a delete or a column filter) and errors belong to
+    /// the place asked for last: the views share who that was
+    /// (onedrive_place.mjs).
+    readonly property int placeToken: Place.newToken()
     function samePlace(a, b) { return !!a && !!b && a.view === b.view && (a.drive_id || "") === (b.drive_id || "") && (a.item_id || "") === (b.item_id || "") }
+    function inUse() { return visible && !!root.Window.window && root.Window.window.active }
     function request(v, d, i) {
         asked = { view: v, drive_id: d || "", item_id: i || "" }
         // The backend's answer for this place is in already (the other
-        // window's): show it while it loads again; an unchanged answer
-        // doesn't come back as a change.
-        const had = samePlace(feed || {}, asked)
-        if (had) driveData = feed
-        pending = !had
+        // window's): show it while it loads again (an unchanged answer
+        // doesn't come back as a change).
+        if (samePlace(feed || {}, asked)) driveData = feed
+        pending = true
+        Place.asked(placeToken)
         load(v, d || "", i || "")
     }
     onFeedChanged: {
         const f = feed || {}
-        // (An error carries no place: it is this view's while it waits.)
-        if (samePlace(f, asked) || (pending && f.error !== undefined && f.view === undefined)) {
-            pending = false
-            driveData = f
-        }
+        if (!asked) return
+        const mine = Place.owner() === placeToken
+        if (samePlace(f, asked)) { pending = false; driveData = f; return }
+        // An error carries no place: it is the answer to the last request.
+        if (f.error !== undefined && f.view === undefined) { if (mine) { pending = false; driveData = f } return }
+        // Another view's place came in: while this view is the one in use,
+        // it asks for its own again.
+        if (!mine && inUse()) claim()
     }
-    /// The backend serves one OneDrive place at a time (its reloads after
-    /// an upload, a delete or a column filter go to the place it loaded
-    /// last): the window you turn to asks for its own place again.
-    function claim() { if (asked && !pending && !samePlace(feed || {}, asked)) request(asked.view, asked.drive_id, asked.item_id) }
+    /// The window you turn to asks for its own place again, unless it was
+    /// the last to ask.
+    function claim() { if (asked && Place.owner() !== placeToken) request(asked.view, asked.drive_id, asked.item_id) }
+    /// Before asking the backend about the place it serves (column
+    /// filters), make it this view's.
+    function own() { claim() }
     onVisibleChanged: if (visible) claim()
     Connections {
         target: root.Window.window
-        function onActiveChanged() { if (root.Window.window && root.Window.window.active && root.visible) root.claim() }
+        function onActiveChanged() { if (root.inUse()) root.claim() }
     }
     /// OneDrive's pane shows from 1024 wide.
     readonly property bool navShown: Od.navShown(width)
@@ -98,6 +110,7 @@ Item {
     function setFilter(field, values, labels) {
         const out = filters.filter(f => f.field !== field)
         if (values.length) out.push({ field: field, values: values, labels: labels })
+        own()
         backend.driveSetFilters(JSON.stringify(out))
     }
     function removeFilterValue(field, value) {
@@ -2457,6 +2470,7 @@ Item {
             field = f; title = label; added = []
             picked = current.values.slice(); pickedLabels = (current.labels || []).slice()
             peopleBox.text = ""
+            root.own()
             backend.driveFilterValues(f)
             open = true
         }
@@ -2626,7 +2640,8 @@ Item {
     /// and the Recent row, in this view's coordinates.
     function homeLayoutForTest() {
         const at = it => { const p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
-        return Object.assign({ width: root.width, nav: pane.visible, card: at(card), shows: (driveData || {}).view || "", asked: asked ? asked.view : "" }, spartanHead.layoutForTest())
+        return Object.assign({ width: root.width, nav: pane.visible, card: at(card), shows: (driveData || {}).view || "", asked: asked ? asked.view : "",
+                               token: placeToken, served: Place.owner() }, spartanHead.layoutForTest())
     }
     function openPillMenuForTest() { spartanHead.openPillMenuForTest() }
     function closePillMenusForTest() { spartanHead.closePillMenusForTest() }
