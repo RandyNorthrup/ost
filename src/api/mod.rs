@@ -112,7 +112,7 @@ pub use chat::{
     ChatInfo, ChatRefused, MessageInfo, bot_chat, cfet_threads, is_chat_refused,
     known_one_on_one_thread, set_messaging_disabled,
 };
-pub use chat_sync::{Community, engage_communities};
+pub use chat_sync::{Community, engage_communities, known_communities, mark_community_read};
 pub use me::UserInfo;
 pub use presence::PresenceInfo;
 pub use teams::TeamInfo;
