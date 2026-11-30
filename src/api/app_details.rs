@@ -188,6 +188,10 @@ pub struct Places {
     pub team_tab: bool,
     pub chat_tab: bool,
     pub meeting_tab: bool,
+    /// A configurable tab for teams' meetings (a meeting context or the
+    /// side panel surface): Go sets it up for a channel meeting even when
+    /// the app has no channel tab.
+    pub channel_meeting_tab: bool,
     /// The channel kinds it supports besides standard ones.
     pub private_channels: bool,
     pub shared_channels: bool,
@@ -317,6 +321,9 @@ pub fn places(def: &serde_json::Value) -> Places {
             .iter()
             .any(|t| has(t, "scopes", scope) && has(t, "context", "meetingChatTab"))
     };
+    let channel_meeting_tab = gallery.iter().any(|t| {
+        has(t, "scopes", "team") && (meeting_context(t) || has(t, "meetingSurfaces", "sidePanel"))
+    });
     let meeting_channel = bot("team") || meeting_tab_in("team");
     let meeting_chat = bot("groupChat") || meeting_tab_in("groupChat");
     let channels: Vec<String> = list("supportedChannelTypes")
@@ -339,6 +346,7 @@ pub fn places(def: &serde_json::Value) -> Places {
         team_tab,
         chat_tab,
         meeting_tab,
+        channel_meeting_tab,
         private_channels: channels.iter().any(|c| c == "privatechannels"),
         shared_channels: channels.iter().any(|c| c == "sharedchannels"),
         preferred: preferred_place(def),
@@ -2010,6 +2018,11 @@ mod tests {
         });
         let p = places(&lp);
         assert!(p.team && p.meeting && p.meeting_channel && !p.meeting_chat);
+        // A team tab only for meetings' stage: Go sets it up for a channel
+        // meeting though it has no channel tab.
+        let stage = serde_json::json!({ "configurableTabs": [{ "scopes": ["team"], "context": ["meetingStage"] }] });
+        let p = places(&stage);
+        assert!(p.meeting_channel && p.channel_meeting_tab && !p.team_tab);
         // Azure Boards: a team bot alone still offers meetings (channel
         // ones only), though it has no meeting tab.
         let boards = serde_json::json!({ "bots": [{ "scopes": ["Team"] }] });
