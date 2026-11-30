@@ -607,10 +607,18 @@ pub fn file_citation(scope: &Scope, name: &str, server_path: &str, unique_id: &s
     let entity = unique_id
         .trim_matches(|c| c == '{' || c == '}')
         .to_lowercase();
-    let url = format!(
-        "{}{server_path}?web=1&EntityRepresentationId={entity}",
-        scope.host
-    );
+    // (The path as Teams writes it, spaces and all, with only what would
+    // end or change the address escaped: `%`, `#`, `?`.)
+    let path: String = server_path
+        .chars()
+        .map(|c| match c {
+            '%' => "%25".to_string(),
+            '#' => "%23".to_string(),
+            '?' => "%3F".to_string(),
+            c => c.to_string(),
+        })
+        .collect();
+    let url = format!("{}{path}?web=1&EntityRepresentationId={entity}", scope.host);
     let file_type = name
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -1923,6 +1931,17 @@ mod tests {
             "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents/Chat Files/ost share.txt?web=1&EntityRepresentationId=f8d1feba-9776-4860-85bf-de05ef77a4ad"
         );
         assert_eq!(c["path"], c["seeMoreUrl"]);
+        // Names that would end or change the address stay in the path.
+        let odd = file_citation(
+            &s,
+            "a#1 50%.txt",
+            "/personal/ann_contoso_com/Documents/a#1 50%.txt",
+            "{F8D1FEBA-9776-4860-85BF-DE05EF77A4AD}",
+        );
+        assert_eq!(
+            odd["seeMoreUrl"],
+            "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents/a%231 50%25.txt?web=1&EntityRepresentationId=f8d1feba-9776-4860-85bf-de05ef77a4ad"
+        );
         assert_eq!(c["id"], "{F8D1FEBA-9776-4860-85BF-DE05EF77A4AD}");
         assert_eq!(
             (c["isCitedInResponse"].as_str(), c["sourceType"].as_str()),
