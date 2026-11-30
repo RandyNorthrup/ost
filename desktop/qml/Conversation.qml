@@ -1091,7 +1091,7 @@ Rectangle {
     function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") }
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
-    function attachForTest(paths) { root.pendingFiles = paths }
+    function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
     function openEmojiForTest() { msgHost.emojiPicker.open() }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
@@ -5357,8 +5357,50 @@ Rectangle {
     /// What the backend sends: local paths, then "cloud:" and each read
     /// cloud file.
     function fileLines() {
-        return pendingFiles.concat(cloudAttach.lines()).join("\n")
+        return pendingFiles.map(p => root.reshared[p] ? "reshare:" + JSON.stringify({ id: root.reshared[p].id, path: p }) : p)
+            .concat(cloudAttach.lines()).join("\n")
     }
+    // Teams free's compose box uploads a file as it is picked; when your
+    // chat files already hold its name, the copy gets "name 1.ext" and the
+    // yellow banner "Uploading a copy because a file with the same name is
+    // shared in a Teams chat." offers Reshare older file instead, which
+    // sends the older file in its place (teams.live.com, 2026-11-29,
+    // TASK-0394). OST uploads at Send, so it asks OneDrive as the file is
+    // picked: `fileConflicts` holds each such path's {copy, older}, the
+    // banner shows for `conflictPath`, and `reshared` the paths whose
+    // older file goes instead.
+    property var fileConflicts: ({})
+    property var reshared: ({})
+    property string conflictPath: ""
+    readonly property string conflictTag: "conv-conflict-" + Math.floor(Math.random() * 1e9) + ":"
+    function checkFileConflicts(paths) {
+        if (!root.personal) return
+        for (const p of paths) backend.driveAction(root.conflictTag + "personal_compose_conflict", "{}", JSON.stringify({ chat: root.chatId, path: p }))
+    }
+    function reshareOlder() {
+        const p = root.conflictPath, c = root.fileConflicts[p]
+        if (!c) return
+        const r = Object.assign({}, root.reshared); r[p] = c.older; root.reshared = r
+        root.conflictPath = ""
+    }
+    /// What each pending file's chip shows: the copy's name, or the older
+    /// file's once reshared.
+    readonly property var fileLabels: {
+        const out = {}
+        for (const p of pendingFiles) {
+            if (root.reshared[p]) out[p] = root.reshared[p].name
+            else if (root.fileConflicts[p]) out[p] = root.fileConflicts[p].copy
+        }
+        return out
+    }
+    onPendingFilesChanged: {
+        const keep = (m) => { const o = {}; for (const k in m) if (pendingFiles.indexOf(k) >= 0) o[k] = m[k]; return o }
+        if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
+        if (Object.keys(reshared).some(k => pendingFiles.indexOf(k) < 0)) reshared = keep(reshared)
+        if (conflictPath && pendingFiles.indexOf(conflictPath) < 0) conflictPath = ""
+    }
+    function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }
+    function reshareForTest() { root.reshareOlder() }
     function clearFiles() { pendingFiles = []; cloudAttach.clear() }
     /// Files from the Attach popover or the cloud file picker into the
     /// compose box (Teams reads each for its card).
@@ -5490,6 +5532,14 @@ Rectangle {
                 if (v.chat === root.chatId) compose.storageFull = true
                 return
             }
+            if (op.startsWith(root.conflictTag)) {
+                const v = result ? JSON.parse(result) : {}
+                if (error) console.warn("compose file conflict:", error)
+                if (!v.older || v.chat !== root.chatId || root.pendingFiles.indexOf(v.path) < 0) return
+                const c = Object.assign({}, root.fileConflicts); c[v.path] = { copy: v.copy, older: v.older }; root.fileConflicts = c
+                root.conflictPath = v.path
+                return
+            }
             if (!op.startsWith(root.cardTag)) return
             const kind = op.slice(root.cardTag.length)
             const v = result ? JSON.parse(result) : null
@@ -5597,8 +5647,10 @@ Rectangle {
     function cloudAttachForTest() { return cloudAttach }
     function addFiles(urls) {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
-        pendingFiles = pendingFiles.concat(paths.filter(p => pendingFiles.indexOf(p) < 0))
+        const added = paths.filter(p => pendingFiles.indexOf(p) < 0)
+        pendingFiles = pendingFiles.concat(added)
         compose.storageFull = false
+        root.checkFileConflicts(added)
     }
     // Send what's in the compose box: text, files, or both.
     function sendCompose() {
@@ -5971,6 +6023,10 @@ Rectangle {
         enabled: !root.composeDisabled
         quote: root.quoting
         files: root.pendingFiles
+        fileLabels: root.fileLabels
+        fileConflict: root.conflictPath ? (root.fileConflicts[root.conflictPath] || null) : null
+        onReshareRequested: root.reshareOlder()
+        onFileConflictDismissed: root.conflictPath = ""
         onQuoteDismissed: root.quoting = null
         onFileRemoved: path => root.pendingFiles = root.pendingFiles.filter(p => p !== path)
         onEmojiRequested: a => root.openEmojiFor(compose)

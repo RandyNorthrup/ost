@@ -32254,6 +32254,22 @@ impl qobject::Backend {
                             Err(e) => return Err(e),
                         }
                     }
+                    // The compose box attached a file whose name your chat
+                    // files already hold: Teams free uploads a copy ("name
+                    // 1.ext", the chip's name) and offers Reshare older
+                    // file instead (2026-11-29, TASK-0394).
+                    "personal_compose_conflict" => {
+                        let path = s("path");
+                        let name = std::path::Path::new(&path).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+                        anyhow::ensure!(!name.is_empty(), "File has no name");
+                        match api::personal_files::older_chat_file(&client, &name).await? {
+                            Some(older) => {
+                                let copy = api::personal_files::upload_copy_name(&client, &name).await?;
+                                json!({ "chat": s("chat"), "path": path, "copy": copy, "older": older })
+                            }
+                            None => json!({ "chat": s("chat"), "path": path }),
+                        }
+                    }
                     // Its Upload ▸ Attach cloud files: the picked files go
                     // to the chat at once.
                     "personal_tab_cloud" => {
@@ -32846,6 +32862,12 @@ impl qobject::Backend {
                         let tabs = api::tab_add::chat_tabs(&client, &home).await?;
                         Ok(json!({ "home": home, "tabs": tabs }))
                     }
+                    // A personal account's Remove from calendar (an
+                    // invitee's cancelled meeting), by its iCalUID.
+                    "personalRemove" => {
+                        api::calendar::personal_remove_from_calendar(&client, &s("icalUid")).await?;
+                        Ok(json!({ "id": s("id") }))
+                    }
                     "availability" => {
                         let people: Vec<(String, String)> = args["people"]
                             .as_array()
@@ -32868,11 +32890,15 @@ impl qobject::Backend {
                         (String::new(), short_error(&e))
                     }
                 };
-                if ["respond", "addToMyCalendar", "schedule", "update", "cancel", "forward", "propose", "charm", "patchEvent", "emailReminders", "newCategory"].contains(&op2.as_str()) {
+                if ["respond", "addToMyCalendar", "schedule", "update", "cancel", "forward", "propose", "charm", "patchEvent", "emailReminders", "newCategory", "personalRemove"].contains(&op2.as_str()) {
                     this.as_mut().set_status_text(QString::from(error.as_str()));
                     if error.is_empty() {
                         this.as_mut().refresh_calendar();
                     }
+                }
+                // Teams for personal use's toast after Remove from calendar.
+                if op2 == "personalRemove" && error.is_empty() {
+                    this.as_mut().toast(&tr("Event was successfully removed"), "success");
                 }
                 tracing::info!(op = %op2, ok = error.is_empty(), "calendar action");
                 this.as_mut().calendar_action_done(QString::from(op2.as_str()), QString::from(text.as_str()), QString::from(error.as_str()));
@@ -35239,17 +35265,29 @@ impl qobject::Backend {
         enum Part {
             Local(std::path::PathBuf),
             Cloud(api::cloud_attach::CloudFile),
+            // A personal account's Reshare older file instead: the older
+            // file of that name in its chat files, by Graph id.
+            Reshare(String),
         }
         let parts: Vec<Part> = paths
             .to_string()
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .filter_map(|l| match l.strip_prefix("cloud:") {
-                Some(j) => serde_json::from_str(j).ok().map(Part::Cloud),
-                None => Some(Part::Local(std::path::PathBuf::from(
+            .filter_map(|l| {
+                if let Some(j) = l.strip_prefix("cloud:") {
+                    return serde_json::from_str(j).ok().map(Part::Cloud);
+                }
+                if let Some(j) = l.strip_prefix("reshare:") {
+                    let v: serde_json::Value = serde_json::from_str(j).ok()?;
+                    return v["id"]
+                        .as_str()
+                        .filter(|i| !i.is_empty())
+                        .map(|i| Part::Reshare(i.to_string()));
+                }
+                Some(Part::Local(std::path::PathBuf::from(
                     l.strip_prefix("file://").unwrap_or(l),
-                ))),
+                )))
             })
             .collect();
         if chat_id.is_empty() || parts.is_empty() {
@@ -35260,7 +35298,7 @@ impl qobject::Backend {
             .iter()
             .filter_map(|p| match p {
                 Part::Local(p) => p.file_name().and_then(|n| n.to_str()).map(str::to_string),
-                Part::Cloud(_) => None,
+                Part::Cloud(_) | Part::Reshare(_) => None,
             })
             .collect();
         let shared: Vec<String> = parts
@@ -35290,6 +35328,9 @@ impl qobject::Backend {
                         // post invites no one).
                         Part::Cloud(f) => {
                             api::cloud_attach::send_record(&client, &conversation, f).await?
+                        }
+                        Part::Reshare(id) => {
+                            api::personal_files::reshare_record(&client, id).await?
                         }
                     });
                 }

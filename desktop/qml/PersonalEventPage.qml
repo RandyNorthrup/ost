@@ -29,6 +29,14 @@ import QtQuick.Controls.Basic
 // - Cancel meeting asks "Do you want to cancel this meeting?" / "This will
 //   cancel the meeting for all participants." with Cancel meeting; Share
 //   opens "Share meeting invite".
+// An invitee's page (teams.live.com as OST Personal 2, an invitation from
+// OST Personal 1, 2026-11-29, TASK-0394): the same card and pane, read
+// only; the header has Join, then RSVP (its menu: Accept, Tentative,
+// Decline; the button names the answer once given) or, for a cancelled
+// meeting, Remove from calendar (outline, the dismiss icon; it goes at
+// once: "Event was successfully removed"), the divider, Open meeting chat
+// (a 32 px outline circle) and Share; the location is the event's own
+// (none: an empty row) and the join block keeps Meeting options.
 Item {
     id: root
     /// The calendar's event (api::calendar::CalendarEvent) and its detail
@@ -42,6 +50,11 @@ Item {
     signal back()
     signal join()
     signal cancelMeeting()
+    /// An invitee's answer ("Accept", "Tentative", "Decline") and Remove
+    /// from calendar (a cancelled meeting's), and Open meeting chat.
+    signal respond(string response)
+    signal removeFromCalendar()
+    signal openChat()
     signal searchPeople(string query)
     /// The calendar's actions (personalMeetingOptions…), answered through
     /// actionDone.
@@ -51,6 +64,15 @@ Item {
     signal save(var form)
 
     readonly property bool organizer: !!event.is_organizer
+    readonly property bool cancelled: !!event.is_cancelled
+    /// An invitation still to answer, or answered (Teams' RSVP button).
+    readonly property bool canRespond: !organizer && !cancelled && event.response_requested !== false
+    function rsvpLabel(r) {
+        return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined") })[r] || qsTr("RSVP")
+    }
+    function rsvpIcon(r) {
+        return ({ accepted: "checkmark-circle-20", tentativelyAccepted: "question-circle-20", declined: "dismiss-circle-20" })[r] || ""
+    }
     readonly property string joinUrl: event.join_url || ""
     // https://teams.live.com/meet/<14 digits>?p=<passcode>
     readonly property string meetingCode: { const m = /\/meet\/(\d+)/.exec(joinUrl); return m ? m[1] : "" }
@@ -156,7 +178,8 @@ Item {
     function stateForTest() {
         return { editing: editing, dirty: dirty, title: event.subject || "", when: whenLine(), location: locationText.text, details: plain(ownDetails(detail.body_html)),
                  code: spacedCode(meetingCode), passcode: passcode, participants: participantModel().map(p => p.name + " | " + p.sub),
-                 cancel: cancelBtn.visible, saveShown: saveBtn.visible }
+                 cancel: cancelBtn.visible, saveShown: saveBtn.visible, rsvp: rsvpBtn.visible ? root.rsvpLabel(root.event.response) : "",
+                 remove: removeBtn.visible, chat: chatBtn.visible }
     }
     function participantModel() {
         const org = { name: organizer ? (me.name || event.organizer || "") : (event.organizer || ""), sub: qsTr("Organizer"), mri: organizer ? (backend.userMri || "") : "" }
@@ -186,7 +209,27 @@ Item {
             TextButton { id: saveBtn; visible: root.editing && root.dirty; primary: true; icon: "save-20"; label: qsTr("Save"); minWidth: 96; onClicked: root.saveNow() }
             TextButton { id: joinBtn; visible: root.joinUrl.length > 0; primary: !(root.editing && root.dirty); icon: "video-20"; label: qsTr("Join"); minWidth: 96; onClicked: root.join() }
             TextButton { id: cancelBtn; visible: root.organizer; icon: "dismiss-20"; iconColor: theme.pick("#C4314B", "#E37D80", "#FFFFFF"); label: qsTr("Cancel meeting"); onClicked: cancelAsk.open() }
+            TextButton {
+                id: rsvpBtn
+                visible: root.canRespond
+                icon: root.rsvpIcon(root.event.response); label: root.rsvpLabel(root.event.response); trailing: "chevron-down-20"
+                onClicked: { const p = rsvpBtn.mapToItem(root, 0, rsvpBtn.height + 4); rsvpMenu.x = p.x; rsvpMenu.y = p.y; rsvpMenu.open() }
+            }
+            TextButton { id: removeBtn; visible: !root.organizer && root.cancelled; icon: "dismiss-20"; label: qsTr("Remove from calendar"); onClicked: root.removeFromCalendar() }
             Item { width: 9; height: 32; Rectangle { anchors.centerIn: parent; width: 1; height: 20; color: theme.divider } }
+            Rectangle {
+                id: chatBtn
+                visible: !root.organizer && root.joinUrl.length > 0
+                width: 32; height: 32; radius: 16
+                color: chatHover.hovered ? theme.menuHover : theme.surface
+                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                FluentIcon { anchors.centerIn: parent; size: 20; name: "chat-20"; color: theme.text }
+                HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.openChat() }
+                ToolTip.visible: chatHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Open meeting chat")
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Open meeting chat")
+            }
             Rectangle {
                 id: shareBtn
                 width: 32; height: 32; radius: 16
@@ -329,7 +372,7 @@ Item {
                 Row_ {
                     icon: "location-20"; rowHeight: root.editing ? 48 : 40
                     Text { id: locationText; visible: !root.editing; width: parent.width; elide: Text.ElideRight
-                        text: root.event.location || qsTr("Microsoft Teams Meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        text: root.event.location || (root.organizer ? qsTr("Microsoft Teams Meeting") : ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Field { visible: root.editing; width: parent.width; text: root.fLocation; placeholder: qsTr("Add a location"); onEdited: t => { root.fLocation = t; root.dirty = true } }
                 }
                 // Meeting options (editing).
@@ -390,8 +433,8 @@ Item {
                         Row {
                             spacing: 8
                             Link { text: qsTr("Learn More"); onClicked: backend.openExternal("https://support.microsoft.com/teams/free/meetings/join-a-meeting-in-microsoft-teams-free") }
-                            Rectangle { visible: root.organizer && root.meetingCode.length > 0; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: theme.divider }
-                            Link { visible: root.organizer && root.meetingCode.length > 0; text: qsTr("Meeting options")
+                            Rectangle { visible: root.meetingCode.length > 0; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: theme.divider }
+                            Link { visible: root.meetingCode.length > 0; text: qsTr("Meeting options")
                                 onClicked: backend.openExternal("https://teams.live.com/meetingOptions/meetings/" + root.meetingCode + "/view") }
                         }
                     }
@@ -568,10 +611,20 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: hb.label
     }
+    // RSVP's menu (Teams free's: Accept, Tentative, Decline, each with
+    // its icon).
+    MenuPopup {
+        id: rsvpMenu
+        items: [{ label: qsTr("Accept"), icon: "checkmark-circle-20" }, { label: qsTr("Tentative"), icon: "question-circle-20" }, { label: qsTr("Decline"), icon: "dismiss-circle-20" }]
+        onPicked: i => root.respond(["Accept", "Tentative", "Decline"][i])
+    }
+    function rsvpMenuForTest() { return rsvpMenu }
     component TextButton: Rectangle {
         id: tbt
         property string icon
         property string label
+        /// An icon after the label (a menu's chevron).
+        property string trailing
         property bool primary: false
         property color iconColor: primary ? theme.textOnBrand : theme.text
         property real minWidth: 0
@@ -585,6 +638,7 @@ Item {
             FluentIcon { visible: !!tbt.icon; anchors.verticalCenter: parent.verticalCenter; size: 20; name: tbt.icon; color: tbt.iconColor }
             Text { anchors.verticalCenter: parent.verticalCenter; text: tbt.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: theme.onFill(tbt, tbt.primary ? theme.textOnBrand : theme.text) }
+            FluentIcon { visible: !!tbt.trailing; anchors.verticalCenter: parent.verticalCenter; size: 16; name: tbt.trailing; color: tbt.iconColor }
         }
         HoverHandler { id: tbtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tbt.clicked() }

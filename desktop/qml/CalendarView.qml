@@ -3533,6 +3533,10 @@ Item {
             }
             onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
             onUpgradeRequested: root.upgradeRequested()
+            // An invitee's RSVP, Remove from calendar and Open meeting chat.
+            onRespond: response => root.personalRespond(personalPage.event, response)
+            onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
+            onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
             // Save goes back to the calendar, as Teams' does.
             onSave: f => {
                 const e = personalPage.event
@@ -3548,14 +3552,29 @@ Item {
             }
         }
     }
+    /// A personal account's answer to an invitation (Teams free's RSVP:
+    /// the middle tier's respond, by iCalUID, the organizer told).
+    function personalRespond(e, response) {
+        root.calendarAction("respond", JSON.stringify({ id: e.id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
+    }
+    /// Remove from calendar (an invitee's cancelled meeting), by iCalUID.
+    function personalRemove(e) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", icalUid: e.ical_uid || "" })) }
     // Teams for personal use's event card (teams.live.com, 2026-11-29): 290
     // wide, radius 8: "My calendar" (14, #616161) with Expand (open the
     // page) at the right, the title 20/28 semibold, the day and times (14,
     // #616161), Join (brand) and Edit (outline), 96 x 32, 8 apart, then a
     // divider and the location (its pin).
+    // An invitee's card (an invitation from OST Personal 1 seen as OST
+    // Personal 2, 2026-11-29, TASK-0394): Join, then RSVP ▾ (Accept,
+    // Tentative, Decline; the answer's name once given) or, cancelled, no
+    // Join and Remove from calendar (outline, 20 in); under them Open
+    // meeting chat (brand, the chat icon), a divider and the organizer
+    // (the person icon, the name 14 over "Organizer" 10).
     Popup {
         id: personalPeek
         property var ev: ({})
+        readonly property bool cancelled: !!ev.is_cancelled
+        readonly property bool invitee: !!ev.id && !ev.is_organizer
         function show(e, item) {
             ev = e
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
@@ -3576,7 +3595,11 @@ Item {
                     icon: "arrow-maximize-20"; tip: qsTr("Expand"); onClicked: { const e = personalPeek.ev; personalPeek.close(); root.openPage(e) } }
             }
             Item { width: 1; height: 12 }
-            Text { width: 258; wrapMode: Text.Wrap; text: personalPeek.ev.subject || ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+            // (A cancelled meeting's title is struck through, 18/24 bold:
+            // an invitee's cancelled meeting, 2026-11-29.)
+            Text { width: 258; wrapMode: Text.Wrap; text: personalPeek.ev.subject || ""; font.family: theme.font
+                font.pixelSize: personalPeek.cancelled ? 18 : 20; font.weight: personalPeek.cancelled ? Font.Bold : Font.DemiBold; font.strikeout: personalPeek.cancelled
+                lineHeight: personalPeek.cancelled ? 24 : 28; lineHeightMode: Text.FixedHeight; color: theme.text }
             Item { width: 1; height: 8 }
             Text {
                 width: 258; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
@@ -3592,7 +3615,7 @@ Item {
                 spacing: 8
                 Rectangle {
                     id: ppJoin
-                    visible: !!personalPeek.ev.join_url
+                    visible: !!personalPeek.ev.join_url && !personalPeek.cancelled
                     width: 96; height: 32; radius: 4
                     color: ppJoinHover.hovered ? theme.brandHover : theme.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ppJoin, theme.textOnBrand) }
@@ -3601,7 +3624,7 @@ Item {
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Join")
                 }
                 Rectangle {
-                    visible: !!personalPeek.ev.is_organizer
+                    visible: !!personalPeek.ev.is_organizer && !personalPeek.cancelled
                     width: 96; height: 32; radius: 4
                     color: ppEditHover.hovered ? theme.menuHover : theme.surface
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
@@ -3610,10 +3633,69 @@ Item {
                     TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openPage(e); personalPage.startEdit() } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Edit")
                 }
+                Rectangle {
+                    id: ppRsvp
+                    visible: personalPeek.invitee && !personalPeek.cancelled && personalPeek.ev.response_requested !== false
+                    readonly property string answer: personalPeek.ev.response || ""
+                    width: ppRsvpRow.implicitWidth + 24; height: 32; radius: 4
+                    color: ppRsvpHover.hovered ? theme.menuHover : theme.surface
+                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                    Row {
+                        id: ppRsvpRow
+                        anchors.centerIn: parent; spacing: 6
+                        FluentIcon { visible: !!personalPage.rsvpIcon(ppRsvp.answer); anchors.verticalCenter: parent.verticalCenter; size: 20; name: personalPage.rsvpIcon(ppRsvp.answer); color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: personalPage.rsvpLabel(ppRsvp.answer); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-20"; color: theme.text }
+                    }
+                    HoverHandler { id: ppRsvpHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { ppRsvpMenu.x = 0; ppRsvpMenu.y = ppRsvp.height + 4; ppRsvpMenu.open() } }
+                    Accessible.role: Accessible.Button; Accessible.name: personalPage.rsvpLabel(ppRsvp.answer)
+                    MenuPopup {
+                        id: ppRsvpMenu
+                        items: [{ label: qsTr("Accept"), icon: "checkmark-circle-20" }, { label: qsTr("Tentative"), icon: "question-circle-20" }, { label: qsTr("Decline"), icon: "dismiss-circle-20" }]
+                        onPicked: i => { const e = personalPeek.ev; personalPeek.close(); root.personalRespond(e, ["Accept", "Tentative", "Decline"][i]) }
+                    }
+                }
+                Rectangle {
+                    id: ppRemove
+                    visible: personalPeek.invitee && personalPeek.cancelled
+                    width: ppRemoveText.implicitWidth + 42; height: 32; radius: 4
+                    color: ppRemoveHover.hovered ? theme.menuHover : theme.surface
+                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                    Text { id: ppRemoveText; anchors.centerIn: parent; text: qsTr("Remove from calendar"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    HoverHandler { id: ppRemoveHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.personalRemove(e) } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove from calendar")
+                }
             }
-            Item { width: 1; height: 16 }
+            // An invitee's: Open meeting chat, a divider and the organizer.
+            Item { visible: personalPeek.invitee; width: 1; height: 10 }
+            Item {
+                visible: personalPeek.invitee && !!personalPeek.ev.join_url
+                width: 258; height: 32
+                Row {
+                    x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chat-20"; color: theme.brandForeground1 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open meeting chat"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandForeground1 }
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting")) } }
+                Accessible.role: Accessible.Link; Accessible.name: qsTr("Open meeting chat")
+            }
+            Item { visible: !personalPeek.invitee; width: 1; height: 16 }
             Rectangle { width: 258; height: 1; color: theme.divider }
             Item {
+                visible: personalPeek.invitee
+                width: 258; height: 46
+                FluentIcon { x: 6; y: 18; size: 16; name: "person-20"; color: theme.text }
+                Column {
+                    x: 32; y: 10; width: parent.width - 32
+                    Text { width: parent.width; elide: Text.ElideRight; text: personalPeek.ev.organizer || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { text: qsTr("Organizer"); font.family: theme.font; font.pixelSize: 10; lineHeight: 12; lineHeightMode: Text.FixedHeight; color: theme.text }
+                }
+            }
+            Item {
+                visible: !personalPeek.invitee
                 width: 258; height: 46
                 FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "location-20"; color: theme.text }
                 Text { x: 32; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight
