@@ -367,6 +367,10 @@ Item {
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
     signal addMeetingTab(string home, string teamId)
+    /// An added tab's Settings on a channel meeting's page.
+    signal updateMeetingTab(var tab, string home, string teamThread)
+    /// The channel meeting page's added tabs read again (after Settings).
+    function reloadMeetingTabs() { if (formLayer.visible) form.loadAddedTabs() }
     signal searchPeople(string query)
     /// Join with an ID: the meeting ID and passcode.
     signal joinWithId(string meetingId, string passcode)
@@ -3645,6 +3649,7 @@ Item {
             onClosed: formLayer.visible = false
             // "+" on a channel meeting's page: Teams' Add a tab picker.
             onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
+            onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
             onAvailabilityWanted: mails => {
                 const s = form.startAt, e = form.endAt
                 root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))

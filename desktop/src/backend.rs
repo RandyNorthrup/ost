@@ -27009,6 +27009,12 @@ impl qobject::Backend {
             id.to_string(),
             payload.to_string(),
         );
+        // A channel meeting's tab lives on the meeting's post
+        // ("<channel>;messageid=<post>", api::tab_add::meeting_post): its
+        // app sees the channel; its tab property is the post's.
+        let home = thread.clone();
+        let thread =
+            api::tab_add::meeting_post(&home).map_or_else(|| home.clone(), |(c, _)| c.to_string());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
@@ -27280,7 +27286,7 @@ impl qobject::Backend {
                 }
                 "saveTab" => {
                     let settings = p.get("settings").cloned().unwrap_or_default();
-                    let r = async { api::tab_add::set_settings(&TeamsClient::new().await?, &thread, &tab, &settings).await }.await;
+                    let r = async { api::tab_add::set_settings(&TeamsClient::new().await?, &home, &tab, &settings).await }.await;
                     match r {
                         Ok(()) => json!({ "ok": true }).to_string(),
                         Err(e) => {

@@ -168,10 +168,28 @@ Item {
         else if (key === "aboutTab") meetingTabAbout.start(t)
         else if (key === "goToWebsite" && t.website_url) backend.openExternal(t.website_url)
         else if (key === "reloadTab" && hostedTabPage.item) hostedTabPage.item.reload()
+        // Settings: the app's configuration page again (Teams' updateTab),
+        // saved on the meeting's post.
+        else if (key === "updateTab") updateTabRequested(t, tabHome)
+    }
+    signal updateTabRequested(var tab, string home)
+    /// The meeting channel's team thread (its General channel's id): the
+    /// team an added app tab's page sees.
+    readonly property string teamThread: {
+        if (!meetingThread) return ""
+        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const t = teams.find(t => (t.channels || []).some(c => c.id === meetingThread))
+        return t ? (t.thread_id || "") : ""
+    }
+    /// An added tab's menu as the page offers it: its context menu
+    /// without what the page can't do here (Expand tab, Device
+    /// permissions).
+    function addedTabEntries(t) {
+        return (t.context_menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0)
     }
     function addedTabMenuItems(t) {
         const icons = { renameTab: "edit-20", aboutTab: "info-20", removeTab: "delete-20", goToWebsite: "globe-20", reloadTab: "arrow-clockwise-20", expandTab: "arrow-maximize-20", updateTab: "settings-20" }
-        return (t.context_menu || []).map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
+        return addedTabEntries(t).map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
     }
     Connections {
         target: backend
@@ -955,7 +973,7 @@ Item {
                         return m.length ? { label: root.tabNames[i][1], submenu: m, split: true } : { label: root.tabNames[i][1] }
                     })
                     onPicked: k => root.openTab(root.tabNames[tabRow.hidden[k]][0])
-                    onSubPicked: (k, sub) => { const t = root.addedTab(root.tabNames[tabRow.hidden[k]][0]); if (t) root.addedTabAction(t.context_menu[sub].key, t) }
+                    onSubPicked: (k, sub) => { const t = root.addedTab(root.tabNames[tabRow.hidden[k]][0]); if (t) root.addedTabAction(root.addedTabEntries(t)[sub].key, t) }
                 }
             }
             // "+" (Teams' add-tab-button after the tabs and "+N", measured on
@@ -983,7 +1001,7 @@ Item {
                 id: addedTabMenu
                 property var tab: null
                 items: tab ? root.addedTabMenuItems(tab) : []
-                onPicked: i => root.addedTabAction(addedTabMenu.tab.context_menu[i].key, addedTabMenu.tab)
+                onPicked: i => root.addedTabAction(root.addedTabEntries(addedTabMenu.tab)[i].key, addedTabMenu.tab)
             }
         }
         Row {
@@ -2873,9 +2891,13 @@ Item {
             showHeader: false; teamsHost: true
             appName: hostedTabPage.shown.name; appId: hostedTabPage.shown.app_id
             hostContext: ({ entityId: hostedTabPage.shown.entity_id, subEntityId: "" })
-            hostThread: root.meetingThread; hostTabId: hostedTabPage.shown.id
+            // (the post: the app sees its channel and team, and its
+            // settings are saved on the post)
+            hostThread: root.tabHome; hostTeamThread: root.teamThread; hostTabId: hostedTabPage.shown.id
             location: root.event.subject || ""
             homeTemplate: hostedTabPage.shown.content_template
+            // The app set its tab up: the post's tabs read again.
+            onHostEvent: (name, json) => { if (name === "tabSaved") root.loadAddedTabs() }
         }
     }
     MeetingTabDialog { id: meetingTabDialog; onAbout: t => meetingTabAbout.start(t) }

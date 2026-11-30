@@ -18648,6 +18648,7 @@ Window {
         // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
         // the meeting apps first); the tab goes on the meeting's post.
         onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home)
+        onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         events: backend.calendarJson ? JSON.parse(backend.calendarJson) : []
         teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
@@ -19758,7 +19759,7 @@ Window {
         }
         // A tab's Settings saved: the tabs read again and the tab's page
         // framed afresh at its new address.
-        onUpdated: tabId => { conversation.tabRevision++; conversation.reloadTabs() }
+        onUpdated: tabId => { if (meetingPost) { calendarView.reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
         onSaved: tabId => { if (eventApp && eventsView.item) eventsView.item.townhallAppAdded() }
     }
