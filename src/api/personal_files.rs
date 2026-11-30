@@ -482,6 +482,132 @@ pub async fn chat_file_exists(client: &TeamsClient, name: &str) -> Result<bool> 
     }
 }
 
+/// The file already in your chat files under a name the compose box is
+/// attaching: Teams free's "Uploading a copy because a file with the same
+/// name is shared in a Teams chat." banner names it ("in a Teams chat."
+/// hovers it: its name, "Last modified … by …") and Reshare older file
+/// instead sends it in place of the copy (captured on teams.live.com,
+/// 2026-11-29, TASK-0394).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OlderFile {
+    /// Graph's item id ("CA27…!s…").
+    pub id: String,
+    /// SharePoint's item id (a lowercase GUID): Teams links and records the
+    /// reshared file by it.
+    pub unique_id: String,
+    pub name: String,
+    /// When it last changed (ISO) and by whom.
+    pub modified: String,
+    pub modified_by: String,
+}
+
+impl OlderFile {
+    fn from_item(v: &Value) -> Option<Self> {
+        let id = v["id"].as_str().filter(|s| !s.is_empty())?.to_string();
+        Some(Self {
+            id,
+            unique_id: v
+                .pointer("/sharepointIds/listItemUniqueId")
+                .and_then(|u| u.as_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
+            name: v["name"].as_str().unwrap_or_default().to_string(),
+            modified: v["lastModifiedDateTime"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            modified_by: v
+                .pointer("/lastModifiedBy/user/displayName")
+                .and_then(|n| n.as_str())
+                .unwrap_or_default()
+                .to_string(),
+        })
+    }
+}
+
+/// The file of this name in your chat files, if there is one.
+pub async fn older_chat_file(client: &TeamsClient, name: &str) -> Result<Option<OlderFile>> {
+    let path = format!(
+        "/me/drive/root:/{}/{}?select=id,name,sharepointIds,lastModifiedDateTime,lastModifiedBy",
+        seg(CHAT_FILES_FOLDER),
+        seg(name)
+    );
+    match client.graph_get(&path).await {
+        Ok(r) => Ok(OlderFile::from_item(
+            &r.json::<Value>().await.context("File details")?,
+        )),
+        Err(e)
+            if e.chain().any(|c| {
+                c.downcast_ref::<HttpError>()
+                    .is_some_and(|h| h.status == 404)
+            }) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// OneDrive's name for an upload whose name is taken (Graph's `rename`,
+/// as the compose box uploads): " n" before the extension ("a.txt" ->
+/// "a 1.txt").
+pub fn renamed_name(name: &str, n: u32) -> String {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    format!("{stem} {n}{ext}")
+}
+
+/// The name the compose box's upload of `name` will get: the first free
+/// "name n.ext" (what the chip shows under the banner).
+pub async fn upload_copy_name(client: &TeamsClient, name: &str) -> Result<String> {
+    for n in 1..=50 {
+        let candidate = renamed_name(name, n);
+        if !chat_file_exists(client, &candidate).await? {
+            return Ok(candidate);
+        }
+    }
+    Ok(name.to_string())
+}
+
+/// Reshare older file instead, at Send: the older file's link (made on its
+/// SharePoint id, as Teams does) and its record.
+pub async fn reshare_record(client: &TeamsClient, item_id: &str) -> Result<Value> {
+    let item: Value = client
+        .graph_get(&format!("/me/drive/items/{item_id}?select=*,sharepointIds"))
+        .await?
+        .json()
+        .await
+        .context("File details")?;
+    let unique = item
+        .pointer("/sharepointIds/listItemUniqueId")
+        .and_then(|u| u.as_str())
+        .filter(|u| !u.is_empty())
+        .map(str::to_ascii_lowercase);
+    let link = create_link(
+        client,
+        &format!("/drive/items/{}", unique.as_deref().unwrap_or(item_id)),
+    )
+    .await?;
+    Ok(reshared_record(&item, (&link.0, &link.1)))
+}
+
+/// The record Teams free posts for a reshared older file (captured
+/// 2026-11-29): a reference like a picked file's, but named by its
+/// SharePoint id in `fileInfo.itemId` too and without `sharepointIds`.
+pub fn reshared_record(item: &Value, link: (&str, &str)) -> Value {
+    let mut r = reference_record(item, link);
+    let unique = r["itemid"].clone();
+    if let Some(o) = r.as_object_mut() {
+        o.insert("sharepointIds".into(), Value::Null);
+        if let Some(info) = o.get_mut("fileInfo").and_then(|i| i.as_object_mut()) {
+            info.insert("itemId".into(), unique);
+        }
+    }
+    r
+}
+
 /// [`upload`] under `name` (the picked file's own name when `None`) with
 /// the given conflict behaviour.
 pub async fn upload_as(
@@ -1127,6 +1253,64 @@ mod tests {
             "sharepointIds": { "listItemUniqueId": "2B451581-8ef1-451e-bdb7-24b8751bad5a",
                 "siteUrl": "https://my.microsoftpersonalcontent.com/personal/77ac230600c33285" }
         })
+    }
+
+    #[test]
+    fn reshared_older_files_are_teams_frees() {
+        // Teams free's record after Reshare older file instead (OST
+        // Personal 2, 2026-11-29, TASK-0394): a reference named by its
+        // SharePoint id in fileInfo too, the address encoded, no
+        // sharepointIds.
+        let link = ("https://1drv.ms/t/c/77ac230600c33285/IQD", "u!aHR0");
+        let r = reshared_record(&uploaded(), link);
+        assert_eq!(r["itemid"], "2b451581-8ef1-451e-bdb7-24b8751bad5a");
+        assert_eq!(r["id"], r["itemid"]);
+        assert_eq!(r["fileInfo"]["itemId"], r["itemid"]);
+        assert_eq!(r["state"], "reference");
+        assert_eq!(
+            r["fileChicletState"],
+            json!({ "serviceName": "p2p", "state": "reference" })
+        );
+        assert_eq!(r["sharepointIds"], Value::Null);
+        assert_eq!(r["isUploadError"], false);
+        assert_eq!(
+            r["objectUrl"],
+            "https://my.microsoftpersonalcontent.com/personal/77ac230600c33285/Documents/Microsoft%20Teams%20Chat%20Files/ost-tperF-test-1.txt"
+        );
+        assert_eq!(r["fileInfo"]["fileUrl"], r["objectUrl"]);
+        assert_eq!(r["fileInfo"]["shareUrl"], link.0);
+        assert_eq!(r["fileInfo"]["shareId"], link.1);
+        assert_eq!(
+            r["baseUrl"],
+            "https://my.microsoftpersonalcontent.com/personal/77ac230600c33285"
+        );
+    }
+
+    #[test]
+    fn compose_copies_are_named_as_onedrive_renames() {
+        assert_eq!(
+            renamed_name("OST TEST 394 reshare.txt", 1),
+            "OST TEST 394 reshare 1.txt"
+        );
+        assert_eq!(renamed_name("a.b.png", 2), "a.b 2.png");
+        assert_eq!(renamed_name("README", 1), "README 1");
+        assert_eq!(renamed_name(".env", 1), ".env 1");
+    }
+
+    #[test]
+    fn older_files_from_graph() {
+        let v = json!({
+            "id": "CA2738C364862C6!se0f601f21a3c42eeba1e670464d25a81",
+            "name": "OST TEST 394 reshare.txt",
+            "lastModifiedDateTime": "2026-11-29T23:26:15Z",
+            "lastModifiedBy": { "user": { "displayName": "OST Personal 2" } },
+            "sharepointIds": { "listItemUniqueId": "E0F601F2-1A3C-42EE-BA1E-670464D25A81" }
+        });
+        let o = OlderFile::from_item(&v).unwrap();
+        assert_eq!(o.unique_id, "e0f601f2-1a3c-42ee-ba1e-670464d25a81");
+        assert_eq!(o.modified_by, "OST Personal 2");
+        assert_eq!(o.modified, "2026-11-29T23:26:15Z");
+        assert!(OlderFile::from_item(&json!({})).is_none());
     }
 
     #[test]

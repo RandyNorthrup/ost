@@ -204,6 +204,34 @@ async fn personal_event_delete(client: &TeamsClient, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// An invitee's Remove from calendar (a cancelled meeting's), as Teams for
+/// personal use does it from the event page or card (captured 2026-11-29,
+/// TASK-0394): `DELETE {mt}/v2.0/me/calendars/events/{iCalUID}`, 204; the
+/// organizer and other attendees are left alone.
+pub async fn personal_remove_from_calendar(client: &TeamsClient, ical_uid: &str) -> Result<()> {
+    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Not an iCalUId");
+    }
+    let (base, token) = crate::api::tabs::middle_tier(client).await?;
+    let url = crate::auth::token_hosts::service_url(
+        &format!("{base}/v2.0/me/calendars/events"),
+        crate::auth::token_hosts::Audience::Teams,
+        &[ical_uid],
+        &[],
+    )?;
+    let r = client
+        .http()
+        .delete(url)
+        .headers(mt_headers(client, &token))
+        .send()
+        .await?;
+    let status = r.status();
+    if !status.is_success() {
+        bail!("The event wasn't removed ({status})");
+    }
+    Ok(())
+}
+
 /// [`event_detail`] for a personal account, from its middle-tier event.
 async fn personal_event_detail(client: &TeamsClient, id: &str) -> Result<serde_json::Value> {
     Ok(personal_detail_json(id, &personal_event(client, id).await?))
@@ -1889,7 +1917,10 @@ async fn respond_with_time(
         "Follow" => ("Tentative", 3),
         other => bail!("Not a response: {other}"),
     };
-    if crate::auth::oauth::browser_sign_in() {
+    // (A personal account answers through Teams free's middle tier, by
+    // the event's iCalUID, as its calendar removes one; it has no
+    // Outlook on the web session.)
+    if crate::auth::oauth::browser_sign_in() && !client.is_personal() {
         let id = event_path_id(&ev.id)?;
         let tz = mailbox_time_zone().await;
         let mut body = respond_body(

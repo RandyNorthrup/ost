@@ -1556,3 +1556,107 @@ meeting "OST TEST 387 event page". A 4 s 640 x 360 test-pattern MP4
   ("Sorry, we couldn't connect you." / "Something went wrong, you may need
   to call again in order to reconnect." with Try again and Dismiss) instead
   of a status line.
+
+## 17. Invitations to a personal meeting and the compose box's Reshare older file instead (verified 2026-11-29, TASK-0394)
+
+Captured on teams.live.com (web client 1415/26101516646) as OST Personal 2
+in a headless Chrome on linuxlt (CDP network log, tokens redacted), with
+outlook.live.com in the same session; the invitations were sent by OST
+Personal 1 (from OST's own scheduling call, `examples/personal_schedule`).
+
+### 17.1 Why PR #97's invitations never showed in Personal 2's calendar
+
+- **Teams free's calendar is the Outlook.com calendar.** Its
+  `GET {mt}/v2.0/me/calendars/default/calendarView?StartDate=…&EndDate=…`
+  lists what outlook.live.com's calendar holds, Outlook-made events
+  included ("OST TEST 287 outlook event"). An invitation reaches it only
+  when Outlook.com files the meeting request in the **Inbox**, which adds
+  the event to the calendar.
+- **Invitations by e-mail address** are mailed by Outlook.com. Between the
+  two test accounts Outlook.com's filter put them in **Junk Email**: "OST
+  TEST 387 attendee view" (PR #97) and "OST TEST 394 invitee email" (this
+  task) landed there, and a junked meeting request is not added to the
+  calendar and has no Accept / Tentative / Decline (moving it to the Inbox
+  with Not junk doesn't add it either). "OST TEST 387 attendee view 2"
+  (PR #97) reached the Inbox and **was** in both calendars, but on Sunday
+  November 29: Teams free's calendar opens in **Work week** (Monday to
+  Friday), so it only showed in Week view. That is why it looked missing.
+- **Invitations by Teams contact (MRI)** reach no one: the event keeps
+  the padded MRI without a name (§16.3), nothing is mailed, and nothing
+  appears in the invitee's calendar or mail (also with this task's
+  "OST TEST 394 invitee mri").
+- To get one to land: invite by e-mail address, on a weekday, and mark the
+  sender safe in the invitee's Outlook.com (Not junk ▸ "Never send future
+  messages from … to the Junk folder", done for OST Personal 1 in OST
+  Personal 2's mailbox).
+- **OST Personal 1 is suspended.** Its third invitation was refused with
+  `403 ErrorAccountSuspend` ("Account suspended. Follow the instructions in
+  your Inbox to verify"); its middle tier then answered 401, and its
+  sign-in stops at "Verify your email" ("We couldn't send the code"; codes
+  to its recovery address failed since about 15:18 PST). So no further
+  invitation could be sent, and its two test meetings couldn't be
+  cancelled from it.
+
+### 17.2 An invitee's card and event page
+
+Captured on the one invitation that reached Personal 2's calendar ("OST
+TEST 387 attendee view 2", cancelled by its organizer):
+
+- **Card** (290 wide, as the organizer's): "My calendar" and Expand
+  (`calv2-peek-expand-button`); the title (cancelled: 18/24 bold, struck
+  through); the day and times; then the buttons (Teams free's peek code:
+  Join when it has a link and isn't cancelled, Edit for the organizer,
+  **RSVP ▾** for an invitee (the answer's name and icon once given:
+  Accepted / Tentative / Declined) whose menu is Accept (checkmark circle),
+  Tentative (question circle), Decline (dismiss circle) — Respond to
+  occurrence / Respond to series for a series — and, for a cancelled
+  meeting, **Remove from calendar** (outline, 193 x 32, 20 in)); under
+  them **Open meeting chat** (brand, the chat icon, 32 tall), a divider and
+  the organizer (the person icon, the name 14 over "Organizer" 10).
+- **Page** (the same read view as the organizer's, read only): the header
+  has Join (96 x 32 brand), **Remove from calendar** (210 x 32, outline,
+  the dismiss icon; cancelled) or RSVP (not cancelled, from the page's
+  action model: `showRsvpButton` when not the organizer, not cancelled),
+  a divider, **Open meeting chat** (32 px outline circle) and Share. The
+  card lists the attendees by address when they have no name
+  ("ost-personal2-0238@outlook.com"), the location row is empty (the
+  invitee's copy has none), and the join block keeps "Learn More | Meeting
+  options". Participants: the organizer ("Organizer") and each invitee
+  with their answer ("No response"), by address when unnamed.
+- **Remove from calendar** goes at once, without a question:
+  `DELETE {mt}/v2.0/me/calendars/events/{iCalUID}` (`x-skypetoken`), 204,
+  back to the calendar with the toast "Event was successfully removed".
+- **RSVP** (not seen live: no live invitation could be answered) goes, as
+  Teams' calv2 calendar answers, to
+  `PUT {mt}/v2.0/me/calendars/events/{iCalUID}/respond?eventType=…&eventStartDateTime=…`.
+
+### 17.3 Reshare older file instead
+
+- Teams free's compose box uploads a picked file at once
+  (`PUT …/Microsoft Teams Chat Files/<name>:/content?@microsoft.graph.conflictBehavior=rename`).
+  When the name is taken OneDrive answers 201 with "name 1.ext", the chip
+  shows that name, and the yellow banner shows above the box (36 tall,
+  `#FBF6D9`, a `#F2E384` line, radius 4 at the top, text 14/20 `#835C00`
+  at 16): "Uploading a copy because a file with the same name is shared
+  **in a Teams chat.**" (underlined, `file-name-conflict-hover`), **Reshare
+  older file instead** (24 tall, white, `#D1D1D1` line, radius 4, 12
+  semibold) and Close ("Close this notification").
+- Hovering "in a Teams chat." reads the older file
+  (`GET my.microsoftpersonalcontent.com/_api/v2.0/shares/u!<base64url of
+  its objectUrl>/driveItem?select=id,name,webDavUrl,sharepointIds,lastModifiedDateTime,lastModifiedBy`)
+  and shows a card above the link (`file-name-conflict-hover-card`, 300
+  wide, 16 in, shadow): the 32 px file icon, the name 14 semibold, "Last
+  modified 1 minute ago by OST Personal 2" (12, `#616161`).
+- **Reshare older file instead** reads the older file again, deletes the
+  copy (`DELETE graph/v1.0/me/drive/items/<copy>`, 204), and the chip shows
+  the older name; the banner goes. At Send: `POST
+  graph/v1.0/drive/items/<older file's SharePoint id>/createLink
+  {"type":"edit"}` (200: its existing link) and a record like a picked
+  file's (`state` and `fileChicletState.state` `reference`, serviceName
+  `p2p`, encoded `objectUrl`) with `fileInfo.itemId` the SharePoint id too
+  and `sharepointIds: null`.
+- OST uploads at Send, so it asks OneDrive when the file is picked
+  (`GET /me/drive/root:/Microsoft Teams Chat Files/<name>`): a taken name
+  shows the banner, the chip the name the upload will get (the first free
+  "name n.ext"), and Reshare older file instead sends the older file
+  (`personal_files::reshare_record`) instead of uploading.

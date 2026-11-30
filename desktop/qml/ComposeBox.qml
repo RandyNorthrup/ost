@@ -174,7 +174,18 @@ Item {
     // "Please type a message to continue.") has no Close and is 28 tall,
     // its text 4 down; the dismissible kind is 29.3.
     readonly property real noticeH: bannerDismissible && !draftConflict ? 29.3 : 28
-    readonly property real bannerShownH: (bannerText || draftConflict ? noticeH : 0) + noteH + storageH
+    readonly property real bannerShownH: (bannerText || draftConflict ? noticeH : 0) + noteH + storageH + conflictH
+    /// Teams free's file name conflict banner (teams.live.com, 2026-11-29,
+    /// TASK-0394): a picked file's name is already in your chat files, so
+    /// its upload is a copy. {copy, older: {id, name, modified,
+    /// modified_by}}, or null.
+    property var fileConflict: null
+    readonly property real conflictH: fileConflict ? 36 : 0
+    /// The chip names for picked files (path -> name) where they aren't the
+    /// file's own: the copy's name, or the reshared older file's.
+    property var fileLabels: ({})
+    signal reshareRequested()
+    signal fileConflictDismissed()
     /// Teams free's ComposeBoxOneDriveStorageErrorBanner (an upload failed
     /// because the sender's OneDrive is full; strings and links from its
     /// web client, 2026-11-28): an error glyph, "Attachment storage is
@@ -786,6 +797,104 @@ Item {
         Accessible.name: qsTr("Attachment storage is full")
     }
     function storageBannerForTest() { return storageBanner }
+    // The file name conflict banner (measured on teams.live.com,
+    // 2026-11-29): 36 tall on the box's top (radius 4 at the top), #FBF6D9
+    // with a #F2E384 line, its text 14/20 #835C00 at 16: "Uploading a copy
+    // because a file with the same name is shared " and "in a Teams
+    // chat." underlined, which hovers a card of the older file (300 wide,
+    // 16 in: its 32 px glyph, the name 14 semibold, "Last modified … by …"
+    // 12 #616161); at the right Reshare older file instead (24 tall,
+    // white, a #D1D1D1 line, radius 4, 12 semibold, 8 in) and Close (28,
+    // the 16 px dismiss).
+    Rectangle {
+        id: conflictBanner
+        visible: !!root.fileConflict
+        y: (root.bannerText || root.draftConflict ? root.noticeH : 0) + root.noteH + root.storageH
+        width: parent.width; height: root.conflictH + 6
+        topLeftRadius: 4; topRightRadius: 4
+        readonly property color fg: theme.pick("#835C00", "#FFDE8A", "#FFFFFF")
+        color: theme.pick("#FBF6D9", "#463100", "#000000")
+        border.color: theme.pick("#F2E384", "#835C00", "#FFFFFF"); border.width: 1
+        Text {
+            id: conflictText
+            x: 17; y: 8
+            width: reshareBtn.x - x - 5
+            elide: Text.ElideRight
+            textFormat: Text.StyledText
+            text: qsTr("Uploading a copy because a file with the same name is shared %1").arg("<a href=\"older\">" + qsTr("in a Teams chat.") + "</a>")
+            linkColor: conflictBanner.fg
+            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.onFill(conflictBanner, conflictBanner.fg)
+            onLinkHovered: link => { if (link) olderCard.open(); else olderCard.close() }
+            HoverHandler { cursorShape: conflictText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        }
+        Rectangle {
+            id: reshareBtn
+            x: closeConflict.x - 5 - width; y: 6
+            width: reshareLabel.implicitWidth + 18; height: 24; radius: 4
+            color: reshareHover.hovered ? theme.menuHover : theme.pick("#FFFFFF", "#292929", "#000000")
+            border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+            Text { id: reshareLabel; anchors.centerIn: parent; text: qsTr("Reshare older file instead"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+            HoverHandler { id: reshareHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.reshareRequested() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Reshare older file instead")
+        }
+        Item {
+            id: closeConflict
+            x: parent.width - 29; y: 4; width: 28; height: 28
+            FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: theme.onFill(conflictBanner, closeConflictHover.hovered ? theme.brand : conflictBanner.fg) }
+            HoverHandler { id: closeConflictHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.fileConflictDismissed() }
+            ToolTip.visible: closeConflictHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Close this notification")
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close notification")
+        }
+        Popup {
+            id: olderCard
+            readonly property var older: root.fileConflict ? root.fileConflict.older : null
+            // (Centred over the link, its bottom on the link's top.)
+            x: conflictText.x + conflictText.implicitWidth - 52 - width / 2
+            y: conflictText.y - height
+            width: 300; height: Math.max(84, olderCol.implicitHeight + 32)
+            padding: 0
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+            contentItem: Item {
+                FluentIcon { x: 16; y: 26; size: 32; name: root.chipIcon(olderCard.older ? olderCard.older.name : ""); color: theme.textSecondary }
+                Column {
+                    id: olderCol
+                    x: 60; y: 16; width: 224
+                    Text { width: parent.width; elide: Text.ElideMiddle; text: olderCard.older ? olderCard.older.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: olderCard.older ? (olderCard.older.modified_by ? qsTr("Last modified %1 by %2").arg(root.agoText(olderCard.older.modified)).arg(olderCard.older.modified_by) : qsTr("Last modified %1").arg(root.agoText(olderCard.older.modified))) : ""
+                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
+                    }
+                }
+            }
+        }
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: qsTr("Uploading a copy because a file with the same name is shared %1").arg(qsTr("in a Teams chat."))
+    }
+    function conflictBannerForTest() { return { shown: conflictBanner.visible, text: conflictText.text, card: olderCard.opened, y: conflictBanner.y, height: conflictBanner.height } }
+    function showOlderCardForTest(on) { if (on) olderCard.open(); else olderCard.close() }
+    /// "1 minute ago", as Teams free's hover card words the older file's
+    /// last change.
+    function agoText(t) {
+        const d = new Date(t)
+        if (isNaN(d)) return ""
+        const s = Math.max(0, (Date.now() - d.getTime()) / 1000)
+        if (s < 60) return qsTr("just now")
+        if (s < 3600) { const n = Math.max(1, Math.floor(s / 60)); return n === 1 ? qsTr("1 minute ago") : qsTr("%1 minutes ago").arg(n) }
+        if (s < 86400) { const n = Math.floor(s / 3600); return n === 1 ? qsTr("1 hour ago") : qsTr("%1 hours ago").arg(n) }
+        const n = Math.floor(s / 86400)
+        return n === 1 ? qsTr("1 day ago") : n < 30 ? qsTr("%1 days ago").arg(n) : d.toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+    }
+    function chipIcon(name) {
+        return /\.(mp4|mov|m4v|wmv|avi|webm|mkv|3gp|3g2|3gpp|asf|m2ts|mts|ts|mp4v)$/i.test(name) ? "ft-video-32"
+             : /\.(png|jpe?g|gif|bmp|webp|heic|jfif|tif)$/i.test(name) ? "image-20" : "document-20"
+    }
     Rectangle {
         visible: !!root.noteText
         y: root.bannerText || root.draftConflict ? root.noticeH : 0
@@ -1329,7 +1438,7 @@ Item {
                             Text {
                                 id: chipName
                                 width: parent.width
-                                text: parent.parent.modelData.split("/").pop()
+                                text: root.fileLabels[parent.parent.modelData] || parent.parent.modelData.split("/").pop()
                                 elide: Text.ElideMiddle
                                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                                 color: theme.text
