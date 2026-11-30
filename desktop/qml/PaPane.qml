@@ -43,8 +43,10 @@ Item {
     property string step: completed || on ? "summary" : "splash"
     property int reached: 0
     readonly property var steps: ["voice", "exceptions", "review"]
-    function go(st) { step = st; const i = steps.indexOf(st); if (i > reached) reached = i }
-    function reset() { step = completed || on ? "summary" : "splash"; reached = 0; added = []; removed = []; saveFailed = false; enabling = "" }
+    // (A step's save error belongs to it, as in Teams: it goes when you
+    // move to another step.)
+    function go(st) { step = st; saveFailed = false; const i = steps.indexOf(st); if (i > reached) reached = i }
+    function reset() { step = completed || on ? "summary" : "splash"; reached = 0; added = []; removed = []; saveFailed = false; enabling = ""; vipSaves = [] }
 
     function set(patch) { backend.changeSetting("mt", "attendant", JSON.stringify(patch)) }
     function markCompleted() { backend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ callingUserSettings: { paOnboardingCompleted: true } })) }
@@ -99,17 +101,41 @@ Item {
     readonly property string languageCode: s.defaultLanguage === "en" ? "en-US" : s.defaultLanguage === "fr" ? "fr-FR" : (s.defaultLanguage || "en-US")
 
     // VIPs: your priority contacts (Teams' priorityContacts), with the
-    // exemption step's additions and removals kept until Continue.
+    // exemption step's additions and removals kept on the step (they stop
+    // mattering once the list has them).
     property var vips: []
     property var added: []
     property var removed: []
     readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
     readonly property var shownVips: vips.filter(m => removed.indexOf(m) < 0).concat(added.filter(m => vips.indexOf(m) < 0 && removed.indexOf(m) < 0))
     function loadVips() { backend.channelAction("people-list", "", "", JSON.stringify({ list: "priority" })) }
+    // Teams' Exemptions Continue: the error hides, the button says "Saving
+    // your settings" while every addition and removal is saved, and only
+    // when all of them succeeded does Review settings come; otherwise "We
+    // couldn't save your settings" shows and you stay (Continue again
+    // saves what's still missing).
+    property var vipSaves: []   // ["people-list-add|<mri>", ...] on their way
+    property bool vipFailed: false
+    readonly property bool savingVips: vipSaves.length > 0
     function saveVips() {
-        added.filter(m => vips.indexOf(m) < 0).forEach(m => backend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: m })))
-        removed.filter(m => vips.indexOf(m) >= 0).forEach(m => backend.channelAction("people-list-remove", "", "", JSON.stringify({ list: "priority", mri: m })))
-        added = []; removed = []
+        if (savingVips) return
+        saveFailed = false
+        const ops = added.filter(m => vips.indexOf(m) < 0).map(m => ["people-list-add", m])
+            .concat(removed.filter(m => vips.indexOf(m) >= 0).map(m => ["people-list-remove", m]))
+        if (!ops.length) { go("review"); return }
+        vipFailed = false
+        vipSaves = ops.map(o => o[0] + "|" + o[1])
+        if (!dryForTest) ops.forEach(o => backend.channelAction(o[0], "", "", JSON.stringify({ list: "priority", mri: o[1] })))
+    }
+    function vipSaved(r) {
+        if (r.ok) loadVips()
+        const key = r.op + "|" + r.mri
+        if (vipSaves.indexOf(key) < 0) return
+        if (!r.ok) vipFailed = true
+        vipSaves = vipSaves.filter(k => k !== key)
+        if (vipSaves.length || step !== "exceptions") return
+        if (vipFailed) saveFailed = true
+        else go("review")
     }
     Connections {
         target: backend
@@ -119,13 +145,20 @@ Item {
                 root.vips = r.data.mris || []
                 const want = root.vips.filter(m => !root.names[m])
                 if (want.length) backend.resolveNames(JSON.stringify(want))
-            } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.ok) root.loadVips()
+            } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "priority") root.vipSaved(r)
         }
     }
     onVisibleChanged: if (visible) { reset(); loadVips() }
     Component.onCompleted: loadVips()
 
     function stepForTest(st) { go(st) }
+    // The harness's VIP save without the network: Continue sends nothing
+    // and the results are handed in (the account's list stays as it is).
+    property bool dryForTest: false
+    function addVipForTest(m) { removed = removed.filter(x => x !== m); if (added.indexOf(m) < 0) added = added.concat([m]) }
+    function continueVipsForTest() { saveVips() }
+    function vipResultForTest(m, ok) { vipSaved({ op: "people-list-add", list: "priority", mri: m, ok: ok }) }
+    readonly property var vipStateForTest: ({ step: step, saving: savingVips, failed: saveFailed, shown: shownVips, added: added })
     readonly property string stepNow: step
 
     // Teams' pane background: a lilac wash from the top right.
@@ -393,7 +426,7 @@ Item {
                     }
                 }
                 Item { width: 1; height: 8 }
-                PaButton { primary: true; label: qsTr("Continue"); onClicked: { root.saveVips(); root.go("review") } }
+                PaButton { primary: true; label: root.savingVips ? qsTr("Saving your settings") : qsTr("Continue"); enabled: !root.savingVips; onClicked: root.saveVips() }
             }
 
             // ---- Review settings ----

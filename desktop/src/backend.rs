@@ -5459,6 +5459,32 @@ fn dial_plan() -> teams_cli::calling::phone_audio::DialPlan {
         .unwrap_or_default()
 }
 
+/// A channel action's result for QML (`channelActionResult`): `{op,
+/// channel, ok, data | error}`. A priority or blocked list edit also names
+/// its list and the person it was about (`mri`, failed or not), so each of
+/// several edits sent together (the delegation onboarding's VIPs) can be
+/// told apart, and a count (`seq`): the property only notifies a change, so
+/// a retried edit failing the same way again still comes through.
+fn channel_action_outcome(
+    op: &str,
+    channel: &str,
+    arg: &str,
+    result: &anyhow::Result<serde_json::Value>,
+) -> serde_json::Value {
+    let mut outcome = match result {
+        Ok(data) => json!({ "op": op, "channel": channel, "ok": true, "data": data }),
+        Err(e) => json!({ "op": op, "channel": channel, "ok": false, "error": short_error(e) }),
+    };
+    if op == "people-list-add" || op == "people-list-remove" {
+        let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
+        outcome["mri"] = json!(a["mri"].as_str().unwrap_or_default());
+        outcome["list"] = a["list"].clone();
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    }
+    outcome
+}
+
 /// What Teams' dial pad dials for typed text (its `Ll`: anything but
 /// digits, letters and `,;+*#` removed), or None when nothing is left.
 fn dial_pad_target(text: &str) -> Option<String> {
@@ -29322,10 +29348,7 @@ impl qobject::Backend {
                 if let Err(e) = &result {
                     tracing::warn!("channel {op} failed: {e:#}");
                 }
-                let outcome = match &result {
-                    Ok(data) => json!({ "op": op, "channel": channel, "ok": true, "data": data }),
-                    Err(e) => json!({ "op": op, "channel": channel, "ok": false, "error": short_error(e) }),
-                };
+                let outcome = channel_action_outcome(&op, &channel, &arg, &result);
                 this.as_mut()
                     .set_channel_action_result(QString::from(outcome.to_string().as_str()));
                 if result.is_ok() && op == "team-picture" {
@@ -36511,6 +36534,54 @@ fn channel_agent_prompt() -> String {
         "Write a status report for [business stakeholders] that includes an [executive summary, progress update, blockers, risks, and next steps]. The report should be written from the perspective of a [project manager].",
         "messaging:kbmb490vo",
     )
+}
+
+#[cfg(test)]
+mod channel_action_outcome_tests {
+    use serde_json::json;
+
+    // Each VIP edit's result names its person, failed or not, so the
+    // delegation onboarding knows which edits were saved.
+    #[test]
+    fn people_list_edits_name_their_person() {
+        let arg = |m: &str| json!({ "list": "priority", "mri": m }).to_string();
+        let ok = super::channel_action_outcome(
+            "people-list-add",
+            "",
+            &arg("8:orgid:a"),
+            &Ok(json!({ "list": "priority" })),
+        );
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["mri"], "8:orgid:a");
+        assert_eq!(ok["list"], "priority");
+        let other = super::channel_action_outcome(
+            "people-list-add",
+            "",
+            &arg("8:orgid:b"),
+            &Ok(json!({ "list": "priority" })),
+        );
+        assert_ne!(ok, other);
+        let failed = super::channel_action_outcome(
+            "people-list-remove",
+            "",
+            &arg("8:orgid:c"),
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["mri"], "8:orgid:c");
+        assert_eq!(failed["list"], "priority");
+        // The same edit failing the same way again is still a new result.
+        let again = super::channel_action_outcome(
+            "people-list-remove",
+            "",
+            &arg("8:orgid:c"),
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_ne!(failed.to_string(), again.to_string());
+        // Other actions are as before.
+        let notify = super::channel_action_outcome("notify-tagged", "", "", &Ok(json!([])));
+        assert!(notify.get("mri").is_none());
+    }
 }
 
 #[cfg(test)]
