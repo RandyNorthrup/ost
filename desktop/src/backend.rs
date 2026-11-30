@@ -2355,6 +2355,11 @@ pub mod qobject {
         /// A notification was clicked: bring the window forward.
         #[qsignal]
         fn activate_requested(self: Pin<&mut Backend>);
+        /// A chat or channel was opened (select_chat), the same one again
+        /// included: whatever stood in the conversation's place gives way
+        /// (a community's page).
+        #[qsignal]
+        fn chat_opened(self: Pin<&mut Backend>, id: QString);
         /// A Reminder due notification was clicked: open Chat ▸ Reminders.
         #[qsignal]
         fn reminders_requested(self: Pin<&mut Backend>);
@@ -21861,6 +21866,7 @@ impl qobject::Backend {
         self.as_mut().set_typing_avatar_id(QString::default());
         self.as_mut().rust_mut().newest_message_id = None;
         read_at_open().lock().unwrap().remove(&chat_id.to_string());
+        self.as_mut().chat_opened(chat_id.clone());
         self.as_mut().set_current_chat_id(chat_id.clone());
         self.as_mut().set_current_chat_name(chat_name.clone());
         self.as_mut().set_messages_json(QString::from("[]"));

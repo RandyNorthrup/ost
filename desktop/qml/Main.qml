@@ -20440,7 +20440,13 @@ Window {
     // Another chat opened from anywhere closes the community's page, as do
     // Manage team / channel and the Create or Join team pages, which take
     // the same place.
-    Connections { target: backend; function onCurrentChatIdChanged() { chatList.communityOpen = "" } }
+    // (chatOpened comes with every selectChat, the open chat again too: a
+    // search result or link in it.)
+    Connections {
+        target: backend
+        function onCurrentChatIdChanged() { chatList.communityOpen = "" }
+        function onChatOpened() { chatList.communityOpen = "" }
+    }
     onManageTeamIdChanged: if (manageTeamId) chatList.communityOpen = ""
     onManageChanged: if (manage) chatList.communityOpen = ""
     onTeamPageChanged: if (teamPage) chatList.communityOpen = ""
