@@ -512,6 +512,8 @@ Window {
     property alias kShortcuts: shortcutsDialog
     property alias kRail: rail
     property alias kChatList: chatList
+    property alias kMentions: mentionsView
+    property alias kQuickView: quickView
     property alias kConversation: conversation
     property alias kBackend: backend
     readonly property bool backendReady: backend.signedIn && chatList.chats.length > 0
@@ -531,6 +533,11 @@ Window {
     Loader {
         active: Qt.application.arguments.indexOf("--kb-dialog-test") >= 0
         source: "KbDialogTest.qml"
+        onLoaded: item.win = window
+    }
+    Loader {
+        active: Qt.application.arguments.indexOf("--quick-views-check") >= 0
+        source: "QuickViewsTest.qml"
         onLoaded: item.win = window
     }
     Loader {
@@ -20479,15 +20486,15 @@ Window {
         visible: rail.current === "chat" && chatList.mentionsOpen
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
         items: backend.activityJson ? JSON.parse(backend.activityJson) : []
+        chats: chatList.chats
+        teams: quickView.teams
         myName: backend.userName
         enterToOpen: window.enterToShow
-        // A mention opens its chat beside the list.
+        // A mention opens its chat beside the list (the view marks it read).
         onOpenMention: item => {
-            selectedId = item.id
-            if (item.unread) backend.markActivityItemRead(item.id)
             if (item.thread_id) {
                 const c = chatList.chats.find(c => c.id === item.thread_id)
-                backend.selectChat(item.thread_id, c ? c.name : (item.context || item.actor_name || "Chat"))
+                backend.selectChat(item.thread_id, c ? c.name : (mentionsView.placeOf(item) || "Chat"))
             }
         }
     }
@@ -20525,6 +20532,7 @@ Window {
         // (Discover has a view of its own; TASK-0365's change left Reminders
         // showing Followed threads.)
         kind: chatList.quickOpen === "saved" || chatList.quickOpen === "reminders" ? chatList.quickOpen : "followed"
+        chats: chatList.chats
         visible: rail.current === "chat" && !!chatList.quickOpen && chatList.quickOpen !== "discover"
         enterToOpen: window.enterToShow
         // (With the thread view's Copilot open the list takes the chat

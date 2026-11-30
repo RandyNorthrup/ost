@@ -608,8 +608,9 @@ pub async fn set_pinned(
     Ok(ids)
 }
 
-/// Who has read a message (298781 `F`): members other than me whose horizon
-/// has passed it and who could see it. Returns (readers' MRIs, total).
+/// Who has read a message (298781 `l`): the chat's members other than me
+/// whose horizon has passed it and who could see it. Returns (readers'
+/// MRIs, total), total being the other members (with a horizon or not).
 pub async fn readers(
     client: &TeamsClient,
     conv: &str,
@@ -622,11 +623,30 @@ pub async fn readers(
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
-    Ok(readers_from(&v, &me, arrival_ms))
+    let members = super::messages::chat_member_ids(client, conv).await?;
+    Ok(readers_from(&v, &me, &members, arrival_ms))
 }
 
-pub fn readers_from(v: &serde_json::Value, me: &str, arrival_ms: u64) -> (Vec<String>, usize) {
-    let all: Vec<&serde_json::Value> = v
+pub fn readers_from(
+    v: &serde_json::Value,
+    me: &str,
+    members: &[String],
+    arrival_ms: u64,
+) -> (Vec<String>, usize) {
+    let member = |id: &str| members.iter().any(|m| m.eq_ignore_ascii_case(id));
+    let total = members
+        .iter()
+        .filter(|m| !m.eq_ignore_ascii_case(me))
+        .count();
+    let vis = |h: &serde_json::Value| -> u64 {
+        h.get("messageVisibilityTime")
+            .and_then(|t| {
+                t.as_u64()
+                    .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
+            })
+            .unwrap_or(0)
+    };
+    let readers = v
         .get("consumptionhorizons")
         .and_then(|h| h.as_array())
         .into_iter()
@@ -634,26 +654,22 @@ pub fn readers_from(v: &serde_json::Value, me: &str, arrival_ms: u64) -> (Vec<St
         .filter(|h| {
             h.get("id")
                 .and_then(|i| i.as_str())
-                .is_some_and(|i| !i.eq_ignore_ascii_case(me))
+                .is_some_and(|i| !i.eq_ignore_ascii_case(me) && member(i))
         })
-        .collect();
-    let num = |x: Option<&serde_json::Value>| -> u64 {
-        x.and_then(|t| {
-            t.as_u64()
-                .or_else(|| t.as_str().and_then(|s| s.split(';').next()?.parse().ok()))
-        })
-        .unwrap_or(0)
-    };
-    let readers = all
-        .iter()
         .filter(|h| {
-            let read_to = num(h.get("consumptionhorizon"));
-            let visible = num(h.get("messageVisibilityTime"));
-            arrival_ms <= read_to && arrival_ms >= visible
+            let visible = vis(h);
+            let ch = h
+                .get("consumptionhorizon")
+                .and_then(|c| c.as_str())
+                .unwrap_or_default();
+            visible > 0
+                && !ch.is_empty()
+                && arrival_ms <= super::messages::horizon_arrival(ch)
+                && arrival_ms >= visible
         })
         .filter_map(|h| h.get("id").and_then(|i| i.as_str()).map(str::to_string))
         .collect();
-    (readers, all.len())
+    (readers, total)
 }
 
 /// Forward messages (Teams' forward): `POST …/conversations/{SOURCE}/messages/forward`
@@ -1140,10 +1156,17 @@ mod tests {
         assert!(s.contains("1794039440533") && s.contains("6") && !s.contains("5"));
         let t: serde_json::Value = serde_json::from_str(r#"{"properties":{"pinnedItems":"[{\"itemId\":\"9\",\"itemType\":\"Message\"},{\"itemId\":\"3\",\"itemType\":\"Message\"}]"}}"#).unwrap();
         assert_eq!(pinned_from(&t), vec!["9", "3"]);
-        let h: serde_json::Value = serde_json::from_str(r#"{"consumptionhorizons":[{"id":"8:orgid:me","consumptionhorizon":"100;1;x"},{"id":"8:orgid:a","consumptionhorizon":"100;1;x","messageVisibilityTime":0},{"id":"8:orgid:b","consumptionhorizon":"50;1;x"}]}"#).unwrap();
+        let h: serde_json::Value = serde_json::from_str(r#"{"consumptionhorizons":[{"id":"8:orgid:me","consumptionhorizon":"100;1;x"},{"id":"8:orgid:a","consumptionhorizon":"100;1;x","messageVisibilityTime":5},{"id":"8:orgid:b","consumptionhorizon":"50;1;x","messageVisibilityTime":5},{"id":"8:orgid:gone","consumptionhorizon":"100;1;x","messageVisibilityTime":5},{"id":"8:orgid:novis","consumptionhorizon":"100;1;x"}]}"#).unwrap();
+        let members: Vec<String> = ["me", "a", "b", "novis", "off"]
+            .iter()
+            .map(|m| format!("8:orgid:{m}"))
+            .collect();
+        // Read by 1 of 4: b hasn't got to it, novis has no visibility time
+        // (Teams skips it), off has no horizon (read receipts off) but is
+        // counted, gone left the chat.
         assert_eq!(
-            readers_from(&h, "8:orgid:me", 80),
-            (vec!["8:orgid:a".to_string()], 2)
+            readers_from(&h, "8:orgid:me", &members, 80),
+            (vec!["8:orgid:a".to_string()], 4)
         );
     }
 }

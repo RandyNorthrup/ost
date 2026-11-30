@@ -630,6 +630,10 @@ pub mod qobject {
         /// Chat ▸ Reminders: your reminders (quick_views::ReminderItem
         /// rows, open ones first), "" until read.
         #[qproperty(QString, reminders_json)]
+        /// The message actions you used, most recent first (Teams' usage
+        /// keys from the apps usage's appActions): a JSON array, "" until
+        /// read. The message menus sort their secondary items by it.
+        #[qproperty(QString, message_action_usage_json)]
         /// The open chat's newest pinned message for Teams' pinned banner:
         /// `{id, sender, sender_mri, text, time, count}`, or "".
         #[qproperty(QString, pinned_json)]
@@ -676,8 +680,8 @@ pub mod qobject {
         /// Unsent drafts, newest first: [{id, name, text, time, peerMri}].
         #[qproperty(QString, drafts_json)]
         /// Bumped when Teams pushes a change to your followed threads
-        /// (48:threads) or saved messages (48:saved): the chat list's Quick
-        /// views count them again.
+        /// (48:threads), saved messages (48:saved) or mentions (48:mentions):
+        /// the chat list's Quick views count them again.
         #[qproperty(i32, quick_views_version)]
         /// The Activity feed (ActivityItem list, newest first).
         #[qproperty(QString, activity_json)]
@@ -2801,6 +2805,14 @@ pub mod qobject {
         /// banner.
         #[qinvokable]
         fn load_reminders(self: Pin<&mut Backend>);
+        /// Read which message actions you used (messageActionUsageJson).
+        #[qinvokable]
+        fn load_message_action_usage(self: Pin<&mut Backend>);
+        /// A message menu item was picked: record it where Teams does
+        /// (Teams' own action id, such as "share-to-outlook"), so both
+        /// order the menus' secondary items alike.
+        #[qinvokable]
+        fn record_message_action(self: Pin<&mut Backend>, action_id: &QString);
         /// A Reminders row's actions, by its message: set (or move) the
         /// due time, mark it completed, or remove it.
         #[qinvokable]
@@ -4320,6 +4332,7 @@ pub struct BackendRust {
     message_readers_json: QString,
     toast_json: QString,
     reminders_json: QString,
+    message_action_usage_json: QString,
     /// Reminders already due at the last read (no second banner), and
     /// when each was last set here (Teams skips a banner within 60 s).
     reminders_due_seen: HashSet<String>,
@@ -21536,8 +21549,12 @@ impl qobject::Backend {
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
             self.as_mut().load_activity();
         }
-        // Followed threads and Saved changed: the list's Quick views recount.
-        if ids.iter().any(|i| i == "48:threads" || i == "48:saved") {
+        // Followed threads, Saved or Mentions changed: the list's Quick
+        // views recount.
+        if ids
+            .iter()
+            .any(|i| i == "48:threads" || i == "48:saved" || i == "48:mentions")
+        {
             let v = self.rust().quick_views_version.wrapping_add(1);
             self.as_mut().set_quick_views_version(v);
         }
@@ -26292,6 +26309,57 @@ impl qobject::Backend {
         });
     }
 
+    pub fn load_message_action_usage(self: Pin<&mut Self>) {
+        if self.rust().personal_account {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::compose_apps::action_usage(&client).await
+            }
+            .await;
+            match result {
+                Ok(keys) => {
+                    let json = serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into());
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut()
+                            .set_message_action_usage_json(QString::from(json.as_str()));
+                    });
+                }
+                Err(e) => tracing::debug!("message action usage unavailable: {}", short_error(&e)),
+            }
+        });
+    }
+
+    pub fn record_message_action(mut self: Pin<&mut Self>, action_id: &QString) {
+        let id = action_id.to_string();
+        if id.is_empty() || self.rust().personal_account {
+            return;
+        }
+        // Shown at once: the picked action first.
+        let mut keys: Vec<String> =
+            serde_json::from_str(&self.rust().message_action_usage_json.to_string())
+                .unwrap_or_default();
+        keys.retain(|k| k != &id);
+        keys.insert(0, id.clone());
+        keys.truncate(75);
+        let json = serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into());
+        self.as_mut()
+            .set_message_action_usage_json(QString::from(json.as_str()));
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::compose_apps::record_action_usage(&client, &id).await
+            }
+            .await;
+            if let Err(e) = result {
+                tracing::debug!("message action usage not recorded: {}", short_error(&e));
+            }
+        });
+    }
+
     pub fn load_reminders(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -28564,6 +28632,8 @@ impl qobject::Backend {
                 op.as_str(),
                 "quick-saved"
                     | "quick-followed"
+                    | "quick-mentions"
+                    | "quick-mention-read"
                     | "quick-unsave"
                     | "quick-unfollow"
                     | "notify-tagged"
@@ -29167,6 +29237,16 @@ impl qobject::Backend {
                         api::msgactions::set_saved(&client, &f("thread"), &f("chain"), &f("message"), false).await?;
                         Ok(serde_json::Value::Null)
                     }
+                    // Quick views ▸ Mentions (Teams' 48:mentions); read
+                    // {record, activity, read}: the record's isread and its
+                    // Activity record's, as Teams keeps them in step.
+                    "quick-mentions" => Ok(serde_json::to_value(api::quick_views::mentions(&client).await?)?),
+                    "quick-mention-read" => {
+                        let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
+                        let f = |k: &str| a[k].as_str().unwrap_or_default().to_string();
+                        api::quick_views::set_mention_read(&client, &f("record"), &f("activity"), a["read"].as_bool().unwrap_or(true)).await?;
+                        Ok(serde_json::json!({ "record": f("record"), "read": a["read"] }))
+                    }
                     "quick-unfollow" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
                         let f = |k: &str| a[k].as_str().unwrap_or_default().to_string();
@@ -29512,7 +29592,7 @@ impl qobject::Backend {
                     }
                     return;
                 }
-                if !matches!(op.as_str(), "notify-load" | "email" | "email-senders" | "email-remove" | "posts-at-top" | "posts-at-bottom" | "moderation-load" | "moderation" | "channel-settings-load" | "channel-settings" | "moderator-search" | "moderators" | "team-members-load" | "add-member-search" | "group-people" | "add-members" | "tags-load" | "tag-members" | "tag-member-search" | "tag-create" | "tag-update" | "tag-delete" | "tag-restore" | "tag-add-members" | "tag-remove-members" | "team-roster" | "team-membership" | "join-requests" | "join-answer" | "team-settings-load" | "team-settings" | "team-tag-settings" | "team-code" | "team-apps" | "team-app-remove" | "team-webhook" | "channel-add-members" | "analytics" | "cross-team-analytics" | "invitations" | "chat-apps" | "chat-app-remove" | "meeting-chat-report-info" | "notify-tagged" | "notify-on" | "notify-off" | "quick-saved" | "quick-followed" | "quick-unsave" | "quick-unfollow" | "team-templates" | "team-template" | "my-groups" | "teams-suggested" | "teams-find" | "channel-meetings" | "channel-audience" | "channel-organizers") {
+                if !matches!(op.as_str(), "notify-load" | "email" | "email-senders" | "email-remove" | "posts-at-top" | "posts-at-bottom" | "moderation-load" | "moderation" | "channel-settings-load" | "channel-settings" | "moderator-search" | "moderators" | "team-members-load" | "add-member-search" | "group-people" | "add-members" | "tags-load" | "tag-members" | "tag-member-search" | "tag-create" | "tag-update" | "tag-delete" | "tag-restore" | "tag-add-members" | "tag-remove-members" | "team-roster" | "team-membership" | "join-requests" | "join-answer" | "team-settings-load" | "team-settings" | "team-tag-settings" | "team-code" | "team-apps" | "team-app-remove" | "team-webhook" | "channel-add-members" | "analytics" | "cross-team-analytics" | "invitations" | "chat-apps" | "chat-app-remove" | "meeting-chat-report-info" | "notify-tagged" | "notify-on" | "notify-off" | "quick-saved" | "quick-followed" | "quick-mentions" | "quick-mention-read" | "quick-unsave" | "quick-unfollow" | "team-templates" | "team-template" | "my-groups" | "teams-suggested" | "teams-find" | "channel-meetings" | "channel-audience" | "channel-organizers") {
                     this.as_mut().load_teams();
                 }
             });

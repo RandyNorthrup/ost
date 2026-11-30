@@ -197,7 +197,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   - the newest own message that has been seen → `seen` (1:1) or `seenByEveryone` (group).
   - Every other own message gets `none`, meaning **no icon**.
   - Pending messages show `sending`/`retrying`, scheduled ones `scheduled`, failed ones `failed`.
-- **Seen rule**: `arrival ≤ min(other members' consumptionhorizon first field) && arrival ≥ max(their messageVisibilityTime)`. It is evaluated only once every other member has a horizon.
+- **Seen rule**: `arrival ≤ min(other members' consumptionhorizon first field) && arrival ≥ max(their messageVisibilityTime)`. It is evaluated only once every other member has a horizon (298781 `a`): the horizons are those of the chat's current members other than you, and when there are fewer of them than the other members ("consumption horizons mismatch with members"), nothing is Seen. A member with read receipts off publishes no horizon, so such a group chat shows Sent, never Seen by everyone (TASK-0405, audit C-16: "Release planning" has 3 members and 2 horizons). A horizon counts only with a `messageVisibilityTime` and is parsed as Teams does (three fields, the first two numbers, else 0). OST reads the members from the chat service (`/v1/threads/{id}`) or its last copy of them.
 
 | status | tooltip | icon (12px; 16px ≥480; `--colorBrandForeground1`) |
 |---|---|---|
@@ -529,6 +529,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
    - With `enableAppActionsUsageRendering` (live true), the secondary list (1st-party items passing `shouldRender`, plus app/message-extension actions) is **sorted by the user's recent action usage**.
    - The sort is a stable `sortBy` on the usage index (944309 `q$`), so items never used keep registry order. `report-a-concern` is excluded from sorting.
    - Every click is recorded with a GraphQL usage mutation (`enableAppActionsUsageRecording`).
+   - Where it lives (TASK-0405, audit C-15): the worker's apps usage manager keeps an LRU of actions and syncs it to the middle tier's apps usage (`GET/POST {mt}/beta/users/apps/usage`, `value.appActions`, most recent first, 75 kept): Teams' own actions as `{"actionId": "share-to-outlook"}`, an app's with its `appId` (sort key `appId/actionId`). Every item click records its registry id (core items too: "delete", "pin", "forward", "save", "reminder" for Remind me's submenu, "report-a-concern"…). ost-test1's list on 2026-11-30 began with share-to-outlook, so its menus show **Share to Outlook, Mark as unread**; OST Test 2's (reminder, save) keeps Mark as unread first. OST reads the list at sign-in, sorts the same way and records its own picks there (MessageHost `sortByUsage` / `recordAction`), so both clients agree. In chats, Translate's slot moves with it (it shows nothing; the Translation submenu follows the L1 items), and what falls past the first three goes under More actions.
 4. **Chats only**: when `allowUserTranslation` and (`enableTranslationOverflowMenuV2` with the message already translated, or `enableTranslationIntelligentSuggestions`; both live true), a **"Translation"** submenu (opens on hover) replaces the plain Translate item. Its items (339225), in order:
    - "Translate" or "See original message ({{originalLanguage}})"
    - "Turn on auto-translation" (chat, auto off, message not in the preferred language)
@@ -1585,7 +1586,7 @@ Menu items show the shortcut text; hover-bar buttons expose it through `aria-key
 - [ ] Timestamp formats (Today hidden, Yesterday, weekday under 7 days, d/m, d/m/yy) and their tooltips.
 - [ ] Date divider only on day change (none at the top in comfy); bold brand "Last read" divider; Jump to last read / New messages buttons.
 - [ ] Edited label with "Edited {{editTime}}" tooltip; deleted tombstone with Undo; Sending/Failed states with Retry/Edit/Delete; IMPORTANT/URGENT labels.
-- [ ] Read receipt icon only on the newest sent and newest seen own message; seen rule from consumption horizons; only for 2–20 members.
+- [ ] Read receipt icon only on the newest sent and newest seen own message; seen rule from consumption horizons; only for 2–20 members. (Seen only when every other member has a horizon: TASK-0405.)
 - [ ] Typing indicator text forms, 22 s timeout, sending throttled to once per 20 s, hidden above 20 members and in channels.
 - [ ] Every control-message template in §9, including the bold call duration and the missed-call rule.
 - [ ] Channel post: subject, "Open N replies from …" summary (no singular), collapsed "Reply" compose, "Post in channel".

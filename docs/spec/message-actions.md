@@ -317,10 +317,10 @@ content-type: application/json
 - Data (629737 `Ao`):
   - `chat(convId){memberIds, substrateGroupId, tenantId}`.
   - `membersConsumptionHorizon(convId)` (cache-and-network; `GET {chatsvc}/v1/threads/{id}/consumptionhorizons`, composer spec §7).
-- **Who has read** (298781 `F`):
-  - Members other than me, filtered to current `memberIds`.
+- **Who has read** (298781 `F`; TASK-0405 reads the members as Teams does):
+  - Members other than me, filtered to current `memberIds`; a horizon counts only with a `messageVisibilityTime`.
   - A member has read when `messageArrival ≤ consumptionhorizon.originalArrivalTime` (the first `;` field) **and** `messageArrival ≥ messageVisibilityTime`.
-  - `total` = member count minus me.
+  - `total` = member count minus me (a member without a horizon, read receipts off, still counts: "Read by 1 of 2" in a 3-person chat).
   - The list keeps the order of the horizons response.
 - Names: batch user lookup (`po.n_`, area `messageReadReceipt`, shared-channel aware). The fallback is "Unknown user".
 - Item:

@@ -280,6 +280,97 @@ pub fn bump_usage(usage: &mut Value, app_id: &str, now: &str) {
     }
 }
 
+/// The message actions you used, most recent first, as keys of Teams'
+/// usage sort (944309 `l`): `appId/actionId` for an app's action, the bare
+/// id for Teams' own ("share-to-outlook", "unread", …), from the apps
+/// usage's `appActions` (an LRU list Teams writes on every menu click).
+pub fn action_usage_keys(usage: &Value) -> Vec<String> {
+    usage
+        .get("appActions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let action = e.get("actionId").and_then(Value::as_str)?;
+            Some(match e.get("appId").and_then(Value::as_str) {
+                Some(app) if !app.is_empty() => format!("{app}/{action}"),
+                _ => action.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Your message actions' usage (the middle tier's apps usage, shared with
+/// Teams): the keys of [`action_usage_keys`].
+pub async fn action_usage(client: &TeamsClient) -> Result<Vec<String>> {
+    let (base, token) = super::tabs::middle_tier(client).await?;
+    let v: Value = client
+        .http()
+        .get(format!("{base}/beta/users/apps/usage"))
+        .bearer_auth(&token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(action_usage_keys(v.get("value").unwrap_or(&Value::Null)))
+}
+
+/// `usage` with Teams' own message action `action_id` used now: first in
+/// `appActions` as `{"actionId": …}` (Teams' entry for its own actions),
+/// once, the list kept to 75.
+pub fn bump_action(usage: &mut Value, action_id: &str) {
+    if !usage.is_object() {
+        *usage = json!({});
+    }
+    let mut list: Vec<Value> = usage
+        .get("appActions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    list.retain(|e| {
+        !(e.get("actionId").and_then(Value::as_str) == Some(action_id)
+            && e.get("appId")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty))
+    });
+    list.insert(0, json!({ "actionId": action_id }));
+    list.truncate(75);
+    usage["appActions"] = json!(list);
+}
+
+/// Record a click on one of Teams' own message actions where Teams keeps
+/// it (recordAppActionUsage → the apps usage's `appActions`), so the
+/// menus order their secondary items the same in OST and Teams.
+pub async fn record_action_usage(client: &TeamsClient, action_id: &str) -> Result<()> {
+    let (base, token) = super::tabs::middle_tier(client).await?;
+    let url = format!("{base}/beta/users/apps/usage");
+    let v: Value = client
+        .http()
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let mut usage = v
+        .get("value")
+        .filter(|x| x.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    bump_action(&mut usage, action_id);
+    client
+        .http()
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&usage)
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
+}
+
 /// A bot is addressed by its id only (no `28:` in the path).
 fn plain_bot(bot: &str) -> bool {
     !bot.is_empty() && bot.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -436,6 +527,44 @@ mod tests {
                 "Viva Learning"
             ]
         );
+    }
+
+    #[test]
+    fn action_usage_is_teams_lru() {
+        // ost-test1's apps usage on 2026-11-30 (Share to Outlook used last).
+        let mut u = json!({"appActions": [{"actionId": "share-to-outlook"}, {"actionId": "delete"}, {"actionId": "report-a-concern"}, {"appId": "app1", "actionId": "doit"}], "apps": ["a"]});
+        assert_eq!(
+            action_usage_keys(&u),
+            [
+                "share-to-outlook",
+                "delete",
+                "report-a-concern",
+                "app1/doit"
+            ]
+        );
+        bump_action(&mut u, "unread");
+        bump_action(&mut u, "delete");
+        assert_eq!(
+            action_usage_keys(&u),
+            [
+                "delete",
+                "unread",
+                "share-to-outlook",
+                "report-a-concern",
+                "app1/doit"
+            ]
+        );
+        assert_eq!(u["appActions"][0], json!({"actionId": "delete"}));
+        // An app's action of the same name is a different entry.
+        bump_action(&mut u, "doit");
+        assert_eq!(action_usage_keys(&u).len(), 6);
+        assert_eq!(u["apps"], json!(["a"]));
+        let mut many = json!({"appActions": (0..80).map(|k| json!({"actionId": k.to_string()})).collect::<Vec<_>>()});
+        bump_action(&mut many, "x");
+        assert_eq!(many["appActions"].as_array().unwrap().len(), 75);
+        let mut empty = Value::Null;
+        bump_action(&mut empty, "save");
+        assert_eq!(action_usage_keys(&empty), ["save"]);
     }
 
     #[test]

@@ -7,8 +7,11 @@ import QtQuick.Controls.Basic
 // - The title (16/22 bold) at 32, 19; the filter pills (12/16, 23.3 tall,
 //   4 apart) 69.5 down: Unread, Channels, Chats (Followed threads) or
 //   Channels, Chats (Saved).
-// - Rows from 104.8, the picture (36, radius 4; the chat's or the team's)
-//   at 32 and, 48 after it:
+// - Rows are Teams' message-slice-cards (TASK-0405, Teams web 2026-11-30):
+//   the list 101 down, its first card 2 under that, cards 16 in and 348
+//   wide with no gap; the place's picture (36, 14 down: a channel's team,
+//   radius 4; a 1:1 chat's person; a group chat's merged picture) at 32
+//   and, 48 after it:
 //   - Followed threads: the channel (14/20) and "· N replies" (12/16
 //     #424242), the time at the right (12, #424242); the root post's line
 //     (12/16 #424242: its subject, else its preview; a deleted post's or a
@@ -17,11 +20,13 @@ import QtQuick.Controls.Basic
 //     (700) with a 4 px #242424 dot 22 in, its bottom on the root line's top;
 //     TASK-0272); then the newest reply: its writer's 20 px picture,
 //     "Name: text" (14/20, up to two lines).
-//   - Saved: the chat or channel (14/20); then the writer's picture and
-//     "Name: text" (14/20, up to two lines); Unsave this message (filled
-//     bookmark) and More options at the right.
-//   Followed threads shows Unfollow thread and More options on hover in the
-//   time's place.
+//   - Saved: the chat or channel (14/20) and the time; then the writer's
+//     picture and "Name: text" (14/20, up to two lines; a 1:1 chat's
+//     message from the other person without them, Teams' DIRECT_MESSAGE).
+//   The time is Teams' slice time (Theme.sliceStamp: today's time, else
+//   month/day). On hover, and on the row with the keyboard while the list
+//   has focus (the first one when it opens), Unsave this message or
+//   Unfollow thread and More options take the time's place.
 // - Until something is picked: Teams' picture (192, centred in the rest)
 //   and "When you select a thread, it'll show up here" / "When you select a
 //   saved item, it'll show up here." (16 bold) 212 under its top.
@@ -123,15 +128,21 @@ Rectangle {
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === id); if (c) return { team: t, name: c.general ? qsTr("General") : c.name } }
         return null
     }
-    function titleOf(i) { if (!i.channel) return i.topic; const c = channelOf(i.thread_id); return c ? c.name : i.topic }
-    function stamp(t) {
-        const d = new Date(t), now = new Date()
-        const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
-        if (days === 0) return theme.time(d)
-        if (days === 1) return qsTr("Yesterday")
-        if (days > 1 && days < 7) return theme.fmtDate(d, "dddd")
-        return theme.dateNoYear(d)
+    /// The chat list's chats (names, pictures, presence).
+    property var chats: []
+    function chatOf(id) { return (root.chats || []).find(c => c.id === id) || null }
+    function isMeeting(id) { const c = chatOf(id); return !!c && !!c.meeting || (id || "").indexOf("19:meeting_") === 0 }
+    // A 1:1 chat (Teams' DIRECT_MESSAGE card).
+    function direct(i) { if (i.channel) return false; const c = chatOf(i.thread_id); return c ? !!c.peerMri && c.isGroup !== true : (i.thread_id || "").endsWith("@unq.gbl.spaces") }
+    // The card's place: the channel, the chat's name (a 1:1 chat's is the
+    // person's), else the record's topic or sender.
+    function titleOf(i) {
+        if (i.channel) { const c = channelOf(i.thread_id); return c ? c.name : i.topic }
+        const chat = chatOf(i.thread_id)
+        return chat && chat.name ? chat.name : i.topic || (direct(i) ? i.sender : "")
     }
+    // Teams' slice time: today's time, else month/day (Theme.sliceStamp).
+    function stamp(t) { return theme.sliceStamp(t) }
     function esc(t) { return (t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
 
     Rectangle {
@@ -191,7 +202,9 @@ Rectangle {
         }
         ListView {
             id: list
-            y: 104.8 - 12
+            // (Teams' list starts 101 down and its first card 2 under that;
+            // the rows below are its cards, their offsets the card's.)
+            y: 101 + 2
             width: parent.width - 1; height: parent.height - y
             clip: true
             model: root.shown
@@ -200,9 +213,21 @@ Rectangle {
             delegate: Item {
                 id: row
                 required property var modelData
+                required property int index
                 readonly property bool sel: root.selectedKey === root.key(modelData)
                 readonly property var ch: modelData.channel ? root.channelOf(modelData.thread_id) : null
-                readonly property real bodyY: root.followed ? 52.7 : 30.7
+                readonly property real bodyY: root.followed ? 54 : 32
+                // Teams' layout of a chat's card (its gridLayoutType): a 1:1
+                // chat's (DIRECT_MESSAGE) shows the person, and someone
+                // else's message there has no "Name: ".
+                readonly property bool dm: root.direct(modelData)
+                readonly property var chat: root.chatOf(modelData.thread_id)
+                readonly property bool meetingChat: !modelData.channel && !dm && root.isMeeting(modelData.thread_id)
+                // Teams shows the actions on hover and on the row the
+                // keyboard is on while the list has focus (its focused
+                // row: the first one when the view opens).
+                readonly property bool actions: rh.hovered || rowMenu.opened
+                    || root.activeFocus && (keys.focusKey ? keys.focusKey === root.key(modelData) : index === 0)
                 readonly property bool rem: root.reminders
                 // A channel message's reminder: laid out as a Followed
                 // threads row (the channel, a reply's post, the sender line).
@@ -218,16 +243,16 @@ Rectangle {
                     if (root.followed) backend.channelAction("quick-unfollow", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain }))
                     else backend.channelAction("quick-unsave", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain, message: row.modelData.message_id }))
                 }
-                width: list.width; height: rem ? chipY + 20 + 15 + 4 : bodyY + body.height + 14.6
+                width: list.width; height: rem ? chipY + 20 + 15 + 4 : bodyY + body.height + 15.3
                 Rectangle {
                     id: hcFill1
-                    x: 8; width: parent.width - 16; height: parent.height - 4; radius: theme.radius
+                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
                     color: row.sel ? theme.selected : rh.hovered ? theme.pane : "transparent"
                 }
                 Rectangle {
                     visible: keys.ringOn(row.modelData)
                     z: 2
-                    x: 8; width: parent.width - 16; height: parent.height - 4; radius: theme.radius
+                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
                     color: "transparent"; border.width: 2; border.color: theme.text
                 }
                 // Followed threads: an unread thread's 4 px dot left of the
@@ -235,21 +260,29 @@ Rectangle {
                 Rectangle {
                     objectName: "followedUnreadDot"
                     visible: root.followed && row.modelData.unread === true
-                    x: 22; y: 28; width: 4; height: 4; radius: 2
+                    x: 22; y: 30; width: 4; height: 4; radius: 2
                     color: theme.onFill(hcFill1, theme.text)
                 }
+                // The place's picture: a channel's team (square), a 1:1 chat's
+                // person, a group chat's merged picture as the chat list
+                // shows it (a meeting chat's glyph).
                 Avatar {
+                    objectName: "quickPlacePicture"
                     visible: !row.rem || row.remCh
-                    x: 32; y: 12; size: 36; square: !!row.modelData.channel; squareRadius: 4
-                    name: row.ch ? row.ch.team.name : (row.modelData.topic || "?")
+                    x: 32; y: 14; size: 36; square: !!row.modelData.channel; squareRadius: 4
+                    name: row.ch ? row.ch.team.name : (root.titleOf(row.modelData) || "?")
                     initialsText: row.ch ? (row.ch.team.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase() : ""
-                    photoId: row.ch ? "team:" + row.ch.team.id : ""
-                    group: !row.modelData.channel
+                    photoId: row.ch ? "team:" + row.ch.team.id
+                        : row.dm ? (row.chat && row.chat.peerMri ? row.chat.peerMri : "")
+                        : !row.modelData.channel && !row.meetingChat ? "chat:" + row.modelData.thread_id : ""
+                    group: !row.modelData.channel && !row.dm
+                    meeting: row.meetingChat
+                    presence: row.dm && row.chat ? row.chat.presence || "" : ""
                 }
                 Row {
                     visible: !row.rem || row.remCh
-                    x: 80; y: row.rem ? 12 : 10; spacing: 6
-                    Text { text: root.titleOf(row.modelData); font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal; width: Math.min(implicitWidth, root.paneWidth - 190, root.paneWidth - 80 - 32 - 64 - (repliesLabel.visible ? repliesLabel.implicitWidth + 6 : 0)); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
+                    x: 80; y: 12; spacing: 6
+                    Text { objectName: "quickPlace"; text: root.titleOf(row.modelData); font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal; width: Math.min(implicitWidth, root.paneWidth - 190, root.paneWidth - 80 - 32 - 64 - (repliesLabel.visible ? repliesLabel.implicitWidth + 6 : 0)); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
                     Text {
                         id: repliesLabel
                         visible: root.followed
@@ -258,9 +291,11 @@ Rectangle {
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.textStrong)
                     }
                 }
+                // The time (Theme.sliceStamp), where the actions go.
                 Text {
-                    visible: root.followed && !rh.hovered
-                    anchors.right: parent.right; anchors.rightMargin: 32; y: 10
+                    objectName: "quickTime"
+                    visible: !row.rem && !row.actions
+                    anchors.right: parent.right; anchors.rightMargin: 32; y: 13
                     text: root.stamp(row.modelData.time)
                     font.family: theme.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.textStrong)
                 }
@@ -274,7 +309,7 @@ Rectangle {
                     readonly property string lineText: row.modelData.parent_subject || row.modelData.parent_preview || ""
                     readonly property Item iconItem: parentIcon
                     readonly property Item textItem: parentText
-                    x: 80; y: row.rem ? 33 : 32; width: parent.width - 80 - 32; height: 16
+                    x: 80; y: 33; width: parent.width - 80 - 32; height: 16
                     FluentIcon {
                         id: parentIcon
                         visible: parentLine.iconName !== ""
@@ -290,7 +325,7 @@ Rectangle {
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.textStrong)
                     }
                 }
-                Avatar { visible: !row.rem || row.remCh; x: 80; y: row.rem ? row.remTextY - 0.7 : row.bodyY + 1.8; size: 20; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
+                Avatar { visible: (!row.rem || row.remCh) && !(row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri); x: 80; y: row.rem ? row.remTextY - 0.7 : row.bodyY + 1.3; size: 20; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
                 // A chat message's reminder: who wrote it, the message (up to
                 // two lines) and the due chip.
                 Avatar { visible: row.rem && !row.remCh; x: 32; y: 14; size: 36; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
@@ -403,17 +438,18 @@ Rectangle {
                     x: 80; y: row.rem ? row.remTextY : row.bodyY + 2; width: parent.width - 80 - (row.rem ? 36 : 52)
                     // The writer's picture sits at the start of the first line
                     // (the name 28 in, as in Teams web 2026-11-27).
-                    text: "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.esc(row.modelData.sender) + ": " + root.esc(row.modelData.preview)
+                    text: row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? root.esc(row.modelData.preview)
+                        : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.esc(row.modelData.sender) + ": " + root.esc(row.modelData.preview)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                     color: theme.onFill(hcFill1, theme.text)
                 }
-                // Saved: Unsave and More options; Followed threads: on hover,
-                // Unfollow thread and More options.
+                // On hover (and the focused row): Unsave this message or
+                // Unfollow thread, and More options.
                 Row {
-                    visible: !row.rem && (!root.followed || rh.hovered)
-                    x: root.paneWidth - 88; y: 9.6; spacing: 8
+                    visible: !row.rem && row.actions
+                    x: root.paneWidth - 88; y: 10; spacing: 8
                     Rectangle {
                         id: hcFill2
                         width: 24; height: 23.3; radius: 4
@@ -430,12 +466,13 @@ Rectangle {
                         color: moreHover.hovered ? theme.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: rowMenu.open() }
+                        TapHandler { onTapped: rowMenu.openFor(hcFill3) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More options")
                         MenuPopup {
                             id: rowMenu
-                            y: parent.height + 4
+                            // End-aligned under the button (Teams' card menu).
+                            alignEnd: true
                             items: [{ key: "open", label: root.followed ? qsTr("Go to thread") : qsTr("Go to message") }, { key: "toggle", label: root.followed ? qsTr("Unfollow thread") : qsTr("Unsave this message") }]
                             onPicked: i => items[i].key === "open" ? root.openItem(row.modelData) : row.toggle()
                         }

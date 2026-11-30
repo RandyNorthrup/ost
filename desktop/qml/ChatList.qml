@@ -315,8 +315,8 @@ Rectangle {
     /// ({id, email}); loaded at start and after each change.
     property var notifyTagged: ({})
     readonly property bool signedIn: backend.signedIn
-    onSignedInChanged: if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); backend.loadReminders() }
-    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { backend.loadSettings(); backend.loadReminders() } }
+    onSignedInChanged: if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); backend.loadReminders(); backend.loadMessageActionUsage() }
+    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { backend.loadSettings(); backend.loadReminders(); backend.loadMessageActionUsage() } }
     Connections {
         target: backend
         function onChannelActionResultChanged() {

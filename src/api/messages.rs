@@ -5388,9 +5388,10 @@ pub async fn mark_read(
     Ok(())
 }
 
-/// How far the other members of a chat have read: the highest message id
-/// in anyone else's consumption horizon. Teams only publishes horizons for
-/// members who have read receipts on, so `None` also means "not shared".
+/// How far the other members of a chat have read (Teams' Seen rule over
+/// `/threads/{id}/consumptionhorizons` and the chat's members). Teams only
+/// publishes horizons for members who have read receipts on, so a member
+/// without one means "not shared": `None`, as Teams has it.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
@@ -5404,13 +5405,20 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
         .await
         .context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
-    if let Some(n) = serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v.get("consumptionhorizons")?.as_array().map(Vec::len))
-    {
-        rosters().lock().unwrap().insert(chat_id.to_string(), n);
+    let members = chat_member_ids(client, chat_id).await?;
+    rosters()
+        .lock()
+        .unwrap()
+        .insert(chat_id.to_string(), members.len());
+    Ok(peer_horizon(&text, &me, &members))
+}
+
+/// A chat's members' MRIs: the ones read last, else from the chat service.
+pub async fn chat_member_ids(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
+    match super::chat::known_member_ids(chat_id) {
+        Some(m) if !m.is_empty() => Ok(m),
+        _ => super::chat::thread_member_ids(client, chat_id).await,
     }
-    Ok(peer_horizon(&text, &me))
 }
 
 fn rosters() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
@@ -5419,8 +5427,7 @@ fn rosters() -> &'static std::sync::Mutex<std::collections::HashMap<String, usiz
     ROSTERS.get_or_init(Default::default)
 }
 
-/// How many members a chat had when its read horizons were last read
-/// (each member has one).
+/// How many members a chat had when its read horizons were last read.
 pub fn roster_size(chat_id: &str) -> Option<usize> {
     rosters().lock().unwrap().get(chat_id).copied()
 }
@@ -5429,48 +5436,90 @@ pub fn roster_size(chat_id: &str) -> Option<usize> {
 /// (`maxRosterSizeInGroupChatChatServiceLimit`, live 20).
 pub const MAX_ROSTER: usize = 20;
 
-/// When a message counts as Seen, by Teams' rule (module 434910): read
-/// by every other member, `arrival ≤ min(their horizons)`, and not before
-/// any member could see it, `arrival ≥ max(their messageVisibilityTime)`.
+/// When a message counts as Seen, by Teams' rule (module 434910 `Ln`):
+/// `arrival ≤ read_to` (the lowest of the other members' horizons) and
+/// `arrival ≥ visible_from` (the latest time any of them could see it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeenRule {
     pub read_to: u64,
     pub visible_from: u64,
 }
 
-/// Teams' Seen rule from a `/threads/{id}/consumptionhorizons` reply
-/// ("arrivalMs;timestampMs;clientMsgId" each). None when receipts don't
-/// apply: fewer than 2 or more than 20 members, or another member has no
-/// horizon yet.
-pub fn peer_horizon(json: &str, me: &str) -> Option<SeenRule> {
-    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+/// A consumption horizon's arrival time as Teams parses one (298781 `p`
+/// and `r`): "arrivalMs;timestampMs;clientMsgId", all three present and the
+/// first two numbers, else 0.
+pub fn horizon_arrival(h: &str) -> u64 {
+    match h.split(';').collect::<Vec<_>>().as_slice() {
+        [a, t, c] if !a.is_empty() && !c.is_empty() && t.parse::<f64>().is_ok() => {
+            a.parse::<u64>().unwrap_or(0)
+        }
+        _ => 0,
+    }
+}
+
+/// A member's `messageVisibilityTime` (a number, or one in a string).
+fn visibility_time(h: &serde_json::Value) -> u64 {
+    h.get("messageVisibilityTime")
+        .and_then(|t| {
+            t.as_u64()
+                .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
+        })
+        .unwrap_or(0)
+}
+
+/// The other current members' horizons (298781 `a`): `None` unless every
+/// other member has one (Teams logs "consumption horizons mismatch with
+/// members" and shows no Seen), as when someone has read receipts off.
+pub fn others_horizons<'a>(
+    v: &'a serde_json::Value,
+    me: &str,
+    members: &[String],
+) -> Option<Vec<&'a serde_json::Value>> {
     let all = v.get("consumptionhorizons")?.as_array()?;
-    if !(2..=MAX_ROSTER).contains(&all.len()) {
+    let member = |id: &str| members.iter().any(|m| m.eq_ignore_ascii_case(id));
+    let others: Vec<&serde_json::Value> = all
+        .iter()
+        .filter(|h| {
+            h.get("id")
+                .and_then(|i| i.as_str())
+                .is_some_and(|i| !i.eq_ignore_ascii_case(me) && member(i))
+        })
+        .collect();
+    let expected = members
+        .iter()
+        .filter(|m| !m.eq_ignore_ascii_case(me))
+        .count();
+    (others.len() == expected).then_some(others)
+}
+
+/// Teams' Seen rule from a `/threads/{id}/consumptionhorizons` reply and the
+/// chat's members (298781 `a` and `c`). None when receipts don't apply:
+/// fewer than 2 or more than 20 members, or another member has no horizon.
+/// Like Teams, a horizon counts only with a `messageVisibilityTime`.
+pub fn peer_horizon(json: &str, me: &str, members: &[String]) -> Option<SeenRule> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    if !(2..=MAX_ROSTER).contains(&members.len()) {
+        return None;
+    }
+    let others = others_horizons(&v, me, members)?;
+    if others.is_empty() {
         return None;
     }
     let mut read_to = u64::MAX;
     let mut visible_from = 0u64;
-    for h in all.iter().filter(|h| {
-        h.get("id")
-            .and_then(|i| i.as_str())
-            .is_some_and(|i| !i.eq_ignore_ascii_case(me))
-    }) {
-        let at: u64 = h
+    for h in others {
+        let vis = visibility_time(h);
+        let ch = h
             .get("consumptionhorizon")
             .and_then(|c| c.as_str())
-            .and_then(|c| c.split(';').next())
-            .and_then(|c| c.parse().ok())?;
-        read_to = read_to.min(at);
-        let vis = h
-            .get("messageVisibilityTime")
-            .and_then(|t| {
-                t.as_u64()
-                    .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
-            })
-            .unwrap_or(0);
+            .unwrap_or_default();
+        if vis == 0 || ch.is_empty() {
+            continue;
+        }
+        read_to = read_to.min(horizon_arrival(ch));
         visible_from = visible_from.max(vis);
     }
-    (read_to != u64::MAX).then_some(SeenRule {
+    Some(SeenRule {
         read_to,
         visible_from,
     })
@@ -7414,16 +7463,17 @@ mod tests {
 
     #[test]
     fn seen_follows_teams_rule() {
-        use super::{SeenRule, peer_horizon};
+        use super::{SeenRule, horizon_arrival, peer_horizon};
+        let ids = |l: &[&str]| l.iter().map(|m| format!("8:orgid:{m}")).collect::<Vec<_>>();
         // 1:1: the other member's horizon.
         let one = r#"{"consumptionhorizons":[
-            {"id":"8:orgid:me","consumptionhorizon":"900;1;a"},
-            {"id":"8:orgid:peer","consumptionhorizon":"500;1;b"}]}"#;
+            {"id":"8:orgid:me","consumptionhorizon":"900;1;a","messageVisibilityTime":10},
+            {"id":"8:orgid:peer","consumptionhorizon":"500;1;b","messageVisibilityTime":20}]}"#;
         assert_eq!(
-            peer_horizon(one, "8:orgid:me"),
+            peer_horizon(one, "8:orgid:me", &ids(&["me", "peer"])),
             Some(SeenRule {
                 read_to: 500,
-                visible_from: 0
+                visible_from: 20
             })
         );
         // Group: the lowest horizon among the others, the latest visibility.
@@ -7432,37 +7482,71 @@ mod tests {
             {"id":"8:orgid:b","consumptionhorizon":"800;1;b","messageVisibilityTime":100},
             {"id":"8:orgid:c","consumptionhorizon":"300;1;c","messageVisibilityTime":200}]}"#;
         assert_eq!(
-            peer_horizon(group, "8:orgid:me"),
+            peer_horizon(group, "8:orgid:me", &ids(&["me", "b", "c"])),
             Some(SeenRule {
                 read_to: 300,
                 visible_from: 200
             })
         );
-        // Someone without a horizon yet: no receipts.
-        let missing = r#"{"consumptionhorizons":[
-            {"id":"8:orgid:me","consumptionhorizon":"900;1;a"},
-            {"id":"8:orgid:b","consumptionhorizon":"800;1;b"},
-            {"id":"8:orgid:c"}]}"#;
-        assert_eq!(peer_horizon(missing, "8:orgid:me"), None);
+        // A member who left doesn't count.
+        assert_eq!(
+            peer_horizon(group, "8:orgid:me", &ids(&["me", "b"])),
+            Some(SeenRule {
+                read_to: 800,
+                visible_from: 100
+            })
+        );
+        // A member with no horizon (read receipts off), as in "Release
+        // planning" on 2026-11-30 (3 members, 2 horizons): Teams says Sent,
+        // not Seen by everyone.
+        let release = r#"{"consumptionhorizons":[
+            {"consumptionhorizon":"1795762637521;1796017061018;1795762637495","id":"8:orgid:me","messageVisibilityTime":1795624330010},
+            {"consumptionhorizon":"1795762637521;1795796485921;1795762637495","id":"8:orgid:b","messageVisibilityTime":1795624330010}]}"#;
+        assert_eq!(
+            peer_horizon(release, "8:orgid:me", &ids(&["me", "b", "c"])),
+            None
+        );
+        // A horizon without messageVisibilityTime is skipped (298781 `c`).
+        let novis = r#"{"consumptionhorizons":[
+            {"id":"8:orgid:b","consumptionhorizon":"800;1;b","messageVisibilityTime":100},
+            {"id":"8:orgid:c","consumptionhorizon":"300;1;c"}]}"#;
+        assert_eq!(
+            peer_horizon(novis, "8:orgid:me", &ids(&["me", "b", "c"])),
+            Some(SeenRule {
+                read_to: 800,
+                visible_from: 100
+            })
+        );
         // Only me, or more than 20 members: no receipts.
         assert_eq!(
             peer_horizon(
                 r#"{"consumptionhorizons":[{"id":"8:orgid:me","consumptionhorizon":"900;1;a"}]}"#,
-                "8:orgid:me"
+                "8:orgid:me",
+                &ids(&["me"])
             ),
             None
         );
         let big: Vec<String> = (0..21)
-            .map(|k| format!(r#"{{"id":"8:orgid:{k}","consumptionhorizon":"1;1;x"}}"#))
+            .map(|k| format!(r#"{{"id":"8:orgid:{k}","consumptionhorizon":"1;1;x","messageVisibilityTime":1}}"#))
             .collect();
+        let big_ids: Vec<String> = (0..21).map(|k| format!("8:orgid:{k}")).collect();
         assert_eq!(
             peer_horizon(
                 &format!(r#"{{"consumptionhorizons":[{}]}}"#, big.join(",")),
-                "8:orgid:0"
+                "8:orgid:0",
+                &big_ids
             ),
             None
         );
-        assert_eq!(peer_horizon("nonsense", "8:orgid:me"), None);
+        assert_eq!(
+            peer_horizon("nonsense", "8:orgid:me", &ids(&["me", "b"])),
+            None
+        );
+        // Teams' horizon parsing: three fields, the first two numbers.
+        assert_eq!(horizon_arrival("500;1;b"), 500);
+        assert_eq!(horizon_arrival("500;1"), 0);
+        assert_eq!(horizon_arrival("500;x;b"), 0);
+        assert_eq!(horizon_arrival("500;1;"), 0);
     }
 
     use super::*;

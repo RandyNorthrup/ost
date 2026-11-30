@@ -1144,6 +1144,7 @@ Rectangle {
     function closePickerForTest() { msgHost.reactionPicker.close() }
     function closeMessageMenuForTest() { msgHost.messageMenu.close() }
     function messageMenuForTest() { return msgHost.messageMenu }
+    function messageMenuItemsForTest(m, rightClick, context) { return msgHost.messageMenuItems(m, rightClick, context) }
     /// A message's hover bar, while its delegate exists.
     function hoverBarForTest(id) {
         for (let i = 0; i < list.count; i++) {
