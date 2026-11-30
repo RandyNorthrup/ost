@@ -110,6 +110,8 @@ Window {
                 onJoinTeam: win.openInMain("joinTeam", {})
                 onNewTeam: win.openInMain("newTeam", {})
                 onOpenCommunities: win.openInMain("communities", {})
+                // A community's page opens beside the main window's list.
+                onOpenCommunity: c => win.openInMain("community", c)
                 onOpenChatWindow: (id, name, photo, presence) => win.openInMain("chatWindow", { id: id, name: name, photo: photo, presence: presence })
             }
         }

@@ -102,6 +102,7 @@ Rectangle {
                 else if (r.type === "channel" && r.channel) out.push({ id: r.channel.id, name: r.channel.name })
                 // See more takes the keyboard too (Enter / Space shows more).
                 else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, name: "", seeMore: r.kind })
+                else if (r.type === "community" && r.community) out.push({ id: r.community.id, name: r.community.name, community: r.community })
             }
         }
         return out
@@ -113,7 +114,8 @@ Rectangle {
         let i = items.findIndex(x => x.id === (focusId || currentId))
         i = i < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, i + step))
         focusId = items[i].id
-        if (!enterToOpen && !items[i].seeMore) chatSelected(items[i].id, items[i].name)
+        if (!enterToOpen && items[i].community) openCommunity(items[i].community)
+        else if (!enterToOpen && !items[i].seeMore) chatSelected(items[i].id, items[i].name)
         const row = rowsForTest[focusId]
         if (row) {
             const y = row.mapToItem(listCol, 0, 0).y
@@ -124,6 +126,7 @@ Rectangle {
     function openFocused() {
         const it = navItems.find(x => x.id === focusId)
         if (it && it.seeMore) seeMore(it.seeMore)
+        else if (it && it.community) openCommunity(it.community)
         else if (it) chatSelected(it.id, it.name)
     }
     Keys.onUpPressed: moveFocus(-1)
@@ -1382,6 +1385,7 @@ Rectangle {
                 id: crFill
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
                 color: cr.selected ? theme.selected : (crHover.hovered ? theme.rowHover : "transparent")
+                border.color: theme.text; border.width: root.activeFocus && root.keyboardNav && root.focusId === cr.community.id ? 2 : 0
             }
             Avatar {
                 x: 32; y: 6
