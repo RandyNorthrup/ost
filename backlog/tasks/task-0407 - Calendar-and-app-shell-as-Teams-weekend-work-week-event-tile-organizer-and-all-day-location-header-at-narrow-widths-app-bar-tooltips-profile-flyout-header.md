@@ -8,7 +8,7 @@ status: Done
 assignee:
   - '@t407'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T07:40:00Z'
+updated_date: '2026-11-30T08:39:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -54,6 +54,8 @@ Research (2026-11-29, Teams on the web in my own headless Chrome on linuxlt and 
 Built: desktop/qml/calendar_layout.js (+ node tests desktop/tests/calendar_layout.test.mjs, 20 cases), CalendarView (work week start, tiles, all-day bars, toolbar overflow/labels/folding pane with overlay, "…" contents in toolbar order), AppRail tooltip as a ToolTip popup, TitleBar org line; harness --cal-narrow, --app-bar-test tip:<app>, STATUS org line; spec calendar.md, store.md, presence.md, desktop.md.
 
 Live (testpc1, OST under WSLg 1000x720 as ost-test1 next to Teams desktop 1024x720): --cal-narrow at 1280/1000/900 gave the same hidden items, labels, folded pane and tile lines as Teams (1280: Work week + Filter in "…"; 1000: pane folded, icons, Filter in "…", range and Work week clear; 900: Work week in "…"); week Nov 30 – Dec 4 with row 29–5; overlay pane; real hover shows "Calendar (Ctrl+3)" over the chat list; flyout "Secure Coast Netw…" bold 144 px.
+
+Follow-up (after #121): added calendar-today-20 (Fluent System Icons ic_fluent_calendar_today_20_regular, MIT, covered by icons/LICENSE and the icons/*.svg row in THIRD-PARTY-NOTICES); "Go to today" in "…" referenced it but it was missing. Today's icon now follows Outlook's toolbar (Teams' bundle, module 196896): CalendarTodayRegular while today is shown, ArrowLeft/ArrowRight toward it (ArrowUp/ArrowDown in Month), CalendarToday in Work week on a day off. Harness --cal-narrow-today.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

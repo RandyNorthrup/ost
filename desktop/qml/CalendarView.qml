@@ -381,6 +381,19 @@ Item {
                 : [{ key: "meet", w: meetRow.naturalWidth, p: 3 }, { key: "new", w: newRow.naturalWidth, p: 3 }])
     readonly property var toolbarHidden: CalLayout.overflowKeys(bar.width - 18 - (paneInline ? 0 : 1) - (copilotOpen ? copilotWidth - 2 : 0) - CalLayout.OVERFLOW_PADDING, toolbarItems, 32)
     function toolbarShows(key) { return toolbarHidden.indexOf(key) < 0 }
+    /// Today's icon, on the button and in "…" (Outlook's toolbar, read from
+    /// Teams' bundle 2026-11-29): CalendarToday while today is shown; an
+    /// arrow toward it otherwise (left / right, up / down in Month). In
+    /// Work week on a day off it stays CalendarToday.
+    readonly property string todayIcon: {
+        const t = midnight(now)
+        const a = monthView ? new Date(focusMonth.getFullYear(), focusMonth.getMonth(), 1) : start
+        const b = monthView ? new Date(focusMonth.getFullYear(), focusMonth.getMonth() + 1, 1) : dayAt(days)
+        const workDay = view !== "workweek" || [1, 2, 3, 4, 5].indexOf(t.getDay()) >= 0
+        if (monthView) return t < a ? "arrow-up-20" : t >= b ? "arrow-down-20" : "calendar-today-20"
+        if (!workDay) return "calendar-today-20"
+        return t < a ? "arrow-left-20" : t >= b ? "arrow-right-20" : "calendar-today-20"
+    }
     readonly property bool filterInline: toolbarShows("filter")
     /// Copilot's pane in the calendar (Teams' "Chat with Copilot").
     property bool copilotOpen: false
@@ -498,7 +511,7 @@ Item {
             hidden: toolbarHidden, today: r(todayBtn), range: range, view: viewB, overlap: !!(range && viewB && range[0] + range[1] > viewB[0]),
             rows: [Math.round(leftRow.mapToItem(root, 0, 0).x + leftRow.width), Math.round(rightRow.mapToItem(root, 0, 0).x)],
             start: theme.fmtDate(start, "yyyy-MM-dd ddd"), weekRow: theme.fmtDate(sundayOf(start), "yyyy-MM-dd"), rangeLabel: rangeLabel,
-            more: moreMenuItems.filter(x => !x.separator).map(x => x.label), tiles: tiles, bars: bars })
+            more: moreMenuItems.filter(x => !x.separator).map(x => x.label + (x.icon ? " [" + x.icon + "]" : "")), todayIcon: todayIcon, tiles: tiles, bars: bars })
     }
     function filterStateForTest() { return JSON.stringify({ inline: filterInline, applied: filterApplied, map: filterMap, shown: shown.length, events: events.length, timeScale: timeScale, hourHeight: hourHeight, numDays: numDays, days: days, views: savedViews.map(v => v.viewName + ":" + v.id), current: currentViewId, categories: categories.length, bar: bar.width }) }
 
@@ -1517,7 +1530,7 @@ Item {
             NavButton { visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
             Rectangle { visible: !leftRow.narrow; width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.dividerSoft }
             // Under 1000 px Today is its icon (Teams' hide-text rule).
-            BarButton2 { id: todayBtn; visible: root.toolbarShows("today"); icon: "calendar-ltr-20"; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
+            BarButton2 { id: todayBtn; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
             BarButton2 {
@@ -2951,7 +2964,7 @@ Item {
         // range, the view, Filter, a divider, New (split)), then Share,
         // Print, Calendar settings.
         const hidden = k => !toolbarShows(k)
-        if (hidden("today")) out.push({ label: qsTr("Go to today"), icon: "calendar-today-20", act: "today" })
+        if (hidden("today")) out.push({ label: qsTr("Go to today"), icon: todayIcon, act: "today" })
         if (hidden("nav")) out.push(
             { label: monthView ? qsTr("Go to previous month") : view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week"), icon: "chevron-left-20", act: "prev" },
             { label: monthView ? qsTr("Go to next month") : view === "day" ? qsTr("Go to next day") : qsTr("Go to next week"), icon: "chevron-right-20", act: "next" })
