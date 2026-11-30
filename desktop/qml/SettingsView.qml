@@ -1956,7 +1956,8 @@ Rectangle {
                             const want = peopleLists.mris.filter(m => !peopleLists.names[m])
                             if (want.length) backend.resolveNames(JSON.stringify(want))
                         } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.ok) peopleLists.load()
-                        else if ((r.op === "people-list-add" || r.op === "people-list-remove") && !r.ok) backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                        // (the Calls history's Block fails silently, as Teams')
+                        else if ((r.op === "people-list-add" || r.op === "people-list-remove") && !r.ok && peopleLists.visible) backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
                     }
                 }
                 Column {

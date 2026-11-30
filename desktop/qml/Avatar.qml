@@ -25,11 +25,16 @@ Rectangle {
     /// The glyph's size: 16 in lists and cards, 32 (filling it) in the
     /// chat header.
     property int meetingGlyph: 16
+    /// A phone number (a 4: person): Teams' picture for one, the Person 20
+    /// glyph in white on mediumturquoise (#48D1CC), the glyph 20/32 of the
+    /// avatar (its data: SVG has viewBox -6 -6 32 32), the same for every
+    /// number and theme (read in Teams 26304's Calls app, 2026-11-29).
+    property bool phone: false
     /// Teams take initials from the first two words of a team's name.
     property string initialsText: ""
     // Ask only once the name is known: Teams draws the initials picture
     // from it for people without a photo.
-    readonly property bool canAsk: photoId.length > 0 && name.length > 0 && name !== "?"
+    readonly property bool canAsk: !phone && photoId.length > 0 && name.length > 0 && name !== "?"
     property string photo: canAsk ? backend.photoFor(photoId, name) : ""
     onCanAskChanged: photo = canAsk ? backend.photoFor(photoId, name) : ""
     onPhotoIdChanged: photo = canAsk ? backend.photoFor(photoId, name) : ""
@@ -117,7 +122,7 @@ Rectangle {
     property bool ring: true
     readonly property bool hc: theme.highContrast && !square && ring
     readonly property real hcInset: hc && !meeting ? 2 : 0
-    color: hc ? "#000000" : meeting ? "#C5CBFA" : pic.shown ? photoBackground : group ? "#949494" : colorful ? fluentColors[0] : swatches[hue]
+    color: hc ? "#000000" : meeting ? "#C5CBFA" : phone ? "#48D1CC" : pic.shown ? photoBackground : group ? "#949494" : colorful ? fluentColors[0] : swatches[hue]
     border.color: hc ? "#FFFFFF" : "transparent"
     border.width: hc ? (meeting ? 0.67 : 2) : 0
 
@@ -195,8 +200,15 @@ Rectangle {
         size: Math.round(root.size * 0.55)
         color: "white"
     }
+    FluentIcon {
+        visible: root.phone && !root.meeting
+        anchors.centerIn: parent
+        name: "person-20"
+        size: Math.round(root.size * 20 / 32)
+        color: "#FFFFFF"
+    }
     Text {
-        visible: !pic.shown && !root.group && !root.meeting
+        visible: !pic.shown && !root.group && !root.meeting && !root.phone
         anchors.centerIn: parent
         text: root.initialsText || (root.colorful && root.size <= 16 ? root.initials(root.name).charAt(0) : root.initials(root.name))
         color: root.hc ? "#FFFFFF" : root.colorful ? root.fluentColors[1] : root.inks[root.hue]

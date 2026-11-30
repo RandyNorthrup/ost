@@ -3,9 +3,11 @@ id: TASK-0398
 title: >-
   Calls history as Teams: phone-number rows, their details and menu, header
   spacing
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t398'
 created_date: '2026-11-30T05:43:00Z'
+updated_date: '2026-11-30T06:25:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -23,6 +25,16 @@ From the 2026-11-29 parity audit (scope D), which compared Teams desktop 26304 o
 - [ ] #2 D-02: Calls history: a phone-number row's ··· menu is Call back, Remove from view, Add to speed dial, Add contact, Block, Report call (no Chat), as Teams desktop does it, checked side by side
 - [ ] #3 D-03: Calls app header: the "Calls" title 16 px right of its icon, and the History toggle's filled triangle, as Teams desktop does it, checked side by side
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research (done in bundles 26304): history row menu jt() = Call back, Chat (canChat), Remove from view, speed dial, Add contact, Block/Unblock (isPstn), Report call; Block posts the blocklist (userSettings/blocklist/manage {add}); a PSTN person is trust UNFAMILIAR/PSTN ("External unfamiliar" PersonWarning16Filled after the name; Details badge "External" on NeutralForeground3, 24 tall, radius 4); header emblem 28 px, title padding; History toggle CaretDown/Right12Filled.
+2. Engine: call log rows name a 4: peer by its formatted number (libphonenumber-style display, as the dial pad shows it) and mark it pstn; unit tests.
+3. QML CallsView: phone rows (number, trust glyph, Teams' picture for the number), Call button and Call back dial the number, menu without Chat and with Block/Unblock from the blocklist, Details (number, External badge, only Call enabled, no quick message), header spacing and caret.
+4. Harness --calls-pstn-test (rows, menu, Details, block/unblock round trip) and spec docs/spec/calls-history.md.
+5. Live side by side with Teams (ost-test1) on a test PC; PR, CI, Codex.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

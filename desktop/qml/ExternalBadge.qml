@@ -3,10 +3,13 @@ import QtQuick
 // Teams' External badge (a person outside your org on Teams free, a phone
 // number): 24 tall, radius 4, NeutralForeground3 (#616161) filled, the
 // people-error 16 glyph 4 in and "External" 12/600 4 after it, white on the
-// fill (measured on testpc2's Teams 26304 beside "OST Personal 2", 2026-11-27).
+// fill (measured on testpc2's Teams 26304 beside "OST Personal 2", 2026-11-27);
+// 6 after the text (Fluent's badge padding, the glyph pulled 2 in), as the
+// Calls app's Details shows a phone number's (2026-11-29). Its accessible
+// name is Teams' aria label for the trust level, "External unfamiliar".
 Rectangle {
     id: badge
-    width: row.width + 8; height: 24; radius: 4
+    width: row.width + 10; height: 24; radius: 4
     color: theme.pick("#616161", "#ADADAD", "#FFFFFF")
     Row {
         id: row
@@ -15,5 +18,5 @@ Rectangle {
         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("External"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#FFFFFF", "#000000", "#000000") }
     }
     Accessible.role: Accessible.StaticText
-    Accessible.name: qsTr("External")
+    Accessible.name: qsTr("External unfamiliar", "people:kgtydtx")
 }

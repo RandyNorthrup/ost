@@ -409,6 +409,13 @@ impl DialPlan {
     }
 }
 
+/// How Teams shows a phone number it holds in international form (a call
+/// history row's or Details' name for a `4:` person): "+1 805-697-1662"
+/// for a North American number, the number as it is otherwise.
+pub fn phone_display(number: &str) -> String {
+    nanp_display(number).unwrap_or_else(|| number.to_string())
+}
+
 /// Teams' `removeFormatCharacters`: spaces, brackets, dashes, underscores
 /// and slashes out.
 pub fn remove_format_characters(s: &str) -> String {
@@ -684,6 +691,15 @@ mod tests {
             {"pattern": "^1(\\d+)$", "translation": "+1$1"},
             {"pattern": "^(\\d{10})$", "translation": "+1$1"}
         ], "ituCountryPrefix": "1"}))
+    }
+
+    #[test]
+    fn shows_a_held_number_as_teams() {
+        // Teams' Calls history (26304, ost-test1's calls to a phone).
+        assert_eq!(phone_display("+18056971662"), "+1 805-697-1662");
+        assert_eq!(phone_display("+15550100"), "+1 5550100");
+        assert_eq!(phone_display("+442079460000"), "+442079460000");
+        assert_eq!(phone_display("anonymous"), "anonymous");
     }
 
     #[test]
