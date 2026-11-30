@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T05:46:00Z'
+updated_date: '2026-11-30T05:49:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -16,6 +16,8 @@ priority: medium
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 From the 2026-11-29 parity audit (scope C), which compared Teams desktop 26304 on winpc (ost-test1, read over CDP) with OST main 6fea3bae on linuxlt (ost-test1, profile spatest). Each acceptance criterion is one verified gap. The full entry for each (what Teams does, what OST does, severity, evidence) is in /home/randy/.local/share/ost-remaining/audit/auditC.md, under its C-number, with screenshots in audit/shots-C/ (t-* Teams, o-* OST).
+
+Built so far: ProfileCard.qml (availability with 'Free at' and work hours from getSchedule, local time, Organization tab matching Teams), HoverCard.qml (status or 'Last seen' for offline people, Profile and Direct reports sections), Avatar's presence badge (used in chats and the post box card), ChannelPosts.qml / PostThread.qml post and reply rows.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -26,9 +28,3 @@ From the 2026-11-29 parity audit (scope C), which compared Teams desktop 26304 o
 - [ ] #4 C-20: The hover card's availability box has Teams' Last seen / Free line, work hours and local time rows, checked side by side
 - [ ] #5 C-21: The profile card's Profile tab has Teams' content (quick message, availability box, Contact information with icons and links), checked side by side
 <!-- AC:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-Built so far: ProfileCard.qml (availability with 'Free at' and work hours from getSchedule, local time, Organization tab matching Teams), HoverCard.qml (status or 'Last seen' for offline people, Profile and Direct reports sections), Avatar's presence badge (used in chats and the post box card), ChannelPosts.qml / PostThread.qml post and reply rows.
-<!-- SECTION:NOTES:END -->
