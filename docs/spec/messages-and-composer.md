@@ -260,7 +260,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 | DeleteMember by the system | `<0> was removed from the chat.` / `<0> and <1> were removed…` |
 | TopicUpdate | `<0> changed the group name to <1>.`; empty name: `<0> removed the group name for this conversation.`; meeting: `<0> named the meeting <1>.` |
 | PictureUpdate | `<0> changed the group profile picture.` |
-| MemberJoined | `<0> joined the conversation.` (meeting: `was invited to the meeting.`, `has temporarily joined the chat.`, lobby `is in the lobby.`) |
+| MemberJoined | `<0> joined the conversation.` (meeting: `was invited to the meeting.`, `has temporarily joined the chat.`, lobby `is in the lobby.`); an AddMember self-join is `<0> joined the conversation.` everywhere |
 | MemberLeft | `<0> no longer has access to the chat.` (meeting: `left the chat.`) |
 | pin / unpin | `<0> pinned a message.` / `<0> unpinned a message.` |
 | ConsentInvites | `<0> won't be added to the chat until the message is accepted.` |
@@ -307,11 +307,14 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   Each icon is a CompoundIcon: regular normally, filled on hover. Its appearance is the default, brand or red class.
 - **AddMember parsing** (75579 `ma`):
   - The targets are the `<target>`s minus the initiator; bot ids are skipped.
-  - If no target is left, it is a self-join ("joined the conversation").
+  - If no target is left, it is a self-join ("joined the conversation"), in every chat, a meeting's too (table `es`, key 3 of each row: `tmp_messages_memberJoinedOneMember`), with the AddMember icon (PersonAdd). A Meet now's chat opens with one for its organizer: "OST Test 1 joined the conversation." (TASK-0400, "OST AUDITD 1" on winpc, 2026-11-29). OST keeps it apart as `SelfJoined`.
+  - A meeting's own `ThreadActivity/MemberJoined` (JSON members) is a different message (121919 `za`): "was invited to the meeting." in a meeting chat, with CalendarAdd. Event and meeting group (backroom) sentences come only from AddMember.
   - Each `<detailedtargetinfo>` gives `<id>` and an optional `<friendlyName>`.
   - `<sharehistorytime>` gives days = round((eventtime − sharehistorytime) / 86400000).
+- **MeetingPolicyUpdated** (121919 `da`/`ba`, by `<value>`): ChatEnabled "Chat has been turned on for this meeting.", ChatDisabled "Chat has been turned off for this meeting.", InMeeting (and any other value) "Chat has been turned on for the duration of the meeting.", InMeetingRestrictOrganizer "… for the duration of the meeting due to org policy.", the anonymous ones "Due to org policy, external people might not have access to the meeting chat." (the V2 texts, `enableMeetingChatEnabledExceptAnonymousModeV2` on in Teams' work config). The ErrorCircle icon. A Meet now's chat has "Chat has been turned on for this meeting." after its name (TASK-0400).
 - **Missed call** (75579 `rs`): ended, not a meeting, fewer than 2 participants, and not the third flag.
-- **"Call started" events produce no row.**
+- **"Call started" rows** (121919 `Ga`): "Call started", "Meeting started" in a meeting chat (`calling_meeting_started`), "Screen share started" for a screen-sharing call; `<time>` + EM SPACE + text, video icon in a meeting chat. Teams' message list drops a start when its call's end (same callId) comes next to it (212529 `$t`), so a meeting chat shows "9:13 PM  Meeting started" while the meeting runs and only "Meeting ended: …" afterwards (TASK-0400). OST shows the start in meeting chats while no end with its call id is loaded (`Conversation.meetingStartRow`); in other chats only Meet now's own start ("… started a meeting.") as before.
+- **Attendance card under a meeting chat's call end** (591536 `It`, `Oe`): only when `enableMeetingChatAttendance`, `allowedReportDelayInMs` (300000: five minutes after the end) has passed, and the thread's `hasAttendanceReport`, which services-meeting-artifacts `S` sets for the organizer or a co-organizer, not for a town hall (Broadcast), with the engagement report policy on, and not when the chat has one or two members (the call-end card asks with `hideOneOnOneMeetingReport: true`, and `enableHidingOneOnOneMeetingAttendanceReportEntrances` is on). So a solo Meet now has no card (TASK-0400). OST: `Conversation.showsAttendanceCard`.
 
 ## 10. Channel posts and replies
 - **Subject**: `h2 data-tid="subject-line"`, 18px semibold, max-width 1028px,
@@ -1064,6 +1067,7 @@ Groups are separated by dividers; empty groups are skipped.
     - The answer streams as AnnotationResultsMessages under the signal: `answerPart` pieces of HTML ("<p", ">", "Hey", " team", …), then `{status: 0, answer: "<p>…</p>", isCompleted: true}`. Server messages with "s…" ids are acked.
 - **Loop components** (measured on winpc 2026-11-20, OST group test, "OST TEST 85 loop component from Teams"; TASK-0085):
   - The toolbar's 5th button (`popup-semo`, "Loop components") puts Loop's paragraph in the box at once (no menu: Loop's own insert row offers Table, Bulleted list, Checklist, Task list and more). It is shown where messaging's fluid settings allow compose (`composeEnabledComponents` has paragraph; `composeInChannelEnabled` in channels).
+  - Also in the in-meeting chat pane's compose and a chat's pop-out window (Teams 26304: Format, Emoji, Attach, Write with Copilot, Loop components, Actions and apps, Send; TASK-0400, winpc 2026-11-29). OST: `Conversation.paneLoop` on the call window's chat pane; a chat window sends its component through `sendChatWindowMessage` (next_loop), also with no text.
   - The card goes under the text: 16.7 in, 20.5 under its line, as wide as the box less 33.3, white, radius 12, 372 tall (a 48 px header; Loop's frame, title "Loop component", 2.67 in and 50.7 down, 320 tall: messaging.fluid `viewProperties {layoutMode growHeight, maxHeight 20rem, viewType Large}`). The box ends 10 under it. A brand glow edge shows while you are in it.
   - The header: "Loop paragraph" (the 20 px Loop icon, 12/16 600 #424242, a 28 px button at 22, 12), a line, the link's description (12 #424242), and Discard (trash, 32 x 31.3, 18 from the right).
   - Teams makes the component at once: `POST {OneDrive}/_api/v2.1/drives/{d}/items/root:%2FMicrosoft%20Teams%20Chat%20Files/Loop%20paragraph.loop:/opStream/snapshots/snapshot` (no share link), then `createLink {"type":"edit","scope":"organization"}`; the description is the link's `localizedDescription` ("People in your organization with the link can edit").

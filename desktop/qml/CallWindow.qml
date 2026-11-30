@@ -3787,6 +3787,8 @@ Window {
             visible: win.side === "chat" && (win.chatTab === "everyone" || (!win.lobbyTabShown && !win.privateTab))
             anchors.fill: parent; anchors.margins: 1
             pane: true
+            // (Teams' meeting chat pane has Loop components.)
+            paneLoop: true
             paneTitle: win.meetingChat ? qsTr("Meeting chat") : qsTr("Chat")
             paneTitleSize: win.meetingChat ? 18 : 16
             paneTitleX: win.meetingChat ? 20 : 16
