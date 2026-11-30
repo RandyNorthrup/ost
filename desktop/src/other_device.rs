@@ -64,13 +64,17 @@ impl qobject::Backend {
     /// The banner's call: the first call in the store that isn't ours here
     /// and wasn't dismissed.
     pub fn update_other_device_banner(mut self: Pin<&mut Self>) {
-        // This device's calls by id: one we placed or joined, and one we
-        // answered (a 1:1 call has no thread to tell it by).
-        let (placed, answered) = runtime().block_on(async {
+        // This device's calls by id: one we placed or joined, one we
+        // answered (a 1:1 call has no thread to tell it by), and the main
+        // meeting held while we're in one of its breakout rooms.
+        let (placed, answered, held) = runtime().block_on(async {
             let slot = call_slot().lock().await;
             (
                 slot.outgoing.as_ref().map(|c| c.call_id().to_string()),
                 slot.active.as_ref().and_then(|c| c.call_id()),
+                slot.held_main
+                    .as_ref()
+                    .map(|(c, _, _)| c.call_id().to_string()),
             )
         });
         let own_thread = if self.rust().call_state.is_empty() {
@@ -78,7 +82,7 @@ impl qobject::Backend {
         } else {
             self.rust().call_thread_id.to_string()
         };
-        let own_ids: Vec<&str> = [placed.as_deref(), answered.as_deref()]
+        let own_ids: Vec<&str> = [placed.as_deref(), answered.as_deref(), held.as_deref()]
             .into_iter()
             .flatten()
             .filter(|s| !s.is_empty())
