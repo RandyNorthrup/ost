@@ -6285,31 +6285,93 @@ pub async fn chat_unread_states(client: &TeamsClient) -> Result<Vec<(String, boo
         .collect())
 }
 
+/// Teams' control messages (shared worker 43546 `KAU`): their author is
+/// the `<initiator>` in their content, not the thread that sends them.
+const CONTROL_MESSAGES: &[&str] = &[
+    "ThreadActivity/AddMember",
+    "ThreadActivity/DeleteMember",
+    "ThreadActivity/RoleUpdate",
+    "ThreadActivity/ThreadShared",
+    "ThreadActivity/TopicTopicUpdated",
+    "ThreadActivity/TopicUpdate",
+    "ThreadActivity/TopicDeleted",
+    "ThreadActivity/SpaceTopicUpdated",
+    "ThreadActivity/SpaceThreadChannelAdded",
+    "ThreadActivity/SpaceThreadChannelDeleted",
+    "ThreadActivity/SpaceThreadChannelRenamed",
+    "ThreadActivity/SpaceDescriptionUpdated",
+    "ThreadActivity/TopicDescriptionUpdated",
+    "ThreadActivity/SharedInSpacesUpdated",
+    "ThreadActivity/PictureUpdate",
+    "ThreadActivity/HistoryDisclosedUpdate",
+    "ThreadActivity/JoiningEnabledUpdate",
+    "ThreadActivity/LegacyMemberAdded",
+    "ThreadActivity/LegacyMemberUpgraded",
+    "ThreadActivity/AddCustomApp",
+    "ThreadActivity/FileAdd",
+    "ThreadActivity/DeleteCustomApp",
+    "ThreadActivity/UpgradeCustomApp",
+    "ThreadActivity/UpdateFavDefault",
+    "ThreadActivity/MemberJoined",
+    "ThreadActivity/MemberLeft",
+    "ThreadActivity/ThreadArchivalUpdate",
+    "ThreadActivity/RetentionDeleted",
+    "ThreadActivity/TabUpdated",
+    "ThreadActivity/MeetingPolicyUpdated",
+    "ThreadActivity/PinnedItemsUpdate",
+    "ThreadActivity/MessageMoveStarted",
+    "ThreadActivity/MessageMoveCompleted",
+];
+
+/// Who wrote a conversation's last message as Teams reads it (shared
+/// worker 37184 `j`/`H`): a control message's `<initiator>`, else the
+/// sender at the end of `from`.
+fn last_author(last: &serde_json::Value) -> String {
+    let kind = last
+        .get("messagetype")
+        .and_then(|k| k.as_str())
+        .unwrap_or_default();
+    if CONTROL_MESSAGES.contains(&kind) {
+        let content = last
+            .get("content")
+            .and_then(|c| c.as_str())
+            .unwrap_or_default();
+        let lower = content.to_ascii_lowercase();
+        return lower
+            .find("<initiator>")
+            .and_then(|i| {
+                let from = i + "<initiator>".len();
+                let len = lower[from..].find("</initiator>")?;
+                Some(content[from..from + len].trim().to_string())
+            })
+            .unwrap_or_default();
+    }
+    last.get("from")
+        .and_then(|f| f.as_str())
+        .and_then(|f| f.rsplit('/').next())
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// Teams' unread rule for a conversation (a `/users/ME/conversations`
-/// row): its last message is someone else's text newer than your
-/// consumption horizon, or you marked it unread.
+/// row), as its shared worker reads it (37184 `V`/`j`, read 2026-11-29):
+/// the last message, of any kind, arrived after your consumption horizon
+/// and someone else wrote it (for a control message such as AddMember,
+/// whoever did it), or you marked the chat unread. So a group chat you
+/// were added to and never opened stays unread after you leave it, as
+/// Teams shows it.
 pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
     let id = conv.get("id").and_then(|i| i.as_str()).unwrap_or_default();
     if !id.starts_with("19:") {
         return false;
     }
-    let Some(last) = conv.get("lastMessage") else {
+    // (Teams: a chat with no last message is read.)
+    let Some(last) = conv
+        .get("lastMessage")
+        .filter(|l| l.as_object().is_some_and(|o| !o.is_empty()))
+    else {
         return false;
     };
-    let kind = last
-        .get("messagetype")
-        .and_then(|k| k.as_str())
-        .unwrap_or_default();
-    if !(kind == "Text" || kind.starts_with("RichText")) {
-        return false;
-    }
-    let from = last
-        .get("from")
-        .and_then(|f| f.as_str())
-        .unwrap_or_default();
-    if !me.is_empty() && from.ends_with(me) {
-        return false;
-    }
     let last_id: u64 = last
         .get("id")
         .and_then(|i| i.as_str())
@@ -6330,7 +6392,14 @@ pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
     let marked_unread = bookmark > 0
         && bookmark < last_id
         && field("consumptionHorizonBookmark", 1) > field("consumptionhorizon", 1);
-    last_id > horizon || marked_unread
+    if marked_unread {
+        return true;
+    }
+    if last_id <= horizon {
+        return false;
+    }
+    let author = last_author(last).to_ascii_lowercase();
+    me.is_empty() || author.is_empty() || !author.ends_with(&me.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -7427,6 +7496,47 @@ mod tests {
             "8:orgid:me"
         ));
         assert!(is_unread(&conv("8:orgid:them", "200", None), "8:orgid:me"));
+    }
+
+    #[test]
+    fn unread_counts_any_message_by_someone_else_as_teams_does() {
+        // OST TEST 348 invite (ost-test1, 2026-11-29): Randy added ost-test1,
+        // who never opened the chat and then left it. Teams lists it as
+        // unread (the Unread filter, bold, the Chat badge).
+        let added = |by: &str| {
+            serde_json::json!({"id": "19:e201a9bbafb941039539cddc43c16d5c@thread.v2",
+                "properties": {"isemptyconversation": "False"},
+                "lastMessage": {"id": "1795779617343", "messagetype": "ThreadActivity/AddMember",
+                    "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/19:e201a9bbafb941039539cddc43c16d5c@thread.v2",
+                    "content": format!("<addmember><eventtime>1795779617343</eventtime><initiator>{by}</initiator><target>8:orgid:me</target></addmember>")}})
+        };
+        assert!(is_unread(&added("8:orgid:Randy"), "8:orgid:me"));
+        // Your own control message (you added someone): read.
+        assert!(!is_unread(&added("8:orgid:ME"), "8:orgid:me"));
+        // Read past it: read.
+        let mut seen = added("8:orgid:randy");
+        seen["properties"]["consumptionhorizon"] =
+            serde_json::json!("1795779617343;1795779700000;1795779617343");
+        assert!(!is_unread(&seen, "8:orgid:me"));
+        // A call ended by someone else (Event/Call) counts as well.
+        let call = serde_json::json!({"id": "19:x@thread.v2",
+            "properties": {"consumptionhorizon": "100;1;100"},
+            "lastMessage": {"id": "200", "messagetype": "Event/Call", "from": "https://x/contacts/8:orgid:them"}});
+        assert!(is_unread(&call, "8:orgid:me"));
+        // Marked unread holds even when you wrote the last message.
+        let marked = serde_json::json!({"id": "19:x@thread.v2",
+            "properties": {"consumptionhorizon": "300;5;300", "consumptionHorizonBookmark": "199;9;0"},
+            "lastMessage": {"id": "200", "messagetype": "RichText/Html", "from": "https://x/contacts/8:orgid:me"}});
+        assert!(is_unread(&marked, "8:orgid:me"));
+        // No last message, or not a 19: thread: read.
+        assert!(!is_unread(
+            &serde_json::json!({"id": "19:x@thread.v2", "lastMessage": {}}),
+            "8:orgid:me"
+        ));
+        assert!(!is_unread(
+            &serde_json::json!({"id": "48:notes", "lastMessage": {"id": "5", "messagetype": "Text", "from": "https://x/contacts/8:orgid:them"}}),
+            "8:orgid:me"
+        ));
     }
 
     #[test]

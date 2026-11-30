@@ -260,6 +260,11 @@ pub mod qobject {
         /// The chat list's sections from the server (Teams' conversation
         /// folders): {version, folders: [{id, kind, title, sort, expanded, items}]}.
         #[qproperty(QString, folders_json)]
+        /// The Viva Engage communities you belong to, for the chat list's
+        /// Communities section (newest activity first): [{id, community_id,
+        /// name, group_id, official, admin, all_company, picture, last,
+        /// last_ms, unread}].
+        #[qproperty(QString, communities_json)]
         /// Group chats' member counts: {chatId: n}.
         #[qproperty(QString, chat_member_counts_json)]
         /// Each team's tags by its General thread id:
@@ -3075,6 +3080,11 @@ pub mod qobject {
         /// Load the chat list's sections.
         #[qinvokable]
         fn folders_load(self: Pin<&mut Backend>);
+        /// Load the Viva Engage communities you belong to into
+        /// communities_json (from Teams' chat sync, at most every ten
+        /// minutes).
+        #[qinvokable]
+        fn communities_load(self: Pin<&mut Backend>);
         /// Change the chat list's sections as Teams does: `action` is
         /// "expand"/"collapse" (folder id), "expandAll"/"collapseAll",
         /// "create" (name, optional item and from), "rename" (folder id,
@@ -4054,6 +4064,7 @@ pub struct BackendRust {
     app_added_json: QString,
     app_links_json: QString,
     folders_json: QString,
+    communities_json: QString,
     chat_member_counts_json: QString,
     team_tags_json: QString,
     folders: teams_cli::api::folders::Folders,
@@ -27934,6 +27945,23 @@ impl qobject::Backend {
                     this.as_mut().set_folders_json(QString::from(text.as_str()));
                 }
                 Err(e) => tracing::warn!("folders: {}", short_error(&e)),
+            });
+        });
+    }
+
+    pub fn communities_load(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async { api::engage_communities(&TeamsClient::new().await?).await }.await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok(list) => {
+                    let text = serde_json::to_string(&list).unwrap_or_default();
+                    if this.rust().communities_json.to_string() != text {
+                        this.as_mut()
+                            .set_communities_json(QString::from(text.as_str()));
+                    }
+                }
+                Err(e) => tracing::warn!("communities: {}", short_error(&e)),
             });
         });
     }

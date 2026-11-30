@@ -470,6 +470,20 @@ px, team 32 px, channel 28 px, "See all your teams" 28 px.
   25 more (`…SeeMoreFetchCountOverride`). Meeting chats section: 5
   first, 10 per See more. Muted chats: 5 / 10. Communities: 10 / 10.
   Buttons: **See more**, and in "Unread only" view **See read**.
+  The resolver (shared worker 26304 `znn`/`pnn`/`ewe`, read 2026-11-29)
+  takes the 20 (`…WithMeetingChatSectionEnabled`) whenever the user's
+  simpleCollabUserSettings has `hasUserEnabledMeetingChatSection` or
+  `hasUserEnabledMutedChatSection` on **or the Muted one unset**, so an
+  account that never touched those settings gets 20 (ost-test1 on
+  winpc: 20 chats, then See more). Paging runs on the filtered list too
+  (a new filter starts again from the first page). The open chat, when
+  it is past the page, is added at the page's end (`selectedIdHint`).
+  See more shows a brand count badge with the remaining chats that are
+  unread and not muted (`Y8t` `badgeCount`; "See more 2" for ost-test1).
+  The row: 28 tall, "See more" (`simpleCollab:see_more_button_label`)
+  14/20 semibold in the brand colour 36 in, the badge (16, brand, 10/600
+  white) 12 from the row's end. OST: built (TASK-0403, ChatList.qml
+  `page()`, `seeMoreComp`).
 - **Teams and channels**: teams are expandable rows; channels under
   them. Hidden channels are not listed; **See all channels** opens the
   team. At the end **See all your teams** (`see-all-your-teams-button`,
@@ -566,6 +580,13 @@ Which pills, in which order:
   window, with the chat you were in beside it.)
   **Unmuted** is appended when `showUnmutedFilterIfMutedSectionNotExist`
   and the user has no Muted section (live: flag absent).
+  Live on winpc 2026-11-29 (audit C-01, `t-chatlist-unread-filter.png`):
+  the combined list's row is **Unread, Channels, Chats**, and More
+  filters opens **Meeting chats, Unmuted** and then **Communities** on a
+  third row (the overflow wraps at the row's width). OST keeps that order
+  explicitly (`pillOrder`); its old `.sort()` with a comparator returning
+  0 wasn't stable in the QML engine and put Meeting chats and Communities
+  first (TASK-0403).
 - Without config (fallback): unified = Unread, [Unmuted], [@Mentions
   unless `disableSimpleCollabLeftRailAtMentionsStickyFilterPill` (live
   disables it)], Channels/Chats (order by a flag), and in the overflow
@@ -621,7 +642,41 @@ Responsive:
 - Unread for chats = not read according to the conversation's
   consumption horizon (`originalArrivalTime;timeStamp;clientMessageId`)
   versus its last message; a chat with no last message counts as read
-  (worker 98155 `Hi`).
+  (worker 98155 `Hi`). The full rule (shared worker 37184 `V`/`j`, read
+  2026-11-29): read when the last message's time is at or before the
+  horizon and there is no Mark as unread bookmark; otherwise unread unless
+  you wrote the last message, where a control message
+  (`ThreadActivity/AddMember`, `DeleteMember`, `TopicUpdate`, … 43546
+  `KAU`) is written by its `<initiator>`. Any message kind counts, so a
+  group chat someone added you to that you never opened stays unread, also
+  after you leave it ("OST TEST 348 invite", C-03). (For meeting chats
+  Teams prefers `lastContentMessageTime` over control and call messages
+  when its live events gave one; the chat service's list has none.)
+- **Tooltip** (`SimpleCollabLeftRailListItemTooltip`, 158033; measured
+  on Teams web 2026-11-29): after `channelTooltipHoverDelayTimeInMs`
+  (1250 ms; hide delay 0) a Fluent tooltip shows the item's title and, for
+  a channel, its type (`simple_collab_channel_type_*_label`: Standard,
+  Private, Shared), for a team its visibility (Public, Private, Secret);
+  chats and communities show the title only. Position `above`, align
+  `end`, cross-axis offset = its own width: its left edge sits at the end
+  of the row's name area and its bottom on that area's top. The name area
+  is 198 wide from the name's start in a 288 row for chats and
+  communities (it ends 58 from the list's edge), 238 for teams (18 from
+  the edge), and just the name for channels. Style: white
+  (NeutralBackground1), radius 4, 1 px clear border, padding 4 11 6,
+  shadow `0 0 2 rgba(0,0,0,.12), 0 4 8 rgba(0,0,0,.14)`, max width 240;
+  title 12/16, subtext 10/10 on its own line ("OST Test 1": 82 x 28;
+  "General / Standard": 68 x 38). OST: ChatList.qml `rowTip`.
+- **The Chat badge** on the app bar (shared worker 26304 `mvt`,
+  `getChatPillCountIds`, `getSliceCount`): the chats in the list's
+  sections that are unread, not muted and not hidden
+  (`enableExcludingHiddenChatsForBadgeCount`, live on; breakout rooms'
+  chats are never in a section), plus, in the combined list, the quick
+  views' unread counts (personal and tag mentions, followed threads with
+  `enableBadgingVNextBadgeForFollowedThreads`); in the separate view's
+  Chat only those in chats. ost-test1 on winpc: 3 = the two unread "OST
+  TEST 348" chats and one unread mention; OST had counted 8 hidden
+  "Room 1" breakout chats (C-02).
 - **Right side ("charms")**, live configuration
   (`enableBadgingVNextBrandColors` on, `enableBadgingExperimentShowDotOnFolder` on):
   1. **Followed** icon (threads you follow),
@@ -685,7 +740,11 @@ client only filters and hoists:
   (`threadSubType` LobbyChat); a breakout room's chat (a meeting thread
   with no `meetingChatPolicy`); a chat whose `memberProperties.interest`
   isn't "Interested" (left, or only visited through a lobby); a hidden chat
-  until something newer is said.
+  until something newer is said. Correction (2026-11-29): a **group chat
+  you left stays listed** (lastleaveat after lastjoinat): "OST TEST 348
+  invite", "… invite B" and "… ost" are in ost-test1's and OST Test 2's
+  lists on winpc and Teams web, bold while unread; OST leaves out only
+  meeting chats you left (TASK-0403).
 - **Event and planning group chats** (a meeting's `meetingChatType`
   "backroom") are titled "Event group: {title}" (a town hall's or
   webinar's template) or "Planning group: {title}". The chat service's
@@ -1540,6 +1599,39 @@ Read from Teams 26304's discover-surface bundles and worker
   its channels, keeps the tombstone for a reply deleted in this session.)
 
 ### 5.7 Communities, Copilot and quick views
+
+- **The Communities section's rows** (read 2026-11-29): the Viva Engage
+  communities you belong to come with the CSA start-up sync
+  (`enableEngageCommunities=true`): its `engageCommunities` array, one per
+  community: `id` `19:{communityId}@EngageCommunity`, `communityId`
+  (base64 of `{"_type":"Group","id":"…"}`), `displayName`,
+  `officeUnifiedGroupId`, `isOfficial`, `isAdmin`, `isAllCompany`,
+  `isDeleted`, `consumptionHorizon`, `lastMessage.originalArrivalTime`,
+  and `pictureRequiresAuthentication` (a yammer.com mugshot template;
+  `…/group_profile.png` is the stand-in, where Teams shows initials). The
+  folder itself has no items. Sorted Most recent, 10 first and 10 per See
+  more, then **Join communities**. A row: 20 px avatar (initials 10/600 on
+  Fluent's colour for the name, radius 2: "OC" #712D09 on #EFC4AD for
+  "OST Test Community") at 32, the name at 64; bold while unread; the
+  title tooltip. With the Communities pill only communities show; with
+  Unread only unread ones. OST: `api::chat_sync::engage_communities`
+  (the clean sync, then a delta at most every 10 minutes, Teams'
+  `engageCommunitySyncIntervalInMs`), `communities_json`, ChatList.qml
+  `communityComp`.
+- **A community's page**: picking the row shows, beside the list, Viva
+  Engage's Teams-branded page in an iframe,
+  `https://engage.cloud.microsoft/teams-branded-exp/groups/{communityId}/all`,
+  for the Communities app `683f3525-d193-4a67-8d91-22093beab1ca` (Teams'
+  `ENGAGE_COMMUNITY_EXTENSIBILITY_APP_ID`; ··· Open in new window opens the
+  same address in a stage-view pop-out). The page draws everything: the
+  header (avatar, name, **Conversations / About / Analytics / Events**),
+  the cover card with the name and description, the post box ("Share
+  thoughts, ideas, or updates", **Discussion / Question / Praise / Poll**),
+  "All conversations" / "Recent posts", and the side panel (**People**
+  with "Community members (n)", See all, Be an expert; **Pinned files and
+  links**; **Community resources**: SharePoint library, SharePoint site,
+  OneNote, Planner). OST hosts the same page in its Teams app host
+  (Main.qml `communityPage`).
 
 - Community menu (`Wo`) has these items: **Hide**, **Delete**
   (confirmation **Delete**/**Cancel**), **Leave** (confirmation

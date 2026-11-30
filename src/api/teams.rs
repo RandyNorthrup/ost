@@ -219,6 +219,9 @@ pub struct ListTeam {
     pub owner: bool,
     /// A public team (CSA accessType 3; 1 is private).
     pub public: bool,
+    /// A secret team (accessType 2, Teams' TeamAccessType SECRET): the
+    /// list's tooltip says Secret.
+    pub secret: bool,
     /// Your role: "admin" (Owner), "user" (Member) or "guest" (Guest).
     pub role: String,
     /// Its people as Teams counts them on Your teams and channels:
@@ -386,6 +389,7 @@ pub fn list_teams_from(v: &serde_json::Value) -> Vec<ListTeam> {
                     .to_string(),
                 owner: s(t, "memberRoleString") == "admin",
                 public: t.get("accessType").and_then(|a| a.as_u64()) == Some(3),
+                secret: t.get("accessType").and_then(|a| a.as_u64()) == Some(2),
                 role: Some(s(t, "memberRoleString").to_lowercase())
                     .filter(|r| !r.is_empty())
                     .unwrap_or_else(|| "user".into()),

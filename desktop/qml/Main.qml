@@ -950,6 +950,53 @@ Window {
             step++
         }
     }
+    // --chatlist-parity-test=<dir>: TASK-0403's checks, read only. Logs
+    // CLPARITY lines and saves <dir>/clp-*.png: the pills in Teams' order
+    // (and More filters' rows), the Chat badge and what it counts (no chat
+    // Teams leaves out), chats you left that are unread, the Chats page and
+    // See more (then one See more), a chat's, a channel's and a team's
+    // tooltip, the Communities rows, and the first community's page.
+    Timer {
+        readonly property string dir: (Qt.application.arguments.find(a => a.startsWith("--chatlist-parity-test=")) || "").slice(23)
+        running: dir.length > 0 && backend.signedIn && chatList.chats.length > 1 && backend.foldersJson.length > 2
+        interval: 2500
+        property int step: 0
+        repeat: true
+        onTriggered: {
+            const grab = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "/clp-" + n + ".png"))
+            const log = (n, v) => console.warn("CLPARITY", n, JSON.stringify(v))
+            const sec = kind => chatList.sections.find(s => s.folder.kind === kind)
+            const rowsOf = kind => { const s = sec(kind); return s ? s.rows.map(r => r.type === "chat" ? "chat" : r.type === "seeMore" ? "seeMore:" + r.count : r.type === "community" ? "community:" + r.community.name : r.type) : [] }
+            const tip = () => { const t = chatList.rowTipForTest(); return { opened: t.opened, x: Math.round(t.x), y: Math.round(t.y), w: Math.round(t.width), h: Math.round(t.height), title: chatList.tipData.title, sub: chatList.tipData.sub } }
+            const hover = (r, on) => { if (r) chatList.rowHover(r, on, ...r.tipArgs()) }
+            const firstChannel = () => { for (const t of chatList.shownTeams) for (const c of t.channels) if (chatList.rowsForTest[c.id]) return c; return null }
+            switch (step) {
+            case 0:
+                rail.current = "chat"; chatList.clearFilters()
+                log("pills", { order: chatList.pillDefs.map(p => p.key), first: chatList.pillRows.first.map(p => p.key), more: chatList.pillRows.more.map(r => r.map(p => p.key)), width: chatList.width })
+                log("badge", { rail: rail.unreadChats, chats: chatList.badgeChats, mentions: chatList.mentionsUnread, followed: chatList.followedUnread,
+                               leftOut: chatList.chats.filter(c => c.unread && !c.muted && (c.unlisted || c.hidden)).map(c => c.name) })
+                log("left", chatList.chats.filter(c => c.left).map(c => [c.name, c.unread, !!c.unlisted]))
+                break
+            case 1:
+                log("chats", { first: chatList.firstPage("RecentChats"), rows: rowsOf("RecentChats"), listed: chatList.others.length })
+                log("communities", { list: chatList.communities.map(c => [c.name, c.community_id, c.unread]), rows: rowsOf("EngageCommunities") })
+                grab("list"); break
+            case 2: chatList.moreFiltersOpen = true; break
+            case 3: log("pills-open", { rows: chatList.moreRows }); grab("pills"); chatList.moreFiltersOpen = false; break
+            case 4: chatList.seeMore("RecentChats"); break
+            case 5: log("see-more", { rows: rowsOf("RecentChats").length, tail: rowsOf("RecentChats").slice(-2) }); grab("see-more"); chatList.resetPages(); break
+            case 6: { const c = chatList.others[1] || chatList.others[0]; hover(c ? chatList.rowsForTest[c.id] : null, true); break }
+            case 7: log("tip-chat", tip()); grab("tip-chat"); hover(chatList.tipRow, false); { const ch = firstChannel(); if (ch) hover(chatList.rowsForTest[ch.id], true) } break
+            case 8: log("tip-channel", tip()); grab("tip-channel"); hover(chatList.tipRow, false); { const t = chatList.shownTeams[0]; if (t) hover(chatList.rowsForTest["team:" + t.id], true) } break
+            case 9: log("tip-team", tip()); grab("tip-team"); hover(chatList.tipRow, false); { const c = chatList.communities[0]; if (c) hover(chatList.rowsForTest[c.id], true) } break
+            case 10: log("tip-community", tip()); grab("tip-community"); hover(chatList.tipRow, false); if (chatList.communities[0]) chatList.openCommunity(chatList.communities[0]); break
+            case 16: log("community", { open: chatList.communityOpen, url: communityPage.url, visible: communityPage.visible, host: communityPage.item ? JSON.parse(communityPage.item.hostStateForTest()) : null }); grab("community"); break
+            case 17: Qt.quit(); break
+            }
+            step++
+        }
+    }
     // --chatlist-test: the list with the server's sections; each pill (and
     // More filters); a chat's menu and Move to section ▸; then, on
     // ost-test1's own sections only: OST group test into a new section
@@ -18765,9 +18812,15 @@ Window {
             backend.setSetting("eventsAppPinned", on ? "true" : "false")
             rail.pinned = on ? ["events"] : []
         }
-        // Muted chats don't count toward the badge (Teams' doesContributeToBadgeCount).
+        // Teams' Chat badge (shared worker 26304 mvt/getSliceCount, read
+        // 2026-11-29): the unread chats it lists (unmuted, not hidden or left
+        // out, as breakout rooms' chats are), plus the quick views' unread
+        // counts: in the combined list mentions and followed threads, in the
+        // separate view's Chat the mentions in chats.
         noneChosen: !!window.teamPage && rail.current === "chat"
-        unreadChats: chatList.chats.filter(c => c.unread && !c.muted).length
+        unreadChats: chatList.badgeChats + (chatList.pane === "chats"
+            ? mentionsView.mentions.filter(m => m.unread && !(m.thread_id || "").endsWith("@thread.tacv2")).length
+            : chatList.pane === "combined" ? chatList.mentionsUnread + chatList.followedUnread : 0)
         unreadActivity: backend.activityUnread
         // --view=<app> opens that rail app (for captures).
         Component.onCompleted: {
@@ -20126,7 +20179,38 @@ Window {
         onOpenMentions: window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; yourTeamsOpen = false; quickOpen = ""; requestsOpen = false; mentionsOpen = true; mentionsView.selectedId = "" })
         onOpenQuick: kind => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; requestsOpen = false; yourTeamsOpen = false; window.manage = null; window.manageTeamId = ""; quickOpen = kind; quickView.selectedKey = "" })
         onOpenCommunities: rail.openApp("communities")
+        // A community's page beside the list, as Teams opens it.
+        onOpenCommunity: c => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; requestsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityPage.community = c; communityOpen = c.id })
     }
+    // A community's page (C-06), as Teams shows it beside the list (winpc,
+    // 2026-11-29): Viva Engage's Teams-branded community page
+    // (engage.cloud.microsoft/teams-branded-exp/groups/{community}/all),
+    // hosted for the Communities app (683f3525-d193-4a67-8d91-22093beab1ca,
+    // Teams' ENGAGE_COMMUNITY_EXTENSIBILITY_APP_ID) with the community as
+    // its entity. The page draws its own header card, Conversations /
+    // About / Analytics / Events, post box and side panel, as in Teams.
+    Loader {
+        id: communityPage
+        property var community: null
+        readonly property string url: community && community.community_id ? "https://engage.cloud.microsoft/teams-branded-exp/groups/" + community.community_id + "/all" : ""
+        property bool opened: false
+        visible: rail.current === "chat" && !!chatList.communityOpen && !!community
+        onVisibleChanged: if (visible) opened = true
+        active: opened && url.length > 0
+        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        // (Another community: the same host, pointed at its page as `home`
+        // changes.)
+        sourceComponent: WebApp {
+            appName: communityPage.community ? communityPage.community.name : ""
+            appId: "683f3525-d193-4a67-8d91-22093beab1ca"
+            teamsHost: true
+            showHeader: false
+            home: communityPage.url
+            hostContext: ({ entityId: communityPage.community ? communityPage.community.community_id : "" })
+        }
+    }
+    // Another chat opened from anywhere closes the community's page.
+    Connections { target: backend; function onCurrentChatIdChanged() { chatList.communityOpen = "" } }
     // Copilot from the chat list's top row, as Teams hosts it (docs/spec/
     // app-host.md "Copilot"): the Microsoft 365 Copilot app (b5abf2ae…)'s
     // personal page in Teams' app host beside the list, full screen and
@@ -20560,7 +20644,7 @@ Window {
         onManageChannel: id => window.openManageChannel(id)
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         myName: backend.userName
-        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannel.visible && !manageTeam.visible && !yourTeams.visible && !window.teamPage)
+        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannel.visible && !manageTeam.visible && !yourTeams.visible && !window.teamPage)
             || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls)
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left

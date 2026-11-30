@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic
 // The Chat pane, laid out as Teams desktop's (measured from its DOM at 1x;
 // spec docs/spec/chat-list-and-header.md):
 // - the header, then the filter pills (Unread, Channels, Chats, Meeting
-//   chats, Communities, in Teams' order; Unread combines with one
+//   chats, Unmuted, Communities, in Teams' order; Unread combines with one
 //   category; pills that don't fit go to a second row behind "More
 //   filters", the chosen ones stay in the first);
 // - the sections from the server (Teams' conversation folders), in its
@@ -68,7 +68,7 @@ Rectangle {
         target: backend
         function onQuickViewsVersionChanged() { root.loadQuickCounts() }
     }
-    onQuickOpenChanged: loadQuickCounts()
+    onQuickOpenChanged: { loadQuickCounts(); if (quickOpen) communityOpen = "" }
     // Once the teams are known (a followed thread counts only where its
     // channel is), and again a little later if the service didn't answer.
     property bool quickCountsTeams: false
@@ -498,8 +498,76 @@ Rectangle {
     // any channel does).
     readonly property var shownTeams: (category && category !== "channels") ? []
         : teams.map(t => ({ id: t.id, thread_id: t.thread_id, name: t.name, new: t.new, expanded: t.expanded !== false,
+                            public: !!t.public, secret: !!t.secret,
                             channels: (t.channels || []).filter(ch => channelShown(t, ch)) }))
                .filter(t => t.channels.length > 0 && (!unreadOn || t.channels.some(c => c.unread)))
+    // ---- Paging (Teams' conversations resolver, shared worker 26304) ----
+    // Chats lists its first page and "See more" under it: 25 chats, or 20
+    // while the Meeting chats or Muted chats section is on or the Muted
+    // section was never set (recentChatsInitialFetchCountOverride and
+    // …WithMeetingChatSectionEnabled; hasUserEnabledMutedChatSection unset
+    // reads as on); each See more adds 25. Communities: 10, then 10 more.
+    // Filtered views page the same way, from their first page.
+    function firstPage(kind) {
+        if (kind === "EngageCommunities") return 10
+        const c = root.collab
+        return c.hasUserEnabledMeetingChatSection === true || c.hasUserEnabledMutedChatSection !== false ? 20 : 25
+    }
+    function nextPage(kind) { return kind === "EngageCommunities" ? 10 : 25 }
+    /// How many rows each paged section shows (by folder kind) once See
+    /// more has been used.
+    property var pageShown: ({})
+    function shownOf(kind) { return root.pageShown[kind] || firstPage(kind) }
+    function seeMore(kind) {
+        const next = Object.assign({}, root.pageShown)
+        next[kind] = shownOf(kind) + nextPage(kind)
+        root.pageShown = next
+    }
+    // A new filter starts from the first page again (a new query in Teams).
+    function resetPages() { if (Object.keys(root.pageShown).length > 0) root.pageShown = ({}) }
+    onCategoryChanged: resetPages()
+    onUnreadOnChanged: resetPages()
+    onNameFilterChanged: resetPages()
+    /// One page of a section's items: the first `shownOf(kind)`, and the
+    /// open one when it's further down (Teams' selectedIdHint keeps it on
+    /// the page). `more`: what See more would add; `count`: the unread,
+    /// unmuted ones among them (the count beside See more).
+    function page(kind, items) {
+        const n = shownOf(kind)
+        const shown = items.slice(0, n)
+        const rest = items.slice(n).filter(c => c.id !== root.currentId)
+        const open = items.slice(n).find(c => c.id === root.currentId)
+        if (open) shown.push(open)
+        return { shown: shown, more: rest.length, count: rest.filter(c => c.unread && !c.muted).length }
+    }
+    /// The unread chats the Chat badge counts (Teams' getChatPillCountIds:
+    /// chats in the list's sections that are unread, not muted and not
+    /// hidden; with enableExcludingHiddenChatsForBadgeCount, live on). A
+    /// chat Teams leaves out of the list, as a breakout room's, never
+    /// counts (C-02); the open one doesn't either once it's read.
+    readonly property int badgeChats: chats.filter(c => c.unread && !c.muted && !c.unlisted && !c.hidden).length
+    // ---- Communities (Viva Engage, from Teams' chat sync) ----
+    readonly property var communities: { try { return JSON.parse(backend.communitiesJson || "[]") } catch (e) { return [] } }
+    /// The community whose page is open (its id), or "".
+    property string communityOpen: ""
+    signal openCommunity(var community)
+    // Anything else opened beside the list closes the community's page.
+    onDraftsOpenChanged: if (draftsOpen) communityOpen = ""
+    onMentionsOpenChanged: if (mentionsOpen) communityOpen = ""
+    onRequestsOpenChanged: if (requestsOpen) communityOpen = ""
+    onCopilotOpenChanged: if (copilotOpen) communityOpen = ""
+    onYourTeamsOpenChanged: if (yourTeamsOpen) communityOpen = ""
+    onComposingChanged: if (composing) communityOpen = ""
+    Connections { target: root; function onChatSelected() { root.communityOpen = "" } }
+    function communityShown(c) {
+        if (category && category !== "communities") return false
+        if (unreadOn && !c.unread) return false
+        return nameMatches(c.name)
+    }
+    // Loaded with the sections (and again when they're reloaded) where
+    // Communities is a section.
+    onHasCommunitiesChanged: if (hasCommunities && !personal) backend.communitiesLoad()
+    Connections { target: backend; function onFoldersJsonChanged() { if (root.hasCommunities && !root.personal) backend.communitiesLoad() } }
     function folderInPane(f) {
         if (pane === "chats") return f.kind !== "TeamsAndChannels" && f.kind !== "EngageCommunities"
         if (pane === "teams") return f.kind === "QuickViews" || f.kind === "TeamsAndChannels" || f.kind === "EngageCommunities"
@@ -534,7 +602,9 @@ Rectangle {
         } else if (root.isUsers(f)) {
             rows = heldRows(f)
         } else if (f.kind === "RecentChats") {
-            rows = root.others.map(c => ({ type: "chat", chat: c }))
+            const pg = root.page(f.kind, root.others)
+            rows = pg.shown.map(c => ({ type: "chat", chat: c }))
+            if (pg.more > 0) rows.push({ type: "seeMore", kind: f.kind, count: pg.count })
             // Teams' new chat form: "New message" (compose icon) leads the
             // section, selected, while the form is open.
             if (root.composing && !filtered) rows.unshift({ type: "newMessage" })
@@ -542,7 +612,10 @@ Rectangle {
             rows = root.shownTeams.map(t => ({ type: "team", team: t }))
             if (rows.length && !filtered) rows.push({ type: "seeAllTeams" })
         } else if (f.kind === "EngageCommunities") {
-            rows = (category && category !== "communities") || unreadOn || nameFilter ? [] : [{ type: "joinCommunities" }]
+            const pg = root.page(f.kind, root.communities.filter(c => root.communityShown(c)))
+            rows = pg.shown.map(c => ({ type: "community", community: c }))
+            if (pg.more > 0) rows.push({ type: "seeMore", kind: f.kind, count: 0 })
+            if (!((category && category !== "communities") || unreadOn || nameFilter)) rows.push({ type: "joinCommunities" })
         }
         // Sections stay while unfiltered; filtered, only ones with items.
         const keep = !filtered ? (f.kind !== "QuickViews" || rows.length > 0 || true) : rows.length > 0
@@ -559,6 +632,8 @@ Rectangle {
         case "channel": return "channel:" + r.channel.id
         case "team": return "team:" + r.team.id
         case "slice": return "slice:" + r.key
+        case "community": return "community:" + r.community.id
+        case "seeMore": return "seeMore:" + r.kind
         default: return r.type
         }
     }
@@ -807,22 +882,27 @@ Rectangle {
     // ---- Filter pills (Teams' sticky filter) ----
     // 24 tall, 4 apart, border 0.67 NeutralStroke1, 12/16 NeutralForeground2,
     // padding 8; chosen: BrandForeground2 (#444791) fill, white text.
-    // Separate view: Chat has Unread / Chats / Meeting chats, the Teams app
-    // Unread / Channels / Communities (Teams, measured).
-    readonly property var pillDefs: [
-        { key: "unread", label: qsTr("Unread"), keys: "Ctrl+Alt+U" },
-        { key: "channels", label: qsTr("Channels"), keys: "Ctrl+Alt+A" },
-        { key: "chats", label: qsTr("Chats"), keys: "Ctrl+Alt+C" },
-        // Separate view's Chat (winpc, 2026-11-21): Unread, Chats, Unmuted,
-        // then Meeting chats under More filters.
-        { key: "unmuted", label: qsTr("Unmuted"), keys: "Ctrl+Alt+Q" },
-        { key: "meetings", label: qsTr("Meeting chats"), keys: "Ctrl+Alt+B" }
-    ].concat(hasCommunities ? [{ key: "communities", label: qsTr("Communities"), keys: "" }] : [])
-     .sort((a, b) => !personal ? 0 : ["unread", "meetings", "unmuted"].indexOf(a.key) - ["unread", "meetings", "unmuted"].indexOf(b.key))
-     .filter(p => personal ? ["unread", "meetings", "unmuted"].indexOf(p.key) >= 0
-                : pane === "chats" ? ["unread", "chats", "unmuted", "meetings"].indexOf(p.key) >= 0
-                : p.key === "unmuted" ? false
-                : pane === "teams" ? ["unread", "channels", "communities"].indexOf(p.key) >= 0 : true)
+    // Each view's pills in Teams' order (seen on winpc, 2026-11-21 and
+    // 2026-11-29): the combined list Unread, Channels, Chats, then Meeting
+    // chats, Unmuted and Communities (Teams' resolver appends it where Viva
+    // Engage is on); the separate view's Chat Unread, Chats, Unmuted,
+    // Meeting chats, its Teams app Unread, Channels, Communities; a personal
+    // account Unread, Meeting chats, Unmuted. (An explicit order: sorting
+    // with a comparator that returns 0 isn't stable in the QML engine and
+    // shuffled them, C-01.)
+    readonly property var pillAll: ({
+        unread: { key: "unread", label: qsTr("Unread"), keys: "Ctrl+Alt+U" },
+        channels: { key: "channels", label: qsTr("Channels"), keys: "Ctrl+Alt+A" },
+        chats: { key: "chats", label: qsTr("Chats"), keys: "Ctrl+Alt+C" },
+        meetings: { key: "meetings", label: qsTr("Meeting chats"), keys: "Ctrl+Alt+B" },
+        unmuted: { key: "unmuted", label: qsTr("Unmuted"), keys: "Ctrl+Alt+Q" },
+        communities: { key: "communities", label: qsTr("Communities"), keys: "" }
+    })
+    readonly property var pillOrder: personal ? ["unread", "meetings", "unmuted"]
+        : pane === "chats" ? ["unread", "chats", "unmuted", "meetings"]
+        : pane === "teams" ? ["unread", "channels", "communities"]
+        : ["unread", "channels", "chats", "meetings", "unmuted", "communities"]
+    readonly property var pillDefs: pillOrder.filter(k => k !== "communities" || hasCommunities).map(k => pillAll[k])
     onPaneChanged: { category = ""; unreadOn = false; updateJump() }
     function pillOn(k) { return k === "unread" ? unreadOn : category === k }
     FontMetrics { id: pillMetrics; font.family: theme.font; font.pixelSize: 12 }
@@ -835,9 +915,21 @@ Rectangle {
         const keep = pillDefs.map(() => true)
         const total = () => pillDefs.reduce((s, p, i) => s + (keep[i] ? w[i] + 4 : 0), -4)
         for (let i = pillDefs.length - 1; i >= 0 && total() > room; i--) if (!pillOn(pillDefs[i].key)) keep[i] = false
-        return { first: pillDefs.filter((p, i) => keep[i]), second: pillDefs.filter((p, i) => !keep[i]) }
+        // More filters' rows: the rest in order, wrapped at the same width
+        // (Teams at 320: Meeting chats and Unmuted, then Communities).
+        const second = pillDefs.filter((p, i) => !keep[i])
+        const more = []
+        let row = [], used = -4
+        for (const p of second) {
+            const pw = pillWidth(p.label) + 4
+            if (row.length > 0 && used + pw > room) { more.push(row); row = []; used = -4 }
+            row.push(p); used += pw
+        }
+        if (row.length > 0) more.push(row)
+        return { first: pillDefs.filter((p, i) => keep[i]), second: second, more: more }
     }
     readonly property bool secondRow: moreFiltersOpen && pillRows.second.length > 0
+    readonly property int moreRows: secondRow ? pillRows.more.length : 0
     component Pill: Rectangle {
         id: pill
         property var def
@@ -869,11 +961,15 @@ Rectangle {
         spacing: 4
         Repeater { model: root.pillRows.first; Pill { required property var modelData; def: modelData } }
     }
-    Row {
-        visible: root.secondRow && root.filtersShown
-        x: 32; y: 101 + root.filterBoxH
-        spacing: 4
-        Repeater { model: root.secondRow ? root.pillRows.second : []; Pill { required property var modelData; def: modelData } }
+    Repeater {
+        model: root.secondRow && root.filtersShown ? root.pillRows.more : []
+        Row {
+            required property var modelData
+            required property int index
+            x: 32; y: 101 + 32 * index + root.filterBoxH
+            spacing: 4
+            Repeater { model: parent.modelData; Pill { required property var modelData; def: modelData } }
+        }
     }
     // More filters / Fewer filters: only when pills overflow.
     HeaderButton {
@@ -933,7 +1029,7 @@ Rectangle {
     // ---- The list ----
     Flickable {
         id: list
-        y: root.filterBoxH + (!root.filtersShown ? 66 : root.secondRow ? 138 : 106)
+        y: root.filterBoxH + (!root.filtersShown ? 66 : 106 + 32 * root.moreRows)
         width: parent.width - 1
         height: parent.height - y - (root.jumpShown ? jumpBar.height : 0)
         onContentYChanged: root.updateJump()
@@ -1044,6 +1140,8 @@ Rectangle {
                                 : row.type === "slice" ? sliceComp
                                 : row.type === "seeAllTeams" ? seeAllComp
                                 : row.type === "newMessage" ? newMessageComp
+                                : row.type === "community" ? communityComp
+                                : row.type === "seeMore" ? seeMoreComp
                                 : joinCommunitiesComp
                         }
                     }
@@ -1208,6 +1306,177 @@ Rectangle {
                 Accessible.role: Accessible.Link; Accessible.name: qsTr("Join communities")
             }
         }
+    }
+
+    // See more (Teams' see-more button under a paged section): 28 tall, the
+    // label 14/20 semibold in the brand colour 36 in, and the unread
+    // chats still below it in Teams' count badge (16 px, the brand, 12 from
+    // the row's end), as on winpc (2026-11-29, 1.5x).
+    Component {
+        id: seeMoreComp
+        Item {
+            id: sm
+            readonly property var row: parent && parent.row ? parent.row : ({ kind: "", count: 0 })
+            width: list.width; height: 28
+            Rectangle {
+                x: 16; width: parent.width - 32; height: 28; radius: theme.radius
+                color: smHover.hovered ? theme.rowHover : "transparent"
+            }
+            Text {
+                x: 36; anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("See more", "simpleCollab:k3rdi2nfu")
+                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                color: theme.brand
+            }
+            Rectangle {
+                id: smBadge
+                visible: sm.row.count > 0
+                height: 16; radius: 8
+                width: Math.max(16, smBadgeText.implicitWidth + 8)
+                x: parent.width - 16 - 12 - width; anchors.verticalCenter: parent.verticalCenter
+                color: theme.brandFill
+                Text {
+                    id: smBadgeText
+                    anchors.centerIn: parent
+                    text: sm.row.count > 99 ? "99+" : String(sm.row.count)
+                    font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                    color: theme.onFill(smBadge, "white")
+                }
+            }
+            HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.seeMore(sm.row.kind) }
+            Accessible.role: Accessible.Button
+            Accessible.name: sm.row.count > 0 ? qsTr("See more", "simpleCollab:k3rdi2nfu") + ", " + qsTr("%n unread", "", sm.row.count) : qsTr("See more", "simpleCollab:k3rdi2nfu")
+            Accessible.onPressAction: root.seeMore(sm.row.kind)
+        }
+    }
+    // A community (Teams' engage community list item, measured on Teams
+    // web 2026-11-29): its 20 px picture or initials on a rounded square
+    // (radius 2, Fluent's colour for the name) at 32, the name at 64; bold
+    // while unread; chosen while its page is open.
+    Component {
+        id: communityComp
+        Item {
+            id: cr
+            readonly property var community: parent && parent.row && parent.row.community ? parent.row.community : ({ id: "", name: "" })
+            readonly property bool selected: root.communityOpen === cr.community.id && !!cr.community.id
+            readonly property bool unread: cr.community.unread === true && !selected
+            width: list.width; height: 32
+            Rectangle {
+                id: crFill
+                x: 16; width: parent.width - 32; height: 32; radius: theme.radius
+                color: cr.selected ? theme.selected : (crHover.hovered ? theme.rowHover : "transparent")
+            }
+            Avatar {
+                x: 32; y: 6
+                size: 20; square: true; squareRadius: 2; colorful: true
+                name: cr.community.name || ""
+            }
+            Text {
+                x: 64; y: 6
+                width: parent.width - x - 40
+                text: cr.community.name || ""
+                elide: Text.ElideRight
+                font.family: theme.font; font.pixelSize: theme.base
+                font.weight: cr.unread ? Font.DemiBold : Font.Normal
+                color: theme.onFill(crFill, cr.selected || cr.unread ? theme.text : theme.textSecondary)
+                FilterMarks { query: root.nameFilter }
+            }
+            function tipArgs() { return [cr.community.name || "", "", cr.width - 58, 6] }
+            Component.onCompleted: if (cr.community.id) root.rowsForTest[cr.community.id] = cr
+            Component.onDestruction: if (cr.community.id && root.rowsForTest[cr.community.id] === cr) delete root.rowsForTest[cr.community.id]
+            HoverHandler { id: crHover; onHoveredChanged: root.rowHover(cr, hovered, ...cr.tipArgs()) }
+            TapHandler { onTapped: { root.keyboardNav = false; root.openCommunity(cr.community) } }
+            Accessible.role: Accessible.Button
+            Accessible.name: cr.community.name || ""
+            Accessible.onPressAction: root.openCommunity(cr.community)
+        }
+    }
+
+    // ---- Row tooltips (Teams' SimpleCollabLeftRailListItemTooltip) ----
+    // After 1250 ms on a chat, channel, team or community row
+    // (channelTooltipHoverDelayTimeInMs), gone as the pointer leaves: the
+    // name, and under it a channel's type (Standard, Private, Shared) or a
+    // team's (Public, Private, Secret). Fluent's tooltip above the row's
+    // name area, its left edge at that area's end (Teams: above, align end,
+    // shifted by its own width): white, radius 4, shadow 8, padding 4 11 6
+    // inside a 1 px clear border, the name 12/16 and the type 10/10, at
+    // most 240 wide (measured on Teams web, 2026-11-29). The name area ends
+    // 58 before a chat's or community's row end, 18 before a team's, and
+    // at a channel's name.
+    property Item tipRow: null
+    property var tipData: ({ title: "", sub: "", right: 0, top: 0 })
+    function rowHover(item, on, title, sub, right, top) {
+        if (on) {
+            tipRow = item
+            tipData = { title: title, sub: sub, right: right, top: top }
+            rowTip.close()
+            tipTimer.restart()
+        } else if (tipRow === item) {
+            tipTimer.stop()
+            rowTip.close()
+            tipRow = null
+        }
+    }
+    function rowTipForTest() { return rowTip }
+    // (Gone with the list, and while the list scrolls.)
+    onVisibleChanged: if (!visible && tipRow) rowHover(tipRow, false)
+    Connections { target: list; function onContentYChanged() { if (root.tipRow) root.rowHover(root.tipRow, false) } }
+    Timer {
+        id: tipTimer
+        interval: 1250
+        onTriggered: {
+            const r = root.tipRow
+            if (!r || !r.visible || !root.tipData.title) return
+            const p = r.mapToItem(root, root.tipData.right, root.tipData.top)
+            rowTip.x = Math.min(p.x, (root.Window.window ? root.Window.window.width : 4000) - root.x - rowTip.width - 4)
+            rowTip.y = p.y - rowTip.height
+            rowTip.open()
+        }
+    }
+    Popup {
+        id: rowTip
+        objectName: "chatListRowTip"
+        padding: 0
+        closePolicy: Popup.NoAutoClose
+        focus: false
+        width: Math.min(240, Math.max(tipTitle.implicitWidth, tipSub.visible ? tipSub.implicitWidth : 0) + 24)
+        height: 5 + tipTitle.height + (tipSub.visible ? 10 : 0) + 7
+        background: FluentSurface { depth: 8; radius: 4 }
+        contentItem: Item {
+            // (A long name wraps, as Fluent's tooltip does at 240.)
+            Text {
+                id: tipTitle
+                x: 12; y: 5; width: rowTip.width - 24
+                text: root.tipData.title
+                wrapMode: Text.Wrap
+                font.family: theme.font; font.pixelSize: 12
+                lineHeight: 16; lineHeightMode: Text.FixedHeight; verticalAlignment: Text.AlignVCenter
+                color: theme.text
+            }
+            Text {
+                id: tipSub
+                visible: text.length > 0
+                x: 12; y: 5 + tipTitle.height; width: rowTip.width - 24; height: 10
+                text: root.tipData.sub
+                elide: Text.ElideRight
+                font.family: theme.font; font.pixelSize: 10
+                lineHeight: 10; lineHeightMode: Text.FixedHeight; verticalAlignment: Text.AlignVCenter
+                color: theme.text
+            }
+        }
+    }
+    /// A channel's type as Teams' tooltip names it.
+    function channelTypeLabel(ch) {
+        return ch.channel_type === 2 ? qsTr("Shared", "simpleCollab:k1n9yvrnz")
+            : ch.channel_type === 1 ? qsTr("Private", "simpleCollab:k19459igz")
+            : qsTr("Standard", "simpleCollab:kb8q082mj")
+    }
+    /// A team's visibility as Teams' tooltip names it.
+    function teamTypeLabel(t) {
+        return t.public ? qsTr("Public", "simpleCollab:k9hp6raae")
+            : t.secret ? qsTr("Secret", "simpleCollab:k4a80w07x")
+            : qsTr("Private", "simpleCollab:k120r7lzw")
     }
 
     // ---- Section menu and dialogs ----
@@ -1417,7 +1686,8 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More chat options")
         }
-        HoverHandler { id: hover }
+        function tipArgs() { return [row.chat.name || "", "", row.width - 58, row.twoLine ? 8 : 6] }
+        HoverHandler { id: hover; onHoveredChanged: root.rowHover(row, hovered, ...row.tipArgs()) }
         TapHandler { onTapped: point => { if (!root.onButton(moreButton, row, point)) { root.keyboardNav = false; root.chatSelected(row.chat.id, row.chat.name) } } }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: ev => row.openMenu(ev.position.x, ev.position.y) }
         // Teams' chat menu (measured on winpc 2026-11-09), in Teams' order:
@@ -1756,7 +2026,8 @@ Rectangle {
             font.weight: chRow.unread ? Font.DemiBold : Font.Normal
             color: chRow.unread ? theme.text : theme.textSecondary
         }
-        HoverHandler { id: chHover }
+        function tipArgs() { return [chRow.channel.name || "", root.channelTypeLabel(chRow.channel), chName.x + chName.width, 4] }
+        HoverHandler { id: chHover; onHoveredChanged: root.rowHover(chRow, hovered, ...chRow.tipArgs()) }
         // (Not for its ···: both TapHandlers see that click, and opening
         // the channel took the keyboard from the menu it opened.)
         TapHandler { onTapped: point => { if (!root.onButton(chMore, chRow, point)) { root.keyboardNav = false; root.chatSelected(chRow.channel.id, chRow.channel.name) } } }
@@ -1867,7 +2138,7 @@ Rectangle {
             // Reordering in Teams and channels.
             readonly property real dragHeight: height
             readonly property string key: teamRows.team.thread_id || ""
-            Component.onCompleted: if (key) root.registerDrag("teams", key, teamHeader)
+            Component.onCompleted: { if (key) root.registerDrag("teams", key, teamHeader); if (teamRows.team.id) root.rowsForTest["team:" + teamRows.team.id] = teamHeader }
             Component.onDestruction: if (key) root.unregisterDrag("teams", key, teamHeader)
             opacity: !!root.drag && root.drag.group === "teams" && root.drag.key === key && !root.dragCancelled ? 0.5 : 1
             readonly property bool reorderingThis: root.reordering("teams", key)
@@ -1909,7 +2180,8 @@ Rectangle {
                 FilterMarks { query: root.nameFilter }
             }
             NewBadge { id: teamNew; visible: !!teamRows.team.new; x: teamName.x + teamName.width + 8; anchors.verticalCenter: parent.verticalCenter }
-            HoverHandler { id: teamHover }
+            function tipArgs() { return [teamRows.team.name, root.teamTypeLabel(teamRows.team), teamHeader.width - 18, 6] }
+            HoverHandler { id: teamHover; onHoveredChanged: root.rowHover(teamHeader, hovered, ...teamHeader.tipArgs()) }
             // (Not for its ···, which opens the team's menu.)
             TapHandler { onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) teamRows.userOpen = !teamRows.userOpen } }
             // Its menu: "More team options" (24 x 23.3, 8 from the row's
