@@ -1019,7 +1019,19 @@ Window {
                 () => { hover(tipAt, false); const c = chatList.communities[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
                 () => hover(tipAt, true),
                 () => { log("tip-community", tip()); grab("tip-community") },
-                () => { hover(tipAt, false); if (chatList.communities[0]) chatList.openCommunity(chatList.communities[0]) },
+                // The community opened from the keyboard: Down from the row
+                // above it, then Enter.
+                () => {
+                    hover(tipAt, false)
+                    const c = chatList.communities[0]
+                    if (!c) return
+                    const nav = chatList.navItems, i = nav.findIndex(x => x.id === c.id)
+                    chatList.enterToOpen = true; chatList.forceActiveFocus()
+                    chatList.focusId = i > 0 ? nav[i - 1].id : ""
+                    chatList.moveFocus(1)
+                    log("community-keys", { focus: chatList.focusId === c.id })
+                    chatList.openFocused(); chatList.enterToOpen = false
+                },
                 () => {}, () => {}, () => {}, () => {}, () => {}, () => {},
                 () => { log("community", { open: chatList.communityOpen, url: communityPage.url, visible: communityPage.visible, host: communityPage.item ? JSON.parse(communityPage.item.hostStateForTest()) : null }); grab("community") },
                 () => Qt.quit()
@@ -19573,6 +19585,7 @@ Window {
             if (kind === "joinTeam") { window.openTeamPage("join"); return }
             if (kind === "newTeam") { createTeamDialog.startScratch(); return }
             if (kind === "communities") { rail.openApp("communities"); return }
+            if (kind === "community") { rail.current = "chat"; window.raise(); window.requestActivate(); chatList.openCommunity(d); return }
             rail.current = "chat"; window.composing = false
             if (kind === "newChat") window.startNewChat()
             else if (kind === "chat") backend.selectChat(d.id, d.name)
