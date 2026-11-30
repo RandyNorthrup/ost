@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t401'
 created_date: '2026-11-30T05:44:00Z'
-updated_date: '2026-11-30T07:30:00Z'
+updated_date: '2026-11-30T08:22:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -43,6 +43,8 @@ Built so far: Find in Settings (Ctrl+F) exists in SettingsView.qml but only filt
 - Teams research (winpc CDP, MSTeams 26304 bundles): the Find in Settings index (195 items) read live from the settings-app React state; the fd matcher, row layout (346 x 40 every 46 from 117), no-results picture, Clear filter text, 300 ms debounce. Activity: Teams selects the newest item every time Activity opens (checked after opening another item and visiting Chat). Replies: ChannelActivityProcessor Pd and ChatActivityProcessor ReplyInChat; Teams has no "replied to your message" string; messagePreviewTemplateOption "deleted" shows "This message has been deleted." in italics.
 - Live: --settings-search-test on linuxlt (ost-test1) gives Teams' rows for Teams' queries at the same y. All 187 index items in ost-test1's context open their page and find their row (0 missing). --activity-newest-test: the newest item is open on arrival and again after coming back; reply titles match Teams'.
 - Not measured: the index Teams for personal use builds. Follow-up TASK-0409: a channel item's post view.
+
+- Codex review on #119 (5113a15b): the index now follows the rows' own conditions (personal-hidden urgent rows and "When I open a chat"; position and size only where OST draws its banners). A heading result focuses the control under it. OutlineDropdown, SearchCombobox and SettingsParts.Button take the keyboard (Tab, Space/Enter, Up/Down/Esc in lists). Harness: 185 results, 0 missing.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
