@@ -339,7 +339,6 @@
 "No icon"		CalendarView.qml:260 CalendarView.qml:2911	
 "No issues were found"		OutlookFormPane.qml:467	
 "No matches yet"		TitleBar.qml:261	
-"No posts yet. Start the conversation."		ChannelPosts.qml:856	
 "No preview available"		PreviewBody.qml:165	
 "No shortcuts match"		KeyboardShortcuts.qml:321	
 "No, don't contact me"		FeedbackWindow.qml:228	

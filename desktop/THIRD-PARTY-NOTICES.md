@@ -691,6 +691,7 @@ licence; review before redistributing.
 | `illustrations/empty-shared-v3.png`, `illustrations/empty-favorites-v3.png`, `illustrations/empty-meeting-v3.png`, `illustrations/empty-files-v3.png` | OneDrive's empty-state pictures (its `odsp-media` emptyfolder WebP images, saved as PNG), as Teams' cloud file picker shows them. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/screen-recording.svg` | Microsoft Stream's screen-recording picture (Teams' Record video clip, Screen mode), copied from the recorder so OST's looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/all-caught-up.svg` | Teams' empty-filter illustration ("You're all caught up!"), copied from the Teams client so the chat list's empty state looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/channel-l-standard.svg`, `illustrations/channel-d-standard.svg` | Teams' empty-channel welcome picture (light and dark), from Teams' public evergreen assets, as a channel with no posts shows it. Not covered by an open-source licence; review before redistributing | Microsoft |
 
 OST is not affiliated with or endorsed by Microsoft. "Microsoft Teams" is a
 trademark of Microsoft; the Teams logo is not used.

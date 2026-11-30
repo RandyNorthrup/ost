@@ -11032,9 +11032,46 @@ async fn picker_people(
     (serde_json::Value::Object(names), organizer_person)
 }
 
-/// Who was in the call before us (roster updates only carry changes):
-/// add the people the updates haven't told us about. The list carries
-/// names, not hands or roles.
+/// The most people whose presence `people_presence_json` keeps up to date.
+const WATCHED_PRESENCES: usize = 300;
+
+/// The work users in `people_presence_json` (what load_presences was asked
+/// for), whose presence the minute poll refreshes (at most
+/// WATCHED_PRESENCES of them).
+fn watched_presences(people: &str) -> Vec<String> {
+    let map: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(people).unwrap_or_default();
+    let mut out: Vec<String> = map
+        .keys()
+        .filter(|m| m.to_ascii_lowercase().starts_with("8:orgid:"))
+        .cloned()
+        .collect();
+    if out.len() > WATCHED_PRESENCES {
+        out.drain(..out.len() - WATCHED_PRESENCES);
+    }
+    out
+}
+
+/// `people_presence_json` with the poll's answers for the people it holds,
+/// or None when nothing changed.
+fn refreshed_presences<'a>(
+    people: &str,
+    found: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<String> {
+    let mut map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(people).ok()?;
+    let mut changed = false;
+    for (mri, availability) in found {
+        let Some(key) = map.keys().find(|k| k.eq_ignore_ascii_case(mri)).cloned() else {
+            continue;
+        };
+        if map[&key].as_str() != Some(availability) {
+            map.insert(key, json!(availability));
+            changed = true;
+        }
+    }
+    changed.then(|| serde_json::Value::Object(map).to_string())
+}
+
 /// A thread's members with their presence, as JSON for QML.
 async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     let client = TeamsClient::new().await?;
@@ -19552,6 +19589,13 @@ impl qobject::Backend {
                     {
                         mris.push(me);
                     }
+                    // And the people views asked about (load_presences: channel
+                    // posts' authors and the like), so their badges keep up.
+                    for m in watched_presences(&this.rust().people_presence_json.to_string()) {
+                        if !mris.iter().any(|x| x.eq_ignore_ascii_case(&m)) {
+                            mris.push(m);
+                        }
+                    }
                     let _ = tx.send(mris);
                 });
                 let mris = rx.await.unwrap_or_default();
@@ -19559,6 +19603,10 @@ impl qobject::Backend {
                     Ok(list) => {
                         let _ = qt.queue(move |mut this| {
                             let me = this.rust().my_mri.clone().unwrap_or_default();
+                            let people = this.rust().people_presence_json.to_string();
+                            if let Some(text) = refreshed_presences(&people, list.iter().map(|p| (p.mri.as_str(), p.availability.as_str()))) {
+                                this.as_mut().set_people_presence_json(QString::from(text.as_str()));
+                            }
                             for p in list {
                                 if p.mri.eq_ignore_ascii_case(&me) {
                                     let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "expiry": p.note_expiry }).to_string();
@@ -33980,7 +34028,9 @@ impl qobject::Backend {
                 // Teams' org chart (Loki); the Graph manager and reports stay
                 // for Overview when Loki can't answer.
                 let smtp = card["mail"].as_str().or(card["userPrincipalName"].as_str()).unwrap_or_default().to_string();
-                match api::profile::org_chart(&client, &oid, &smtp).await {
+                // Its schedule (Loki, as Teams' card reads it) alongside.
+                let (org, loki) = tokio::join!(api::profile::org_chart(&client, &oid, &smtp), api::profile::loki_schedule(&client, &oid, &smtp));
+                match org {
                     Ok(org) => card["org"] = org,
                     Err(e) => tracing::warn!("org chart: {}", short_error(&e)),
                 }
@@ -33988,6 +34038,26 @@ impl qobject::Backend {
                     && let Some(view) = card["schedule"]["view"].as_str()
                 {
                     card["schedule"]["nextFree"] = json!(api::profile::next_free(view, start).map(teams_cli::clock::rfc3339));
+                }
+                match loki {
+                    Ok(s) => {
+                        let ooo = card["presence"]["outOfOffice"].as_bool().unwrap_or(false);
+                        let now = teams_cli::clock::local_now();
+                        if let Some((kind, at)) = api::profile::next_availability(&now, &s, ooo) {
+                            card["schedule"]["next"] = json!({ "kind": kind, "at": at.map(teams_cli::clock::rfc3339) });
+                        }
+                        let wh = &s["workingHoursCalendar"];
+                        if wh["startTime"].is_string() {
+                            card["schedule"]["workingHours"] = wh.clone();
+                        }
+                        // Their offset from yours, in hours (Teams' "Same
+                        // time zone as you" when 0).
+                        if let Some(o) = wh["timeZone"]["offset"].as_f64() {
+                            card["schedule"]["offset"] = json!(o);
+                            card["schedule"]["myOffset"] = json!(f64::from(now.offset().seconds()) / 3600.0);
+                        }
+                    }
+                    Err(e) => tracing::warn!("schedule: {}", short_error(&e)),
                 }
                 anyhow::Ok(card)
             }
@@ -36131,6 +36201,33 @@ mod draft_tests {
         assert_eq!(
             draft_preview("A table:\u{fdd0}A1\u{fdd0}B1\u{fdd1}"),
             "A table: A1 B1 "
+        );
+    }
+}
+
+#[cfg(test)]
+mod presence_watch_tests {
+    use super::*;
+
+    #[test]
+    fn the_minute_poll_keeps_asked_for_people_current() {
+        let people = r#"{"8:orgid:aa":"Away","8:orgid:BB":"Available","28:bot":"Available"}"#;
+        let mut w = watched_presences(people);
+        w.sort();
+        assert_eq!(w, vec!["8:orgid:BB".to_string(), "8:orgid:aa".to_string()]);
+        assert!(watched_presences("").is_empty());
+        // Only the people it already holds change; MRIs match in any case.
+        let found = [("8:orgid:bb", "Busy"), ("8:orgid:cc", "Away")];
+        let text = refreshed_presences(people, found.iter().map(|(m, a)| (*m, *a))).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["8:orgid:BB"], "Busy");
+        assert_eq!(v["8:orgid:aa"], "Away");
+        assert!(v.get("8:orgid:cc").is_none());
+        // Nothing new: no update.
+        let same = [("8:orgid:aa", "Away")];
+        assert_eq!(
+            refreshed_presences(people, same.iter().map(|(m, a)| (*m, *a))),
+            None
         );
     }
 }

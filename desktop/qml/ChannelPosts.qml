@@ -309,10 +309,29 @@ Item {
         const p = root.members.find(x => (x.mri || "").toLowerCase() === String(m.sender_mri || "").toLowerCase())
         return p ? p.name : (root.peopleNames[m.sender_mri] || "")
     }
+    // Teams' posts and replies carry their author's presence on the
+    // picture, and Reply in thread yours (seen on winpc 2026-11-29/30): the
+    // people's presence, asked for once and kept current by the backend's
+    // minute poll.
+    readonly property var presences: {
+        const out = {}
+        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        return out
+    }
+    function presenceOf(mri) {
+        const m = String(mri || "").toLowerCase()
+        return m.indexOf("8:orgid:") === 0 ? (root.presences[m] || "") : ""
+    }
     // Meeting posts name their author only by MRI: resolve those names.
     onPostsChanged: {
         const want = root.posts.filter(g => g.post && g.post.kind === "call" && !g.post.sender && g.post.sender_mri && !root.peopleNames[g.post.sender_mri]).map(g => g.post.sender_mri)
         if (want.length) backend.resolveNames(JSON.stringify(Array.from(new Set(want))))
+        const people = {}
+        for (const g of root.posts)
+            for (const m of [g.post].concat(g.replies))
+                if (m && !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in root.presences)) people[m.sender_mri] = true
+        const ask = Object.keys(people)
+        if (ask.length) backend.loadPresences(JSON.stringify(ask))
     }
     /// Join a channel meeting (Teams opens its pre-join screen).
     signal joinMeeting(string url, string title)
@@ -325,13 +344,19 @@ Item {
     // callStarted event is the post; a rejoin's start, posted as a root
     // linked to it (linked_root), and the thread's call events fold into
     // it instead of showing as replies.
+    /// Control messages Teams shows no post for in a posts channel.
+    readonly property var notPosts: ["ModalityUpdate", "AgentAdded", "AddMember", "SelfJoined", "DeleteMember", "MemberJoined", "MemberLeft"]
     readonly property var posts: {
         const byRoot = {}, order = []
         for (const m of root.messages) {
             // A layout change and a Channel Agent's add aren't posts: Teams
             // shows no row for either in a posts channel (seen on winpc
-            // 2026-11-22, "OST TEST 206 agent H").
-            if (m.event && (m.event.kind === "ModalityUpdate" || m.event.kind === "AgentAdded")) continue
+            // 2026-11-22, "OST TEST 206 agent H"). Nor are people joining
+            // or leaving the team: the org-wide team's General, whose only
+            // messages are the service adding OST Test 2 and 3, shows its
+            // empty-channel welcome in Teams (winpc 2026-11-29); Teams
+            // draws member changes in the channel's info pane instead.
+            if (m.event && root.notPosts.indexOf(m.event.kind) >= 0) continue
             const r = m.kind === "call" && m.linked_root ? m.linked_root : (m.root_id || m.id)
             const meetingPost = m.kind === "call" && m.id === r && !!m.meeting_join_url
             if (m.kind === "call" && !meetingPost && !byRoot[r]) continue
@@ -435,6 +460,7 @@ Item {
                         x: 18 + card.sx; y: 16; size: 32
                         name: card.post ? root.senderOf(card.post) : ""
                         photoId: card.post ? card.post.sender_mri + (card.post.sender_app ? "#" + card.post.sender_app : "") : ""
+                        presence: card.post && !card.post.sender_app ? root.presenceOf(card.post.sender_mri) : ""
                         opensProfile: true
                     }
                     Text {
@@ -823,6 +849,7 @@ Item {
                                     visible: !rep.editing && !rep.grouped
                                     x: 18; y: 0; size: 20
                                     name: rep.modelData.sender; photoId: rep.modelData.sender_mri + (rep.modelData.sender_app ? "#" + rep.modelData.sender_app : "")
+                                    presence: rep.modelData.sender_app ? "" : root.presenceOf(rep.modelData.sender_mri)
                                     opensProfile: true
                                 }
                                 Row {
@@ -934,6 +961,7 @@ Item {
                     Avatar {
                         x: 18; anchors.verticalCenter: parent.verticalCenter
                         size: 20; name: root.myName || qsTr("You"); photoId: "me"
+                        presence: root.myPresence
                     }
                     Text {
                         visible: !card.open
@@ -1040,13 +1068,69 @@ Item {
         }
     }
 
-    Text {
-        visible: root.posts.length === 0 && !root.busy
-        anchors.centerIn: list
-        text: qsTr("No posts yet. Start the conversation.")
-        font.family: theme.font; font.pixelSize: theme.base
-        color: theme.textSecondary
+    // A channel with no posts: Teams' welcome (channel-empty-state,
+    // measured on winpc 2026-11-30 in the org-wide team's General): its
+    // 256 px channel picture, 10 under it the title (18/24 bold, centred,
+    // 450 wide) and 10 under that the description (14/20). The title names
+    // the team in General ("Welcome to the {team} team!") and the channel
+    // elsewhere, or welcomes the channel's owner to their new one; the
+    // description is the channel's own for a member, else Teams' default.
+    readonly property var welcome: {
+        const c = root.channel || {}, owner = !!c.owner
+        const kind = c.channel_type === 2 ? "shared" : c.channel_type === 1 ? "private" : c.general ? "general" : "standard"
+        const name = c.name || root.channelName
+        const title = owner ? ({ general: qsTr("Welcome to your new team!"), standard: qsTr("Welcome to your new channel"), "private": qsTr("Welcome to your new private channel"), "shared": qsTr("Welcome to your new shared channel") })[kind]
+            : ({ general: qsTr("Welcome to the %1 team!").arg(root.teamName), standard: qsTr("Welcome to the %1 channel", "channels:k1a8f4l3j").arg(name), "private": qsTr("Welcome to the %1 private channel").arg(name), "shared": qsTr("Welcome to the %1 shared channel").arg(name) })[kind]
+        const description = c.description && !owner ? c.description : c.general && owner ? qsTr("You got the group together. Go do things!") : qsTr("Let's start the conversation.")
+        return { title: title, description: description }
     }
+    /// The channel (teamsJson's entry) and its team's name.
+    property var channel: ({})
+    property string teamName: ""
+    Column {
+        id: welcomeState
+        visible: root.posts.length === 0 && (!root.busy || root.messages.length > 0) && !root.posting
+        anchors.centerIn: list
+        width: Math.min(450, list.width - 32)
+        spacing: 10
+        Image {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 256; height: 256
+            sourceSize: Qt.size(512, 512)
+            source: "../assets/illustrations/channel-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg"
+            Accessible.role: Accessible.Graphic
+            Accessible.name: root.welcome.title
+        }
+        Text {
+            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            text: root.welcome.title
+            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            lineHeight: 24; lineHeightMode: Text.FixedHeight
+            color: theme.text
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
+        }
+        Text {
+            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            text: root.welcome.description
+            font.family: theme.font; font.pixelSize: 14
+            lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.text
+        }
+    }
+    /// The harness: each post's and shown reply's author with the presence
+    /// its picture carries, and yours on Reply in thread.
+    function presenceForTest() {
+        const out = []
+        for (const g of root.posts) {
+            if (g.post) out.push({ post: g.id, sender: root.senderOf(g.post), presence: g.post.sender_app ? "" : root.presenceOf(g.post.sender_mri) })
+            const shown = g.replies.length <= 3 ? g.replies : g.replies.slice(g.replies.length - 3)
+            for (const r of shown) out.push({ reply: r.id, sender: r.sender, presence: r.sender_app ? "" : root.presenceOf(r.sender_mri) })
+        }
+        return { mine: root.myPresence, people: out, kinds: root.messages.filter(m => m.event).map(m => m.event.kind) }
+    }
+    /// The harness: what the empty channel shows.
+    function welcomeForTest() { return { shown: welcomeState.visible, title: welcome.title, description: welcome.description, posts: posts.length, messages: messages.length } }
 
     // New posts at the top: Teams' collapsed post composer.
     Component {

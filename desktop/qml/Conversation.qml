@@ -93,6 +93,7 @@ Rectangle {
     /// The harness: the posts list's picture cut ({id, limit, full, ranges}).
     function postImagesForTest() { return channelPosts.imagesForTest() }
     function postRepliesForTest(rootId) { return channelPosts.repliesForTest(rootId) }
+    function channelPeopleForTest() { return { welcome: channelPosts.welcomeForTest(), people: channelPosts.presenceForTest() } }
     /// An agent's meeting (createMeeting): "schedule" or "edit".
     signal agentMeeting(string op, var message, var entry, var command)
     function scheduleAgentMeeting(m, e, c) { root.agentMeeting("schedule", m, e, c) }
@@ -2514,6 +2515,8 @@ Rectangle {
         newestAtTop: backend.channelPostsAtTop
         composerHeight: compose.boxHeight + compose.bannerShownH
         myPresence: root.myPresence
+        channel: root.channelInfo
+        teamName: root.teamName
         onStartAnnouncement: { root.posting = true; compose.announcement = true; compose.focusSubject() }
         messages: root.isChannel ? root.messages : []
         // Teams' L1 horizon: where you'd read the channel to when it
