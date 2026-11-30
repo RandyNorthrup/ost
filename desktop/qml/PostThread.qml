@@ -175,6 +175,21 @@ Item {
     // Call events name people only by MRI.
     readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
     function senderOf(m) { return !m ? "" : m.sender || peopleNames[m.sender_mri] || "" }
+    // The post's and replies' authors' presence on their pictures, as in
+    // the channel (ChannelPosts; kept current by the backend's poll).
+    readonly property var presences: {
+        const out = {}
+        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        return out
+    }
+    function presenceOf(m) {
+        const mri = String((m && !m.sender_app && m.sender_mri) || "").toLowerCase()
+        return mri.indexOf("8:orgid:") === 0 ? (presences[mri] || "") : ""
+    }
+    onThreadChanged: {
+        const ask = Array.from(new Set(thread.filter(m => !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in presences)).map(m => m.sender_mri)))
+        if (ask.length) backend.loadPresences(JSON.stringify(ask))
+    }
     onPostChanged: {
         if (post && !post.sender && post.sender_mri && !peopleNames[post.sender_mri]) backend.resolveNames(JSON.stringify([post.sender_mri]))
         Qt.callLater(markRead)
@@ -515,6 +530,7 @@ Item {
                         x: 18; y: 16; size: 32
                         name: postItem.m ? win.senderOf(postItem.m) : ""
                         photoId: postItem.m ? postItem.m.sender_mri : ""
+                        presence: win.presenceOf(postItem.m)
                     }
                     Text {
                         visible: !postItem.editing
@@ -714,6 +730,7 @@ Item {
                             visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting
                             x: 18; y: 8; size: 20
                             name: rep.modelData.sender; photoId: rep.modelData.sender_mri
+                            presence: win.presenceOf(rep.modelData)
                         }
                         Text {
                             visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting

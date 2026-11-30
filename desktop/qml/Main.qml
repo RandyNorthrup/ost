@@ -2088,6 +2088,55 @@ Window {
         }
     }
 
+    // --people-parity-test[=<channel id>,…] (TASK-0406): OST Test 2's
+    // compact card from the 1:1 chat's title, then the full card's Overview
+    // and Profile (PEOPLE lines with the availability box's lines and
+    // geometry and the contact entries; with --people-shots=<prefix>,
+    // <prefix>-people-hover.png,
+    // people-overview.png, people-profile.png), then each channel given
+    // (PEOPLE channel lines: the welcome when it has no posts, each post's
+    // and reply's author with their picture's presence, yours on Reply in
+    // thread; people-channel-<n>.png). Nothing is sent.
+    Timer {
+        readonly property var channels: ((Qt.application.arguments.find(a => a.startsWith("--people-parity-test=")) || "").slice(21)).split(",").filter(x => x)
+        running: Qt.application.arguments.some(a => a === "--people-parity-test" || a.startsWith("--people-parity-test=")) && chatList.chats.length > 1
+        interval: 1500; repeat: true
+        property int step: 0
+        property int waited: 0
+        onTriggered: {
+            // Pictures go to --people-shots=<prefix> (no positional shot path,
+            // so the generic shot timer stays off).
+            const prefix = (Qt.application.arguments.find(a => a.startsWith("--people-shots=")) || "").slice(15)
+            const cap = tag => { if (prefix) window.contentItem.grabToImage(r => r.saveToFile(prefix + "-people-" + tag + ".png")) }
+            const log = (tag, x) => console.warn("PEOPLE", tag, JSON.stringify(x))
+            if (step === 0) { const ch = chatList.chats.find(c => c.name === "OST Test 2"); if (!ch) { log("no chat", ""); Qt.quit(); return } backend.selectChat(ch.id, ch.name) }
+            else if (step === 2) conversation.hoverTitleForTest(true)
+            else if (step === 3) {
+                if ((hoverCard.card.loading || !hoverCard.loaded) && waited++ < 10) return
+                log("hover", { availability: hoverCard.availability, workHours: hoverCard.workHours, localTime: hoverCard.localTime, below: hoverCard.below, next: (hoverCard.card.schedule || {}).next || null, presence: hoverCard.p.availability || "", lastActive: hoverCard.p.lastActive || "" })
+                cap("hover")
+            }
+            else if (step === 4) { hoverCard.full("overview") }
+            else if (step === 6) { log("overview", { tab: profileCard.tab, availability: profileCard.availability, workHours: profileCard.workHours, localTime: profileCard.localTime }); cap("overview") }
+            else if (step === 7) profileCard.tab = "profile"
+            else if (step === 8) { log("profile", { tab: profileCard.tab, availability: profileCard.availability }); cap("profile") }
+            else if (step === 9) { profileCard.close(); if (!channels.length) { Qt.quit(); return } waited = 0 }
+            else if (step >= 10) {
+                const i = Math.floor((step - 10) / 4), k = (step - 10) % 4
+                if (i >= channels.length) { Qt.quit(); return }
+                if (k === 0) {
+                    const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                    const t = teams.find(t => (t.channels || []).some(c => c.id === channels[i]))
+                    const c = t ? t.channels.find(c => c.id === channels[i]) : null
+                    if (!c) { log("no channel", channels[i]); step += 3 }
+                    else backend.selectChat(c.id, c.general ? qsTr("General") : c.name)
+                }
+                else if (k === 3) { log("channel", Object.assign({ id: channels[i] }, conversation.channelPeopleForTest())); cap("channel-" + i) }
+            }
+            step++
+        }
+    }
+
     // --chat-shot --open-chat=<id>: open that chat and capture it once its
     // messages are in (renderer comparisons).
     Timer {

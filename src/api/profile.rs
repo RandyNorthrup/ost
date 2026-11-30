@@ -240,6 +240,206 @@ fn loki_host() -> String {
     format!("https://{region}.loki.delve.office.com")
 }
 
+/// Their schedule as Teams' card reads it (Loki `/api/v1/schedule`,
+/// captured on winpc 2026-11-30): `nextAvailability` {utcDateTime,
+/// currentStatus, nextStatus} and `workingHoursCalendar` {daysOfWeek,
+/// startTime, endTime, timeZone {offset, name}}. Teams sends it as a POST
+/// with `ConvertGetPost=true` (its CORS form); Loki also answers the GET.
+pub async fn loki_schedule(
+    client: &TeamsClient,
+    oid: &str,
+    smtp: &str,
+) -> Result<serde_json::Value> {
+    anyhow::ensure!(uuid::Uuid::parse_str(oid).is_ok(), "Not a user id: {oid}");
+    let token =
+        crate::auth::oauth::access_token_for("https://loki.delve.office.com//.default").await?;
+    let mri = crate::identity::work_user_mri(oid);
+    let persona = serde_json::json!({ "userId": mri, "isSharedChannel": false }).to_string();
+    let mut last = None;
+    for host in [loki_host(), "https://loki.delve.office.com".to_string()] {
+        let mut url = url::Url::parse(&format!("{host}/api/v1/schedule"))?;
+        url.query_pairs_mut()
+            .append_pair("hostAppPersonaId", &persona)
+            .append_pair("teamsMri", &mri)
+            .append_pair("smtp", smtp)
+            .append_pair("personaType", "User");
+        let r = client
+            .http()
+            .get(url)
+            .bearer_auth(&token)
+            .header("accept", "application/json")
+            .header("x-clientfeature", "LivePersonaCard")
+            .header("x-clienttype", "Teams")
+            .header("x-clientarchitectureversion", "v2")
+            .header("x-clientscenario", "Schedule")
+            .header("x-hostappplatform", "Desktop")
+            .send()
+            .await;
+        match r {
+            Ok(r) if r.status().is_success() => {
+                return r.json().await.context("Schedule reply");
+            }
+            Ok(r) => last = Some(anyhow::anyhow!("Schedule: {}", r.status())),
+            Err(e) => last = Some(e.into()),
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("Schedule")))
+}
+
+/// Seconds into the day of "HH:MM[:SS[.fff]]" (Teams' card reads hours
+/// 00–23 and minutes 00–59; the seconds' whole part).
+fn day_seconds(s: &str) -> Option<i64> {
+    let mut p = s.split(':');
+    let (h, m) = (p.next()?, p.next()?);
+    if h.len() != 2 || m.len() != 2 {
+        return None;
+    }
+    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+    if !(0..24).contains(&h) || !(0..60).contains(&m) {
+        return None;
+    }
+    let s = match p.next() {
+        Some(x) => x.split('.').next().unwrap_or("0").parse::<i64>().ok()?,
+        None => 0,
+    };
+    Some(h * 3600 + m * 60 + s)
+}
+
+fn time_seconds(t: jiff::civil::Time) -> i64 {
+    i64::from(t.hour()) * 3600 + i64::from(t.minute()) * 60 + i64::from(t.second())
+}
+
+/// A schedule time ("2026-11-30T16:00:00", UTC without its Z).
+fn schedule_instant(s: &str) -> Option<jiff::Timestamp> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.ends_with('Z') || s.contains('+') {
+        crate::clock::parse_instant(s)
+    } else {
+        crate::clock::parse_instant(&format!("{s}Z"))
+    }
+}
+
+/// What Teams' card says after their status: "Free at {time}", "Free on
+/// {date}", "Free until {time}", "Free all day", "Out of office" or "Out of
+/// office until {date}" (the live persona card's rich availability, module
+/// 15713 `QL`, read 2026-11-30). `kind` is one of freeAt, freeOn,
+/// freeUntil, freeAllDay, outOfOffice, outOfOfficeUntil; `at` is the moment
+/// to name, shown as a time when it's today (in `now`'s zone) and as a date
+/// otherwise. `schedule` is Loki's answer (see `loki_schedule`).
+///
+/// - Out of office: until the status changes when they're Oof now, else
+///   just "Out of office".
+/// - Today not one of their working days: free on the next one.
+/// - Before their working hours (their time): free at today's start.
+/// - After them: free on the next working day.
+/// - In them: busy now, free at the status change (free on the next working
+///   day when that is at or after the end of their day); free now, free
+///   until the change when they're busy or Oof next, else free all day.
+pub fn next_availability(
+    now: &jiff::ZonedDateTime,
+    schedule: &serde_json::Value,
+    out_of_office: bool,
+) -> Option<(&'static str, Option<jiff::Timestamp>)> {
+    let next = &schedule["nextAvailability"];
+    let wh = &schedule["workingHoursCalendar"];
+    let current = next["currentStatus"].as_str();
+    let upcoming = next["nextStatus"].as_str();
+    let change = next["utcDateTime"].as_str();
+    if out_of_office {
+        let until = (current == Some("Oof"))
+            .then(|| change.and_then(schedule_instant))
+            .flatten();
+        return Some(match until {
+            Some(t) => ("outOfOfficeUntil", Some(t)),
+            None => ("outOfOffice", None),
+        });
+    }
+    if (current == Some("Unknown") && upcoming == Some("Unknown")) || change.is_none() {
+        return None;
+    }
+    let offset = wh["timeZone"]["offset"].as_f64()?;
+    let days: Vec<String> = wh["daysOfWeek"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.as_str().map(str::to_ascii_lowercase))
+        .collect();
+    if days.is_empty() {
+        return None;
+    }
+    const NAMES: [&str; 7] = [
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+    ];
+    let works = |d: jiff::civil::Date| {
+        days.iter()
+            .any(|x| x == NAMES[d.weekday().to_sunday_zero_offset() as usize])
+    };
+    let tz = now.time_zone().clone();
+    let local = |t: jiff::Timestamp| t.to_zoned_datetime(tz.clone());
+    // Their next working day after today, at this time of day.
+    let next_day = (1..=7)
+        .map(|k| crate::clock::add_days(now.date(), k))
+        .find(|d| works(*d))
+        .and_then(|d| crate::clock::earliest(&tz, d.to_datetime(now.time())))
+        .map(|z| z.timestamp());
+    if !works(now.date()) {
+        return Some(("freeOn", next_day));
+    }
+    let theirs = jiff::tz::Offset::from_seconds((offset * 3600.0).round() as i32).ok()?;
+    let their_now = theirs.to_datetime(now.timestamp());
+    let their_secs = time_seconds(their_now.time());
+    let start = wh["startTime"].as_str().and_then(day_seconds);
+    let end = wh["endTime"].as_str().and_then(day_seconds);
+    // Today's start (their date), as a moment.
+    let start_at = start.and_then(|s| {
+        let t = jiff::civil::Time::new((s / 3600) as i8, (s % 3600 / 60) as i8, (s % 60) as i8, 0)
+            .ok()?;
+        theirs.to_timestamp(their_now.date().to_datetime(t)).ok()
+    });
+    if let (Some(s), Some(at)) = (start, start_at)
+        && their_secs < s
+    {
+        let kind = if local(at).date() == now.date() {
+            "freeAt"
+        } else {
+            "freeOn"
+        };
+        return Some((kind, Some(at)));
+    }
+    if end.is_some_and(|e| their_secs >= e) {
+        let same_weekday = next_day.is_some_and(|d| local(d).weekday() == now.weekday());
+        return Some(match start_at {
+            Some(at) if same_weekday => ("freeAt", Some(at)),
+            _ => ("freeOn", next_day),
+        });
+    }
+    let at = change.and_then(schedule_instant);
+    match current {
+        Some("Busy") => {
+            let at = at?;
+            Some(
+                if end.is_some_and(|e| time_seconds(local(at).time()) >= e) {
+                    ("freeOn", next_day)
+                } else {
+                    ("freeAt", Some(at))
+                },
+            )
+        }
+        Some("Free") if matches!(upcoming, Some("Busy" | "Oof")) => Some(("freeUntil", Some(at?))),
+        Some("Free") => Some(("freeAllDay", None)),
+        _ => None,
+    }
+}
+
 /// When someone is next free, from a getSchedule availability view (one
 /// digit per 30 minutes from `start`: 0 free, 1 tentative, 2 busy, 3 out of
 /// office, 4 working elsewhere): the start of the first free slot after a
@@ -269,6 +469,139 @@ mod tests {
         assert_eq!(o["directs"].as_array().unwrap().len(), 0);
         let plain = org_from("{\"data\":{\"orgexplorer\":{\"personInFocusV2\":{\"aadObjectId\":\"a1\",\"fullName\":\"X\"}}}}").unwrap();
         assert_eq!(plain["focus"]["name"], "X");
+    }
+
+    /// Loki's schedule as it answered for OST Test 2 (2026-11-30), with the
+    /// status fields given.
+    fn loki(current: &str, next: &str, change: &str) -> serde_json::Value {
+        serde_json::json!({
+            "nextAvailability": { "utcDateTime": change, "currentStatus": current, "nextStatus": next },
+            "workingHoursCalendar": {
+                "daysOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                "startTime": "08:00:00.0000000", "endTime": "17:00:00.0000000",
+                "timeZone": { "offset": -8.0, "name": "Pacific Standard Time" },
+            }
+        })
+    }
+
+    /// A Pacific (UTC-8) wall time.
+    fn pst(s: &str) -> jiff::ZonedDateTime {
+        let tz = jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_seconds(-8 * 3600).unwrap());
+        crate::clock::earliest(&tz, crate::clock::parse_naive(s, "%Y-%m-%dT%H:%M").unwrap())
+            .unwrap()
+    }
+
+    fn next(now: &str, s: &serde_json::Value, ooo: bool) -> Option<(&'static str, Option<String>)> {
+        let now = pst(now);
+        next_availability(&now, s, ooo).map(|(k, at)| {
+            (
+                k,
+                at.map(|t| {
+                    crate::clock::format(
+                        &t.to_zoned_datetime(now.time_zone().clone()),
+                        "%a %Y-%m-%d %H:%M",
+                    )
+                }),
+            )
+        })
+    }
+
+    #[test]
+    fn next_availability_is_teams_rich_availability() {
+        let free = loki("Free", "Free", "0001-01-01T00:00:00");
+        // Sunday evening (the audit's case): free on Monday, shown as a date.
+        assert_eq!(
+            next("2026-11-29T21:11", &free, false),
+            Some(("freeOn", Some("Mon 2026-11-30 21:11".into())))
+        );
+        // Monday before 8: free at today's start.
+        assert_eq!(
+            next("2026-11-30T00:08", &free, false),
+            Some(("freeAt", Some("Mon 2026-11-30 08:00".into())))
+        );
+        // Monday after 5 and Friday after 5: the next working day.
+        assert_eq!(
+            next("2026-11-30T18:00", &free, false),
+            Some(("freeOn", Some("Tue 2026-12-01 18:00".into())))
+        );
+        assert_eq!(
+            next("2026-12-04T17:00", &free, false),
+            Some(("freeOn", Some("Mon 2026-12-07 17:00".into())))
+        );
+        // In working hours, free now and later: free all day.
+        assert_eq!(
+            next("2026-11-30T12:00", &free, false),
+            Some(("freeAllDay", None))
+        );
+        // Free now, busy at 2 PM: free until then.
+        let until = loki("Free", "Busy", "2026-11-30T22:00:00");
+        assert_eq!(
+            next("2026-11-30T12:00", &until, false),
+            Some(("freeUntil", Some("Mon 2026-11-30 14:00".into())))
+        );
+        // Busy until 1 PM: free at 1; busy past the end of the day: free tomorrow.
+        let busy = loki("Busy", "Free", "2026-11-30T21:00:00");
+        assert_eq!(
+            next("2026-11-30T12:00", &busy, false),
+            Some(("freeAt", Some("Mon 2026-11-30 13:00".into())))
+        );
+        let late = loki("Busy", "Free", "2026-12-01T02:00:00");
+        assert_eq!(
+            next("2026-11-30T12:00", &late, false),
+            Some(("freeOn", Some("Tue 2026-12-01 12:00".into())))
+        );
+        // Out of office: until the change when Oof now.
+        let oof = loki("Oof", "Free", "2026-12-02T16:00:00");
+        assert_eq!(
+            next("2026-11-30T12:00", &oof, true),
+            Some(("outOfOfficeUntil", Some("Wed 2026-12-02 08:00".into())))
+        );
+        assert_eq!(
+            next("2026-11-30T12:00", &free, true),
+            Some(("outOfOffice", None))
+        );
+        // Nothing known: nothing said.
+        assert_eq!(
+            next(
+                "2026-11-30T12:00",
+                &loki("Unknown", "Unknown", "0001-01-01T00:00:00"),
+                false
+            ),
+            None
+        );
+        let mut no_zone = free.clone();
+        no_zone["workingHoursCalendar"]["timeZone"] = serde_json::json!({});
+        assert_eq!(next("2026-11-30T12:00", &no_zone, false), None);
+    }
+
+    #[test]
+    fn next_availability_reads_their_working_hours_in_their_zone() {
+        // They work 8–5 Eastern (UTC-5): at 6 AM Pacific (9 Eastern) they're
+        // in working hours; at 3 PM Pacific (6 Eastern) they're done.
+        let mut east = loki("Free", "Free", "0001-01-01T00:00:00");
+        east["workingHoursCalendar"]["timeZone"]["offset"] = serde_json::json!(-5.0);
+        assert_eq!(
+            next("2026-11-30T06:00", &east, false),
+            Some(("freeAllDay", None))
+        );
+        assert_eq!(
+            next("2026-11-30T15:00", &east, false),
+            Some(("freeOn", Some("Tue 2026-12-01 15:00".into())))
+        );
+        // At 4 AM Pacific (7 Eastern): free at 8 Eastern, 5 AM here.
+        assert_eq!(
+            next("2026-11-30T04:00", &east, false),
+            Some(("freeAt", Some("Mon 2026-11-30 05:00".into())))
+        );
+    }
+
+    #[test]
+    fn day_seconds_reads_teams_times() {
+        assert_eq!(day_seconds("08:00:00.0000000"), Some(8 * 3600));
+        assert_eq!(day_seconds("17:30:15"), Some(17 * 3600 + 30 * 60 + 15));
+        assert_eq!(day_seconds("17:30"), Some(17 * 3600 + 30 * 60));
+        assert_eq!(day_seconds("8:00"), None);
+        assert_eq!(day_seconds("24:00:00"), None);
     }
 
     #[test]

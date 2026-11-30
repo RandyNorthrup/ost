@@ -13,14 +13,21 @@ Measured on winpc 2026-11-10 by opening a colleague's card from their picture in
   - Close (24) sits at 800, 16.
 - **Tabs** at 148.7 (44 tall, 14; the open one is semibold brand): Overview, Profile,
   Organization, LinkedIn.
+- **Profile** (the LPC's Contact view, measured 2026-11-30): the same quick message and
+  availability box as Overview, then "Contact information" with every entry in the same
+  two-column cells (Email, Chat, Work phone, Mobile, Job title, Department, Company, Office
+  location, Business address, as they're set), and no "Show more" link or Organization.
 - **Overview:**
   - "Send a quick message" (739 × 32) with Send.
   - An availability box (773 wide, #E0E0E0 border, radius 4):
     - "Last seen {N hours} ago • Free at {time}" (14/19 semibold), or their status.
     - "Work hours: 8:00 AM - 5:00 PM" (12/16).
     - Then their local time: "{time} - Same time zone as you".
-  - "Contact information" (14 bold): Email, Chat (imAddresses) and Work phone, each 237 wide
-    (12 #424242 label over the 14 brand value), then "Show more contact information".
+  - "Contact information" (14 bold) 20 under the box, then 12 under it Email, Chat
+    (imAddresses) and Work phone in 374.3 × 54 cells, two columns 12 apart (remeasured
+    2026-11-30): a 20 px #424242 glyph at 7, 17, the label (12 #424242) at 39, 9 over the
+    value (14/20 brand) at 39, 25, and Copy (32 wide) at the cell's right on hover. Then
+    "Show more contact information" (14 brand, 44 tall, 12 under), which opens Profile.
   - "Organization": "People reporting to {name} ({n})" with 122 × 156 tiles (a 56 px
     picture, the name 14 semibold, the job title 12 #424242), then "Show organization".
 
@@ -28,10 +35,35 @@ Measured on winpc 2026-11-10 by opening a colleague's card from their picture in
 
 - **Profile:** Graph `GET /users/{id}`.
 - **Organization:** `/users/{id}/manager` and `/users/{id}/directReports`.
-- **Availability and work hours:** `POST /me/calendar/getSchedule` for them and you.
-  - It returns workingHours (with the time zone) and a 30-minute availability view.
-  - "Free at" is the end of what's on their calendar, or the start of their working hours
-    when they're outside them.
+- **Availability and work hours:** Loki's `/api/v1/schedule` (Teams sends it as a POST with
+  `ConvertGetPost=true` and the headers in the body; `X-ClientScenario: Schedule`, a Loki
+  token): `nextAvailability {utcDateTime, currentStatus, nextStatus}` and
+  `workingHoursCalendar {daysOfWeek, startTime, endTime, timeZone {offset, name}}`.
+  OST still asks Graph's `getSchedule` for them and you (the zone name to compare with yours
+  when Loki doesn't answer).
+- **The first line** is "{presence} • {next free}" (`presenceAndNextAvailabilityString`):
+  - Presence (Teams' host `zt` with the rich availability panel on): Away, Be right back and
+    Offline (and out of office while offline) read "Last seen {ago}" when they were seen in
+    the last year, else the status. Ago (`Me`, whole units rounded down): "{n} m ago" /
+    "{n} h ago" on the compact card, "{n} minutes ago" / "{n} hours ago" ("minute", "hour"
+    for 1) on the full one, "Yesterday" from 24 to 48 hours, then the date, "Just now"
+    under a minute. Available or Busy while out of office read just the status.
+  - Next free (module 15713 `QL`; OST `api::profile::next_availability`): out of office →
+    "Out of office until {date}" when Oof now, else "Out of office"; today not a working
+    day → "Free on {next working day}"; before their hours (their zone) → "Free at {start}";
+    after them → "Free on {next working day}"; in them, busy → "Free at {change}" ("Free on
+    {next working day}" when the change is at or after their end), free → "Free until
+    {change}" when busy or Oof next, else "Free all day". A moment today reads as a time,
+    another day as the date without the year ("11/30").
+  - Checked on winpc 2026-11-29/30 with OST Test 2 (Away, Mon–Fri 8–5 Pacific): Sunday
+    9:11 PM "Last seen 2 hours ago • Free on 11/30"; Monday 12:08 AM "Last seen 9 minutes
+    ago • Free at 8:00 AM" (compact: "Last seen 9 m ago • …").
+- **The box** (the LPC RichAvailability panel): a 0.67 #E0E0E0 hairline, radius 4, padding 8
+  by 10; the 16 px presence glyph (margins 2) and 12 to its right the first line (14/19
+  semibold on the full card, 12/16 on the compact one) over "Work hours: …" (12/16); when the
+  zone is known, 8 under a 1 px #E0E0E0 rule and a 20 px row: a 20 px #424242 clock and
+  "{their time} - Same time zone as you" (12/16). Full card 772.7 × 89.3 at 28, 64 under the
+  tabs; compact 304.7 × 86.3 at 13, 206.7.
 - **Presence:** the presence service's getpresence: availability, lastActiveTime, note,
   calendarData.isOutOfOffice and workLocation.
 
@@ -55,17 +87,19 @@ the 1:1 chat header.
   call, Find LinkedIn profile (the LinkedIn mark in #1177B3).
 - "Send a quick message": 255.3 x 32 at 13.7, 163.3, #F3F2F1, radius 4, with
   Send (44 x 32) at 273.7.
-- The availability box: 304 x 38 at 14, 208, a hairline border; the 16 px
-  status glyph at 25.7 and "Last seen 22 h ago" (12/600) at 55.7. The compact
-  card abbreviates ("22 h"); the full one says "22 hours".
-- "Profile ›" (12/700 #242424) at 25, 262; the email row (312.7 x 32 at 1,
-  292: a mail glyph at 25, the address 12 px brand at 57, Copy at 290.7);
-  "Show more" (12 px brand, 92 x 32) at 9, 328.
+- The availability box (remeasured 2026-11-30): 304.7 wide at 13, 206.7, as described
+  under Data: "Last seen 9 m ago • Free at 8:00 AM" over "Work hours: 8:00 AM - 5:00 PM",
+  a rule, then "12:08 AM - Same time zone as you" (86.3 tall; 38 with the status alone,
+  as on 2026-11-12). The compact card abbreviates ("22 h"); the full one says "22 hours".
+- What's under the box moves with it: "Profile ›" (12/700 #242424) 16 under it (25, 309
+  that day); the email row 30 under that (312.7 x 32 at 1: a mail glyph at 25, the address
+  12 px brand at 57, Copy at 290.7); "Show more" (12 px brand, 92 x 32) 36 under that.
 - Then the sections under Show more (measured on winpc 2026-11-20, OST Test
   2's card from a message picture, TASK-0133): "Direct reports (n) ›" (12/16
   bold #242424, 115 x 22 with an 18 px chevron) at 24, 392; their 40 px
   pictures (Fluent AvatarGroup, each a person link) from 24, 422; then "Show
-  organization" (12 px brand, 131 x 32) at 8, 466. The heading and the link
+  organization" (12 px brand, 131 x 32) at 8, 466 (64, 94 and 138 under Show more;
+  439, 469 and 513 on 2026-11-30 with the taller box). The heading and the link
   open the full card on Organization; a picture opens that person's card. A
   person without reports shows no Direct reports block. (On 2026-11-12 the
   sections loaded as placeholders and Badges said "Something went wrong".)
@@ -75,6 +109,11 @@ the 1:1 chat header.
 
 ## OST status
 
+- **Availability (TASK-0406):** both cards word the box as Teams does (Last seen for Away
+  too, Free on / at / until / all day from Loki's schedule), with work hours and their local
+  time on the compact card as well (`AvailabilityBox.qml`); the Profile tab is Teams'
+  (quick message, box, two-column Contact information). Different time zones keep OST's
+  "{time} - {zone name}" wording: no test account works in another zone to compare with.
 - **Compact card:** built (`HoverCard.qml`) with Teams' timing, from pictures that open
   profiles (messages, channel posts, the 1:1 header, the people pane), message senders'
   names and a 1:1 chat's title. It shows the hovered name and presence until the person's

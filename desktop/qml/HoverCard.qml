@@ -11,11 +11,13 @@ import QtQuick.Controls.Basic
 //   org chart, Start a video call, Start an audio call;
 // - "Send a quick message" (255.3 x 32, #F3F2F1) at 13.7, 163.3 with Send
 //   (44 x 32) at 273.7;
-// - the availability box (304 x 38 at 14, 208; the 16 px status glyph at
-//   25.7 and the text 12/600 at 55.7);
-// - "Profile ›" (12/700) at 25, 262; the email row (32 tall at 1, 292: a
-//   16 px mail glyph at 25, the address 12 px brand at 57, Copy at 290.7);
-// - "Show more" (12 px brand) at 9, 328.
+// - the availability box (AvailabilityBox, 304.7 wide at 13, 206.7;
+//   remeasured 2026-11-30): "Last seen 9 m ago • Free at 8:00 AM" (12/600)
+//   over "Work hours: 8:00 AM - 5:00 PM", a rule, then "12:08 AM - Same
+//   time zone as you" with a clock (86.3 tall; 38 with the status alone);
+// - "Profile ›" (12/700) 16 under the box (25, 309 then); the email row 30
+//   under that (32 tall at 1: a 16 px mail glyph at 25, the address 12 px
+//   brand at 57, Copy at 290.7); "Show more" (12 px brand) 36 under that.
 // Profile ›, Show more and the org chart open the full card (ProfileCard)
 // on their tab. It opens about 640 ms after the pointer reaches the
 // picture or name and closes 500 ms after it leaves both (Fluent's
@@ -47,6 +49,10 @@ Popup {
     readonly property bool loaded: !!card.id && Mri.work(card.id) === who
     readonly property var p: (loaded && card.presence) || (fallbackPresence ? { availability: fallbackPresence } : ({}))
     readonly property bool hovered: cardHover.hovered
+    /// The availability box's bottom: what's under it moves with its
+    /// height (Profile › 16 under it, the email row 30 under that, Show
+    /// more 36 under that, the org sections 64 under that).
+    readonly property real below: availBox.y + availBox.height
     /// Their direct reports (Loki's org chart, else Graph's) and whether
     /// there's an org chart to show.
     readonly property var directs: loaded ? ((card.org && card.org.directs && card.org.directs.length ? card.org.directs : card.reports) || []).map(d => ({ name: d.name || d.displayName || "", mri: d.mri || (d.id ? Mri.work(d.id) : "") })) : []
@@ -88,26 +94,12 @@ Popup {
     Timer { id: openTimer; interval: 640; onTriggered: if (root.pendingItem) root.showFor(root.pendingWho, root.pendingItem) }
     Timer { id: closeTimer; interval: 500; onTriggered: if (!cardHover.hovered) root.close() }
 
-    readonly property var statusLabels: ({ Available: qsTr("Available"), Busy: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), BeRightBack: qsTr("Be right back"), Away: qsTr("Away"), Offline: qsTr("Offline"), OffWork: qsTr("Offline") })
-    // Teams' profile card time ago: "%d %u ago" with its short units ("22 h
-    // ago", "5 m ago"), "Yesterday" from a day, then the date.
-    function relative(iso) {
-        const t = Date.parse(iso || ""); if (!t) return ""
-        const ago = (n, u) => qsTr("%d %u ago", "livePersonaCard:k36g9nwlf").replace(/%d %u/i, n + " " + u)
-        const m = Math.round((Date.now() - t) / 60000)
-        if (m < 60) return ago(Math.max(m, 1), qsTr("m", "livePersonaCard:k5r9cziff"))
-        const h = Math.round(m / 60); if (h < 24) return ago(h, qsTr("h", "livePersonaCard:k8ch74srv"))
-        return h < 48 ? qsTr("Yesterday", "livePersonaCard:kax87tkxj") : theme.dateMaybeYear(t)
-    }
-    // Teams' compact card: "Last seen 22 h ago" (the full card says "22
-    // hours").
-    readonly property string availability: {
-        const a = p.availability || ""
-        const offline = !a || a === "Offline" || a === "PresenceUnknown"
-        let s = offline ? (p.lastActive ? qsTr("Last seen %1").arg(relative(p.lastActive)) : qsTr("Offline")) : (statusLabels[a] || a)
-        if (p.outOfOffice) s = qsTr("Out of office")
-        return s
-    }
+    // The box's lines, worded as the full card words them (ProfileCard's
+    // Teams logic) with the compact card's short units ("Last seen 2 h ago
+    // • Free on 11/30"); only the status until their data loads.
+    readonly property string availability: !fullCard ? "" : loaded ? fullCard.availabilityLine(p, card.schedule, false) : fullCard.presenceLine(p, false)
+    readonly property string workHours: loaded && fullCard ? fullCard.workHoursOf(card.schedule) : ""
+    readonly property string localTime: loaded && fullCard ? fullCard.localTimeOf(card.schedule) : ""
 
     contentItem: Flickable {
         clip: true
@@ -118,7 +110,7 @@ Popup {
         Item {
             id: body
             width: 340
-            implicitHeight: orgSection.visible ? orgSection.y + orgSection.height + 16 : 328 + 32 + 16
+            implicitHeight: orgSection.visible ? orgSection.y + orgSection.height + 16 : root.below + 82 + 32 + 16
             Avatar {
                 x: 24; y: 29; size: 72
                 name: root.displayName
@@ -189,18 +181,16 @@ Popup {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Send")
             }
-            Rectangle {
-                x: 14; y: 208; width: 304; height: 38; radius: 4
-                color: "transparent"; border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-                PresenceBadge { x: 25.7 - 14; anchors.verticalCenter: parent.verticalCenter; total: 16; presence: root.p.availability || "Offline" }
-                Text {
-                    x: 55.7 - 14; width: parent.width - x - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
-                    text: root.availability
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text
-                }
+            AvailabilityBox {
+                id: availBox
+                x: 13; y: 206.7; width: 304.7
+                presence: root.p.availability || ""
+                line: root.availability
+                workHours: root.workHours
+                localTime: root.localTime
             }
             Row {
-                x: 25; y: 262; height: 22; spacing: 6
+                x: 25; y: root.below + 16; height: 22; spacing: 6
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Profile"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -212,7 +202,7 @@ Popup {
                 id: hcFill2
                 readonly property string mail: root.loaded ? (root.card.mail || "") : ""
                 visible: !!mail
-                x: 1; y: 292; width: 312.7; height: 32
+                x: 1; y: root.below + 46; width: 312.7; height: 32
                 color: mh.hovered ? theme.menuHover : "transparent"
                 FluentIcon { x: 25; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
                 Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: parent.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.brand) }
@@ -233,7 +223,7 @@ Popup {
             }
             Rectangle {
                 id: hcFill4
-                x: 9; y: 328; width: 92; height: 32; radius: 4
+                x: 9; y: root.below + 82; width: 92; height: 32; radius: 4
                 color: smh.hovered ? theme.menuHover : "transparent"
                 Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show more"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.brand) }
                 HoverHandler { id: smh; cursorShape: Qt.PointingHandCursor }
@@ -248,7 +238,7 @@ Popup {
             // the heading and the link open Organization.
             Item {
                 id: orgSection
-                y: 392; width: parent.width
+                y: root.below + 146; width: parent.width
                 visible: root.directs.length > 0 || root.hasOrg
                 height: (root.directs.length > 0 ? 74 : 0) + 32
                 Row {

@@ -14,8 +14,9 @@ import QtQuick.Controls.Basic
 //   availability box (773 wide, #E0E0E0, radius 4): "Last seen … • Free
 //   at …" (14/19 semibold) and "Work hours: …" (12/16), then their local
 //   time; "Contact information" (14 bold) with Email, Chat and Work phone
-//   (237 wide each: 12 #424242 label over the 14 brand value) and "Show
-//   more contact information"; "Organization" with their manager and the
+//   (374.3 x 54 cells in two columns: 12 #424242 label over the 14 brand
+//   value, remeasured 2026-11-30) and "Show more contact information"
+//   (which opens Profile); "Organization" with their manager and the
 //   people reporting to them (122 x 156 tiles: a 56 px picture, the name
 //   14 semibold, the job title 12 #424242) and "Show organization".
 Popup {
@@ -23,7 +24,6 @@ Popup {
     /// "8:orgid:<oid>" or the object id.
     property string who: ""
     property string tab: "overview"
-    property bool moreContact: false
     signal startChat(string mri, string name)
     signal startCall(string mri, string name, bool video)
     signal quickMessage(string mri, string name, string text)
@@ -39,7 +39,7 @@ Popup {
     readonly property bool tfl: Mri.isConsumer(who) || backend.personalAccount || !!card.tfl
     readonly property string mri: tfl ? (card.mri || who) : card.id ? Mri.work(card.id) : who
     readonly property var p: card.presence || ({})
-    function show(id) { who = id; tab = "overview"; moreContact = false; quick.text = ""; history = [id]; historyAt = 0; backend.loadProfileCard(id); open() }
+    function show(id) { who = id; tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; backend.loadProfileCard(id); open() }
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
@@ -58,14 +58,58 @@ Popup {
     background: Rectangle { color: theme.surface; radius: 4; FluentSurface { anchors.fill: parent; z: -1; depth: 64; radius: 4; color: theme.surface } }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
-    function relative(iso) {
+    // Teams' "Last seen" time (its LPC host, `Me`): under an hour "{n} m
+    // ago" / "{n} minutes ago" (the compact card's short units, the full
+    // card's long ones; "minute" for 1), under a day "{n} h ago" / "{n}
+    // hours ago", "Yesterday" from 24 to 48 hours, then the date; whole
+    // units, rounded down; "Just now" under a minute.
+    function lastSeenAgo(iso, longForm) {
         const t = Date.parse(iso || ""); if (!t) return ""
-        const m = Math.round((Date.now() - t) / 60000)
-        if (m < 60) return qsTr("%n minutes ago", "", Math.max(m, 1))
-        const h = Math.round(m / 60); if (h < 24) return qsTr("%n hours ago", "", h)
-        const d = Math.round(h / 24); return qsTr("%n days ago", "", d)
+        const s = Math.floor((Date.now() - t) / 1000)
+        const h = Math.floor(s / 3600), m = Math.floor((s - h * 3600) / 60)
+        const ago = (n, u) => qsTr("%d %u ago", "livePersonaCard:k36g9nwlf").replace(/%d %u/i, n + " " + u)
+        if (h > 48) return theme.dateMaybeYear(t)
+        if (h >= 24) return qsTr("Yesterday", "livePersonaCard:kax87tkxj")
+        if (h > 0) return ago(h, longForm ? (h === 1 ? qsTr("hour", "livePersonaCard:k2blo0vph") : qsTr("hours", "livePersonaCard:k9kk9oeiq")) : qsTr("h", "livePersonaCard:k8ch74srv"))
+        if (m > 0) return ago(m, longForm ? (m === 1 ? qsTr("minute", "livePersonaCard:k7ivqbc85") : qsTr("minutes", "livePersonaCard:k3juwu86a")) : qsTr("m", "livePersonaCard:k5r9cziff"))
+        return qsTr("Just now", "livePersonaCard:k5ly2dogc")
     }
     readonly property var statusLabels: ({ Available: qsTr("Available"), Busy: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), BeRightBack: qsTr("Be right back"), Away: qsTr("Away"), Offline: qsTr("Offline"), OffWork: qsTr("Offline") })
+    // Their presence as Teams' cards word it (its host's `zt`, the rich
+    // availability panel on): Away, Be right back and Offline (and out of
+    // office while offline) say "Last seen {ago}" once they've been seen
+    // within a year, else the status ("Out of office" for the last).
+    function presenceLine(pr, longForm) {
+        const a = pr.availability || ""
+        const offline = !a || a === "Offline" || a === "OffWork" || a === "PresenceUnknown"
+        const seen = Date.parse(pr.lastActive || "")
+        if ((offline || a === "Away" || a === "BeRightBack") && seen && Date.now() - seen <= 365 * 24 * 3600 * 1000)
+            return qsTr("Last seen %1").arg(lastSeenAgo(pr.lastActive, longForm))
+        if (offline && pr.outOfOffice) return qsTr("Out of office")
+        return statusLabels[a] || (offline ? qsTr("Offline") : a)
+    }
+    // When they're next free (Rust's next_availability, Loki's schedule):
+    // the moment as a time when it's today, else as a date.
+    function nextLine(sch) {
+        const n = (sch || {}).next
+        if (!n || !n.kind) return ""
+        const at = n.at ? new Date(n.at) : null
+        const when = !at ? "" : at.toDateString() === new Date().toDateString() ? theme.time(at) : theme.dateNoYear(at)
+        switch (n.kind) {
+        case "freeAt": return qsTr("Free at %1").arg(when)
+        case "freeOn": return qsTr("Free on %1").arg(when)
+        case "freeUntil": return qsTr("Free until %1").arg(when)
+        case "freeAllDay": return qsTr("Free all day")
+        case "outOfOffice": return qsTr("Out of office")
+        case "outOfOfficeUntil": return qsTr("Out of office until %1").arg(when)
+        }
+        return ""
+    }
+    /// The availability box's first line: "{presence} • {next free}".
+    function availabilityLine(pr, sch, longForm) {
+        const a = presenceLine(pr, longForm), n = nextLine(sch)
+        return a && n ? a + " • " + n : a || n
+    }
     /// Someone whose presence Teams can't read (UPS's PresenceUnknown: a
     /// work user seen from a personal account): Teams for personal use's
     /// card says "Status unknown" with the unknown (open ring) badge.
@@ -73,39 +117,25 @@ Popup {
     /// A work user on a personal account's card: Teams free marks them
     /// External and says they use an account managed by an organization.
     readonly property bool workUser: tfl && backend.personalAccount && !Mri.isConsumer(mri) && mri.indexOf("8:orgid:") === 0
-    readonly property string availability: {
-        if (presenceUnknown) return qsTr("Status unknown")
-        const a = p.availability || ""
-        const offline = !a || a === "Offline" || a === "PresenceUnknown"
-        let s = offline ? (p.lastActive ? qsTr("Last seen %1").arg(relative(p.lastActive)) : qsTr("Offline")) : (statusLabels[a] || a)
-        if (p.outOfOffice) s = qsTr("Out of office")
-        return s + (freeText ? " • " + freeText : "")
-    }
-    // "Free at …": the end of what's on their calendar, else the start of
-    // their next working hours when they're outside them.
-    readonly property string freeText: {
-        const sch = card.schedule || {}
-        const wh = sch.workingHours || {}
-        if (sch.nextFree) return qsTr("Free at %1").arg(theme.time(new Date(sch.nextFree)))
-        if (wh.startTime && wh.daysOfWeek) {
-            const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-            const [sh, sm] = wh.startTime.split(":").map(Number), [eh, em] = (wh.endTime || "17:00").split(":").map(Number)
-            const now = new Date(), mins = now.getHours() * 60 + now.getMinutes()
-            const today = wh.daysOfWeek.indexOf(days[now.getDay()]) >= 0
-            if (today && mins >= sh * 60 + sm && mins < eh * 60 + em) return ""
-            const at = new Date(now); at.setHours(sh, sm, 0, 0)
-            return qsTr("Free at %1").arg(theme.time(at))
-        }
-        return ""
-    }
-    readonly property string workHours: {
-        const wh = (card.schedule || {}).workingHours || {}
+    readonly property string availability: presenceUnknown ? qsTr("Status unknown") : availabilityLine(p, card.schedule, true)
+    readonly property string workHours: workHoursOf(card.schedule)
+    function workHoursOf(sch) {
+        const wh = (sch || {}).workingHours || {}
         if (!wh.startTime) return ""
         const t = s => { const [h, m] = s.split(":").map(Number); return theme.time(new Date(2000, 0, 1, h, m)) }
         return qsTr("Work hours: %1 - %2").arg(t(wh.startTime)).arg(t(wh.endTime || "17:00"))
     }
-    readonly property string localTime: {
-        const sch = card.schedule || {}
+    readonly property string localTime: localTimeOf(card.schedule)
+    // Their local time and how their zone compares with yours: Loki's
+    // offset when it answered (Teams' "Same time zone as you" when it's
+    // yours), else Graph's zone name against yours.
+    function localTimeOf(sch) {
+        sch = sch || {}
+        if (typeof sch.offset === "number" && typeof sch.myOffset === "number") {
+            const theirs = new Date(Date.now() + (sch.offset - sch.myOffset) * 3600000)
+            const zone = ((sch.workingHours || {}).timeZone || {}).name || ""
+            return theme.time(theirs) + " - " + (sch.offset === sch.myOffset ? qsTr("Same time zone as you") : zone)
+        }
         const theirs = ((sch.workingHours || {}).timeZone || {}).name || ""
         if (!theirs) return ""
         return theme.time(new Date()) + (theirs === sch.myTimeZone ? " - " + qsTr("Same time zone as you") : " - " + theirs)
@@ -215,7 +245,7 @@ Popup {
         Flickable {
             id: body
             y: 194; width: parent.width; height: parent.height - y
-            contentHeight: (root.tfl && root.tab !== "linkedin" ? tflOverview.height : root.tab === "overview" ? overview.height : root.tab === "profile" ? profileTab.height : root.tab === "linkedin" ? linkedInTab.height : (orgChart.visible ? orgChart.y + orgChart.height : orgTab.y + orgTab.height)) + 32
+            contentHeight: (root.tfl && root.tab !== "linkedin" ? tflOverview.height : root.tab === "overview" || root.tab === "profile" ? overview.height : root.tab === "linkedin" ? linkedInTab.height : (orgChart.visible ? orgChart.y + orgChart.height : orgTab.y + orgTab.height)) + 32
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -306,10 +336,22 @@ Popup {
                 }
             }
 
+            // ---- Overview and Profile (measured on winpc 2026-11-30, OST
+            // Test 2's card) ----
+            // Both: "Send a quick message" (739.3 x 32 at 24.7, 16) with
+            // Send at 768.7, the availability box (772.7 wide at 28, 64),
+            // then "Contact information" (14 bold) 20 under it and 12 under
+            // that the contact entries, 374.3 x 54 cells in two columns 12
+            // apart: a 20 px #424242 glyph at 7, 17, the label (12 #424242)
+            // at 39, 9 over the value (14/20 brand) at 39, 25, and Copy (32
+            // wide) at the cell's right while it's hovered. Overview shows
+            // Email, Chat and Work phone, then "Show more contact
+            // information" (which opens Profile) and Organization; Profile
+            // shows every entry.
             Column {
                 id: overview
-                visible: root.tab === "overview" && !root.tfl
-                x: 26.3; y: 16; width: 773
+                visible: (root.tab === "overview" || root.tab === "profile") && !root.tfl
+                x: 24.7; y: 16; width: 776
                 spacing: 0
                 Row {
                     spacing: 5
@@ -337,126 +379,104 @@ Popup {
                         Accessible.name: qsTr("Send")
                     }
                 }
-                Item { width: 1; height: 15 }
-                Rectangle {
-                    x: 3; width: 773; height: availCol.height + 20; radius: 4
-                    color: "transparent"; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-                    Column {
-                        id: availCol
-                        x: 0; y: 10; width: parent.width
-                        Item {
-                            width: parent.width; height: 44
-                            PresenceBadge { x: 12; y: 2; total: 20; presence: root.p.availability || "Offline" }
-                            Column {
-                                x: 43
-                                Text { text: root.availability; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                Text { visible: !!root.workHours; text: root.workHours; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-                            }
-                        }
-                        // Their status message and where they work today.
-                        Item {
-                            visible: !!root.p.note
-                            width: parent.width; height: noteText.height + 12
-                            FluentIcon { x: 12; y: 2; name: "status-20"; size: 20; color: theme.textStrong }
-                            Text { id: noteText; x: 43; y: 2; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: root.p.noteHtml || root.p.note || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        }
-                        Item {
-                            visible: root.p.workLocation === "Office" || root.p.workLocation === "Remote"
-                            width: parent.width; height: 28
-                            FluentIcon { x: 12; y: 2; name: root.p.workLocation === "Office" ? "building-20" : "home-20"; size: 20; color: theme.textStrong }
-                            Text { x: 43; y: 4; text: root.p.workLocation === "Office" ? qsTr("In the office") : qsTr("Working remotely"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        }
-                        Rectangle { visible: !!root.localTime; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
-                        Item {
-                            visible: !!root.localTime
-                            width: parent.width; height: 34
-                            FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "clock-20"; size: 20; color: theme.textStrong }
-                            Text { x: 43; anchors.verticalCenter: parent.verticalCenter; text: root.localTime; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        }
-                    }
+                Item { width: 1; height: 16 }
+                AvailabilityBox {
+                    id: availBox
+                    x: 3.3; width: 772.7
+                    large: true
+                    presence: root.p.availability || ""
+                    line: root.availability
+                    workHours: root.workHours
+                    localTime: root.localTime
+                    note: root.p.note || ""
+                    noteHtml: root.p.noteHtml || ""
+                    workLocation: root.p.workLocation || ""
                 }
                 Item { width: 1; height: 20 }
-                Heading { text: qsTr("Contact information") }
-                Item { width: 1; height: 20 }
-                Flow {
-                    x: 4; width: 773; spacing: 20
+                Heading { x: 3.3; text: qsTr("Contact information") }
+                Item { width: 1; height: 12 }
+                Grid {
+                    id: contactGrid
+                    x: 3.3; columns: 2; columnSpacing: 12
                     readonly property var items: {
                         const c = root.card, out = []
                         if (c.mail) out.push({ icon: "mail-20", label: qsTr("Email"), value: c.mail, url: "mailto:" + c.mail })
                         const im = (c.imAddresses || [])[0] || c.userPrincipalName
                         if (im) out.push({ icon: "chat-20", label: qsTr("Chat"), value: im, chat: true })
                         if ((c.businessPhones || []).length) out.push({ icon: "call-20", label: qsTr("Work phone"), value: c.businessPhones[0], url: "tel:" + c.businessPhones[0] })
-                        if (root.moreContact) {
+                        if (root.tab === "profile") {
                             if (c.mobilePhone) out.push({ icon: "phone-20", label: qsTr("Mobile"), value: c.mobilePhone, url: "tel:" + c.mobilePhone })
-                            if (c.officeLocation) out.push({ icon: "building-20", label: qsTr("Office location"), value: c.officeLocation })
+                            if (c.jobTitle) out.push({ icon: "contact-card-20", label: qsTr("Job title"), value: c.jobTitle })
+                            if (c.department) out.push({ icon: "people-team-20", label: qsTr("Department"), value: c.department })
                             if (c.companyName) out.push({ icon: "building-multiple-20", label: qsTr("Company"), value: c.companyName })
+                            if (c.officeLocation) out.push({ icon: "building-20", label: qsTr("Office location"), value: c.officeLocation })
                             const addr = [c.streetAddress, c.city, c.state, c.postalCode, c.country].filter(x => x).join(", ")
                             if (addr) out.push({ icon: "location-20", label: qsTr("Business address"), value: addr })
                         }
                         return out
                     }
                     Repeater {
-                        model: parent.items
+                        model: contactGrid.items
                         Item {
+                            id: cell
                             required property var modelData
-                            width: 237.3; height: 36
-                            FluentIcon { x: 0; y: 6; name: modelData.icon; size: 20; color: theme.textStrong }
-                            Text { x: 35; text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            width: 374.3; height: 54
+                            readonly property bool link: !!(modelData.url || modelData.chat)
+                            HoverHandler { id: cellHover }
+                            Rectangle {
+                                id: cellFill
+                                x: 4; y: 9; width: 366.3; height: 36; radius: 4
+                                color: cellTap.hovered && cell.link ? theme.menuHover : "transparent"
+                                HoverHandler { id: cellTap; cursorShape: cell.link ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.card.displayName || "") } else if (cell.modelData.url) backend.openExternal(cell.modelData.url) } }
+                            }
+                            FluentIcon { x: 7; y: 17; name: modelData.icon; size: 20; color: theme.textStrong }
+                            Text { x: 39; y: 9; text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                             Text {
-                                x: 35; y: 16; width: parent.width - 35; elide: Text.ElideRight
+                                x: 39; y: 25; width: parent.width - 39 - 36; elide: Text.ElideRight
                                 text: modelData.value
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.brandForeground1
-                                HoverHandler { cursorShape: (modelData.url || modelData.chat) ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler { onTapped: { if (modelData.chat) { root.close(); root.startChat(root.mri, root.card.displayName || "") } else if (modelData.url) backend.openExternal(modelData.url) } }
+                                color: cell.link ? theme.brandForeground1 : theme.text
                             }
-                            Accessible.role: Accessible.Button
+                            Rectangle {
+                                id: copyBtn
+                                visible: cellHover.hovered
+                                x: parent.width - 32; width: 32; height: 54; radius: 4
+                                color: copyHover.hovered ? theme.menuHover : "transparent"
+                                FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: theme.onFill(copyBtn, theme.textSecondary) }
+                                HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: backend.copyText(cell.modelData.value) }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Copy %1").arg(cell.modelData.label)
+                            }
+                            Accessible.role: cell.link ? Accessible.Link : Accessible.StaticText
                             Accessible.name: modelData.label + ": " + modelData.value
                         }
                     }
                 }
-                LinkButton { visible: !root.moreContact; text: qsTr("Show more contact information"); onClicked: root.moreContact = true }
-                Item { width: 1; height: 24 }
-                Heading { visible: orgPreview.count > 0 || !!root.card.manager; text: qsTr("Organization") }
-                Item { width: 1; height: 16 }
+                Item { visible: root.tab === "overview"; width: 1; height: 12 }
+                LinkButton { visible: root.tab === "overview"; x: 3.3; text: qsTr("Show more contact information"); onClicked: root.tab = "profile" }
+                Item { visible: root.tab === "overview"; width: 1; height: 44 }
+                Heading { visible: root.tab === "overview" && (orgPreview.count > 0 || !!root.card.manager); x: 3.3; text: qsTr("Organization") }
+                Item { visible: root.tab === "overview"; width: 1; height: 20 }
                 Text {
-                    visible: (root.card.reports || []).length > 0 || !!root.card.manager
+                    visible: root.tab === "overview" && ((root.card.reports || []).length > 0 || !!root.card.manager)
+                    x: 3.3
                     text: (root.card.reports || []).length ? qsTr("People reporting to %1 (%2)").arg(root.card.displayName || "").arg(root.card.reports.length) : qsTr("Reports to")
                     font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
                 }
-                Item { width: 1; height: 8 }
+                Item { visible: root.tab === "overview"; width: 1; height: 8 }
                 Row {
-                    spacing: 8
+                    visible: root.tab === "overview"
+                    x: 3.3; spacing: 8
                     Repeater {
                         id: orgPreview
                         model: ((root.card.reports || []).length ? root.card.reports : (root.card.manager ? [root.card.manager] : [])).slice(0, 5)
                         PersonTile { required property var modelData; person: modelData }
                     }
                 }
-                LinkButton { visible: orgPreview.count > 0; text: qsTr("Show organization"); onClicked: root.tab = "organization" }
-            }
-
-            // ---- Profile ----
-            Column {
-                id: profileTab
-                visible: root.tab === "profile"
-                x: 29.7; y: 16; width: 773; spacing: 16
-                Repeater {
-                    model: {
-                        const c = root.card, out = []
-                        const add = (l, v) => { if (v) out.push({ label: l, value: v }) }
-                        add(qsTr("Job title"), c.jobTitle); add(qsTr("Department"), c.department); add(qsTr("Company"), c.companyName)
-                        add(qsTr("Office location"), c.officeLocation); add(qsTr("Email"), c.mail); add(qsTr("Chat"), (c.imAddresses || [])[0] || c.userPrincipalName)
-                        add(qsTr("Work phone"), (c.businessPhones || [])[0]); add(qsTr("Mobile"), c.mobilePhone)
-                        add(qsTr("Business address"), [c.streetAddress, c.city, c.state, c.postalCode, c.country].filter(x => x).join(", "))
-                        return out
-                    }
-                    Column {
-                        required property var modelData
-                        Text { text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
-                        Text { text: modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                    }
-                }
+                Item { visible: root.tab === "overview" && orgPreview.count > 0; width: 1; height: 12 }
+                LinkButton { visible: root.tab === "overview" && orgPreview.count > 0; x: 3.3; text: qsTr("Show organization"); onClicked: root.tab = "organization" }
             }
 
             // ---- Organization (measured on winpc 2026-11-13, OST Test 2) ----
