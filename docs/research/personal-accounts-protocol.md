@@ -1626,9 +1626,10 @@ TEST 387 attendee view 2", cancelled by its organizer):
 - **Remove from calendar** goes at once, without a question:
   `DELETE {mt}/v2.0/me/calendars/events/{iCalUID}` (`x-skypetoken`), 204,
   back to the calendar with the toast "Event was successfully removed".
-- **RSVP** (not seen live: no live invitation could be answered) goes, as
-  Teams' calv2 calendar answers, to
-  `PUT {mt}/v2.0/me/calendars/events/{iCalUID}/respond?eventType=…&eventStartDateTime=…`.
+  (That is the event page's; the card's names the event by its objectId
+  and shows no toast: §17.4.)
+- **RSVP**: see §17.4 (seen live with TASK-0397; it is not the calv2
+  calendar's `…/{iCalUID}/respond?eventType=…` request).
 
 ### 17.3 Reshare older file instead
 
@@ -1660,3 +1661,49 @@ TEST 387 attendee view 2", cancelled by its organizer):
   shows the banner, the chip the name the upload will get (the first free
   "name n.ext"), and Reshare older file instead sends the older file
   (`personal_files::reshare_record`) instead of uploading.
+
+### 17.4 Answering an invitation and Remove from calendar, live (TASK-0397)
+
+Captured 2026-11-29 on teams.live.com (web client 1415/26101516646) as OST
+Personal 2 in a headless Chrome on linuxlt, with Teams meeting invitations
+from a work account (OST Test 3, made with `examples/create_event`, so
+they reached the Inbox and the calendar) and cancellations of some of them.
+
+- **RSVP, card and page alike:**
+  `PUT {mt}/v2.0/me/calendars/events/{objectId}/respond`, no query, body
+  `{"responseType":"Accept"|"TentativelyAccept"|"Decline","sendResponse":true,"comment":""}`
+  (no `attendance`), 204, then the calendarView is read again. The
+  objectId is the calendarView event's (`AQMk…==`).
+- **The card's RSVP ▾** names the answer once it is saved, with the
+  answer's plain icon: ✓ Accepted, ? Tentative, ✕ Declined (checkmark,
+  question, dismiss; not the circled ones). The card **stays open** on
+  Accept and Tentative. Decline takes the event off the calendar
+  (Outlook.com deletes a declined invitation), so the card goes with it.
+- **The page's RSVP ▾** keeps the reply icon (Fluent `arrow-reply-down`)
+  whatever the answer: "↩ RSVP", "↩ Accepted". Its menu, like the card's,
+  is Accept / Tentative / Decline with the plain checkmark, question and
+  dismiss icons and no check on the current answer. Decline from the page
+  goes back to the calendar at once.
+- **The participants pane** shows the answer under the invitee ("Accepted"
+  in green, "No response").
+- **An invitee's card for a meeting with a location and a link** (not
+  cancelled): under the buttons a divider, the location (location icon 16,
+  14 Semilight), a divider, the meeting link (link icon 16, the URL in
+  brand colour, elided, 200 wide; it opens the meeting) with **Copy link**
+  (copy icon, 32 x 32; it turns into a checkmark once copied), a divider,
+  Open meeting chat (Semilight), a divider and the organizer. A cancelled
+  one keeps the location but has no link.
+- **Remove from calendar** (a cancelled invitation): from the **card**,
+  `DELETE {mt}/v2.0/me/calendars/events/{objectId}`, 204, no toast; from
+  the **page**, `DELETE {mt}/v2.0/me/calendars/events/{iCalUID}`, 204, back
+  to the calendar with the toast "Event was successfully removed" (as in
+  §17.2). The cancelled page keeps Join beside Remove from calendar.
+- **Outlook.com locks a test account that answers several invitations.**
+  OST Personal 2 sent four answers by mail (Tentative, Accept, Decline,
+  Decline) to an outside address within five minutes; within about ten
+  minutes its next answers got 403 and every middle-tier call 401, and
+  login.live.com showed "Your account has been locked … You'll just need
+  to show you're human" with a press-and-hold challenge. The 403'd answers
+  still changed the invitee's copy (Tentative, then Accepted showed in its
+  calendar): only the mail to the organizer was refused. Keep answers on
+  test accounts to one or two a day.

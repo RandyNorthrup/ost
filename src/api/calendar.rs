@@ -205,20 +205,16 @@ async fn personal_event_delete(client: &TeamsClient, id: &str) -> Result<()> {
 }
 
 /// An invitee's Remove from calendar (a cancelled meeting's), as Teams for
-/// personal use does it from the event page or card (captured 2026-11-29,
-/// TASK-0394): `DELETE {mt}/v2.0/me/calendars/events/{iCalUID}`, 204; the
+/// personal use does it (captured 2026-11-29, TASK-0394 and TASK-0397):
+/// `DELETE {mt}/v2.0/me/calendars/events/{id}`, 204, where the event page
+/// names the event by its iCalUID and the card by its objectId; the
 /// organizer and other attendees are left alone.
-pub async fn personal_remove_from_calendar(client: &TeamsClient, ical_uid: &str) -> Result<()> {
-    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("Not an iCalUId");
+pub async fn personal_remove_from_calendar(client: &TeamsClient, id: &str) -> Result<()> {
+    if id.is_empty() {
+        bail!("No event id");
     }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
-    let url = crate::auth::token_hosts::service_url(
-        &format!("{base}/v2.0/me/calendars/events"),
-        crate::auth::token_hosts::Audience::Teams,
-        &[ical_uid],
-        &[],
-    )?;
+    let url = personal_event_url(&base, id)?;
     let r = client
         .http()
         .delete(url)
@@ -1917,10 +1913,15 @@ async fn respond_with_time(
         "Follow" => ("Tentative", 3),
         other => bail!("Not a response: {other}"),
     };
-    // (A personal account answers through Teams free's middle tier, by
-    // the event's iCalUID, as its calendar removes one; it has no
-    // Outlook on the web session.)
-    if crate::auth::oauth::browser_sign_in() && !client.is_personal() {
+    // (A personal account answers as Teams for personal use does, through
+    // its middle tier; it has no Outlook on the web session.)
+    if client.is_personal() {
+        if proposed.is_some() {
+            bail!("Proposing a new time isn't available for this account");
+        }
+        return personal_respond(client, &ev.id, response, send_response, note).await;
+    }
+    if crate::auth::oauth::browser_sign_in() {
         let id = event_path_id(&ev.id)?;
         let tz = mailbox_time_zone().await;
         let mut body = respond_body(
@@ -1955,6 +1956,84 @@ async fn respond_with_time(
         "answer through Teams' calendar service (device-code sign-in)"
     );
     respond_mt(client, ev, response, send_response, note).await
+}
+
+/// A personal account's answer, as Teams for personal use's RSVP sends it
+/// from the event's card or page (captured on teams.live.com 2026-11-29,
+/// TASK-0397): `PUT {mt}/v2.0/me/calendars/events/{objectId}/respond` with
+/// [`personal_respond_body`], 204. (Its menu has no Follow.)
+async fn personal_respond(
+    client: &TeamsClient,
+    id: &str,
+    response: &str,
+    send_response: bool,
+    note: &str,
+) -> Result<()> {
+    if id.is_empty() {
+        bail!("No event id");
+    }
+    let body = personal_respond_body(response, send_response, note)?;
+    let (base, token) = crate::api::tabs::middle_tier(client).await?;
+    let url = personal_respond_url(&base, id)?;
+    let r = client
+        .http()
+        .put(url)
+        .headers(mt_headers(client, &token))
+        .json(&body)
+        .send()
+        .await?;
+    let status = r.status();
+    if !status.is_success() {
+        // (Outlook.com's reason, e.g. a suspended account's
+        // ErrorAccountSuspend, is in the answer.)
+        let why: String = r
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        bail!("Your response wasn't sent ({status}): {why}");
+    }
+    Ok(())
+}
+
+/// `{mt}/v2.0/me/calendars/events/{id}` (an objectId or an iCalUID).
+fn personal_event_url(base: &str, id: &str) -> Result<reqwest::Url> {
+    crate::auth::token_hosts::service_url(
+        &format!("{base}/v2.0/me/calendars/events"),
+        crate::auth::token_hosts::Audience::Teams,
+        &[id],
+        &[],
+    )
+}
+
+/// `{mt}/v2.0/me/calendars/events/{objectId}/respond` (no query).
+fn personal_respond_url(base: &str, id: &str) -> Result<reqwest::Url> {
+    crate::auth::token_hosts::service_url(
+        &format!("{base}/v2.0/me/calendars/events"),
+        crate::auth::token_hosts::Audience::Teams,
+        &[id, "respond"],
+        &[],
+    )
+}
+
+/// Teams for personal use's RSVP body: `{responseType: Accept |
+/// TentativelyAccept | Decline, sendResponse, comment}` (no attendance).
+fn personal_respond_body(
+    response: &str,
+    send_response: bool,
+    note: &str,
+) -> Result<serde_json::Value> {
+    let kind = match response {
+        "Accept" => "Accept",
+        "Tentative" => "TentativelyAccept",
+        "Decline" => "Decline",
+        other => bail!("Not a response for this account: {other}"),
+    };
+    Ok(
+        serde_json::json!({ "responseType": kind, "sendResponse": send_response, "comment": note.trim() }),
+    )
 }
 
 /// What an answer is about: the event (its Graph id), and for Teams' own
@@ -4623,6 +4702,58 @@ mod tests {
         assert_eq!(e[0].response, "organizer");
         assert!(e[0].is_online_meeting && e[0].is_organizer);
         assert!(e[1].join_url.is_none());
+    }
+
+    /// A personal account's RSVP as Teams for personal use sent it from
+    /// OST Personal 2's card and page (2026-11-29, TASK-0397): by the
+    /// event's objectId, no query, no attendance.
+    #[test]
+    fn personal_rsvp_is_teams_frees_request() {
+        let id = "AQMkADAwATM3ZmYBLWJmNWEtYmEwMy0wMAItMDAKAEYAAAORant8PmE1T6pXkivweal5BwB-UWJoD2CoQqAHIxvQnqwuAAACAQ0AAAB-UWJoD2CoQqAHIxvQnqwuAAAAAZOprwAAAA==";
+        let url = super::personal_respond_url("https://teams.live.com/api/mt", id).unwrap();
+        assert_eq!(
+            url.as_str(),
+            format!("https://teams.live.com/api/mt/v2.0/me/calendars/events/{id}/respond")
+        );
+        for (answer, sent) in [
+            ("Accept", "Accept"),
+            ("Tentative", "TentativelyAccept"),
+            ("Decline", "Decline"),
+        ] {
+            assert_eq!(
+                super::personal_respond_body(answer, true, "").unwrap(),
+                serde_json::json!({"responseType": sent, "sendResponse": true, "comment": ""})
+            );
+        }
+        assert_eq!(
+            super::personal_respond_body("Accept", false, "  see you \n").unwrap()["comment"],
+            "see you"
+        );
+        // (Teams free's RSVP menu has no Follow.)
+        assert!(super::personal_respond_body("Follow", true, "").is_err());
+    }
+
+    /// Remove from calendar names the event by its objectId from the card
+    /// and by its iCalUID from the page (Teams for personal use,
+    /// 2026-11-29, TASK-0397).
+    #[test]
+    fn personal_remove_from_calendar_addresses() {
+        let base = "https://teams.live.com/api/mt";
+        let object_id = "AQMkADAwATM3ZmYBLWJmNWEtYmEwMy0wMAItMDAKAEYAAAORant8PmE1T6pXkivweal5BwB-UWJoD2CoQqAHIxvQnqwuAAACAQ0AAAB-UWJoD2CoQqAHIxvQnqwuAAAAAZOpsgAAAA==";
+        let ical = "040000008200e00074c5b7101a82e00800000000573d31237780dd0100000000000000001000000082fccbf5b94dab4ba5cf7d356efb88a4";
+        for id in [object_id, ical] {
+            assert_eq!(
+                super::personal_event_url(base, id).unwrap().as_str(),
+                format!("{base}/v2.0/me/calendars/events/{id}")
+            );
+        }
+        // (An id stays one segment.)
+        assert!(
+            super::personal_event_url(base, "a/../b?c")
+                .unwrap()
+                .as_str()
+                .ends_with("/events/a%2F..%2Fb%3Fc")
+        );
     }
 
     /// Outlook's GetUserUnifiedGroups answer as it came for ost-test1

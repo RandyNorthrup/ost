@@ -37,6 +37,11 @@ import QtQuick.Controls.Basic
 // once: "Event was successfully removed"), the divider, Open meeting chat
 // (a 32 px outline circle) and Share; the location is the event's own
 // (none: an empty row) and the join block keeps Meeting options.
+// Answering (a Teams meeting invitation from OST Test 3 as OST Personal 2,
+// 2026-11-29, TASK-0397): RSVP keeps its reply icon (arrow reply down)
+// whatever the answer and names it once saved ("Accepted"); the menu's
+// icons are the plain checkmark, question mark and dismiss; Decline goes
+// back to the calendar at once (Outlook.com takes the event off it).
 Item {
     id: root
     /// The calendar's event (api::calendar::CalendarEvent) and its detail
@@ -71,7 +76,7 @@ Item {
         return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined") })[r] || qsTr("RSVP")
     }
     function rsvpIcon(r) {
-        return ({ accepted: "checkmark-circle-20", tentativelyAccepted: "question-circle-20", declined: "dismiss-circle-20" })[r] || ""
+        return ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[r] || ""
     }
     readonly property string joinUrl: event.join_url || ""
     // https://teams.live.com/meet/<14 digits>?p=<passcode>
@@ -212,7 +217,9 @@ Item {
             TextButton {
                 id: rsvpBtn
                 visible: root.canRespond
-                icon: root.rsvpIcon(root.event.response); label: root.rsvpLabel(root.event.response); trailing: "chevron-down-20"
+                // (Teams free's page keeps its reply icon whatever the answer;
+                // the card shows the answer's.)
+                icon: "arrow-reply-down-20"; label: root.rsvpLabel(root.event.response); trailing: "chevron-down-20"
                 onClicked: { const p = rsvpBtn.mapToItem(root, 0, rsvpBtn.height + 4); rsvpMenu.x = p.x; rsvpMenu.y = p.y; rsvpMenu.open() }
             }
             TextButton { id: removeBtn; visible: !root.organizer && root.cancelled; icon: "dismiss-20"; label: qsTr("Remove from calendar"); onClicked: root.removeFromCalendar() }
@@ -612,10 +619,10 @@ Item {
         Accessible.name: hb.label
     }
     // RSVP's menu (Teams free's: Accept, Tentative, Decline, each with
-    // its icon).
+    // its plain icon: checkmark, question mark, dismiss).
     MenuPopup {
         id: rsvpMenu
-        items: [{ label: qsTr("Accept"), icon: "checkmark-circle-20" }, { label: qsTr("Tentative"), icon: "question-circle-20" }, { label: qsTr("Decline"), icon: "dismiss-circle-20" }]
+        items: [{ label: qsTr("Accept"), icon: "checkmark-20" }, { label: qsTr("Tentative"), icon: "question-20" }, { label: qsTr("Decline"), icon: "dismiss-20" }]
         onPicked: i => root.respond(["Accept", "Tentative", "Decline"][i])
     }
     function rsvpMenuForTest() { return rsvpMenu }
