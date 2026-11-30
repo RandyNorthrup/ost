@@ -33477,6 +33477,37 @@ impl qobject::Backend {
             }
         }
         let ids = mark_all_targets(&app_type, &unread, &channel_ids);
+        // Communities: All, the Teams list's All and All communities mark
+        // the unread ones read too (Teams' markAsReadEngageCommunity each).
+        let mut communities: Vec<serde_json::Value> =
+            serde_json::from_str(&self.rust().communities_json.to_string()).unwrap_or_default();
+        let community_ids: Vec<String> = if marks_communities(&app_type) {
+            communities
+                .iter()
+                .filter(|c| c["unread"] == json!(true))
+                .filter_map(|c| c["id"].as_str().map(String::from))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !community_ids.is_empty() {
+            for c in communities.iter_mut() {
+                c["unread"] = json!(false);
+            }
+            let text = serde_json::Value::Array(communities).to_string();
+            self.as_mut()
+                .set_communities_json(QString::from(text.as_str()));
+            runtime().spawn(async move {
+                let Ok(client) = TeamsClient::new().await else {
+                    return;
+                };
+                for id in community_ids {
+                    if let Err(e) = api::mark_community_read(&client, &id).await {
+                        tracing::debug!("community read failed: {}", short_error(&e));
+                    }
+                }
+            });
+        }
         if ids.is_empty() {
             return;
         }
@@ -36491,12 +36522,19 @@ mod low_end_tests {
     }
 }
 
+/// Whether Mark all as read of this app type covers the communities: the
+/// combined list's All, the Teams list's All and All communities.
+fn marks_communities(app_type: &str) -> bool {
+    matches!(app_type, "unified" | "split_channel" | "engage_community")
+}
+
 /// Which unread conversations Teams' Mark all as read clears for an app
 /// type (markAllAsReadByAppName's appType): "unified" all of them, "chat"
 /// the chats (meeting chats too), "channel" the channels, "split_channel"
-/// the channels and communities, "engage_community" communities only
-/// (OST keeps no communities' unread state, so none). A conversation is a
-/// channel when it is one of your teams' channels or a channel thread.
+/// the channels and communities, "engage_community" communities only (no
+/// chat or channel; the communities themselves: `marks_communities`). A
+/// conversation is a channel when it is one of your teams' channels or a
+/// channel thread.
 fn mark_all_targets(app_type: &str, unread: &[String], channels: &HashSet<String>) -> Vec<String> {
     let (chats, chans) = match app_type {
         "chat" => (true, false),
@@ -36546,6 +36584,12 @@ mod mark_all_tests {
             2
         );
         assert!(super::mark_all_targets("engage_community", &unread, &channels).is_empty());
+        // The communities: All, the Teams list's All, All communities.
+        assert!(super::marks_communities("unified"));
+        assert!(super::marks_communities("split_channel"));
+        assert!(super::marks_communities("engage_community"));
+        assert!(!super::marks_communities("chat"));
+        assert!(!super::marks_communities("channel"));
     }
 }
 
