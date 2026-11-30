@@ -46,9 +46,11 @@ Item {
         chosen = null
         nameField.text = ""
     }
-    function press(k) {
+    /// A key typed into the box; a pointer press moves focus to the box,
+    /// a keyboard press keeps it on the keypad (arrow keys go on).
+    function press(k, fromKeyboard) {
         nameField.insert(nameField.cursorPosition, k)
-        nameField.forceActiveFocus()
+        if (!fromKeyboard) nameField.forceActiveFocus()
         chosen = null
     }
     function typeForTest(t) { nameField.text = t; chosen = null }
@@ -62,7 +64,13 @@ Item {
     readonly property var forwardItemsForTest: forwardMenu.items
     readonly property var deviceItemsForTest: deviceMenu.items
 
-    Component.onCompleted: backend.prepareDialPad()
+    // Your dial plan, once signed in (Teams normalizes dialed numbers by
+    // it); a call retries it if it hasn't loaded.
+    Component.onCompleted: if (backend.signedIn) backend.prepareDialPad()
+    Connections {
+        target: backend
+        function onSignedInChanged() { if (backend.signedIn) backend.prepareDialPad() }
+    }
 
     Rectangle {
         id: nameBox
@@ -169,8 +177,9 @@ Item {
                     }
                     onTapped: { if (key.modelData[0] === "0" && hold.fired) { hold.fired = false; return } root.press(key.modelData[0]) }
                 }
-                Keys.onSpacePressed: root.press(key.modelData[0])
-                Keys.onReturnPressed: root.press(key.modelData[0])
+                Keys.onSpacePressed: root.press(key.modelData[0], true)
+                Keys.onReturnPressed: root.press(key.modelData[0], true)
+                Keys.onEnterPressed: root.press(key.modelData[0], true)
                 Keys.onRightPressed: { const n = keyRep.itemAt(Math.min(11, key.index + 1)); if (n) n.forceActiveFocus() }
                 Keys.onLeftPressed: { const n = keyRep.itemAt(Math.max(0, key.index - 1)); if (n) n.forceActiveFocus() }
                 Keys.onDownPressed: { const n = keyRep.itemAt(Math.min(11, key.index + 3)); if (n) n.forceActiveFocus() }
@@ -293,8 +302,10 @@ Item {
                 .concat(root.forwardOptions.map(o => ({ label: o.label, endCheck: o.key === root.currentKey })))
                 .concat([{ separator: true }, { label: qsTr("More Settings"), icon: "settings-20" }])
             onPicked: i => {
+                // Teams sets forwarding on every pick (an "Also ring" to
+                // the same target becomes forwarding to it).
                 const o = root.forwardOptions[i - 1]
-                if (o) { if (o.key !== root.currentKey) root.pickForward(o) }
+                if (o) root.pickForward(o)
                 else if (i === root.forwardOptions.length + 2) root.openSettings("calls")
             }
         }

@@ -13396,15 +13396,36 @@ impl qobject::Backend {
     /// into the number's `4:` id, and titled with the number as Teams
     /// shows it.
     pub fn call_phone_number(self: Pin<&mut Self>, text: &QString) {
-        if !self.rust().call_state.is_empty() {
+        let state = self.rust().call_state.to_string();
+        if !state.is_empty() && state != "ended" {
             return;
         }
         let Some(raw) = dial_pad_target(&text.to_string()) else {
             return;
         };
+        if DIAL_PLAN.read().is_ok_and(|p| p.is_some()) {
+            self.place_phone_call(&raw);
+            return;
+        }
+        // Your dial plan first (it may not have loaded before sign-in), so
+        // the number is normalized as Teams normalizes it.
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            load_dial_plan().await;
+            let _ = qt.queue(move |this| {
+                let state = this.rust().call_state.to_string();
+                if state.is_empty() || state == "ended" {
+                    this.place_phone_call(&raw);
+                }
+            });
+        });
+    }
+
+    /// Place the dial pad's call to `raw` (see [`Self::call_phone_number`]).
+    fn place_phone_call(self: Pin<&mut Self>, raw: &str) {
         let plan = dial_plan();
-        let mri = plan.phone_mri(&raw);
-        let shown = plan.display(&raw);
+        let mri = plan.phone_mri(raw);
+        let shown = plan.display(raw);
         tracing::info!("calling a phone number from the dial pad");
         self.place_and_show(
             Placement::Phone(mri.clone()),
