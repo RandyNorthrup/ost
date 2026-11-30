@@ -316,7 +316,7 @@ Popup {
                             Text { x: 35; text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                             Text {
                                 x: 35; y: 16; width: parent.width - 35; elide: Text.ElideRight
-                                text: modelData.value
+                                text: modelData.value; textFormat: Text.PlainText
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: theme.brandForeground1
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -434,7 +434,7 @@ Popup {
                             Text { x: 39; y: 9; text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                             Text {
                                 x: 39; y: 25; width: parent.width - 39 - 36; elide: Text.ElideRight
-                                text: modelData.value
+                                text: modelData.value; textFormat: Text.PlainText
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: cell.link ? theme.brandForeground1 : theme.text
                             }

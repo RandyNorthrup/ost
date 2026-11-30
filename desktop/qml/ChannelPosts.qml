@@ -1103,7 +1103,7 @@ Item {
         }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            text: root.welcome.title
+            text: root.welcome.title; textFormat: Text.PlainText
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 24; lineHeightMode: Text.FixedHeight
             color: theme.text
@@ -1112,7 +1112,7 @@ Item {
         }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            text: root.welcome.description
+            text: root.welcome.description; textFormat: Text.PlainText
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
