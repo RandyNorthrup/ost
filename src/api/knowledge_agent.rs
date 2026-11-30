@@ -177,9 +177,10 @@ impl Scope {
 
     /// The path below the library root of a server-relative path inside
     /// it ("" for the root), or None when it is outside.
+    /// (Server-relative paths are names as they are, as files.find gives
+    /// them: a literal `%20` in a name stays. Only URLs are decoded.)
     fn relative(&self, server_relative: &str) -> Option<String> {
-        let p = percent_decode(server_relative.trim());
-        let p = p.trim_end_matches('/');
+        let p = server_relative.trim().trim_end_matches('/');
         let root = self.root.trim_end_matches('/');
         let (head, rest) = (p.get(..root.len())?, p.get(root.len()..)?);
         if !head.eq_ignore_ascii_case(root) {
@@ -208,7 +209,7 @@ impl Scope {
                 return None;
             }
             let p = tail.split(['?', '#']).next().unwrap_or_default();
-            self.relative(p)?
+            self.relative(&percent_decode(p))?
         } else {
             self.relative(path)?
         };
@@ -1319,8 +1320,28 @@ mod tests {
             Some("/Reports/q1.docx".into())
         );
         assert_eq!(
-            s.relative("/PERSONAL/ann_contoso_com/documents/a%20b.txt"),
+            s.relative("/PERSONAL/ann_contoso_com/documents/a b.txt"),
             Some("/a b.txt".into())
+        );
+        // A literal "%20" in a name is kept: a find's path reads the same
+        // file back (Codex review).
+        assert_eq!(
+            s.relative("/personal/ann_contoso_com/Documents/budget%20final.txt"),
+            Some("/budget%20final.txt".into())
+        );
+        let row = find_row(
+            &s,
+            &json!({ "id": "01Y", "name": "budget%20final.txt", "parentReference": { "path": "/drive/root:/Q%201" } }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            row["path"],
+            "/personal/ann_contoso_com/Documents/Q 1/budget%20final.txt"
+        );
+        assert_eq!(
+            s.graph_item("", "", row["path"].as_str().unwrap()),
+            Some("/me/drive/root:/Q%201/budget%2520final.txt:".into())
         );
         assert_eq!(
             s.relative("/personal/ann_contoso_com/DocumentsX/a.txt"),
