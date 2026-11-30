@@ -3,11 +3,11 @@ id: TASK-0372
 title: >-
   Files and Store leftovers as Teams: quick-start chat rule, Open-only dialog,
   Tiles folder marks, Ask a question setup, Home loop rows
-status: To Do
+status: Done
 assignee:
   - '@tfsJ'
 created_date: '2026-11-27T21:01:00Z'
-updated_date: '2026-11-30T04:35:00Z'
+updated_date: '2026-11-30T05:21:00Z'
 labels:
   - desktop
   - files
@@ -72,3 +72,9 @@ Built so far (updated 2026-11-29): ACs 1, 2, 3, 5 built (PR #78 and the TASK-037
 
 - AC #4 (t379b, 2026-11-30, with TASK-0379): Ask a question now goes through OneDrive's knowledge-agent setup as in Teams. The pane is signed in to your OneDrive's host as Teams' frames are, so chat.aspx has your page context (isKnowledgeAgentEnabled true for ost-test1). Then configure isKnowledgeAgent, updateKnowledgeAgentState, registerRemoteTools (execute_plan in the registered list), and Copilot's plans run in OST's sandbox. Live on linuxlt beside Teams desktop (testpc1) and Teams web: both clients' hosts receive and run execute_plan for the same question.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+All five criteria are met. ACs 1, 2, 3 and 5 were built in PR #78 and the TASK-0372 AC#1 PR. AC #4 (Copilot Ask a question goes through OneDrive's knowledge-agent setup when Teams does) landed with TASK-0379 (PR #110): OST registers the knowledge-agent tools as Teams does, signs the chat page in to OneDrive, and runs Copilot's execute_plan in its sandbox, checked live beside Teams web.
+<!-- SECTION:FINAL_SUMMARY:END -->
