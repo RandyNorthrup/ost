@@ -424,6 +424,9 @@ pub fn next_availability(
         return Some((kind, Some(at)));
     }
     if end.is_some_and(|e| their_secs >= e) {
+        // Teams' card compares only weekdays here (`D.getDay() ===
+        // e.getDay()`): someone who works one day a week, looked at after
+        // that day's hours, reads "Free at {today's start}" in Teams too.
         let same_weekday = next_day.is_some_and(|d| local(d).weekday() == now.weekday());
         return Some(match start_at {
             Some(at) if same_weekday => ("freeAt", Some(at)),
@@ -600,6 +603,14 @@ mod tests {
         assert_eq!(
             next("2026-11-30T04:00", &east, false),
             Some(("freeAt", Some("Mon 2026-11-30 05:00".into())))
+        );
+        // Only Mondays, after hours on a Monday: Teams' weekday-only check
+        // names today's start.
+        let mut mondays = loki("Free", "Free", "0001-01-01T00:00:00");
+        mondays["workingHoursCalendar"]["daysOfWeek"] = serde_json::json!(["Monday"]);
+        assert_eq!(
+            next("2026-11-30T18:00", &mondays, false),
+            Some(("freeAt", Some("Mon 2026-11-30 08:00".into())))
         );
         // Teams reads "today" on the viewer's calendar: on Sunday afternoon
         // Pacific it's already Monday 9 AM in Tokyo, yet the card (like
