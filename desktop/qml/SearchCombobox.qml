@@ -55,6 +55,8 @@ Item {
             font.family: theme.font; font.pixelSize: 14; color: theme.text
             selectByMouse: true
             selectionColor: theme.brand
+            // (Tab reaches the box, as Fluent's Combobox input)
+            activeFocusOnTab: root.enabled
             Accessible.role: Accessible.ComboBox
             Accessible.name: root.accessibleName
             Accessible.description: root.currentOption ? root.currentOption.label : ""

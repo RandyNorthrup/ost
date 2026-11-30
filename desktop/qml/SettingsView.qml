@@ -102,7 +102,10 @@ Rectangle {
             alsoRing: fwd.controls && !fwd.immediate && work,
             unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll)) && work,
             ringDelay: ((fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll && calls.toVoicemail)) && work,
-            moreRingtones: fwd.ev && work
+            moreRingtones: fwd.ev && work,
+            // Display ▸ Position on the screen and Size: where OST draws its
+            // own banners.
+            ownBanners: notif.ownBanners
         }
         return {
             personal: personal,
@@ -145,7 +148,22 @@ Rectangle {
     function searchTargetItem(sectionTitle, title) {
         const section = searchSectionItem(sectionTitle)
         if (section && (!title || title === sectionTitle)) return section
-        return itemTitled(section, title, false) || itemTitled(pageCol, title, true) || itemTitled(pageCol, title, false) || section
+        return withControl(itemTitled(section, title, false) || itemTitled(pageCol, title, true) || itemTitled(pageCol, title, false)) || section
+    }
+    /// A heading names the control that follows it (Speaker, App language,
+    /// When you receive a call…): that control, so it takes the focus.
+    function withControl(it) {
+        if (!it || firstFocusable(it) || !it.parent) return it
+        const sibs = it.parent.children
+        let i = 0
+        while (i < sibs.length && sibs[i] !== it) i++
+        for (i++; i < sibs.length; i++) {
+            if (!sibs[i].visible) continue
+            if (firstFocusable(sibs[i])) return sibs[i]
+            // (the next heading: this one names no control)
+            if (sibs[i].text !== undefined && sibs[i].activeFocusOnTab === false && sibs[i].children.length === 0) break
+        }
+        return it
     }
     function searchForTest(q) { find.text = q; searchDebounce.stop(); runSearch(); return searchResults }
     function searchUiForTest() {
@@ -164,7 +182,7 @@ Rectangle {
         const t = settingItem(hit.focus || hit.id) || searchTargetItem(hit.sectionTitle, hit.title)
         const s = settingItem(hit.section) || (hit.sectionTitle ? searchSectionItem(hit.sectionTitle) : null)
         const words = it => !it ? null : String(it.title ? it.title : it.label ? it.label : it.text !== undefined ? it.text : it)
-        return { id: hit.id, page: page + (subPage ? "/" + subPage : ""), target: words(t), section: words(s), exact: !!t && (words(t) === hit.title || !!settingItem(hit.focus || hit.id)) }
+        return { id: hit.id, page: page + (subPage ? "/" + subPage : ""), target: words(t), section: words(s), exact: !!t && (words(t) === hit.title || !!settingItem(hit.focus || hit.id) || (!!firstFocusable(t) && t !== s)), focusable: !!firstFocusable(t) }
     }
     function findBoxForTest() { return find }
     function appPermsForTest() { return { n: (appPerms.data_.apps || []).length, names: (appPerms.data_.apps || []).map(a => a.name), loading: !!appPerms.data_.loading } }

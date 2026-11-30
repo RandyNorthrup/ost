@@ -757,7 +757,11 @@ chat-app registration; Teams' untitled group items are never shown anyway. The p
 the index depends on (a personal account, Copilot, Early access, the calling policy's call
 forwarding rows, call group, delegates, Intelligent call delegation, the notification apps, the
 download folder). A result opens its setting through `launchSection`; where OST has no element
-for Teams' id the page finds the section's card and the setting's row by the titles they show.
+for Teams' id the page finds the section's card and the setting's row by the titles they show;
+a heading (Speaker, App language, When you receive a call…) stands for the control under it,
+which takes the focus. Settings' dropdowns (OutlineDropdown) take the keyboard as Fluent's do:
+Tab reaches them, Space, Enter or Down opens the list, Up/Down move, Enter or Space picks, Esc
+closes.
 A personal account's index is OST's (its own pages' items and wording); Teams' personal index
 wasn't measured.
 

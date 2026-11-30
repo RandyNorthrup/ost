@@ -373,8 +373,21 @@ Item {
         Text { id: btText; anchors.centerIn: parent; anchors.horizontalCenterOffset: bt.icon ? 13 : 0; text: bt.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(bt, !bt.enabled ? theme.disabled : bt.primary ? "#FFFFFF" : theme.text) }
         HoverHandler { id: bh2; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: bh; onTapped: bt.clicked() }
+        // Keyboard: Tab reaches it, Space or Enter presses it; Fluent's 2 px
+        // focus outline.
+        activeFocusOnTab: enabled
+        Keys.onSpacePressed: bt.clicked()
+        Keys.onReturnPressed: bt.clicked()
+        Keys.onEnterPressed: bt.clicked()
+        Rectangle {
+            visible: bt.activeFocus
+            anchors.fill: parent; radius: 4
+            color: "transparent"
+            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+        }
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.onPressAction: bt.clicked()
     }
 
     // A link-styled button (brand, 12 or 14 px).

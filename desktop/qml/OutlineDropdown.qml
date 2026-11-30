@@ -23,6 +23,23 @@ Item {
     /// The listbox's tallest (Teams' language lists: 340 with padding).
     property real maxListHeight: 300
     implicitWidth: 277.3; implicitHeight: 32
+    // Keyboard (Fluent's Dropdown): Tab reaches it; Space, Enter or Down
+    // open the list, where Up/Down move, Enter or Space picks and Esc
+    // closes; Fluent's 2 px focus outline while it has the focus.
+    activeFocusOnTab: enabled
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Down) {
+            root.openList()
+            e.accepted = true
+        }
+    }
+    Rectangle {
+        visible: root.activeFocus && !list.opened
+        z: 2
+        anchors.fill: parent; radius: 4
+        color: "transparent"
+        border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+    }
     function openList() {
         root.opening()
         // Below when it fits, else above.
@@ -52,14 +69,27 @@ Item {
     }
     Popup {
         id: list
+        // (takes the keyboard while open)
+        focus: true
         y: root.height + 2; width: root.width
         padding: 4
         height: Math.min(view.contentHeight, root.maxListHeight) + 8
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        onOpened: view.positionViewAtIndex(Math.max(0, root.current), ListView.Center)
+        onOpened: { view.currentIndex = Math.max(0, root.current); view.positionViewAtIndex(Math.max(0, root.current), ListView.Center); view.forceActiveFocus() }
+        onClosed: if (view.activeFocus) root.forceActiveFocus()
         contentItem: ListView {
             id: view
             clip: true
+            function step(d) {
+                for (let i = currentIndex + d; i >= 0 && i < count; i += d)
+                    if (!(root.options[i] || {}).disabled) { currentIndex = i; positionViewAtIndex(i, ListView.Contain); return }
+            }
+            Keys.onUpPressed: step(-1)
+            Keys.onDownPressed: step(1)
+            Keys.onReturnPressed: pickCurrent()
+            Keys.onEnterPressed: pickCurrent()
+            Keys.onSpacePressed: pickCurrent()
+            function pickCurrent() { if (currentIndex >= 0 && !(root.options[currentIndex] || {}).disabled) { root.picked(currentIndex); list.close() } }
             model: root.options
             // Fluent's listbox: 2 px between options (measured on winpc
             // 2026-11-19: voicemail rules and shortcut profiles).
@@ -77,7 +107,7 @@ Item {
                 // A sublabel (12/16 #616161) goes under the label (Teams'
                 // shortcut profiles: 48 tall).
                 width: view.width; height: Math.max(32, optCol.height + 12); radius: 4
-                color: optHover.hovered && usable ? theme.menuHover : "transparent"
+                color: (optHover.hovered || (view.activeFocus && view.currentIndex === opt.index)) && usable ? theme.menuHover : "transparent"
                 FluentIcon { visible: opt.index === root.current; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(opt, theme.text) }
                 Column {
                     id: optCol
