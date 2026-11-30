@@ -5377,11 +5377,22 @@ Rectangle {
         if (!root.personal) return
         for (const p of paths) backend.driveAction(root.conflictTag + "personal_compose_conflict", "{}", JSON.stringify({ chat: root.chatId, path: p }))
     }
+    // Conflicts closed with the banner's Close (their copies upload).
+    property var keptCopies: ({})
     function reshareOlder() {
         const p = root.conflictPath, c = root.fileConflicts[p]
         if (!c) return
         const r = Object.assign({}, root.reshared); r[p] = c.older; root.reshared = r
-        root.conflictPath = ""
+        root.nextConflict()
+    }
+    function keepCopy() {
+        const k = Object.assign({}, root.keptCopies); k[root.conflictPath] = true; root.keptCopies = k
+        root.nextConflict()
+    }
+    /// The banner moves on to another picked file whose name is taken and
+    /// that is still undecided (several files picked at once).
+    function nextConflict() {
+        root.conflictPath = root.pendingFiles.find(p => !!root.fileConflicts[p] && !root.reshared[p] && !root.keptCopies[p]) || ""
     }
     /// What each pending file's chip shows: the copy's name, or the older
     /// file's once reshared.
@@ -5397,7 +5408,8 @@ Rectangle {
         const keep = (m) => { const o = {}; for (const k in m) if (pendingFiles.indexOf(k) >= 0) o[k] = m[k]; return o }
         if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
         if (Object.keys(reshared).some(k => pendingFiles.indexOf(k) < 0)) reshared = keep(reshared)
-        if (conflictPath && pendingFiles.indexOf(conflictPath) < 0) conflictPath = ""
+        if (Object.keys(keptCopies).some(k => pendingFiles.indexOf(k) < 0)) keptCopies = keep(keptCopies)
+        if (conflictPath && pendingFiles.indexOf(conflictPath) < 0) nextConflict()""
     }
     function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }
     function reshareForTest() { root.reshareOlder() }
@@ -5537,6 +5549,7 @@ Rectangle {
                 if (error) console.warn("compose file conflict:", error)
                 if (!v.older || v.chat !== root.chatId || root.pendingFiles.indexOf(v.path) < 0) return
                 const c = Object.assign({}, root.fileConflicts); c[v.path] = { copy: v.copy, older: v.older }; root.fileConflicts = c
+                // (The newest conflict shows; the others follow it.)
                 root.conflictPath = v.path
                 return
             }
@@ -6026,7 +6039,7 @@ Rectangle {
         fileLabels: root.fileLabels
         fileConflict: root.conflictPath ? (root.fileConflicts[root.conflictPath] || null) : null
         onReshareRequested: root.reshareOlder()
-        onFileConflictDismissed: root.conflictPath = ""
+        onFileConflictDismissed: root.keepCopy()
         onQuoteDismissed: root.quoting = null
         onFileRemoved: path => root.pendingFiles = root.pendingFiles.filter(p => p !== path)
         onEmojiRequested: a => root.openEmojiFor(compose)

@@ -2044,6 +2044,12 @@ Item {
             const e = root.events.find(x => x.id === details.ev.id)
             if (e) details.ev = e
         }
+        // (And a personal account's open event page: its RSVP names the
+        // answer once the calendar has it.)
+        if (personalLayer.visible && personalPage.event && personalPage.event.id && !personalPage.editing) {
+            const e = root.events.find(x => x.id === personalPage.event.id)
+            if (e && e.response !== personalPage.event.response) personalPage.event = Object.assign({}, personalPage.event, { response: e.response })
+        }
     }
     /// Your meeting's attendee tracking line on the card, as Outlook's
     /// peek writes it (its AttendeeTrackingDetails): one or two attendees
@@ -3555,6 +3561,10 @@ Item {
     /// A personal account's answer to an invitation (Teams free's RSVP:
     /// the middle tier's respond, by iCalUID, the organizer told).
     function personalRespond(e, response) {
+        // (The open page shows the answer at once, as Teams' RSVP does; the
+        // refreshed calendar then confirms it.)
+        if (personalLayer.visible && personalPage.event && personalPage.event.id === e.id)
+            personalPage.event = Object.assign({}, personalPage.event, { response: ({ Accept: "accepted", Tentative: "tentativelyAccepted", Decline: "declined" })[response] || personalPage.event.response })
         root.calendarAction("respond", JSON.stringify({ id: e.id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
     }
     /// Remove from calendar (an invitee's cancelled meeting), by iCalUID.
