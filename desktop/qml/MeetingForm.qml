@@ -126,8 +126,16 @@ Item {
     /// one read from its team's calendar Chat, Details, Recap, Meeting
     /// Whiteboard, Q&A (testpc2 as OST Test 2).
     /// The tabs added with "+" come after them, in their order (keyed by
-    /// their ids).
-    readonly property var tabNames: (backend.personalAccount ? [["Details", qsTr("Details")]]
+    /// their ids). Move left / Move right reorder them for as long as the
+    /// page is open (tabOrder).
+    readonly property var tabNames: {
+        const stored = storedTabNames
+        if (!tabOrder.length) return stored
+        const keys = stored.map(n => n[0])
+        return tabOrder.filter(k => keys.indexOf(k) >= 0).map(k => stored[keys.indexOf(k)])
+            .concat(stored.filter(n => tabOrder.indexOf(n[0]) < 0))
+    }
+    readonly property var storedTabNames: (backend.personalAccount ? [["Details", qsTr("Details")]]
         : !existing ? [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
         : meetingTabs && readOnly ? [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Recap", qsTr("Recap")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")], ["Q&A", qsTr("Q&A")]]
         : [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
@@ -149,7 +157,35 @@ Item {
     function loadAddedTabs() { if (tabHome) calendarCall("meetingTabs", { home: tabHome }) }
     /// The tab "+" just added: it opens once listed, as Teams opens it.
     property string pendingAddedTab: ""
-    onAddedTabsChanged: if (pendingAddedTab && addedTabs.some(t => t.id === pendingAddedTab)) { const id = pendingAddedTab; pendingAddedTab = ""; openTab(id) }
+    onAddedTabsChanged: {
+        // Teams' tab list takes its tabs afresh when they change (one
+        // added, renamed or removed): moves made here are gone.
+        tabOrder = []
+        if (pendingAddedTab && addedTabs.some(t => t.id === pendingAddedTab)) { const id = pendingAddedTab; pendingAddedTab = ""; openTab(id) }
+    }
+    /// The page's tab keys as moved with Move left / Move right, [] for
+    /// the stored order. Teams keeps a move in its tab list only: nothing
+    /// is sent (its reorder asks for the tab on the channel's own thread,
+    /// which doesn't hold it) and the post's property keeps its order, so
+    /// the page opened again (here or in Teams) shows the stored order
+    /// (winpc as ost-test1, 2026-11-29).
+    property var tabOrder: []
+    /// Move left / Move right for the tab `key`: {left, right}, the index
+    /// each moves it to, null when off (api::tab_add::meeting_tab_moves).
+    function tabMoves(key) {
+        const keys = tabNames.map(n => n[0])
+        try { return JSON.parse(backend.meetingTabMoves(keys.length, JSON.stringify(tabRow.fit), keys.indexOf(tab), keys.indexOf(key))) }
+        catch (e) { return { left: null, right: null } }
+    }
+    function moveAddedTab(t, right) {
+        const keys = tabNames.map(n => n[0])
+        const from = keys.indexOf(t.id)
+        const m = tabMoves(t.id)
+        const to = right ? m.right : m.left
+        if (from < 0 || to === null || to === undefined) return
+        keys.splice(to, 0, keys.splice(from, 1)[0])
+        tabOrder = keys
+    }
     function addedTab(key) { return addedTabs.find(t => t.id === key) || null }
     /// An added tab with a page of its own (an app's), shown in the page.
     readonly property var hostedAddedTab: { const t = addedTab(tab); return t && !t.opens_in_browser && t.content_template ? t : null }
@@ -171,6 +207,7 @@ Item {
         // Settings: the app's configuration page again (Teams' updateTab),
         // saved on the meeting's post.
         else if (key === "updateTab") updateTabRequested(t, tabHome)
+        else if (key === "moveLeft" || key === "moveRight") moveAddedTab(t, key === "moveRight")
     }
     signal updateTabRequested(var tab, string home)
     /// The meeting channel's team thread (its General channel's id): the
@@ -183,18 +220,35 @@ Item {
     }
     /// An added tab's menu as the page offers it: its context menu
     /// without what the page can't do here (Expand tab, Device
-    /// permissions).
+    /// permissions); a right click on it in the row has Move left and
+    /// Move right as Teams turns them on there, under "+N" they're left
+    /// out (Teams' row menu has them; its overflow menu doesn't).
     function addedTabEntries(t) {
-        return (t.context_menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0)
+        return withMoves(t, (t.context_menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0))
     }
     function addedTabMenuItems(t) { return menuItemsOf(addedTabEntries(t)) }
+    function addedTabOverflowEntries(t) {
+        return (t.context_menu || []).filter(e => ["expandTab", "devicePermissions", "popOut", "moveLeft", "moveRight"].indexOf(e.key) < 0)
+    }
+    function addedTabOverflowItems(t) { return menuItemsOf(addedTabOverflowEntries(t)) }
     /// The open tab's chevron menu: its full menu (Reload tab too).
     function addedTabChevronEntries(t) {
-        return (t.menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0)
+        return withMoves(t, (t.menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0))
     }
     function addedTabChevronItems(t) { return menuItemsOf(addedTabChevronEntries(t)) }
+    /// Whether the open tab `t` shows its chevron (without asking where
+    /// it can move, which depends on the row).
+    function addedTabHasChevron(t) { return (t.menu || []).some(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0) }
+    /// Move left / Move right on or off by the tab's place.
+    function withMoves(t, entries) {
+        if (!entries.some(e => e.key === "moveLeft" || e.key === "moveRight")) return entries
+        const m = tabMoves(t.id)
+        return entries.map(e => e.key === "moveLeft" ? Object.assign({}, e, { enabled: m.left !== null })
+                              : e.key === "moveRight" ? Object.assign({}, e, { enabled: m.right !== null }) : e)
+    }
     function menuItemsOf(entries) {
-        const icons = { renameTab: "edit-20", aboutTab: "info-20", removeTab: "delete-20", goToWebsite: "globe-20", reloadTab: "arrow-clockwise-20", expandTab: "arrow-maximize-20", updateTab: "settings-20" }
+        const icons = { renameTab: "edit-20", aboutTab: "info-20", removeTab: "delete-20", goToWebsite: "globe-20", reloadTab: "arrow-clockwise-20", expandTab: "arrow-maximize-20", updateTab: "settings-20",
+                        moveLeft: "arrow-left-20", moveRight: "arrow-right-20" }
         return entries.map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
     }
     Connections {
@@ -916,7 +970,7 @@ Item {
                 const names = root.tabNames
                 const sel = Math.max(0, names.map(n => n[0]).indexOf(root.tab))
                 const selAdded = root.addedTab(root.tab)
-                const chevron = selAdded && root.addedTabChevronEntries(selAdded).length > 0 ? 18 : 0
+                const chevron = selAdded && root.addedTabHasChevron(selAdded) ? 18 : 0
                 const w = names.map((n, i) => (i === sel ? tabFontSel : tabFont).advanceWidth(n[1]) + 16 + (i === sel ? chevron : 0))
                 const avail = headerButtons.x - tabRow.x - 10 - (root.canAddTab ? 32 : 0)
                 if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
@@ -940,7 +994,7 @@ Item {
                     // tab-item-chevron: 14 px, 4 after the name; Home's tab
                     // on "Design review" was 72.5 wide, winpc 2026-11-29),
                     // which opens its menu.
-                    readonly property bool menuable: on && !!added && root.addedTabChevronEntries(added).length > 0
+                    readonly property bool menuable: on && !!added && root.addedTabHasChevron(added)
                     width: tabLabel.implicitWidth + 16 + (menuable ? 18 : 0); height: 56.33; y: 2
                     FluentIcon {
                         visible: tabItem.menuable
@@ -962,13 +1016,18 @@ Item {
                             root.openTab(tabItem.modelData[0])
                         }
                     }
-                    // An added tab's menu on a right click (Rename, About
-                    // this tab, Remove).
+                    // An added tab's menu on a right click (Open in
+                    // browser, Rename, Settings, About this tab, Move left,
+                    // Move right, Remove); on the open tab its chevron's
+                    // (Teams' tab list shows the open tab's submenu there).
                     readonly property var added: root.addedTab(modelData[0])
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         enabled: !!tabItem.added
-                        onTapped: (ev) => { addedTabMenu.tab = tabItem.added; addedTabMenu.parent = tabItem; addedTabMenu.x = ev.position.x; addedTabMenu.y = ev.position.y; addedTabMenu.open() }
+                        onTapped: (ev) => {
+                            const m = tabItem.menuable ? addedTabChevronMenu : addedTabMenu
+                            m.tab = tabItem.added; m.parent = tabItem; m.x = ev.position.x; m.y = ev.position.y; m.open()
+                        }
                     }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
@@ -992,11 +1051,11 @@ Item {
                     x: 5; y: parent.height + 5
                     items: tabRow.hidden.map(i => {
                         const t = root.addedTab(root.tabNames[i][0])
-                        const m = t ? root.addedTabMenuItems(t) : []
+                        const m = t ? root.addedTabOverflowItems(t) : []
                         return m.length ? { label: root.tabNames[i][1], submenu: m, split: true } : { label: root.tabNames[i][1] }
                     })
                     onPicked: k => root.openTab(root.tabNames[tabRow.hidden[k]][0])
-                    onSubPicked: (k, sub) => { const t = root.addedTab(root.tabNames[tabRow.hidden[k]][0]); if (t) root.addedTabAction(root.addedTabEntries(t)[sub].key, t) }
+                    onSubPicked: (k, sub) => { const t = root.addedTab(root.tabNames[tabRow.hidden[k]][0]); if (t) root.addedTabAction(root.addedTabOverflowEntries(t)[sub].key, t) }
                 }
             }
             // "+" (Teams' add-tab-button after the tabs and "+N", measured on
@@ -1029,7 +1088,8 @@ Item {
             // The open tab's chevron menu: its menu with Reload tab first
             // (Teams' chevron on "Home": Reload tab, Open in browser,
             // Rename, Settings, About this tab, Move left, Move right,
-            // Remove).
+            // Remove; Move left off in second place, Move right off when
+            // last or last before "+N").
             MenuPopup {
                 id: addedTabChevronMenu
                 property var tab: null

@@ -1147,9 +1147,11 @@ pub async fn chat_member_upns(client: &TeamsClient, thread_id: &str) -> Result<V
 
 /// A chat's own tabs (its `tab::` thread properties), or a channel
 /// meeting's (its post's, [`meeting_post`]), with their menus:
-/// the channel menus without Move left / Move right (Teams' chat tabs
-/// can't be moved; a chat's website tab showed Copy link to tab, Rename,
-/// About this tab and Remove on winpc).
+/// a chat's are the channel menus without Move left / Move right (Teams'
+/// chat tabs can't be moved; a chat's website tab showed Copy link to
+/// tab, Rename, About this tab and Remove on winpc); a channel meeting's
+/// keep them, the page turning them on or off by the tab's place
+/// ([`meeting_tab_moves`]).
 pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> {
     let props = thread_properties(client, chat_id).await?;
     let ctx = tabs::TabContext {
@@ -1165,15 +1167,15 @@ pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> 
         // (A channel meeting's tab has no Copy link to tab either: its
         // chevron showed Rename, About this tab and Remove on winpc.)
         let meeting = meeting_post(chat_id).is_some();
-        let unmovable = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
+        let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
             m.iter()
-                .filter(|i| i.key != "moveLeft" && i.key != "moveRight")
+                .filter(|i| meeting || (i.key != "moveLeft" && i.key != "moveRight"))
                 .filter(|i| !meeting || i.key != "copyLink")
                 .cloned()
                 .collect()
         };
-        tab.menu = unmovable(&menu);
-        tab.context_menu = unmovable(&context);
+        tab.menu = here(&menu);
+        tab.context_menu = here(&context);
         tab.icon = icon;
         if tab.menu.iter().any(|m| m.key == "updateTab") {
             tab.config_url = config;
@@ -1734,6 +1736,55 @@ pub fn picker_order(
     ids
 }
 
+/// Move left / Move right for a tab on a channel meeting's page, as Teams'
+/// tab list (module 454179: the row `Gt`, the menu's `Ht`) offers them,
+/// read on winpc as ost-test1 (Teams 26304, "Design review",
+/// 2026-11-29). `count` tabs in the page's order, `shown` the indices in
+/// the row (ascending; the rest are under "+N"), `active` the open tab,
+/// `index` the tab whose menu opens. Each is the index the tab moves to,
+/// or None when that item is off:
+/// - only a tab in the row moves (under "+N" its menu has no Move);
+/// - the meeting's own tabs (Chat, Details, …) have no isNotDraggable, so
+///   Move left is off for the first tab and for the first one shown
+///   after it (Details), and reaches the second place, never the first;
+/// - Move right is off for the last tab, for the open tab when it only
+///   shows because it is open (tabs before it are under "+N"), and, from
+///   the open tab on, for the last tab shown before "+N" (and after it);
+/// - the tab moves to its place in the row less or plus one, counted in
+///   the whole list: an open tab pulled into the row from "+N" goes
+///   before the tab shown before it and the hidden ones (Teams' Home,
+///   after Meeting Whiteboard with Breakout rooms and Q&A under "+2",
+///   went before Meeting Whiteboard).
+///
+/// Teams stores nothing for it: its reorder asks the worker to update the
+/// tab on the channel's own thread (updatePlatformTab without the post),
+/// which doesn't hold it, so no request is sent and the post's property
+/// keeps its order; reopened, the page shows the stored order again (see
+/// docs/spec/add-a-tab.md).
+pub fn meeting_tab_moves(
+    count: usize,
+    shown: &[usize],
+    active: Option<usize>,
+    index: usize,
+) -> (Option<usize>, Option<usize>) {
+    let Some(pos) = shown.iter().position(|&i| i == index) else {
+        return (None, None);
+    };
+    let first_after_start = shown.iter().copied().find(|&i| i > 0);
+    let left = (index > 0 && Some(index) != first_after_start).then(|| pos - 1);
+    let is_shown = |i: usize| shown.contains(&i);
+    let pulled_in = active.is_some_and(|a| (0..a).any(|i| !is_shown(i)));
+    let mut off = false;
+    for &i in shown.iter().take(pos + 1) {
+        let last = i + 1 >= count;
+        let next_hidden = !last && !is_shown(i + 1) && Some(i + 1) != active;
+        let open_seen = active.is_some_and(|a| a <= i);
+        off = off || last || (next_hidden && open_seen) || (Some(i) == active && pulled_in);
+    }
+    let right = (!off).then_some(pos + 1);
+    (left, right)
+}
+
 /// The picker's search: the Store's matches that have a tab here.
 pub async fn tab_store_search(
     client: &TeamsClient,
@@ -2035,6 +2086,70 @@ mod tests {
                 "removeTab"
             ]
         );
+    }
+
+    /// Move left / Move right on "Design review" as Teams offered them
+    /// (winpc, ost-test1, 2026-11-29): Chat, Details, Scheduling
+    /// Assistant, Recap, Attendance, Meeting Whiteboard, Breakout rooms,
+    /// Q&A, then the SharePoint tab Home (and later News).
+    #[test]
+    fn meeting_tabs_move_as_teams() {
+        let row = |r: std::ops::Range<usize>, more: &[usize]| -> Vec<usize> {
+            r.chain(more.iter().copied()).collect()
+        };
+        // Home open, pulled into the row after Meeting Whiteboard
+        // (Breakout rooms and Q&A under "+2"): Move left puts it before
+        // Meeting Whiteboard; Move right is off.
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..6, &[8]), Some(8), 8),
+            (Some(5), None)
+        );
+        // Then Home before Meeting Whiteboard, both in the row: both on.
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..7, &[]), Some(5), 5),
+            (Some(4), Some(6))
+        );
+        // Moved on to second place: Move left off (it never passes Chat).
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..7, &[]), Some(2), 2),
+            (Some(1), Some(3))
+        );
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..7, &[]), Some(1), 1),
+            (None, Some(2))
+        );
+        // Right-clicked in the row while Details is open: both on.
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..7, &[]), Some(1), 2),
+            (Some(1), Some(3))
+        );
+        // From the open tab on, the last one shown before "+N" can't move
+        // right; before the open tab (pulled in later) it can.
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..7, &[]), Some(5), 6),
+            (Some(5), None)
+        );
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..6, &[8]), Some(8), 5),
+            (Some(4), Some(6))
+        );
+        // Under "+N": no Move.
+        assert_eq!(
+            meeting_tab_moves(9, &row(0..6, &[8]), Some(8), 7),
+            (None, None)
+        );
+        // Home and News both shown, Home open: Move right swaps them; the
+        // last tab can't move right.
+        assert_eq!(
+            meeting_tab_moves(10, &row(0..10, &[]), Some(8), 8),
+            (Some(7), Some(9))
+        );
+        assert_eq!(
+            meeting_tab_moves(10, &row(0..10, &[]), Some(9), 9),
+            (Some(8), None)
+        );
+        // Only Chat and the open tab fit: Move left is off for it too.
+        assert_eq!(meeting_tab_moves(9, &[0, 8], Some(8), 8), (None, None));
     }
 
     #[test]
