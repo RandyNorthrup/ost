@@ -864,6 +864,18 @@ Rectangle {
         root.sendCompose()
     }
     function sendAfterClipForTest() { return root.sendAfterClip }
+    /// Send a kept first message (Main's first-message queue) without
+    /// losing what you're writing: the box gets it back afterwards. Returns
+    /// whether it went (false while a clip of an earlier one uploads).
+    function sendKept(p) {
+        if (root.sendAfterClip) return false
+        const keep = compose.draftState()
+        const importance = compose.importance
+        root.adoptAndSend(p)
+        // (A clip uploads first; the box is left to it until it's sent.)
+        if (!root.sendAfterClip) { compose.setDraftState(keep); compose.importance = importance }
+        return true
+    }
     function clipRecorderForTest() { return clipRecorder }
     /// The header's More chat options: Open in new window (Ctrl+O), Share
     /// screen (Ctrl+Shift+E: a call to the chat, sharing once it connects)
@@ -6085,6 +6097,8 @@ Rectangle {
                 if (compose.clip.spec) for (const sg of compose.clip.spec.segments) backend.removeRecorderFile(sg.path)
             }
             compose.clip = null
+            // (Nothing waits for it any more.)
+            root.sendAfterClip = false
         }
         onClipRetry: {
             compose.clip = Object.assign({}, compose.clip, { uploading: true, error: "", rendering: !compose.clip.path })
