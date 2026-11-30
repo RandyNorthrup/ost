@@ -100,6 +100,8 @@ Rectangle {
             for (const r of sec.rows) {
                 if (r.type === "chat" && r.chat) out.push({ id: r.chat.id, name: r.chat.name })
                 else if (r.type === "channel" && r.channel) out.push({ id: r.channel.id, name: r.channel.name })
+                // See more takes the keyboard too (Enter / Space shows more).
+                else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, name: "", seeMore: r.kind })
             }
         }
         return out
@@ -111,7 +113,7 @@ Rectangle {
         let i = items.findIndex(x => x.id === (focusId || currentId))
         i = i < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, i + step))
         focusId = items[i].id
-        if (!enterToOpen) chatSelected(items[i].id, items[i].name)
+        if (!enterToOpen && !items[i].seeMore) chatSelected(items[i].id, items[i].name)
         const row = rowsForTest[focusId]
         if (row) {
             const y = row.mapToItem(listCol, 0, 0).y
@@ -121,7 +123,8 @@ Rectangle {
     }
     function openFocused() {
         const it = navItems.find(x => x.id === focusId)
-        if (it) chatSelected(it.id, it.name)
+        if (it && it.seeMore) seeMore(it.seeMore)
+        else if (it) chatSelected(it.id, it.name)
     }
     Keys.onUpPressed: moveFocus(-1)
     Keys.onDownPressed: moveFocus(1)
@@ -567,6 +570,14 @@ Rectangle {
     // Loaded with the sections (and again when they're reloaded) where
     // Communities is a section.
     onHasCommunitiesChanged: if (hasCommunities && !personal) backend.communitiesLoad()
+    // And every minute after: the backend asks Teams' sync again once its
+    // ten minutes are up (sooner after a failed first load, with its
+    // backoff), so new communities, names, activity and read state show.
+    Timer {
+        interval: 60000; repeat: true
+        running: root.hasCommunities && !root.personal && backend.signedIn
+        onTriggered: backend.communitiesLoad()
+    }
     Connections { target: backend; function onFoldersJsonChanged() { if (root.hasCommunities && !root.personal) backend.communitiesLoad() } }
     function folderInPane(f) {
         if (pane === "chats") return f.kind !== "TeamsAndChannels" && f.kind !== "EngageCommunities"
@@ -1318,9 +1329,14 @@ Rectangle {
             id: sm
             readonly property var row: parent && parent.row ? parent.row : ({ kind: "", count: 0 })
             width: list.width; height: 28
+            readonly property string navKey: "seeMore:" + sm.row.kind
+            Component.onCompleted: root.rowsForTest[sm.navKey] = sm
+            Component.onDestruction: if (root.rowsForTest[sm.navKey] === sm) delete root.rowsForTest[sm.navKey]
             Rectangle {
                 x: 16; width: parent.width - 32; height: 28; radius: theme.radius
                 color: smHover.hovered ? theme.rowHover : "transparent"
+                // Fluent's keyboard focus ring (Up / Down reach it).
+                border.color: theme.text; border.width: root.activeFocus && root.keyboardNav && root.focusId === sm.navKey ? 2 : 0
             }
             Text {
                 x: 36; anchors.verticalCenter: parent.verticalCenter
