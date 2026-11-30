@@ -3091,6 +3091,10 @@ pub struct CallRecord {
     /// own id when the log names you as the target of a call you placed.
     pub peer_mri: String,
     pub peer_name: String,
+    /// The person is a phone number (a `4:` MRI, Teams' isPstn): named by
+    /// the number as Teams shows it ("+1 805-697-1662") when the log has no
+    /// other name for it.
+    pub pstn: bool,
     /// Who placed the call.
     pub originator_mri: String,
     pub originator_name: String,
@@ -3371,7 +3375,15 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
         (Some(o), _) if missed => Some(o.clone()),
         _ => None,
     };
-    let (peer_mri, peer_name) = person.map(|p| (p.0, p.1)).unwrap_or_default();
+    let (peer_mri, mut peer_name) = person.map(|p| (p.0, p.1)).unwrap_or_default();
+    let pstn = !is_group && peer_mri.starts_with("4:");
+    if pstn {
+        let number = &peer_mri[2..];
+        let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+        if peer_name.trim().is_empty() || digits(&peer_name) == digits(number) {
+            peer_name = crate::calling::phone_audio::phone_display(number);
+        }
+    }
     let connect_time = s("connectTime");
     let end_time = s("endTime");
     let voicemail = target
@@ -3451,6 +3463,7 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
             is_group,
             peer_mri,
             peer_name,
+            pstn,
             originator_mri,
             originator_name,
             participants,
@@ -3554,6 +3567,46 @@ mod call_log_tests {
         assert!(!rows[3].is_group);
         assert_eq!(rows[3].peer_mri, T3);
         assert_eq!(rows[3].direction, "incoming");
+    }
+
+    #[test]
+    fn phone_calls_are_named_by_their_number() {
+        // ost-test1's two calls to a phone number of 2026-11-29, as the
+        // service holds them: the target has no name; Teams lists
+        // "+1 805-697-1662".
+        let call = |id: &str, name: Option<&str>| {
+            serde_json::json!({"startTime": "2026-11-30T00:52:04.0111302Z", "endTime": "2026-11-30T00:52:04.2703235Z",
+                "callDirection": "outgoing", "callType": "twoParty", "callState": "failed", "connectTime": null,
+                "originator": ME, "target": "4:+18056971662", "originatorParticipant": p(ME, Some("OST Test 1")),
+                "targetParticipant": {"id": "4:+18056971662", "type": "default", "displayName": name, "tenantId": null},
+                "participantList": null, "threadId": null, "callId": id, "userParticipantId": "u"})
+        };
+        let incoming = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
+            "callState": "accepted", "originator": "4:+442079460000", "target": ME,
+            "originatorParticipant": p("4:+442079460000", Some("CONTOSO LTD")), "targetParticipant": p(ME, None), "callId": "c"});
+        let rows = call_records(
+            &reply(&[
+                ("3", "Text", call("a", None)),
+                ("2", "Text", call("b", Some("+18056971662"))),
+                ("1", "Text", incoming),
+            ]),
+            ME,
+        );
+        assert_eq!(rows.len(), 3);
+        for r in &rows[..2] {
+            assert!(r.pstn && !r.is_group);
+            assert_eq!(r.peer_mri, "4:+18056971662");
+            assert_eq!(r.peer_name, "+1 805-697-1662");
+            assert_eq!(r.duration_ms, 0);
+        }
+        // A caller's own name (caller ID) stays; an international number
+        // isn't regrouped.
+        assert!(rows[2].pstn);
+        assert_eq!(rows[2].peer_name, "CONTOSO LTD");
+        // A Teams user isn't a phone number.
+        let one = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
+            "callState": "accepted", "originator": T3, "target": ME, "originatorParticipant": p(T3, Some("OST Test 3")), "callId": "d"});
+        assert!(!call_records(&reply(&[("1", "Text", one)]), ME)[0].pstn);
     }
 
     #[test]

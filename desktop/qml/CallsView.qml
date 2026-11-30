@@ -45,7 +45,8 @@ Item {
     // the app first shows.
     readonly property var synced: backend.settingsJson ? JSON.parse(backend.settingsJson) : ({ props: {}, mt: {} })
     readonly property var mt: synced.mt || {}
-    onVisibleChanged: if (visible && !synced.loaded) backend.loadSettings()
+    onVisibleChanged: if (visible) { if (!synced.loaded) backend.loadSettings(); loadBlocked() }
+    Component.onCompleted: if (visible) loadBlocked()
     // Intelligent call delegation (Teams' isUserPAEligible: ECS
     // enablePersonalAttendant, a Copilot licence unless ECS
     // disablePALicenseCheck, and the policy offering it) and its status
@@ -186,9 +187,40 @@ Item {
     /// Who the pictures show: a group call's others, else the person.
     function faces(c) {
         if (c.is_group && people_(c).length > 0) return people_(c).map(p => ({ mri: p.mri, name: p.name || "?" }))
-        return [{ mri: c.peer_mri || "", name: c.peer_name || "?" }]
+        return [{ mri: c.peer_mri || "", name: c.peer_name || "?", phone: isPstn(c) }]
     }
     function isSelf(c) { return !!root.myMri && c.peer_mri === root.myMri }
+    /// A call with a phone number (Teams' isPstn: its person is a 4: MRI).
+    function isPstn(c) { return !!c && !c.is_group && String(c.peer_mri || "").startsWith("4:") }
+    /// Teams' isPstnCallingAllowed (your calling policy): Call back and the
+    /// row's Call reach a phone number only with it.
+    readonly property bool pstnCalling: dialPane.pstn
+    /// Whether the row's ··· has Call back and its hover a Call button
+    /// (Teams' isAcsCallingAllowed rule: not yourself; a phone number only
+    /// with PSTN calling).
+    function canCallBack(c) { return !c.is_group && !!c.peer_mri && !isSelf(c) && (!isPstn(c) || root.pstnCalling) }
+    /// Call the call's person: a phone number is dialled as the dial pad
+    /// dials it, a Teams user rung from your 1:1 chat with them.
+    function callBack(c) {
+        if (isPstn(c)) backend.callPhoneNumber(String(c.peer_mri).slice(2))
+        else root.callPerson(oidOf(c.peer_mri), c.peer_name)
+    }
+    /// The numbers and people you blocked (Teams' block list, as Settings ▸
+    /// Privacy shows it), read when the app shows and after Block / Unblock.
+    property var blocked: []
+    function loadBlocked() { backend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
+    function isBlocked(mri) { const m = String(mri || "").toLowerCase(); return root.blocked.some(b => String(b).toLowerCase() === m) }
+    function setBlocked(mri, on) { backend.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
+    Connections {
+        target: backend
+        function onChannelActionResultChanged() {
+            let r = {}
+            try { r = JSON.parse(backend.channelActionResult || "{}") } catch (e) { return }
+            if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = r.data.mris || []
+            // (a failed Block or Unblock is only logged, as Teams does)
+            else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked" && r.ok) root.loadBlocked()
+        }
+    }
     /// The person (or chat) Call back, Chat and the Details buttons reach.
     function chatTarget(c) {
         return c.is_group ? { mri: "", name: names(c, history.width).title, thread: c.thread_id || "", people: people_(c) }
@@ -198,58 +230,71 @@ Item {
         root.selectedId = c.message_id
         if (c.unread && c.activity_id) backend.markCallRead(c.activity_id)
     }
-    // The row's ··· menu (Teams' call history row menu jt): a 1:1 row has
-    // Call back, Chat, Remove from view, Add to speed dial, Add contact and
-    // Report call; a group call's Chat, Remove from view and Report call.
+    // The row's ··· menu (Teams' call history row menu jt, 26304): a 1:1
+    // row has Call back, Chat, Remove from view, Add to speed dial, Add
+    // contact and Report call; a group call's Chat, Remove from view and
+    // Report call. A phone number's has no Chat (Teams' canChat: no SMS
+    // chats) and has Block, or Unblock once it's on your block list
+    // (Teams' isPstnContactBlocked), before Report call.
     function menuItems(c) {
         const its = []
-        if (!c.is_group && c.peer_mri && !isSelf(c)) its.push({ key: "callback", label: qsTr("Call back", "calling:k5hbq9mjl") })
-        its.push({ key: "chat", label: qsTr("Chat", "calling:kbjiypjsi") })
+        const pstn = isPstn(c)
+        if (canCallBack(c)) its.push({ key: "callback", label: qsTr("Call back", "calling:k5hbq9mjl") })
+        if (!pstn) its.push({ key: "chat", label: qsTr("Chat", "calling:kbjiypjsi") })
         its.push({ key: "remove", label: qsTr("Remove from view", "calling:k7kzq6d1n") })
         if (!c.is_group && c.peer_mri && !isSelf(c)) {
             if (!root.speedDial.some(s => s.id === oidOf(c.peer_mri))) its.push({ key: "speeddial", label: qsTr("Add to speed dial", "calling:kblargjnx") })
             if (!root.isContact(c.peer_mri)) its.push({ key: "contact", label: qsTr("Add contact", "calling:k8q1n3jdg") })
         }
+        if (pstn) its.push(isBlocked(c.peer_mri) ? { key: "unblock", label: qsTr("Unblock", "calling:k60kit4ha") } : { key: "block", label: qsTr("Block", "calling:kc2ylt7up") })
         its.push({ key: "report", label: qsTr("Report call", "calling:kjwuxd0j") })
         return its
     }
     function act(key, c) {
         const t = chatTarget(c)
-        if (key === "callback") root.startCall(t.mri, t.name, t.thread, false)
+        if (key === "callback") { if (isPstn(c)) callBack(c); else root.startCall(t.mri, t.name, t.thread, false) }
         else if (key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
         else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; backend.removeCall(c.message_id) }
         else if (key === "speeddial") root.saveSpeedDial(root.speedDial.concat([{ id: oidOf(c.peer_mri), name: c.peer_name }]))
         else if (key === "contact") root.addContact({ mri: c.peer_mri, name: c.peer_name })
+        else if (key === "block" || key === "unblock") setBlocked(c.peer_mri, key === "block")
         else if (key === "report") reportDialog.start(c)
     }
 
     Rectangle { anchors.fill: parent; color: theme.surface }
 
     // Header: tile, title, Personal tab, View contacts, speed dial toggle.
+    // Teams' calls header (26304, 2026-11-29): the emblem 28 x 28 (its
+    // --vr-header-avatar-size, radius 3) 20 in, the call glyph 20 in it;
+    // the title (18/700, line 24) with 4 padding after a 12 gap, so its
+    // text starts 16 after the emblem.
     Item {
         id: header
         width: parent.width; height: 61
         Rectangle {
             id: hcFill1
-            x: 28; y: 14; width: 32; height: 32; radius: theme.radius
+            x: 20; y: 16; width: 28; height: 28; radius: 3
             color: theme.brandFill
             FluentIcon { anchors.centerIn: parent; name: "call-filled"; size: 20; color: theme.onFill(hcFill1, "white") }
         }
         Text {
-            x: 60; anchors.verticalCenter: parent.verticalCenter
+            id: headerTitle
+            x: hcFill1.x + hcFill1.width + 16; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Calls")
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             color: theme.text
         }
+        // The Personal tab right after the title (its box 75 wide from 127,
+        // the indicator 51 x 3 under the centred text).
         Item {
-            x: 124; y: 3; width: 68; height: 54
+            x: 127; y: 3; width: 75; height: 54
             Text {
                 anchors.centerIn: parent
                 text: qsTr("Personal")
                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                 color: theme.text
             }
-            Rectangle { anchors.bottom: parent.bottom; x: 8; width: parent.width - 16; height: 3; radius: 1.5; color: theme.brand }
+            Rectangle { anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 3; radius: 1.5; color: theme.brand }
             Accessible.role: Accessible.PageTab
             Accessible.name: qsTr("Personal")
         }
@@ -317,6 +362,7 @@ Item {
             size: cf.size
             name: cf.faces.length ? cf.faces[0].name : "?"
             photoId: cf.faces.length ? cf.faces[0].mri : ""
+            phone: cf.faces.length === 1 && !!cf.faces[0].phone
             presence: cf.presence
         }
         Repeater {
@@ -340,6 +386,17 @@ Item {
             radius: cf.size / 2
             background: cf.background
         }
+    }
+
+    // Teams' trust indicator after a phone number's name (icon only: the
+    // person-warning 16 glyph in NeutralForeground3, 4 after the name and
+    // centred on it; its aria label "External unfamiliar").
+    component TrustGlyph: FluentIcon {
+        name: "people-error-16-filled"; size: 16
+        color: theme.textSecondary
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("External unfamiliar", "people:kgtydtx")
+        Accessible.ignored: false
     }
 
     // History
@@ -399,7 +456,10 @@ Item {
                 visible: !root.filtering
                 x: 17; y: 8; width: 88; height: 35; radius: theme.radius
                 color: hhh.hovered ? theme.rowHover : "transparent"
-                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: root.historyOpen ? "chevron-down-12" : "chevron-right-12"; size: 12; color: theme.onFill(hcFill6, theme.text) }
+                // Teams' accordion button: its icon slot (20) at the
+                // button's start, CaretDown / CaretRight 20 filled drawn at
+                // 12 in it (its glyph 25 into the pane), the heading 44 in.
+                FluentIcon { id: historyCaret; x: 5; anchors.verticalCenter: parent.verticalCenter; name: root.historyOpen ? "caret-down-20-filled" : "caret-right-20-filled"; size: 12; color: theme.onFill(hcFill6, theme.text) }
                 Text { x: 26; anchors.verticalCenter: parent.verticalCenter; text: qsTr("History"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.onFill(hcFill6, theme.text) }
                 HoverHandler { id: hhh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.historyOpen = !root.historyOpen }
@@ -536,6 +596,7 @@ Item {
                 readonly property bool hot: rh.hovered || rowMenu.opened || root.testHover === index
                 readonly property var label: root.names(modelData, history.width)
                 readonly property bool oneToOne: !modelData.is_group && !!modelData.peer_mri && !root.isSelf(modelData)
+                readonly property bool pstn: root.isPstn(modelData)
                 width: list.width; height: 51
                 color: hot ? theme.rowHover : open ? theme.pick("#F0F0F0", "#2E2E2E", "#1AEBFF") : "transparent"
                 // An unread missed call's red dot.
@@ -555,12 +616,21 @@ Item {
                 }
                 Column {
                     x: 64; anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 64 - (row.hot ? (row.oneToOne ? 130 : 60) : 100)
-                    Text {
-                        width: parent.width; elide: Text.ElideRight
-                        text: row.label.display
-                        font.family: theme.font; font.pixelSize: theme.base; font.weight: row.unread ? Font.Bold : Font.Normal
-                        color: theme.onFill(row, theme.text)
+                    width: parent.width - 64 - (row.hot ? (root.canCallBack(row.modelData) ? 130 : 60) : 100)
+                    Item {
+                        width: parent.width; height: rowName.height
+                        Text {
+                            id: rowName
+                            width: Math.min(implicitWidth, parent.width - (row.pstn ? 20 : 0)); elide: Text.ElideRight
+                            text: row.label.display
+                            font.family: theme.font; font.pixelSize: theme.base; font.weight: row.unread ? Font.Bold : Font.Normal
+                            color: theme.onFill(row, theme.text)
+                        }
+                        TrustGlyph {
+                            visible: row.pstn
+                            x: rowName.width + 4; anchors.verticalCenter: rowName.verticalCenter
+                            color: theme.onFill(row, theme.textSecondary)
+                        }
                     }
                     Row {
                         width: parent.width
@@ -624,7 +694,7 @@ Item {
                     }
                     Rectangle {
                         id: hcFill9
-                        visible: row.oneToOne
+                        visible: root.canCallBack(row.modelData)
                         width: 64; height: 24; radius: theme.radius
                         anchors.verticalCenter: parent.verticalCenter
                         color: cbh2.hovered ? theme.rowHover : theme.input
@@ -636,14 +706,16 @@ Item {
                             Text { text: qsTr("Call", "calling:ka2l734dq"); font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill9, theme.text) }
                         }
                         HoverHandler { id: cbh2; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.callPerson(root.oidOf(row.modelData.peer_mri), row.modelData.peer_name) }
+                        TapHandler { onTapped: root.callBack(row.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Call %1").arg(row.modelData.peer_name)
                     }
                 }
                 HoverHandler { id: rh }
                 Accessible.role: Accessible.ListItem
-                Accessible.name: [row.label.display, root.description(row.modelData), root.when(row.modelData.start_time), root.duration(row.modelData)].filter(s => s).join(", ")
+                // (Teams' row label: a phone number's name with its trust
+                // level, "+1 805-697-1662 External unfamiliar, Outgoing, …")
+                Accessible.name: [row.pstn ? row.label.display + " " + qsTr("External unfamiliar", "people:kgtydtx") : row.label.display, root.description(row.modelData), root.when(row.modelData.start_time), root.duration(row.modelData)].filter(s => s).join(", ")
             }
             Text {
                 visible: root.shown.length === 0
@@ -677,11 +749,14 @@ Item {
         // The buttons as Teams enables them (800087): no chat without
         // someone to chat with; no calls to yourself.
         readonly property bool self_: !!c && root.isSelf(c)
-        readonly property bool canChat: !!c && (c.is_group ? (c.participants || []).length > 0 : !!c.peer_mri)
+        // A phone number (Teams' isPstn): no chat (Teams' canChat: no SMS
+        // chats), organization or video; Audio call with PSTN calling.
+        readonly property bool pstn: root.isPstn(c)
+        readonly property bool canChat: !!c && !pstn && (c.is_group ? (c.participants || []).length > 0 : !!c.peer_mri)
         // (a group call outside a chat has no conversation to call or write
         // into from here: its Chat starts a new chat with its people; a
         // meeting's chat is joined from the meeting, not rung)
-        readonly property bool canCall: !!c && !self_ && (c.is_group ? (c.participants || []).length > 0 && !!c.thread_id && !String(c.thread_id).startsWith("19:meeting_") : !!c.peer_mri)
+        readonly property bool canCall: !!c && !self_ && (c.is_group ? (c.participants || []).length > 0 && !!c.thread_id && !String(c.thread_id).startsWith("19:meeting_") : !!c.peer_mri && (!pstn || root.pstnCalling))
         // Teams' quick message: hidden on a 1:1 call to yourself and in a
         // chat you're no longer in.
         // (on a group call the log may name you as its person; the message
@@ -706,31 +781,44 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Details, close", "calling:k16hlkex8")
         }
+        // Teams' history item summary (26304, measured 2026-11-29): the
+        // picture 70 at 20, 61; the name 14/700 23 after it, a phone
+        // number's External badge 4 under and 4 in; the buttons 32 x 32
+        // from 20, 141.
         CallFaces {
             id: detFaces
-            x: 20; y: 60
-            size: 72
+            x: 20; y: 61
+            size: 70
             faces: details.c ? root.faces(details.c) : []
             presence: details.oneToOne && !details.self_ ? root.presenceFor(details.c.peer_mri) : ""
         }
-        Text {
-            // (Teams wraps "OST Test 3, OST Test 2" after the comma, keeping
-            // each name whole)
-            x: 112; anchors.verticalCenter: detFaces.verticalCenter
-            width: 150
-            wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-            text: details.c && details.c.is_group && !details.c.title && (details.c.participants || []).length > 1
-                ? details.c.participants.map(p => (p.name || qsTr("Unknown user", "calling:kbs1wcsq5")).replace(/ /g, "\u00a0")).join(", ") : details.label.display
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+        Column {
+            x: 113; anchors.verticalCenter: detFaces.verticalCenter
+            width: parent.width - x - 20
+            spacing: 4
+            Text {
+                // (Teams wraps "OST Test 3, OST Test 2" after the comma, keeping
+                // each name whole)
+                width: Math.min(implicitWidth, parent.width)
+                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                text: details.c && details.c.is_group && !details.c.title && (details.c.participants || []).length > 1
+                    ? details.c.participants.map(p => (p.name || qsTr("Unknown user", "calling:kbs1wcsq5")).replace(/ /g, "\u00a0")).join(", ") : details.label.display
+                font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
+            }
+            Item {
+                visible: details.pstn
+                width: detBadge.width + 4; height: detBadge.height
+                ExternalBadge { id: detBadge; x: 4 }
+            }
         }
         Row {
             id: detButtons
-            x: 14; y: 145; spacing: 0
+            x: 20; y: 141; spacing: 0
             Repeater {
                 model: [
                     { key: "chat", icon: "chat-20", label: qsTr("Show conversation", "calling:k1ktufzdp"), on: details.canChat, show: true },
-                    { key: "org", icon: "org-20", label: qsTr("View organization", "calling:kbk5n6bov"), on: details.oneToOne && !details.self_ && !!(details.c && details.c.peer_mri), show: details.oneToOne },
-                    { key: "video", icon: "video-20", label: qsTr("Video call", "messaging:k64tfj4by"), on: details.canCall, show: true },
+                    { key: "org", icon: "org-20", label: qsTr("View organization", "calling:kbk5n6bov"), on: details.oneToOne && !details.self_ && !details.pstn && !!(details.c && details.c.peer_mri), show: details.oneToOne },
+                    { key: "video", icon: "video-20", label: qsTr("Video call", "messaging:k64tfj4by"), on: details.canCall && !details.pstn, show: true },
                     { key: "call", icon: "call-20", label: qsTr("Audio call", "messaging:k3d71c6wb"), on: details.canCall, show: true }
                 ].filter(b => b.show)
                 Rectangle {
@@ -746,6 +834,7 @@ Item {
                             const t = root.chatTarget(details.c)
                             if (detBtn.modelData.key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
                             else if (detBtn.modelData.key === "org") root.showOrg(details.c.peer_mri)
+                            else if (details.pstn) root.callBack(details.c)
                             else root.startCall(t.mri, t.name, t.thread, detBtn.modelData.key === "video")
                         }
                     }
@@ -759,7 +848,7 @@ Item {
         Item {
             id: quickRow
             visible: details.canMessage
-            x: 20; y: 188; width: parent.width - 40; height: 32
+            x: 20; y: 183; width: parent.width - 35; height: 32
             Rectangle {
                 id: quickBox
                 width: parent.width - 40; height: 32; radius: theme.radius
@@ -812,13 +901,15 @@ Item {
         }
         Rectangle {
             id: detDivider
-            x: 20; y: details.canMessage ? 232 : 192; width: parent.width - 40; height: 1; color: theme.dividerSoft
+            // (the line of Teams' 25-tall divider: 22 under the quick
+            // message box, 21 under the buttons without one)
+            x: 20; y: details.canMessage ? 237 : 194; width: parent.width - 35; height: 1; color: theme.dividerSoft
         }
         // The timeline card: the day, the call (direction, time, who made
         // or answered it), when it ended, and its total time.
         Rectangle {
             id: timeline
-            x: 20; y: detDivider.y + 22; width: parent.width - 40
+            x: 20; y: detDivider.y + 23; width: parent.width - 35
             height: tlCol.implicitHeight + 16
             radius: 4
             color: theme.surface
@@ -937,7 +1028,7 @@ Item {
                 required property var modelData
                 width: speedList.width; height: 48; radius: theme.radius
                 color: sdh.hovered ? theme.rowHover : "transparent"
-                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: sd.modelData.name; photoId: sd.modelData.id }
+                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: sd.modelData.name; photoId: sd.modelData.id; phone: String(sd.modelData.id).startsWith("4:") }
                 Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 140; elide: Text.ElideRight; text: sd.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(sd, theme.text) }
                 Row {
                     visible: sdh.hovered
@@ -953,8 +1044,10 @@ Item {
                             FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: theme.onFill(hcFill12, theme.textStrong) }
                             HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
-                                onTapped: parent.modelData.icon === "call-20" ? root.callPerson(sd.modelData.id, sd.modelData.name)
-                                    : root.saveSpeedDial(root.speedDial.filter(s => s.id !== sd.modelData.id))
+                                // (a phone number from the history is dialled)
+                                onTapped: parent.modelData.icon !== "call-20" ? root.saveSpeedDial(root.speedDial.filter(s => s.id !== sd.modelData.id))
+                                    : String(sd.modelData.id).startsWith("4:") ? backend.callPhoneNumber(String(sd.modelData.id).slice(2))
+                                    : root.callPerson(sd.modelData.id, sd.modelData.name)
                             }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("%1 %2").arg(modelData.l).arg(sd.modelData.name)
@@ -1019,8 +1112,15 @@ Item {
         // dialog closed) Report waits, so its answer is that report's.
         property bool sending: false
         property string sentFor: ""
+        /// The number the report on its way blocks once it's sent.
+        property string blockFor: ""
         property bool failed: false
-        function start(c) { call = c; failed = false; why.text = ""; open(); why.forceActiveFocus() }
+        // Teams' report dialog offers Block for a phone number not yet
+        // blocked (showBlockCheckbox: isPstn, not a group call, not
+        // blocked); with it ticked, Report then blocks the number.
+        readonly property bool offersBlock: !!call && root.isPstn(call) && !root.isBlocked(call.peer_mri)
+        property bool blockCaller: false
+        function start(c) { call = c; failed = false; blockCaller = false; why.text = ""; open(); why.forceActiveFocus() }
         modal: true; focus: true
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
@@ -1036,10 +1136,13 @@ Item {
                 const mine = reportDialog.opened && !!reportDialog.call && reportDialog.call.message_id === reportDialog.sentFor
                 reportDialog.sending = false
                 if (!ok) {
+                    reportDialog.blockFor = ""
                     if (mine) reportDialog.failed = true
                     else root.toastError(qsTr("Failed to submit report. Please try again.", "calling:k8r0elqd8"))
                     return
                 }
+                if (reportDialog.blockFor) root.setBlocked(reportDialog.blockFor, true)
+                reportDialog.blockFor = ""
                 if (mine) reportDialog.close()
                 root.toast(qsTr("Report was sent", "calling:k8i8e9itj"))
             }
@@ -1076,7 +1179,11 @@ Item {
                 Column {
                     x: 56; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 56 - 110
-                    Text { width: parent.width; elide: Text.ElideRight; text: repCard.c ? root.names(repCard.c, history.width).display : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                    Item {
+                        width: parent.width; height: repName.height
+                        Text { id: repName; width: Math.min(implicitWidth, parent.width - 20); elide: Text.ElideRight; text: repCard.c ? root.names(repCard.c, history.width).display : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                        TrustGlyph { visible: !!repCard.c && root.isPstn(repCard.c); x: repName.width + 4; anchors.verticalCenter: repName.verticalCenter }
+                    }
                     Row {
                         spacing: 4
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: repCard.c ? root.icon(repCard.c) : ""; color: theme.textSecondary }
@@ -1108,7 +1215,39 @@ Item {
             }
             Item { width: 1; height: 8 }
             Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("%1/%2 maximum characters", "calling:k75hylk33").arg(why.text.length).arg(250); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
-            Item { width: 1; height: 20 }
+            // Block (Teams' Fluent checkbox, measured 2026-11-29): 24 under
+            // the counter, 32 tall, the 16 box (1 px NeutralStroke-
+            // Accessible, radius 2) 8 in, the label (14, NeutralForeground3)
+            // 12 after it; 28 to the notice.
+            Item { width: 1; height: reportDialog.offersBlock ? 24 : 20 }
+            Item {
+                id: repBlock
+                visible: reportDialog.offersBlock
+                width: blockLabel.x + blockLabel.implicitWidth + 8; height: 32
+                Rectangle {
+                    id: blockBox
+                    x: 8; anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16; radius: 2
+                    color: reportDialog.blockCaller ? theme.brandFill : "transparent"
+                    border.width: reportDialog.blockCaller ? 0 : 1
+                    border.color: rbh.hovered ? theme.textStrong : theme.textSecondary
+                    FluentIcon { visible: reportDialog.blockCaller; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: theme.onFill(blockBox, "white") }
+                }
+                Text {
+                    id: blockLabel
+                    x: 36; anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Block", "calling:k6a87gn30")
+                    font.family: theme.font; font.pixelSize: theme.base
+                    color: rbh.hovered || reportDialog.blockCaller ? theme.text : theme.textSecondary
+                }
+                HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor; enabled: !reportDialog.sending }
+                TapHandler { enabled: !reportDialog.sending; onTapped: reportDialog.blockCaller = !reportDialog.blockCaller }
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: qsTr("Block", "calling:k6a87gn30")
+                Accessible.checkable: true
+                Accessible.checked: reportDialog.blockCaller
+            }
+            Item { visible: reportDialog.offersBlock; width: 1; height: 28 }
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
@@ -1145,6 +1284,7 @@ Item {
                         onTapped: {
                             const c = reportDialog.call
                             reportDialog.sending = true; reportDialog.failed = false; reportDialog.sentFor = c.message_id
+                            reportDialog.blockFor = reportDialog.offersBlock && reportDialog.blockCaller ? c.peer_mri : ""
                             // Teams names the other person, none on a group call.
                             backend.reportCall(c.message_id, c.is_group ? "" : (c.peer_mri || ""), why.text)
                         }
@@ -1182,6 +1322,15 @@ Item {
     function setQuickForTest(t) { quick.text = t }
     function sendQuickForTest() { quickSend.go() }
     function detailsButtonsForTest() { return { chat: details.canChat, call: details.canCall, message: details.canMessage } }
+    // --calls-pstn-test (TASK-0398): a phone number's Details, its row's
+    // menu actions, the report dialog's Block and the header's geometry.
+    function detailsStateForTest() {
+        const b = detButtons.children.filter(c => c.modelData).map(c => c.modelData.key + (c.modelData.on ? "+" : "-"))
+        return { name: details.label.display, pstn: details.pstn, badge: detBadge.visible && detBadge.parent.visible, badgeText: "External", buttons: b.join(" "), quickMessage: quickRow.visible, avatar: detFaces.size }
+    }
+    function actForTest(i, key) { act(key, shown[i]) }
+    function reportBlockForTest() { return { offered: reportDialog.offersBlock, shown: repBlock.visible } }
+    function headerForTest() { return { emblem: [hcFill1.x, hcFill1.y, hcFill1.width, hcFill1.height, hcFill1.radius], titleX: headerTitle.x, historyIcon: historyCaret.name, historyIconX: hcFill6.x + historyCaret.x } }
     function filterForTest(text, type) { filtering = true; nameBoxField.text = text; filterType = type }
     function unfilterForTest() { closeFilter.go() }
     function reportForTest(i) { reportDialog.start(shown[i]) }
