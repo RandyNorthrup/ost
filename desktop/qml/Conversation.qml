@@ -869,11 +869,19 @@ Rectangle {
     /// whether it went (false while a clip of an earlier one uploads).
     function sendKept(p) {
         if (root.sendAfterClip) return false
+        // What the box holds: text, delivery option, files, cloud files and
+        // a clip.
         const keep = compose.draftState()
         const importance = compose.importance
+        const files = root.pendingFiles.slice()
+        const cloud = cloudAttach.pending.slice()
+        const clip = compose.clip
         root.adoptAndSend(p)
         // (A clip uploads first; the box is left to it until it's sent.)
-        if (!root.sendAfterClip) { compose.setDraftState(keep); compose.importance = importance }
+        if (!root.sendAfterClip) {
+            compose.setDraftState(keep); compose.importance = importance
+            root.pendingFiles = files; cloudAttach.pending = cloud; compose.clip = clip
+        }
         return true
     }
     function clipRecorderForTest() { return clipRecorder }
