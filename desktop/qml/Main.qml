@@ -9228,6 +9228,7 @@ Window {
         property int step: 0
         property var all: []
         property int missing: 0
+        property int unfocusable: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         function ui(tag) { console.warn("SEARCH", tag, JSON.stringify(settingsView.searchUiForTest())) }
         onTriggered: {
@@ -9254,9 +9255,10 @@ Window {
             } else if (step - 11 < all.length) {
                 const r = settingsView.resolveHitForTest(all[step - 11])
                 if (!r.exact) missing++
+                if (!r.focusable) unfocusable++
                 console.warn(r.exact ? "RESOLVE" : "MISSING", JSON.stringify(r), JSON.stringify(all[step - 11].label))
                 interval = 250
-            } else { console.warn("SEARCH done", all.length, "missing", missing); Qt.quit() }
+            } else { console.warn("SEARCH done", all.length, "missing", missing, "unfocusable", unfocusable); Qt.quit() }
             step++
         }
     }

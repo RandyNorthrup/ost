@@ -146,9 +146,9 @@ static INDEX: &[Entry] = &[
     e("chats_and_channels", "density-layout-radio-group", "chats-and-channels-experience-chat-settings", "", T("Message density"), N, A),
     e("chats_and_channels", "density-layout-radio-group-comfy-radio-button", "chats-and-channels-experience-chat-settings", "density-layout-radio-group", T("Comfy"), N, A),
     e("chats_and_channels", "density-layout-radio-group-compact-radio-button", "chats-and-channels-experience-chat-settings", "density-layout-radio-group", T("Compact"), N, A),
-    e("chats_and_channels", "unread-chat-landing-radio-group", "chats-and-channels-experience-chat-settings", "", T("When I open a chat, take me to"), N, A),
-    e("chats_and_channels", "unread-chat-landing-radio-group-unread-radio-button", "chats-and-channels-experience-chat-settings", "unread-chat-landing-radio-group", T("Last read message"), N, A),
-    e("chats_and_channels", "unread-chat-landing-radio-group-latest-radio-button", "chats-and-channels-experience-chat-settings", "unread-chat-landing-radio-group", T("Newest message"), N, A),
+    e("chats_and_channels", "unread-chat-landing-radio-group", "chats-and-channels-experience-chat-settings", "", T("When I open a chat, take me to"), N, W),
+    e("chats_and_channels", "unread-chat-landing-radio-group-unread-radio-button", "chats-and-channels-experience-chat-settings", "unread-chat-landing-radio-group", T("Last read message"), N, W),
+    e("chats_and_channels", "unread-chat-landing-radio-group-latest-radio-button", "chats-and-channels-experience-chat-settings", "unread-chat-landing-radio-group", T("Newest message"), N, W),
     e("chats_and_channels", "read-receipts-settings", "read-receipts-settings", "", T("Read receipts"), T("Let people know when you’ve seen their messages and know when they’ve seen yours. Close and reopen any chat windows for the setting to take effect in those chats."), A),
     e("chats_and_channels", "post-order-section", "post-order-section", "", T("In post channels, show recent activity"), N, W),
     e("chats_and_channels", "post-order-setting-top_of_window-radio-button", "post-order-section", "post-order-setting", T("At the top"), N, W),
@@ -223,10 +223,10 @@ static INDEX: &[Entry] = &[
     e("devices", "video-denoising", "VideoSettings", "", T("Denoising"), T("Enhance the quality of your video by reducing visual noise. This setting only works when your device has resources availlable."), A),
     // Notifications and activity
     e("notifications", "mute-notifications-settings", "mute-notifications-settings", "", T("Mute all notifications (except for calls and meetings)"), N, A),
-    e("notifications", "allow-urgent-notifications", "mute-notifications-settings", "", T("Always allow urgent and priority contact notifications"), N, A),
+    e("notifications", "allow-urgent-notifications", "mute-notifications-settings", "", T("Always allow urgent and priority contact notifications"), N, W),
     e("notifications", "notification-settings-sound", "notification-settings-manage-sound-section", "", T("Sound"), N, A),
     e("notifications", "notification-settings-sound-normal", "notification-settings-manage-sound-section", "", T("Play sounds with notifications"), N, A),
-    e("notifications", "notification-settings-sound-urgent", "notification-settings-manage-sound-section", "", T("Play sounds with urgent and priority contact notifications"), N, A),
+    e("notifications", "notification-settings-sound-urgent", "notification-settings-manage-sound-section", "", T("Play sounds with urgent and priority contact notifications"), N, W),
     e("notifications", "notification-settings-sound-play-incoming-calls", "notification-settings-manage-sound-section", "", T("Play sounds with incoming calls, requests to join, and meeting start notifications"), N, A),
     e("notifications", "notification-settings-sound-busy", "notification-settings-manage-sound-section", "", T("Play sounds when I'm busy or in a meeting"), N, A),
     e("notifications", "notification-settings-manage-display-section", "notification-settings-manage-display-section", "", T("Display"), N, A),
@@ -234,14 +234,14 @@ static INDEX: &[Entry] = &[
     e("notifications", "notification-settings-manage-display-calls-meetings", "notification-settings-manage-display-section", "", T("Show notifications during calls and meetings"), N, A),
     e("notifications", "taskbar-flashing-setting", "notification-settings-manage-display-section", "", T("Flash taskbar when notifications are received"), N, A),
     e("notifications", "notification-display-time-picker", "notification-settings-manage-display-section", "", T("Dismiss notifications after this amount of time"), N, A),
-    e("notifications", "notification-position-picker", "notification-settings-manage-display-section", "", T("Position on the screen"), N, A),
-    e("notifications", "notification-position-picker-BR-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Bottom right"), N, A),
-    e("notifications", "notification-position-picker-TR-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Top right"), N, A),
-    e("notifications", "notification-position-picker-BL-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Bottom left"), N, A),
-    e("notifications", "notification-position-picker-TL-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Top left"), N, A),
-    e("notifications", "notification-size-picker", "notification-settings-manage-display-section", "", T("Size"), N, A),
-    e("notifications", "notification-size-picker-COMFY-radio-button", "notification-settings-manage-display-section", "notification-size-picker", T("Comfy"), N, A),
-    e("notifications", "notification-size-picker-COMPACT-radio-button", "notification-settings-manage-display-section", "notification-size-picker", T("Compact"), N, A),
+    e("notifications", "notification-position-picker", "notification-settings-manage-display-section", "", T("Position on the screen"), N, Flag("ownBanners")),
+    e("notifications", "notification-position-picker-BR-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Bottom right"), N, Flag("ownBanners")),
+    e("notifications", "notification-position-picker-TR-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Top right"), N, Flag("ownBanners")),
+    e("notifications", "notification-position-picker-BL-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Bottom left"), N, Flag("ownBanners")),
+    e("notifications", "notification-position-picker-TL-radio-button", "notification-settings-manage-display-section", "notification-position-picker", T("Top left"), N, Flag("ownBanners")),
+    e("notifications", "notification-size-picker", "notification-settings-manage-display-section", "", T("Size"), N, Flag("ownBanners")),
+    e("notifications", "notification-size-picker-COMFY-radio-button", "notification-settings-manage-display-section", "notification-size-picker", T("Comfy"), N, Flag("ownBanners")),
+    e("notifications", "notification-size-picker-COMPACT-radio-button", "notification-settings-manage-display-section", "notification-size-picker", T("Compact"), N, Flag("ownBanners")),
     e("notifications", "notifications-dropdown-widget-EmailNotificationDelay", "", "", T("Missed activity emails"), N, A),
     e("notifications", "notifications-dropdown-widget-Chat", "", "", T("Chat message notifications"), N, A),
     e("notifications", "mention_activity_settings_full_scope", "mention_activity_settings_full_scope", "", T("@Mentions"), N, A),
@@ -303,7 +303,7 @@ pub struct Context {
     /// The conditional settings OST shows right now: "copilot",
     /// "copilotHistory", "earlyAccess", "attendant", "callGroup",
     /// "delegates", "forwardAll", "alsoRing", "unanswered", "ringDelay",
-    /// "moreRingtones" ("apps" follows from `apps`).
+    /// "moreRingtones", "ownBanners" ("apps" follows from `apps`).
     pub flags: Vec<String>,
     /// The download folder as Files and links shows it.
     pub download_dir: String,
@@ -636,6 +636,17 @@ mod tests {
         assert!(labels("voicemail", &p).is_empty());
         assert!(labels("q&a", &p).is_empty());
         assert_eq!(labels("chats list", &p), ["Chats > Chats list"]);
+        // Rows a personal account's cards hide, and the banners' position
+        // and size where OST doesn't draw its own banners.
+        assert!(labels("urgent", &p).is_empty());
+        assert!(labels("take me to", &p).is_empty());
+        assert!(labels("position on the screen", &cx).is_empty());
+        let mut banners = work();
+        banners.flags.push("ownBanners".into());
+        assert_eq!(
+            labels("position on the screen", &banners),
+            ["Notifications and activity > Position on the screen"]
+        );
     }
 
     #[test]
