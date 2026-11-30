@@ -3869,6 +3869,10 @@ pub mod qobject {
             name: &QString,
             value_json: &QString,
         );
+        /// A change_setting save finished (its name); a failed one sets
+        /// settings_error instead.
+        #[qsignal]
+        fn setting_saved(self: Pin<&mut Backend>, name: QString);
         /// Load the read receipts setting from Teams (into read_receipts).
         #[qinvokable]
         fn load_read_receipts(self: Pin<&mut Backend>);
@@ -35484,11 +35488,13 @@ impl qobject::Backend {
                     all["props"][&name] = saved;
                     this.as_mut()
                         .set_settings_json(QString::from(all.to_string().as_str()));
+                    this.as_mut().setting_saved(QString::from(name.as_str()));
                 }
                 Ok(None) => {
                     if kind == "personal" && name == "verify" {
                         this.as_mut().load_settings();
                     }
+                    this.as_mut().setting_saved(QString::from(name.as_str()));
                 }
                 Err(e) => {
                     tracing::warn!("setting {name} not saved: {}", short_error(&e));
