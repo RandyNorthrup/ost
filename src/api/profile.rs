@@ -338,6 +338,14 @@ fn schedule_instant(s: &str) -> Option<jiff::Timestamp> {
 /// - In them: busy now, free at the status change (free on the next working
 ///   day when that is at or after the end of their day); free now, free
 ///   until the change when they're busy or Oof next, else free all day.
+///
+/// Which zone each step reads is Teams', on purpose: "today" and the next
+/// working day are the viewer's calendar days (`new Date().getDay()`),
+/// before/after hours compare the person's own wall time with their hours,
+/// and "busy past the end of their day" compares the change's time of day
+/// in the viewer's zone (`getHours()` on the change). For two people in
+/// different zones that can name another day than the person's own
+/// calendar would; the card says what Teams' card says.
 pub fn next_availability(
     now: &jiff::ZonedDateTime,
     schedule: &serde_json::Value,
@@ -592,6 +600,15 @@ mod tests {
         assert_eq!(
             next("2026-11-30T04:00", &east, false),
             Some(("freeAt", Some("Mon 2026-11-30 05:00".into())))
+        );
+        // Teams reads "today" on the viewer's calendar: on Sunday afternoon
+        // Pacific it's already Monday 9 AM in Tokyo, yet the card (like
+        // Teams') says free on the viewer's Monday.
+        let mut tokyo = loki("Free", "Free", "0001-01-01T00:00:00");
+        tokyo["workingHoursCalendar"]["timeZone"]["offset"] = serde_json::json!(9.0);
+        assert_eq!(
+            next("2026-11-29T16:00", &tokyo, false),
+            Some(("freeOn", Some("Mon 2026-11-30 16:00".into())))
         );
     }
 
