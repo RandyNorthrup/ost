@@ -3101,6 +3101,11 @@ pub mod qobject {
         /// minutes).
         #[qinvokable]
         fn communities_load(self: Pin<&mut Backend>);
+        /// Mark a community (its 19:…@EngageCommunity id) read, as Teams
+        /// does when it's picked: read in the list at once, then on the
+        /// server.
+        #[qinvokable]
+        fn community_mark_read(self: Pin<&mut Backend>, id: &QString);
         /// Change the chat list's sections as Teams does: `action` is
         /// "expand"/"collapse" (folder id), "expandAll"/"collapseAll",
         /// "create" (name, optional item and from), "rename" (folder id,
@@ -27992,6 +27997,41 @@ impl qobject::Backend {
                 }
                 Err(e) => tracing::warn!("communities: {}", short_error(&e)),
             });
+        });
+    }
+
+    pub fn community_mark_read(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        // Read in the list at once (Teams' optimistic horizon).
+        let mut list: Vec<serde_json::Value> =
+            serde_json::from_str(&self.rust().communities_json.to_string()).unwrap_or_default();
+        for c in list
+            .iter_mut()
+            .filter(|c| c["id"].as_str() == Some(id.as_str()))
+        {
+            c["unread"] = json!(false);
+        }
+        let text = serde_json::Value::Array(list).to_string();
+        self.as_mut()
+            .set_communities_json(QString::from(text.as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result =
+                async { api::mark_community_read(&TeamsClient::new().await?, &id).await }.await;
+            if let Err(e) = result {
+                tracing::warn!("community read: {}", short_error(&e));
+            }
+            // The list as the backend now keeps it (read either way).
+            let list = api::known_communities();
+            if !list.is_empty() {
+                let _ = qt.queue(move |mut this| {
+                    let text = serde_json::to_string(&list).unwrap_or_default();
+                    if this.rust().communities_json.to_string() != text {
+                        this.as_mut()
+                            .set_communities_json(QString::from(text.as_str()));
+                    }
+                });
+            }
         });
     }
 

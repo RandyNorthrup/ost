@@ -514,9 +514,59 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
     })
 }
 
+/// Mark a community read as Teams does when you pick it in the list
+/// (shared worker 26304 `markAsReadEngageCommunity`): the kept community
+/// is read at once (Teams sets its horizon to now), then
+/// `POST {csa}/v1/teams/users/me/EngageCommunity/MarkAsRead?communityId=
+/// {conversation id}` with no body. Returns the list as it now stands.
+pub async fn mark_community_read(client: &TeamsClient, id: &str) -> Result<Vec<Community>> {
+    with_state(|s| {
+        if let Some(c) = s.communities.as_mut().and_then(|m| m.get_mut(id)) {
+            c.unread = false;
+        }
+    });
+    let (base, aad) = super::teams::csa(client).await?;
+    let url = mark_read_url(&base, id);
+    let resp = client
+        .http()
+        .post(&url)
+        .bearer_auth(aad)
+        .header("Content-Type", "application/json")
+        .send()
+        .await?;
+    let status = resp.status();
+    if !status.is_success() {
+        anyhow::bail!("Marking the community read failed: HTTP {status}");
+    }
+    Ok(with_state(|s| communities_list(s)))
+}
+
+fn mark_read_url(base: &str, id: &str) -> String {
+    format!(
+        "{base}/v1/teams/users/me/EngageCommunity/MarkAsRead?communityId={}",
+        url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>()
+    )
+}
+
+/// The communities as kept now (no sync).
+pub fn known_communities() -> Vec<Community> {
+    with_state(|s| communities_list(s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mark_read_names_the_conversation() {
+        assert_eq!(
+            mark_read_url(
+                "https://teams.microsoft.com/api/csa/amer/api",
+                "19:eyJf@EngageCommunity"
+            ),
+            "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/EngageCommunity/MarkAsRead?communityId=19%3AeyJf%40EngageCommunity"
+        );
+    }
 
     #[test]
     fn a_sync_names_your_communities() {

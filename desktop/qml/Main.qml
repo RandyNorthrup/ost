@@ -1065,7 +1065,10 @@ Window {
                     log("community-keys", { focus: chatList.focusId === c.id })
                     chatList.openFocused(); chatList.enterToOpen = false
                 },
-                () => {}, () => {}, () => {}, () => {}, () => {}, () => {},
+                // Teams' MarkAsRead for the picked community (it's read
+                // already here; a failure logs "community read:").
+                () => { if (chatList.communities[0]) backend.communityMarkRead(chatList.communities[0].id) },
+                () => {}, () => {}, () => {}, () => {}, () => {},
                 () => { log("community", { open: chatList.communityOpen, url: communityPage.url, visible: communityPage.visible, host: communityPage.item ? JSON.parse(communityPage.item.hostStateForTest()) : null }); grab("community") },
                 () => Qt.quit()
             ]
@@ -20405,7 +20408,7 @@ Window {
         onOpenQuick: kind => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; requestsOpen = false; yourTeamsOpen = false; window.manage = null; window.manageTeamId = ""; quickOpen = kind; quickView.selectedKey = "" })
         onOpenCommunities: rail.openApp("communities")
         // A community's page beside the list, as Teams opens it.
-        onOpenCommunity: c => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; requestsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityPage.community = c; communityOpen = c.id })
+        onOpenCommunity: c => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; requestsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityPage.community = c; communityOpen = c.id; if (c.unread) backend.communityMarkRead(c.id) })
     }
     // A community's page (C-06), as Teams shows it beside the list (winpc,
     // 2026-11-29): Viva Engage's Teams-branded community page
