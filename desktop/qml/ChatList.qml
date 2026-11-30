@@ -498,7 +498,7 @@ Rectangle {
     // any channel does).
     readonly property var shownTeams: (category && category !== "channels") ? []
         : teams.map(t => ({ id: t.id, thread_id: t.thread_id, name: t.name, new: t.new, expanded: t.expanded !== false,
-                            public: !!t.public, secret: !!t.secret,
+                            "public": !!t["public"], secret: !!t.secret,
                             channels: (t.channels || []).filter(ch => channelShown(t, ch)) }))
                .filter(t => t.channels.length > 0 && (!unreadOn || t.channels.some(c => c.unread)))
     // ---- Paging (Teams' conversations resolver, shared worker 26304) ----
@@ -1474,7 +1474,7 @@ Rectangle {
     }
     /// A team's visibility as Teams' tooltip names it.
     function teamTypeLabel(t) {
-        return t.public ? qsTr("Public", "simpleCollab:k9hp6raae")
+        return t["public"] ? qsTr("Public", "simpleCollab:k9hp6raae")
             : t.secret ? qsTr("Secret", "simpleCollab:k4a80w07x")
             : qsTr("Private", "simpleCollab:k120r7lzw")
     }
