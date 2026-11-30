@@ -33,8 +33,9 @@ Item {
     readonly property bool extChoice: pol.inboundFederatedCalls === "EnabledUserOverride" && pol.inboundPSTNCalls === "EnabledUserOverride"
     readonly property bool intChoice: pol.inboundInternalCalls === "EnabledUserOverride"
     readonly property bool followUps: pol.calendarBookings === "EnabledUserOverride"
-    readonly property string external: (s.enableInboundFederatedCalls || s.enableInboundPSTNCalls) ? "automatic" : "manual"
-    readonly property string internal: s.enableInboundInternalCalls ? "automatic" : "manual"
+    // The manual flags win, as in Settings ▸ Calls.
+    readonly property string external: s.enableManualExternalCalls === true || !(s.enableInboundFederatedCalls === true || s.enableInboundPSTNCalls === true) ? "manual" : "automatic"
+    readonly property string internal: s.enableManualInternalCalls === true || s.enableInboundInternalCalls !== true ? "manual" : "automatic"
     readonly property bool banner: s.enableScreeningNotification !== false
 
     /// splash | voice | exceptions | review | confirm (after Enable now) |
@@ -43,7 +44,7 @@ Item {
     property int reached: 0
     readonly property var steps: ["voice", "exceptions", "review"]
     function go(st) { step = st; const i = steps.indexOf(st); if (i > reached) reached = i }
-    function reset() { step = completed || on ? "summary" : "splash"; reached = 0; added = []; removed = [] }
+    function reset() { step = completed || on ? "summary" : "splash"; reached = 0; added = []; removed = []; saveFailed = false; enabling = "" }
 
     function set(patch) { backend.changeSetting("mt", "attendant", JSON.stringify(patch)) }
     function markCompleted() { backend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ callingUserSettings: { paOnboardingCompleted: true } })) }
@@ -51,9 +52,29 @@ Item {
         if (kind === "external") set({ enableInboundFederatedCalls: v === "automatic", enableInboundPSTNCalls: v === "automatic", enableManualExternalCalls: v !== "automatic" })
         else set({ enableInboundInternalCalls: v === "automatic", enableManualInternalCalls: v !== "automatic" })
     }
-    function enableNow() { set({ isEnabled: true }); markCompleted(); step = "confirm" }
-    function enableAndComplete() { set({ isEnabled: true }); markCompleted(); step = "congrats" }
-    function enableAndTest() { set({ isEnabled: true }); markCompleted(); backend.callPersonalAttendant(); step = "congrats" }
+    // Turning it on: onboarding is marked done (and the done screen shown,
+    // the test call placed) only once the save succeeded; a failed save
+    // shows Teams' "We couldn't save your settings" here.
+    property string enabling: ""
+    property bool saveFailed: false
+    function enable(then) { saveFailed = false; enabling = then; set({ isEnabled: true }) }
+    function enableNow() { enable("confirm") }
+    function enableAndComplete() { enable("congrats") }
+    function enableAndTest() { enable("test") }
+    Connections {
+        target: backend
+        function onSettingSaved(name) {
+            if (name !== "attendant" || !root.enabling) return
+            const then = root.enabling
+            root.enabling = ""
+            root.markCompleted()
+            if (then === "test") backend.callPersonalAttendant()
+            root.step = then === "confirm" ? "confirm" : "congrats"
+        }
+        function onSettingsErrorChanged() {
+            if (backend.settingsError === "attendant" && root.enabling) { root.enabling = ""; root.saveFailed = true }
+        }
+    }
 
     // Teams' languages (ECS personalAttendantSupportedLanguages).
     readonly property var languageNames: ({
@@ -157,8 +178,9 @@ Item {
         color: primary ? (pbh.hovered ? theme.brandHover : theme.brandFill) : (pbh.hovered ? theme.rowHover : theme.surface)
         border.color: primary ? "transparent" : theme.stroke
         Text { anchors.centerIn: parent; text: pb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.primary ? "white" : theme.text) }
-        HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: pb.clicked() }
+        opacity: enabled ? 1 : 0.6
+        HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: label
     }
     component Back: Rectangle {
@@ -214,9 +236,21 @@ Item {
         }
     }
 
+    // Teams' save error (pa_onboarding_save_error) under the header.
+    Rectangle {
+        id: saveError
+        visible: root.saveFailed
+        anchors.top: head.bottom
+        width: parent.width; height: visible ? 40 : 0
+        color: theme.pick("#FDF3F4", "#3F1011", "#000000")
+        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 20; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
+        Text { x: 48; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; text: qsTr("We couldn't save your settings. Please try again."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: qsTr("We couldn't save your settings. Please try again.")
+    }
     Flickable {
         id: flick
-        anchors { top: head.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        anchors { top: saveError.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         contentHeight: body.height + 24
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -265,7 +299,7 @@ Item {
                 Item { width: 1; height: 1 }
                 PaButton { primary: true; label: qsTr("Get started"); onClicked: root.go("voice") }
                 Item { width: 1; height: 8 }
-                PaButton { label: qsTr("Enable now"); onClicked: root.enableNow() }
+                PaButton { label: qsTr("Enable now"); enabled: !root.enabling; onClicked: root.enableNow() }
             }
 
             // ---- Voice ----
@@ -382,8 +416,8 @@ Item {
                     SettingsParts.Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; stateLabel: false; on: root.banner; accessibleName: qsTr("Display banner for answered calls"); onToggled: v => root.set({ enableScreeningNotification: v }) }
                 }
                 Item { width: 1; height: 8 }
-                PaButton { primary: true; label: qsTr("Enable and make a test call"); onClicked: root.enableAndTest() }
-                PaButton { label: qsTr("Enable and complete setup"); onClicked: root.enableAndComplete() }
+                PaButton { primary: true; label: root.enabling === "test" ? qsTr("Saving your settings") : qsTr("Enable and make a test call"); enabled: !root.enabling; onClicked: root.enableAndTest() }
+                PaButton { label: root.enabling === "congrats" ? qsTr("Saving your settings") : qsTr("Enable and complete setup"); enabled: !root.enabling; onClicked: root.enableAndComplete() }
             }
 
             // ---- Done: after Enable now (what's configured) or finishing ----

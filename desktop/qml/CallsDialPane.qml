@@ -20,8 +20,18 @@ import QtQuick.Controls.Basic
 // - at the bottom, 85.2 and 51.8 above the pane's end: the forwarding
 //   menu ("Don't forward ▾", 33.3 tall) and the audio device menu
 //   ("Custom Setup ▾", 35.8 tall): padding 6.7, 20 px glyph, #424242.
-Item {
+//   In a short window they stay under Parked calls and the pane scrolls.
+Flickable {
     id: root
+    clip: true
+    contentWidth: width
+    contentHeight: Math.max(height, deviceRow.y + deviceRow.height + 16)
+    interactive: contentHeight > height
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    /// Where the keypad, Call and Parked calls end (the bottom rows keep
+    /// below it).
+    readonly property real stackBottom: (parkShown ? parkButton.y + parkButton.height : callButton.y + callButton.height) + 16
     /// People search results ([{id, name, mail, job_title}]).
     property var people: []
     /// Teams' calling settings (SettingsView's mt): callingPolicy, voice,
@@ -277,7 +287,7 @@ Item {
     Rectangle {
         id: forwardRow
         visible: root.forwardShown
-        x: 16; y: parent.height - 85.2; height: 33.3; radius: 4
+        x: 16; y: Math.max(root.height - 85.2, root.stackBottom); height: 33.3; radius: 4
         width: Math.min(300, forwardText.implicitWidth + 60.7)
         color: frh.hovered ? theme.rowHover : "transparent"
         function openMenu() { forwardMenu.open() }
@@ -328,7 +338,7 @@ Item {
     onVisibleChanged: if (visible) refreshDevices()
     Rectangle {
         id: deviceRow
-        x: 16; y: parent.height - 51.8; height: 35.8; radius: 4
+        x: 16; y: Math.max(root.height - 51.8, root.stackBottom + 33.4); height: 35.8; radius: 4
         width: Math.min(300, deviceText.implicitWidth + 60.7)
         color: dvh.hovered ? theme.rowHover : "transparent"
         function openMenu() { root.refreshDevices(); deviceMenu.open() }
