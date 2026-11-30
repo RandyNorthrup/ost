@@ -47,6 +47,10 @@ import QtQuick.Controls.Basic
 // place ("Channels", "Chats", "Meetings"), has no View more, and the places
 // that can't take the app follow in their own section ("Can't add to the
 // following channels"), at most 12; without a search they aren't shown.
+// Their rows have a disabled radio and an info icon at the end whose
+// tooltip says why. Every channel meeting and private meeting is listed;
+// one the app can't use (an app with meeting support only for teams or
+// only for group chats) is a place that can't take it.
 // Searching also shows Teams' scope pills (8 apart, 16 under the search,
 // 24 tall, 12/16 text, #E8EBFA; picked: brand, white text): one keeps only
 // its place. A search of more than three letters asks Teams' powerbar
@@ -290,6 +294,14 @@ Popup {
     readonly property var chats: chatsList.filter(c => chatListed(c) && !isMeetingChat(c))
                                           .map((c, i) => ({ kind: "chat", id: c.id, name: c.name || "", sub: "", chat: c, muted: !!c.muted, i: i }))
                                           .sort((a, b) => (a.muted - b.muted) || a.i - b.i)
+    /// Why a meeting can't take the app, or "" (Teams' picker, 571721
+    /// `useGetMeetingOptions`): a channel meeting (team `t`, channel `c`)
+    /// when the app has no meeting support for teams, else as its channel
+    /// can't; a private meeting when the app has none for group chats.
+    function meetingWhy(t, c) {
+        if (!t) return places.meeting_chat ? "" : qsTr("App is made for channel meetings only. Select a channel meeting.")
+        return places.meeting_channel ? unsupported(t, c) : qsTr("App isn't supported in channel meetings. Select another meeting.")
+    }
     readonly property var meetingPlaces: {
         const known = {}
         chatsList.forEach(c => { known[c.id] = c })
@@ -302,20 +314,19 @@ Popup {
                 // its resolver marks it isConversationInitialized false.)
                 if (seen[m.chat_id]) continue
                 seen[m.chat_id] = true
-                out.push({ kind: "meeting", id: m.chat_id, name: m.title, sub: "", initialized: !!known[m.chat_id] })
-            } else if (channelIds[m.channel_id] && places.team && !channelIds[m.channel_id].t.archived) {
-                // A channel meeting takes the app as its channel does
-                // (Teams' resolver leaves out those of an archived team).
-                // (Its channel's own checks apply: archived, permissions,
-                // private or shared channels.)
+                out.push({ kind: "meeting", id: m.chat_id, name: m.title, sub: "", initialized: !!known[m.chat_id], why: meetingWhy() })
+            } else if (channelIds[m.channel_id] && !channelIds[m.channel_id].t.archived) {
+                // A channel meeting is listed whatever the app supports
+                // (Teams' resolver leaves out those of an archived team);
+                // `meetingWhy` says when it can't take the app.
                 const t = channelIds[m.channel_id].t, c = channelIds[m.channel_id].c
-                out.push({ kind: "meeting", id: m.channel_id, messageId: m.message_id, name: m.title, sub: "", teamId: t.id, teamThread: t.thread_id, channelMeeting: true, why: unsupported(t, c) })
+                out.push({ kind: "meeting", id: m.channel_id, messageId: m.message_id, name: m.title, sub: "", teamId: t.id, teamThread: t.thread_id, channelMeeting: true, why: meetingWhy(t, c) })
             }
         }
         // Meeting chats not on the calendar follow: those the chat rule
         // keeps (Teams adds its resolver's meeting chats, which pass the
         // same checks as the chats: not hidden, not left, not empty).
-        for (const c of chatsList) if (isMeetingChat(c) && !seen[c.id] && chatListed(c)) { seen[c.id] = true; out.push({ kind: "meeting", id: c.id, name: c.name || "", sub: "" }) }
+        for (const c of chatsList) if (isMeetingChat(c) && !seen[c.id] && chatListed(c)) { seen[c.id] = true; out.push({ kind: "meeting", id: c.id, name: c.name || "", sub: "", why: meetingWhy() }) }
         // Then what the meeting search found (Teams' `oj` and its merge):
         // a channel meeting not listed yet, in a channel of your teams; a
         // private one only when the dialog offers its chat (which the
@@ -324,13 +335,13 @@ Popup {
         out.forEach(p => { if (p.channelMeeting) posts[p.messageId] = true })
         for (const h of meetingHits) {
             if (h.channel_id) {
-                if (posts[h.message_id] || !channelIds[h.channel_id] || !places.team) continue
+                if (posts[h.message_id] || !channelIds[h.channel_id]) continue
                 posts[h.message_id] = true
                 const t = channelIds[h.channel_id].t, c = channelIds[h.channel_id].c
-                out.push({ kind: "meeting", id: h.channel_id, messageId: h.message_id, name: h.title, sub: "", teamId: t.id, teamThread: t.thread_id, channelMeeting: true, why: unsupported(t, c) })
+                out.push({ kind: "meeting", id: h.channel_id, messageId: h.message_id, name: h.title, sub: "", teamId: t.id, teamThread: t.thread_id, channelMeeting: true, why: meetingWhy(t, c) })
             } else if (!seen[h.chat_id] && known[h.chat_id] && chatListed(known[h.chat_id])) {
                 seen[h.chat_id] = true
-                out.push({ kind: "meeting", id: h.chat_id, name: h.title, sub: "" })
+                out.push({ kind: "meeting", id: h.chat_id, name: h.title, sub: "", why: meetingWhy() })
             }
         }
         return out
@@ -386,7 +397,7 @@ Popup {
         Rectangle {
             x: 20; y: 20; width: 16; height: 16; radius: 8
             color: "transparent"; border.width: 1
-            border.color: pr.off ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : pr.on ? theme.brand : theme.onFill(hcRow, theme.pick("#616161", "#D6D6D6", "#FFFFFF"))
+            border.color: pr.off ? theme.pick("#F0F0F0", "#424242", "#3FF23F") : pr.on ? theme.brand : theme.onFill(hcRow, theme.pick("#616161", "#D6D6D6", "#FFFFFF"))
             Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
         }
         Avatar {
@@ -408,19 +419,32 @@ Popup {
         }
         Column {
             x: 100; width: 356 - 8; anchors.verticalCenter: parent.verticalCenter
-            Text { width: parent.width; elide: Text.ElideRight; text: pr.place.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: pr.off ? theme.textTertiary : theme.onFill(hcRow, theme.text) }
+            Text { width: parent.width; elide: Text.ElideRight; text: pr.place.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcRow, theme.text) }
             Text {
-                visible: !!(pr.place.why || pr.place.sub)
+                visible: !!pr.place.sub
                 width: parent.width; elide: Text.ElideRight
-                text: pr.place.why || pr.place.sub || ""
+                text: pr.place.sub || ""
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: pr.off ? theme.textTertiary : theme.onFill(hcRow, theme.text)
+                color: theme.onFill(hcRow, theme.text)
             }
+        }
+        // Why it can't take the app: Teams' info icon at the row's end, the
+        // reason in its tooltip (16 px, NeutralForeground1; Teams web
+        // 2026-11-29).
+        FluentIcon {
+            visible: pr.off
+            x: 418; y: 21
+            name: "info-16-regular"; size: 16; color: theme.text
+            HoverHandler { id: whyHover }
+            ArrowTip { tipText: pr.place.why || ""; visible: whyHover.hovered && pr.off }
+            Accessible.role: Accessible.Graphic
+            Accessible.name: pr.place.why || ""
         }
         HoverHandler { id: rowHover; cursorShape: pr.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !pr.off; onTapped: root.picked = pr.place }
         Accessible.role: Accessible.RadioButton
         Accessible.name: pr.place.name + (pr.place.sub ? ", " + pr.place.sub : "")
+        Accessible.description: pr.place.why || ""
         Accessible.checked: pr.on
     }
 

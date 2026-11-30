@@ -176,6 +176,13 @@ pub struct Places {
     pub team: bool,
     pub chat: bool,
     pub meeting: bool,
+    /// Which meetings it works in (Teams' picker, 571721
+    /// `useGetMeetingOptions`): channel meetings (a team bot or connector,
+    /// or a meeting tab for teams) and private meetings (a group chat bot
+    /// or a meeting tab for group chats). The others are listed while
+    /// searching under "Can't add to the following meetings".
+    pub meeting_channel: bool,
+    pub meeting_chat: bool,
     /// A configurable tab for that scope (Go then sets the tab up), as
     /// against a bot or connector the app is added for.
     pub team_tab: bool,
@@ -283,6 +290,32 @@ pub fn places(def: &serde_json::Value) -> Places {
         && (in_scope("team", &["bots", "connectors", "staticTabs"]) || shows("channelTab"));
     let chat_place = (in_scope("groupChat", &CAPABILITIES) || in_scope("groupChat", &extensions))
         && (bot("groupChat") || shows("privateChatTab"));
+    // Meetings (Teams' `sC`, 512365, and the picker's per-scope check,
+    // 962312 `l`; Teams web 2026-11-29): a bot in the scope, or a meeting
+    // tab there (266405: a configurable tab with a meeting context or the
+    // side panel surface, or, with enableStaticTabsPhase1 on as ECS has
+    // it, a static tab whose contexts include the meeting chat). The
+    // picker also counts a team connector for channel meetings; the meeting
+    // place itself doesn't. (ECS's appDetailsExclusionList excludes none
+    // of these for meetings.)
+    const MEETING_CONTEXTS: [&str; 4] = [
+        "meetingChatTab",
+        "meetingDetailsTab",
+        "meetingSidePanel",
+        "meetingStage",
+    ];
+    let meeting_context =
+        |t: &serde_json::Value| MEETING_CONTEXTS.iter().any(|c| has(t, "context", c));
+    let meeting_tab_in = |scope: &str| {
+        gallery.iter().any(|t| {
+            has(t, "scopes", scope)
+                && (meeting_context(t) || has(t, "meetingSurfaces", "sidePanel"))
+        }) || statics
+            .iter()
+            .any(|t| has(t, "scopes", scope) && has(t, "context", "meetingChatTab"))
+    };
+    let meeting_channel = bot("team") || meeting_tab_in("team");
+    let meeting_chat = bot("groupChat") || meeting_tab_in("groupChat");
     let channels: Vec<String> = list("supportedChannelTypes")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_lowercase))
@@ -294,10 +327,12 @@ pub fn places(def: &serde_json::Value) -> Places {
             || bot("personal")
             || ["composeExtensions", "messageExtensions", "inputExtensions"]
                 .iter()
-                .any(|k| !list(k).is_empty()),
+                .any(|k| list(k).iter().any(personal_extension)),
         team: team_place,
         chat: chat_place,
-        meeting: meeting_tab || bot("groupChat"),
+        meeting: meeting_channel || meeting_chat,
+        meeting_channel: meeting_channel || in_scope("team", &["connectors"]),
+        meeting_chat,
         team_tab,
         chat_tab,
         meeting_tab,
@@ -305,6 +340,41 @@ pub fn places(def: &serde_json::Value) -> Places {
         shared_channels: channels.iter().any(|c| c == "sharedchannels"),
         preferred: preferred_place(def),
     }
+}
+
+/// Whether a message extension makes the app usable on your own (Teams'
+/// `Z1("Personal", app, true)`, 939871, with
+/// disableCommandCheckForMessageExtensions off as ECS has it): it works in
+/// the personal scope and has a command for the compose box (one with no
+/// context counts). Facilitator's, with no commands, doesn't: Teams web
+/// offers it no Open (2026-11-29).
+fn personal_extension(ext: &serde_json::Value) -> bool {
+    let in_personal = ext
+        .get("scopes")
+        .and_then(|s| s.as_array())
+        .is_some_and(|s| {
+            s.iter().any(|x| {
+                x.as_str()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("personal"))
+            })
+        });
+    in_personal
+        && ext
+            .get("commands")
+            .and_then(|c| c.as_array())
+            .is_some_and(|c| {
+                c.iter().any(|cmd| {
+                    cmd.get("context")
+                        .and_then(|x| x.as_array())
+                        .filter(|x| !x.is_empty())
+                        .is_none_or(|x| {
+                            x.iter().any(|x| {
+                                x.as_str()
+                                    .is_some_and(|x| x.eq_ignore_ascii_case("compose"))
+                            })
+                        })
+                })
+            })
 }
 
 /// The place a definition's `defaultInstallScope` names, as Teams' install
@@ -1867,7 +1937,18 @@ mod tests {
         let p = places(&forms);
         assert!(p.team && p.team_tab && p.meeting && p.meeting_tab && !p.chat && !p.chat_tab);
         // A message extension alone: used on your own.
-        assert!(places(&serde_json::json!({ "messageExtensions": [{ "botId": "b" }] })).personal);
+        assert!(
+            places(&serde_json::json!({ "messageExtensions": [{ "botId": "b", "scopes": ["personal", "team"], "commands": [{ "id": "search" }] }] }))
+                .personal
+        );
+        // ... but not one with no compose box command (Teams' command
+        // check), nor one outside the personal scope.
+        assert!(!places(&serde_json::json!({ "inputExtensions": [{ "botId": "b", "scopes": ["Personal"], "commands": [] }] })).personal);
+        assert!(
+            !places(&serde_json::json!({ "messageExtensions": [{ "botId": "b", "scopes": ["personal"], "commands": [{ "id": "a", "context": ["message"] }] }] }))
+                .personal
+        );
+        assert!(!places(&serde_json::json!({ "messageExtensions": [{ "botId": "b", "scopes": ["team"], "commands": [{ "id": "s" }] }] })).personal);
         let mut def = pbi.clone();
         def["configurableTabs"][0]["configurationUrl"] =
             "https://app.powerbi.com/groups/me/teams?ctx={teamId}".into();
@@ -1898,7 +1979,55 @@ mod tests {
         });
         let p = places(&linkando);
         assert!(p.personal && p.chat && p.meeting && !p.team && !p.chat_tab);
+        assert!(p.meeting_chat && !p.meeting_channel);
         assert_eq!(p.preferred, "meeting");
+    }
+
+    /// Which meetings an app works in (TASK-0393; Teams web's picker as
+    /// ost-test1, 2026-11-29, with the catalog's definitions).
+    #[test]
+    fn meeting_scopes_as_teams_picker() {
+        // Facilitator: a group chat bot (and a message extension
+        // everywhere): chats and private meetings; channel meetings can't
+        // take it.
+        let facilitator = serde_json::json!({
+            "bots": [{ "scopes": ["GroupChat"] }],
+            "inputExtensions": [{ "scopes": ["Personal", "Team", "GroupChat"] }]
+        });
+        let p = places(&facilitator);
+        assert!(p.chat && p.meeting && p.meeting_chat && !p.meeting_channel && !p.team);
+        // (Its message extension has no commands: no Open, as in Teams.)
+        assert!(!p.personal);
+        // Loop: a channel tab that also goes on a meeting's stage, for teams
+        // only (its group chat static tabs are stage-only, not the meeting
+        // chat): channel meetings only.
+        let lp = serde_json::json!({
+            "galleryTabs": [{ "scopes": ["Team"], "context": ["ChannelTab", "MeetingStage"] }],
+            "staticTabs": [{ "scopes": ["Personal"] }, { "scopes": ["GroupChat"], "context": ["MeetingStage"] }]
+        });
+        let p = places(&lp);
+        assert!(p.team && p.meeting && p.meeting_channel && !p.meeting_chat);
+        // Azure Boards: a team bot alone still offers meetings (channel
+        // ones only), though it has no meeting tab.
+        let boards = serde_json::json!({ "bots": [{ "scopes": ["Team"] }] });
+        let p = places(&boards);
+        assert!(p.team && !p.chat && p.meeting && p.meeting_channel && !p.meeting_chat);
+        // A static tab counts when its contexts include the meeting chat.
+        let st = serde_json::json!({ "staticTabs": [{ "scopes": ["GroupChat"], "context": ["meetingChatTab", "meetingSidePanel"] }] });
+        let p = places(&st);
+        assert!(p.meeting && p.meeting_chat && !p.meeting_channel);
+        // The side panel surface counts as a meeting context.
+        let surf = serde_json::json!({ "configurableTabs": [{ "scopes": ["groupChat"], "context": ["privateChatTab"], "meetingSurfaces": ["sidePanel"] }] });
+        assert!(places(&surf).meeting_chat);
+        // A chat tab with no meeting context: no meetings.
+        let chat_tab = serde_json::json!({ "configurableTabs": [{ "scopes": ["groupChat"], "context": ["privateChatTab"] }] });
+        let p = places(&chat_tab);
+        assert!(p.chat && !p.meeting && !p.meeting_chat);
+        // A connector: channels; the picker would count it for channel
+        // meetings, but it offers no meetings of its own.
+        let conn = serde_json::json!({ "connectors": [{ "scopes": ["team"] }] });
+        let p = places(&conn);
+        assert!(p.team && !p.meeting && p.meeting_channel);
     }
 
     /// An app's preferred place (`defaultInstallScope`), seen in the
