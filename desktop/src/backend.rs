@@ -3869,10 +3869,13 @@ pub mod qobject {
             name: &QString,
             value_json: &QString,
         );
-        /// A change_setting save finished (its name); a failed one sets
-        /// settings_error instead.
+        /// A change_setting save finished: its name and the value it was
+        /// given (as passed), so a caller can tell its own save apart.
         #[qsignal]
-        fn setting_saved(self: Pin<&mut Backend>, name: QString);
+        fn setting_saved(self: Pin<&mut Backend>, name: QString, value_json: QString);
+        /// A change_setting save failed (it also sets settings_error).
+        #[qsignal]
+        fn setting_failed(self: Pin<&mut Backend>, name: QString, value_json: QString);
         /// Load the read receipts setting from Teams (into read_receipts).
         #[qinvokable]
         fn load_read_receipts(self: Pin<&mut Backend>);
@@ -35183,8 +35186,9 @@ impl qobject::Backend {
         value_json: &QString,
     ) {
         let (kind, name) = (kind.to_string(), name.to_string());
+        let raw_value = value_json.to_string();
         let value: serde_json::Value =
-            serde_json::from_str(&value_json.to_string()).unwrap_or(serde_json::Value::Null);
+            serde_json::from_str(&raw_value).unwrap_or(serde_json::Value::Null);
         // Shown at once; put back if the save fails.
         let before = self.rust().settings_json.to_string();
         let mut all: serde_json::Value =
@@ -35488,16 +35492,26 @@ impl qobject::Backend {
                     all["props"][&name] = saved;
                     this.as_mut()
                         .set_settings_json(QString::from(all.to_string().as_str()));
-                    this.as_mut().setting_saved(QString::from(name.as_str()));
+                    this.as_mut().setting_saved(
+                        QString::from(name.as_str()),
+                        QString::from(raw_value.as_str()),
+                    );
                 }
                 Ok(None) => {
                     if kind == "personal" && name == "verify" {
                         this.as_mut().load_settings();
                     }
-                    this.as_mut().setting_saved(QString::from(name.as_str()));
+                    this.as_mut().setting_saved(
+                        QString::from(name.as_str()),
+                        QString::from(raw_value.as_str()),
+                    );
                 }
                 Err(e) => {
                     tracing::warn!("setting {name} not saved: {}", short_error(&e));
+                    this.as_mut().setting_failed(
+                        QString::from(name.as_str()),
+                        QString::from(raw_value.as_str()),
+                    );
                     this.as_mut()
                         .set_settings_json(QString::from(before.as_str()));
                     this.as_mut()
