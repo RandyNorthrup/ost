@@ -36,7 +36,14 @@ Teams on the web**.
 - **People:** your contacts and who's active now, with Chat, Call, Block,
   Delete and **Invite to Teams**.
 - **Calendar:** your calendar, with **Meet now**, **New meeting** and
-  **Join with an ID**.
+  **Join with an ID**. A meeting you're invited to has **RSVP** (Accept,
+  Tentative or Decline) and **Open meeting chat**; when the organizer
+  cancels it, **Remove from calendar** takes it off yours. Teams for
+  personal use's calendar is your Outlook.com calendar: an invitation
+  shows there once Outlook.com puts it in your Inbox, not in Junk Email.
+- **Files in chats:** when you attach a file whose name you've already
+  shared in a chat, OST uploads a copy ("name 1.txt") and offers
+  **Reshare older file instead**, which sends the file you shared before.
 - **Calls and meetings:** audio and video calls from a chat, **Audio
   call** and **Meet now** in a group chat, and meetings. When you schedule
   a meeting, **Meeting options** sets who can bypass the lobby and who can
