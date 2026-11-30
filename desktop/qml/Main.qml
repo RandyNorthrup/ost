@@ -18297,8 +18297,8 @@ Window {
         onTriggered: {
             const id = conversation.chatId
             const q = (queues[id] || []).slice()
-            if (q.length && !conversation.sendAfterClipForTest()) {
-                conversation.adoptAndSend(q.shift())
+            if (q.length && conversation.sendKept(q[0])) {
+                q.shift()
                 const all = Object.assign({}, queues)
                 if (q.length) all[id] = q; else delete all[id]
                 queues = all

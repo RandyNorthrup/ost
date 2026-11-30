@@ -218,6 +218,7 @@ Window {
     title: qsTr("Meeting join | %1").arg(subject)
 
     function openMeetNow(channel, subj) {
+        fromLink = false; accountsDialog.close()
         meetNow = true; meetChannel = channel; joinUrl = ""; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
@@ -234,7 +235,7 @@ Window {
     /// winpc 2026-11-27: "Microsoft Teams meeting" over the title field,
     /// no time, and Phone audio offered from the meeting's dial-in).
     function openMeetNowLink(url, subj) {
-        fromLink = false
+        fromLink = false; accountsDialog.close()
         meetNow = true; meetChannel = ""; joinUrl = url; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
