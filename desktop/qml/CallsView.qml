@@ -210,21 +210,36 @@ Item {
     property var blocked: []
     function loadBlocked() { backend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
     function isBlocked(mri) { const m = String(mri || "").toLowerCase(); return root.blocked.some(b => String(b).toLowerCase() === m) }
+    /// Block list changes accepted in the last two minutes ({mri: {on, at}}).
+    property var blockChanges: ({})
+    function withChanges(list) {
+        const now = Date.now()
+        let out = list.map(b => String(b).toLowerCase())
+        for (const m in root.blockChanges) {
+            const c = root.blockChanges[m]
+            if (now - c.at > 120000) continue
+            out = out.filter(b => b !== m)
+            if (c.on) out.push(m)
+        }
+        return out
+    }
     function setBlocked(mri, on) { backend.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
     Connections {
         target: backend
         function onChannelActionResultChanged() {
             let r = {}
             try { r = JSON.parse(backend.channelActionResult || "{}") } catch (e) { return }
-            if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = r.data.mris || []
+            if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = root.withChanges(r.data.mris || [])
             // Teams updates its copy of the list when the change is accepted
             // (setCallBlockingQueryCache): the service's list can still be
-            // the old one for a while after. (A failed Block or Unblock is
-            // only logged, as Teams does.)
+            // the old one for a while after, so a list read in that time
+            // keeps the change. (A failed Block or Unblock is only logged, as
+            // Teams does.)
             else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked" && r.ok) {
-                const m = String(r.mri || "").toLowerCase()
-                const rest = root.blocked.filter(b => String(b).toLowerCase() !== m)
-                root.blocked = r.op === "people-list-add" ? rest.concat([m]) : rest
+                const ch = Object.assign({}, root.blockChanges)
+                ch[String(r.mri || "").toLowerCase()] = { on: r.op === "people-list-add", at: Date.now() }
+                root.blockChanges = ch
+                root.blocked = root.withChanges(root.blocked)
             }
         }
     }
@@ -265,7 +280,7 @@ Item {
         else if (key === "speeddial") root.saveSpeedDial(root.speedDial.concat([{ id: oidOf(c.peer_mri), name: c.peer_name }]))
         // (a phone number: a new contact with that number, as Teams' editor
         // opens for one)
-        else if (key === "contact") root.addContact(isPstn(c) ? { phone: c.peer_name } : { mri: c.peer_mri, name: c.peer_name })
+        else if (key === "contact") root.addContact(isPstn(c) ? { phone: c.peer_number || String(c.peer_mri).slice(2) } : { mri: c.peer_mri, name: c.peer_name })
         else if (key === "block" || key === "unblock") setBlocked(c.peer_mri, key === "block")
         else if (key === "report") reportDialog.start(c)
     }
