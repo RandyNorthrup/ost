@@ -285,6 +285,50 @@ Test Team > General), with the WebView2 debugger:
 - OST: `api::tab_add::meeting_post` (`<channel>;messageid=<post>`, the
   tab home), `IcKind::TabChannelMeeting`, MeetingForm's "+" and added
   tabs, MeetingTabDialog (Rename, Remove).
+- **Which apps (TASK-0395, Teams 26304 on winpc, its picker read through
+  React's props):** the conversation queried is the **team** (`teamId ??
+  threadId`, bundle 811630), with `includeUnconsentedApps`
+  (`enableUnconsentedMRUApps`, on by default). The worker merges the
+  user's *contextless* apps into the team's apps (worker module 37924
+  `C`): every app in the usage MRU that isn't a custom app (an
+  `externalId` without a `tenantId`) or only personal, and has a bot,
+  connector, tab or message extension in the scope, added as
+  RequireConsent/PreConsented. The picker keeps PreConsented and
+  RequireConsent apps in a team only when you may add apps there (Teams'
+  useIsUserAllowedToInstall: the team's owner, or a member when
+  `teamSettings.installAndUninstallApps`; a guest by
+  `teamGuestSettings`), anywhere else always. That is where **Polly** and
+  **Workflows** come from (both PreConsented: ost-test1 used them; neither
+  is installed in the team).
+- **Which tabs:** `storeItemFeatures` names the chat, details, side panel
+  and stage contexts, but the filter (module 143369 `me` for gallery
+  tabs, `R` for static tabs) maps only MeetingChat and MeetingDetails to a
+  tab context, so a team tab with a context must list meetingChatTab or
+  meetingDetailsTab (a side-panel-only tab isn't offered).
+- **Order:** module 143369 `v8`: by place in the usage MRU
+  (`appsMru` when `enableAppUsageRecordingWithTimeStamp`), the rest after
+  in the list's order; then the meeting apps first (module 671688 `Uu`: a
+  gallery tab in scope with any meeting context or the side panel among
+  its `meetingSurfaces`, or with `enableStaticTabsPhase1` a static tab in
+  scope with a meeting context that includes MeetingChatTab). Teams reads
+  the MRU from its own usage store (IndexedDB apps-usage-manager), which
+  it merges with the middle tier's `GET /beta/users/apps/usage` by latest
+  time only when it syncs; winpc's store lacked uses other clients had
+  recorded (Visio and others on 2026-11-27), so the order there can lag
+  the middle tier's until Teams syncs. Captured: Word, Whiteboard, Polly,
+  Polls, OneNote, PowerPoint, Excel, Visio, Forms, Website (Link),
+  SharePoint, Workflows, Planner, Power BI, PDF, SharePoint Pages, Power
+  Apps; after adding a SharePoint tab, SharePoint moved before Website.
+- **An app tab (SharePoint "Home", added in Teams):** Teams opens it at
+  once, pulled into the row before "+N", with a chevron (14 px, 4 after
+  the name; tab 72.5 wide). Its chevron menu: Reload tab, Open in
+  browser, —, Rename, Settings, About this tab, Move left, Move right
+  (off when last), —, Remove. Under "+N" its submenu: Open in browser, —,
+  Rename, Settings, About this tab, —, Remove. Rename: "Rename Home",
+  About, Close, "Tab name" with the check icon, Save. Settings: the app's
+  dialog ("SharePoint", About, Close) with its configuration page and only
+  Save. Move left/right reorder it among the meeting's own tabs (Move left
+  put Home before Meeting Whiteboard).
 
 ## OST status
 - [x] "+" in chats, meeting chats and channels; its look, tooltip and the

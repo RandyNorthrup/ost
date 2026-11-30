@@ -187,9 +187,15 @@ Item {
     function addedTabEntries(t) {
         return (t.context_menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0)
     }
-    function addedTabMenuItems(t) {
+    function addedTabMenuItems(t) { return menuItemsOf(addedTabEntries(t)) }
+    /// The open tab's chevron menu: its full menu (Reload tab too).
+    function addedTabChevronEntries(t) {
+        return (t.menu || []).filter(e => ["expandTab", "devicePermissions", "popOut"].indexOf(e.key) < 0)
+    }
+    function addedTabChevronItems(t) { return menuItemsOf(addedTabChevronEntries(t)) }
+    function menuItemsOf(entries) {
         const icons = { renameTab: "edit-20", aboutTab: "info-20", removeTab: "delete-20", goToWebsite: "globe-20", reloadTab: "arrow-clockwise-20", expandTab: "arrow-maximize-20", updateTab: "settings-20" }
-        return addedTabEntries(t).map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
+        return entries.map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
     }
     Connections {
         target: backend
@@ -909,7 +915,9 @@ Item {
             readonly property var fit: {
                 const names = root.tabNames
                 const sel = Math.max(0, names.map(n => n[0]).indexOf(root.tab))
-                const w = names.map((n, i) => (i === sel ? tabFontSel : tabFont).advanceWidth(n[1]) + 16)
+                const selAdded = root.addedTab(root.tab)
+                const chevron = selAdded && root.addedTabChevronEntries(selAdded).length > 0 ? 18 : 0
+                const w = names.map((n, i) => (i === sel ? tabFontSel : tabFont).advanceWidth(n[1]) + 16 + (i === sel ? chevron : 0))
                 const avail = headerButtons.x - tabRow.x - 10 - (root.canAddTab ? 32 : 0)
                 if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
                 let budget = avail - tabFont.advanceWidth("+" + names.length) - 4 - w[sel]
@@ -928,17 +936,32 @@ Item {
                     id: tabItem
                     required property var modelData
                     readonly property bool on: root.tab === modelData[0]
-                    width: tabLabel.implicitWidth + 16; height: 56.33; y: 2
+                    // The open added tab shows its chevron (Teams'
+                    // tab-item-chevron: 14 px, 4 after the name; Home's tab
+                    // on "Design review" was 72.5 wide, winpc 2026-11-29),
+                    // which opens its menu.
+                    readonly property bool menuable: on && !!added && root.addedTabChevronEntries(added).length > 0
+                    width: tabLabel.implicitWidth + 16 + (menuable ? 18 : 0); height: 56.33; y: 2
+                    FluentIcon {
+                        visible: tabItem.menuable
+                        x: tabLabel.x + tabLabel.implicitWidth + 4 + 1; anchors.verticalCenter: tabLabel.verticalCenter
+                        name: "chevron-down-12"; size: 12; color: addedTabChevronMenu.opened && addedTabChevronMenu.tab === tabItem.added ? theme.brand : theme.text
+                    }
                     Text {
                         id: tabLabel
-                        anchors.centerIn: parent
+                        x: 8; anchors.verticalCenter: parent.verticalCenter
                         text: tabItem.modelData[1]
                         font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.on ? Font.DemiBold : Font.Normal
                         color: tabItem.on || tabHover.hovered ? theme.text : theme.textStrong
                     }
-                    Rectangle { visible: tabItem.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 3; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: theme.brand }
+                    Rectangle { visible: tabItem.on; x: 8; y: parent.height - 3; width: tabLabel.implicitWidth + (tabItem.menuable ? 18 : 0); height: 3; radius: 1.5; color: theme.brand }
                     HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.openTab(tabItem.modelData[0]) }
+                    TapHandler {
+                        onTapped: {
+                            if (tabItem.menuable) { addedTabChevronMenu.tab = tabItem.added; addedTabChevronMenu.parent = tabItem; addedTabChevronMenu.x = 0; addedTabChevronMenu.y = tabItem.height; addedTabChevronMenu.open(); return }
+                            root.openTab(tabItem.modelData[0])
+                        }
+                    }
                     // An added tab's menu on a right click (Rename, About
                     // this tab, Remove).
                     readonly property var added: root.addedTab(modelData[0])
@@ -1002,6 +1025,16 @@ Item {
                 property var tab: null
                 items: tab ? root.addedTabMenuItems(tab) : []
                 onPicked: i => root.addedTabAction(root.addedTabEntries(addedTabMenu.tab)[i].key, addedTabMenu.tab)
+            }
+            // The open tab's chevron menu: its menu with Reload tab first
+            // (Teams' chevron on "Home": Reload tab, Open in browser,
+            // Rename, Settings, About this tab, Move left, Move right,
+            // Remove).
+            MenuPopup {
+                id: addedTabChevronMenu
+                property var tab: null
+                items: tab ? root.addedTabChevronItems(tab) : []
+                onPicked: i => root.addedTabAction(root.addedTabChevronEntries(addedTabChevronMenu.tab)[i].key, addedTabChevronMenu.tab)
             }
         }
         Row {

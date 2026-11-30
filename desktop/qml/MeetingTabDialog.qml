@@ -32,6 +32,8 @@ Popup {
         field.text = t ? t.name : ""
         open()
     }
+    function setNameForTest(n) { field.text = n }
+    readonly property string titleForTest: kind === "rename" ? qsTr("Rename %1").arg(tab ? tab.name : "") : qsTr("Want to remove this tab?")
     function commit() {
         if (busy || error || !tab) return
         busy = true

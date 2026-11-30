@@ -15622,6 +15622,55 @@ Window {
             else if (step === 4) { clipProbe.text = ""; clipProbe.paste(); log("copied", clipProbe.text); log("join url", m.join_url) }
             else if (step === 5) window.openChannelMeeting(channelMeetings.withOrganizer(m), conversation.teamId)
             else if (step === 9) { log("page", calendarView.openPageForTest()); log("state", form.pageStateForTest()); shot("cmp-page") }
+            // (TASK-0395) --add-meeting-app=<app id> on the organizer's
+            // page: "+" (the picker's apps logged with their ids,
+            // cmp-app-picker.png), that app picked; its configuration page
+            // waits (up to 5 min) for a choice made in the page over its
+            // debugger, then Save; the tab added and opened (its menus
+            // logged, its page cmp-app-tab.png / cmp-app-tab-page.png).
+            // --rename-meeting-tab=<name>: Teams' Rename dialog renames it
+            // (cmp-app-rename.png, cmp-app-renamed.png).
+            // --meeting-tab-settings: its Settings (cmp-app-settings.png),
+            // which again waits for a choice and saves (cmp-app-settings-saved.png).
+            // --remove-meeting-tab: removed at the end (cmp-app-removed.png).
+            else if (step >= 10 && step < 60 && arg("add-meeting-app") && !form.readOnly) {
+                const wait = n => { meetingTabWait++; return meetingTabWait < (n || 40) }
+                const app = arg("add-meeting-app")
+                const mine = () => form.addedTabs.find(t => appTab.id ? t.id === appTab.id : (t.app_id === app && appTab.before.indexOf(t.id) < 0))
+                const menu = t => ({ chevron: (t.menu || []).map(m => m.key === "divider" ? "-" : m.label + (m.enabled ? "" : " (off)")),
+                                     context: (t.context_menu || []).map(m => m.key === "divider" ? "-" : m.label + (m.enabled ? "" : " (off)")),
+                                     overflow: form.addedTabMenuItems(t).map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)")),
+                                     openChevron: form.addedTabChevronItems(t).map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)")) })
+                const tabLog = t => t ? { id: t.id, name: t.name, kind: t.kind, app: t.app_id, entity: t.entity_id, content: t.content_template, website: t.website_url, config: t.config_url } : null
+                if (step === 10) { meetingTabWait = 0; appTab.id = ""; appTab.before = form.addedTabs.map(t => t.id)
+                    log("home", form.tabHome); log("added before", form.addedTabs.map(t => [t.id, t.name])); form.addTabRequested(form.tabHome) }
+                else if (step === 11) { if (!tabPicker.installed.length && wait()) return; meetingTabWait = 0
+                    log("picker", { kind: tabPicker.kind, apps: tabPicker.installed.map(a => a.name + " " + a.id) }); shot("cmp-app-picker") }
+                else if (step === 12) { const a = tabPicker.installed.find(x => x.id === app); log("app", a ? a.name : "none"); if (!a) { step = 58; return } tabPicker.pickTabApp(a) }
+                else if (step === 13) { log("config", tabConfig.stateForTest()); shot("cmp-app-config"); log("waiting", "pick in the app's configuration page") }
+                else if (step === 14) { if (!tabConfig.appValid && wait(100)) return; meetingTabWait = 0; log("config picked", tabConfig.stateForTest()); shot("cmp-app-config-picked"); tabConfig.save() }
+                else if (step === 15) { if ((tabConfig.opened || !mine()) && wait()) return; meetingTabWait = 0
+                    const t = mine(); if (!t) { log("not added", tabConfig.stateForTest()); step = 58; return }
+                    appTab.id = t.id; log("added", tabLog(t)); log("menus", menu(t)) }
+                else if (step === 16) { log("state", form.pageStateForTest()); log("hosted", tabLog(form.hostedAddedTab)); shot("cmp-app-tab") }
+                else if (step === 20) shot("cmp-app-tab-page")
+                else if (step === 21 && arg("rename-meeting-tab")) { form.addedTabActionForTest("renameTab", mine()); shot("cmp-app-rename") }
+                else if (step === 22 && arg("rename-meeting-tab")) { const d = form.meetingTabDialogForTest(); d.setNameForTest(arg("rename-meeting-tab")); log("rename", { title: d.titleForTest, error: d.error }); d.commit() }
+                else if (step === 23 && arg("rename-meeting-tab")) { if (form.meetingTabDialogForTest().opened && wait()) return; meetingTabWait = 0 }
+                else if (step === 24 && arg("rename-meeting-tab")) { log("renamed", { tab: tabLog(mine()), added: form.addedTabs.map(t => [t.id, t.name]), state: form.pageStateForTest() }); shot("cmp-app-renamed") }
+                else if (step === 25 && args.indexOf("--meeting-tab-settings") >= 0) { form.addedTabActionForTest("updateTab", mine()) }
+                else if (step === 26 && args.indexOf("--meeting-tab-settings") >= 0) { log("settings", { opened: tabConfig.opened, update: tabConfig.update, app: tabConfig.app, state: tabConfig.stateForTest() }); shot("cmp-app-settings"); log("waiting", "pick in the app's settings page") }
+                else if (step === 27 && args.indexOf("--meeting-tab-settings") >= 0) { if (!tabConfig.appValid && wait(100)) return; meetingTabWait = 0; log("settings picked", tabConfig.stateForTest()); shot("cmp-app-settings-picked"); tabConfig.save() }
+                else if (step === 28 && args.indexOf("--meeting-tab-settings") >= 0) { if (tabConfig.opened && wait()) return; meetingTabWait = 0; log("settings closed", tabConfig.stateForTest()) }
+                else if (step === 30 && args.indexOf("--meeting-tab-settings") >= 0) { log("after settings", { tab: tabLog(mine()), hosted: tabLog(form.hostedAddedTab), state: form.pageStateForTest() }); shot("cmp-app-settings-saved") }
+                else if (step === 34 && args.indexOf("--meeting-tab-settings") >= 0) shot("cmp-app-settings-page")
+                else if (step === 40 && args.indexOf("--remove-meeting-tab") >= 0) { const t = mine(); if (t) { form.addedTabActionForTest("removeTab", t); shot("cmp-app-remove") } }
+                else if (step === 41 && args.indexOf("--remove-meeting-tab") >= 0) form.meetingTabDialogForTest().commit()
+                else if (step === 42 && args.indexOf("--remove-meeting-tab") >= 0) { if (form.meetingTabDialogForTest().opened && wait()) return; meetingTabWait = 0 }
+                else if (step === 44) { log("final", { added: form.addedTabs.map(t => [t.id, t.name]), state: form.pageStateForTest() }); shot("cmp-app-removed") }
+                else if (step === 58) { log("status", backend.statusText); shot("cmp-after") }
+                else if (step === 59) Qt.quit()
+            }
             // (TASK-0392) --add-meeting-tab=<https url> on the organizer's
             // page: "+" (Teams' Add a tab picker: its apps logged,
             // cmp-addtab-picker.png), Website set up as Teams' meeting form
@@ -15672,6 +15721,8 @@ Window {
         }
     }
     property int meetingTabWait: 0
+    /// --add-meeting-app's tab: the tabs before it, then its id.
+    QtObject { id: appTab; property var before: []; property string id: "" }
     TextInput { id: clipProbe; visible: false }
 
     // --thread-window-view=<post id> with --open-chat=<channel id>

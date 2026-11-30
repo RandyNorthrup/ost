@@ -799,11 +799,14 @@ impl IcKind {
     /// scope, or a tab (configurable or static) in the scope and context
     /// (Teams' `V`/`ie` filter, module 143369).
     pub fn supports(self, def: &serde_json::Value) -> bool {
-        // (Not a tab only for the meeting's stage: Teams' picker on
-        // "Design review" left Loop out, whose team tab is for ChannelTab
-        // and MeetingStage, while its channel picker lists Loop.)
+        // (Teams' storeItemFeatures for the meeting form name the chat,
+        // details, side panel and stage contexts, but its filter maps only
+        // the chat and details ones to a tab context (module 143369 `me`
+        // and `R`), so a tab only for the side panel or the stage isn't
+        // offered: its picker on "Design review" left Loop out, whose team
+        // tab is for ChannelTab and MeetingStage.)
         if self == IcKind::TabChannelMeeting {
-            return MEETING_TAB_CONTEXTS[..3]
+            return MEETING_TAB_CONTEXTS[..2]
                 .iter()
                 .any(|c| tab_supports(def, self.scope(), c));
         }
