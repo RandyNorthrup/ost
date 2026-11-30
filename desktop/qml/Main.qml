@@ -12622,6 +12622,7 @@ Window {
         interval: 3000; repeat: true
         property int step: 0
         property int waits: 0
+        property string mainOptions: ""
         property var w: null
         function log(tag, x) { console.warn("ODN", tag, JSON.stringify(x)) }
         // (The window's root item, so open popups are in the picture.)
@@ -12677,9 +12678,27 @@ Window {
             else if (step === 27) { if (!ready(wv())) return; wv().applyFilters([{ field: "Editor", values: ["@Me"], labels: ["@Me"] }]) }
             else if (step === 28) { if (!ready(wv()) || !(wv().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("window filtered", wv().filtersForTest()); w.hide(); oneDrive.claim() }
             else if (step === 29) { const b = JSON.parse(backend.driveJson || "{}"); if (backend.driveBusy || (b.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main unfiltered", Object.assign({ served: oneDrive.homeLayoutForTest().served, backendFilters: (b.filters || []).length }, oneDrive.filtersForTest())) }
-            else if (step === 30) { w.close(); rail.openFlyout() }
-            else if (step === 31) { log("flyout", rail.flyoutRowsForTest()); cap("flyout") }
-            else if (step === 32) { rail.closeMenusForTest(); oneDrive.open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
+            // Filter by panes in both: the main window's (My files) keeps
+            // its options while the window's (a subfolder) loads its own.
+            else if (step === 30) oneDrive.filterPaneForTest("Editor")
+            else if (step === 31) {
+                const p = oneDrive.filterPaneStateForTest()
+                if (!(p.served && p.served.values !== undefined)) { if (++waits < 20) return }
+                waits = 0; mainOptions = JSON.stringify(p.served.values || []); log("main pane", p.served)
+                const f = (wv().driveData.items || []).find(i => i.is_folder)
+                w.show(); if (f) wv().openFolder(f.name, f.drive_id, f.id)
+            }
+            else if (step === 32) { if (!ready(wv())) return; wv().filterPaneForTest("Editor") }
+            else if (step === 33) {
+                const p = wv().filterPaneStateForTest()
+                if (!(p.served && p.served.values !== undefined)) { if (++waits < 20) return }
+                waits = 0
+                const m = oneDrive.filterPaneStateForTest()
+                log("panes apart", { window: p.served, mainKept: JSON.stringify(m.served.values || []) === mainOptions, mainOpen: m.open })
+            }
+            else if (step === 34) { w.close(); oneDrive.closeFilterPaneForTest(); rail.openFlyout() }
+            else if (step === 35) { log("flyout", rail.flyoutRowsForTest()); cap("flyout") }
+            else if (step === 36) { rail.closeMenusForTest(); oneDrive.open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
             step++
         }
     }

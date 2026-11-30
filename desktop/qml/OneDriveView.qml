@@ -71,7 +71,12 @@ Item {
     /// The window you turn to asks for its own place again, unless it was
     /// the last to ask, with its column filters (the backend drops them
     /// when it moves to another place).
-    function claim() { if (asked && Place.owner() !== placeToken) request(asked.view, asked.drive_id, asked.item_id) }
+    function claim() {
+        if (!asked || Place.owner() === placeToken) return
+        request(asked.view, asked.drive_id, asked.item_id)
+        // An open Filter by pane asks for its options again, for this folder.
+        filterPane.reload()
+    }
     /// Before asking the backend about the place it serves (column
     /// filters), make it this view's.
     function own() { claim() }
@@ -2480,9 +2485,19 @@ Item {
         property var pickedLabels: []
         readonly property var current: root.filterOf(field)
         readonly property bool changed: JSON.stringify(picked) !== JSON.stringify(current.values)
-        readonly property var served: {
-            try { const v = JSON.parse(backend.driveFilterValuesJson || "{}"); return v.field === field ? v : {} } catch (e) { return {} }
+        /// The backend's options for this field and this view's folder: an
+        /// answer counts only while this view is the one the backend serves
+        /// (OneDrive's own window may ask for its folder's meanwhile).
+        property var served: ({})
+        Connections {
+            target: backend
+            function onDriveFilterValuesJsonChanged() {
+                if (!filterPane.open || Place.owner() !== root.placeToken) return
+                try { const v = JSON.parse(backend.driveFilterValuesJson || "{}"); if (v.field === filterPane.field) filterPane.served = v } catch (e) {}
+            }
         }
+        /// Asks for the options again (taking the backend back).
+        function reload() { if (open) { served = {}; backend.driveFilterValues(field) } }
         readonly property var people: {
             try { const v = JSON.parse(backend.driveFilterPeopleJson || "{}"); return v.query === peopleBox.text && peopleBox.text.length ? v.people || [] : [] } catch (e) { return [] }
         }
@@ -2497,8 +2512,9 @@ Item {
             picked = current.values.slice(); pickedLabels = (current.labels || []).slice()
             peopleBox.text = ""
             root.own()
-            backend.driveFilterValues(f)
+            served = {}
             open = true
+            backend.driveFilterValues(f)
         }
         function toggle(o) {
             const i = picked.indexOf(o.value)
@@ -2644,6 +2660,7 @@ Item {
         if (lh) lh.pickForTest(3)
         return filterPane.open
     }
+    function closeFilterPaneForTest() { filterPane.open = false }
     function filterPaneStateForTest() { return { open: filterPane.open, field: filterPane.field, rows: filterPane.rows, picked: filterPane.picked, changed: filterPane.changed, served: filterPane.served } }
     function filterTickForTest(value) { const o = filterPane.rows.find(r => r.value === value); if (o) filterPane.toggle(o); return filterPane.picked }
     function filterTypeForTest(text) { peopleBox.text = text; backend.driveFilterPeople(text) }
