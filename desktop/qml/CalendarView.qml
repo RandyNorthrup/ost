@@ -537,6 +537,14 @@ Item {
     function actionDone(op, result, error) {
         const r = result ? JSON.parse(result) : {}
         if (op === "detail" && !error && personalLayer.visible && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
+        // (A personal account's answer, saved: the open page's RSVP names it;
+        // a failed one leaves the page as it was.)
+        if (op === "respond" && root.personalAnswer) {
+            const a = root.personalAnswer
+            root.personalAnswer = null
+            if (!error && a.response && personalLayer.visible && personalPage.event && personalPage.event.id === a.id && !personalPage.editing)
+                personalPage.event = Object.assign({}, personalPage.event, { response: a.response })
+        }
         if (op === "detail" && !error && formLayer.visible && form.event && r.id === form.event.id) {
             // A team calendar's meeting invites the team itself: Teams'
             // page tracks the people.
@@ -3560,11 +3568,10 @@ Item {
     }
     /// A personal account's answer to an invitation (Teams free's RSVP:
     /// the middle tier's respond, by iCalUID, the organizer told).
+    // The answer on its way (the open page names it once it is saved).
+    property var personalAnswer: null
     function personalRespond(e, response) {
-        // (The open page shows the answer at once, as Teams' RSVP does; the
-        // refreshed calendar then confirms it.)
-        if (personalLayer.visible && personalPage.event && personalPage.event.id === e.id)
-            personalPage.event = Object.assign({}, personalPage.event, { response: ({ Accept: "accepted", Tentative: "tentativelyAccepted", Decline: "declined" })[response] || personalPage.event.response })
+        root.personalAnswer = { id: e.id, response: ({ Accept: "accepted", Tentative: "tentativelyAccepted", Decline: "declined" })[response] || "" }
         root.calendarAction("respond", JSON.stringify({ id: e.id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
     }
     /// Remove from calendar (an invitee's cancelled meeting), by iCalUID.
