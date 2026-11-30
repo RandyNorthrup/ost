@@ -17,6 +17,8 @@ priority: medium
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 From the 2026-11-27 parity audit (scope B), which compared Teams desktop on winpc (ost-test1, read over CDP) with OST main 7d1c3a38 on linuxlt. Each acceptance criterion is one verified gap. The full entry for each (what Teams does, what OST does, severity, evidence) is in /home/randy/.local/share/ost-remaining/audit/auditB.md, under its B-number, with screenshots in audit/shots-B/ (t-* Teams, o-* OST).
+
+Built so far: B-02..B-05 and B-10 are done and checked live. For B-01, the dial pad, number entry and the dial-out call are built and reach Microsoft, which answers 403 "No viable path" because ost-test1 has no phone number until Microsoft's KYC review clears. A connected PSTN call is the only part left.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
