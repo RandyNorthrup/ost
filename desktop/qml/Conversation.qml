@@ -837,11 +837,16 @@ Rectangle {
             if (r.error) { console.warn("CLIP upload failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, error: r.error }); return }
             box.clip = Object.assign({}, box.clip, { uploading: false, id: r.id, url: r.url })
             console.info("CLIP stored", box === compose ? "compose" : "edit")
-            if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() }
+            if (box === compose && root.sendAfterClip) {
+                root.sendAfterClip = false; root.sendCompose()
+                if (root.boxAfterKept) { root.restoreBox(root.boxAfterKept); root.boxAfterKept = null }
+            }
         }
     }
     /// A new conversation's message waits for its clip to be stored.
     property bool sendAfterClip: false
+    /// What your box held while a kept message's clip uploaded.
+    property var boxAfterKept: null
     /// The new chat form's message, once its chat is open here: what was
     /// written ({text, html, media}), its delivery option, files from this
     /// device, cloud files and a recorded clip go as from this chat's own
@@ -864,6 +869,10 @@ Rectangle {
         root.sendCompose()
     }
     function sendAfterClipForTest() { return root.sendAfterClip }
+    function restoreBox(b) {
+        compose.setDraftState(b.keep); compose.importance = b.importance
+        root.pendingFiles = b.files; cloudAttach.pending = b.cloud; compose.clip = b.clip
+    }
     /// Send a kept first message (Main's first-message queue) without
     /// losing what you're writing: the box gets it back afterwards. Returns
     /// whether it went (false while a clip of an earlier one uploads).
@@ -876,12 +885,15 @@ Rectangle {
         const files = root.pendingFiles.slice()
         const cloud = cloudAttach.pending.slice()
         const clip = compose.clip
+        // (Your clip stays out of the kept message.)
+        compose.clip = null
         root.adoptAndSend(p)
         // (A clip uploads first; the box is left to it until it's sent.)
-        if (!root.sendAfterClip) {
-            compose.setDraftState(keep); compose.importance = importance
-            root.pendingFiles = files; cloudAttach.pending = cloud; compose.clip = clip
-        }
+        const box = { keep: keep, importance: importance, files: files, cloud: cloud, clip: clip }
+        // (A kept message with a clip of its own: your box comes back once
+        // that one is sent, `onVideoClipUploaded`.)
+        if (root.sendAfterClip) root.boxAfterKept = box
+        else root.restoreBox(box)
         return true
     }
     function clipRecorderForTest() { return clipRecorder }
@@ -5993,8 +6005,9 @@ Rectangle {
                 if (compose.clip.spec) for (const sg of compose.clip.spec.segments) backend.removeRecorderFile(sg.path)
             }
             compose.clip = null
-            // (Nothing waits for it any more.)
+            // (Nothing waits for it any more; your box comes back.)
             root.sendAfterClip = false
+            if (root.boxAfterKept) { root.restoreBox(root.boxAfterKept); root.boxAfterKept = null }
         }
         onClipRetry: {
             compose.clip = Object.assign({}, compose.clip, { uploading: true, error: "", rendering: !compose.clip.path })
