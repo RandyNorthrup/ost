@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t403'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T07:44:00Z'
+updated_date: '2026-11-30T08:40:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -62,6 +62,9 @@ Live checks (2026-11-30 UTC, OST harness build on linuxlt, --chatlist-parity-tes
 - C-05: tooltips: chat 165x28 left edge at 261 (Teams 262 = W-58), General/Standard 65x38 (Teams 68x38), team Public/Private, community title; 1250 ms.
 - C-06: Communities row "OC OST Test Community" (pumpkin initials as Teams); picking it opens Viva Engage's teams-branded-exp page in the app host (APPHOST success): header, Conversations/About/Analytics/Events, cover card, post box, People / Pinned files / Community resources, identical to Teams web.
 - The community page needs a browser sign-in (NAA): the test2 profile was signed in another way, so its page shows Teams' error page; spatest works.
+
+Codex review fixes (PR #124): communities refresh every minute (backend re-syncs after 10 min); Manage team/channel and team pages close the community page; See more and community rows in Up/Down keyboard navigation (Enter/Space); Chat badge part by layout (splitView), not the pane shown; communities picked in a popped-out Chat/Teams window open in the main window; picking an unread community marks it read (CSA EngageCommunity/MarkAsRead with the 19:…@EngageCommunity id, checked live).
+Later check (2026-11-30): OST counted one unread mention that Teams on winpc no longer did (Teams 2, OST 3): the mention's read state in the activity feed lagged Teams' slice, not the badge rule.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
