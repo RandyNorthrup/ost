@@ -1,11 +1,11 @@
 ---
 id: TASK-0379
 title: 'OneDrive Copilot pane: knowledge agent tools (code mode) as Teams'
-status: In Progress
+status: Done
 assignee:
   - '@t379b'
 created_date: '2026-11-28T02:13:00Z'
-updated_date: '2026-11-30T04:20:00Z'
+updated_date: '2026-11-30T04:36:00Z'
 labels:
   - desktop
   - files
@@ -24,7 +24,7 @@ Built so far: the Copilot pane (OdspCopilotPane.qml) with Summarize and Ask a qu
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Ask a question and Summarize register OneDrive's knowledge agent tools and send its state as Teams does, when the page context enables it
-- [ ] #2 Copilot's execute_plan calls run in a sandbox against the same primitives with Teams' progress and completion messages, checked side by side with Teams desktop
+- [x] #2 Copilot's execute_plan calls run in a sandbox against the same primitives with Teams' progress and completion messages, checked side by side with Teams desktop
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -63,4 +63,37 @@ Design (narrow):
 - Completion like Teams': sourceAttributions (module 12108: a find's first 10 items then the library; each file read; deduped by id; at most 20; Teams' type/referenceType map and `?web=1&EntityRepresentationId=` links), per-call `outcome` (2097 gQ), `progressExecutionId` `cm-{conversation}-{n}`; files.find's uniqueId now `{GUID}` upper case as Teams'.
 - Live OST (linuxlt, ost-test1 in a fresh profile, harness --ka-test, same question): "OneDrive sign-in ok", "knowledge agent on (page true)", request-tool-invocation → execute_plan run in OST's sandbox (files.find, files.read) → completeToolInvocation; Copilot's answer as Teams' (9 files, the file's text, 11 words).
 - Not in OST (documented in docs/spec/onedrive-rows.md): plan reuse handles (`<plan_reuse>`, load/save), the host's context pre-calls (lists.discover/getItems), Teams' other 118 tools.
+
+- Side by side (OST on linuxlt beside Teams web, same question, messenger captured on both sides): request-tool-invocation {toolName, toolId, conversationId, argsJSONString {code, data, context, items, lists}}; codeModePrimitiveProgress started/finished per call with the same fields (callId `path:n:startedAt`); completeToolInvocation resultJSON with the same keys (result {success, outcome, output, dataProvenance, toolCallsMade}, sourceAttributions, progressExecutionId, primitiveCalls with outcome, codeExecutionMs, totalDurationMs), and citations with Teams' fields and link form. Copilot gave the same answer in both (9 files, the file's text, 11 words); OST's answer now shows citation chips.
+- Found on the way: Graph's search results carry no eTag or parent path, so OST's files.find gave subfolder hits a root path and no uniqueId. Now the id comes from sharepointIds and the path from the item's webUrl.
+- Tests: knowledge_agent 11 (GitHub Actions agent build), including citations_as_teams and the search-hit rows.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OneDrive's Copilot pane now hosts the knowledge agent as Teams does: Copilot's execute_plan plans run in OST's QuickJS sandbox, with Teams' progress and completion messages.
+
+Found (Teams desktop on testpc1 and Teams web, ost-test1, 2026-11-30):
+- Teams' host gets request-tool-invocation(execute_plan) and runs the plan. Server tools don't take its place.
+- OST got nothing for two reasons:
+  - It registered execute_plan as one of the host's own tools (toolSchemaJSONStrings). Teams uses registeredToolSchemaJSONStrings.
+  - Its fresh web profile loaded chat.aspx signed out (isKnowledgeAgentEnabled false). Teams' frames carry an SPOIDCRL cookie.
+
+Changes:
+- OdspCopilotPane.qml:
+  - execute_plan is registered as Teams registers it.
+  - The pane signs its profile in to your OneDrive's host (SP.OAuth.NativeClient/Authenticate with OST's SharePoint token, isolated world, never logged) before it frames chat.aspx.
+  - Each run carries the conversation id.
+- knowledge_agent.rs / backend.rs:
+  - Teams' citations (sourceAttributions, from OneDrive module 12108).
+  - Per-call outcome and progressExecutionId.
+  - files.find gives Teams' {GUID} ids, and search hits get their real path and id (from webUrl and sharepointIds).
+- Spec (docs/spec/onedrive-rows.md) records the measured protocol and what remains.
+
+Live: OST on linuxlt beside Teams web, same question. OST's sandbox ran the plan (files.find, files.read) with the same message keys, and Copilot gave the same answer with citations.
+
+Not in OST: plan reuse (<plan_reuse>, load/save), Teams' context pre-calls (lists.discover/getItems) and its other 118 tools.
+
+Tests: knowledge_agent unit tests (11) on GitHub Actions.
+<!-- SECTION:FINAL_SUMMARY:END -->
