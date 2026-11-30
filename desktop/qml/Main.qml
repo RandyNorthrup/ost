@@ -12612,7 +12612,10 @@ Window {
     // window (946 x 593), narrowed to 700 (the "All ▾" pill and its menu,
     // Word picked from it) and widened to 1300; the main window's OneDrive
     // in My files while the window keeps Home, then the window claiming its
-    // place back; View more apps' rows (their tiles). Pictures
+    // place back; the main window's My files filtered by Editor @Me keeping
+    // its filter when it takes the backend back from the window, and, both in
+    // My files with only the window filtered, losing the window's filter;
+    // View more apps' rows (their tiles). Pictures
     // odn-<step>.png. Quits unless --onedrive-narrow-stay.
     Timer {
         running: Qt.application.arguments.indexOf("--onedrive-narrow-test") >= 0 && backend.signedIn && rail.barApps.length > 0
@@ -12667,10 +12670,16 @@ Window {
             // (The backend answers the place, then the place with its filters,
             // in either order; the view takes only the filtered one.)
             else if (step === 25) { const b = JSON.parse(backend.driveJson || "{}"); if (b.view !== "folder" || backend.driveBusy) { if (++waits < 20) return }; waits = 0; log("main took it back", Object.assign({ served: oneDrive.homeLayoutForTest().served, main: oneDrive.placeToken, backendFilters: (JSON.parse(backend.driveJson || "{}").filters || []).length }, oneDrive.filtersForTest())); oneDrive.applyFilters([]) }
-            else if (step === 26) { if (!ready(oneDrive) || (oneDrive.driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("cleared", oneDrive.filtersForTest().filters) }
-            else if (step === 27) { w.close(); rail.openFlyout() }
-            else if (step === 28) { log("flyout", rail.flyoutRowsForTest()); cap("flyout") }
-            else if (step === 29) { rail.closeMenusForTest(); oneDrive.open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
+            else if (step === 26) { if (!ready(oneDrive) || (oneDrive.driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("cleared", oneDrive.filtersForTest()); w.show(); wv().open("myfiles") }
+            // Both in My files, the window filtered and the main window not:
+            // the main window taking the backend back drops the window's
+            // filter.
+            else if (step === 27) { if (!ready(wv())) return; wv().applyFilters([{ field: "Editor", values: ["@Me"], labels: ["@Me"] }]) }
+            else if (step === 28) { if (!ready(wv()) || !(wv().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("window filtered", wv().filtersForTest()); w.hide(); oneDrive.claim() }
+            else if (step === 29) { const b = JSON.parse(backend.driveJson || "{}"); if (backend.driveBusy || (b.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main unfiltered", Object.assign({ served: oneDrive.homeLayoutForTest().served, backendFilters: (b.filters || []).length }, oneDrive.filtersForTest())) }
+            else if (step === 30) { w.close(); rail.openFlyout() }
+            else if (step === 31) { log("flyout", rail.flyoutRowsForTest()); cap("flyout") }
+            else if (step === 32) { rail.closeMenusForTest(); oneDrive.open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
             step++
         }
     }
