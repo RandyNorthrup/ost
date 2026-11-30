@@ -64,14 +64,23 @@ impl qobject::Backend {
     /// The banner's call: the first call in the store that isn't ours here
     /// and wasn't dismissed.
     pub fn update_other_device_banner(mut self: Pin<&mut Self>) {
-        let own_id = self.current_call_id().to_string();
+        // This device's calls by id: one we placed or joined, and one we
+        // answered (a 1:1 call has no thread to tell it by).
+        let (placed, answered) = runtime().block_on(async {
+            let slot = call_slot().lock().await;
+            (
+                slot.outgoing.as_ref().map(|c| c.call_id().to_string()),
+                slot.active.as_ref().and_then(|c| c.call_id()),
+            )
+        });
         let own_thread = if self.rust().call_state.is_empty() {
             String::new()
         } else {
             self.rust().call_thread_id.to_string()
         };
-        let own_ids: Vec<&str> = [own_id.as_str()]
+        let own_ids: Vec<&str> = [placed.as_deref(), answered.as_deref()]
             .into_iter()
+            .flatten()
             .filter(|s| !s.is_empty())
             .collect();
         let own_threads: Vec<&str> = [own_thread.as_str()]

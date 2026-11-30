@@ -58,8 +58,11 @@ Rectangle {
     function join() {
         const c = call
         if (!c) return
+        // (Read before dismissing: that clears call, chat and meeting.)
+        const ch = chat
+        const title = meeting && ch ? ch.topic || ch.name || "" : ""
         backend.dismissOtherDeviceCall(c.id)
-        if (typeof window !== "undefined" && window.joinOtherDeviceCall) window.joinOtherDeviceCall(c, chat, meeting ? (chat ? chat.topic || chat.name : "") : "")
+        if (typeof window !== "undefined" && window.joinOtherDeviceCall) window.joinOtherDeviceCall(c, ch, title)
         joinCall(c)
     }
     function dismiss() { if (call) backend.dismissOtherDeviceCall(call.id) }
