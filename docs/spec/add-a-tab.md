@@ -335,6 +335,43 @@ Test Team > General), with the WebView2 debugger:
   dialog ("SharePoint", About, Close) with its configuration page and only
   Save. Move left/right reorder it among the meeting's own tabs (Move left
   put Home before Meeting Whiteboard).
+- **Move left / Move right (TASK-0396, Teams 26304 on winpc, 2026-11-29;
+  the tab list's React props read and every request captured, page and
+  workers):**
+  - The tab list (module 454179) gets the meeting's own tabs (Chat,
+    Details, Scheduling assistant, Recap, Attendance, Whiteboard, Breakout
+    rooms, Q&A) with no `isNotDraggable` and no `additionalData`, then the
+    post's tabs (`isNotDraggable: false`, `additionalData: {order}`), in
+    their stored order.
+  - Move shows in the open tab's chevron menu and in the right-click menu
+    of a tab in the row (its `moveTabAccessibility` section, after About
+    this tab); under "+N" it is left out (no index there).
+  - **Move left** is off for the first tab and for the first one shown
+    after it, so a tab reaches the second place (after Chat) and no
+    further: Home went Meeting Whiteboard, Attendance, Recap, Scheduling
+    Assistant, Details, then Move left was off.
+  - **Move right** is off for the last tab, for the open tab when it only
+    shows because it's open (tabs before it under "+N"), and, from the
+    open tab on, for the last tab shown before "+N". With Home and News
+    both in the row and Home open, Move right put Home after News (then
+    off: last).
+  - The tab goes to its place in the row less (more) one, counted in the
+    whole list (module 454179 `Ht`: `moveTab(index, visualIndex ± 1)`):
+    Home pulled into the row after Meeting Whiteboard, with Breakout rooms
+    and Q&A under "+2", went before Meeting Whiteboard.
+  - **Nothing is stored.** The list keeps the new order in its own state;
+    its reorder hook (module 937313 `usePlatformTabReorder`) computes an
+    order from the neighbours' `additionalData` (none for the meeting's
+    own tabs, so NaN there; 130000 for Home after News) and asks the
+    worker to `updatePlatformTab {threadId, tab: {id, order,
+    appInstallScope}}` without the post, so the worker (FEt) looks the tab
+    up in the channel's own thread properties, doesn't find it and sends
+    nothing. No request went out for any move; the post's properties kept
+    `order` 110000 (Home) and 120000 (News).
+  - Reopened (Close, then the event's Edit), the page shows the stored
+    order again: the meeting's tabs, then Home, then News. The list takes
+    its tabs afresh when they change (one added, renamed, removed), which
+    also drops the moves.
 
 ## OST status
 - [x] "+" in chats, meeting chats and channels; its look, tooltip and the
@@ -383,6 +420,11 @@ Test Team > General), with the WebView2 debugger:
   rewrites it (creator dropped, componentUrl last). Page tabs show in the
   same host (Teams' header, Loop's page).
 - [x] The Add an existing page dialog's New Page button: the same New page.
+- [x] A channel meeting's added tab: Move left / Move right in its chevron
+  and row right-click menus (not under "+N"), on and off and placed as
+  Teams (`api::tab_add::meeting_tab_moves`), kept for as long as the page
+  is open and never stored, as Teams; the tabs read again (a tab added,
+  renamed or removed) come back in the stored order.
 - [ ] The channel-group access check and its warnings in Add an existing
   page (paste_loop_modal_permission_*), and Teams' success notification.
 - [ ] Breakout Rooms with rooms (the room list's layout), Assign

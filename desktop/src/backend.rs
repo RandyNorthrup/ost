@@ -3004,6 +3004,19 @@ pub mod qobject {
         /// correlation, initiator, meetingId, user, tenant).
         #[qinvokable]
         fn meeting_board_frame_url(self: &Backend, stored: &QString, params: &QString) -> QString;
+        /// Move left / Move right for tab `index` of a channel meeting's
+        /// page (`count` tabs, `shown` the JSON list of those in the row,
+        /// `active` the open one, -1 for none), as Teams offers them:
+        /// `{"left": <index it moves to> | null, "right": … | null}`
+        /// (api::tab_add::meeting_tab_moves).
+        #[qinvokable]
+        fn meeting_tab_moves(
+            self: &Backend,
+            count: i32,
+            shown: &QString,
+            active: i32,
+            index: i32,
+        ) -> QString;
         /// A native call from the TeamsJS host of `app_id` (a tab of
         /// `thread`, in the team `team_thread`): `kind` context, naa, sso
         /// or saveTab; answered by app_host_reply with the same `id`.
@@ -27177,6 +27190,27 @@ impl qobject::Backend {
 
     pub fn media_gate_script(&self) -> QString {
         QString::from(include_str!("media_gate.js"))
+    }
+
+    pub fn meeting_tab_moves(
+        &self,
+        count: i32,
+        shown: &QString,
+        active: i32,
+        index: i32,
+    ) -> QString {
+        let shown: Vec<usize> = serde_json::from_str::<Vec<i64>>(&shown.to_string())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| usize::try_from(i).ok())
+            .collect();
+        let (left, right) = match (usize::try_from(count), usize::try_from(index)) {
+            (Ok(count), Ok(index)) => {
+                api::tab_add::meeting_tab_moves(count, &shown, usize::try_from(active).ok(), index)
+            }
+            _ => (None, None),
+        };
+        QString::from(json!({ "left": left, "right": right }).to_string().as_str())
     }
 
     pub fn meeting_board_frame_url(&self, stored: &QString, params: &QString) -> QString {

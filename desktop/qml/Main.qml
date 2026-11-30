@@ -15767,6 +15767,30 @@ Window {
             else if (step === 4) { clipProbe.text = ""; clipProbe.paste(); log("copied", clipProbe.text); log("join url", m.join_url) }
             else if (step === 5) window.openChannelMeeting(channelMeetings.withOrganizer(m), conversation.teamId)
             else if (step === 9) { log("page", calendarView.openPageForTest()); log("state", form.pageStateForTest()); shot("cmp-page") }
+            // (TASK-0396) --move-meeting-tab=<tab name>:<L|R…> (up to six)
+            // on the organizer's page: the added tab of that name opened, its
+            // menus logged (chevron, row right-click, "+N"), then each
+            // Move left (L) / Move right (R) picked from its chevron, the
+            // row and "+N" logged after each (cmp-move-<n>.png);
+            // --move-open=<tab key> then opens another tab (Details) and
+            // logs the moved tab's right-click menu; finally the post's
+            // tabs read again (the stored order, cmp-move-reloaded.png).
+            else if (step >= 10 && step < 22 && arg("move-meeting-tab") && !form.readOnly) {
+                const spec = arg("move-meeting-tab"), name = spec.slice(0, spec.lastIndexOf(":")), moves = spec.slice(spec.lastIndexOf(":") + 1)
+                const t = form.addedTabs.find(x => x.name === name)
+                const items = l => l.map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)"))
+                const row = () => { const s = form.pageStateForTest(); return { tabs: s.tabs, more: s.moreTabs, open: s.tab } }
+                const k = step - 12
+                if (step === 10) { log("added", form.addedTabs.map(x => [x.id, x.name, x.order])); if (!t) { log("no tab", name); step = 21; return } form.openTabForTest(t.id) }
+                else if (step === 11) { log("row", row()); log("menus", { chevron: items(form.addedTabChevronItems(t)), rightClick: items(form.addedTabMenuItems(t)), overflow: items(form.addedTabOverflowItems(t)) }); shot("cmp-move-0") }
+                else if (k >= 0 && k < moves.length) {
+                    form.addedTabActionForTest(moves[k] === "L" ? "moveLeft" : "moveRight", t)
+                    log("moved " + (k + 1) + " " + (moves[k] === "L" ? "left" : "right"), { row: row(), chevron: items(form.addedTabChevronItems(t)) }); shot("cmp-move-" + (k + 1))
+                }
+                else if (k === moves.length && arg("move-open")) { form.openTabForTest(arg("move-open")); log("opened", row()); log("right-click", items(form.addedTabMenuItems(t))); shot("cmp-move-rightclick") }
+                else if (k === moves.length + 1) { meetingTabWait = 0; form.loadAddedTabs() }
+                else if (k === moves.length + 3) { log("reloaded", { row: row(), added: form.addedTabs.map(x => [x.id, x.name, x.order]) }); shot("cmp-move-reloaded"); step = 21 }
+            }
             // (TASK-0395) --add-meeting-app=<app id> on the organizer's
             // page: "+" (the picker's apps logged with their ids,
             // cmp-app-picker.png), that app picked; its configuration page
@@ -15784,7 +15808,8 @@ Window {
                 const mine = () => form.addedTabs.find(t => appTab.id ? t.id === appTab.id : (t.app_id === app && appTab.before.indexOf(t.id) < 0))
                 const menu = t => ({ chevron: (t.menu || []).map(m => m.key === "divider" ? "-" : m.label + (m.enabled ? "" : " (off)")),
                                      context: (t.context_menu || []).map(m => m.key === "divider" ? "-" : m.label + (m.enabled ? "" : " (off)")),
-                                     overflow: form.addedTabMenuItems(t).map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)")),
+                                     row: form.addedTabMenuItems(t).map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)")),
+                                     overflow: form.addedTabOverflowItems(t).map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)")),
                                      openChevron: form.addedTabChevronItems(t).map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)")) })
                 const tabLog = t => t ? { id: t.id, name: t.name, kind: t.kind, app: t.app_id, entity: t.entity_id, content: t.content_template, website: t.website_url, config: t.config_url } : null
                 if (step === 10) { meetingTabWait = 0; appTab.id = ""; appTab.before = form.addedTabs.map(t => t.id)
