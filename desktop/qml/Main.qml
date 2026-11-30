@@ -5954,7 +5954,14 @@ Window {
                 seq.push(() => { window.width = widths[Math.min(1, widths.length - 1)] },
                          () => { cv.togglePane() }, () => { log("overlay"); cap("narrow-overlay") },
                          () => { cv.paneOverlayOpen = false; cv.moreMenuForTest.open() }, () => { log("more"); cap("narrow-more") },
-                         () => { cv.moreMenuForTest.close(); if (args.indexOf("--cal-stay") < 0) Qt.quit() })
+                         () => { cv.moreMenuForTest.close(); if (args.indexOf("--cal-narrow-today") >= 0) cv.shift(1) },
+                         // --cal-narrow-today: Today's icon on the next week
+                         // (an arrow back), then with Copilot's pane open,
+                         // where Today goes into "…" (cal-narrow-today.png).
+                         () => { if (args.indexOf("--cal-narrow-today") >= 0) { log("next-week"); cv.shift(-1); cv.copilotOpen = true } },
+                         () => { if (args.indexOf("--cal-narrow-today") >= 0) cv.moreMenuForTest.open() },
+                         () => { if (args.indexOf("--cal-narrow-today") >= 0) { log("today-in-more"); cap("narrow-today") } },
+                         () => { cv.moreMenuForTest.close(); cv.copilotOpen = false; if (args.indexOf("--cal-stay") < 0) Qt.quit() })
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
             else if (args.indexOf("--cal-extras") >= 0) {
