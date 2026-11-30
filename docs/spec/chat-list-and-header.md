@@ -1487,12 +1487,54 @@ OST Guest accounts; all were removed afterwards.
   with unread items; with filter text those whose name matches and the
   open one. The Copilot row stays while filtered.
 - Both views: a 380 px list (title 16/22 bold at 32, 19; pills 12/16,
-  23.3 tall, 69.5 down: Unread / Channels / Chats, Saved without Unread),
-  rows from 104.8 with a 36 px picture at 32 (square for a channel's team,
-  round for a chat) and text 48 after it; until a row is picked Teams'
-  192 px picture and "When you select a thread, it'll show up here" /
-  "When you select a saved item, it'll show up here." (16 bold) centred in
-  the rest. A row opens its chat or channel beside the list.
+  23.3 tall, 69.5 down: Unread / Channels / Chats, Saved without Unread)
+  of Teams' message-slice-card rows (TASK-0405, measured on Teams web as
+  ost-test1 2026-11-30, the same client as desktop 26304; the audit's
+  desktop pictures agree): the list starts 101 down and its first card 2
+  under that; cards follow each other with no gap, 16 in and 348 wide
+  (radius 4, 12 above and below their text). In a card: the place's
+  picture (36) at 32, 14 down; the place (14/20) at 80, 12 down; the time
+  (12/19 #424242) at the right (32 in), 13 down; the message 22 down (see
+  Mentions below). Until a row is picked Teams' 192 px picture and "When
+  you select a thread, it'll show up here" / "When you select a saved
+  item, it'll show up here." (16 bold) centred in the rest. A row opens
+  its chat or channel beside the list.
+- The place's picture (TASK-0405, audit C-14): a channel's team (square),
+  a 1:1 chat's person (with presence), a group chat's merged picture as
+  the chat list shows it (`chat:<thread>`), a meeting chat's glyph. The
+  place: the channel, the chat's name (a 1:1 chat's is the person's).
+  Teams' card layout (`gridLayoutType`, worker BaseSliceItemModel): a 1:1
+  chat is DIRECT_MESSAGE, whose message has no "Name: " (your own there,
+  DIRECT_MESSAGE_SELF, keeps it); a group chat's and a channel's show the
+  sender's 20 px picture and "Name: text".
+- Times (TASK-0405, audit C-13; BaseSliceItemModel.formatTimestamp): the
+  time today, else month/day (`{day, month: numeric}`) this year and
+  month/day/2-digit year before; never "Yesterday" or a weekday (OST:
+  Theme.sliceStamp).
+- Actions (Save / Unsave this message or Unfollow thread, and More
+  options, 292 and 324 in, 10 down) show on hover and on the row that has
+  the keyboard (Teams focuses the first row when the view opens; its time
+  hides then), in the time's place; Saved rows show their time too. More
+  options opens end-aligned under its button (Fluent below-end).
+- Mentions (TASK-0405, audit C-12; Teams' Activities_Mentions slice):
+  - Rows come from `{chatsvc}/v1/users/ME/conversations/48:mentions/
+    messages` (activity records like 48:notifications', one per message),
+    not from the Activity feed. A record is unread until its `isread` is
+    "true" (a new one has none). Teams leaves out conversations it
+    doesn't know (two mentions from a deleted team's channel were in the
+    stream, not in the view).
+  - Unread: a 4 px #242424 dot 22 in, 30 down, and the place 700. The
+    Mentions row in the list is bold with the unread count in its badge.
+  - Opening the view marks nothing read. Picking a row marks it read:
+    `PUT …/48:mentions/messages/{record}/properties?name=isread`
+    `{"isread":"true"}` and the same for the mention's 48:notifications
+    record (Teams' read coherence). More options: Mark as unread (glasses
+    off; `{"isread":"false"}` on both) or Mark as read, and Go to
+    conversation (164 wide, rows 32 tall). Save this message on the card
+    saves the message (rcmetadata), as the message menu's.
+  - The empty pane: Teams' Mentions picture (192, hashed asset
+    091334643ac96142e265892386346be5.png) and "When you select an
+    @mention, it'll show up here".
 - Followed threads from `{chatsvc}/v1/users/ME/conversations/48:threads/
   messages` (activity records; the newest per reply chain): the channel
   and "· N replies" (activityContext.repliesCount), the time, the root's

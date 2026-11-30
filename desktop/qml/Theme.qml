@@ -130,6 +130,14 @@ QtObject {
     function date(d) { return fmtDate(d, regional.shortDate) }
     /// This year's dates leave the year out, as Teams.
     function dateNoYear(d) { return fmtDate(d, regional.shortDateNoYear) }
+    /// A quick view row's time (Teams' slice items, BaseSliceItemModel
+    /// .formatTimestamp): the time today, else month/day (this year) or
+    /// month/day/2-digit year. Never "Yesterday" or a weekday.
+    function sliceStamp(t) {
+        const d = new Date(t), now = new Date()
+        if (d.toDateString() === now.toDateString()) return time(d)
+        return d.getFullYear() === now.getFullYear() ? dateNoYear(d) : fmtDate(d, shortYearPattern)
+    }
     function dateMaybeYear(d) { const x = new Date(d); return x.getFullYear() === new Date().getFullYear() ? dateNoYear(x) : date(x) }
     function longDate(d) { return fmtDate(d, regional.longDate) }
     function longDateNoYear(d) { return fmtDate(d, regional.longDateNoYear) }

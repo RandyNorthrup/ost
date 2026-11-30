@@ -221,11 +221,12 @@ Item {
             // Reader): the first three here, the rest under More actions
             // (seen on Teams web 2026-11-27 as OST Test 2: a post's Immersive
             // Reader is under More actions, a reply's on the menu).
-            const secondary = []
+            let secondary = []
             if (context === "post") secondary.push({ key: "unread", label: qsTr("Mark as unread"), icon: "mail-unread-20", keys: "U" })
             secondary.push({ key: "share-outlook", label: qsTr("Share to Outlook"), icon: "mail-20" })
             secondary.push(translate)
             secondary.push({ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" })
+            secondary = root.sortByUsage(secondary)
             for (const it of secondary.slice(0, 3)) out.push(it)
             // Report this message: someone else's, with its own divider.
             if (!own) {
@@ -263,12 +264,22 @@ Item {
         if (own && root.isGroup && r) out.push(r.total === 0
             ? { key: "read", label: qsTr("No receipt info available"), icon: "read-receipt-20", enabled: false }
             : { key: "read", label: qsTr("Read by %1 of %2").arg(r.readers.length).arg(r.total), icon: "read-receipt-20", chevron: r.readers.length > 0, enabled: r.readers.length > 0 })
-        // Secondary items.
+        // Secondary items, in Teams' registry order (Mark as unread, Share to
+        // Outlook, Translate, Immersive Reader) sorted by your use of them
+        // (sortByUsage): the first three on the menu, the rest under More
+        // actions. In chats Translate keeps its place but shows nothing,
+        // the Translation submenu standing in for it after them. (Share to
+        // Outlook isn't in your notes-to-self chat, where Teams cancels it.)
         out.push({ separator: true })
-        out.push({ key: "unread", label: qsTr("Mark as unread"), icon: "mail-unread-20", keys: "U" })
-        // Share to Outlook (measured on Teams on the web: after Mark as
-        // unread; not in your notes-to-self chat, where Teams cancels it).
-        if (!root.isSelfChat && !personal) out.push({ key: "share-outlook", label: qsTr("Share to Outlook"), icon: "mail-20" })
+        let secondary = [{ key: "unread", label: qsTr("Mark as unread"), icon: "mail-unread-20", keys: "U" }]
+        if (!root.isSelfChat && !personal) secondary.push({ key: "share-outlook", label: qsTr("Share to Outlook"), icon: "mail-20" })
+        secondary.push({ key: "translate", placeholder: true })
+        if (!personal) {
+            secondary.push({ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" })
+            secondary = root.sortByUsage(secondary)
+        }
+        for (const it of secondary.slice(0, 3)) if (!it.placeholder) out.push(it)
+        const chatMore = secondary.slice(3).filter(it => !it.placeholder)
         // Chats: the Translation submenu.
         out.push({ key: "translation", label: qsTr("Translation"), icon: "translate-20", chevron: true })
         // Report this message: someone else's, with its own divider.
@@ -276,11 +287,36 @@ Item {
             out.push({ separator: true })
             out.push({ key: "report", label: qsTr("Report this message"), icon: "report-message-20" })
         }
-        // More actions ▸: Immersive Reader (then apps' actions, not built).
+        // More actions ▸: the rest (Immersive Reader unless used lately;
+        // apps' actions aren't built), off when there is none.
         if (personal) return out
         out.push({ separator: true })
-        out.push({ key: "more", label: qsTr("More actions"), chevron: true })
+        out.push({ key: "more", label: qsTr("More actions"), chevron: true, enabled: chatMore.length > 0, more: chatMore })
         return out
+    }
+    // Teams' message action ids (its registry's) for the menu's keys: what
+    // its usage records and sorts by.
+    readonly property var teamsActionIds: ({ "reply": "reply", "edit": "edit", "forward": "forward", "forward-one": "forward",
+        "forward-many": "forward", "copy-link": "copy-link", "save": "save", "unsave": "save", "reminder": "reminder",
+        "delete": "delete", "pin": "pin", "unpin": "pin", "unread": "unread", "ask-copilot": "ask-copilot",
+        "share-outlook": "share-to-outlook", "report": "report-a-concern", "translate": "translate", "original": "translate",
+        "immersive-reader": "immersive-reader", "follow": "follow", "unfollow": "follow", "popout": "pop-out" })
+    /// The secondary items in Teams' order: by your recent use of each
+    /// (enableAppActionsUsageRendering: a stable sort on its place in the
+    /// apps usage's appActions, 944309 `q$`), unused ones keeping
+    /// registry order.
+    function sortByUsage(list) {
+        let usage = []
+        try { usage = JSON.parse(backend.messageActionUsageJson || "[]") } catch (e) { usage = [] }
+        const at = it => { const i = usage.indexOf(root.teamsActionIds[it.key] || it.key); return i < 0 ? Infinity : i }
+        return list.map((it, n) => ({ it: it, n: n, u: at(it) }))
+            .sort((a, b) => a.u === b.u ? a.n - b.n : a.u < b.u ? -1 : 1)
+            .map(x => x.it)
+    }
+    /// A pick, recorded where Teams records it (its usage of the action).
+    function recordAction(key) {
+        const id = root.teamsActionIds[key]
+        if (id && !backend.personalAccount) backend.recordMessageAction(id)
     }
     function readersFor(id) {
         const r = backend.messageReadersJson ? JSON.parse(backend.messageReadersJson) : null
@@ -313,7 +349,7 @@ Item {
         splitChevronSize: 20
         // Teams' Remind me and Forward submenus: 170 wide, no icons.
         submenuMinWidth: 162
-        onSubPicked: (i, j) => root.messageSubPicked(items[i], items[i].submenu[j], message)
+        onSubPicked: (i, j) => { root.recordAction(items[i].key); root.messageSubPicked(items[i], items[i].submenu[j], message) }
         margins: 8
         header: rightClick ? reactionStrip : null
         // The readers' list arrives after the menu opens.
@@ -325,6 +361,7 @@ Item {
         }
         onPicked: i => {
             const it = items[i], m = message
+            root.recordAction(it.key)
             if (it.key === "reply") root.replyWithQuote(m)
             else if (it.key === "edit") root.startEdit(m)
             else if (it.key === "delete") root.deleteRequested(m.id)
@@ -424,7 +461,15 @@ Item {
         id: moreActionsMenu
         property var message: null
         margins: 8
-        onPicked: i => { if (items[i].key === "immersive-reader") root.openImmersiveReader(message) }
+        // (Whatever usage moved here is done as on the menu.)
+        onPicked: i => {
+            const k = items[i].key, m = message
+            root.recordAction(k)
+            if (k === "immersive-reader") root.openImmersiveReader(m)
+            else if (k === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
+            else if (k === "share-outlook") shareToOutlook.start(m)
+            else if (k === "translate" || k === "original") backend.translateMessage(m.id, k === "translate")
+        }
     }
     // Immersive Reader: Teams' chunks for a message (message-actions.md
     // §10): "<sender> <date> <time> <br/>", the subject when there is one,

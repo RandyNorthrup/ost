@@ -526,6 +526,9 @@ Popup {
     /// The anchor of the last openFor / openAt, in the overlay's
     /// coordinates (null: the host placed the menu itself).
     property var anchorBox: null
+    /// Fluent's `below-end`: end-aligned with the button (the quick views'
+    /// card More options, measured on Teams web 2026-11-30).
+    property bool alignEnd: false
     function overlayOf(item) { return item ? item.Overlay.overlay : null }
     /// Open under (or above) `item`, start-aligned.
     function openFor(item) { openBy(item, 0, 0, item ? item.width : 0, item ? item.height : 0) }
@@ -550,7 +553,10 @@ Popup {
             else y = Math.max(0, oh - h)
         }
         let x = b.x
-        if (x + w > ow) x = b.x + b.w - w >= 0 ? b.x + b.w - w : Math.max(0, ow - w)
+        // `below-end` (alignEnd): the surface's end at the button's end,
+        // start-aligned only when that would leave the window's left.
+        if (root.alignEnd && b.x + b.w - w >= 0) x = b.x + b.w - w
+        else if (x + w > ow) x = b.x + b.w - w >= 0 ? b.x + b.w - w : Math.max(0, ow - w)
         return { x: x, y: y, above: above }
     }
     function place() {

@@ -131,6 +131,122 @@ pub fn followed_from(v: &serde_json::Value) -> Vec<QuickItem> {
     items_from(v, false)
 }
 
+/// A row of Quick views ▸ Mentions (Teams' Activities_Mentions slice over
+/// your `48:mentions` stream, seen on Teams web as ost-test1 2026-11-30):
+/// the message that @mentioned you, its record's own read state and
+/// whether you saved it.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct MentionItem {
+    #[serde(flatten)]
+    pub item: QuickItem,
+    /// The record in `48:mentions` (its `isread` is the row's read state).
+    pub record_id: String,
+    /// The record's `issaved`.
+    pub saved: bool,
+}
+
+/// Your mentions from `48:mentions`, newest first, one per message. A
+/// record is unread until its `isread` is "true" (a new one has none;
+/// Teams' Mark as unread writes "false").
+pub fn mentions_from(v: &serde_json::Value) -> Vec<MentionItem> {
+    let mut msgs: Vec<&serde_json::Value> =
+        v["messages"].as_array().into_iter().flatten().collect();
+    msgs.sort_by(|a, b| {
+        b["originalarrivaltime"]
+            .as_str()
+            .cmp(&a["originalarrivaltime"].as_str())
+    });
+    let truthy = |x: &serde_json::Value| x.as_bool() == Some(true) || x.as_str() == Some("true");
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for m in msgs {
+        let p = &m["properties"];
+        let a = if p["activity"].is_string() {
+            serde_json::from_str(p["activity"].as_str().unwrap_or_default()).unwrap_or_default()
+        } else {
+            p["activity"].clone()
+        };
+        let text = |k: &str| {
+            a[k].as_str()
+                .map(str::to_string)
+                .or_else(|| a[k].as_i64().map(|n| n.to_string()))
+                .unwrap_or_default()
+        };
+        let thread = text("sourceThreadId");
+        if thread.is_empty()
+            || text("activityReason") == "deleted"
+            || !a["deleteActivityTimestamp"].is_null()
+            || !seen.insert(format!("{thread}|{}", text("sourceMessageId")))
+        {
+            continue;
+        }
+        let mut item = QuickItem {
+            channel: thread.ends_with("@thread.tacv2") || text("sourceThreadType") == "space",
+            thread_id: thread,
+            message_id: text("sourceMessageId"),
+            reply_chain: text("sourceReplyChainId"),
+            topic: text("sourceThreadTopic"),
+            sender: text("sourceUserImDisplayName"),
+            sender_mri: text("sourceUserId"),
+            preview: text("messagePreview"),
+            time: m["originalarrivaltime"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            unread: !truthy(&p["isread"]),
+            ..Default::default()
+        };
+        if !item.root_post() {
+            item.parent_subject = ctx_text(&a, "parentMessageSubject");
+            item.parent_preview = ctx_text(&a, "parentMessagePreview");
+        }
+        out.push(MentionItem {
+            item,
+            record_id: m["id"].as_str().unwrap_or_default().to_string(),
+            saved: truthy(&p["issaved"]),
+        });
+    }
+    out
+}
+
+/// Your mentions (Quick views ▸ Mentions), newest first.
+pub async fn mentions(client: &TeamsClient) -> Result<Vec<MentionItem>> {
+    Ok(mentions_from(&read(client, "48:mentions").await?))
+}
+
+/// Mark a mention read (opening it) or unread (its More options ▸ Mark as
+/// unread), as Teams does: the record's `isread` in `48:mentions`, and the
+/// same mention's Activity record (`activity_id`, when known), which Teams
+/// keeps in step.
+pub async fn set_mention_read(
+    client: &TeamsClient,
+    record_id: &str,
+    activity_id: &str,
+    read: bool,
+) -> Result<()> {
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    if !digits(record_id) || !(activity_id.is_empty() || digits(activity_id)) {
+        anyhow::bail!("Not a message id");
+    }
+    let body = serde_json::json!({ "isread": if read { "true" } else { "false" } });
+    let mut targets = vec![("48:mentions".to_string(), record_id)];
+    if !activity_id.is_empty()
+        && let Some(feed) = super::activity::feed_conversation(client)
+    {
+        targets.push((feed, activity_id));
+    }
+    for (conv, id) in targets {
+        let url = format!(
+            "{}/v1/users/ME/conversations/{conv}/messages/{id}/properties?name=isread",
+            client.chat_service_url()
+        );
+        client
+            .chat_request(reqwest::Method::PUT, &url, &body)
+            .await?;
+    }
+    Ok(())
+}
+
 /// A row of Chat ▸ Reminders (Teams' RemindersSliceManager over your
 /// `48:reminders` stream): the message the reminder is on, its due time
 /// and, once done, when it was completed.
@@ -406,6 +522,43 @@ pub async fn followed(client: &TeamsClient) -> Result<Vec<QuickItem>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mentions_read_like_teams() {
+        // Records as 48:mentions served them for ost-test1 on 2026-11-30.
+        let rec = |id: &str, t: &str, thread: &str, msg: i64, props: serde_json::Value| {
+            let mut p = props;
+            p["activity"] = serde_json::json!({
+                "activityType": "mentions", "activitySubtype": "mention",
+                "sourceThreadId": thread, "sourceMessageId": msg, "sourceReplyChainId": msg,
+                "sourceUserImDisplayName": "OST Test 2", "sourceUserId": "8:orgid:b",
+                "sourceThreadTopic": if thread.ends_with("@thread.v2") { "Release planning" } else { "" },
+                "messagePreview": "OST Test 1 can you confirm",
+            });
+            serde_json::json!({ "id": id, "originalarrivaltime": t, "properties": p })
+        };
+        let v = serde_json::json!({ "messages": [
+            rec("1", "2026-11-25T21:07:02.8190000Z", "19:x@thread.v2", 100, serde_json::json!({ "isread": "true", "issaved": false })),
+            rec("2", "2026-11-30T08:20:26.5840000Z", "19:a_b@unq.gbl.spaces", 200, serde_json::json!({ "issaved": false })),
+            rec("3", "2026-11-29T08:20:26.5840000Z", "19:a_b@unq.gbl.spaces", 150, serde_json::json!({ "isread": "false", "issaved": "true" })),
+            // (an older copy of the same mention)
+            rec("4", "2026-11-25T21:07:01.0000000Z", "19:x@thread.v2", 100, serde_json::json!({})),
+        ]});
+        let m = mentions_from(&v);
+        assert_eq!(
+            m.iter().map(|i| i.record_id.as_str()).collect::<Vec<_>>(),
+            ["2", "3", "1"]
+        );
+        // No isread yet, or Mark as unread's "false": unread.
+        assert!(m[0].item.unread && m[1].item.unread && !m[2].item.unread);
+        assert!(!m[0].saved && m[1].saved);
+        assert_eq!(m[2].item.topic, "Release planning");
+        assert_eq!(m[0].item.message_id, "200");
+        assert!(!m[0].item.channel);
+        let json = serde_json::to_value(&m[0]).unwrap();
+        assert_eq!(json["record_id"], "2");
+        assert_eq!(json["thread_id"], "19:a_b@unq.gbl.spaces");
+    }
 
     #[test]
     fn reminders_read_like_teams() {
