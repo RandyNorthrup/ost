@@ -499,21 +499,203 @@ pub async fn call(
     path: &str,
     args_json: &str,
 ) -> Result<Value, PrimitiveError> {
+    call_with_sources(client, scope, path, args_json)
+        .await
+        .map(|(v, _)| v)
+}
+
+/// A primitive call's answer and the citations it gives Copilot
+/// (`sourceAttributions`, as Teams' sources add them: files.find's first
+/// items, each file files.read read).
+pub async fn call_with_sources(
+    client: &TeamsClient,
+    scope: &Scope,
+    path: &str,
+    args_json: &str,
+) -> Result<(Value, Vec<Value>), PrimitiveError> {
     let args: Value = serde_json::from_str(args_json)
         .map_err(|_| PrimitiveError::input("The input is not a JSON object."))?;
     if !args.is_object() {
         return Err(PrimitiveError::input("The input must be an object."));
     }
+    let plain = |v: Value| (v, Vec::new());
     match path {
-        "context.now" => Ok(now_info(jiff::Timestamp::now())),
-        "context.getDateTimeInfo" => date_time_info(&args, jiff::Timestamp::now()),
-        "context.onedrive" => Ok(onedrive_info(scope)),
-        "context.currentList" => Ok(current_list(scope)),
-        "files.find" => find(client, scope, &args).await,
+        "context.now" => Ok(plain(now_info(jiff::Timestamp::now()))),
+        "context.getDateTimeInfo" => date_time_info(&args, jiff::Timestamp::now()).map(plain),
+        "context.onedrive" => Ok(plain(onedrive_info(scope))),
+        "context.currentList" => Ok(plain(current_list(scope))),
+        "files.find" => {
+            let v = find(client, scope, &args).await?;
+            let sources = find_sources(scope, &v);
+            Ok((v, sources))
+        }
         "files.read" => read(client, scope, &args).await,
         _ => Err(PrimitiveError::outside(format!(
             "Tool not available: {path}"
         ))),
+    }
+}
+
+/// Teams' citation types by extension, and their reference types (1726
+/// module 12108 `h`, `m`).
+fn citation_type(name: &str) -> (&'static str, i64) {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let t = match ext.as_str() {
+        "docx" | "doc" | "dotx" => "Word",
+        "xlsx" | "xls" | "xlsm" | "csv" => "Excel",
+        "pptx" | "ppt" | "ppsx" => "PowerPoint",
+        "pdf" => "PDF",
+        "one" | "onetoc2" => "OneNote",
+        "vsdx" | "vsd" => "Visio",
+        "htm" | "html" => "HTML",
+        "txt" | "md" | "log" | "json" | "xml" | "yaml" | "yml" | "css" | "js" | "ts" | "py" => {
+            "Txt"
+        }
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" => "Image",
+        "svg" => "Vector",
+        "mp4" | "mov" | "avi" | "wmv" => "Video",
+        "zip" | "7z" | "rar" => "Zip",
+        "fluid" => "Fluid",
+        "loop" => "Loop",
+        _ => "SharePoint",
+    };
+    let r = match t {
+        "PowerPoint" => 0,
+        "Excel" => 1,
+        "Word" => 2,
+        "OneNote" => 3,
+        "PDF" => 12,
+        "HTML" => 14,
+        "Visio" => 15,
+        "Image" => 16,
+        "Fluid" => 17,
+        "Video" => 18,
+        "Txt" => 20,
+        "Loop" => 23,
+        _ => 10,
+    };
+    (t, r)
+}
+
+fn citation(provider: &str, url: &str, id: &str, meta: &Value) -> Value {
+    json!({
+        "provider": provider,
+        "providerDisplayName": provider,
+        "seeMoreUrl": url,
+        "searchQuery": "",
+        "referenceMetadata": meta.to_string(),
+        "path": url,
+        "id": id,
+        "isCitedInResponse": "True",
+        "sourceType": "CITATION",
+        "imageLink": "",
+        "imageWidth": "",
+        "imageHeight": "",
+        "imageFavicon": "",
+        "cardJson": "",
+    })
+}
+
+/// A file in your library as Teams cites it (module 12108 `b`): its page
+/// in the browser (`?web=1&EntityRepresentationId=`), its type, its
+/// unique id.
+pub fn file_citation(scope: &Scope, name: &str, server_path: &str, unique_id: &str) -> Value {
+    let (t, r) = citation_type(name);
+    let entity = unique_id
+        .trim_matches(|c| c == '{' || c == '}')
+        .to_lowercase();
+    let url = format!(
+        "{}{server_path}?web=1&EntityRepresentationId={entity}",
+        scope.host
+    );
+    let file_type = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let meta = json!({ "type": t, "typeDescription": t, "referenceType": r, "fileName": name, "fileType": file_type,
+                       "itemId": unique_id, "isEnterprise": true, "dataSource": "SharePoint", "sourceType": "Citation" });
+    citation(name, &url, unique_id, &meta)
+}
+
+/// Your library as one citation, for results longer than the inline ones
+/// (module 12108 `g`).
+pub fn library_citation(scope: &Scope) -> Value {
+    let meta = json!({ "type": "SharePoint", "typeDescription": "SharePoint", "referenceType": 10, "fileName": scope.list_title,
+                       "itemId": scope.list_id, "isEnterprise": true, "dataSource": "SharePoint", "sourceType": "Citation" });
+    citation(&scope.list_title, &scope.library_url, &scope.list_id, &meta)
+}
+
+/// Items of a files.find answer Teams cites one by one; with more, the
+/// library is cited for the rest.
+const INLINE_CITATIONS: usize = 10;
+/// The most citations one plan gives (module 12108 `c`).
+pub const MAX_CITATIONS: usize = 20;
+
+/// A files.find answer's citations: its first ten items and, when it
+/// found more, the library.
+pub fn find_sources(scope: &Scope, found: &Value) -> Vec<Value> {
+    let items = found["items"].as_array().cloned().unwrap_or_default();
+    let mut out: Vec<Value> = items
+        .iter()
+        .take(INLINE_CITATIONS)
+        .filter_map(|i| {
+            Some(file_citation(
+                scope,
+                i["name"].as_str()?,
+                i["path"].as_str()?,
+                i["uniqueId"].as_str()?,
+            ))
+        })
+        .collect();
+    if items.len() > INLINE_CITATIONS && !scope.library_url.is_empty() {
+        out.truncate(MAX_CITATIONS - 1);
+        out.push(library_citation(scope));
+    }
+    out
+}
+
+/// A plan's citations, each once (by id, braces and case aside, else by
+/// address), at most `MAX_CITATIONS` (module 12108 `p`).
+pub fn plan_sources(all: &[Value]) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for c in all {
+        let id = c["id"].as_str().unwrap_or_default();
+        let key = if id.is_empty() {
+            let url = c["seeMoreUrl"].as_str().unwrap_or_default();
+            format!("url:{}", url.to_lowercase())
+        } else {
+            format!("id:{}", id.replace(['{', '}'], "").to_lowercase())
+        };
+        if seen.insert(key) {
+            out.push(c.clone());
+            if out.len() >= MAX_CITATIONS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Whether the page's conversation id can name a run (it comes from the
+/// page: a GUID-like id only).
+pub fn valid_conversation_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// completeToolInvocation's citations and the run's id, as Teams adds them
+/// to execute_plan's output (2097 `La._build`): `sourceAttributions` when
+/// there are any, `progressExecutionId` (`cm-{conversation}-{n}`).
+pub fn add_sources(out: &mut Value, sources: &[Value], execution_id: &str) {
+    let s = plan_sources(sources);
+    if !s.is_empty() {
+        out["sourceAttributions"] = s.into();
+    }
+    if !execution_id.is_empty() {
+        out["progressExecutionId"] = execution_id.into();
     }
 }
 
@@ -605,7 +787,7 @@ pub fn current_list(scope: &Scope) -> Value {
 }
 
 const ITEM_SELECT: &str =
-    "$select=id,name,size,lastModifiedDateTime,folder,file,parentReference,eTag";
+    "$select=id,name,size,lastModifiedDateTime,folder,file,parentReference,eTag,sharepointIds";
 
 /// A Graph item as files.find gives it.
 pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> {
@@ -626,13 +808,7 @@ pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> 
         below.trim_end_matches('/'),
         name
     );
-    // eTag "\"{GUID},3\"": the list item's unique id.
-    let unique = v["eTag"]
-        .as_str()
-        .and_then(|e| e.split('{').nth(1))
-        .and_then(|e| e.split('}').next())
-        .filter(|g| g.len() == 36)
-        .map(str::to_lowercase);
+    let unique = unique_id(v);
     let mut row = json!({
         "spItemUrl": scope.sp_item_url(id),
         "name": name,
@@ -652,6 +828,23 @@ pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> 
         row["relevanceRank"] = (r + 1).into();
     }
     Some(row)
+}
+
+/// A Graph item's list item unique id as Teams' primitives give it
+/// (`{GUID}`, upper case), from its eTag (`"{GUID},3"`) or, where Graph
+/// leaves the eTag out (its search results), `sharepointIds`.
+fn unique_id(v: &Value) -> Option<String> {
+    v["eTag"]
+        .as_str()
+        .and_then(|e| e.split('{').nth(1))
+        .and_then(|e| e.split('}').next())
+        .or_else(|| {
+            v.pointer("/sharepointIds/listItemUniqueId")
+                .and_then(|u| u.as_str())
+        })
+        .map(|g| g.trim_matches(|c| c == '{' || c == '}'))
+        .filter(|g| g.len() == 36 && g.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+        .map(|g| format!("{{{}}}", g.to_uppercase()))
 }
 
 /// One search of files.find's (`queries` entries share its top-level scope).
@@ -1023,9 +1216,14 @@ fn read_failure(name: &str, path: &str, why: &str) -> Value {
 
 /// files.read: each file's text (a file outside your library, or one that
 /// can't be read, comes back with `error` set, as Teams' does).
-async fn read(client: &TeamsClient, scope: &Scope, args: &Value) -> Result<Value, PrimitiveError> {
+async fn read(
+    client: &TeamsClient,
+    scope: &Scope,
+    args: &Value,
+) -> Result<(Value, Vec<Value>), PrimitiveError> {
     let targets = read_targets(scope, args)?;
     let mut files = Vec::new();
+    let mut sources = Vec::new();
     for t in targets {
         let label = [&t.path, &t.file_url, &t.sp_item_url]
             .into_iter()
@@ -1041,18 +1239,33 @@ async fn read(client: &TeamsClient, scope: &Scope, args: &Value) -> Result<Value
             ));
             continue;
         };
-        files.push(read_one(client, scope, &item, &shown).await);
+        let (entry, meta) = read_one(client, scope, &item, &shown).await;
+        // (Each file read, as Teams cites it; failures aren't cited.)
+        if let (None, Some(u)) = (entry.get("error"), unique_id(&meta)) {
+            let name = entry["fileName"].as_str().unwrap_or_default();
+            let path = entry["path"].as_str().unwrap_or_default();
+            if !path.is_empty() {
+                sources.push(file_citation(scope, name, path, &u));
+            }
+        }
+        files.push(entry);
     }
-    Ok(json!({ "files": files }))
+    Ok((json!({ "files": files }), sources))
 }
 
-async fn read_one(client: &TeamsClient, scope: &Scope, item: &str, shown: &str) -> Value {
+/// One file's read entry, and the item's Graph metadata (for its citation).
+async fn read_one(client: &TeamsClient, scope: &Scope, item: &str, shown: &str) -> (Value, Value) {
     let meta = match graph_json(client, &format!("{item}?{ITEM_SELECT}")).await {
         Ok(m) => m,
-        Err(e) => return read_failure(shown, "", &e.message),
+        Err(e) => return (read_failure(shown, "", &e.message), Value::Null),
     };
+    let entry = read_meta(client, scope, &meta, shown).await;
+    (entry, meta)
+}
+
+async fn read_meta(client: &TeamsClient, scope: &Scope, meta: &Value, shown: &str) -> Value {
     let name = meta["name"].as_str().unwrap_or(shown).to_string();
-    let path = find_row(scope, &meta, None)
+    let path = find_row(scope, meta, None)
         .and_then(|r| r["path"].as_str().map(str::to_string))
         .unwrap_or_default();
     if meta["folder"].is_object() {
@@ -1169,11 +1382,34 @@ impl CallRecord {
             "endTimeEpochMs": self.ended,
             "durationMs": self.ended - self.started,
             "callId": self.call_id,
+            "outcome": call_outcome(self.error_code.as_deref()),
         });
         if let Some(c) = &self.error_code {
             v["errorCode"] = c.clone().into();
         }
         v
+    }
+}
+
+/// A call's outcome as Teams records it (2097 `gQ`, reads): "succeeded",
+/// "failed" for the error codes it counts as failures, else "unknown".
+pub fn call_outcome(error_code: Option<&str>) -> &'static str {
+    const FAILED: &[&str] = &[
+        "INVALID_INPUT",
+        "PERMISSION",
+        "NOT_FOUND",
+        "USER_DECLINED",
+        "TOOL_DISABLED",
+        "TOOL_NOT_ALLOWED",
+        "FUEL_EXHAUSTED",
+        "THROTTLED",
+        "RATE_LIMITED",
+        "SHADOW_WRITE_REFUSED",
+    ];
+    match error_code {
+        None => "succeeded",
+        Some(c) if FAILED.contains(&c) => "failed",
+        Some(_) => "unknown",
     }
 }
 
@@ -1462,7 +1698,16 @@ mod tests {
             r["path"],
             "/personal/ann_contoso_com/Documents/Reports Q/q1.docx"
         );
-        assert_eq!(r["uniqueId"], "ab12cd34-0000-1111-2222-333344445555");
+        assert_eq!(r["uniqueId"], "{AB12CD34-0000-1111-2222-333344445555}");
+        // A search result has no eTag; its sharepointIds give the id.
+        let hit = json!({ "id": "01Y", "name": "a.txt", "parentReference": { "path": "/drive/root:" },
+                          "sharepointIds": { "listItemUniqueId": "1dd3508e-41d2-4fb6-8358-d55e775d08eb" }, "file": {} });
+        assert_eq!(
+            find_row(&s, &hit, None).unwrap()["uniqueId"],
+            "{1DD3508E-41D2-4FB6-8358-D55E775D08EB}"
+        );
+        let bad = json!({ "id": "01Z", "name": "b.txt", "parentReference": { "path": "/drive/root:" }, "sharepointIds": { "listItemUniqueId": "x" } });
+        assert!(find_row(&s, &bad, None).unwrap().get("uniqueId").is_none());
         assert_eq!(
             r["spItemUrl"],
             "https://contoso-my.sharepoint.com/_api/v2.0/drives/b!abcDEF_12-x/items/01X"
@@ -1627,6 +1872,85 @@ mod tests {
             progress(&rec, false)["command"],
             "codeModePrimitiveProgress"
         );
+    }
+
+    // Teams' citations for the same files (Teams web, ost-test1, 2026-11-30).
+    #[test]
+    fn citations_as_teams() {
+        let s = scope();
+        let c = file_citation(
+            &s,
+            "ost share.txt",
+            "/personal/ann_contoso_com/Documents/Chat Files/ost share.txt",
+            "{F8D1FEBA-9776-4860-85BF-DE05EF77A4AD}",
+        );
+        assert_eq!(
+            c["seeMoreUrl"],
+            "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents/Chat Files/ost share.txt?web=1&EntityRepresentationId=f8d1feba-9776-4860-85bf-de05ef77a4ad"
+        );
+        assert_eq!(c["path"], c["seeMoreUrl"]);
+        assert_eq!(c["id"], "{F8D1FEBA-9776-4860-85BF-DE05EF77A4AD}");
+        assert_eq!(
+            (c["isCitedInResponse"].as_str(), c["sourceType"].as_str()),
+            (Some("True"), Some("CITATION"))
+        );
+        let meta: Value = serde_json::from_str(c["referenceMetadata"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            meta,
+            json!({ "type": "Txt", "typeDescription": "Txt", "referenceType": 20, "fileName": "ost share.txt", "fileType": "txt",
+                    "itemId": "{F8D1FEBA-9776-4860-85BF-DE05EF77A4AD}", "isEnterprise": true, "dataSource": "SharePoint", "sourceType": "Citation" })
+        );
+        assert_eq!(citation_type("Talk.MP4"), ("Video", 18));
+        assert_eq!(citation_type("plan.docx"), ("Word", 2));
+        assert_eq!(citation_type("folder"), ("SharePoint", 10));
+        // A find of twelve: the first ten, then the library.
+        let items: Vec<Value> = (0..12)
+            .map(|i| json!({ "name": format!("f{i}.txt"), "path": format!("/personal/ann_contoso_com/Documents/f{i}.txt"),
+                             "uniqueId": format!("{{0000000{i:X}-0000-0000-0000-000000000000}}") }))
+            .collect();
+        let found = find_sources(&s, &json!({ "items": items }));
+        assert_eq!(found.len(), 11);
+        assert_eq!(found[10]["provider"], "Documents");
+        assert_eq!(
+            found[10]["seeMoreUrl"],
+            "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents"
+        );
+        let few = find_sources(&s, &json!({ "items": &items[..3] }));
+        assert_eq!(few.len(), 3);
+        // Each once (braces and case aside), at most twenty.
+        let mut again = found.clone();
+        again.push(file_citation(
+            &s,
+            "f0.txt",
+            "/x/f0.txt",
+            "00000000-0000-0000-0000-000000000000",
+        ));
+        assert_eq!(plan_sources(&again).len(), 11);
+        let many: Vec<Value> = (0..30)
+            .map(|i| {
+                file_citation(
+                    &s,
+                    "a.txt",
+                    "/a.txt",
+                    &format!("{{{i:08X}-0000-0000-0000-000000000000}}"),
+                )
+            })
+            .collect();
+        assert_eq!(plan_sources(&many).len(), MAX_CITATIONS);
+        let mut out = json!({ "result": {} });
+        add_sources(&mut out, &[], "cm-ost-1");
+        assert!(out.get("sourceAttributions").is_none());
+        assert_eq!(out["progressExecutionId"], "cm-ost-1");
+        add_sources(&mut out, &few, "");
+        assert_eq!(out["sourceAttributions"].as_array().map(Vec::len), Some(3));
+        assert!(valid_conversation_id(
+            "64a318ea-6f7f-4277-89a9-6e9bbe48da01"
+        ));
+        assert!(!valid_conversation_id("a b") && !valid_conversation_id(""));
+        // Per call, as Teams records it.
+        assert_eq!(call_outcome(None), "succeeded");
+        assert_eq!(call_outcome(Some("NOT_FOUND")), "failed");
+        assert_eq!(call_outcome(Some("INTERNAL")), "unknown");
     }
 
     #[test]

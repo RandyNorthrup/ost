@@ -6428,13 +6428,17 @@ async fn odsp_ka_setup(client: &TeamsClient) -> serde_json::Value {
 /// Copilot's execute_plan in the knowledge agent's sandbox (TASK-0379):
 /// each `tools.*` call the host announced runs with your token, its
 /// progress goes to the pane as `{id}#progress` (codeModePrimitiveProgress),
-/// and the answer is completeToolInvocation's resultJSON.
+/// and the answer is completeToolInvocation's resultJSON, with the files
+/// the plan found or read as its citations (sourceAttributions) and the
+/// run's id (`cm-{conversation}-{n}`), as Teams' host gives them.
 async fn odsp_ka_run(
     client: &TeamsClient,
     id: &str,
     args_json: &str,
+    conversation: &str,
     qt: cxx_qt::CxxQtThread<qobject::Backend>,
 ) -> anyhow::Result<serde_json::Value> {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     use api::knowledge_agent as ka;
     use std::sync::{Arc, Mutex};
     let started = teams_cli::clock::now_ms();
@@ -6459,6 +6463,7 @@ async fn odsp_ka_run(
     };
     let scope = Arc::new(ka::Scope::load(client).await?);
     let records: Arc<Mutex<Vec<ka::CallRecord>>> = Arc::new(Mutex::new(Vec::new()));
+    let sources: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
     let plan = crate::ka_sandbox::Plan {
         code,
         data_json: data,
@@ -6484,8 +6489,13 @@ async fn odsp_ka_run(
         bounds,
         |t| ka::side_effect(t).is_some(),
         |c| {
-            let (scope, records, qt, emit) =
-                (scope.clone(), records.clone(), qt.clone(), emit.clone());
+            let (scope, records, sources, qt, emit) = (
+                scope.clone(),
+                records.clone(),
+                sources.clone(),
+                qt.clone(),
+                emit.clone(),
+            );
             async move {
                 let t0 = teams_cli::clock::now_ms();
                 let mut rec = ka::CallRecord::new(
@@ -6495,10 +6505,13 @@ async fn odsp_ka_run(
                     t0,
                 );
                 emit(&qt, ka::progress(&rec, false));
-                let answer = ka::call(client, &scope, &c.tool, &c.args).await;
+                let answer = ka::call_with_sources(client, &scope, &c.tool, &c.args).await;
                 rec.ended = teams_cli::clock::now_ms();
                 let result = match answer {
-                    Ok(v) => {
+                    Ok((v, cited)) => {
+                        if let Ok(mut s) = sources.lock() {
+                            s.extend(cited);
+                        }
                         let out = v.to_string();
                         rec.set_output(&out);
                         crate::ka_sandbox::CallResult {
@@ -6535,7 +6548,7 @@ async fn odsp_ka_run(
         "knowledge agent: plan finished"
     );
     let calls = records.lock().map(|r| r.clone()).unwrap_or_default();
-    let out = ka::plan_output(
+    let mut out = ka::plan_output(
         &end,
         &calls,
         run.tool_calls,
@@ -6543,6 +6556,14 @@ async fn odsp_ka_run(
         run.exec_ms,
         teams_cli::clock::now_ms() - started,
     );
+    let cited = sources.lock().map(|s| s.clone()).unwrap_or_default();
+    let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let scope_id = if ka::valid_conversation_id(conversation) {
+        conversation
+    } else {
+        "ost"
+    };
+    ka::add_sources(&mut out, &cited, &format!("cm-{scope_id}-{n}"));
     Ok(json!({ "resultJSON": out.to_string() }))
 }
 
@@ -30585,7 +30606,7 @@ impl qobject::Backend {
                     // the tools to register; and Copilot's execute_plan, run in the
                     // sandbox (progress goes out as `{id}#progress`).
                     "odspKaSetup" => Ok(odsp_ka_setup(&client).await),
-                    "odspKaRun" => odsp_ka_run(&client, &id, &s("args"), qt.clone()).await,
+                    "odspKaRun" => odsp_ka_run(&client, &id, &s("args"), &s("conversationId"), qt.clone()).await,
                     "searchCopilot" => {
                         let oid = client.object_id().unwrap_or_default();
                         let tid = client.tenant_id().unwrap_or_default();
