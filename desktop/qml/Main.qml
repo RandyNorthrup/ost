@@ -12647,8 +12647,8 @@ Window {
             else if (step === 15) { wv().pills = []; w.width = 1300 }
             else if (step === 16) { log("window 1300", wv().homeLayoutForTest()); cap("window-1300", w) }
             else if (step === 17) { w.width = 946; oneDrive.open("myfiles") }
-            else if (step === 18) { if (!ready(oneDrive)) return; log("apart", { main: oneDrive.driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view }); wv().claim() }
-            else if (step === 20) { if (!ready(wv())) return; log("claimed", { main: oneDrive.driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view }); cap("window-946-after", w) }
+            else if (step === 18) { if (!ready(oneDrive)) return; log("apart", { main: oneDrive.driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [oneDrive.placeToken, wv().placeToken], served: oneDrive.homeLayoutForTest().served }); wv().claim() }
+            else if (step === 20) { if (!ready(wv())) return; log("claimed", { main: oneDrive.driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [oneDrive.placeToken, wv().placeToken], served: oneDrive.homeLayoutForTest().served }); cap("window-946-after", w) }
             else if (step === 21) { w.close(); rail.openFlyout() }
             else if (step === 22) { log("flyout", rail.flyoutRowsForTest()); cap("flyout") }
             else if (step === 23) { rail.closeMenusForTest(); oneDrive.open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
