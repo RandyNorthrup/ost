@@ -65,8 +65,25 @@ Rectangle {
     }
     Keys.onPressed: e => keys.handle(e, root.selectedId)
     function keysForTest() { return keys }
-    // Teams puts the keyboard in the feed as Activity opens.
-    onVisibleChanged: if (visible) forceActiveFocus()
+    // Teams puts the keyboard in the feed as Activity opens, and opens the
+    // newest item beside it, each time (winpc 2026-11-29: the top item is
+    // selected again after another item was open and you came back; the
+    // main window and the Activity window alike). A feed still loading
+    // opens its newest item once it arrives.
+    onVisibleChanged: if (visible) { forceActiveFocus(); openNewest() }
+    Component.onCompleted: if (visible) openNewest()
+    property bool newestPending: false
+    function openNewest() {
+        newestPending = true
+        Qt.callLater(openNewestNow)
+    }
+    function openNewestNow() {
+        if (!newestPending || !visible || shown.length === 0) return
+        newestPending = false
+        keys.clicked(shown[0])
+        openItem(shown[0])
+    }
+    onShownChanged: if (newestPending) Qt.callLater(openNewestNow)
 
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.edge }
 
@@ -332,6 +349,9 @@ Rectangle {
                     elide: Text.ElideRight
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.family: theme.font; font.pixelSize: theme.base
+                    // A deleted message's "This message has been deleted."
+                    // (Teams' messagePreviewStyle ITALIC).
+                    font.italic: !!it.modelData.deleted
                     color: theme.textSecondary
                 }
                 // Where: a chat, an app's own place (its dates worded), or

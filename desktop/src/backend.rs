@@ -1287,6 +1287,12 @@ pub mod qobject {
         /// shows it ("11/27/2026" in en-US; Settings ▸ About).
         #[qinvokable]
         fn numeric_date(self: &Backend, ms: f64) -> QString;
+        /// Settings ▸ Find in Settings: what `query` finds, as JSON
+        /// [{id, category, section, focus, label, accessible, title,
+        /// sectionTitle}] in Teams' order; `context` is the page's
+        /// settings_search::Context as JSON.
+        #[qinvokable]
+        fn settings_search(self: &Backend, query: &QString, context: &QString) -> QString;
         /// The Fluent icons Teams mirrors in right-to-left languages (its
         /// icon library's flipInRtl), as a JSON list of name stems
         /// ("arrow-reply").
@@ -24423,6 +24429,12 @@ impl qobject::Backend {
 
     pub fn rtl_flip_icons_json(self: Pin<&mut Self>) -> QString {
         QString::from(include_str!("../i18n/rtl_flip_icons.json"))
+    }
+
+    pub fn settings_search(&self, query: &QString, context: &QString) -> QString {
+        QString::from(
+            crate::settings_search::search_json(&query.to_string(), &context.to_string()).as_str(),
+        )
     }
 
     pub fn numeric_date(&self, ms: f64) -> QString {

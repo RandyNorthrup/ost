@@ -27,6 +27,9 @@ pub struct ActivityItem {
     pub title: String,
     /// Message preview (may be empty).
     pub preview: String,
+    /// The message was deleted: the preview is Teams' "This message has
+    /// been deleted.", which it shows in italics.
+    pub deleted: bool,
     /// "In chat with you", "OST call", a chat's or team's name, an app's own
     /// text (which can hold Teams' `<DateTimeRange>…` markup: Theme.qml's
     /// activityPlace words it) …
@@ -716,9 +719,22 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
             },
             in_where(&thread_type, &topic),
         ),
-        ("reply" | "replyToReply", _) => (
+        // A reply in a channel (Teams' ChannelActivityProcessor `Pd`: "in
+        // a thread" in a threads-layout channel, its `mo`), or in a threaded
+        // chat (ChatActivityProcessor's ReplyInChat: always in a thread).
+        ("reply" | "replyToReply" | "replyInChat", _) => (
             "reply",
-            format!("{who} replied to your message"),
+            if in_thread || kind_raw == "replyInChat" {
+                fill(
+                    &tr_id("%1 replied to message in a thread", "activity:k4jighc2y"),
+                    &[&who],
+                )
+            } else {
+                fill(
+                    &tr_id("%1 replied to message", "activity:k9smm0t7z"),
+                    &[&who],
+                )
+            },
             in_where(&thread_type, &topic),
         ),
         // Your reminder came due (Teams' dueReminder / dueReminderInChat
@@ -779,6 +795,9 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         }
     };
     let needs_more = pending != Pending::default();
+    // The message is gone: Teams' preview template "deleted"
+    // (messagePreviewTemplateOption: activity_feed_message_deleted).
+    let deleted = s("messagePreviewTemplateOption") == "deleted";
     Some(ActivityItem {
         id: m
             .get("id")
@@ -787,7 +806,12 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
             .to_string(),
         kind: kind.to_string(),
         title,
-        preview: s("messagePreview"),
+        preview: if deleted {
+            tr_id("This message has been deleted.", "activity:kcscpvgph")
+        } else {
+            s("messagePreview")
+        },
+        deleted,
         context,
         channel: String::new(),
         time,
@@ -1042,6 +1066,46 @@ mod tests {
 
     /// A bot's mention in a threads-layout channel (ost-test1's Channel
     /// Agent): its app's name, "in a thread", the channel to read.
+    #[test]
+    fn replies_worded_as_teams() {
+        // ost-test1's feed (2026-11-29): a reply in a post channel whose
+        // message is gone, a reply in a threads channel, a threaded chat's.
+        let feed = serde_json::json!({ "messages": [
+            msg("1", serde_json::json!({"activityType":"reply","activityTimestamp":"2026-11-28T02:02:45Z",
+                "sourceUserId":"8:orgid:c","sourceUserImDisplayName":"OST Test 3","sourceThreadType":"space",
+                "sourceThreadId":"19:G@thread.tacv2","sourceMessageId":1795831348390u64,"sourceReplyChainId":1795643454739u64,
+                "messagePreview":"","messagePreviewTemplateOption":"deleted",
+                "activityContext":{"chatModalityType":"PostReply"}}), false),
+            msg("2", serde_json::json!({"activityType":"replyToReply","activityTimestamp":"2026-11-27T05:39:46Z",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"OST Test 1","sourceThreadType":"topic",
+                "sourceThreadId":"19:T@thread.tacv2","sourceMessageId":1795757986832u64,"sourceReplyChainId":1795757942761u64,
+                "messagePreview":"Looks good. Two small fixes in the shortcuts paragraph.","messagePreviewTemplateOption":"hasText",
+                "activityContext":"{\"chatModalityType\":\"Conversational\"}"}), true),
+            msg("3", serde_json::json!({"activityType":"replyInChat","activityTimestamp":"2026-11-26T05:39:46Z",
+                "sourceUserId":"8:orgid:b","sourceUserImDisplayName":"OST Test 2","sourceThreadType":"chat",
+                "sourceThreadId":"19:c@unq.gbl.spaces","sourceMessageId":3u64,"sourceReplyChainId":2u64,
+                "messagePreview":"Sure"}), true),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        let titles: Vec<_> = items.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "OST Test 3 replied to message",
+                "OST Test 1 replied to message in a thread",
+                "OST Test 2 replied to message in a thread",
+            ]
+        );
+        assert!(items.iter().all(|i| i.kind == "reply"));
+        assert_eq!(items[0].preview, "This message has been deleted.");
+        assert!(items[0].deleted && !items[1].deleted && !items[2].deleted);
+        assert_eq!(
+            items[1].preview,
+            "Looks good. Two small fixes in the shortcuts paragraph."
+        );
+        assert_eq!(items[2].context, "In chat with you");
+    }
+
     #[test]
     fn thread_mentions_and_channel_places() {
         let feed = serde_json::json!({ "messages": [

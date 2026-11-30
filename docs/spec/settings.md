@@ -722,6 +722,45 @@ above and below a divider.
   the account starts. An account's summary is as fresh as its window (Teams runs every account's
   data in its one app; OST runs each account as its own profile).
 
+## Find in Settings (TASK-0401; Teams 26304, settings-app bundle read and measured on winpc 2026-11-29)
+
+Teams' "Juno search". Every Settings page renders into a hidden portal (SearchIndexManager) and
+each setting registers `{id, category, localizedCategory, title, subtitle, sectionId, focusId}`
+in the order it renders; the live index of ost-test1's Teams had 195 items (read from the React
+state). Typing runs the search 300 ms after the last key (junoSearchInputDebounceInterval):
+
+- **Match (`fd`):** the query trimmed and lower-cased is a substring of the title, the subtitle
+  or the localized category, and the item has a title or a subtitle. Results keep the index's
+  order (so "voicemail" lists Calls > Voicemail twice: the card and its section).
+- **A row** reads "Category > text": the title, or the subtitle when only the subtitle matched
+  (a category match shows the title). Accessible name "Category, text"
+  (framework:juno_search_settings_navigate_to_text). The category is Teams' own label: General,
+  Appearance, Chats and channels, Notifications and activity, Privacy, Appearance and
+  accessibility (the Accessibility page's items), Devices, Files and links, App permissions,
+  Recognition, Calls, About Teams (OST: About OST).
+- **Layout:** the box as before (Fluent's shadow 2, radius 4, a 2 px brand line while focused);
+  with text, Clear filter text (24 x 23.3, a 20 px dismiss) 10.7 from its end; Esc clears.
+  While there's a query its results replace the pages and About: from 117 down, rows 346 x 40
+  (radius 4) at 17, one every 46; the page's icon (20) 14 in, the text (14/20,
+  NeutralForeground1, one line, ellipsis, 288 wide) 42 in; white under the pointer. Down from
+  the box goes to the first row, Up from the first row back to the box.
+- **None:** Teams' picture (200 x 181) with "We didn't find any matches." (14/20) under it,
+  centred in the pane under the box.
+- **Picking one** is `launchSection(category-id, {settingCategory, settingId, settingSectionId,
+  focusId, navigationSource: SearchResult})` (see Links into Settings): the page, the setting
+  scrolled to and focused, its section highlighted. The query and results stay.
+- Leaving Settings unmounts it: the box is empty next time.
+
+OST (desktop/src/settings_search.rs): Teams' index in its order, worded as OST's pages word each
+setting, limited to what OST shows — no Super resolution, Face enrollment or Microsoft 365
+chat-app registration; Teams' untitled group items are never shown anyway. The page passes what
+the index depends on (a personal account, Copilot, Early access, the calling policy's call
+forwarding rows, call group, delegates, Intelligent call delegation, the notification apps, the
+download folder). A result opens its setting through `launchSection`; where OST has no element
+for Teams' id the page finds the section's card and the setting's row by the titles they show.
+A personal account's index is OST's (its own pages' items and wording); Teams' personal index
+wasn't measured.
+
 ## Links into Settings (TASK-0088 AC3; Teams 26304, bundles read and measured on winpc 2026-11-21)
 
 Every link goes through `entityCommanding.settings.launch(command, id)` or

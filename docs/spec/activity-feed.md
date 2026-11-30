@@ -56,6 +56,29 @@ OST Test 2's feeds, compared item by item with Teams on winpc
 - teamMembershipChange / teamShareTeamOwnerNotify: "{name} shared a channel
   with your team".
 
+## Replies and deleted messages (TASK-0401; Teams 26304, winpc 2026-11-29)
+
+- A reply in a channel (activityType reply / replyToReply,
+  ChannelActivityProcessor `Pd`) reads "{name} replied to message"
+  (activity_feed_title_reply), or "{name} replied to message in a thread"
+  (activity_feed_title_reply_thread) when the channel is threads-layout and
+  the message isn't the thread's first (`mo`: chatModalityType
+  "Conversational", sourceReplyChainId ≠ sourceMessageId). A reply in a
+  threaded chat (replyInChat, ChatActivityProcessor) always reads "… in a
+  thread". Teams has no "replied to your message".
+- An activity whose `messagePreviewTemplateOption` is "deleted" shows
+  "This message has been deleted." (activity_feed_message_deleted) as its
+  preview, in italics (the slice's messagePreviewStyle ITALIC). OST uses
+  only that template option: Teams also tags app and membership items
+  "previewUnavailable" while they carry a preview of their own.
+
+## Opening Activity (TASK-0401; winpc 2026-11-29)
+
+- Each time Activity opens (the main window's app bar, the Activity
+  window), its newest item is selected and opened beside the feed — also
+  after another item was open and you came back from another app. A feed
+  still loading opens its newest item when it arrives.
+
 ## The feed's header, filter and calls (Teams web as ost-test1, 2026-11-27)
 
 - **··· (More options)** opens below its end: Mark all as read (glasses
