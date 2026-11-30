@@ -1,0 +1,33 @@
+---
+id: TASK-0400
+title: >-
+  Meeting chat as Teams: Loop components in the pane, Meeting started row, join
+  and chat-enabled messages, Attendance card
+status: To Do
+assignee: []
+created_date: '2026-11-30T05:44:00Z'
+labels: []
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+From the 2026-11-29 parity audit (scope D), which compared Teams desktop 26304 on winpc (ost-test1, read over CDP) with OST main 6fea3bae on linuxlt (ost-test1). Each acceptance criterion is one verified gap. The full entry for each (what Teams does, what OST does, severity, evidence) is in /home/randy/.local/share/ost-remaining/audit/auditD.md, under its D-number, with screenshots and text dumps in audit/shots-D/ (t-* Teams, o-* OST).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 D-09: The in-meeting chat pane's compose (and a chat pop-out's) offers Loop components, as Teams desktop does it, checked side by side
+- [ ] #2 D-10: A meeting chat shows "<time> Meeting started" while the meeting runs, as Teams desktop does it, checked side by side
+- [ ] #3 D-11: Your own join to a Meet now chat reads "<name> joined the conversation." where Teams says so (not "was invited to the meeting"), as Teams desktop does it, checked side by side
+- [ ] #4 D-12: The meeting chat shows Teams' control message "Chat has been turned on for this meeting.", as Teams desktop does it, checked side by side
+- [ ] #5 D-13: The Attendance card under "Meeting ended" appears only where Teams shows it (not under a solo Meet now), as Teams desktop does it, checked side by side
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: the meeting chat pane, Loop compose in the main chat (ComposeBox popup-semo; Conversation.qml turns it off with loopHost: !popout && !threadRoot && !pane), the MemberJoined / TopicUpdate system messages (messages.rs: meeting chats always use "was invited to the meeting"), the call-ended row and AttendanceCard (shown for every meeting-chat call end you can see attendance for). Conversation.qml annotate() drops a call's "started" event unless it is a huddle or an event chat; nothing renders the chat-enabled control message.
+<!-- SECTION:NOTES:END -->
