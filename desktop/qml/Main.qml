@@ -11607,8 +11607,9 @@ Window {
     // --quick-start-search=<text> (~ for spaces; default "Test 2") with its
     // powerbar chats, then its meetings' View more; with
     // --quick-start-queries=<text>,<text>,… each searched in the dialog
-    // opened anew (QUICKSTART query-<text>); quick-start-*.png. Each quits
-    // unless --store-stay.
+    // opened anew (QUICKSTART query-<text>, quick-start-query-<n>.png
+    // scrolled to the end);
+    // quick-start-*.png. Each quits unless --store-stay.
     Timer {
         readonly property string which: Qt.application.arguments.indexOf("--store-devices-test") >= 0 ? "devices" : Qt.application.arguments.indexOf("--store-filter-test") >= 0 ? "filter" : Qt.application.arguments.indexOf("--manage-apps-test") >= 0 ? "manage" : Qt.application.arguments.some(a => a.startsWith("--quick-start-test=")) ? "quickstart" : ""
         property var qs: null
@@ -11671,7 +11672,8 @@ Window {
                     const i = Math.floor((s - 17) / 3), k = (s - 17) % 3
                     if (i >= queries.length) done()
                     else if (k === 0) { qs = store.quickStartForTest(name); qs.searchForTest(queries[i]) }
-                    else if (k === 2) log("query-" + queries[i])
+                    else if (k === 1) qs.scrollForTest(100000)
+                    else if (k === 2) { log("query-" + queries[i]); cap("quick-start-query-" + i) }
                 }
             } else if (which === "manage") {
                 const m = store.manageForTest()
