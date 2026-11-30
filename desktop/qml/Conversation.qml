@@ -5765,6 +5765,9 @@ Rectangle {
             if (root.hasFiles) {
                 backend.sendChatWindowFiles(root.chatId, root.fileLines(), root.plainText())
                 root.clearFiles()
+                // (The file message can't carry it: a Loop component in
+                // the box goes after the files, on its own.)
+                if (compose.loopForSend()) backend.sendChatWindowMessage(root.chatId, "", "[]", "")
             } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 || compose.loop) {
                 // (A Loop component goes even with no text, as Teams'.)
                 backend.sendChatWindowMessage(root.chatId, root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 ? compose.formattedText() : "", JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
@@ -5817,6 +5820,9 @@ Rectangle {
             if (root.plainText().trim() && /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(fhtml)) backend.sendFilesHtml(root.fileLines(), fhtml)
             else backend.sendFiles(root.fileLines(), root.plainText())
             root.clearFiles()
+            // (The file message can't carry it: a Loop component in the
+            // box goes after the files, on its own.)
+            if (compose.loopForSend()) backend.sendRich("")
         } else if (compose.mediaInUse().length > 0) {
             // Picked emoticons, GIFs and stickers go in Teams' own form.
             backend.sendRichMedia(input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
