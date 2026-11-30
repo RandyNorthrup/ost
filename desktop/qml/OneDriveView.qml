@@ -1329,7 +1329,11 @@ Item {
         }
         function openPillMenuForTest() { if (sh.pillMode === "menu") allMenu.open(); else moreFilters.open() }
         function closePillMenusForTest() { allMenu.close(); moreFilters.close() }
-        function pillMenuForTest() { return (sh.pillMode === "menu" ? allMenu : moreFilters).defs.map(d => (d.id ? (root.pills.indexOf(d.id) >= 0 ? "[x] " : "") : (root.pills.length ? "" : "[x] ")) + d.label) }
+        function pillMenuForTest() {
+            const m = sh.pillMode === "menu" ? allMenu : moreFilters
+            return { items: m.defs.map(d => (d.id ? (root.pills.indexOf(d.id) >= 0 ? "[x] " : "") : (root.pills.length ? "" : "[x] ")) + d.label),
+                     open: m.opened, y: m.y, height: m.height }
+        }
         // Home: "For you" (18/600 at 8,29) and its cards from 70.
         Text {
             visible: root.view === "recent" && forYou.count > 0
@@ -1516,32 +1520,53 @@ Item {
         property var defs: []
         property bool radio: false
         x: 5; y: anchor ? anchor.height + 5 : 0
+        // Below the pill, or above it when the window has no room below (as
+        // OneDrive's menu opens in a short window); cut to the room there
+        // is, its items scroll.
+        onAboutToShow: {
+            const win = anchor ? anchor.Window.window : null
+            if (!win) return
+            const p = anchor.mapToItem(null, 0, 0), full = menuItems.height + topPadding + bottomPadding
+            const below = win.height - (p.y + anchor.height + 5) - 8, above = p.y - 5 - 8
+            const up = full > below && above > below
+            height = Math.min(full, up ? above : below)
+            y = up ? -(height + 5) : anchor.height + 5
+            // Opened above, it shows its last items, as OneDrive's.
+            menuFlick.contentY = up ? Math.max(0, full - height) : 0
+        }
         width: 180; padding: 4
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
-        contentItem: Column {
-            spacing: 2
-            Repeater {
-                model: pm.defs
-                Rectangle {
-                    id: mf
-                    required property var modelData
-                    readonly property bool on: mf.modelData.id ? root.pills.indexOf(mf.modelData.id) >= 0 : root.pills.length === 0
-                    width: 171.33; height: 32; radius: 4
-                    color: mfh.hovered ? theme.rowHover : theme.surface
-                    FluentIcon { visible: mf.on; x: 6; y: 8; name: "checkmark-16"; size: 16; color: theme.onFill(mf, theme.textStrong) }
-                    FluentIcon { visible: !!mf.modelData.icon; x: 30; y: 6; name: mf.modelData.icon || "filter-20"; size: 20; color: mf.modelData.mono ? theme.onFill(mf, theme.textStrong) : theme.icon }
-                    Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: mf.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mf, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                    HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            if (pm.radio) { root.pills = mf.modelData.id ? [mf.modelData.id] : []; pm.close() }
-                            else root.togglePill(mf.modelData.id)
+        contentItem: Flickable {
+            id: menuFlick
+            contentHeight: menuItems.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Column {
+                id: menuItems
+                spacing: 2
+                Repeater {
+                    model: pm.defs
+                    Rectangle {
+                        id: mf
+                        required property var modelData
+                        readonly property bool on: mf.modelData.id ? root.pills.indexOf(mf.modelData.id) >= 0 : root.pills.length === 0
+                        width: 171.33; height: 32; radius: 4
+                        color: mfh.hovered ? theme.rowHover : theme.surface
+                        FluentIcon { visible: mf.on; x: 6; y: 8; name: "checkmark-16"; size: 16; color: theme.onFill(mf, theme.textStrong) }
+                        FluentIcon { visible: !!mf.modelData.icon; x: 30; y: 6; name: mf.modelData.icon || "filter-20"; size: 20; color: mf.modelData.mono ? theme.onFill(mf, theme.textStrong) : theme.icon }
+                        Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: mf.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mf, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                        HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: {
+                                if (pm.radio) { root.pills = mf.modelData.id ? [mf.modelData.id] : []; pm.close() }
+                                else root.togglePill(mf.modelData.id)
+                            }
                         }
+                        Accessible.role: pm.radio ? Accessible.RadioButton : Accessible.CheckBox
+                        Accessible.name: mf.modelData.id ? root.pillAria(mf.modelData.id) : qsTr("Filter by All files")
+                        Accessible.checked: mf.on
                     }
-                    Accessible.role: pm.radio ? Accessible.RadioButton : Accessible.CheckBox
-                    Accessible.name: mf.modelData.id ? root.pillAria(mf.modelData.id) : qsTr("Filter by All files")
-                    Accessible.checked: mf.on
                 }
             }
         }
