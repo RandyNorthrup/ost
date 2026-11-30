@@ -1406,13 +1406,13 @@ Item {
         clip: true
         maximumLineCount: Math.max(1, lines)
         wrapMode: lines > 1 && /\s/.test(text) ? Text.WordWrap : Text.WrapAnywhere
-        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText
     }
     // A field's natural wrapped height at the tile's width (not drawn).
     component TileMeasure: Text {
         opacity: 0
         wrapMode: /\s/.test(text) ? Text.WordWrap : Text.WrapAnywhere
-        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText
         Accessible.ignored: true
     }
     component BarButton2: Rectangle {
@@ -1729,14 +1729,14 @@ Item {
                         Text {
                             id: sbSubject
                             width: Math.min(implicitWidth, sbRow.room)
-                            text: root.evTitle(sb.ev); elide: Text.ElideRight
+                            text: root.evTitle(sb.ev); elide: Text.ElideRight; textFormat: Text.PlainText
                             font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.textOf(sb.ev)
                         }
                         Text {
                             visible: !!text && sbRow.room - sbSubject.width - 4 > 0
                             width: Math.min(implicitWidth, sbRow.room - sbSubject.width - 4)
                             clip: true
-                            text: sb.details
+                            text: sb.details; textFormat: Text.PlainText
                             font.family: theme.font; font.pixelSize: 10; color: root.textOf(sb.ev)
                         }
                     }
@@ -1852,12 +1852,12 @@ Item {
                         x: 12; y: 4; width: parent.width - 16 - (joinTile.visible ? joinTile.width + 6 : 0) - (seriesIcon.visible ? 20 : 0); height: 16
                         clip: true
                         Row {
-                            Text { text: root.evTitle(evTile.ev); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.textOf(evTile.ev) }
+                            Text { text: root.evTitle(evTile.ev); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; color: root.textOf(evTile.ev) }
                             Text {
                                 visible: !!text
                                 leftPadding: 4
                                 text: [evTile.place, evTile.by].filter(x => x).join(" ")
-                                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.textOf(evTile.ev)
+                                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; color: root.textOf(evTile.ev)
                             }
                         }
                     }
