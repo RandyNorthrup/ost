@@ -810,6 +810,9 @@ Window {
                 if (args.indexOf("--calls-pstn-block") < 0 && args.indexOf("--calls-pstn-block-only") < 0) { Qt.quit(); return }
                 console.warn("CALLS pstn blocking", v.shown[row].peer_mri); v.actForTest(row, "block")
             }
+            // (the list read again at once, as when Calls shows: it may still
+            // be the old one, and the accepted Block must stay)
+            else if (step === 11) v.loadBlocked()
             else if (step === 12) {
                 console.warn("CALLS pstn menu after block", JSON.stringify(v.menuForTest(row)), "blocked", v.isBlocked(v.shown[row].peer_mri)); v.closeMenusForTest()
                 // (--calls-pstn-block-only leaves it blocked, to compare with Teams)
@@ -817,6 +820,7 @@ Window {
             }
             else if (step === 13) { v.reportForTest(row) }
             else if (step === 14) { console.warn("CALLS pstn report when blocked", JSON.stringify(v.reportBlockForTest())); v.closeReportForTest(); v.actForTest(row, "unblock") }
+            else if (step === 15) v.loadBlocked()
             else if (step === 16) { console.warn("CALLS pstn menu after unblock", JSON.stringify(v.menuForTest(row)), "blocked", v.isBlocked(v.shown[row].peer_mri)); v.closeMenusForTest() }
             else if (step === 17) Qt.quit()
             else if (step === 22) shot("contact")

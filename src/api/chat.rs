@@ -3095,6 +3095,9 @@ pub struct CallRecord {
     /// the number as Teams shows it ("+1 805-697-1662") when the log has no
     /// other name for it.
     pub pstn: bool,
+    /// A phone number's number as Teams shows it (what Add contact puts in
+    /// Phone), whatever the log names it; empty for anyone else.
+    pub peer_number: String,
     /// Who placed the call.
     pub originator_mri: String,
     pub originator_name: String,
@@ -3377,11 +3380,15 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
     };
     let (peer_mri, mut peer_name) = person.map(|p| (p.0, p.1)).unwrap_or_default();
     let pstn = !is_group && peer_mri.starts_with("4:");
+    let peer_number = if pstn {
+        crate::calling::phone_audio::phone_display(&peer_mri[2..])
+    } else {
+        String::new()
+    };
     if pstn {
-        let number = &peer_mri[2..];
         let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
-        if peer_name.trim().is_empty() || digits(&peer_name) == digits(number) {
-            peer_name = crate::calling::phone_audio::phone_display(number);
+        if peer_name.trim().is_empty() || digits(&peer_name) == digits(&peer_mri[2..]) {
+            peer_name = peer_number.clone();
         }
     }
     let connect_time = s("connectTime");
@@ -3464,6 +3471,7 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
             peer_mri,
             peer_name,
             pstn,
+            peer_number,
             originator_mri,
             originator_name,
             participants,
@@ -3603,6 +3611,8 @@ mod call_log_tests {
         // isn't regrouped.
         assert!(rows[2].pstn);
         assert_eq!(rows[2].peer_name, "CONTOSO LTD");
+        assert_eq!(rows[2].peer_number, "+442079460000");
+        assert_eq!(rows[0].peer_number, "+1 805-697-1662");
         // A Teams user isn't a phone number.
         let one = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
             "callState": "accepted", "originator": T3, "target": ME, "originatorParticipant": p(T3, Some("OST Test 3")), "callId": "d"});
