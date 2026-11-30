@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@tfsJ'
 created_date: '2026-11-27T21:01:00Z'
-updated_date: '2026-11-29T16:49:00Z'
+updated_date: '2026-11-30T04:35:00Z'
 labels:
   - desktop
   - files
@@ -25,7 +25,7 @@ Follow-up from TASK-0358 (PR #50). Left different or unverified: the Store quick
 - [x] #1 The quick-start dialog's chat list follows Teams' rule (researched and documented) and matches Teams for the same account
 - [x] #2 The Open-only quick-start dialog (personal-scope-only app) is checked live against Teams
 - [x] #3 Shared folders and shortcuts show Teams' marks in Tiles view too
-- [ ] #4 Copilot Ask a question goes through OneDrive's knowledge-agent setup when Teams does
+- [x] #4 Copilot Ask a question goes through OneDrive's knowledge-agent setup when Teams does
 - [x] #5 Files Home lists Loop thread rows (loop_loopThread) as Teams does
 <!-- AC:END -->
 
@@ -69,4 +69,6 @@ Built so far: PR #78 (merged 2026-11-27) built AC #2 (Open-only quick-start dial
 - Still different (not AC#1): channel order (Teams' last-read order differed between the two clients at the time), the meetings list (calendar loading/time), and searches where Teams adds local go-to suggestions from its IndexedDB store ("Just me" adds "Customer feedback" in Teams). Documented in docs/spec/store.md §9.
 
 Built so far (updated 2026-11-29): ACs 1, 2, 3, 5 built (PR #78 and the TASK-0372 AC#1 PR). Open: AC #4 only, which waits for OneDrive's knowledge-agent tools runtime in TASK-0379 (that task's agent owns it).
+
+- AC #4 (t379b, 2026-11-30, with TASK-0379): Ask a question now goes through OneDrive's knowledge-agent setup as in Teams. The pane is signed in to your OneDrive's host as Teams' frames are, so chat.aspx has your page context (isKnowledgeAgentEnabled true for ost-test1). Then configure isKnowledgeAgent, updateKnowledgeAgentState, registerRemoteTools (execute_plan in the registered list), and Copilot's plans run in OST's sandbox. Live on linuxlt beside Teams desktop (testpc1) and Teams web: both clients' hosts receive and run execute_plan for the same question.
 <!-- SECTION:NOTES:END -->
