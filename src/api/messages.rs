@@ -6357,7 +6357,8 @@ fn last_author(last: &serde_json::Value) -> String {
 /// row), as its shared worker reads it (37184 `V`/`j`, read 2026-11-29):
 /// the last message, of any kind, arrived after your consumption horizon
 /// and someone else wrote it (for a control message such as AddMember,
-/// whoever did it), or you marked the chat unread. So a group chat you
+/// whoever did it) or it's your own but not a control message, or you
+/// marked the chat unread. So a group chat you
 /// were added to and never opened stays unread after you leave it, as
 /// Teams shows it.
 pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
@@ -6399,8 +6400,25 @@ pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
         return false;
     }
     let author = last_author(last).to_ascii_lowercase();
-    me.is_empty() || author.is_empty() || !author.ends_with(&me.to_ascii_lowercase())
+    let mine = !me.is_empty() && !author.is_empty() && author.ends_with(&me.to_ascii_lowercase());
+    if !mine {
+        return true;
+    }
+    // Your own message past the horizon: read when it's a control message;
+    // any other (a call recording, a card) is read only by the horizon
+    // since Teams' minBackCompatMessageTimestampMs, with
+    // enableRemoveCustomMsgFromMeBolding (live on, ECS 2026-11-29; "Event
+    // group: Quarterly all-hands" is bold for OST Test 2 on Teams web).
+    let kind = last
+        .get("messagetype")
+        .and_then(|k| k.as_str())
+        .unwrap_or_default();
+    !CONTROL_MESSAGES.contains(&kind) && last_id >= MIN_BACK_COMPAT_MESSAGE_MS
 }
+
+/// Teams' minBackCompatMessageTimestampMs (live ECS, 2026-11-29): your own
+/// messages from before it count as read whatever the horizon says.
+const MIN_BACK_COMPAT_MESSAGE_MS: u64 = 1_748_895_600_000;
 
 #[cfg(test)]
 mod quote_tests {
@@ -7518,6 +7536,22 @@ mod tests {
         seen["properties"]["consumptionhorizon"] =
             serde_json::json!("1795779617343;1795779700000;1795779617343");
         assert!(!is_unread(&seen, "8:orgid:me"));
+        // Your own call recording past the horizon (OST Test 2's "Event
+        // group: Quarterly all-hands", never opened): unread, as Teams
+        // shows it; the same from before minBackCompat: read.
+        let recording = |id: &str| {
+            serde_json::json!({"id": "19:meeting_MzQ3@thread.v2", "properties": {},
+                "lastMessage": {"id": id, "messagetype": "RichText/Media_CallRecording",
+                    "from": "https://x/contacts/8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"}})
+        };
+        assert!(is_unread(
+            &recording("1795637831994"),
+            "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
+        ));
+        assert!(!is_unread(
+            &recording("1700000000000"),
+            "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
+        ));
         // A call ended by someone else (Event/Call) counts as well.
         let call = serde_json::json!({"id": "19:x@thread.v2",
             "properties": {"consumptionhorizon": "100;1;100"},

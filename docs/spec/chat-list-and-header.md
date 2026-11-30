@@ -481,8 +481,10 @@ px, team 32 px, channel 28 px, "See all your teams" 28 px.
   See more shows a brand count badge with the remaining chats that are
   unread and not muted (`Y8t` `badgeCount`; "See more 2" for ost-test1).
   The row: 28 tall, "See more" (`simpleCollab:see_more_button_label`)
-  14/20 semibold in the brand colour 36 in, the badge (16, brand, 10/600
-  white) 12 from the row's end. OST: built (TASK-0403, ChatList.qml
+  14/20 bold (700, #5B5FC7) 36 in, the badge (16, brand, 10/600 white,
+  padding 0 4) 12 from the row's end, both centred (winpc's DOM,
+  2026-11-29; a 16 px `see-more-chevron` after the label stays at opacity
+  0 at rest). OST: built (TASK-0403, ChatList.qml
   `page()`, `seeMoreComp`).
 - **Teams and channels**: teams are expandable rows; channels under
   them. Hidden channels are not listed; **See all channels** opens the
@@ -645,7 +647,12 @@ Responsive:
   (worker 98155 `Hi`). The full rule (shared worker 37184 `V`/`j`, read
   2026-11-29): read when the last message's time is at or before the
   horizon and there is no Mark as unread bookmark; otherwise unread unless
-  you wrote the last message, where a control message
+  you wrote the last message as a control message (with
+  `enableRemoveCustomMsgFromMeBolding`, live on, your own other messages
+  after `minBackCompatMessageTimestampMs` 1748895600000 are read only by
+  the horizon: OST Test 2's "Event group: Quarterly all-hands", whose
+  last message is its own call recording, is bold on Teams web); a control
+  message
   (`ThreadActivity/AddMember`, `DeleteMember`, `TopicUpdate`, … 43546
   `KAU`) is written by its `<initiator>`. Any message kind counts, so a
   group chat someone added you to that you never opened stays unread, also

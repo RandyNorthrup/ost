@@ -961,9 +961,11 @@ Window {
         running: dir.length > 0 && backend.signedIn && chatList.chats.length > 1 && backend.foldersJson.length > 2
         interval: 2500
         property int step: 0
+        property Item tipAt: null
         repeat: true
         onTriggered: {
-            const grab = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "/clp-" + n + ".png"))
+            // (The window's root item: popups such as the row tooltip included.)
+            const grab = n => window.contentItem.parent.grabToImage(r => r.saveToFile(dir + "/clp-" + n + ".png"))
             const log = (n, v) => console.warn("CLPARITY", n, JSON.stringify(v))
             const sec = kind => chatList.sections.find(s => s.folder.kind === kind)
             const rowsOf = kind => { const s = sec(kind); return s ? s.rows.map(r => r.type === "chat" ? "chat" : r.type === "seeMore" ? "seeMore:" + r.count : r.type === "community" ? "community:" + r.community.name : r.type) : [] }
@@ -983,16 +985,23 @@ Window {
                 log("communities", { list: chatList.communities.map(c => [c.name, c.community_id, c.unread]), rows: rowsOf("EngageCommunities") })
                 grab("list"); break
             case 2: chatList.moreFiltersOpen = true; break
-            case 3: log("pills-open", { rows: chatList.moreRows }); grab("pills"); chatList.moreFiltersOpen = false; break
-            case 4: chatList.seeMore("RecentChats"); break
-            case 5: log("see-more", { rows: rowsOf("RecentChats").length, tail: rowsOf("RecentChats").slice(-2) }); grab("see-more"); chatList.resetPages(); break
-            case 6: { const c = chatList.others[1] || chatList.others[0]; hover(c ? chatList.rowsForTest[c.id] : null, true); break }
-            case 7: log("tip-chat", tip()); grab("tip-chat"); hover(chatList.tipRow, false); { const ch = firstChannel(); if (ch) hover(chatList.rowsForTest[ch.id], true) } break
-            case 8: log("tip-channel", tip()); grab("tip-channel"); hover(chatList.tipRow, false); { const t = chatList.shownTeams[0]; if (t) hover(chatList.rowsForTest["team:" + t.id], true) } break
-            case 9: log("tip-team", tip()); grab("tip-team"); hover(chatList.tipRow, false); { const c = chatList.communities[0]; if (c) hover(chatList.rowsForTest[c.id], true) } break
-            case 10: log("tip-community", tip()); grab("tip-community"); hover(chatList.tipRow, false); if (chatList.communities[0]) chatList.openCommunity(chatList.communities[0]); break
-            case 16: log("community", { open: chatList.communityOpen, url: communityPage.url, visible: communityPage.visible, host: communityPage.item ? JSON.parse(communityPage.item.hostStateForTest()) : null }); grab("community"); break
-            case 17: Qt.quit(); break
+            case 3: log("pills-open", { rows: chatList.moreRows }); grab("pills"); break
+            case 4: chatList.moreFiltersOpen = false; { const s = sec("RecentChats"); const r = s ? s.rows.find(x => x.type === "seeMore") : null; if (r) chatList.revealForTest(chatList.rowsForTest[chatList.others[chatList.firstPage("RecentChats") - 1].id]) } break
+            case 5: grab("see-more-row"); chatList.seeMore("RecentChats"); break
+            case 6: log("see-more", { rows: rowsOf("RecentChats").length, tail: rowsOf("RecentChats").slice(-2) }); grab("see-more"); chatList.resetPages(); break
+            // Tooltips: each row brought into view, then hovered (as the
+            // row's HoverHandler does), then read after Teams' 1250 ms.
+            case 7: { const c = chatList.others[1] || chatList.others[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) } break
+            case 8: hover(tipAt, true); break
+            case 9: log("tip-chat", tip()); grab("tip-chat"); hover(tipAt, false); { const ch = firstChannel(); tipAt = ch ? chatList.rowsForTest[ch.id] : null; chatList.revealForTest(tipAt) } break
+            case 10: hover(tipAt, true); break
+            case 11: log("tip-channel", tip()); grab("tip-channel"); hover(tipAt, false); { const t = chatList.shownTeams[0]; tipAt = t ? chatList.rowsForTest["team:" + t.id] : null; chatList.revealForTest(tipAt) } break
+            case 12: hover(tipAt, true); break
+            case 13: log("tip-team", tip()); grab("tip-team"); hover(tipAt, false); { const c = chatList.communities[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) } break
+            case 14: hover(tipAt, true); break
+            case 15: log("tip-community", tip()); grab("tip-community"); hover(tipAt, false); if (chatList.communities[0]) chatList.openCommunity(chatList.communities[0]); break
+            case 24: log("community", { open: chatList.communityOpen, url: communityPage.url, visible: communityPage.visible, host: communityPage.item ? JSON.parse(communityPage.item.hostStateForTest()) : null }); grab("community"); break
+            case 25: Qt.quit(); break
             }
             step++
         }

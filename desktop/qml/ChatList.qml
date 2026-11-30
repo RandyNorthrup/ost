@@ -1309,7 +1309,7 @@ Rectangle {
     }
 
     // See more (Teams' see-more button under a paged section): 28 tall, the
-    // label 14/20 semibold in the brand colour 36 in, and the unread
+    // label 14/20 bold (700) in the brand colour (#5B5FC7) 36 in, and the unread
     // chats still below it in Teams' count badge (16 px, the brand, 12 from
     // the row's end), as on winpc (2026-11-29, 1.5x).
     Component {
@@ -1325,7 +1325,7 @@ Rectangle {
             Text {
                 x: 36; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("See more", "simpleCollab:k3rdi2nfu")
-                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold
                 color: theme.brand
             }
             Rectangle {
@@ -1419,6 +1419,12 @@ Rectangle {
         }
     }
     function rowTipForTest() { return rowTip }
+    /// Scroll a row into the list's view (harness).
+    function revealForTest(item) {
+        if (!item) return
+        const y = item.mapToItem(listCol, 0, 0).y
+        list.contentY = Math.max(0, Math.min(y - 120, list.contentHeight - list.height))
+    }
     // (Gone with the list, and while the list scrolls.)
     onVisibleChanged: if (!visible && tipRow) rowHover(tipRow, false)
     Connections { target: list; function onContentYChanged() { if (root.tipRow) root.rowHover(root.tipRow, false) } }
