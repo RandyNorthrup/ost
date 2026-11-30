@@ -122,6 +122,16 @@ FluentSurface {
         if (webUrl) opts.webAbsoluteUrl = webUrl
         return "https://" + mySite + "/_layouts/15/chat.aspx?app=OneDriveForBusiness&chatodsp=" + encodeURIComponent(JSON.stringify(opts))
     }
+    // Your OneDrive's host signs this profile in the way Teams' OneDrive
+    // frames are signed in (SharePoint's SPOIDCRL cookie for a bearer
+    // token, isolated world, same origin): chat.aspx then comes with your
+    // own page context (isKnowledgeAgentEnabled and the rest) instead of
+    // the signed-out one. The token stays in this world and is never logged.
+    function signInScript(token) {
+        return "(() => { const done = ok => console.log(" + JSON.stringify(nonce) + " + JSON.stringify({ event: 'signedIn', ok }));"
+            + " fetch(location.origin + '/_api/SP.OAuth.NativeClient/Authenticate', { method: 'POST', credentials: 'include', headers: { Authorization: 'Bearer ' + " + JSON.stringify(token) + " } })"
+            + ".then(r => done(r.ok), () => done(false)); })()"
+    }
     // The host's side of OneDrive's messenger (isolated world).
     function hostScript() {
         return "(() => { if (window.__ostOdsp) return; const nonce = " + JSON.stringify(nonce) + ", channelId = " + JSON.stringify(channelId) + ";"
@@ -223,6 +233,11 @@ FluentSurface {
             const cid = id.slice(pane.tag.length + 1)
             let v = {}
             try { v = JSON.parse(json) } catch (e) { v = {} }
+            if (cid === "spsignin") {
+                if (v.token) web.runJavaScript(pane.signInScript(v.token), WebEngineScript.ApplicationWorld)
+                else { console.warn("ODSPCHAT OneDrive sign-in: no token"); web.runJavaScript(pane.hostScript(), WebEngineScript.ApplicationWorld) }
+                return
+            }
             pane.reply(cid, v.token ? { result: "success", authToken: v.token }
                                     : { result: "error", isExpected: false, error: { code: "tokenFailed", message: v.error || "No token" } })
         }
@@ -238,14 +253,20 @@ FluentSurface {
         onLoadingChanged: r => {
             if (r.status === WebEngineView.LoadSucceededStatus && pane.state_ === "loading" && !pane.framed) {
                 pane.framed = true
-                web.runJavaScript(pane.hostScript(), WebEngineScript.ApplicationWorld)
+                // Signed in to your OneDrive's host first, as Teams' frames
+                // are (its SPOIDCRL cookie), so chat.aspx comes with your
+                // page context; then the page.
+                backend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":spsignin", JSON.stringify({ type: "SharePoint", resource: "https://" + pane.mySite }))
             } else if (r.status === WebEngineView.LoadFailedStatus && pane.state_ === "loading") pane.state_ = "failed"
         }
         onJavaScriptConsoleMessage: (level, message, line, sourceId) => {
             if (message.indexOf(pane.nonce) !== 0) return
             let m = {}
             try { m = JSON.parse(message.slice(pane.nonce.length)) } catch (e) { return }
-            if (m.event === "kaContext") {
+            if (m.event === "signedIn") {
+                console.info("ODSPCHAT OneDrive sign-in " + (m.ok ? "ok" : "failed"))
+                web.runJavaScript(pane.hostScript(), WebEngineScript.ApplicationWorld)
+            } else if (m.event === "kaContext") {
                 // The agent is hosted when the page context turns it on
                 // and names Microsoft's CDN for its tools.
                 const urls = (m.urls || []).filter(u => /^https:\/\/[^/]+\.public\.onecdn\.static\.microsoft\//.test(u))
@@ -312,7 +333,12 @@ FluentSurface {
         if (!ka) return
         const off = (n.availability && n.availability.disabledToolIdentifiers) || []
         const tools = (ka.tools || []).filter(t => { try { return off.indexOf(JSON.parse(t).function.name) < 0 } catch (e) { return false } })
-        send({ command: "registerRemoteTools", toolSchemaJSONStrings: tools, registeredToolSchemaJSONStrings: [], noOrchestrationRegisteredToolSchemaJSONStrings: [] })
+        // As Teams' host (2003 _publishActiveToolSnapshot): the knowledge
+        // agent's own tools, execute_plan among them, go in the AugLoop-
+        // registered list. Sent as one of the host's own tools instead,
+        // Copilot never called it and planned on Microsoft's side (OST,
+        // 2026-11-29); registered, its plans come here as in Teams.
+        send({ command: "registerRemoteTools", toolSchemaJSONStrings: [], registeredToolSchemaJSONStrings: tools, noOrchestrationRegisteredToolSchemaJSONStrings: [] })
         console.info("ODSPCHAT knowledge agent tools registered: " + tools.length)
     }
     function kaInvoke(n) {
@@ -327,7 +353,7 @@ FluentSurface {
         const t = tag + "-run-" + (++kaRunCount)
         const runs = Object.assign({}, kaRuns); runs[t] = toolId; kaRuns = runs
         console.info("ODSPCHAT execute_plan " + kaRunCount)
-        backend.eventsRequest("odspKaRun", t, JSON.stringify({ args: String(n.argsJSONString || "{}") }))
+        backend.eventsRequest("odspKaRun", t, JSON.stringify({ args: String(n.argsJSONString || "{}"), conversationId: String(n.conversationId || "") }))
     }
     function kaReply(id, json) {
         const progress = id.endsWith("#progress")

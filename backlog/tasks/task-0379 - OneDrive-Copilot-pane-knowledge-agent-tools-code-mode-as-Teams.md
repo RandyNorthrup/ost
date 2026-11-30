@@ -3,9 +3,9 @@ id: TASK-0379
 title: 'OneDrive Copilot pane: knowledge agent tools (code mode) as Teams'
 status: In Progress
 assignee:
-  - '@t379'
+  - '@t379b'
 created_date: '2026-11-28T02:13:00Z'
-updated_date: '2026-11-30T00:01:00Z'
+updated_date: '2026-11-30T02:59:00Z'
 labels:
   - desktop
   - files
