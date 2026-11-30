@@ -313,12 +313,18 @@ Test Team > General), with the WebView2 debugger:
   scope with a meeting context that includes MeetingChatTab). Teams reads
   the MRU from its own usage store (IndexedDB apps-usage-manager), which
   it merges with the middle tier's `GET /beta/users/apps/usage` by latest
-  time only when it syncs; winpc's store lacked uses other clients had
-  recorded (Visio and others on 2026-11-27), so the order there can lag
-  the middle tier's until Teams syncs. Captured: Word, Whiteboard, Polly,
+  time when it syncs, and the picker reads it cache-first for the session:
+  winpc's Teams, running since 2026-11-27, lacked uses other clients had
+  recorded (Visio, Viva Learning and others), so its order and its
+  recently used apps lagged the middle tier's; after a restart it listed
+  exactly what OST lists (Visio, Excel, PowerPoint, OneNote, Polly,
+  Whiteboard, Word, Polls, Forms, SharePoint, Website (Link), Viva
+  Learning, Power BI, Workflows, Planner, PDF, SharePoint Pages, Power
+  Apps). Captured: Word, Whiteboard, Polly,
   Polls, OneNote, PowerPoint, Excel, Visio, Forms, Website (Link),
   SharePoint, Workflows, Planner, Power BI, PDF, SharePoint Pages, Power
-  Apps; after adding a SharePoint tab, SharePoint moved before Website.
+  Apps (before the restart); after adding a SharePoint tab, SharePoint
+  moved before Website.
 - **An app tab (SharePoint "Home", added in Teams):** Teams opens it at
   once, pulled into the row before "+N", with a chevron (14 px, 4 after
   the name; tab 72.5 wide). Its chevron menu: Reload tab, Open in
