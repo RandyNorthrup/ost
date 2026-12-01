@@ -728,7 +728,7 @@ Rectangle {
                                 // (Teams: 14/20 semibold, underlined, #4F52B2).
                                 TextMetrics { id: tombMetrics; font.family: theme.font; font.pixelSize: theme.base; font.italic: true; text: qsTr("This message has been deleted.") }
                                 Text {
-                                    visible: rep.modelData.deleted === true && rep.modelData.mine === true
+                                    visible: rep.modelData.deleted === true && rep.modelData.undoable === true
                                     x: repBody.x + tombMetrics.advanceWidth + 4; y: repBody.y
                                     text: qsTr("Undo")
                                     font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; font.underline: true

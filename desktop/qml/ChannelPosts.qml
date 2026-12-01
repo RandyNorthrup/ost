@@ -560,6 +560,9 @@ Item {
         const g = root.posts[i]
         return { line: g.replies.length > 3 ? root.repliesSummary(g.replies) : "", bold: root.repliesUnread(g), channelReadTo: root.channelReadTo, post: g.post, replies: g.replies }
     }
+    // Test hook (--undo-mention-test, TASK-0418): the Undo buttons shown
+    // are under this item, in cards named "postCard".
+    function undoRootForTest() { return list.contentItem }
     // Test hook: Join the newest live meeting's post.
     function joinLiveForTest() {
         const p = root.posts.filter(g => g.post && g.post.kind === "call" && [g.post].concat(g.events).some(e => e.call_state === "started" && e.call_active)).pop()
@@ -683,6 +686,7 @@ Item {
             }
         Rectangle {
             id: card
+            objectName: "postCard"
             readonly property var modelData: slot.modelData
             readonly property var post: modelData.post
             readonly property var replies: modelData.replies
@@ -888,7 +892,7 @@ Item {
                         readonly property real full: contentH
                         onFullChanged: if (card.post) root.seeMoreFull[card.post.id] = full
                         visible: postText.visible
-                        x: (card.tomb ? 58 : 18) + card.sx; y: card.tomb ? 76 : 64 + postHead.height; width: card.width - 18 - x
+                        x: (card.tomb ? 58 : 18) + card.sx; y: card.tomb ? 76 : 64 + postHead.height; width: card.width - 18 - x - (postUndo.visible ? postUndo.reserve : 0)
                         height: card.meeting ? 0 : !cut ? contentH : (open ? contentH : limit) + 20
                         Item {
                             width: parent.width
@@ -947,6 +951,14 @@ Item {
                     FluentIcon {
                         visible: card.tomb && !postEdit.active
                         x: 18 + card.sx; y: 76; size: 20; name: "delete-20"; color: theme.textSecondary
+                    }
+                    // Your post deleted here: Undo after the tombstone (TASK-0418).
+                    UndoDeleteButton {
+                        id: postUndo
+                        room: card.width - 18 - postBody.x
+                        visible: card.tomb && !postEdit.active && !root.selecting && card.post.undoable === true
+                        tombX: postBody.x; y: postBody.y
+                        messageId: card.post ? card.post.id : ""
                     }
                     // Teams' reaction summary, 17 under the body; posts show the
                     // add button even with no reactions.
@@ -1188,7 +1200,7 @@ Item {
                                     readonly property real full: contentH
                                     onFullChanged: root.seeMoreFull[rep.modelData.id] = full
                                     visible: !rep.editing
-                                    x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x
+                                    x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
                                     height: !cut ? contentH : (open ? contentH : limit) + 20
                                     Item {
                                         width: parent.width
@@ -1225,6 +1237,15 @@ Item {
                                     x: 0; y: -7.4; width: card.width
                                     sourceComponent: editComponent
                                     onLoaded: item.message = rep.modelData
+                                }
+                                // Your reply deleted here: Undo after its
+                                // tombstone (TASK-0418).
+                                UndoDeleteButton {
+                                    id: repUndo
+                                    room: card.width - 20 - repBody.x
+                                    visible: rep.tomb && !root.selecting && rep.modelData.undoable === true
+                                    tombX: repBody.x; y: repBody.y
+                                    messageId: rep.modelData.id
                                 }
                                 ReactionSummary {
                                     visible: !rep.editing && !rep.tomb && (rep.modelData.reactions || []).length > 0
