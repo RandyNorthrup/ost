@@ -143,7 +143,8 @@ Item {
                     if (r.dm) root.check(tag + ": a 1:1 chat's row shows the person and no 'Name: '", pic.photoId.indexOf("8:") === 0 && prev.text.indexOf("<span>") < 0)
                     else if (!m.channel && !pic.meeting) root.check(tag + ": a group chat's row shows its merged picture and 'Name: '", pic.photoId === "chat:" + m.thread_id && prev.text.indexOf(": ") > 0)
                     if (i === 0) root.check(tag + ": the focused first row shows Save and More options, not its time", r.actions && !time.visible)
-                    else root.check(tag + ": its time as Teams' (" + time.text + ")", time.visible && time.text === theme.sliceStamp(m.time) && root.weekdays.indexOf(time.text) < 0)
+                    // (a row under the pointer shows its actions instead)
+                    else root.check(tag + ": its time as Teams' (" + time.text + ")" + (r.actions ? ", hovered: its actions instead" : ""), time.text === theme.sliceStamp(m.time) && root.weekdays.indexOf(time.text) < 0 && time.visible === !r.actions)
                 })
                 root.shot("mentions")
                 root.switchTo = "saved"
