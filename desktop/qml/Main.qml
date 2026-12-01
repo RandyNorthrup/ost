@@ -21186,6 +21186,8 @@ Window {
         onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(activityPostView.channelId, op, m, e, c)
         onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
         onOpenFileRequested: f => fileViewer.show(f)
+        // A card's imBack (Hero / List / Adaptive): a reply in this thread.
+        onSend: text => backend.sendThreadReply(activityPostView.channelId, activityPostView.rootId, "<p>" + String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>", "[]", "", false)
         // Add agent: the store for the thread's channel.
         onOpenAgentStore: (id, isChannel) => agentStore.show(activityPostView.channelId, true)
         // Another item's thread: nothing attached for one thread goes to
