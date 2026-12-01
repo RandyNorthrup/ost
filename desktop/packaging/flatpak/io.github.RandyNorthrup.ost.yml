@@ -27,8 +27,11 @@ command: ost-desktop
 # (org.kde.KGlobalSettings, org.kde.kconfig.notify,
 # com.canonical.AppMenu.Registrar).
 finish-args:
-  # Teams' service, its calls' media (TURN/UDP) and the Microsoft 365 web
-  # apps it embeds.
+  # Network: OST is a client of Microsoft's online service and does nothing
+  # without it: sign-in, chat and presence (HTTPS and the push WebSocket),
+  # calls and meetings (TURN and media over UDP/TCP to Microsoft's relays),
+  # and the Microsoft 365 web apps it embeds. Flatpak has no narrower
+  # network permission (no per-host rules).
   - --share=network
   # The window: Wayland, or X11 where there's no Wayland session (ipc: the
   # X server's shared memory, which X11 rendering needs).
@@ -54,15 +57,22 @@ finish-args:
   # them (cpal plays and records through PipeWire).
   - --filesystem=xdg-run/pipewire-0
   - --socket=pulseaudio
-  # Downloaded files go to Downloads without a dialog, as in Teams. Only
-  # that folder: nothing else of the home folder is visible.
+  # Downloads: files go to the Downloads folder without a dialog, as in
+  # Teams (a file, a picture, a clip, an attendance list). Only that
+  # folder: nothing else of the home folder is visible. The FileChooser
+  # portal can't replace it: it grants one file per dialog, so every
+  # download would ask first.
   - --filesystem=xdg-download
   # Notifications (the desktop's notification server, as notify-rust talks
   # to it).
   - --talk-name=org.freedesktop.Notifications
-  # The sign-in tokens are kept in the desktop keyring (Secret Service:
-  # GNOME Keyring, KWallet, KeePassXC), never in a file.
-  - --talk-name=org.freedesktop.secrets
+  # No Secret Service access (org.freedesktop.secrets, which would show the
+  # sandbox every app's secrets): the sign-in tokens are sealed in a file in
+  # the sandbox's config folder with a secret of OST's own from the Secret
+  # portal (org.freedesktop.portal.Secret, served by GNOME Keyring and
+  # KWallet, which needs no permission here). Without that portal the
+  # sign-in lasts until OST quits, unless Settings > Accounts' "Stay signed
+  # in without a keyring" is on.
   # The tray icon (StatusNotifierItem) and the launcher's unread badge.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=com.canonical.Unity

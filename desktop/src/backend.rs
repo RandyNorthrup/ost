@@ -8794,15 +8794,37 @@ fn web_storage_dirs() -> Vec<std::path::PathBuf> {
             .filter(|p| p.is_absolute())
             .or_else(|| home.as_ref().map(|h| h.join(fallback)))
     };
-    let name = web_storage_name();
-    [
-        base("XDG_DATA_HOME", ".local/share"),
-        base("XDG_CACHE_HOME", ".cache"),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|b| b.join("OST").join("QtWebEngine").join(&name))
-    .collect()
+    web_storage_dirs_in(
+        [
+            base("XDG_DATA_HOME", ".local/share"),
+            base("XDG_CACHE_HOME", ".cache"),
+        ],
+        &web_storage_name(),
+    )
+}
+
+/// The web profile `name`'s folders under these data and cache folders:
+/// exactly its own (another profile's name may start with this one's).
+fn web_storage_dirs_in(
+    bases: [Option<std::path::PathBuf>; 2],
+    name: &str,
+) -> Vec<std::path::PathBuf> {
+    bases
+        .into_iter()
+        .flatten()
+        .map(|b| b.join("OST").join("QtWebEngine").join(name))
+        .collect()
+}
+
+/// Delete these web storage folders (Qt WebEngine has closed them).
+fn remove_web_storage(dirs: &[std::path::PathBuf]) {
+    for dir in dirs {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => tracing::info!("signed out: removed web storage {}", dir.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::warn!("couldn't remove web storage {}: {e}", dir.display()),
+        }
+    }
 }
 
 /// The note sign-out leaves for the next start: wipe this profile's web
@@ -8813,21 +8835,18 @@ fn web_wipe_marker() -> Option<std::path::PathBuf> {
         .map(|d| d.join("wipe-web-storage"))
 }
 
-/// At start, before Qt WebEngine starts: after a sign-out, delete this
-/// profile's web storage (cookies, local storage, IndexedDB, cache and
-/// service workers of every embedded page: sign-in, apps, Loop, viewers),
-/// so the next sign-in starts clean.
+/// After a sign-out, delete this profile's web storage (cookies, local
+/// storage, IndexedDB, cache and service workers of every embedded page:
+/// sign-in, apps, Loop, viewers), so nothing of the account stays and the
+/// next sign-in starts clean. Called at start, before Qt WebEngine opens
+/// the profile (the restart after signing out of the only account), and
+/// again once the app has quit and Qt WebEngine has closed it (signing out
+/// of the first account while others stay signed in: its window closes).
 pub fn wipe_web_storage_if_signed_out() {
     let Some(marker) = web_wipe_marker().filter(|m| m.exists()) else {
         return;
     };
-    for dir in web_storage_dirs() {
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => tracing::info!("signed out: removed web storage {}", dir.display()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("couldn't remove web storage {}: {e}", dir.display()),
-        }
-    }
+    remove_web_storage(&web_storage_dirs());
     let _ = std::fs::remove_file(marker);
 }
 
@@ -37023,5 +37042,52 @@ mod dial_pad_tests {
         );
         assert_eq!(super::dial_pad_target("*11#").as_deref(), Some("*11#"));
         assert_eq!(super::dial_pad_target(" - () ").as_deref(), None);
+    }
+}
+
+#[cfg(test)]
+mod web_storage_tests {
+    use super::*;
+
+    fn folder(base: &std::path::Path, name: &str) -> std::path::PathBuf {
+        let d = base.join("OST").join("QtWebEngine").join(name);
+        std::fs::create_dir_all(d.join("Local Storage")).unwrap();
+        std::fs::write(d.join("Cookies"), b"x").unwrap();
+        d
+    }
+
+    #[test]
+    fn signing_out_removes_only_that_profiles_web_storage() {
+        let root = std::env::temp_dir().join(format!("ost-web-storage-{}", std::process::id()));
+        let (data, cache) = (root.join("data"), root.join("cache"));
+        // An added account ("ost-apps-a"), the first account ("ost-apps")
+        // and profiles whose names start the same way.
+        let mine = [folder(&data, "ost-apps-a"), folder(&cache, "ost-apps-a")];
+        let others = [
+            folder(&data, "ost-apps"),
+            folder(&data, "ost-apps-a-b"),
+            folder(&data, "ost-apps-ab"),
+            folder(&cache, "ost-apps-test2"),
+        ];
+        let dirs = web_storage_dirs_in([Some(data.clone()), Some(cache.clone())], "ost-apps-a");
+        assert_eq!(dirs, mine.to_vec());
+        remove_web_storage(&dirs);
+        for d in &mine {
+            assert!(!d.exists(), "{} stayed", d.display());
+        }
+        for d in &others {
+            assert!(d.join("Cookies").exists(), "{} went", d.display());
+        }
+        // Already gone: nothing to do, nothing fails.
+        remove_web_storage(&dirs);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_first_accounts_web_storage_is_its_own_folder() {
+        assert_eq!(
+            web_storage_dirs_in([Some("/d".into()), None], "ost-apps"),
+            vec![std::path::PathBuf::from("/d/OST/QtWebEngine/ost-apps")]
+        );
     }
 }

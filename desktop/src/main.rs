@@ -259,36 +259,42 @@ fn main() {
         .parent()
         .and_then(|d| std::fs::create_dir_all(d).ok())
         .and_then(|_| {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            // Owner-only, like the folder (an older log may have been
+            // made with the umask's mode).
+            let mut open = std::fs::OpenOptions::new();
+            open.create(true).write(true).mode(0o600);
             // Settings ▸ Privacy ▸ Extended diagnostics data: keep earlier
             // sessions' logs (Teams persists its logs past the in-memory
             // buffer); otherwise each start begins a fresh log.
-            if backend::extended_diagnostics() {
+            let f = if backend::extended_diagnostics() {
                 if std::fs::metadata(&log).is_ok_and(|m| m.len() > EXTENDED_LOG_LIMIT) {
                     let _ = std::fs::rename(&log, previous_log_path());
                 }
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&log)
-                    .ok()
+                open.append(true).open(&log).ok()
             } else {
                 let _ = std::fs::remove_file(previous_log_path());
-                std::fs::File::create(&log).ok()
-            }
+                open.truncate(true).open(&log).ok()
+            };
+            let f = f?;
+            let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
+            Some(f)
         });
     {
         use tracing_subscriber::prelude::*;
         let filter = || EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into());
-        // Both logs take tokens out of every line before it's written
-        // (teams_cli::feedback::scrub_secrets): logs never hold a token.
-        use teams_cli::feedback::Scrubbed;
+        // Both logs take credentials out of every line before it's written
+        // (teams_cli::redact): logs never hold a token. The file, kept on
+        // disk, also loses what identifies people (names, addresses, phone
+        // numbers, message text); the terminal's copy keeps them.
+        use teams_cli::redact::{Masked, Scrubbed};
         let stderr = tracing_subscriber::fmt::layer()
             .with_writer(Scrubbed(std::io::stderr))
             .with_filter(filter());
         let to_file = file.map(|f| {
             tracing_subscriber::fmt::layer()
                 .with_ansi(false)
-                .with_writer(Scrubbed(std::sync::Mutex::new(f)))
+                .with_writer(Masked(std::sync::Mutex::new(f)))
                 .with_filter(EnvFilter::new("info"))
         });
         tracing_subscriber::registry()
@@ -397,6 +403,10 @@ fn main() {
     // QML engine (windows, Backend and its callbacks) first, then the app.
     drop(engine);
     drop(app);
+    // The first account signed out while others stay signed in: its web
+    // storage goes now that Qt WebEngine has closed it (not at its next
+    // start, which may be a long time away).
+    backend::wipe_web_storage_if_signed_out();
     // An added account that signed out (or was refused) leaves nothing.
     backend::remove_profile_if_requested();
     // Quit: later launches start afresh.

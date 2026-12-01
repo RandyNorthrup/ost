@@ -43,10 +43,12 @@ libc = "0.2"
 [features]
 # The desktop test harness (docs/desktop.md "Test harness"): the
 # `--*-test` launch flags, positional capture paths, OST_QML_DIR and the
-# hooks that run caller-supplied JavaScript. For development and CI only;
-# release packages never enable it, and a build without it refuses those
-# flags at launch.
-test-harness = []
+# hooks that run caller-supplied JavaScript (HarnessScript.qml and the
+# QtTest checks, which build.rs leaves out otherwise), and the engine's
+# traffic-dump variables (teams-cli's dev-hooks). For development and CI
+# only; release packages never enable it, and a build without it refuses
+# those flags at launch.
+test-harness = ["teams-cli/dev-hooks"]
 
 [build-dependencies]
 cxx-qt-build = "0.10"

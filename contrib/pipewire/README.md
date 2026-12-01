@@ -26,9 +26,24 @@ PipeWire/WirePlumber:
   gateway's few calls to it (the same ones ModemManager's own policy allows
   everyone).
 - ModemManager takes that name at boot and never gives it up. If it runs
-  without a modem, the script stops and disables it after asking (`--yes`
-  skips the question; `--uninstall` undoes everything and enables it again).
-  With a modem it's left alone and the buttons stay unavailable.
+  without a modem, the script asks a separate question before stopping and
+  disabling it; only "y" there, or `--disable-modemmanager`, does it. `--yes`
+  answers the file changes only and leaves ModemManager alone. With a modem
+  it's never touched and the buttons stay unavailable.
+
+Nothing runs this for you: no package's install script, no OST start. It
+lists every change first (`--dry-run` lists and stops), asks before making
+any, and keeps what it changed in `~/.local/share/ost/hfp-calls/`.
+`sh install-hfp-calls.sh --uninstall` puts everything back: files it
+replaced are restored, the ones it added removed, and ModemManager enabled
+and started again if it was. By hand, the same is:
+
+```sh
+rm ~/.config/wireplumber/wireplumber.conf.d/ost-hfp-calls.conf
+sudo rm /etc/dbus-1/system.d/ost-hfp-calls.conf
+sudo systemctl enable --now ModemManager   # only if the setup disabled it
+systemctl --user restart wireplumber
+```
 
 OST holds the name only while it runs and has the headset's buttons (Teams'
 "Transfer controls to this app"). It shows its modem only to your user's

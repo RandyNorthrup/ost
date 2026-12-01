@@ -14,6 +14,26 @@ pub mod help;
 pub mod i18n;
 pub mod identity;
 pub mod models;
+pub mod redact;
 pub mod svg;
 pub mod trouter;
 pub mod tui;
+
+/// A developer-only environment variable: the protocol research aids that
+/// write traffic to disk (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`,
+/// `OST_DUMP_MIC`), print contacts (`OST_PICKER_DEBUG`) or send calls to
+/// another conversation service (`TEAMS_EPCONV_URL`). Read only in builds
+/// with the `dev-hooks` feature (the desktop's test-harness builds turn it
+/// on); release builds ignore them.
+pub fn dev_env(name: &str) -> Option<std::ffi::OsString> {
+    if cfg!(feature = "dev-hooks") {
+        std::env::var_os(name)
+    } else {
+        None
+    }
+}
+
+/// [`dev_env`] as text (None when it isn't UTF-8).
+pub fn dev_env_string(name: &str) -> Option<String> {
+    dev_env(name).and_then(|v| v.into_string().ok())
+}

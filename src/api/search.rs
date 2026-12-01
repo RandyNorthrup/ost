@@ -1239,7 +1239,7 @@ pub async fn zero_state_people(
         })
         .collect();
     tracing::debug!(people = ?seen, "zero-state suggestions");
-    if std::env::var_os("OST_PICKER_DEBUG").is_some() {
+    if crate::dev_env("OST_PICKER_DEBUG").is_some() {
         for s in reply["Groups"]
             .as_array()
             .into_iter()

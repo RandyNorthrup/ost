@@ -231,7 +231,7 @@ fn str_at(v: &serde_json::Value, pointer: &str) -> Option<String> {
 /// Developer aid: with `OST_TROUTER_DUMP_DIR` set, keep call SDP for
 /// protocol work (owner-only files; off by default).
 pub(crate) fn debug_dump(kind: &str, text: &str) {
-    let Some(dir) = std::env::var_os("OST_TROUTER_DUMP_DIR") else {
+    let Some(dir) = crate::dev_env("OST_TROUTER_DUMP_DIR") else {
         return;
     };
     let ts = std::time::SystemTime::now()

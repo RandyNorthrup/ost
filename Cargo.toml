@@ -92,8 +92,9 @@ ost-vfx = { path = "vfx", optional = true }
 # Its C API types (live bitrate changes).
 openh264-sys2 = { version = "0.9", optional = true }
 sdl2 = { version = "0.38", optional = true }
-# Screen sharing (ScreenCast portal) and cameras in the Flatpak (Camera portal).
-ashpd = { version = "0.14", optional = true, default-features = false, features = ["tokio", "screencast", "remote_desktop", "camera"] }
+# Screen sharing (ScreenCast portal), cameras in the Flatpak (Camera portal)
+# and, in the Flatpak, the key the sign-in is sealed with (Secret portal).
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "remote_desktop", "camera", "secret"] }
 pipewire = { version = "0.10", optional = true }
 
 [features]
@@ -102,10 +103,13 @@ default = []
 audio = ["cpal", "cpal/pipewire", "pipewire", "opus"]
 # Camera (PipeWire, the Camera portal in the Flatpak, V4L2 as the fallback)
 # and H.264 (the desktop app); video-capture adds the SDL viewer.
-video = ["v4l", "openh264", "openh264-sys2", "ost-vfx", "zune-jpeg", "pipewire", "ashpd"]
+video = ["v4l", "openh264", "openh264-sys2", "ost-vfx", "zune-jpeg", "pipewire"]
 video-capture = ["video", "sdl2"]
 # Sharing your screen in calls (Wayland/X11 through the desktop portal).
-screencast = ["video", "ashpd", "pipewire"]
+screencast = ["video", "pipewire"]
+# Protocol research aids that dump traffic or redirect calls (crate::dev_env).
+# Off in every release build; the desktop's test-harness feature turns it on.
+dev-hooks = []
 
 # openh264's YUV to RGB conversion runs per pixel; keep it fast in debug
 # builds too.

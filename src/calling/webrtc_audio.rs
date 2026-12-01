@@ -3014,7 +3014,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // OST_DUMP_RTP=<file>: every decrypted RTP packet of payload
                 // type OST_DUMP_RTP_PT (default 113, x-much2; a camera's H.264
                 // type works too), length-prefixed (protocol research).
-                if let Ok(path) = std::env::var("OST_DUMP_RTP") {
+                if let Some(path) = crate::dev_env_string("OST_DUMP_RTP") {
                     let want: u8 = std::env::var("OST_DUMP_RTP_PT")
                         .ok()
                         .and_then(|v| v.parse().ok())
@@ -3577,7 +3577,7 @@ fn dtls_handshake(
     ssl.export_keying_material(&mut km, "EXTRACTOR-dtls_srtp", None)?;
     // Diagnostics (OST_TROUTER_DUMP_DIR): both certificates, for working
     // out how a peer derives its end-to-end encryption numbers.
-    if std::env::var_os("OST_TROUTER_DUMP_DIR").is_some() {
+    if crate::dev_env("OST_TROUTER_DUMP_DIR").is_some() {
         let der = |c: Option<X509>| {
             c.and_then(|c| c.to_der().ok())
                 .map(|d| d.iter().map(|b| format!("{b:02x}")).collect::<String>())

@@ -601,7 +601,7 @@ pub fn better_together_endpoint() -> Option<(crate::api::better_together::Endpoi
 fn dump_frame(frame: &str) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
-    let Some(dir) = std::env::var_os("OST_TROUTER_DUMP_DIR") else {
+    let Some(dir) = crate::dev_env("OST_TROUTER_DUMP_DIR") else {
         return;
     };
     let n = N.fetch_add(1, Ordering::Relaxed);

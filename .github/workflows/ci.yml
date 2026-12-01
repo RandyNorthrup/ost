@@ -225,6 +225,22 @@ jobs:
             [ "$status" = 2 ] || { echo "::error::a release build accepted: $args"; exit 1; }
             echo "$out" | grep -q "unrecognized option" || { echo "::error::no refusal message for: $args"; exit 1; }
           done
+      # The harness's QML (the script runners that evaluate a run's
+      # JavaScript, the QtTest checks) isn't compiled into release builds:
+      # build.rs adds it only with the test-harness feature.
+      - name: Harness QML is left out
+        run: |
+          out=target/release/build
+          grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
+            || { echo "::error::found no QML module resource list to check"; exit 1; }
+          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
+               -e 'MenuKeysTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' $out/ost-desktop-*/out; then
+            echo "::error::a release build compiled the test harness's QML"; exit 1
+          fi
+          if grep -qa 'ost-harness-script' target/release/ost-desktop; then
+            echo "::error::the release binary holds HarnessScript.qml"; exit 1
+          fi
+          echo "no harness QML in the release build"
 
   # The Ubuntu 26.10 .deb as the release builds it (desktop/packaging/build-deb.sh
   # in ubuntu:26.10, against its Qt 6.11 and OpenSSL 4), then installed with apt

@@ -320,12 +320,12 @@ ost-desktop '<link>'` opens it in another account's.
 | --- | --- |
 | `OST_SYSTEM_FRAME=1` | Use the desktop's own window frame instead of Teams' title bar buttons. |
 | `OST_NO_KEYRING=1` | Don't use the system keyring: keep tokens in the config file (0600) instead (headless machines, CI). This is an explicit opt-in and weaker than the keyring; without it and without a keyring, tokens stay in memory only. A run of the same profile without the variable moves the file's tokens into the keyring; a run with it then reads them from there and puts them back in the file at its next save, so the profile stays signed in either way. |
-| `OST_DUMP_RTP=<file>` | Append every decrypted RTP packet of payload type `OST_DUMP_RTP_PT` (default 113, x-much2) to the file, length-prefixed (protocol research). `OST_OFFER_MUCH=1` offers x-much2 in meetings even with spatial audio off. |
-| `OST_TROUTER_DUMP_DIR=<dir>` | Write every push frame (and call SDP) there, owner-only. Frames contain message text and call links: for protocol work only. |
+| `OST_DUMP_RTP=<file>` | Test-harness builds only: append every decrypted RTP packet of payload type `OST_DUMP_RTP_PT` (default 113, x-much2) to the file, length-prefixed (protocol research). `OST_OFFER_MUCH=1` offers x-much2 in meetings even with spatial audio off. |
+| `OST_TROUTER_DUMP_DIR=<dir>` | Test-harness builds only: write every push frame (and call SDP) there, owner-only. Frames contain message text and call links: for protocol work only. |
 | `OST_VOICE_PROFILE_WAV=<file>` | Test-harness builds only: use that WAV as your voice profile's recording for Voice isolation instead of the Recognition service's (tests; e.g. `vfx/testdata/a_profile.wav`). Voice isolation's model is downloaded to `~/.cache/ost/models/` on first need and checked against its pinned SHA-256; until it's loaded, calls get standard noise suppression. |
 | `OST_MIC_DEVICE=<name>` / `OST_SPEAKER_DEVICE=<name>` | This instance's microphone / speaker, by the name Settings lists or a PipeWire node name (tests with several instances sharing one settings file: a remap-source fed with test speech, a null sink whose monitor records what the call plays). |
-| `OST_DUMP_MIC=<file>` | Write the processed microphone, as sent in calls (raw s16le mono), to that file (diagnostics). |
-| `RUST_LOG=info` | Engine and backend logging (to stderr). Logging is kept to shapes and states, not message text or tokens, and both the log file and stderr take tokens, cookies and signed-address parameters out of every line before writing it. |
+| `OST_DUMP_MIC=<file>` | Test-harness builds only: write the processed microphone, as sent in calls (raw s16le mono), to that file (diagnostics). |
+| `RUST_LOG=info` | Engine and backend logging (to stderr). Logging is kept to shapes and states, not message text or tokens. Both the log file and stderr take credentials out of every line before writing it (tokens, cookies, `Authorization` headers, secrets, signed-address parameters, meeting passcodes, sharing links; JSON fields by name, the rest by pattern, `teams_cli::redact`); the log file also loses e-mail addresses, phone numbers, names and message text. |
 | `QT_SCALE_FACTOR=1.5` | Qt's own scaling; used to line OST up with Teams captured at 150 %. |
 
 ## Keyboard shortcuts
@@ -353,9 +353,14 @@ cargo build -p ost-desktop --features test-harness
 A build without it refuses every harness flag and positional argument at
 launch (`unrecognized option`, exit status 2), takes only `--help`,
 `--version`, `--room` and Qt's own options, ignores `OST_QML_DIR`,
-`OST_CQF_ALWAYS` and `OST_VOICE_PROFILE_WAV`, and its script-running hooks
-(`--cal-page-steps`, `--loop-steps`) do nothing; CI checks a release build
-refuses them.
+`OST_CQF_ALWAYS`, `OST_VOICE_PROFILE_WAV` and the engine's traffic-dump
+variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`,
+`OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
+which `test-harness` turns on). The harness's own QML is left out of it
+altogether (`desktop/build.rs`): `HarnessScript.qml`, the only code that
+evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`), and the
+QtTest-driven checks (`KeysTest.qml` and the others). CI's "Release build
+refuses test-harness flags" job checks both on every pull request.
 
 With a first argument that is a PNG path, it captures itself there (and to
 `<path>-<step>.png` for multi-step tests) and quits; the flags pick what it
