@@ -36,6 +36,16 @@ pub(super) fn in_flatpak() -> bool {
         && Path::new("/.flatpak-info").exists()
 }
 
+/// What to tell someone whose sign-in is in the desktop keyring from an
+/// OST Flatpak up to 0.4.0, which kept it in the Secret Service: this
+/// sandbox can't read or remove that entry any more, so they sign in again
+/// and remove it on the host.
+pub(super) fn earlier_sign_in_note(service: &str, account: &str) -> String {
+    format!(
+        "Sign in again: this sign-in was kept in the desktop keyring by OST's Flatpak up to 0.4.0, which the sandbox no longer reaches (it now uses the Secret portal). Remove that copy with: secret-tool clear service {service} username {account}"
+    )
+}
+
 /// The app's secret from the portal, asked for once a run.
 fn app_secret() -> Option<&'static [u8]> {
     static SECRET: OnceLock<Option<Vec<u8>>> = OnceLock::new();
@@ -237,6 +247,14 @@ mod tests {
         assert_eq!(s.get().unwrap(), None);
         s.delete().unwrap();
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_earlier_flatpak_sign_in_is_named_for_removal() {
+        let note = earlier_sign_in_note("ost", "teams-tokens@io.github.RandyNorthrup.ost");
+        assert!(note.ends_with(
+            "secret-tool clear service ost username teams-tokens@io.github.RandyNorthrup.ost"
+        ));
     }
 
     #[test]

@@ -35,9 +35,10 @@ Follow-ups to a public review of 0.2.1 (TASK-0412):
 - The Flatpak no longer has access to the session's Secret Service
   (`--talk-name=org.freedesktop.secrets` is gone). It keeps the sign-in
   sealed with a secret of its own from the desktop's Secret portal
-  (GNOME Keyring, KWallet). After updating, the Flatpak may ask you to sign in
-  once more; the old keyring entry
-  (`teams-tokens@io.github.RandyNorthrup.ost`) can be deleted.
+  (GNOME Keyring, KWallet). After updating, sign in to the Flatpak once
+  more, then delete the old keyring entry, which the sandbox can no longer
+  reach: `secret-tool clear service ost username
+  teams-tokens@io.github.RandyNorthrup.ost` (the log names it too).
 - Logs redact JSON fields by name (any `…token`, `…secret` or `…password`
   key, `Authorization`, `sig`, `client_secret`…, also in JSON inside a
   string or in a body cut short), meeting passcodes, sharing links

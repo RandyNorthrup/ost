@@ -71,6 +71,12 @@ keeps the tokens sealed with it (AES-256 encrypted and authenticated) in
 `~/.var/app/io.github.RandyNorthrup.ost/config/teams-cli/tokens.sealed`
 (`profiles/<name>/tokens.sealed` for another account), readable only by
 you. A copy of that file is useless without the secret in your keyring.
+The Flatpak up to 0.4.0 kept the sign-in in the Secret Service instead; the
+sandbox can no longer reach that entry, so after updating you sign in again
+and remove the old copy yourself:
+`secret-tool clear service ost username teams-tokens@io.github.RandyNorthrup.ost`
+(or delete it in Seahorse or KWalletManager). OST's log names the command
+when it finds such a sign-in.
 
 Without a working keyring, OST keeps the tokens in memory only, and you
 sign in again the next time it starts; Settings ▸ Accounts and orgs says so.
