@@ -834,11 +834,19 @@ Rectangle {
     /// The compose box the recorder fills: the chat's own, or a message's
     /// edit box (Teams' edit box ▸ Actions and apps ▸ Record video clip).
     property Item clipBox: compose
+    /// The boxes whose clips are being rendered or stored (several reply
+    /// boxes can each be waiting for theirs, TASK-0420); a result goes to
+    /// the box whose clip it is.
+    property var clipWaiting: []
+    function clipWaitingFor(box) { if (box && root.clipWaiting.indexOf(box) < 0) root.clipWaiting = root.clipWaiting.concat([box]) }
+    function clipDone(box) { root.clipWaiting = root.clipWaiting.filter(b => b !== box) }
+    function clipBoxes() { return [root.clipBox || compose].concat(root.clipWaiting).filter(b => !!b && !!b.clip) }
     VideoClipRecorder {
         id: clipRecorder
         onFinished: clip => {
             const box = root.clipBox || compose
             box.clip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
+            root.clipWaitingFor(box)
             // An edited clip is made into one file first (Teams' recorder
             // does the same before it hands the clip over).
             if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
@@ -847,6 +855,7 @@ Rectangle {
     }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) {
+        root.clipDone(box)
         if (!box || !box.clip) return
         if (box.clip.path) backend.removeRecorderFile(box.clip.path)
         if (box.clip.spec) for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
@@ -855,16 +864,18 @@ Rectangle {
     function retryClip(box) {
         root.clipBox = box
         box.clip = Object.assign({}, box.clip, { uploading: true, error: "", rendering: !box.clip.path })
+        root.clipWaitingFor(box)
         if (box.clip.path) backend.videoClipUpload(root.clipChat, box.clip.path, box.clip.thumb)
         else backend.renderClip(JSON.stringify(box.clip.spec))
     }
     Connections {
         target: backend
         function onClipRendered(json) {
-            const box = root.clipBox || compose
-            if (!box.clip || !box.clip.rendering) return
+            // (The box waiting for a render: renders run one at a time.)
+            const box = root.clipBoxes().find(b => b.clip.rendering)
+            if (!box) return
             const r = JSON.parse(json)
-            if (r.error) { console.warn("CLIP render failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, rendering: false, error: r.error }); return }
+            if (r.error) { console.warn("CLIP render failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, rendering: false, error: r.error }); root.clipDone(box); return }
             // The parts' recordings are no longer needed.
             for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
             box.clip = Object.assign({}, box.clip, { rendering: false, path: r.path, duration: r.duration })
@@ -874,8 +885,9 @@ Rectangle {
     Connections {
         target: backend
         function onVideoClipUploaded(path, json) {
-            const box = root.clipBox || compose
-            if (!box.clip || box.clip.path !== path) return
+            const box = root.clipBoxes().find(b => b.clip.path === path)
+            if (!box) return
+            root.clipDone(box)
             const r = JSON.parse(json)
             if (r.error) { console.warn("CLIP upload failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, error: r.error }); return }
             box.clip = Object.assign({}, box.clip, { uploading: false, id: r.id, url: r.url })
@@ -6278,7 +6290,7 @@ Rectangle {
         mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
-        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); root.posting = false; if (root.draftChat) backend.setDraft(root.draftChat, "") }
+        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; if (root.draftChat) backend.setDraft(root.draftChat, "") }
         Connections {
             target: compose.editor
             function onTextChanged() { draftSave.restart() }
