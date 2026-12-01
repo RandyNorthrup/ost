@@ -83,7 +83,6 @@ Item {
     property string deeplinkState: ""
     property bool deeplinkBannerClosed: false
     onDeeplinkIdChanged: { deeplinkState = ""; deeplinkBannerClosed = false; Qt.callLater(resolveDeeplink) }
-    onThreadChanged: if (deeplinkId && (deeplinkState === "" || deeplinkState === "notfound")) Qt.callLater(resolveDeeplink)
     function resolveDeeplink() {
         if (!deeplinkId || chatThread || !post) return
         const m = thread.find(x => x.id === deeplinkId)
@@ -240,6 +239,8 @@ Item {
     onThreadChanged: {
         const ask = Array.from(new Set(thread.filter(m => !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in presences)).map(m => m.sender_mri)))
         if (ask.length) backend.loadPresences(JSON.stringify(ask))
+        // (A deep link resolves once its thread is there.)
+        if (deeplinkId && (deeplinkState === "" || deeplinkState === "notfound")) Qt.callLater(resolveDeeplink)
     }
     onPostChanged: {
         if (post && readAtOpen < 0) readAtOpen = Number(post.thread_read_to) || 0
