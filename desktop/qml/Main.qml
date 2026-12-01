@@ -9664,7 +9664,9 @@ Window {
     // deletes the reply, then the post (UNDO lines: the Undo buttons and
     // where they sit in the card; pictures undo-*), opens the post's view
     // (Activity's), and restores the reply and the post with their Undo
-    // buttons (RESTORED lines). Deletes only what it posted.
+    // buttons (RESTORED lines). Deletes only what it posted. --undo-only
+    // skips the @ part; --undo-restore=<id,…> first restores your messages
+    // an earlier run left deleted.
     Timer {
         running: Qt.application.arguments.indexOf("--undo-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
         interval: 2500; repeat: true
@@ -9673,6 +9675,7 @@ Window {
         property string threadsRoot: ""
         property string postId: ""
         property string replyId: ""
+        property var restore: ((Qt.application.arguments.find(a => a.startsWith("--undo-restore=")) || "").slice(15)).split(",").filter(s => /^[0-9]+$/.test(s))
         readonly property var postQueries: ["OST", "chan", "gen", "team", "test", "2"]
         readonly property var threadQueries: ["OST", "chan", "gen", "team", ""]
         function undoButtons(rootItem) {
@@ -9710,7 +9713,7 @@ Window {
                 return true
             }
             if (step > 400) { console.warn("UNDO timed out"); Qt.quit(); return }
-            if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step++; return }
+            if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step = Qt.application.arguments.indexOf("--undo-only") >= 0 ? 70 : 1; return }
             if (step === 1) { conversation.posting = true; step = 10; return }
             if (step >= 10 && step < 40) { if (ask(10, postQueries, conversation.composeForTest(), "posts")) { step++; return } conversation.posting = false; step = 40; return }
             if (step === 40) { backend.selectChat(threads.id, threads.name); step++; return }
@@ -9724,6 +9727,15 @@ Window {
             }
             if (step >= 50 && step < 70) { if (ask(50, threadQueries, followedChat.composeForTest(), "thread")) { step++; return } step = 70; return }
             if (step === 70) { quickView.threadPick = null; chatList.quickOpen = ""; backend.selectChat(ch.id, ch.name); waited = 0; step++; return }
+            // (--undo-restore=<id,…>: first restore what an earlier run left
+            // deleted, by id; ours only.)
+            if (step === 71 && restore.length) {
+                const shown = JSON.parse(backend.messagesJson || "[]")
+                if (!restore.every(id => shown.some(m => m.id === id)) && waited++ < 8) return
+                for (const id of restore) if (shown.some(m => m.id === id && m.deleted && m.mine)) backend.undoDeleteMessage(id)
+                console.warn("UNDO restore", JSON.stringify(restore.map(id => [id, shown.some(m => m.id === id && m.deleted && m.mine)])))
+                restore = []; return
+            }
             if (step === 71) { backend.sendChannelPost(ch.id, p("OST TEST 416 OST undo post"), "[]", ""); step++; return }
             if (step >= 72 && step < 90) {
                 const m = mine("OST TEST 416 OST undo post")
@@ -9746,7 +9758,14 @@ Window {
                 cp.repliesForTest(postId)
                 report("list both deleted", undoButtons(cp.undoRootForTest())); shot("undo-list-both")
                 rail.current = "activity"; activityView.selectedId = "t416"
-                window.activityPost = window.activityPostOf({ thread_id: ch.id, reply_chain: postId, message_id: postId })
+                window.activityPost = window.activityPostOf({ thread_id: ch.id, reply_chain: postId, message_id: "" })
+                waited = 0; step++; return
+            }
+            const inView = () => activityPostView.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
+            if (step === 116) {
+                const v = inView()
+                if (v.length < 2 && waited++ < 12) return
+                console.warn("UNDO post view", activityPostView.visible, JSON.stringify(v), JSON.stringify(activityPostView.stateForTest()))
                 step++; return
             }
             if (step === 118) {
@@ -9754,24 +9773,34 @@ Window {
                 report("post view both deleted", b); shot("undo-view-both")
                 const r = b.find(x => x.id === replyId)
                 if (r) r.item.restore()
+                waited = 0; step++; return
+            }
+            if (step === 119) {
+                const v = inView()
+                if (v.some(x => x[0] === replyId && x[1]) && waited++ < 8) return
+                console.warn("RESTORED reply (post view)", JSON.stringify(v))
                 step++; return
             }
             if (step === 121) {
-                const v = activityPostView.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
-                console.warn("RESTORED reply (post view)", JSON.stringify(v))
                 const b = undoButtons(activityPostView.undoRootForTest())
                 report("post view post deleted", b); shot("undo-view-reply-restored")
                 const q = b.find(x => x.id === postId)
                 if (q) q.item.restore()
+                waited = 0; step++; return
+            }
+            if (step === 122) {
+                const v = inView()
+                if (v.some(x => x[0] === postId && x[1]) && waited++ < 8) return
+                console.warn("RESTORED post (post view)", JSON.stringify(v))
                 step++; return
             }
             if (step === 124) {
-                const v = activityPostView.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
-                console.warn("RESTORED post (post view)", JSON.stringify(v)); shot("undo-view-restored")
+                shot("undo-view-restored")
                 window.activityPost = null; activityView.selectedId = ""; rail.current = "chat"
+                backend.selectChat(ch.id, ch.name)
                 step++; return
             }
-            if (step === 127) {
+            if (step === 128) {
                 const cp = conversation.channelPostsForTest()
                 const r = cp.repliesForTest(postId)
                 console.warn("RESTORED list", JSON.stringify(r ? [r.post && [r.post.id, !!r.post.deleted], r.replies.map(x => [x.id, !!x.deleted])] : null))

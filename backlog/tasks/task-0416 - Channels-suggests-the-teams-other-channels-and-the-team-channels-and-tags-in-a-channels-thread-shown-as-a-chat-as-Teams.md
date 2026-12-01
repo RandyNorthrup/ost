@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t416'
 created_date: '2026-12-01T10:18:00Z'
-updated_date: '2026-12-01T12:16:00Z'
+updated_date: '2026-12-01T12:44:00Z'
 labels:
   - channels
 dependencies: []
@@ -22,6 +22,15 @@ Found in TASK-0413 (2026-12-01, Teams desktop 26304 on winpc, OST Test Team). Ty
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Typing @ and a name in a channel's compose lists the team's matching channels (current first) after the team, as Teams desktop does, checked side by side
+- [ ] #1 Typing @ and a name in a channel's compose lists the team's matching channels after the team, in Teams desktop's order (General, then the team's channels as the service lists them), checked side by side
 - [ ] #2 A threads channel's thread shown as a chat (threads pane, Activity, Followed threads) suggests the team, channels and tags as Teams desktop does
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research Teams 26304 (winpc CDP, bundles): MentionsManagerTeamsChannels.getChannelsAndTeams and reduceChannelsBySearchQuery.
+2. Backend: api::channels::mention_channels (team thread: topics, spaceAdminSettings, General name; cached a minute), events request mentionChannels.
+3. ComposeBox: teamsAndChannels(q) in Teams' order and match rule; Conversation sets channelMention/teamMention for a threads channel's thread shown as a chat.
+4. Harness --undo-mention-test; live check against Teams on winpc; unit tests.
+<!-- SECTION:PLAN:END -->

@@ -191,10 +191,10 @@ Item {
         return false
     }
     /// The team, General and the team's other channels that match `q`, in
-    /// Teams' order (the team, General, then the team's channels as the
-    /// service lists them; at most 20). The team only from a standard
-    /// channel; "team" finds the team and "channel" the channel you're in
-    /// (Teams' aliases). A private or shared channel offers only itself.
+    /// Teams' order (the team, General, then the team's channels by id; at
+    /// most 20). The team only from a standard channel; "team" finds the
+    /// team and "channel" the channel you're in (Teams' aliases). A private
+    /// or shared channel offers only itself.
     function teamsAndChannels(q) {
         const t = root.teamMention, c = root.channelMention
         if (!q || !(t || c)) return []
@@ -213,7 +213,7 @@ Item {
                 const general = home ? home.team.channels.find(g => g.general) : null
                 all.push(ch(t.id, tc ? tc.general : (general ? general.name : qsTr("General"))))
                 // (Until the team's thread answers: its standard channels
-                // from the team list, by id, as the service orders them.)
+                // from the team list, by id, as Teams orders them.)
                 const others = tc ? tc.channels : home ? home.team.channels.filter(o => !o.general && !o.channel_type).map(o => ({ id: o.id, name: o.name })).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : []
                 for (const o of others) if (o.id !== t.id) all.push(ch(o.id, o.name))
             }

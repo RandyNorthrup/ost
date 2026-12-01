@@ -2192,7 +2192,9 @@ pub async fn mention_people(
 /// channelMention; an owner always may, and a missing or unreadable
 /// setting means no, as Teams parses it), General's name
 /// (`topicThreadTopic`, else "General") and the team's other channels
-/// (`topics`, without deleted ones, in the service's order).
+/// (`topics`, without deleted ones, by id: the chat service lists them
+/// as they were made, Teams' own copy of the thread by id, and it offers
+/// them in that order; OST Test Team on winpc, 2026-12-01).
 /// `{team, channel, general, channels: [{id, name}]}`.
 pub fn mention_channels_from(
     thread: &serde_json::Value,
@@ -2222,7 +2224,7 @@ pub fn mention_channels_from(
         .as_str()
         .and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(s).ok())
         .unwrap_or_default();
-    let channels: Vec<serde_json::Value> = topics
+    let mut channels: Vec<serde_json::Value> = topics
         .iter()
         .filter(|t| !t["isdeleted"].as_bool().unwrap_or(false))
         .filter_map(|t| {
@@ -2232,6 +2234,7 @@ pub fn mention_channels_from(
             }))
         })
         .collect();
+    channels.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     serde_json::json!({
         "team": allowed("teamMention"),
         "channel": allowed("channelMention"),
@@ -3212,14 +3215,15 @@ mod tests {
         assert_eq!(names, ["ost alpha", "OST Test 2", "OST Test 3"]);
     }
 
-    /// OST Test Team's thread as Teams' IndexedDB held it (winpc,
-    /// 2026-12-01): the channels come in `topics` order, deleted ones left
-    /// out; a member may mention the team and channels only where the
-    /// team's settings say so, an owner always.
+    /// OST Test Team's thread (winpc, 2026-12-01): the service lists its
+    /// channels as they were made (OST test channel, then OST threads
+    /// test); Teams offers them by id, deleted ones left out. A member may
+    /// mention the team and channels only where the team's settings say
+    /// so, an owner always.
     #[test]
     fn mention_channels_follow_the_team_thread() {
         let settings = r#"{"userSettings":{"teamMention":true,"channelMention":false}}"#;
-        let topics = r#"[{"id":"19:327@thread.tacv2","name":"OST threads test","isdeleted":false},{"id":"19:632@thread.tacv2","name":"OST test channel 3","isdeleted":true},{"id":"19:782@thread.tacv2","name":"OST test channel","isdeleted":false}]"#;
+        let topics = r#"[{"id":"19:782@thread.tacv2","name":"OST test channel","isdeleted":false},{"id":"19:632@thread.tacv2","name":"OST test channel 3","isdeleted":true},{"id":"19:327@thread.tacv2","name":"OST threads test","isdeleted":false}]"#;
         let thread = serde_json::json!({
             "id": "19:G@thread.tacv2",
             "properties": { "spaceAdminSettings": settings, "topics": topics, "topicThreadTopic": "General" },
