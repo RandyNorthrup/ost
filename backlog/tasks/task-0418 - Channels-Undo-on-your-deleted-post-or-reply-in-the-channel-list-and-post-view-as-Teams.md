@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t416'
 created_date: '2026-12-01T10:19:00Z'
-updated_date: '2026-12-01T14:06:00Z'
+updated_date: '2026-12-01T16:21:00Z'
 labels:
   - channels
 dependencies: []
@@ -52,6 +52,9 @@ Found in TASK-0410 (2026-12-01, Teams desktop 26304 on winpc). After ost-test1 d
 - Teams side (winpc, ost-test1 own messages "OST TEST 416 undo post" / "OST TEST 416 undo reply"): deleted and restored in the list and in the post view. Every delete was of my own messages, and all were restored.
 - Unit tests: undo_only_for_a_recent_delete_made_here, run on testpc1.
 - Not verified: the day limit (Teams' KE; unit-tested only); Undo across a restart (Teams keeps canBeUndeleted in its local store, while OST keeps it for the session, like its chats); Urgent and cross-posted posts (unit-tested only); the dark and high-contrast colours.
+
+- Rebased on TASK-0417 (#135), which keeps reply boxes outside the cards: rechecked live on testpc1. Undo beside the reply's and the post's tombstones in the list (245.1/144.7, 255.1/76, unchanged) and in the post view, and both restored.
+- The stray "OST TEST 416 OST undo reply" from an early harness run (client message id 1168586569365011003, under the post's client id 1904566942414603593) never reached the service: the chat service answered CONVERSATION_DELETED and it stayed as a failed send in testpc1's test3 outbox (~/.local/state/ost/outbox-test3.json), which OST showed under "Earlier post". Removed that one entry. Teams never showed it.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
