@@ -12,7 +12,12 @@ Text {
     property string messageId: ""
     /// Where the tombstone's text starts (the button follows its end).
     property real tombX: 0
-    x: tombX + tomb.advanceWidth + 2
+    /// The width from there to the end of the row. Narrower than the
+    /// tombstone and the button, the tombstone wraps beside the button
+    /// (Teams' row doesn't wrap): its host gives it `room - reserve`.
+    property real room: Infinity
+    readonly property real reserve: implicitWidth + 2
+    x: tombX + Math.min(tomb.advanceWidth, room - reserve) + 2
     text: qsTr("Undo")
     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
     font.underline: true

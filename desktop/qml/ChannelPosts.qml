@@ -615,7 +615,7 @@ Item {
                         readonly property real full: contentH
                         onFullChanged: if (card.post) root.seeMoreFull[card.post.id] = full
                         visible: postText.visible
-                        x: (card.tomb ? 58 : 18) + card.sx; y: card.tomb ? 76 : 64 + postHead.height; width: card.width - 18 - x
+                        x: (card.tomb ? 58 : 18) + card.sx; y: card.tomb ? 76 : 64 + postHead.height; width: card.width - 18 - x - (postUndo.visible ? postUndo.reserve : 0)
                         height: card.meeting ? 0 : !cut ? contentH : (open ? contentH : limit) + 20
                         Item {
                             width: parent.width
@@ -677,6 +677,8 @@ Item {
                     }
                     // Your post deleted here: Undo after the tombstone (TASK-0418).
                     UndoDeleteButton {
+                        id: postUndo
+                        room: card.width - 18 - postBody.x
                         visible: card.tomb && !postEdit.active && !root.selecting && card.post.undoable === true
                         tombX: postBody.x; y: postBody.y
                         messageId: card.post ? card.post.id : ""
@@ -921,7 +923,7 @@ Item {
                                     readonly property real full: contentH
                                     onFullChanged: root.seeMoreFull[rep.modelData.id] = full
                                     visible: !rep.editing
-                                    x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x
+                                    x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
                                     height: !cut ? contentH : (open ? contentH : limit) + 20
                                     Item {
                                         width: parent.width
@@ -962,6 +964,8 @@ Item {
                                 // Your reply deleted here: Undo after its
                                 // tombstone (TASK-0418).
                                 UndoDeleteButton {
+                                    id: repUndo
+                                    room: card.width - 20 - repBody.x
                                     visible: rep.tomb && !root.selecting && rep.modelData.undoable === true
                                     tombX: repBody.x; y: repBody.y
                                     messageId: rep.modelData.id

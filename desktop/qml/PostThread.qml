@@ -741,7 +741,7 @@ Item {
                         height: win.meetingPost ? 0 : implicitHeight
                         x: postItem.tomb ? 58 : postItem.cx
                         y: postItem.tomb ? 76 : 64 + (postSubject.visible ? postSubject.height : 0) + (meetingCard.visible ? meetingCard.height + 12 : 0)
-                        width: card.width - 18 - x
+                        width: card.width - 18 - x - (postUndo.visible ? postUndo.reserve : 0)
                         message: postItem.m
                         mark: win.markFor(postItem.m ? postItem.m.id : "")
                     }
@@ -751,6 +751,8 @@ Item {
                     }
                     // Your post deleted here: Undo after the tombstone (TASK-0418).
                     UndoDeleteButton {
+                        id: postUndo
+                        room: card.width - 18 - postBody.x
                         visible: postItem.tomb && postItem.m.undoable === true
                         tombX: postBody.x; y: postBody.y
                         messageId: postItem.m ? postItem.m.id : ""
@@ -969,13 +971,15 @@ Item {
                         PostBody {
                             id: repBody
                             visible: !rep.editing && !rep.callRow
-                            x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x
+                            x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
                             message: rep.modelData
                             mark: win.markFor(rep.modelData ? rep.modelData.id : "")
                         }
                         // Your reply deleted here: Undo after its tombstone
                         // (TASK-0418).
                         UndoDeleteButton {
+                            id: repUndo
+                            room: card.width - 20 - repBody.x
                             visible: rep.tomb && !win.selecting && rep.modelData.undoable === true
                             tombX: repBody.x; y: repBody.y
                             messageId: rep.modelData.id
