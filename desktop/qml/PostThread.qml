@@ -90,6 +90,7 @@ Item {
         const was = deeplinkState
         deeplinkState = !m ? "notfound" : m.deleted ? "deleted" : "shown"
         if (deeplinkState === "shown" && was !== "shown") centerOn(deeplinkId)
+        else if (deeplinkState !== "shown") centeredId = ""
         console.info("POSTVIEW deeplink", deeplinkId, deeplinkState)
     }
     readonly property string deeplinkBanner: deeplinkBannerClosed || chatThread ? ""
