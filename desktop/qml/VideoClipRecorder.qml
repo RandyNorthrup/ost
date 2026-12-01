@@ -304,7 +304,13 @@ Popup {
         }
     }
 
-    MediaDevices { id: devices }
+    /// The microphones (Settings > Devices' list, by name): the clip
+    /// records from the one picked here (micId), else this device's chosen
+    /// one, and never another (ClipFrames).
+    property var micList: []
+    function loadMics() {
+        micList = JSON.parse(backend.audioDevices()).inputs || []
+    }
     // ---- Effects (Stream's Backdrop and Effects menu; TASK-0137) ----
     ClipEffectsState { id: fx }
     ClipCatalog { id: catalog }
@@ -337,7 +343,7 @@ Popup {
     function loadCameras() {
         cameraList = JSON.parse(backend.videoDevices()).devices || []
     }
-    onOpenedChanged: if (opened) loadCameras()
+    onOpenedChanged: if (opened) { loadCameras(); loadMics() }
     /// The camera the menu checks: the one picked here, else the one open
     /// (Settings > Devices' one; none while it isn't there).
     readonly property string cameraShown: cameraId || camFeed.camera
@@ -904,12 +910,14 @@ Popup {
     }
     MenuPopup {
         id: micMenu
-        function popupAt(btn) { const p = btn.mapToItem(rec.contentItem, 0, 0); x = p.x; y = Math.max(8, p.y - height - 4); open() }
-        readonly property var mics: devices.audioInputs
-        items: [{ label: qsTr("None"), checked: !rec.micOn }].concat(mics.map(m => ({ label: m.description, checked: rec.micOn && (rec.micId ? m.id == rec.micId : m.isDefault) })))
+        // (The list as it is now: microphones come and go.)
+        function popupAt(btn) { rec.loadMics(); const p = btn.mapToItem(rec.contentItem, 0, 0); x = p.x; y = Math.max(8, p.y - height - 4); open() }
+        readonly property var mics: rec.micList
+        // Checked: the microphone recording (else the one picked).
+        items: [{ label: qsTr("None"), checked: !rec.micOn }].concat(mics.map(m => ({ label: m, checked: rec.micOn && m === (frames.micName || rec.micId) })))
         onPicked: i => {
             if (i === 0) rec.micOn = false
-            else { rec.micId = String(mics[i - 1].id); rec.micOn = true }
+            else { rec.micId = String(mics[i - 1]); rec.micOn = true }
         }
     }
     // Record again and Next, while recording.
@@ -1577,7 +1585,7 @@ Popup {
     function pickSongForTest(cat, idx) { pickSong(library[cat], library[cat].songs[idx]) }
     function musicPanelForTest(on) { musicPanel.visible = on }
     function screenFrameForTest() { const z = screenPreview.videoSink ? screenPreview.videoSink.videoSize : null; return z ? [z.width, z.height] : null }
-    function stateForTest() { return { stage: stage, cameraOn: cameraOn, micOn: micOn, recordedMs: recordedMs, clip: String(clipPath), segments: segments.length, frames: shots.length, screen: screenMode, audio: audioMode, thumb: thumbPath, cams: cameraList.map(c => c.name), camera: camFeed.camera, picture: camPreview.videoSink ? [camPreview.videoSink.videoSize.width, camPreview.videoSink.videoSize.height] : null, mics: devices.audioInputs.length, duration: player.duration, size: [clipW, clipH] } }
+    function stateForTest() { return { stage: stage, cameraOn: cameraOn, micOn: micOn, recordedMs: recordedMs, clip: String(clipPath), segments: segments.length, frames: shots.length, screen: screenMode, audio: audioMode, thumb: thumbPath, cams: cameraList.map(c => c.name), camera: camFeed.camera, picture: camPreview.videoSink ? [camPreview.videoSink.videoSize.width, camPreview.videoSink.videoSize.height] : null, mics: micList.length, mic: frames.micName, duration: player.duration, size: [clipW, clipH] } }
     function openCamMenuForTest() { camMenu.popupAt(camMenuBtn) }
     function openMicMenuForTest() { micMenu.popupAt(micMenuBtn) }
     function closeMenusForTest() { camMenu.close(); micMenu.close(); effectsMenu.close() }

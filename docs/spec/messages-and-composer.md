@@ -1298,7 +1298,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
 - **Tools** (51.3 tall, a 20 px icon over a 10 px label, centred):
   - Camera (59 wide, plus a 24 px settings chevron) and Mic (56 + 24), then Screen; then a separator and Backdrop, Script, Effects (Screen mode: Script, Draw, Effects).
   - Camera's menu: None, the cameras and Mirror video.
-  - Mic's menu: None and the microphones. Rows are 32 tall, 52 for two-line names.
+  - Mic's menu: None and the microphones (Settings > Devices' list). Rows are 32 tall, 52 for two-line names. The clip records from the microphone picked here, else OST_MIC_DEVICE's, else the one chosen in Settings > Devices (the system default only when none is named), never another; with the mic off no microphone opens and the clip's sound is silence.
 - **Recording:** "Start recording" (156.6 × 50, brand, round, a 4.67 white ring, at 321.7, 411) starts at once, with no countdown.
   - The pill: 211.3 × 60 at (294.3, 406), #D6D6D6 at 65 % with the white ring. It holds Stop and review (40, brand), Pause Video Recording / Resume (brand while paused), the time left of 5:00 (16 px) and, after a 30 px line, Record again.
   - Record again (32 × 31.3) sits at (16, 500.3) and "Next. Continue to review step." (brand) at (752, 500.3).
