@@ -2154,9 +2154,13 @@ pub async fn mention_people(
             .filter(|m| is_person_mri(m) && !m.eq_ignore_ascii_case(&me))
             .take(MENTION_ZERO_STATE)
             .collect();
+        if mris.is_empty() {
+            return Ok(Vec::new());
+        }
+        // (A failed profile read is an error, not an empty roster: the
+        // picker keeps no answer and asks again.)
         super::directory::short_profile_records(client, &mris)
-            .await
-            .unwrap_or_default()
+            .await?
             .iter()
             .filter_map(|r| {
                 Some((

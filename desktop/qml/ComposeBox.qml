@@ -2967,10 +2967,12 @@ Item {
             const found = q.length >= 2 && root.mentionDirectory ? (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
             // A channel's people (its roster thread's): the answer for what
             // is typed, or, while that is on its way, the last answer's
-            // people who still match.
+            // people who still match (only an answer for this roster: the
+            // box may have moved to another team's channel).
             const matches = p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q)
-            const fromChannel = !root.mentionRoster ? [] : root.rosterFound.key === root.rosterKey ? root.rosterFound.people
-                : root.rosterFound.people.filter(matches)
+            const last = root.rosterFound
+            const fromChannel = !root.mentionRoster || last.key.indexOf(root.mentionRoster + "|") !== 0 ? []
+                : last.key === root.rosterKey ? last.people : last.people.filter(matches)
             const out = []
             // Teams lists the people first, then the team, the channel and
             // tags (MentionsManager: users, teamsAndChannels, tags).

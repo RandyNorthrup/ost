@@ -950,7 +950,7 @@ Item {
                                     onLoaded: item.message = rep.modelData
                                 }
                                 ReactionSummary {
-                                    visible: !rep.editing && (rep.modelData.reactions || []).length > 0
+                                    visible: !rep.editing && !rep.tomb && (rep.modelData.reactions || []).length > 0
                                     x: 50; y: repBody.y + repBody.height + 8
                                     host: root.host
                                     messageId: rep.modelData.id
