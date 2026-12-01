@@ -386,7 +386,10 @@ fn main() {
     // covers every file in it, so a file added to or removed from qml/ (or
     // an asset folder below) reruns it too; a file's own entry only covers
     // edits to that file. Nothing writes into these folders while building,
-    // so a build that changes nothing leaves the script fresh.
+    // and what this script writes into OUT_DIR is rewritten only when it
+    // changes (write_if_changed), so a build that changes nothing leaves the
+    // script fresh. (cxx-qt-build's own watch of the whole crate folder is
+    // off: see crate_include_root below.)
     watch("qml");
     for file in qml.iter().chain(&singletons) {
         watch(file);
@@ -477,11 +480,10 @@ fn main() {
             .collect();
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"))
             .join("help_files.rs");
-        std::fs::write(
-            out,
-            format!("pub static FILES: &[(&str, &str)] = &[\n{list}];\n"),
-        )
-        .expect("help_files.rs");
+        write_if_changed(
+            &out,
+            format!("pub static FILES: &[(&str, &str)] = &[\n{list}];\n").as_bytes(),
+        );
     }
     resources.sort();
     let module = singletons.into_iter().fold(
@@ -507,7 +509,13 @@ fn main() {
     // Qt WebEngine comes with Qt's installation, or from a prefix of its own
     // (see webengine_apart).
     let webengine = webengine_apart();
+    // By default cxx-qt-build exports a crate's C++ headers and watches the
+    // whole crate folder for them. This crate has no headers, so that watch
+    // only made editing a test, a package file or anything else under
+    // desktop/ rerun this script (every QML file and the C++ again). The
+    // paths this script uses are watched one by one instead.
     let builder = CxxQtBuilder::new_qml_module(module)
+        .crate_include_root(None)
         .file("src/backend.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
@@ -620,6 +628,10 @@ fn bake_shaders() -> std::path::PathBuf {
         println!("cargo::rerun-if-changed={}", src.display());
         let name = format!("{}.qsb", src.file_name().unwrap().to_string_lossy());
         let dst = out.join(&name);
+        // Baked beside it first: the .qsb files are watched (through the
+        // .qrc), so rewriting one unchanged would rerun this script at
+        // every build.
+        let baked = out.join(format!("{name}.new"));
         let ok = std::process::Command::new(&qsb)
             .args([
                 "--glsl",
@@ -630,27 +642,39 @@ fn bake_shaders() -> std::path::PathBuf {
                 "12",
                 "-o",
             ])
-            .arg(&dst)
+            .arg(&baked)
             .arg(&src)
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
         assert!(ok, "qsb failed on {}", src.display());
+        write_if_changed(&dst, &std::fs::read(&baked).expect("baked shader"));
+        let _ = std::fs::remove_file(&baked);
         files.push(format!(
             "    <file alias=\"shaders/{name}\">{}</file>\n",
             dst.display()
         ));
     }
     let qrc = out.join("shaders.qrc");
-    std::fs::write(
+    write_if_changed(
         &qrc,
         format!(
             "<RCC>\n  <qresource prefix=\"/qt/qml/com/ost/desktop\">\n{}  </qresource>\n</RCC>\n",
             files.concat()
-        ),
-    )
-    .expect("shaders.qrc");
+        )
+        .as_bytes(),
+    );
     qrc
+}
+
+/// Write `path` only when its content differs, so its time stays put
+/// otherwise: cargo reruns this script when a watched path is newer than
+/// its last run, and rustc rebuilds the crate when an included file is.
+fn write_if_changed(path: &std::path::Path, contents: &[u8]) {
+    if std::fs::read(path).is_ok_and(|old| old == contents) {
+        return;
+    }
+    std::fs::write(path, contents).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
 }
 
 /// Qt's qmake -query values for `key`: from $QMAKE (as cxx-qt-build uses
