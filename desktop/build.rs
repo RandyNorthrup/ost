@@ -317,6 +317,8 @@ fn main() {
         "qml/CodeCard.qml",
         "qml/OdslCards.qml",
         "qml/PostBody.qml",
+        "qml/PostFiles.qml",
+        "qml/FileCardMenu.qml",
         "qml/ImageLightbox.qml",
         "qml/LoopCommandingSurface.qml",
         "qml/RecapCard.qml",

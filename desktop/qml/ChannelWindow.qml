@@ -250,6 +250,7 @@ Window {
         myName: backend.userName
         busy: win.messages.length === 0
         host: host
+        canOpenFiles: true
         onReply: (rootId, text) => backend.sendThreadReply(win.channelId, rootId, text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>"), "[]", "", false)
         onReact: (id, key, on) => backend.toggleReaction(id, key, on)
         posting: win.posting
@@ -304,6 +305,16 @@ Window {
         onCloseRequested: { compose.resetPost(); compose.clear(); win.posting = false }
         onCancelled: { quote = null; compose.resetPost(); win.posting = false }
     }
+
+    // A post's file card opens Teams' viewer over this window.
+    Connections { target: posts; function onOpenFileRequested(f) { fileViewer.show(f) } }
+    FileViewer {
+        id: fileViewer
+        z: 50
+        anchors { top: header.top; left: parent.left; right: parent.right; bottom: parent.bottom }
+        onMenuRequested: (f, anchor) => viewerMenu.openFor(f, anchor)
+    }
+    FileCardMenu { id: viewerMenu }
 
     /// Show a post (Chat with participants on one of its meetings).
     function showPost(id) { return posts.showPost(id) }

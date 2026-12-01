@@ -297,6 +297,10 @@ Item {
     signal clearReplies()
     /// A picture clicked: Teams' viewer on the message's pictures.
     signal openImage(var images, int index, var message)
+    /// A post's or reply's file card was opened: Teams' file viewer (when
+    /// `canOpenFiles`; else the browser opens it).
+    signal openFileRequested(var file)
+    property bool canOpenFiles: false
     /// The harness: types the text into the newest open reply box and sends it.
     signal askForTest(string text)
     onClearReplies: { for (const id of Object.keys(root.replyBoxes)) root.closeReply(id); replyStateForTest = "" }
@@ -893,7 +897,8 @@ Item {
                         onFullChanged: if (card.post) root.seeMoreFull[card.post.id] = full
                         visible: postText.visible
                         x: (card.tomb ? 58 : 18) + card.sx; y: card.tomb ? 76 : 64 + postHead.height; width: card.width - 18 - x - (postUndo.visible ? postUndo.reserve : 0)
-                        height: card.meeting ? 0 : !cut ? contentH : (open ? contentH : limit) + 20
+                        // (The files follow the text, outside "see more".)
+                        height: (card.meeting ? 0 : !cut ? contentH : (open ? contentH : limit) + 20) + postFiles.height
                         Item {
                             width: parent.width
                             height: postBody.cut && !postBody.open ? postBody.limit : postBody.contentH
@@ -919,9 +924,18 @@ Item {
                         SeeMoreLink {
                             id: postLink
                             visible: postBody.cut
-                            y: parent.height - 20
+                            y: parent.height - postFiles.height - 20
                             expanded: postBody.open
                             onToggled: root.toggleSeeMore(card.post.id, postLink)
+                        }
+                        // Its files (Teams' file-attachment-grid).
+                        PostFiles {
+                            id: postFiles
+                            y: parent.height - height
+                            width: parent.width
+                            files: card.post && !card.meeting ? card.post.files || [] : []
+                            canOpenInViewer: root.canOpenFiles
+                            onOpenFileRequested: f => root.openFileRequested(f)
                         }
                     }
                     // A bot's suggested actions ("@agent") and its like /
@@ -1201,7 +1215,7 @@ Item {
                                     onFullChanged: root.seeMoreFull[rep.modelData.id] = full
                                     visible: !rep.editing
                                     x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
-                                    height: !cut ? contentH : (open ? contentH : limit) + 20
+                                    height: (!cut ? contentH : (open ? contentH : limit) + 20) + repFiles.height
                                     Item {
                                         width: parent.width
                                         height: repBody.cut && !repBody.open ? repBody.limit : repBody.contentH
@@ -1226,9 +1240,17 @@ Item {
                                     SeeMoreLink {
                                         id: repLink
                                         visible: repBody.cut
-                                        y: parent.height - 20
+                                        y: parent.height - repFiles.height - 20
                                         expanded: repBody.open
                                         onToggled: root.toggleSeeMore(rep.modelData.id, repLink)
+                                    }
+                                    PostFiles {
+                                        id: repFiles
+                                        y: parent.height - height
+                                        width: parent.width
+                                        files: rep.modelData.files || []
+                                        canOpenInViewer: root.canOpenFiles
+                                        onOpenFileRequested: f => root.openFileRequested(f)
                                     }
                                 }
                                 Loader {

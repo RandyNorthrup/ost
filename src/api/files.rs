@@ -1,7 +1,8 @@
 //! Files in chats, as Teams does them: the sender uploads to their own
 //! OneDrive ("Microsoft Teams Chat Files"), shares the file with the chat's
 //! members, and posts the message with a `properties.files` record. The
-//! record format here mirrors what the Teams desktop client sends.
+//! record format here mirrors what the Teams desktop client sends. (A
+//! channel's files go to the channel's folder: `channel_upload`.)
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -187,7 +188,9 @@ pub(crate) fn seg(s: &str) -> String {
 }
 
 /// Upload a file to your Teams chat files, share it with the chat's other
-/// members, and return the `properties.files` entry for the message.
+/// members, and return the `properties.files` entry for the message. In a
+/// channel the file goes to the channel's folder instead
+/// ([`super::channel_upload`]), as Teams does.
 pub async fn upload_for_chat(
     client: &TeamsClient,
     chat_id: &str,
@@ -212,6 +215,11 @@ pub async fn upload_for_chat(
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
     let bytes = std::fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    // A channel keeps its files in its own folder in the team's library,
+    // which its members already reach (Teams shares it with no one).
+    if let Some(channel) = super::channel_upload::channel_of(chat_id) {
+        return super::channel_upload::upload_for_channel(client, channel, &name, &bytes).await;
+    }
     let item_path = format!("/me/drive/root:/{}/{}:", seg(CHAT_FILES_FOLDER), seg(&name));
     let item: serde_json::Value = if bytes.len() <= SIMPLE_UPLOAD_MAX {
         client
@@ -657,6 +665,9 @@ pub async fn thumbnail(client: &TeamsClient, url: &str) -> Result<Option<Vec<u8>
 /// Graph's address for a file's c960x540 thumbnail, from its link.
 pub fn thumbnail_path(url: &str) -> String {
     use base64::Engine;
+    // (A channel file's record names it with its spaces as they are; Teams
+    // encodes them, "Shared%20Documents", before making the share token.)
+    let url = url.replace(' ', "%20");
     let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
     format!("/shares/u!{token}/driveItem/thumbnails/0/c960x540/content")
 }

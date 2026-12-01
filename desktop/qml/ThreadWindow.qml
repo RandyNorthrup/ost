@@ -50,5 +50,15 @@ Window {
         onAgentStoreRequested: id => win.agentStoreRequested(id)
         onJoinMeeting: (url, title) => win.joinMeeting(url, title)
         onOpenMeetingDetails: (url, start) => win.openMeetingDetails(url, start)
+        // A file card opens Teams' viewer over this window.
+        canOpenFiles: true
+        onOpenFileRequested: f => fileViewer.show(f)
     }
+    FileViewer {
+        id: fileViewer
+        z: 50
+        anchors { top: titleRow.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        onMenuRequested: (f, anchor) => viewerMenu.openFor(f, anchor)
+    }
+    FileCardMenu { id: viewerMenu }
 }
