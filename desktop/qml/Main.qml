@@ -10301,7 +10301,7 @@ Window {
                 if (step === 2) cp.openReplyForTest(post)
                 else if (step === 3) { const b = box(); b.scheduleAt = b.nextEight() + (b.nextEight() - Date.now() < 3600000 ? 86400000 : 0); b.insertText(wtext) }
                 else if (step === 4) box().trySubmit()
-                else if (step === 5) { rec.tw = conversation.openThreadWindow({ id: post }); rec.cw = window.openChannelWindow(channel.id); conversation.openPostView(post) }
+                else if (step === 5) { rec.tw = conversation.openThreadWindow({ id: post }); rec.cw = window.openChannelWindow(channel.id); rec.cw.height = 1000; conversation.openPostView(post) }
                 else if (!draft) {
                     const s = ours()
                     if (!s.length) { if (waited++ > 30) { log("SC none"); Qt.quit() } ; return }
