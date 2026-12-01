@@ -9657,7 +9657,7 @@ Window {
     }
 
     // --reply-compose-test --shots=<dir> [--reply-channel=<name>]
-    // [--reply-send [--reply-file=<path>]] (TASK-0417): a posts channel's
+    // [--reply-send [--reply-file=<path>] [--reply-picture=<png>]] (TASK-0417): a posts channel's
     // Reply in thread (OST Test Team > "OST test channel 2" by default) on
     // its newest post: REPLY lines with the row's geometry (closed, open,
     // formatting bar), its tools, the @ picker's rows ("@", "@OST"), two
@@ -9732,6 +9732,9 @@ Window {
                     b.pickMentionForTest(0)
                     const f = arg("--reply-file")
                     if (f) b.files = [f]
+                    // A pasted picture (uploaded to the media store first).
+                    const pic = arg("--reply-picture")
+                    if (pic) b.pictureForTest(pic, 64, 64)
                 },
                 () => { log("before-send", post); shot("before-send") },
                 () => { sentAt = String(Date.now()); box(post).trySubmit() },
@@ -20906,6 +20909,7 @@ Window {
         w.manageTeamMembers.connect(id => window.openManageTeam(id, "members"))
         w.openAgentStore.connect(id => agentStore.show(id, true))
         w.openAppDetails.connect(id => appDetails.show(id))
+        w.getMoreApps.connect(() => { window.raise(); window.requestActivate(); window.manageTeamId = ""; rail.current = "add" })
         w.openMeeting.connect(m => { window.raise(); window.requestActivate(); window.openChannelMeeting(m, w.teamId) })
         // Chat with participants: the meeting's conversation (a channel
         // meeting's is its post, which the window shows).

@@ -38,6 +38,8 @@ Window {
     signal manageTeamMembers(string teamId)
     signal openAgentStore(string channelId)
     signal openAppDetails(string appId)
+    /// Get more apps (a reply box's Actions and apps): Apps in the main window.
+    signal getMoreApps()
     /// A meeting from the window's Meetings pane: its page in Calendar.
     signal openMeeting(var meeting)
     /// Chat with participants from the Meetings pane.
@@ -259,6 +261,12 @@ Window {
         // post's conversation opens in a window of its own.
         onOpenReplies: rootId => win.openThread({ id: rootId, root_id: rootId })
         onAgentStoreRequested: id => win.openAgentStore(id)
+        // A reply box's Actions and apps (this window has no app panel for
+        // an app's commands, as its own compose box).
+        onGetMoreAppsRequested: win.getMoreApps()
+        onAppDetailsRequested: id => win.openAppDetails(id)
+        // (Its reply boxes name the channel in @.)
+        channelName: win.channelName
     }
 
     // A new post.

@@ -84,10 +84,11 @@ Item {
     function openEmojiFor(box) { emojiTarget = box; emojiPicker.parent = box; emojiPicker.open() }
     // The fun picker's picks go into the box it was opened from: GIFs and
     // stickers as pictures, emoticons as Teams' inline emoticons (as text
-    // where the box sends plain text).
+    // where the box sends plain text). A box that sends its pictures too
+    // (a post's reply box: acceptsMedia) takes them as the default box does.
     function insertPicked(m) {
         const box = root.emojiTarget || root.defaultBox
-        if (box === root.defaultBox) box.insertMedia(m)
+        if (box === root.defaultBox || box.acceptsMedia === true) box.insertMedia(m)
         else if (m.kind === "emoji") box.insertText(m.unicode)
     }
     // Teams' per-user reaction limit (217146, enableMultipleReactionsPerUser).

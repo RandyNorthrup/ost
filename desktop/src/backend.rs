@@ -2977,6 +2977,7 @@ pub mod qobject {
             root_id: &QString,
             paths: &QString,
             editor_html: &QString,
+            media_json: &QString,
         );
         /// Reply in a thread window: the compose's rich text, media and
         /// quote, sent to "<channel>;messageid=<post>".
@@ -23558,6 +23559,26 @@ impl qobject::Backend {
         }
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // Pasted pictures and captioned stickers go to the media store first.
+        let (html_in, quote_in) = (editor_html.to_string(), quote_json.to_string());
+        let (channel_in, root_in) = (channel.clone(), root.clone());
+        if self.as_mut().upload_compose_pictures(
+            channel.clone(),
+            media.clone(),
+            move |this, media| {
+                let json = serde_json::to_string(&media).unwrap_or_default();
+                this.send_thread_reply(
+                    &QString::from(channel_in.as_str()),
+                    &QString::from(root_in.as_str()),
+                    &QString::from(html_in.as_str()),
+                    &QString::from(json.as_str()),
+                    &QString::from(quote_in.as_str()),
+                    also_channel,
+                );
+            },
+        ) {
+            return;
+        }
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         if html.trim().is_empty() {
@@ -23579,7 +23600,7 @@ impl qobject::Backend {
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
         let thread = format!("{channel};messageid={root}");
-        let mut o = self.outgoing(
+        let mut o = self.as_mut().outgoing(
             &thread,
             thread.clone(),
             html,
@@ -23588,6 +23609,9 @@ impl qobject::Backend {
             String::new(),
         );
         o.shared_in_main = also_channel;
+        // (Its pasted pictures, as Teams lists them.)
+        o.ams_references = std::mem::take(&mut self.as_mut().rust_mut().next_ams_refs);
+        o.blur_hash = std::mem::take(&mut self.as_mut().rust_mut().next_blur_hash);
         let _rt = runtime().enter();
         outbox().submit(o);
     }
@@ -36242,7 +36266,7 @@ impl qobject::Backend {
             chat_id,
             paths,
             &QString::default(),
-            Some(html),
+            Some((html, Vec::new())),
         );
     }
 
@@ -36267,13 +36291,15 @@ impl qobject::Backend {
     }
 
     /// Files into a post's thread with the reply box's formatted text (its
-    /// mentions too), as Teams' Reply in thread sends them.
+    /// mentions, emoticons and pictures too), as Teams' Reply in thread
+    /// sends them.
     pub fn send_thread_files_html(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         channel_id: &QString,
         root_id: &QString,
         paths: &QString,
         editor_html: &QString,
+        media_json: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
         if !channel.ends_with("@thread.tacv2")
@@ -36282,13 +36308,38 @@ impl qobject::Backend {
         {
             return;
         }
+        let media: Vec<api::messages::ComposeMedia> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // Pasted pictures and captioned stickers go to the media store first.
+        let (paths_in, html_in) = (paths.to_string(), editor_html.to_string());
+        let (channel_in, root_in) = (channel.clone(), root.clone());
+        if self.as_mut().upload_compose_pictures(
+            channel.clone(),
+            media.clone(),
+            move |this, media| {
+                let json = serde_json::to_string(&media).unwrap_or_default();
+                this.send_thread_files_html(
+                    &QString::from(channel_in.as_str()),
+                    &QString::from(root_in.as_str()),
+                    &QString::from(paths_in.as_str()),
+                    &QString::from(html_in.as_str()),
+                    &QString::from(json.as_str()),
+                );
+            },
+        ) {
+            return;
+        }
+        // (A message with files carries its pictures in its HTML only; the
+        // references set for them mustn't go with the next message.)
+        self.as_mut().rust_mut().next_ams_refs.clear();
+        self.as_mut().rust_mut().next_blur_hash.clear();
         let thread = format!("{channel};messageid={root}");
         self.send_files_in(
             channel,
             thread,
             paths,
             &QString::default(),
-            Some(editor_html.to_string()),
+            Some((editor_html.to_string(), media)),
         );
     }
 
@@ -36300,21 +36351,23 @@ impl qobject::Backend {
         conversation: String,
         paths: &QString,
         text: &QString,
-        editor_html: Option<String>,
+        editor_html: Option<(String, Vec<api::messages::ComposeMedia>)>,
     ) {
         let text = text.to_string();
         // Formatted text (the compose box's HTML) goes as Teams HTML, with
         // its mentions and the delivery option set for this message.
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
-        let rich = editor_html.filter(|h| !h.trim().is_empty()).map(|h| {
-            let (html, mentions) = api::messages::teams_html_with_media(&h, &[]);
-            let mentions = if mentions.is_empty() {
-                String::new()
-            } else {
-                serde_json::to_string(&mentions).unwrap_or_default()
-            };
-            (html, mentions)
-        });
+        let rich = editor_html
+            .filter(|(h, _)| !h.trim().is_empty())
+            .map(|(h, media)| {
+                let (html, mentions) = api::messages::teams_html_with_media(&h, &media);
+                let mentions = if mentions.is_empty() {
+                    String::new()
+                } else {
+                    serde_json::to_string(&mentions).unwrap_or_default()
+                };
+                (html, mentions)
+            });
         // Each line is a local path (file:// tolerated) or, for a file
         // picked from OneDrive or SharePoint, "cloud:" and its CloudFile.
         #[allow(
@@ -36453,56 +36506,95 @@ impl qobject::Backend {
         self.send_rich_media(editor_html, &QString::default());
     }
 
-    pub fn send_rich_media(self: Pin<&mut Self>, editor_html: &QString, media_json: &QString) {
-        let mut media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
-        // Captioned stickers are pictures we drew, and pasted pictures are
-        // the clipboard's: upload them to AMS first.
-        if media
-            .iter()
-            .any(|m| (m.kind == "image" || m.kind == "pasted") && m.id.is_empty())
-        {
-            let chat_id = self.rust().current_chat_id.to_string();
-            let editor_html = editor_html.to_string();
-            let qt = self.qt_thread();
-            runtime().spawn(async move {
-                let result = async {
-                    let client = TeamsClient::new().await?;
-                    let base = client.ams_url().context("No media store address")?;
-                    let mut hashes = Vec::new();
-                    for m in media.iter_mut().filter(|m| (m.kind == "image" || m.kind == "pasted") && m.id.is_empty()) {
-                        let path = m.path.trim_start_matches("file://").to_string();
-                        let bytes = std::fs::read(&path).context("Reading the picture")?;
-                        m.file_size = bytes.len() as u64;
-                        let pasted = m.kind == "pasted";
-                        let id = client.ams_upload_image(&chat_id, bytes, if pasted { "image.png" } else { "sticker.png" }).await?;
-                        m.url = format!("{base}/v1/objects/{id}/views/imgo");
-                        if pasted && let Some(h) = picture_blur_hash(&path) {
-                            hashes.push((h, id.clone()));
-                        }
-                        m.id = id;
-                        let _ = std::fs::remove_file(&path);
+    /// Captioned stickers are pictures we drew, and pasted pictures are the
+    /// clipboard's: they go to the media store (for `chat_id`) before the
+    /// message. When the box holds any, they are uploaded and `then` runs
+    /// with them resolved (Teams' amsreferences and BlurHash set for the
+    /// next message), and this answers true; else false and the caller
+    /// sends at once.
+    fn upload_compose_pictures<F>(
+        self: Pin<&mut Self>,
+        chat_id: String,
+        mut media: Vec<api::messages::ComposeMedia>,
+        then: F,
+    ) -> bool
+    where
+        F: FnOnce(Pin<&mut Self>, Vec<api::messages::ComposeMedia>) + Send + 'static,
+    {
+        let pending = |m: &api::messages::ComposeMedia| {
+            (m.kind == "image" || m.kind == "pasted") && m.id.is_empty()
+        };
+        if !media.iter().any(pending) {
+            return false;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let base = client.ams_url().context("No media store address")?;
+                let mut hashes = Vec::new();
+                for m in media.iter_mut().filter(|m| pending(&**m)) {
+                    let path = m.path.trim_start_matches("file://").to_string();
+                    let bytes = std::fs::read(&path).context("Reading the picture")?;
+                    m.file_size = bytes.len() as u64;
+                    let pasted = m.kind == "pasted";
+                    let id = client
+                        .ams_upload_image(
+                            &chat_id,
+                            bytes,
+                            if pasted { "image.png" } else { "sticker.png" },
+                        )
+                        .await?;
+                    m.url = format!("{base}/v1/objects/{id}/views/imgo");
+                    if pasted && let Some(h) = picture_blur_hash(&path) {
+                        hashes.push((h, id.clone()));
                     }
-                    anyhow::Ok((media, hashes))
+                    m.id = id;
+                    let _ = std::fs::remove_file(&path);
                 }
-                .await;
-                let _ = qt.queue(move |mut this| match result {
-                    Ok((media, hashes)) => {
-                        // Teams lists the pasted pictures in amsreferences
-                        // with their BlurHash.
-                        let pasted: Vec<String> = media.iter().filter(|m| m.kind == "pasted").map(|m| m.id.clone()).collect();
-                        if !pasted.is_empty() {
-                            this.as_mut().rust_mut().next_ams_refs = pasted;
-                            this.as_mut().rust_mut().next_blur_hash = hashes;
-                        }
-                        let json = serde_json::to_string(&media.iter().map(|m| json!({"src": m.src, "kind": m.kind, "id": m.id, "title": m.title, "unicode": m.unicode, "url": m.url, "width": m.width, "height": m.height, "file_size": m.file_size})).collect::<Vec<_>>()).unwrap_or_default();
-                        this.as_mut().send_rich_media(&QString::from(editor_html.as_str()), &QString::from(json.as_str()));
+                anyhow::Ok((media, hashes))
+            }
+            .await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok((media, hashes)) => {
+                    // Teams lists the pasted pictures in amsreferences
+                    // with their BlurHash.
+                    let pasted: Vec<String> = media
+                        .iter()
+                        .filter(|m| m.kind == "pasted")
+                        .map(|m| m.id.clone())
+                        .collect();
+                    if !pasted.is_empty() {
+                        this.as_mut().rust_mut().next_ams_refs = pasted;
+                        this.as_mut().rust_mut().next_blur_hash = hashes;
                     }
-                    Err(e) => this.as_mut().set_status_text(QString::from(
-                        tr("Couldn't send the picture: %1").replace("%1", &short_error(&e)).as_str(),
-                    )),
-                });
+                    then(this, media);
+                }
+                Err(e) => this.as_mut().set_status_text(QString::from(
+                    tr("Couldn't send the picture: %1")
+                        .replace("%1", &short_error(&e))
+                        .as_str(),
+                )),
             });
+        });
+        true
+    }
+
+    pub fn send_rich_media(mut self: Pin<&mut Self>, editor_html: &QString, media_json: &QString) {
+        let media: Vec<api::messages::ComposeMedia> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let chat_id = self.rust().current_chat_id.to_string();
+        let html_in = editor_html.to_string();
+        if self
+            .as_mut()
+            .upload_compose_pictures(chat_id, media.clone(), move |this, media| {
+                let json = serde_json::to_string(&media).unwrap_or_default();
+                this.send_rich_media(
+                    &QString::from(html_in.as_str()),
+                    &QString::from(json.as_str()),
+                );
+            })
+        {
             return;
         }
         let (html, mentions) =
