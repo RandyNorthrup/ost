@@ -2235,11 +2235,19 @@ pub fn mention_channels_from(
         })
         .collect();
     channels.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    // A shared channel's access to its owning team (channelCapabilities'
+    // hasOwningTeamAccess; null when the thread doesn't say): without it
+    // Teams leaves out the Team Owners tag (MentionsManagerTags, TASK-0422).
+    let owning_team_access = props["channelCapabilities"]
+        .as_str()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|c| c["hasOwningTeamAccess"].as_bool());
     serde_json::json!({
         "team": allowed("teamMention"),
         "channel": allowed("channelMention"),
         "general": general,
         "channels": channels,
+        "owningTeamAccess": owning_team_access,
     })
 }
 
@@ -3240,6 +3248,12 @@ mod tests {
             .map(|c| c["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["OST threads test", "OST test channel"]);
+        assert!(v["owningTeamAccess"].is_null());
+        let shared = serde_json::json!({ "properties": { "channelCapabilities": r#"{"hasOwningTeamAccess":false}"# } });
+        assert_eq!(
+            super::mention_channels_from(&shared, "8:orgid:me", false)["owningTeamAccess"],
+            false
+        );
         // An owner (by the thread's roles, or the team list's) may.
         assert_eq!(
             super::mention_channels_from(&thread, "8:orgid:boss", false)["channel"],
