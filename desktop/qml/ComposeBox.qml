@@ -112,7 +112,24 @@ Item {
     readonly property real subjectRowH: threadSubject && formatting && !post ? 55.7 : 0
     property bool deliveryOptions: true
     property bool urgentAllowed: true
+    /// Urgent among the delivery options (not in a channel reply: Teams
+    /// offers Standard and Important there, winpc 2026-12-01).
+    property bool urgentOffered: true
+    /// A post's reply box (measured on winpc 2026-12-01, TASK-0420): the
+    /// + menu, delivery options and Schedule message open from one place,
+    /// their left edge 220.7 left of the + button's centre, their bottom on
+    /// its top (kept 8 inside the window).
+    property bool replyPopups: false
+    function replyPopupX(anchor, w) {
+        if (!anchor || !Overlay.overlay) return 0
+        const c = anchor.mapToItem(Overlay.overlay, anchor.width / 2, 0).x
+        return Math.max(8, Math.min(Overlay.overlay.width - w - 8, c - 220.7))
+    }
     signal scheduleMeetingRequested()
+    /// A channel reply's + menu: Teams' Meet Now (a meeting in the post's thread)
+    /// in place of Schedule meeting (TASK-0420).
+    property bool meetNowInReply: false
+    signal meetNowRequested()
     // People who can be @mentioned here (the chat's members): [{mri, name, mail}].
     property var mentionables: []
     // Whether the picker also searches the directory (1:1 chats and
@@ -1702,7 +1719,8 @@ Item {
                 mode: "compose"
                 live: !!shown
                 loopKey: shown ? shown.key : ""
-                conversation: String(root.chatId || backend.currentChatId)
+                // (A thread's box makes it in its channel's folder.)
+                conversation: String(root.chatId || backend.currentChatId).split(";messageid=")[0]
                 componentUrl: shown ? shown.url : ""
                 name: shown && shown.title ? shown.title : qsTr("Loop paragraph")
                 description: shown ? shown.description : ""
@@ -2043,7 +2061,9 @@ Item {
         // (Also while editing a sent message: Teams' edit box keeps Write
         // with Copilot, its popover over the edit box, measured 2026-11-23.)
         { id: "open-compose-copilot", icon: "pen-sparkle-20", label: qsTr("Write with Copilot") + " (Alt+A)", hidden: root.textOnly || !root.copilotAllowed || root.personal, pressed: copilotPopover.opened },
-        { id: "popup-semo", icon: "loop-page-20", label: qsTr("Loop components"), hidden: root.editing || root.textOnly || !root.loopAllowed, pressed: !!root.loop },
+        // (Off while the message is scheduled: Teams greys it, winpc
+        // 2026-12-01, TASK-0420.)
+        { id: "popup-semo", icon: "loop-page-20", label: qsTr("Loop components"), hidden: root.editing || root.textOnly || !root.loopAllowed, pressed: !!root.loop, disabled: root.scheduleAt > 0 && !root.loop },
         { id: "message-extension-flyout-command", icon: "add-20", label: qsTr("Actions and apps"), hidden: root.textOnly }
     ].filter(t => !t.hidden)
     /// This box can send a Loop component (the main compose box).
@@ -2060,10 +2080,13 @@ Item {
         // (Read again once the chat list has come: Teams' settings are in
         // by then.)
         if (!backend.chatsJson) return false
+        // (A channel's from the channels settings, as Teams' `W`: a
+        // ChannelMessage reads Channels' fluid, TASK-0420.)
+        const channel = String(root.chatId || backend.currentChatId).indexOf("@thread.tacv2") >= 0
         let f = {}
-        try { f = JSON.parse(backend.ecsSetting("messaging", "fluid") || "{}") } catch (e) {}
+        try { f = JSON.parse(backend.ecsSetting(channel ? "channels" : "messaging", "fluid") || "{}") } catch (e) {}
         if ((f.composeEnabledComponents || []).indexOf("paragraph") < 0) return false
-        return String(root.chatId || backend.currentChatId).indexOf("@thread.tacv2") < 0 || f.composeInChannelEnabled === true
+        return !channel || f.composeInChannelEnabled === true
     }
     /// The compose Loop component: {key, url (its link once made), driveId,
     /// itemId, description, title, linking}.
@@ -2284,6 +2307,7 @@ Item {
             label: modelData.label
             pressedState: !!modelData.pressed
             accent: modelData.id === "send" && !root.editing && !!modelData.ready
+            disabled: !!modelData.disabled
             onClicked: root.toolClicked(modelData.id, tbd)
         }
     }
@@ -2422,6 +2446,58 @@ Item {
                 : ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(t) >= 0 ? "video" : "genericfile"
         return "ft-" + k + "-32"
     }
+    /// Send the box as a reply in a post's thread, as Teams' reply compose
+    /// does (TASK-0417, TASK-0420): its text, mentions and pictures, its
+    /// quote, `files` (lines for sendThreadFilesHtml), its link preview or
+    /// app card, its delivery option, Loop component, scheduled time and
+    /// recorded clip (`alsoChannel`: a Threads reply sent to the channel
+    /// too). A clip still being stored holds it (false; Teams
+    /// shows "Processing..." until then). The box is cleared after (its
+    /// quote is the caller's to drop: it may be bound).
+    function sendAsReply(channel, rootId, files, alsoChannel) {
+        if (root.clip && !root.clip.id) return false
+        const text = root.plainText().trim()
+        const media = root.mediaInUse()
+        const html = text || media.length ? root.formattedText() : ""
+        const quote = root.quote ? JSON.stringify(root.quote) : ""
+        const loopJson = root.loopForSend()
+        const plain = !files.length && !root.clip
+        backend.setNextUrlPreview(plain ? root.previewForSend() : "")
+        backend.setNextAppCard(plain ? root.appCardForSend() : "")
+        backend.setNextImportance(root.importance)
+        // (Not with files, as the channel's own box.)
+        backend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
+        if (root.clip) {
+            const c = root.clip
+            backend.setNextLoop(loopJson)
+            backend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
+            // (Its files go after it, on their own.)
+            if (files.length) backend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+        } else if (files.length) {
+            backend.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
+            // (The file message can't carry it: a Loop component goes after
+            // the files, on its own, as from the channel's box.)
+            if (loopJson) {
+                backend.setNextLoop(loopJson)
+                backend.sendThreadReply(channel, rootId, "", "[]", "", false)
+            }
+        } else {
+            backend.setNextLoop(loopJson)
+            backend.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
+        }
+        // (They went with this reply only.)
+        backend.setNextLoop("")
+        backend.setNextSchedule("")
+        backend.setNextImportance("")
+        // The component is the message's now: Teams names its file.
+        if (root.loop) root.loopSent()
+        root.clip = null
+        root.clear()
+        root.importance = ""
+        root.scheduleAt = 0
+        root.formatting = false
+        return true
+    }
     function trySubmit() {
         // Teams runs its checks even on an empty box (Send and Enter both
         // show "Please type a message to continue.", measured 2026-11-16).
@@ -2549,15 +2625,16 @@ Item {
         property string label
         property bool pressedState: false
         property bool accent: false
+        property bool disabled: false
         signal clicked()
         width: 32; height: 32
         FluentIcon {
             anchors.centerIn: parent; size: 20
-            name: tbHover.hovered || tb.pressedState ? tb.icon.replace(/-filled$/, "") + "-filled" : tb.icon
-            color: tbHover.hovered || tb.pressedState || tb.accent ? theme.brand : theme.textStrong
+            name: !tb.disabled && (tbHover.hovered || tb.pressedState) ? tb.icon.replace(/-filled$/, "") + "-filled" : tb.icon
+            color: tb.disabled ? theme.disabled : tbHover.hovered || tb.pressedState || tb.accent ? theme.brand : theme.textStrong
         }
-        HoverHandler { id: tbHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: tb.clicked() }
+        HoverHandler { id: tbHover; cursorShape: tb.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
+        TapHandler { enabled: !tb.disabled; onTapped: tb.clicked() }
         ToolTip {
             visible: tbHover.hovered; delay: 500
             y: -height - 4; padding: 8
@@ -2591,8 +2668,9 @@ Item {
         // (A post's edit: centred over the button, measured 2026-11-24.)
         x: !anchorItem ? 0 : plain && root.post ? anchorItem.mapToItem(Overlay.overlay, 0, 0).x + (anchorItem.width - width) / 2
             : plain ? anchorItem.mapToItem(Overlay.overlay, 0, 0).x + anchorItem.width - 2.7 - width
+            : root.replyPopups ? root.replyPopupX(anchorItem, width)
             : Math.min(Overlay.overlay.width - width - 8, anchorItem.mapToItem(Overlay.overlay, 0, 0).x + anchorItem.width - width)
-        y: anchorItem ? anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - (plain ? 0 : 8) : 0
+        y: anchorItem ? anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - (plain || root.replyPopups ? 0 : 8) : 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         onOpened: { search.text = ""; listFlick.contentY = 0; if (!plain) { search.forceActiveFocus(); root.loadComposeApps() } }
@@ -2607,8 +2685,10 @@ Item {
             { key: "loop", label: qsTr("Collaborate with Loop"), icon: "loop-page-20", hidden: !root.editing || !root.loopAllowed || !!root.loop || !!root.editLoop },
             { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing },
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20", hidden: !root.deliveryOptions },
-            { key: "meeting", label: qsTr("Schedule meeting"), icon: "calendar-add-20", hidden: root.editing || root.post },
+            { key: "meeting", label: qsTr("Schedule meeting"), icon: "calendar-add-20", hidden: root.editing || root.post || root.meetNowInReply },
             { key: "clip", label: qsTr("Record video clip"), icon: "video-clip-20", hidden: !root.canRecordClip },
+            // A channel reply's (Teams' enableChannelMeetNowInPostReply).
+            { key: "meetnow", label: qsTr("Meet Now"), icon: "video-20", hidden: !root.meetNowInReply || root.editing },
             // A channel post's (new or edited; Teams' enableCrossPost, not
             // when scheduled).
             { key: "permissions", label: qsTr("Change permissions"), icon: "options-20", hidden: !root.post },
@@ -2659,6 +2739,7 @@ Item {
                             else if (parent.modelData.key === "format") { root.formatting = !root.formatting; input.forceActiveFocus() }
                             else if (parent.modelData.key === "schedule") schedulePopup.openFor(plusFlyout.anchorItem, false)
                             else if (parent.modelData.key === "clip") root.recordClipRequested()
+                            else if (parent.modelData.key === "meetnow") root.meetNowRequested()
                             else if (parent.modelData.key === "permissions") root.openPostMenu(permissionMenu, plusFlyout.anchorItem)
                             else if (parent.modelData.key === "crosspost") root.openPostMenu(postInMenu, plusFlyout.anchorItem)
                             else root.scheduleMeetingRequested()
@@ -2910,8 +2991,8 @@ Item {
             slot = at.getHours() * 2 + (at.getMinutes() >= 30 ? 1 : 0)
             schedulePopup.changing = changing
             const p = anchor.mapToItem(Overlay.overlay, anchor.width, 0)
-            x = Math.min(Overlay.overlay.width - width - 8, p.x + 8 - width)
-            y = Math.max(8, p.y - height - 4)
+            x = root.replyPopups ? root.replyPopupX(anchor, width) : Math.min(Overlay.overlay.width - width - 8, p.x + 8 - width)
+            y = Math.max(8, p.y - height - (root.replyPopups ? 0 : 4))
             open()
         }
         readonly property bool today: { const n = new Date(); return day.getFullYear() === n.getFullYear() && day.getMonth() === n.getMonth() && day.getDate() === n.getDate() }
@@ -2975,10 +3056,11 @@ Item {
         // (In an edit, measured 2026-11-23: Standard and Important only,
         // 217.3 x 113.3, right on top of the button from its left edge,
         // kept 16.7 inside the window.)
-        width: root.editing ? 217.3 : 317.3; height: root.editing ? 113.3 : 161.3; padding: 0
+        width: root.editing ? 217.3 : 317.3; height: root.editing || !root.urgentOffered ? 113.3 : 161.3; padding: 0
         x: !anchorItem ? 0 : root.editing ? Math.min(Overlay.overlay.width - width - 16.7, anchorItem.mapToItem(Overlay.overlay, 0, 0).x)
+            : root.replyPopups ? root.replyPopupX(anchorItem, width)
             : Math.min(Overlay.overlay.width - width - 8, anchorItem.mapToItem(Overlay.overlay, 0, 0).x + anchorItem.width - width + 50)
-        y: anchorItem ? anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - (root.editing ? 0 : 8) : 0
+        y: anchorItem ? anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - (root.editing || root.replyPopups ? 0 : 8) : 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         Column {
@@ -2988,7 +3070,7 @@ Item {
                     { key: "", title: qsTr("Standard"), desc: qsTr("Message will be sent as usual"), icon: "chat-20", color: "", name: qsTr("Standard Message Delivery") },
                     { key: "high", title: qsTr("Important"), desc: qsTr("Message will be marked as important"), icon: "important-20", color: "#C4314B", name: qsTr("Mark message as important") },
                     { key: "urgent", title: qsTr("Urgent"), desc: root.urgentAllowed ? qsTr("Recipients notified every %1 min for %2 min", "", 1).arg(2).arg(20) : qsTr("Unavailable in chats with more than 20 people"), icon: "alert-urgent-20", color: "#C4314B", name: qsTr("Mark message as urgent and repeatedly notify recipients every %1 minutes for %2 minutes", "", 1).arg(2).arg(20) }
-                ].filter(o => !root.editing || o.key !== "urgent")
+                ].filter(o => (!root.editing && root.urgentOffered) || o.key !== "urgent")
                 Rectangle {
                     id: opt
                     required property var modelData

@@ -534,16 +534,22 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
         }
         body["crossPostChannels"] = serde_json::json!([]);
     }
-    // A Threads-layout reply also sent to the channel (measured on winpc
-    // 2026-11-10): the post fields, isSharedInMain, and the thread it's in.
-    if o.shared_in_main
-        && let Some((_, root)) = o.conversation_id.split_once(";messageid=")
+    // A channel reply (measured on winpc 2026-12-01, Teams 26304, "OST TEST
+    // 420"): the channel as its conversation, the post fields, and the
+    // thread it's in (replyChainId); the drafts service delivers a
+    // scheduled reply by these. A Threads-layout reply also sent to the
+    // channel (2026-11-10) adds isSharedInMain.
+    if let Some((channel, root)) = o.conversation_id.split_once(";messageid=")
+        && channel.ends_with("@thread.tacv2")
     {
+        body["conversationid"] = channel.into();
         let p = &mut body["properties"];
         p["subject"] = "".into();
         p["title"] = "".into();
         p["policyViolation"] = serde_json::Value::Null;
-        p["isSharedInMain"] = true.into();
+        if o.shared_in_main {
+            p["isSharedInMain"] = true.into();
+        }
         body["replyChainId"] = root.into();
         body["crossPostChannels"] = serde_json::json!([]);
     }
@@ -1390,6 +1396,24 @@ mod tests {
         assert_eq!(b["crossPostChannels"], serde_json::json!([]));
         assert_eq!(b["properties"]["subject"], "");
         assert!(b.get("postType").is_none(), "a reply is not a post");
+        // Any channel reply, as Teams sends it ("OST TEST 420"): the channel
+        // as its conversation (the link keeps the thread), its thread,
+        // the post fields, and not shared in the channel.
+        let reply = Outgoing {
+            shared_in_main: false,
+            ..shared.clone()
+        };
+        let b = post_body(&reply);
+        assert_eq!(b["conversationid"], "19:c@thread.tacv2");
+        assert_eq!(
+            b["conversationLink"],
+            "blah/19:c@thread.tacv2;messageid=1794312901896"
+        );
+        assert_eq!(b["replyChainId"], "1794312901896");
+        assert_eq!(b["crossPostChannels"], serde_json::json!([]));
+        assert_eq!(b["properties"]["title"], "");
+        assert_eq!(b["properties"]["policyViolation"], serde_json::Value::Null);
+        assert!(b["properties"].get("isSharedInMain").is_none());
         // A new message in a Threads-layout channel ("OST TEST 85").
         let root = Outgoing {
             conversation_id: "19:c@thread.tacv2".into(),

@@ -1108,7 +1108,19 @@ Item {
         anchors.leftMargin: win.inPane ? Math.max(28, win.cardX - 12) : 28; anchors.rightMargin: win.paneW + (win.inPane ? Math.max(30, win.cardX - 12) : 30)
         anchors.bottomMargin: 8.7 // its box 26.7 above the bottom (the hint row is 18)
         placeholder: qsTr("Reply in thread")
-        deliveryOptions: false
+        // Teams' reply compose (winpc 2026-12-01, TASK-0420): Loop
+        // components, and the + menu's Schedule message, Set delivery
+        // options (Standard and Important), Record video clip (where this
+        // view's host records clips) and Meet Now.
+        chatTitle: win.channelName
+        scheduleAllowed: true
+        urgentOffered: false
+        meetNowInReply: backend.callState === "" && typeof window !== "undefined" && !!window.replyMeetNow
+        onMeetNowRequested: window.replyMeetNow(win.channelId, win.channelName, win.rootId)
+        canRecordClip: win.canRecordClip
+        onRecordClipRequested: win.recordClipRequested(compose)
+        onClipRemoved: win.clipDropRequested(compose)
+        onClipRetry: win.clipRetryRequested(compose)
         mentionDirectory: false
         mentionChannel: win.channelId
         channelMention: ({ id: win.channelId, name: win.channelName })
@@ -1140,6 +1152,12 @@ Item {
         Component.onCompleted: if (!win.inPane) focusEditor()
     }
     signal agentStoreRequested(string channelId)
+    /// Record video clip in the reply box: the view's host has the
+    /// recorder (the channel's post view), and fills the box it's given.
+    property bool canRecordClip: false
+    signal recordClipRequested(Item box)
+    signal clipDropRequested(Item box)
+    signal clipRetryRequested(Item box)
     property var pendingFiles: []
     CloudAttach {
         id: cloudAttach
@@ -1157,15 +1175,14 @@ Item {
     }
     function cloudAttachForTest() { return cloudAttach }
     function send() {
-        if (win.pendingFiles.length || cloudAttach.hasFiles) {
-            backend.sendThreadFiles(channelId, rootId, win.pendingFiles.concat(cloudAttach.lines()).join("\n"), compose.plainText())
-            win.pendingFiles = []
-            cloudAttach.clear()
-        } else {
-            backend.sendThreadReply(channelId, rootId, compose.formattedText(), JSON.stringify(compose.mediaInUse()), compose.quote ? JSON.stringify(compose.quote) : "", false)
-        }
+        // The box's text and pictures, quote, files, link preview or app
+        // card, delivery option, Loop component, scheduled time and clip,
+        // as Teams' reply compose sends them (TASK-0420). (A clip still
+        // being stored holds it.)
+        if (!compose.sendAsReply(channelId, rootId, win.pendingFiles.concat(cloudAttach.lines()))) return
         compose.quote = null
-        compose.clear()
+        win.pendingFiles = []
+        cloudAttach.clear()
     }
     FileDialog {
         id: filePicker

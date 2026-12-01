@@ -24,6 +24,12 @@ Item {
     property bool canRecordClip: false
     signal recordClipRequestedFor(Item box)
     function recordClipFor(box) { recordClipRequestedFor(box) }
+    /// A box's clip taken out (its recordings deleted), or its upload tried
+    /// again (a channel reply's box, TASK-0420).
+    signal clipDropRequestedFor(Item box)
+    signal clipRetryRequestedFor(Item box)
+    function dropClipFor(box) { clipDropRequestedFor(box) }
+    function retryClipFor(box) { clipRetryRequestedFor(box) }
     /// The conversation's id (Share to Outlook), and whether it is your
     /// notes-to-self chat.
     property string chatId: backend.currentChatId

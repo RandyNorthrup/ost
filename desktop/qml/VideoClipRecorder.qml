@@ -1564,6 +1564,7 @@ Popup {
     function pauseForTest() { enginePause(); stage = "paused"; frameTimer.stop() }
     function resumeForTest() { engineResume(); stage = "recording"; frameTimer.start() }
     function continueForTest() { finishClip() }
+    function micsForTest() { return devices.audioInputs.map(d => ({ id: String(d.id), name: d.description, isDefault: d.isDefault })) }
     function editForTest() { return { segments: segments.map(sg => ({ start: sg.start, end: sg.end, length: sg.length })), selected: selected, playhead: playhead, total: total, canSplit: canSplit, music: music, trimming: trimming } }
     function teleprompterForTest(on, text, play) { teleprompter.visible = on; if (text !== undefined) { script = text; promptArea.load(text) } if (play !== undefined) teleprompter.playing = play; return { visible: teleprompter.visible, playing: teleprompter.playing, word: teleprompter.word, words: teleprompter.words.length, fontSize: promptSettings.fontSize, speed: promptSettings.speed, contentY: promptRead.contentY } }
     function toggleSpeed(on) { speedPop.x = speedBtn.mapToItem(teleprompter, 0, 0).x; speedPop.visible = on }

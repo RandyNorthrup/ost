@@ -17,3 +17,14 @@ channels and tags. Press **Enter** to send (**Shift+Enter** starts a new
 line). You can leave a reply half written and come back to it; press
 **Esc** in an empty box, or **Discard** with formatting open, to close it.
 Followed threads show in **Chat ▸ Followed threads**.
+
+A reply can also carry more, as a message can:
+
+- **Loop components** puts a Loop paragraph in the reply. It's saved in the
+  channel's files and everyone in the channel can edit it.
+- **Actions and apps** (**+**) ▸ **Schedule message** sends the reply later.
+  It waits at the end of the thread ("Sending on …") until then, and you can
+  edit it or delete it from there.
+- **+** ▸ **Set delivery options** marks the reply **Important**.
+- **+** ▸ **Record video clip** records a clip and sends it in the reply.
+- **+** ▸ **Meet Now** starts a meeting in the post's thread.

@@ -123,6 +123,9 @@ Window {
     property bool meetNow: false
     /// The channel a Meet now starts in.
     property string meetChannel: ""
+    /// A channel reply's Meet Now: the post whose thread the meeting goes
+    /// in (TASK-0420), else empty.
+    property string meetRoot: ""
     signal join(bool micOn, bool withAudio, bool cameraOn)
     signal cancelled()
     /// "Preview as Attendee" (a town hall's organizer or presenter).
@@ -217,10 +220,10 @@ Window {
     color: theme.pane
     title: qsTr("Meeting join | %1").arg(subject)
 
-    function openMeetNow(channel, subj) {
+    function openMeetNow(channel, subj, rootId) {
         fromLink = false; accountsDialog.close()
         companion = false; transfer = false
-        meetNow = true; meetChannel = channel; joinUrl = ""; subject = subj; createdSubject = subj
+        meetNow = true; meetChannel = channel; meetRoot = rootId || ""; joinUrl = ""; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
         findRooms()
@@ -238,7 +241,7 @@ Window {
     function openMeetNowLink(url, subj) {
         fromLink = false; accountsDialog.close()
         companion = false; transfer = false
-        meetNow = true; meetChannel = ""; joinUrl = url; subject = subj; createdSubject = subj
+        meetNow = true; meetChannel = ""; meetRoot = ""; joinUrl = url; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
@@ -262,7 +265,7 @@ Window {
     /// Join now joins with the audio chosen, then our other devices leave.
     property bool transfer: false
     function openFor(url, subj, start, end) {
-        meetNow = false; meetChannel = ""; titleFromDetails = false; fromLink = false
+        meetNow = false; meetChannel = ""; meetRoot = ""; titleFromDetails = false; fromLink = false
         accountsDialog.close()
         joinUrl = url; subject = subj
         startTime = start ? new Date(start) : new Date()

@@ -4624,16 +4624,28 @@ pub async fn start_group_call(
     start(thread_id, Target::Group(kind), cancel).await
 }
 
-/// Start a meeting in a channel now (Teams' channel Meet now).
+/// Start a meeting in a channel now (Teams' channel Meet now), or, from a
+/// post's reply compose (Meet Now, `reply_root` the post), in that post's
+/// thread: Teams keys that meeting by the post (its coordinates' messageId
+/// and rootMessageId, `intentFromMeetupParameters`).
 pub async fn start_channel_meeting(
     channel_id: &str,
     subject: &str,
+    reply_root: Option<&str>,
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
     if !(channel_id.starts_with("19:") && channel_id.ends_with("@thread.tacv2")) {
         bail!("Not a channel");
     }
-    start(channel_id, Target::ChannelMeeting(subject), cancel).await
+    if reply_root.is_some_and(|r| r.is_empty() || !r.bytes().all(|b| b.is_ascii_digit())) {
+        bail!("Not a post");
+    }
+    start(
+        channel_id,
+        Target::ChannelMeeting(subject, reply_root),
+        cancel,
+    )
+    .await
 }
 
 /// Teams' test call (Settings ▸ Devices ▸ Make a test call), as Teams'
@@ -4721,8 +4733,9 @@ enum Target<'a> {
     /// The same meeting joined preheated (pre-join), with the callback tag
     /// to use.
     MeetingPreheat(&'a MeetingLink, &'a str),
-    /// A new meeting in a channel (Meet now), with this title.
-    ChannelMeeting(&'a str),
+    /// A new meeting in a channel (Meet now), with this title; in this
+    /// post's thread when given (a reply's Meet Now).
+    ChannelMeeting(&'a str, Option<&'a str>),
     /// Teams' test call with the Echo bot.
     Echo,
 }
@@ -4955,8 +4968,16 @@ async fn start_tagged(
             )
             .await?
         }
-        Target::ChannelMeeting(subject) => {
-            signaling::create_channel_meeting(&http, &epconv_url, &params, &offer, subject).await?
+        Target::ChannelMeeting(subject, reply_root) => {
+            signaling::create_channel_meeting(
+                &http,
+                &epconv_url,
+                &params,
+                &offer,
+                subject,
+                reply_root,
+            )
+            .await?
         }
         Target::Echo => {
             let created = signaling::create_echo_call(&http, &epconv_url, &params, &offer).await?;
