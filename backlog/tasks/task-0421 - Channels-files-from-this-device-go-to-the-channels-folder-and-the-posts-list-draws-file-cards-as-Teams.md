@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t421'
 created_date: '2026-12-01T13:04:00Z'
-updated_date: '2026-12-01T17:08:00Z'
+updated_date: '2026-12-01T17:21:00Z'
 labels:
   - channels
 dependencies: []
@@ -67,7 +67,7 @@ Cause: api::files::upload_for_chat always uploaded to the sender's OneDrive (Mic
 
 Changes:
 - src/api/channel_upload.rs: Teams' channel upload (captured over CDP on winpc): the channel thread's channelDocsFolderRelativeUrl on its site; SharePoint REST addStub, StartUpload / ContinueUpload, FinishUpload; "name 1.ext" for a taken name (up to 50); the folder made with folders/AddUsingPath when missing; the half-made file deleted on failure; the properties.files record Teams posts (serviceName teams, no share link, no invite). upload_for_chat sends channel ids there (posts, replies, Threads channels, the channel window).
-- files::thumbnail_path encodes spaces as Teams does.
+- files::web_address: a file whose record names it by its decoded path (Teams' channel records, a space or #) gets its address percent-encoded in parse_files, for Open in Browser, the Files lookup and the preview's share token (Codex review).
 - PostFiles.qml (Teams' file-attachment-grid: 8 under the text, one 320 card or 240 columns, two across from a 1280 window, the container-query widths), FileCardMenu.qml (the card's ··· menu, Share, Copy link, Favorite outside a chat), FileCard width-driven with a post look (radius 8, no shadow).
 - ChannelPosts (posts and inline replies) and PostThread (post and replies) draw the files under the text, outside see more; files open in Teams' viewer (main window, channel window, post window).
 - Harness --post-files-test [--post-files-send=…] [--post-files-cleanup=…].
