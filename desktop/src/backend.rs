@@ -4147,7 +4147,8 @@ pub struct BackendRust {
     /// The threads open in windows ("<channel>;messageid=<post>").
     thread_windows: Vec<String>,
     /// How many views show each chat window's timeline (`win:<chat>`): a
-    /// pop-out chat window, a meeting chat tab, the lobby pane. It stays
+    /// pop-out chat window, a meeting chat tab, the lobby pane; or a post's
+    /// thread (`<channel>;messageid=<post>`) in several views. It stays
     /// loaded until the last one closes.
     chat_window_refs: HashMap<String, u32>,
     messages_has_older: bool,
@@ -23122,6 +23123,14 @@ impl qobject::Backend {
             return;
         }
         let thread = format!("{channel};messageid={root}");
+        // (Counted: several views can show one post, e.g. Activity's post
+        // view and its pop-out.)
+        *self
+            .as_mut()
+            .rust_mut()
+            .chat_window_refs
+            .entry(thread.clone())
+            .or_insert(0) += 1;
         if !self.rust().thread_windows.contains(&thread) {
             self.as_mut().rust_mut().thread_windows.push(thread.clone());
         }
@@ -23131,6 +23140,17 @@ impl qobject::Backend {
 
     pub fn close_thread_window(mut self: Pin<&mut Self>, channel_id: &QString, root_id: &QString) {
         let thread = format!("{};messageid={}", channel_id, root_id);
+        // Another view still shows it: keep it loaded.
+        let left = {
+            let mut this = self.as_mut().rust_mut();
+            let refs = this.chat_window_refs.entry(thread.clone()).or_insert(1);
+            *refs = refs.saturating_sub(1);
+            *refs
+        };
+        if left > 0 {
+            return;
+        }
+        self.as_mut().rust_mut().chat_window_refs.remove(&thread);
         self.as_mut()
             .rust_mut()
             .thread_windows
