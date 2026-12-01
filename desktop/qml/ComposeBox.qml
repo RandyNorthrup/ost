@@ -3085,10 +3085,30 @@ Item {
             text: qsTr("Suggestions")
             font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
         }
+        // Past the popup's height the rows scroll inside it, as Teams' list
+        // does (a team's channels and tags make it longer than six rows),
+        // keeping the picked row in view.
+        Flickable {
+            id: rowsFlick
+            x: 0; y: 43.2
+            width: mentionPicker.width; height: mentionPicker.height - y - 8
+            contentHeight: rowsCol.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: rowsFlick.contentHeight > rowsFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            Connections {
+                target: mentionPicker
+                function onCurrentChanged() {
+                    const top = mentionPicker.current * 52.3, bottom = top + 52.3
+                    if (top < rowsFlick.contentY) rowsFlick.contentY = top
+                    else if (bottom > rowsFlick.contentY + rowsFlick.height) rowsFlick.contentY = bottom - rowsFlick.height
+                }
+                function onPeopleChanged() { rowsFlick.contentY = 0 }
+            }
         Column {
             id: rowsCol
             // Rows sit 5 apart (measured on winpc, 2026-11-09).
-            x: 0.7; y: 43.2; spacing: 5
+            x: 0.7; y: 0; spacing: 5
             Repeater {
                 model: mentionPicker.people
                 Rectangle {
@@ -3135,6 +3155,7 @@ Item {
                     Accessible.selected: index === mentionPicker.current
                 }
             }
+        }
         }
     }
     // `name` with the word that starts with `q` bold for its first
