@@ -36,9 +36,10 @@
 extern "C" void ost_clip_frames_recorded(void *helper, long long ms);
 extern "C" void ost_clip_frames_stopped(void *helper, const char *path);
 extern "C" void ost_clip_frames_failed(void *helper, const char *message);
-// Up to `max` of the clip microphone's newest samples (mono 16-bit, at the
-// rate given to prepare) copied to `out`; the count, or -1 when no
-// microphone is open (the clip's sound is then silence).
+// Up to `max` of the clip microphone's samples (mono 16-bit, at the rate
+// given to prepare) copied to `out`, oldest first (with silence where some
+// had to be let go); the count, or -1 when no microphone is open (the
+// clip's sound is then silence).
 extern "C" long long ost_clip_frames_take_audio(void *helper, qint16 *out, long long max);
 
 namespace {
@@ -50,6 +51,8 @@ constexpr qint64 kAudioLagUs = 100000;
 // Buffers the encoder hasn't taken yet, kept at most (about 2 s at a tick
 // each); older ones go.
 constexpr int kAudioQueueMax = 60;
+// How long Stop waits for the encoder to take the last of the sound.
+constexpr int kStopDrainMs = 2000;
 
 struct ClipRecording {
     QMediaCaptureSession session;
@@ -65,6 +68,8 @@ struct ClipRecording {
     QSharedPointer<QQuickItemGrabResult> pending;
     QSize size;
     bool paused = false;
+    // Stop was asked for: the recorder stops once the sound is all in.
+    bool stopping = false;
     bool ready = true;
     // The recording's own clock (paused time left out), which stamps each
     // frame: frames come as fast as the picture can be grabbed, so their
@@ -143,6 +148,17 @@ void pumpAudio(ClipRecording *r, qint64 lagUs)
     }
 }
 
+// After Stop: stop the recorder once the encoder has taken every buffer
+// (sendAudioBuffer refuses them after it stops), or when `force`d.
+void finishStop(ClipRecording *r, bool force = false)
+{
+    if (!r->stopping || (!force && !r->audioQueue.isEmpty()))
+        return;
+    r->stopping = false;
+    r->audioQueue.clear();
+    r->recorder.stop();
+}
+
 // One tick: the newest picture goes to the encoder (when it has room), and
 // a fresh grab starts if none is under way.
 void tick(ClipRecording *r)
@@ -189,7 +205,10 @@ extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width,
     r->audioFormat.setSampleFormat(QAudioFormat::Int16);
     r->audio = new QAudioBufferInput(r->audioFormat);
     r->session.setAudioBufferInput(r->audio);
-    QObject::connect(r->audio, &QAudioBufferInput::readyToSendAudioBuffer, &r->ticker, [r]() { pumpAudio(r, kAudioLagUs); });
+    QObject::connect(r->audio, &QAudioBufferInput::readyToSendAudioBuffer, &r->ticker, [r]() {
+        pumpAudio(r, kAudioLagUs);
+        finishStop(r);
+    });
     QMediaFormat mf(QMediaFormat::MPEG4);
     mf.setVideoCodec(QMediaFormat::VideoCodec::H264);
     mf.setAudioCodec(QMediaFormat::AudioCodec::AAC);
@@ -272,9 +291,14 @@ extern "C" void ost_clip_frames_stop(void *helper)
 {
     if (auto *r = recordings().value(helper)) {
         r->ticker.stop();
+        // The sound up to now goes in (none after: paused), and the
+        // recorder stops once the encoder has taken it all.
         pumpAudio(r, 0);
         r->paused = true;
-        r->recorder.stop();
+        r->stopping = true;
+        finishStop(r);
+        if (r->stopping)
+            QTimer::singleShot(kStopDrainMs, &r->ticker, [r]() { finishStop(r, true); });
     }
 }
 
