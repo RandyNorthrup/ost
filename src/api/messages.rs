@@ -2044,17 +2044,19 @@ pub async fn read_timeline_page(
     let v: serde_json::Value = resp.json().await.context("Messages reply")?;
     let me = client.self_mri().unwrap_or_default();
     let own_name = client.display_name().unwrap_or_default();
-    // A channel post's reply chain keeps everyone's deleted messages as
-    // tombstones (Teams' post view shows "This message has been
-    // deleted." for each, TASK-0409); a chat shows only its sender's.
-    let post_thread = chat_id.contains(";messageid=");
+    // A channel keeps everyone's deleted messages as tombstones: Teams'
+    // post view (a post's reply chain, TASK-0409) and a posts channel's
+    // list (TASK-0410) show "This message has been deleted." for each; a
+    // chat shows only its sender's. (A threads channel is shown as a chat,
+    // so the app drops them there again, by the channel's layout.)
+    let tombstones = keeps_tombstones(chat_id);
     let mut out: Vec<MessageView> = v
         .get("messages")
         .and_then(|m| m.as_array())
         .into_iter()
         .flatten()
         .filter_map(|m| {
-            view_of(m, &me, &own_name).or_else(|| post_thread.then(|| tombstone_of(m)).flatten())
+            view_of(m, &me, &own_name).or_else(|| tombstones.then(|| tombstone_of(m)).flatten())
         })
         .filter(|m| !hidden_control(chat_id, m))
         .collect();
@@ -2069,6 +2071,15 @@ pub async fn read_timeline_page(
         messages: out,
         older,
     })
+}
+
+/// Whether a conversation's page keeps others' deleted messages as
+/// tombstones: a channel (its thread) and a post's reply chain
+/// (`<channel>;messageid=<post>`), not a chat.
+pub fn keeps_tombstones(chat_id: &str) -> bool {
+    chat_id.contains(";messageid=")
+        || chat_id.ends_with("@thread.tacv2")
+        || chat_id.ends_with("@thread.skype")
 }
 
 /// Someone else's deleted message as its tombstone: the view its sender
@@ -3158,8 +3169,8 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         .to_string();
     // Teams shows "This message has been deleted" to its sender only (and
     // only right after deleting; the app decides that); for everyone else
-    // the message just disappears from a chat (a channel post's thread
-    // keeps it as a tombstone: `tombstone_of`).
+    // the message just disappears from a chat (a channel and a post's
+    // thread keep it as a tombstone: `tombstone_of`).
     let images = if deleted {
         Vec::new()
     } else {
@@ -6644,6 +6655,21 @@ mod quote_tests {
         kept["properties"] = serde_json::json!({});
         kept["content"] = serde_json::json!("<p>Hi</p>");
         assert!(tombstone_of(&kept).is_none());
+    }
+
+    /// Channels (a posts channel's list, TASK-0410) and post threads keep
+    /// others' deleted messages; chats and meeting chats don't.
+    #[test]
+    fn channels_and_post_threads_keep_tombstones_chats_dont() {
+        assert!(keeps_tombstones("19:G@thread.tacv2"));
+        assert!(keeps_tombstones("19:old@thread.skype"));
+        assert!(keeps_tombstones(
+            "19:G@thread.tacv2;messageid=1795643454739"
+        ));
+        assert!(!keeps_tombstones("19:group@thread.v2"));
+        assert!(!keeps_tombstones("19:meeting_x@thread.v2"));
+        assert!(!keeps_tombstones("19:a_b@unq.gbl.spaces"));
+        assert!(!keeps_tombstones("48:notes"));
     }
 
     #[test]
