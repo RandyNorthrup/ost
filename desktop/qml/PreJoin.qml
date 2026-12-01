@@ -280,7 +280,8 @@ Window {
         show(); raise(); requestActivate()
     }
     /// Add this device: joined at once without audio either way, the
-    /// camera off; the other device stays in (Teams' joinContentOnly).
+    /// camera off; the other device stays in (Teams' joinContentOnly; the
+    /// call's media starts held, so no sound goes either way).
     function addThisDevice() {
         companion = false
         micOn = false; audio = "none"; cameraOn = false

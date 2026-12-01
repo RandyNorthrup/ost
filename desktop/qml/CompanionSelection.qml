@@ -35,6 +35,13 @@ Rectangle {
 
     readonly property string screenType: meeting ? qsTr("meeting", "calling:kajb6167h") : qsTr("call", "calling:k2yy7dghg")
     readonly property real columnWidth: Math.min(440, width - 40)
+    // The pre-join under it takes no pointer: only the two choices act.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: w => w.accepted = true
+    }
     /// The focus ring shows once the keyboard moves the focus (Fluent's
     /// focus-visible).
     property bool keyboardNav: false

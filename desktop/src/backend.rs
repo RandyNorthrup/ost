@@ -5626,6 +5626,11 @@ impl JoinedView {
 
 /// The next meeting join asks for the attendee role (Preview as Attendee).
 static JOIN_AS_ATTENDEE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The next meeting join is without the computer's audio (a pre-join's
+/// Don't use audio, the companion selection's Add this device): its media
+/// starts held.
+static JOIN_WITHOUT_AUDIO: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 /// The call window's Notes were opened in this call (Teams then keeps
 /// acknowledging the notes election).
 static NOTES_OPEN: AtomicBool = AtomicBool::new(false);
@@ -15887,10 +15892,12 @@ impl qobject::Backend {
             if as_attendee {
                 tracing::info!("joining as an attendee (Preview as Attendee)");
             }
+            let without_audio = JOIN_WITHOUT_AUDIO.swap(false, std::sync::atomic::Ordering::SeqCst);
             let how = outgoing::JoinHow {
                 meeting_data_wait: moving.then_some(std::time::Duration::from_secs(2)),
                 kept: kept.as_ref(),
                 as_attendee,
+                without_audio,
             };
             if kept.is_some() {
                 tracing::info!("back to the main meeting through its kept conversation");
@@ -15918,7 +15925,7 @@ impl qobject::Backend {
                 call_tag = outgoing::new_call_tag();
                 let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
                 call_slot().lock().await.cancel_placing = Some(retry_tx);
-                let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee };
+                let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio };
                 result = outgoing::join_meeting_with(&link, &call_tag, how, retry_rx).await;
             }
             let mut slot = call_slot().lock().await;
@@ -17900,6 +17907,10 @@ impl qobject::Backend {
             }
         });
         let Some((mut call, breakout)) = preheated else {
+            // No preheat to promote (Add this device, which Teams doesn't
+            // preheat): a fresh join, held from its start when it's
+            // without the computer's audio.
+            JOIN_WITHOUT_AUDIO.store(!with_audio, std::sync::atomic::Ordering::SeqCst);
             self.join_meeting(join_url, title);
             return;
         };

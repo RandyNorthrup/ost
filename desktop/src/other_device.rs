@@ -62,10 +62,20 @@ impl qobject::Backend {
     }
 
     /// Whether a join of `join_url`'s meeting joins a call this account is
-    /// in on another device (Teams' companion selection).
+    /// in on another device (Teams' companion selection). A short link
+    /// (`…/meet/<ID>`) names no chat: its calendar event's does.
     pub fn in_meeting_elsewhere(self: Pin<&mut Self>, join_url: &QString) -> bool {
-        let Some(link) = outgoing::MeetingLink::parse(&join_url.to_string()) else {
-            return false;
+        let url = join_url.to_string();
+        let (thread, message) = match outgoing::MeetingLink::parse(&url) {
+            Some(link) if !link.thread_id.is_empty() => (link.thread_id, link.message_id),
+            _ => {
+                let events = serde_json::from_str(&self.rust().calendar_json.to_string())
+                    .unwrap_or(serde_json::Value::Null);
+                match api::active_calls::chat_of_link(&events, &url) {
+                    Some(chat) => (chat, "0".to_string()),
+                    None => return false,
+                }
+            }
         };
         let (ids, threads) = self.as_ref().own_calls();
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
@@ -74,8 +84,8 @@ impl qobject::Backend {
             &self.rust().other_device_calls,
             &ids,
             &threads,
-            &link.thread_id,
-            &link.message_id,
+            &thread,
+            &message,
         )
         .is_some();
         tracing::info!(found, "join: in this meeting on another device?");
