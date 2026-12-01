@@ -104,3 +104,18 @@ test("an answer is a view's only with the column filters it asked for", () => {
     assert.ok(!Place.sameFilters([], [editor]));
     assert.ok(!Place.sameFilters([editor], [day]));
 });
+
+test("a failure is the answer only for the view whose place and filters it names", () => {
+    const home = { view: "recent", drive_id: "", item_id: "" };
+    const folder = { view: "folder", drive_id: "b!x", item_id: "01A" };
+    const editor = { field: "Editor", values: ["@Me"], labels: ["@Me"] };
+    // The backend's failure for OneDrive's window (Home), arriving late.
+    const homeFailed = { view: "recent", drive_id: "", item_id: "", filters: [], error: "Couldn't load" };
+    assert.ok(Place.answers(homeFailed, home, []));
+    assert.ok(!Place.answers(homeFailed, folder, []));
+    // The main window's filtered folder: only its own filtered answer counts.
+    assert.ok(Place.answers({ view: "folder", drive_id: "b!x", item_id: "01A", filters: [editor], items: [] }, folder, [editor]));
+    assert.ok(!Place.answers({ view: "folder", drive_id: "b!x", item_id: "01A", filters: [], error: "x" }, folder, [editor]));
+    // A failure without a place (an older backend) answers nobody.
+    assert.ok(!Place.answers({ error: "x" }, home, []));
+});
