@@ -3113,6 +3113,9 @@ Item {
         if (!mentionPicker.opened) mentionPicker.open()
         mentionPicker.current = 0
     }
+    /// Team, channel and tag picks made in this box (each pick's links say
+    /// which one they came from).
+    property int mentionPicks: 0
     function insertMention(person) {
         if (mentionAt < 0) return
         if (person.kind === "add" || person.kind === "agent") {
@@ -3131,11 +3134,18 @@ Item {
             return
         }
         if (person.kind === "team" || person.kind === "channel" || person.kind === "tag") {
+            // One mention per word, as Teams' editor puts a team, channel
+            // or tag (TASK-0428). Each link carries this pick ("#…"), so
+            // its words go out as Teams sends them: one mention in one
+            // read-only wrapper.
             const at1 = mentionAt, end1 = input.cursorPosition
             mentionAt = -1; mentionPicker.close()
+            const pick = Date.now().toString(36) + "-" + (++root.mentionPicks)
+            const parts = String(person.name || "").split(/\s+/).filter(w => w)
+            const link = 'href="mention-' + person.kind + ':' + person.mri + '#' + pick + '" style="color:' + theme.brandForeground1 + '; text-decoration:none"'
             input.remove(at1, end1)
-            input.insert(at1, '<a href="mention-' + person.kind + ':' + person.mri + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">' + escapeHtml(person.name) + '</a>&nbsp;')
-            input.cursorPosition = at1 + person.name.length + 1
+            input.insert(at1, parts.map(w => '<a ' + link + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + "&nbsp;")
+            input.cursorPosition = at1 + parts.join(" ").length + 1
             input.forceActiveFocus()
             return
         }
