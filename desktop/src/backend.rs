@@ -26726,17 +26726,41 @@ impl qobject::Backend {
             return;
         }
         item["unread"] = json!(false);
+        // A mention: its Mentions record is read too (Teams' read coherence).
+        let mention = (item["kind"].as_str() == Some("mention") && !self.rust().personal_account)
+            .then(|| {
+                (
+                    item["thread_id"].as_str().unwrap_or_default().to_string(),
+                    item["message_id"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .filter(|(t, m)| !t.is_empty() && !m.is_empty());
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
         self.as_mut()
             .set_activity_json(QString::from(text.as_str()));
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::activity::mark_item_read(&client, &id).await
+                api::activity::mark_item_read(&client, &id).await?;
+                match mention {
+                    Some((thread, message)) => {
+                        api::quick_views::mark_mention_read_for(&client, &thread, &message).await
+                    }
+                    None => Ok(false),
+                }
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("activity item read failed: {}", short_error(&e));
+            match result {
+                // (Quick views ▸ Mentions reads its records again.)
+                Ok(true) => {
+                    let _ = qt.queue(|mut this| {
+                        let v = this.rust().quick_views_version.wrapping_add(1);
+                        this.as_mut().set_quick_views_version(v);
+                    });
+                }
+                Ok(false) => {}
+                Err(e) => tracing::warn!("activity item read failed: {}", short_error(&e)),
             }
         });
     }
