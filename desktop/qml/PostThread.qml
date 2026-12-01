@@ -72,6 +72,9 @@ Item {
     /// header here; Main shows the thread as a chat under it (Teams'
     /// message pane with the "Send to" compose).
     property bool chatThread: false
+    /// Opening a threads channel's thread here reads it too (Activity's,
+    /// as ThreadsPane does: the bookmark cleared, read to the newest).
+    property bool readsChatThread: false
     /// The message the view was opened at (Teams' deep link, from an
     /// Activity item, TASK-0409): once the thread is loaded it is scrolled
     /// to the middle of the view; one that is gone gets Teams' banner over
@@ -142,7 +145,7 @@ Item {
     readonly property bool windowActive: Window.active
     onWindowActiveChanged: if (windowActive) Qt.callLater(markRead)
     function markRead() {
-        if (chatThread || !post || !visible || !windowActive || !rootId) return
+        if ((chatThread && !readsChatThread) || !post || !visible || !windowActive || !rootId) return
         if ((Number(post.thread_bookmark) || 0) > 0 && markedTo !== "clear:" + rootId) {
             markedTo = "clear:" + rootId
             backend.setThreadRead(rootId, "clear", "")

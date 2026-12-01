@@ -9370,6 +9370,10 @@ impl NextPost {
 }
 
 /// The channel a window's key belongs to.
+/// How many older pages (200 messages each) a post thread loads after its
+/// newest one.
+const THREAD_OLDER_PAGES: usize = 4;
+
 /// A thread window's key names a channel post's thread
 /// (`<channel>;messageid=<post>`), not a whole chat or channel (`win:…`).
 fn is_post_thread(key: &str) -> bool {
@@ -9405,6 +9409,32 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     let page =
         api::messages::read_timeline_page(&client, window_conversation(thread), 200, None).await?;
     let mut timeline = page.messages;
+    // A long post thread's older replies too (a few pages more), so an
+    // Activity item's deep link to an older reply finds it (TASK-0409).
+    let mut older = if is_post_thread(thread) {
+        page.older
+    } else {
+        None
+    };
+    for _ in 0..THREAD_OLDER_PAGES {
+        let Some(token) = older.take() else { break };
+        let earlier = match api::messages::read_timeline_page(
+            &client,
+            window_conversation(thread),
+            200,
+            Some(&token),
+        )
+        .await
+        {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!("older thread page: {}", short_error(&e));
+                break;
+            }
+        };
+        timeline = api::messages::merge_pages(&earlier.messages, timeline);
+        older = earlier.older;
+    }
     // A posts channel's post thread keeps its deleted messages: Teams'
     // post view shows each as its tombstone ("This message has been
     // deleted."), and an Activity item can lead to one (TASK-0409). A chat

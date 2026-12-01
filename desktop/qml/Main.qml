@@ -741,6 +741,7 @@ Window {
     function leaving(go) {
         if (conversation.visible && conversation.anySelecting) conversation.guardLeave(go)
         else if (followedPost.visible && followedPost.selecting) followedPost.guardLeave(go)
+        else if (activityPostView.visible && activityPostView.selecting) activityPostView.guardLeave(go)
         else go()
     }
     Connections {
@@ -21084,16 +21085,31 @@ Window {
         teamName: pick ? pick.teamName : ""
         channelName: pick ? pick.channelName : ""
         chatThread: !!pick && pick.threaded
+        readsChatThread: true
         myName: backend.userName
         onJoinMeeting: (url, title) => preJoin.openFor(url, title, "", "")
         onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) } }
-        onGoToChannel: {
-            const id = channelId, name = channelName, post = rootId
+        function openChannel() {
+            const id = channelId, name = channelName
             window.activityPost = null
             rail.current = "chat"
-            chatList.quickOpen = ""
+            // As picking it in the chat list: the channel shows, not a
+            // Chat subview.
+            window.composing = false
+            chatList.copilotOpen = false; chatList.draftsOpen = false; chatList.mentionsOpen = false; chatList.quickOpen = ""
+            chatList.requestsOpen = false; chatList.yourTeamsOpen = false; chatList.communityOpen = ""; window.manage = null; window.manageTeamId = ""
             backend.selectChat(id, name)
+        }
+        onGoToChannel: {
+            const post = rootId
+            openChannel()
             conversation.showChannelPost(post)
+        }
+        // A channel meeting's Attendance card (to its organizer): the
+        // channel's Attendance view, as from the channel.
+        onOpenAttendance: (organizer, message, call) => {
+            openChannel()
+            conversation.channelAttendance = { organizer: organizer, message: message, call: call }
         }
         onPopOut: {
             const w = followedWindowComponent.createObject(null, { channelId: channelId, rootId: rootId, teamId: teamId, teamName: teamName, channelName: channelName, myName: myName })
@@ -21125,9 +21141,33 @@ Window {
         teamId: activityPostView.teamId; teamName: activityPostView.teamName
         myName: backend.userName
         messages: visible ? activityPostView.thread : []
-        onSuggestedAction: (m, a) => conversation.suggestedAction(m, a)
+        // ("Last read" where the thread was read to when it opened.)
+        threadLastReadAfter: activityPostView.lastReadBefore !== "" ? activityPostView.readAtOpen : 0
+        // A bot's suggested action acts on this thread, not on whatever
+        // chat the main conversation has open.
+        onSuggestedAction: (m, action0) => {
+            const channel = activityPostView.channelId, root = activityPostView.rootId
+            const action = Object.assign({}, action0, { mentions: (action0.mentions || []).map(x => Object.assign({}, x, { appId: x.appId || (x.mri === m.sender_mri ? (m.sender_app || "") : "") })) })
+            const ctx = app => JSON.stringify({ thread_id: channel, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: app, message_type: "Text" })
+            if (action.kind === "openUrl") { backend.openExternal(action.url); return }
+            if (action.kind === "invoke") { backend.suggestedInvoke(m.id, ctx(""), action.name, action.value); return }
+            if (action.kind === "odsl") {
+                backend.suggestedInvoke(m.id, ctx(m.sender_app || ""), "odsl/statementExecuted",
+                    JSON.stringify({ statement: action.statement, statementIndex: action.statementIndex, suggestedActionIndex: action.suggestedActionIndex, result: action.result }))
+                return
+            }
+            if (action.kind === "imBack") {
+                const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
+                backend.sendThreadReply(channel, root, '<p><a href="' + target + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                return
+            }
+            if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
+            activityChat.applySuggestion(action)
+        }
         onAgentMeeting: (op, m, e, c) => conversation.agentMeeting(op, m, e, c)
         onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+        onOpenFileRequested: f => fileViewer.show(f)
         onReact: (id, key, on) => backend.toggleReaction(id, key, on)
         onDeleteMessage: id => backend.deleteMessage(id)
         onEditMessage: (id, text) => backend.editMessage(id, text)
@@ -21187,6 +21227,9 @@ Window {
         // (Teams' activity navigation target "calls", defaultFilter
         // MissedCalls / Voicemail).
         onOpenItem: item => {
+            // (Picking messages to forward in the post view: Teams asks
+            // Discard and leave first.)
+            if (activityPostView.visible && activityPostView.selecting) { activityPostView.guardLeave(() => activityView.openItem(item)); return }
             selectedId = item.id
             selectedKind = item.kind || ""
             backend.markActivityItemRead(item.id)
