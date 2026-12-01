@@ -2554,6 +2554,8 @@ Rectangle {
         posting: root.posting
         onStartPost: { root.posting = true; compose.focusSubject() }
         onOpenImage: (list, i, m) => root.openImageViewer(list, i, m)
+        canOpenFiles: true
+        onOpenFileRequested: f => root.openFileRequested(f)
     }
     // Behind the post composer: the channel's page colour.
     Rectangle {
@@ -6304,6 +6306,8 @@ Rectangle {
             teamId: root.teamId; teamName: root.teamName
             channelName: root.chatName; myName: root.myName
             onGoToChannel: root.postViewRoot = ""
+            canOpenFiles: true
+            onOpenFileRequested: f => root.openFileRequested(f)
             onPopOut: { const id = root.postViewRoot; root.postViewRoot = ""; root.openThreadWindow({ id: id, root_id: id }) }
             onAgentStoreRequested: id => root.openAgentStore(id, true)
             onOpenAttendance: (organizer, message, call) => root.channelAttendance = { organizer: organizer, message: message, call: call }

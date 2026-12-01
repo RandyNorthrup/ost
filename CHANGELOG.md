@@ -125,6 +125,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   and in its post view. A reply that was sent twice shows once.
 - Go to today in the calendar's "…" menu has its icon.
 
+### Fixed
+
+- A file from this device sent in a channel (a post, a reply, a Threads
+  channel or the channel's window) now goes to the channel's folder in the
+  team's SharePoint library, as Teams sends it, instead of the sender's
+  OneDrive. The posts list and the post view now show a post's and a
+  reply's file cards (TASK-0421).
+
 ### Security
 
 Follow-ups to a public review of 0.2.1 (TASK-0412):

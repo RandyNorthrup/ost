@@ -15,6 +15,12 @@ import QtQuick.Window
 //   Open in Browser, Download, Share, Copy link, Favorite / Unfavorite.
 // - The preview: 318.67 x 179.33 (16:9), #F5F5F5 under the picture; a
 //   file without one keeps the head alone.
+// A narrower card (a channel post's files side by side, 240) keeps the
+// head's actions at its right edge (Main actions W - 81.33, Share at
+// W - 72.67 and More at W - 40.67 from its edge) and a 16:9 preview,
+// (W - 1.33) x 9 / 16 (measured in Teams' posts list on winpc 2026-12-01).
+// `post`: a channel post's card (posts list and post view), radius 8 and
+// no shadow, white under the head.
 Item {
     id: root
     /// The file (a message's properties.files entry, as parse_files reads it).
@@ -35,11 +41,14 @@ Item {
     /// #FAFAFA, its bottom corners rounded 6, 12 in; the video's 32 px
     /// file type icon, the name at 53.
     property bool footer: false
+    /// A channel post's card: radius 8, no shadow.
+    property bool post: false
+    readonly property real previewHeight: (width - 1.33) * 9 / 16
     readonly property bool video: ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(file.file_type || "").toLowerCase()) >= 0
     readonly property bool hasPreview: !compact && thumbnail !== "" && pic.status !== Image.Error
     readonly property real hair: Math.max(0.67, 1 / Screen.devicePixelRatio)
     width: 320
-    height: compact ? (footer ? 56 : 48) : hasPreview ? 229.33 : 50
+    height: compact ? (footer ? 56 : 48) : hasPreview ? 50 + previewHeight : 50
     Accessible.role: Accessible.Grouping
     Accessible.name: file.name || ""
 
@@ -53,7 +62,7 @@ Item {
         return "ft-" + k + "-32"
     }
 
-    FluentSurface { visible: !root.compact; anchors.fill: parent; depth: 2; radius: 6; color: theme.surface }
+    FluentSurface { visible: !root.compact; anchors.fill: parent; depth: root.post ? 0 : 2; radius: root.post ? 8 : 6; color: theme.surface }
     Rectangle {
         id: chip
         visible: root.compact
@@ -99,12 +108,15 @@ Item {
     Rectangle {
         visible: !root.compact
         anchors.fill: parent
-        radius: 6
+        radius: root.post ? 8 : 6
         color: "transparent"
         border.width: root.hair
         border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         z: 3
     }
+    // (A post's card clips its preview to its rounded corners, as Teams'
+    // overflow: hidden; the card sits on the white post.)
+    RoundedCorners { visible: root.post && root.hasPreview; anchors.fill: parent; radius: 8; background: theme.surface; z: 2 }
     Item {
         id: inner
         visible: !root.compact
@@ -116,12 +128,12 @@ Item {
             id: head
             width: parent.width; height: 48.67
             color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-            radius: 5.33
+            radius: root.post ? 7.33 : 5.33
             Rectangle { y: parent.height - 6; width: parent.width; height: 6; color: parent.color; visible: root.hasPreview }
             Rectangle { y: parent.height - root.hair; width: parent.width; height: root.hair; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000"); visible: root.hasPreview }
             Rectangle {
                 id: main
-                x: 8; y: 2; width: 238.67; height: 44; radius: 8
+                x: 8; y: 2; width: root.width - 81.33; height: 44; radius: 8
                 color: mainHover.hovered || root.hoverForTest ? theme.hc(theme.surface, theme.hcHighlight) : "transparent"
                 FluentIcon { x: 4; y: 6; size: 32; name: root.typeIcon(root.file.file_type) }
                 Column {
@@ -154,7 +166,7 @@ Item {
                 Accessible.name: root.file.name || ""
             }
             Row {
-                x: 246.67; y: 8.33
+                x: root.width - 73.33; y: 8.33
                 Rectangle {
                     width: 32; height: 31.33; radius: 4
                     color: "transparent"
@@ -185,7 +197,7 @@ Item {
         // The preview
         Rectangle {
             visible: root.hasPreview
-            y: 48.67; width: parent.width; height: 179.33
+            y: 48.67; width: parent.width; height: root.previewHeight
             color: theme.pick("#F5F5F5", "#141414", "#000000")
             Image {
                 id: pic

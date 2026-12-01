@@ -121,6 +121,10 @@ Item {
     signal joinMeeting(string url, string title)
     signal openMeetingDetails(string url, string start)
     signal popOut()
+    /// A post's or reply's file card was opened: Teams' file viewer (when
+    /// `canOpenFiles`; else the browser opens it).
+    signal openFileRequested(var file)
+    property bool canOpenFiles: false
     /// A meeting end's Attendance card: the meeting's organizer, its post
     /// and the call.
     signal openAttendance(string organizer, string message, string call)
@@ -648,7 +652,7 @@ Item {
                     // ending 108 down (winpc 2026-12-01, OST test channel's
                     // post view).
                     readonly property bool tomb: !!m && m.deleted === true && !win.meetingPost && !editing
-                    height: !m ? 64 : editing ? (postEdit.item ? postEdit.item.height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + 17 + 26 + 8.7
+                    height: !m ? 64 : editing ? (postEdit.item ? postEdit.item.height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + postFiles.height + 20 : postBody.y + postBody.height + postFiles.height + 17 + 26 + 8.7
                     // Picking: the content 52 in, no picture.
                     readonly property real cx: win.selecting ? 52 : 18
                     FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
@@ -757,9 +761,17 @@ Item {
                         tombX: postBody.x; y: postBody.y
                         messageId: postItem.m ? postItem.m.id : ""
                     }
+                    // Its files (Teams' file-attachment-grid), under the text.
+                    PostFiles {
+                        id: postFiles
+                        x: postBody.x; y: postBody.y + postBody.height; width: postBody.width
+                        files: postBody.visible && postItem.m ? postItem.m.files || [] : []
+                        canOpenInViewer: win.canOpenFiles
+                        onOpenFileRequested: f => win.openFileRequested(f)
+                    }
                     ReactionSummary {
                         visible: !!postItem.m && !postItem.editing && !win.selecting && !postItem.tomb
-                        x: 18; y: postBody.y + postBody.height + 17
+                        x: 18; y: postBody.y + postBody.height + postFiles.height + 17
                         host: thost
                         messageId: postItem.m ? postItem.m.id : ""
                         reactions: postItem.m ? (postItem.m.reactions || []) : []
@@ -879,8 +891,8 @@ Item {
                         readonly property bool attendanceCard: callRow && win.canSeeAttendance && modelData.call_state !== "missed" && modelData.call_state !== "started" && !!modelData.call_id
                         height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : 52) : editing ? (repEdit.item ? repEdit.item.height : 0) + 8
                             : tomb ? bodyY + repBody.height + 9
-                            : win.selecting ? bodyY + repBody.height + (grouped ? 5 : 6)
-                            : bodyY + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1)
+                            : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
+                            : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1)
                         FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
                         SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
                         // Picking: the name and time on one line, 52 in.
@@ -984,9 +996,16 @@ Item {
                             tombX: repBody.x; y: repBody.y
                             messageId: rep.modelData.id
                         }
+                        PostFiles {
+                            id: repFiles
+                            x: repBody.x; y: repBody.y + repBody.height; width: repBody.width
+                            files: repBody.visible ? rep.modelData.files || [] : []
+                            canOpenInViewer: win.canOpenFiles
+                            onOpenFileRequested: f => win.openFileRequested(f)
+                        }
                         ReactionSummary {
                             visible: !rep.editing && (rep.modelData.reactions || []).length > 0 && !win.selecting
-                            x: 50; y: repBody.y + repBody.height + 8
+                            x: 50; y: repBody.y + repBody.height + repFiles.height + 8
                             host: thost
                             messageId: rep.modelData.id
                             reactions: rep.modelData.reactions || []
