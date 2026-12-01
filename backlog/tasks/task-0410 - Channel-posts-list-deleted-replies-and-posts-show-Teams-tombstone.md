@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@t410'
 created_date: '2026-12-01T05:22:00Z'
-updated_date: '2026-12-01T10:19:00Z'
+updated_date: '2026-12-01T11:29:00Z'
 labels:
   - channels
 dependencies: []
@@ -36,7 +36,7 @@ Found during TASK-0409 (2026-11-30). In Teams desktop 26304 (winpc, ost-test1) O
 
 <!-- SECTION:NOTES:BEGIN -->
 - Teams desktop 26304 (winpc, pop-out of OST Test Team > General, CDP DOM): a deleted reply in L1 is only data-tid=message-tombstone, italic 14/20 #242424, 48 in, in a 30 row (text 5 down) with 8 to the next row: no picture, name or time; no menu on right-click.
-- A deleted post (yours and OST Test 3's, "OST TEST 410 …") keeps its header (32 px picture, name, time); a 44 row under it holds the 20 px trash can (18, 76, #616161) and the italic text at 58; no subject, reactions or hover bar; the post ends at 108, then its replies and Reply in thread. Yours also shows Undo (follow-up TASK-0418).
+- A deleted post (yours and OST Test 3's, "OST TEST 410 …") keeps its header (32 px picture, name, time); a 44 row under it holds the 20 px trash can (18, 76, #616161) and the italic text at 58; no subject, reactions or hover bar; the post ends at 108, then its replies and Reply in thread. Yours also shows Undo, which OST does not draw yet.
 - Cause: read_timeline_page made tombstones only for post threads (TASK-0409); load_messages dropped every deleted message not deleted here, and ChannelPosts drew deleted replies with their header.
 - Fix: keeps_tombstones (channels and post threads), channel_keeps_tombstones (posts channels, not threads channels) for the main list and channel windows; a layout answer that flips it reloads. ChannelPosts tomb rows for replies and posts.
 - Test data: --tombstone-seed as OST Test 3 posted "OST TEST 410 post deleted with no replies" and "OST TEST 410 post deleted after a reply" (+ "OST TEST 410 reply under a deleted post") and deleted both posts; ost-test1 posted and deleted "OST TEST 410 deleted post" from Teams on winpc.
@@ -55,5 +55,5 @@ Changes:
 - Harness --tombstone-seed / --tombstone-mention-test.
 
 Tests: keeps_tombstones and channel_keeps_tombstones unit tests; live side by side with Teams desktop 26304 on winpc.
-Follow-up: TASK-0418 (Undo on your own deleted post or reply).
+Not built: Undo on your own deleted post or reply (Teams shows it after the tombstone).
 <!-- SECTION:FINAL_SUMMARY:END -->

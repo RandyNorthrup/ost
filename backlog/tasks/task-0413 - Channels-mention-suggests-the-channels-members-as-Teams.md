@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@t410'
 created_date: '2026-12-01T08:18:00Z'
-updated_date: '2026-12-01T10:19:00Z'
+updated_date: '2026-12-01T11:29:00Z'
 labels:
   - channels
 dependencies: []
@@ -41,7 +41,7 @@ Found in TASK-0409's Codex review (PR #128). OST's channel compose suggests only
 - Cause: no roster for channels (load_chat_members skips channels, chatMembers refuses them) and the directory is off in channels; channel thread chats used the selected chat's roster and offered Everyone.
 - Fix: events request mentionPeople (api::channels::mention_people); ComposeBox.mentionChannel / mentionRoster with a 150 ms debounce and a per-box cache, people first; set in Conversation (channel and channel threads), PostThread and ChannelWindow.
 - Live (linuxlt, OST as ost-test1, --tombstone-mention-test): the posts channel's compose, Activity's post view, a Followed thread's post view, the threads channel's compose and its thread as a chat all list OST Test 2 and OST Test 3 for "@" and "@OST", in Teams' order.
-- Not matched (follow-ups): Teams also lists the team's other channels, and the team/channels/tags in a threads channel's thread (TASK-0416); L1's Reply in thread box has no @ picker at all (TASK-0417).
+- Not matched (follow-ups): Teams also lists the team's other channels, and the team/channels/tags in a threads channel's thread ; L1's Reply in thread box has no @ picker at all.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -55,5 +55,5 @@ Changes:
 - Hosts: channel view (posts/threads), PostThread (channel, Activity, Followed threads), channel window, channel thread chats (no Everyone, not the selected chat's roster).
 
 Tests: sort unit test; live side by side with Teams desktop 26304 on winpc in the posts and threads channels and a thread.
-Follow-ups: TASK-0416 (other channels; team/channels/tags in thread chats), TASK-0417 (L1 reply compose).
+Not built: the team's other channels in @, the team/channels/tags in thread chats, and an @ picker in L1's Reply in thread box.
 <!-- SECTION:FINAL_SUMMARY:END -->
