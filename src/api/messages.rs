@@ -6977,7 +6977,8 @@ mod quote_tests {
         );
         assert!(!v.mentions_me && v.mention_kind.is_empty());
         assert!(emoticon_ids(&v.html).is_empty());
-        // Sent from the compose box: byte for byte Teams' own.
+        // Sent from the compose box: byte for byte Teams' own (the itemid
+        // a string, as Teams 26304 sends every mention's, TASK-0428).
         let (html, out) = teams_html_and_mentions(&format!(
             "<p><a href=\"mention-contact:{randy}\">Randy Northrup</a>&nbsp; OST TEST 64 shared contact</p>"
         ));
@@ -6985,7 +6986,7 @@ mod quote_tests {
         assert_eq!(
             serde_json::to_string(&out).unwrap(),
             format!(
-                "[{{\"@type\":\"http://schema.skype.com/Mention\",\"itemid\":0,\"mri\":\"{randy}\",\"mentionType\":\"share-contact\",\"displayName\":\"Randy Northrup\"}}]"
+                "[{{\"@type\":\"http://schema.skype.com/Mention\",\"itemid\":\"0\",\"mri\":\"{randy}\",\"mentionType\":\"share-contact\",\"displayName\":\"Randy Northrup\"}}]"
             )
         );
     }
