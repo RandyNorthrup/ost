@@ -109,6 +109,57 @@ pub async fn cancel(client: &TeamsClient, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// What a scheduled draft holds besides its text, for its edit to keep
+/// (TASK-0420): its recorded clips' HTML (`<p>&nbsp;</p><video …
+/// AMSVideo …>…</video>`, as a send puts them), the media-store objects
+/// they refer to, and its Loop component.
+pub fn kept_parts(
+    draft: &serde_json::Value,
+    keep_clips: bool,
+    keep_loop: bool,
+) -> (String, Vec<String>, Option<super::outbox::LoopEmbed>) {
+    let content = draft["content"].as_str().unwrap_or_default();
+    let mut clips = String::new();
+    if keep_clips {
+        let mut rest = content;
+        while let Some(start) = rest.find("<video") {
+            let Some(len) = rest[start..].find("</video>") else {
+                break;
+            };
+            let end = start + len + "</video>".len();
+            let video = &rest[start..end];
+            if video.contains("http://schema.skype.com/AMSVideo") {
+                clips.push_str("<p>&nbsp;</p>");
+                clips.push_str(video);
+            }
+            rest = &rest[end..];
+        }
+    }
+    let refs = draft["amsreferences"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.as_str())
+        .filter(|r| !r.is_empty() && clips.contains(r))
+        .map(str::to_string)
+        .collect();
+    let loop_component = keep_loop
+        .then(|| object(draft["properties"].get("cards")))
+        .and_then(|cards| {
+            cards.as_array()?.iter().find_map(|c| {
+                (c["appId"] == "FluidEmbedCard").then(|| super::outbox::LoopEmbed {
+                    component_url: c["content"]["componentUrl"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    card_client_id: c["cardClientId"].as_str().unwrap_or_default().to_string(),
+                })
+            })
+        })
+        .filter(|l| !l.component_url.is_empty() && !l.card_client_id.is_empty());
+    (clips, refs, loop_component)
+}
+
 /// A field that the service may give as an object or as a JSON string.
 fn object(v: Option<&serde_json::Value>) -> serde_json::Value {
     match v {
@@ -255,6 +306,53 @@ mod tests {
         assert_eq!(m["clientmessageid"], "1604876585425334945");
         assert_eq!(m["content"], "<p>OST TEST 90 scheduled</p>");
         assert_eq!(m["crossPostChannels"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_reply_is_scheduled_in_its_thread() {
+        // As Teams scheduled "OST TEST 420 scheduled reply from Teams" (winpc
+        // 2026-12-01): the thread as the draft's innerThreadId, the message
+        // the reply Teams would send (the channel as its conversation, its
+        // replyChainId).
+        let o = Outgoing {
+            conversation_id: "19:7826@thread.tacv2;messageid=1796141107275".into(),
+            ..outgoing()
+        };
+        let b = schedule_body(&o, 1_796_227_200_000);
+        assert_eq!(
+            b["innerThreadId"],
+            "19:7826@thread.tacv2;messageid=1796141107275"
+        );
+        assert_eq!(b["draftDetails"]["sendAt"], "1796227200000");
+        let m = &b["message"];
+        assert_eq!(m["innerThreadId"], b["innerThreadId"]);
+        assert_eq!(m["conversationid"], "19:7826@thread.tacv2");
+        assert_eq!(
+            m["conversationLink"],
+            "blah/19:7826@thread.tacv2;messageid=1796141107275"
+        );
+        assert_eq!(m["replyChainId"], "1796141107275");
+        assert_eq!(m["crossPostChannels"], serde_json::json!([]));
+        assert_eq!(m["draftDetails"]["sendAt"], "2026-12-02T16:00:00.000Z");
+    }
+
+    #[test]
+    fn an_edit_keeps_the_drafts_clip_and_loop() {
+        let draft = serde_json::json!({
+            "content": "<p>&nbsp;</p><video src=\"https://us-api.asm.skype.com/v1/objects/0-wus-d9-abc/views/video\" cardId=\"c1\" itemscope itemtype=\"http://schema.skype.com/AMSVideo\" data-duration=\"PT7.9S\" width=\"1280\" height=\"720\">Video-Clip</video><p>OST TEST 420 text</p>",
+            "amsreferences": ["0-wus-d9-abc", "0-other"],
+            "properties": {"cards": "[{\"appId\":\"FluidEmbedCard\",\"cardClientId\":\"card-1\",\"content\":{\"componentUrl\":\"https://x/loop\"}}]"}
+        });
+        let (clips, refs, lp) = kept_parts(&draft, true, true);
+        assert!(clips.starts_with("<p>&nbsp;</p><video "));
+        assert!(clips.ends_with("</video>"));
+        assert!(!clips.contains("OST TEST 420 text"));
+        assert_eq!(refs, vec!["0-wus-d9-abc".to_string()]);
+        let lp = lp.expect("loop kept");
+        assert_eq!(lp.card_client_id, "card-1");
+        assert_eq!(lp.component_url, "https://x/loop");
+        let (clips, refs, lp) = kept_parts(&draft, false, false);
+        assert!(clips.is_empty() && refs.is_empty() && lp.is_none());
     }
 
     #[test]

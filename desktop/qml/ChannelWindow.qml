@@ -33,6 +33,8 @@ Window {
         return ({ id: win.channelId, name: win.channelName })
     }
     signal meetNow(string channelId, string channelName)
+    /// A reply's Meet Now: a meeting in that post's thread (TASK-0420).
+    signal replyMeetNow(string channelId, string channelName, string rootId)
     signal scheduleMeeting()
     signal manageChannel(string channelId)
     signal manageTeamMembers(string teamId)
@@ -268,6 +270,7 @@ Window {
         onAppDetailsRequested: id => win.openAppDetails(id)
         // (Its reply boxes name the channel in @.)
         channelName: win.channelName
+        onMeetNowInThread: (channelId, channelName, rootId) => win.replyMeetNow(channelId, channelName, rootId)
     }
 
     // A new post.

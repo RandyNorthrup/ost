@@ -602,7 +602,14 @@ Rectangle {
     /// the rest as Teams shows them: a grey bubble, "Sending on {day} at
     /// {time}", the clock (Scheduled).
     property var scheduled: []
-    readonly property var scheduledItems: root.pane ? [] : root.scheduled.map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [] }))
+    // (A Threads channel's thread pane: its own thread's, from the open
+    // channel's scheduled list, TASK-0420.)
+    readonly property var scheduledItems: (root.threadPane ? (backend.scheduledJson ? JSON.parse(backend.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
+        : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [] }))
+    /// A channel's scheduled replies, in their posts' threads (TASK-0420).
+    readonly property var scheduledReplies: root.pane || !root.isChannel ? [] : root.scheduled.filter(s => String(s.conversation).indexOf(root.chatId + ";messageid=") === 0)
+    /// A channel reply's Meet Now: a meeting in that post's thread.
+    signal replyMeetNow(string rootId)
     /// The thread the threads pane shows (its first message is outlined).
     property string openThreadRoot: ""
     signal toggleThreads()
@@ -816,8 +823,12 @@ Rectangle {
     /// A clip's "Reply with a video clip": record one for this chat (only
     /// offered once OST can record clips).
     signal replyWithVideoClip()
-    readonly property bool canRecordClips: !root.popout && !root.threadRoot && !root.pane
-    onReplyWithVideoClip: { root.clipBox = compose; clipRecorder.openFor(root.chatId) }
+    // (A Threads channel's thread pane too, TASK-0420: its clip is stored
+    // for the channel.)
+    readonly property bool canRecordClips: !root.popout && (root.threadPane || (!root.threadRoot && !root.pane))
+    /// The conversation a recorded clip is stored for.
+    readonly property string clipChat: root.threadPane ? root.threadChannel : root.chatId
+    onReplyWithVideoClip: { root.clipBox = compose; clipRecorder.openFor(root.clipChat) }
     // Teams' recorder; its clip goes into the compose box and is stored at
     // once (Teams uploads it as the recorder closes).
     /// The compose box the recorder fills: the chat's own, or a message's
@@ -831,7 +842,7 @@ Rectangle {
             // An edited clip is made into one file first (Teams' recorder
             // does the same before it hands the clip over).
             if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
-            else backend.videoClipUpload(chatId, clip.path, clip.thumb)
+            else backend.videoClipUpload(root.clipChat, clip.path, clip.thumb)
         }
     }
     /// A clip taken out of a box (its recordings deleted).
@@ -844,7 +855,7 @@ Rectangle {
     function retryClip(box) {
         root.clipBox = box
         box.clip = Object.assign({}, box.clip, { uploading: true, error: "", rendering: !box.clip.path })
-        if (box.clip.path) backend.videoClipUpload(root.chatId, box.clip.path, box.clip.thumb)
+        if (box.clip.path) backend.videoClipUpload(root.clipChat, box.clip.path, box.clip.thumb)
         else backend.renderClip(JSON.stringify(box.clip.spec))
     }
     Connections {
@@ -857,7 +868,7 @@ Rectangle {
             // The parts' recordings are no longer needed.
             for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
             box.clip = Object.assign({}, box.clip, { rendering: false, path: r.path, duration: r.duration })
-            backend.videoClipUpload(root.chatId, r.path, box.clip.thumb)
+            backend.videoClipUpload(root.clipChat, r.path, box.clip.thumb)
         }
     }
     Connections {
@@ -890,7 +901,7 @@ Rectangle {
             compose.clip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
             if (compose.clip.rendering) backend.renderClip(JSON.stringify(compose.clip.spec))
-            else backend.videoClipUpload(root.chatId, compose.clip.path, compose.clip.thumb)
+            else backend.videoClipUpload(root.clipChat, compose.clip.path, compose.clip.thumb)
             return
         }
         root.sendCompose()
@@ -1271,7 +1282,9 @@ Rectangle {
         stoBodyType: root.isChannel && !root.postsLayout ? "SingleMessage" : ""
         onThreadWindowRequested: m => root.openThreadWindow(m)
         canRecordClip: root.canRecordClips
-        onRecordClipRequestedFor: box => { root.clipBox = box; clipRecorder.openFor(root.chatId) }
+        onRecordClipRequestedFor: box => { root.clipBox = box; clipRecorder.openFor(root.clipChat) }
+        onClipDropRequestedFor: box => root.dropClip(box)
+        onClipRetryRequestedFor: box => root.retryClip(box)
         // Forward ▸ Multiple messages in chats (Teams'
         // enableForwardMultiselectChatPane); not in a lobby's read-only view.
         // A classic channel's posts list picks posts (its replies there
@@ -2550,6 +2563,8 @@ Rectangle {
         onGetMoreAppsRequested: root.getMoreApps()
         onAppDetailsRequested: id => root.openAppDetails(id)
         onReact: (id, key, on) => root.react(id, key, on)
+        scheduledReplies: root.scheduledReplies
+        onMeetNowInThread: (channelId, channelName, rootId) => root.replyMeetNow(rootId)
         host: msgHost
         posting: root.posting
         onStartPost: { root.posting = true; compose.focusSubject() }
@@ -3116,11 +3131,11 @@ Rectangle {
                     filesAllowed: !root.externalChat || (root.personal && root.chatIsCreator)
                     picturesAllowed: !root.externalChat || root.chatIsCreator
                     canRecordClip: root.canRecordClips && !msg.scheduledMsg && !root.externalChat
-                    onRecordClipRequested: { root.clipBox = editBox; clipRecorder.openFor(root.chatId) }
+                    onRecordClipRequested: { root.clipBox = editBox; clipRecorder.openFor(root.clipChat) }
                     onClipRemoved: root.dropClip(editBox)
                     onClipRetry: root.retryClip(editBox)
                     onSubmit: {
-                        if (msg.scheduledMsg) backend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)))
+                        if (msg.scheduledMsg) backend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.editExtras()))
                         else {
                             if (editBox.editWaiting) return
                             backend.editMessageWith(msg.modelData.id, editBox.formattedText(), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.mediaInUse()), editBox.editExtras())
@@ -5822,18 +5837,14 @@ Rectangle {
             return
         }
         if (root.threadRoot) {
-            // A thread pane replies in its thread.
-            if (root.hasFiles) {
-                backend.sendThreadFiles(root.threadChannel, root.threadRoot, root.fileLines(), root.plainText())
-                root.clearFiles()
-            } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0) {
-                backend.sendThreadReply(root.threadChannel, root.threadRoot, compose.formattedText(), JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "", compose.sendTo === "channel")
-            }
+            // A thread pane replies in its thread: in a Threads channel's
+            // pane with its delivery option, Loop component, scheduled time
+            // and clip, as Teams' (TASK-0420).
+            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) return
+            root.clearFiles()
             // Teams goes back to "thread only" after each reply.
             if (root.threadPane) compose.sendTo = "thread"
-            compose.clear()
             root.quoting = null
-            compose.formatting = false
             return
         }
         // A recorded clip goes once it is stored (Teams shows
@@ -6159,9 +6170,9 @@ Rectangle {
         sendToInline: root.composeSendToInline
         threadSubject: root.threadsLayout
         tierWidth: root.width
-        // Teams offers it in chats and channels, not in your own chat or a
-        // thread's reply box.
-        scheduleAllowed: !root.isSelf && !root.threadRoot && !root.pane
+        // Teams offers it in chats and channels and a Threads channel's
+        // thread pane (TASK-0420), not in your own chat.
+        scheduleAllowed: !root.isSelf && (root.threadPane || (!root.threadRoot && !root.pane))
         placeholder: root.composeDisabled ? root.composeDisabledText : root.threadRoot ? qsTr("Reply in thread") : root.threadsLayout ? qsTr("Message in %1").arg(root.chatName) : qsTr("Type a message")
         // Teams' "Replying to external participants." over the box of a
         // chat with someone on Teams free (dismissible), and no files there.
@@ -6189,7 +6200,7 @@ Rectangle {
         // pop-out window and the in-meeting chat pane (Teams 26304: the
         // meeting pane's and a chat window's compose have Loop components,
         // winpc 2026-11-29).
-        loopHost: !root.threadRoot && (!root.pane || root.paneLoop)
+        loopHost: root.threadPane || (!root.threadRoot && (!root.pane || root.paneLoop))
         onComposeAppCommand: (app, cmd, anchor) => root.runComposeCommand(app, cmd, anchor, compose)
         onGetMoreAppsRequested: root.getMoreApps()
         // A suggested app's Permissions: its details.
@@ -6202,7 +6213,7 @@ Rectangle {
         onMediaPicked: urls => root.addFiles(urls)
         // Record video clip: in a chat's or channel's own compose box.
         canRecordClip: root.canRecordClips && !root.externalChat
-        onRecordClipRequested: { root.clipBox = compose; clipRecorder.openFor(root.chatId) }
+        onRecordClipRequested: { root.clipBox = compose; clipRecorder.openFor(root.clipChat) }
         onClipRemoved: {
             if (compose.clip) {
                 if (compose.clip.path) backend.removeRecorderFile(compose.clip.path)
@@ -6214,14 +6225,16 @@ Rectangle {
         }
         onClipRetry: {
             compose.clip = Object.assign({}, compose.clip, { uploading: true, error: "", rendering: !compose.clip.path })
-            if (compose.clip.path) backend.videoClipUpload(root.chatId, compose.clip.path, compose.clip.thumb)
+            if (compose.clip.path) backend.videoClipUpload(root.clipChat, compose.clip.path, compose.clip.thumb)
             else backend.renderClip(JSON.stringify(compose.clip.spec))
         }
         onSettingsRequested: root.openChatSettings()
         onTyped: root.typing()
         onSubmit: root.sendCompose()
-        // Teams: not in channels; Urgent only in chats up to 20 people.
+        // Teams: not in channels; Urgent only in chats up to 20 people,
+        // and not in a channel's thread (Standard and Important there).
         deliveryOptions: !root.isChannel
+        urgentOffered: !root.threadChannel
         // Teams suggests only the members in group chats and channels.
         mentionDirectory: !root.isGroup && !root.isChannel
         // (Not in a channel's thread shown as a chat: Teams' channel @ has no
@@ -6309,6 +6322,11 @@ Rectangle {
             canOpenFiles: true
             onOpenFileRequested: f => root.openFileRequested(f)
             onPopOut: { const id = root.postViewRoot; root.postViewRoot = ""; root.openThreadWindow({ id: id, root_id: id }) }
+            // Its reply box's Record video clip: this conversation's recorder.
+            canRecordClip: root.canRecordClips
+            onRecordClipRequested: box => { root.clipBox = box; clipRecorder.openFor(root.clipChat) }
+            onClipDropRequested: box => root.dropClip(box)
+            onClipRetryRequested: box => root.retryClip(box)
             onAgentStoreRequested: id => root.openAgentStore(id, true)
             onOpenAttendance: (organizer, message, call) => root.channelAttendance = { organizer: organizer, message: message, call: call }
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)

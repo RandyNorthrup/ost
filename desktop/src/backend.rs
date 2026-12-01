@@ -1096,6 +1096,8 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             send_at_ms: &QString,
+            quote_json: &QString,
+            extras_json: &QString,
         );
         /// Copy a message's link as Teams does (text: the URL; HTML: Teams'
         /// copy-link anchor). `message_json`: {id, sender, text, root_id};
@@ -1410,6 +1412,15 @@ pub mod qobject {
         /// this title (from the pre-join's title field).
         #[qinvokable]
         fn channel_meet_now(self: Pin<&mut Backend>, channel_id: &QString, title: &QString);
+        /// A channel reply's Meet Now: the meeting goes in this post's
+        /// thread (Teams keys it by the post).
+        #[qinvokable]
+        fn channel_meet_now_in_thread(
+            self: Pin<&mut Backend>,
+            channel_id: &QString,
+            root_id: &QString,
+            title: &QString,
+        );
 
         /// Group chats: join the chat's ongoing call (Teams' Join).
         #[qinvokable]
@@ -2992,6 +3003,19 @@ pub mod qobject {
             quote_json: &QString,
             also_channel: bool,
         );
+        /// A post's reply with a recorded video clip (the recorder's
+        /// stored clip), in the post's thread.
+        #[qinvokable]
+        fn send_thread_clip(
+            self: Pin<&mut Backend>,
+            channel_id: &QString,
+            root_id: &QString,
+            clip_json: &QString,
+            editor_html: &QString,
+            media_json: &QString,
+            quote_json: &QString,
+            also_channel: bool,
+        );
 
         /// Start a group chat with these people (comma-separated object
         /// ids), optionally named, and send its first message.
@@ -4463,6 +4487,9 @@ pub struct BackendRust {
     next_app_card: Option<teams_cli::api::link_unfurl::AppCard>,
     /// The next message's compose Loop component.
     next_loop: Option<teams_cli::api::outbox::LoopEmbed>,
+    /// The post whose thread the next channel Meet now goes in (a reply's
+    /// Meet Now), or empty.
+    meet_now_root: String,
     /// The media-store objects the next message carries (a recorded clip).
     next_ams_refs: Vec<String>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
@@ -12555,6 +12582,38 @@ struct ThreadReply {
     url_preview: Option<teams_cli::api::url_preview::UrlPreview>,
     url_preview_on_send: bool,
     app_card: Option<teams_cli::api::link_unfurl::AppCard>,
+    /// The reply box's delivery option ("" or "high"), Loop component,
+    /// scheduled time (epoch ms) and recorded clip (its HTML and media
+    /// store id), as Teams' reply compose sends them (TASK-0420).
+    importance: String,
+    loop_component: Option<teams_cli::api::outbox::LoopEmbed>,
+    schedule_ms: Option<i64>,
+    clip: Option<(String, String)>,
+}
+
+/// A stored clip's card for a message (its HTML and media store id), from
+/// the recorder's `{id, url, duration, width, height}`.
+fn clip_message_html(clip: &serde_json::Value) -> Option<(String, String)> {
+    let id = clip["id"].as_str().unwrap_or_default().to_string();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    // The media store's address, from the uploaded clip's own.
+    let url = clip["url"].as_str().unwrap_or_default();
+    let base = url
+        .split_once("/v1/objects/")
+        .map(|(b, _)| b.to_string())
+        .filter(|_| api::messages::is_ams_url(url))?;
+    let card = api::video_clips::new_card_id();
+    let html = api::video_clips::clip_html(
+        &base,
+        &id,
+        &card,
+        clip["duration"].as_f64().unwrap_or(0.0).max(0.0) as u64,
+        clip["width"].as_u64().unwrap_or(1280) as u32,
+        clip["height"].as_u64().unwrap_or(720) as u32,
+    );
+    Some((html, id))
 }
 
 /// A files message's formatted text: the compose box's HTML, its pictures
@@ -13941,6 +14000,24 @@ impl qobject::Backend {
         self.start_group_call(channel, title.clone(), None);
     }
 
+    pub fn channel_meet_now_in_thread(
+        mut self: Pin<&mut Self>,
+        channel_id: &QString,
+        root_id: &QString,
+        title: &QString,
+    ) {
+        let (channel, root) = (channel_id.to_string(), root_id.to_string());
+        if !self.rust().call_state.is_empty()
+            || !channel.ends_with("@thread.tacv2")
+            || root.is_empty()
+            || !root.bytes().all(|b| b.is_ascii_digit())
+        {
+            return;
+        }
+        self.as_mut().rust_mut().meet_now_root = root;
+        self.start_group_call(channel, title.clone(), None);
+    }
+
     pub fn meet_now(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         let title = self.rust().current_chat_name.clone();
@@ -14161,6 +14238,8 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         runtime().block_on(async { call_slot().lock().await.cancel_placing = Some(cancel_tx) });
+        // A reply's Meet Now: the meeting in that post's thread.
+        let reply_root = std::mem::take(&mut self.as_mut().rust_mut().meet_now_root);
         let call_kind = match kind {
             Some(teams_cli::calling::signaling::GroupCallKind::Ring) => "ring",
             Some(teams_cli::calling::signaling::GroupCallKind::Huddle) => "huddle",
@@ -14171,7 +14250,15 @@ impl qobject::Backend {
             let result = match kind {
                 _ if test => outgoing::start_test_call(cancel_rx).await,
                 Some(kind) => outgoing::start_group_call(&chat_id, kind, cancel_rx).await,
-                None => outgoing::start_channel_meeting(&chat_id, &subject, cancel_rx).await,
+                None => {
+                    outgoing::start_channel_meeting(
+                        &chat_id,
+                        &subject,
+                        Some(reply_root.as_str()).filter(|r| !r.is_empty()),
+                        cancel_rx,
+                    )
+                    .await
+                }
             };
             let mut slot = call_slot().lock().await;
             slot.cancel_placing = None;
@@ -14918,32 +15005,14 @@ impl qobject::Backend {
     ) {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
-        let id = clip["id"].as_str().unwrap_or_default().to_string();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return;
-        }
-        // The media store's address, from the uploaded clip's own.
-        let url = clip["url"].as_str().unwrap_or_default().to_string();
-        let Some(base) = url
-            .split_once("/v1/objects/")
-            .map(|(b, _)| b.to_string())
-            .filter(|_| api::messages::is_ams_url(&url))
-        else {
+        let Some((clip_html, id)) = clip_message_html(&clip) else {
             return;
         };
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (text, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        let card = api::video_clips::new_card_id();
-        let html = api::video_clips::clip_html(
-            &base,
-            &id,
-            &card,
-            clip["duration"].as_f64().unwrap_or(0.0).max(0.0) as u64,
-            clip["width"].as_u64().unwrap_or(1280) as u32,
-            clip["height"].as_u64().unwrap_or(720) as u32,
-        ) + &text;
+        let html = clip_html + &text;
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
             return;
@@ -22291,9 +22360,14 @@ impl qobject::Backend {
                 }
                 match result {
                     Ok(list) => {
+                        // The chat's or channel's, with a channel's replies
+                        // waiting in their threads (TASK-0420).
+                        let thread = format!("{chat_id};messageid=");
                         let mine: Vec<_> = list
                             .into_iter()
-                            .filter(|s| s.conversation == chat_id)
+                            .filter(|s| {
+                                s.conversation == chat_id || s.conversation.starts_with(&thread)
+                            })
                             .collect();
                         let json = serde_json::to_string(&mine).unwrap_or_else(|_| "[]".into());
                         this.as_mut()
@@ -23003,6 +23077,8 @@ impl qobject::Backend {
         editor_html: &QString,
         media_json: &QString,
         send_at_ms: &QString,
+        quote_json: &QString,
+        extras_json: &QString,
     ) {
         let Ok(at_ms) = send_at_ms.to_string().parse::<i64>() else {
             return;
@@ -23020,22 +23096,75 @@ impl qobject::Backend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        let mut o = self.outgoing(
-            &chat_id,
-            chat_id.clone(),
-            html,
-            mentions,
-            None,
-            String::new(),
-        );
+        // Where it goes: the draft's own conversation (a reply's thread
+        // keeps it, TASK-0420), else the chat shown.
+        let draft = id.to_string();
+        let found =
+            serde_json::from_str::<Vec<serde_json::Value>>(&self.rust().scheduled_json.to_string())
+                .unwrap_or_default()
+                .into_iter()
+                .find(|s| s["id"].as_str() == Some(draft.as_str()));
+        let conversation = found
+            .as_ref()
+            .and_then(|s| s["conversation"].as_str().map(str::to_string))
+            .filter(|c| *c == chat_id || c.starts_with(&format!("{chat_id};messageid=")))
+            .unwrap_or_else(|| chat_id.clone());
+        // (Its delivery option stays as it was scheduled.)
+        let importance = found
+            .as_ref()
+            .and_then(|s| s["message"]["importance"].as_str())
+            .filter(|i| *i == "high" || *i == "urgent")
+            .unwrap_or_default()
+            .to_string();
+        // (Its quote, as the edit box still has it.)
+        let quote: Option<api::messages::Quote> =
+            serde_json::from_str(&quote_json.to_string()).ok();
+        let mut o = self.outgoing(&chat_id, conversation, html, mentions, quote, importance);
+        // (And a Threads reply sent to the channel too stays so.)
+        o.shared_in_main = found
+            .as_ref()
+            .and_then(|s| s["message"]["shared_in_main"].as_bool())
+            .unwrap_or(false);
         if !client_message_id.is_empty() {
             o.client_message_id = client_message_id.to_string();
         }
+        // Its clip and Loop component stay unless the edit took them out.
+        let extras: serde_json::Value =
+            serde_json::from_str(&extras_json.to_string()).unwrap_or_default();
+        let none_removed = |k: &str| extras[k].as_array().is_none_or(|a| a.is_empty());
+        let (keep_clips, keep_loop) = (none_removed("removedClips"), none_removed("removedLoops"));
         let id = id.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
+                let page = api::drafts::page(&client).await?;
+                if let Some(d) = page["drafts"]
+                    .as_array()
+                    .and_then(|a| a.iter().find(|m| m["id"].as_str() == Some(id.as_str())))
+                {
+                    let (clips, refs, kept_loop) =
+                        api::scheduled::kept_parts(d, keep_clips, keep_loop);
+                    if !clips.is_empty() {
+                        // (A clip goes before the text, after a quote.)
+                        let quote = o
+                            .quote
+                            .as_ref()
+                            .map(api::messages::quote_html)
+                            .unwrap_or_default();
+                        let text = o
+                            .content
+                            .strip_prefix(quote.as_str())
+                            .unwrap_or(&o.content)
+                            .to_string();
+                        o.content = format!("{quote}{clips}{text}");
+                    }
+                    o.ams_references.extend(refs);
+                    if o.loop_component.is_none() {
+                        o.loop_component = kept_loop;
+                    }
+                }
                 api::scheduled::edit(&client, &id, &o, at_ms).await
             }
             .await;
@@ -23606,8 +23735,63 @@ impl qobject::Backend {
             url_preview: self.rust().next_url_preview.clone(),
             url_preview_on_send: self.rust().next_url_preview_on_send,
             app_card: self.rust().next_app_card.clone(),
+            importance: String::new(),
+            loop_component: None,
+            schedule_ms: None,
+            clip: None,
         };
+        self.send_thread_reply_with(reply, media);
+    }
+
+    /// A reply with its box's delivery option, Loop component and
+    /// scheduled time (set with setNextImportance, setNextLoop and
+    /// setNextSchedule just before): they go with this reply only.
+    fn send_thread_reply_with(
+        mut self: Pin<&mut Self>,
+        mut reply: ThreadReply,
+        media: Vec<api::messages::ComposeMedia>,
+    ) {
+        reply.importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        reply.loop_component = self.as_mut().rust_mut().next_loop.take();
+        reply.schedule_ms = self.as_mut().rust_mut().next_schedule_ms.take();
         self.send_thread_reply_as(reply, media);
+    }
+
+    /// A reply with a recorded video clip (Teams' reply compose ▸ Record
+    /// video clip): the clip's card, then the text, as a chat's clip
+    /// message, in the post's thread.
+    pub fn send_thread_clip(
+        self: Pin<&mut Self>,
+        channel_id: &QString,
+        root_id: &QString,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        quote_json: &QString,
+        also_channel: bool,
+    ) {
+        let clip: serde_json::Value =
+            serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
+        let Some((html, id)) = clip_message_html(&clip) else {
+            return;
+        };
+        let media: Vec<api::messages::ComposeMedia> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let reply = ThreadReply {
+            channel: channel_id.to_string(),
+            root: root_id.to_string(),
+            html: editor_html.to_string(),
+            quote: quote_json.to_string(),
+            also_channel,
+            url_preview: None,
+            url_preview_on_send: false,
+            app_card: None,
+            importance: String::new(),
+            loop_component: None,
+            schedule_ms: None,
+            clip: Some((html, id)),
+        };
+        self.send_thread_reply_with(reply, media);
     }
 
     fn send_thread_reply_as(
@@ -23632,16 +23816,32 @@ impl qobject::Backend {
             return;
         }
         let (html, mentions) = api::messages::teams_html_with_media(&reply.html, &media);
-        // (An app's card goes even with no text.)
-        if html.trim().is_empty() && reply.app_card.is_none() {
+        // A recorded clip's card goes first, as in a chat's clip message.
+        let html = match &reply.clip {
+            Some((clip, _)) => clip.clone() + &html,
+            None => html,
+        };
+        // (An app's card or a Loop component goes even with no text.)
+        if html.trim().is_empty() && reply.app_card.is_none() && reply.loop_component.is_none() {
             return;
         }
         if html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
-            self.as_mut()
-                .set_status_text(QString::from(&teams_cli::i18n::tr_id(
-                    "Message is too large to send.",
-                    "messaging:k9etc63g",
-                )));
+            // Teams' words for each.
+            let text = if reply.schedule_ms.is_some() {
+                tr("Failed to schedule. Message too large.")
+            } else {
+                teams_cli::i18n::tr_id("Message is too large to send.", "messaging:k9etc63g")
+            };
+            self.as_mut().set_status_text(QString::from(text));
+            return;
+        }
+        if reply
+            .schedule_ms
+            .is_some_and(|ms| ms <= teams_cli::clock::now_ms())
+        {
+            self.as_mut().set_status_text(QString::from(tr(
+                "This message was scheduled for a time in the past.",
+            )));
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -23657,17 +23857,26 @@ impl qobject::Backend {
             html,
             mentions,
             quote,
-            String::new(),
+            reply.importance,
         );
         o.shared_in_main = reply.also_channel;
+        o.loop_component = reply.loop_component;
         o.url_preview_on_send = reply.url_preview_on_send && reply.app_card.is_none();
         o.url_preview = reply.url_preview;
         o.app_card = reply
             .app_card
             .map(|c| (c, api::link_unfurl::new_card_client_id()));
-        // (Its pasted pictures, as Teams lists them.)
+        // (Its pasted pictures, as Teams lists them; a clip's recording.)
         o.ams_references = std::mem::take(&mut self.as_mut().rust_mut().next_ams_refs);
         o.blur_hash = std::mem::take(&mut self.as_mut().rust_mut().next_blur_hash);
+        if let Some((_, id)) = reply.clip {
+            o.ams_references.push(id);
+        }
+        // Schedule message: Teams' drafts, in the post's thread.
+        if let Some(ms) = reply.schedule_ms {
+            self.schedule_outgoing(o, ms);
+            return;
+        }
         let _rt = runtime().enter();
         outbox().submit(o);
     }
@@ -36384,11 +36593,14 @@ impl qobject::Backend {
         let (paths_in, html_in) = (paths.to_string(), editor_html.to_string());
         let (channel_in, root_in, quote_in) =
             (channel.clone(), root.clone(), quote_json.to_string());
+        // (Its delivery option waits with it.)
+        let importance = self.rust().next_importance.clone();
         if self.as_mut().upload_compose_pictures(
             channel.clone(),
             media.clone(),
-            move |this, media| {
+            move |mut this, media| {
                 let json = serde_json::to_string(&media).unwrap_or_default();
+                this.as_mut().rust_mut().next_importance = importance;
                 this.send_thread_files_html(
                     &QString::from(channel_in.as_str()),
                     &QString::from(root_in.as_str()),

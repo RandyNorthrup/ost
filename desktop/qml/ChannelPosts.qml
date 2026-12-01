@@ -100,8 +100,11 @@ Item {
         if (root.replyFocus === id) root.replyFocus = ""
         root.replyStateForTest = ""
         box.visible = false
-        box.parent = null
-        box.destroy()
+        // (A sent Loop component's box stays in the window, hidden, until its
+        // title is read and its file named after it: at most 5 s.)
+        box.parent = box.loopSending ? root : null
+        if (box.loopSending) box.loopSendingChanged.connect(() => { if (!box.loopSending) box.destroy() })
+        else box.destroy()
     }
     /// A card shows its post's box (or lets go of it).
     function placeReplyBox(box, holder) {
@@ -156,18 +159,24 @@ Item {
     function sendReplyFrom(box) {
         const id = box.postId
         const files = box.files.concat(box.cloudLines())
-        const text = box.plainText().trim()
-        // This box's link preview or app card (shown or removed) goes with
-        // it, as the channel's own box sends them.
-        backend.setNextUrlPreview(files.length ? "" : box.previewForSend())
-        backend.setNextAppCard(files.length ? "" : box.appCardForSend())
-        const media = JSON.stringify(box.mediaInUse())
-        if (files.length) backend.sendThreadFilesHtml(box.channel, id, files.join("\n"), (text || box.mediaInUse().length) ? box.formattedText() : "", media, box.quote ? JSON.stringify(box.quote) : "")
-        else backend.sendThreadReply(box.channel, id, box.formattedText(), media, box.quote ? JSON.stringify(box.quote) : "", false)
+        // A scheduled reply leaves the box open (Teams, winpc 2026-12-01).
+        const scheduled = box.scheduleAt > 0 && !files.length
+        // Its link preview or app card, delivery option, Loop component,
+        // scheduled time and clip go with it, as from the channel's own
+        // box (TASK-0420). (A clip still being stored holds it.)
+        if (!box.sendAsReply(box.channel, id, files)) return
+        box.quote = null
+        box.files = []
+        box.attach.clear()
+        if (scheduled) { box.focusEditor(); return }
         // (Teams then has the post's Reply in thread focused.)
         if (box.editor.activeFocus) root.leaveReply(id)
         root.closeReply(id)
     }
+    /// Teams' Meet Now in a reply's + menu: a meeting in the post's thread
+    /// (enableChannelMeetNowInPostReply; not while in a call).
+    property bool meetNowAllowed: backend.callState === ""
+    signal meetNowInThread(string channelId, string channelName, string rootId)
     Component {
         id: replyBoxComponent
         ComposeBox {
@@ -190,10 +199,20 @@ Item {
             }
             chatId: channel
             chatTitle: channelTitle
-            // (As the post view's reply box: no delivery options, schedule,
-            // video clip or Loop component for a reply.)
-            deliveryOptions: false
-            loopHost: false
+            // Teams' reply compose (winpc 2026-12-01, TASK-0420): Loop
+            // components, and the + menu's Schedule message, Set delivery
+            // options (Standard and Important), Record video clip and
+            // Meet Now.
+            scheduleAllowed: true
+            urgentOffered: false
+            replyPopups: true
+            meetNowInReply: root.meetNowAllowed
+            onMeetNowRequested: root.meetNowInThread(channel, channelTitle, postId)
+            canRecordClip: root.host ? root.host.canRecordClip : false
+            onRecordClipRequested: if (root.host) root.host.recordClipFor(rbox)
+            onClipRemoved: if (root.host) root.host.dropClipFor(rbox)
+            onClipRetry: if (root.host) root.host.retryClipFor(rbox)
+            readonly property var attach: rattach
             // The channel's people, the team, its channels and tags.
             mentionDirectory: false
             mentionChannel: channel
@@ -618,6 +637,9 @@ Item {
     // it instead of showing as replies.
     /// Control messages Teams shows no post for in a posts channel.
     readonly property var notPosts: ["ModalityUpdate", "AgentAdded", "AddMember", "SelfJoined", "DeleteMember", "MemberJoined", "MemberLeft"]
+    /// Your scheduled replies in this channel (backend.scheduledJson's whose
+    /// conversation is a post's thread).
+    property var scheduledReplies: []
     readonly property var posts: {
         const byRoot = {}, order = []
         for (const m of root.messages) {
@@ -637,6 +659,14 @@ Item {
             if (m.kind === "call") { if (meetingPost) g.post = m; else g.events.push(m) }
             else if (m.id === r) g.post = m; else g.replies.push(m)
             g.last = Math.max(g.last, parseInt(m.id) || 0)
+        }
+        // Your scheduled replies wait at the end of their threads ("Sending
+        // on …", Teams on winpc 2026-12-01, TASK-0420).
+        for (const s of root.scheduledReplies) {
+            const r = String(s.conversation).split(";messageid=")[1] || ""
+            const g = byRoot[r]
+            if (!g) continue
+            g.replies.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [], root_id: r }))
         }
         // Replies whose post is older than the loaded page still show,
         // under a placeholder header.
@@ -1145,7 +1175,7 @@ Item {
                                 // before (measured on Teams on the web,
                                 // 2026-11-27). The first reply shown always
                                 // has its header (Teams' summary view).
-                                readonly property bool grouped: index > 0 && !!root.host && !tomb
+                                readonly property bool grouped: index > 0 && !!root.host && !tomb && !modelData.scheduled_at
                                     && root.host.replyAttached(card.replies, card.replies.length - card.shown.length + index)
                                 // A deleted reply is only Teams' tombstone
                                 // (message-tombstone, winpc 2026-12-01): its
@@ -1162,13 +1192,49 @@ Item {
                                 // (And its Saved and reminder icons.)
                                 readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
                                 readonly property real headH: tomb ? 1 : grouped ? (groupedStatus ? 20 : 0) : root.compact ? 34.2 : 20
+                                // An Important reply (Teams on winpc 2026-12-01,
+                                // TASK-0420): "IMPORTANT" (12 bold, #DA3B01, 16
+                                // tall) under the header, the text under it, and
+                                // a red 24 px "!" at the card's end, 12 over it.
+                                readonly property bool important: !tomb && !editing && (modelData.importance === "high" || modelData.importance === "urgent")
+                                readonly property real impH: important ? 16 : 0
                                 width: card.width
                                 // Editing, Teams' compose spans the card in the reply's
                                 // place, from the line above it.
                                 height: editing ? (repEdit.item ? repEdit.item.height : 0) - 7.4 + 11.4
                                     : tomb ? headH + repBody.height + 17
-                                    : headH + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + 16
+                                    : headH + impH + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + 16 + (scheduled ? 8 : 0)
                                 z: repHover.hovered || repBar.hovered ? 2 : 1
+                                // A scheduled reply (Teams on winpc 2026-12-01, TASK-0420):
+                                // its row padded 8 18 instead of 4 18, on #FAFAFA
+                                // across the card, from 8 above its header to
+                                // 8.7 under its text.
+                                readonly property bool scheduled: !!modelData.scheduled_at && !editing
+                                transform: Translate { y: rep.scheduled ? 4 : 0 }
+                                Rectangle {
+                                    visible: rep.scheduled
+                                    x: 0; y: -8; z: -1
+                                    width: card.width; height: rep.headH + rep.impH + repBody.height + 16.7
+                                    color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                                }
+                                Text {
+                                    visible: rep.important
+                                    x: 50; y: rep.headH; height: 16
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: rep.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
+                                    font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.Bold
+                                    color: theme.pick("#DA3B01", "#E9835E", "#FFFFFF")
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: rep.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
+                                }
+                                Rectangle {
+                                    visible: rep.important
+                                    x: card.width - 12; y: -2; z: 3
+                                    width: 24; height: 24; radius: 12
+                                    color: theme.hc("#D13438", "#FFFFFF")
+                                    FluentIcon { anchors.centerIn: parent; name: rep.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"; size: 16; color: theme.hc("#FFFFFF", "#000000") }
+                                    Accessible.name: qsTr("Important badge")
+                                }
                                 // A reply's indicator bar: 4 x 20 beside its avatar.
                                 Rectangle {
                                     readonly property var mark: rep.editing || rep.grouped || rep.tomb ? null : root.highlight(rep.modelData)
@@ -1198,7 +1264,8 @@ Item {
                                     Row {
                                         x: root.compact ? 0 : parent.implicitWidth + 8; y: root.compact ? 17.1 : 0
                                         spacing: 8
-                                        Text { text: root.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                                        // (A scheduled one: when it goes.)
+                                        Text { text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : root.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }
@@ -1214,7 +1281,7 @@ Item {
                                     readonly property real full: contentH
                                     onFullChanged: root.seeMoreFull[rep.modelData.id] = full
                                     visible: !rep.editing
-                                    x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
+                                    x: rep.tomb ? 48 : 50; y: rep.headH + rep.impH; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
                                     height: (!cut ? contentH : (open ? contentH : limit) + 20) + repFiles.height
                                     Item {
                                         width: parent.width
@@ -1523,9 +1590,18 @@ Item {
             chatTitle: root.host ? root.host.chatName : ""
             editTeamId: root.host ? root.host.teamId : ""
             editTeamName: root.host ? root.host.teamName : ""
+            // A scheduled reply keeps its time ("Select Done to deliver on
+            // …"), which can be changed here, as a chat's (TASK-0420).
+            readonly property bool scheduledReply: !!message && !!message.scheduled_at
+            scheduleAt: scheduledReply ? message.scheduled_at : 0
+            deliveryOptions: !scheduledReply
+            urgentOffered: false
             onSubmit: {
-                backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
-                editSent()
+                if (scheduledReply) backend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", JSON.stringify(editExtras()))
+                else {
+                    backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
+                    editSent()
+                }
                 root.host.editingId = ""
             }
             onCancelled: root.host.editingId = ""

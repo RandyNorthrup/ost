@@ -1021,17 +1021,20 @@ pub async fn create_group_call(
 /// Start a channel's meeting (Teams' Meet now in a channel): an ad hoc
 /// meeting on the channel thread, nobody rung, its title as the subject.
 /// The call service posts the meeting in the channel (meetup generation)
-/// and the meeting is keyed by that post.
+/// and the meeting is keyed by that post. From a post's reply compose
+/// (`reply_root`), the meeting is keyed by that post instead (its
+/// groupChat messageId), and its events go in the post's thread.
 pub async fn create_channel_meeting(
     http: &reqwest::Client,
     epconv_url: &str,
     params: &ConversationCallParams<'_>,
     sdp_offer: &str,
     subject: &str,
+    reply_root: Option<&str>,
 ) -> Result<(ConversationCreated, ConversationJoined)> {
     let opts = CreateOptions {
         group_chat: true,
-        meeting_message_id: None,
+        meeting_message_id: reply_root,
         to: Vec::new(),
         conversation_type: Some("adHocMeeting"),
         invitation_type: None,
