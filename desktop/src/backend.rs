@@ -36586,7 +36586,7 @@ impl qobject::Backend {
                 let client = TeamsClient::new().await?;
                 let base = client.ams_url().context("No media store address")?;
                 let mut hashes = Vec::new();
-                for m in media.iter_mut().filter(|m| pending(&**m)) {
+                for m in media.iter_mut().filter(|m| pending(m)) {
                     let path = m.path.trim_start_matches("file://").to_string();
                     let bytes = std::fs::read(&path).context("Reading the picture")?;
                     m.file_size = bytes.len() as u64;
