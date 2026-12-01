@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t416'
 created_date: '2026-12-01T10:18:00Z'
-updated_date: '2026-12-01T14:06:00Z'
+updated_date: '2026-12-01T16:21:00Z'
 labels:
   - channels
 dependencies: []
@@ -50,6 +50,8 @@ Found in TASK-0413 (2026-12-01, Teams desktop 26304 on winpc, OST Test Team). Ty
 - Not in OST yet: Teams' "@team" also lists "Team Owners" (Automatic group) and the Forms bot. That is TASK-0422.
 - Unit tests: mention_channels_follow_the_team_thread, run on testpc1.
 - Not verified: private and shared channels (the tenant has none), and a member of a team whose settings forbid team or channel mentions (OST Test Team allows both). Both follow Teams' code.
+
+- Rebased on TASK-0417 (#135): the posts list's Reply in thread box is a full ComposeBox with the channel, team and tags set, so it gets the same rows. Rechecked live on testpc1 (OST Test 3): "@OST" in a post's reply box lists OST Test Team, OST threads test, OST test channel, OST layout test, OST test channel 2, OST test tag; "@chan" OST test channel, OST test channel 2; "@gen" General, as in the channel's compose and in Teams. Full suites pass on testpc1 (1316 + 94).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
