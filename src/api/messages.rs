@@ -5887,11 +5887,12 @@ pub struct OutMention {
     pub app_id: String,
 }
 
-/// Sent HTML that is only spaces (Qt may put one in a style span of its
-/// own, opened and closed there).
+/// Sent HTML that is only spaces, maybe in formatting opened and closed
+/// there (Qt puts a formatted space between a bold mention's words in
+/// `<b>&nbsp;</b>`, or in a style span of its own).
 fn only_spaces(html: &str) -> bool {
     let mut text = String::new();
-    let mut depth = 0i32;
+    let mut open: Vec<String> = Vec::new();
     let mut rest = html;
     while let Some(lt) = rest.find('<') {
         text.push_str(&rest[..lt]);
@@ -5899,20 +5900,25 @@ fn only_spaces(html: &str) -> bool {
             return false;
         };
         let tag = &rest[lt + 1..lt + gt];
-        if tag == "/span" {
-            depth -= 1;
-            if depth < 0 {
+        let name: String = tag
+            .trim_start_matches('/')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        if !matches!(name.as_str(), "span" | "b" | "i" | "u" | "s") {
+            return false;
+        }
+        if tag.starts_with('/') {
+            if open.pop().as_deref() != Some(name.as_str()) {
                 return false;
             }
-        } else if tag == "span" || tag.starts_with("span ") {
-            depth += 1;
         } else {
-            return false;
+            open.push(name);
         }
         rest = &rest[lt + gt + 1..];
     }
     text.push_str(rest);
-    depth == 0 && text.replace("&nbsp;", " ").chars().all(char::is_whitespace)
+    open.is_empty() && text.replace("&nbsp;", " ").chars().all(char::is_whitespace)
 }
 
 fn serialize_itemid<S: serde::Serializer>(itemid: &usize, s: S) -> Result<S::Ok, S::Error> {
@@ -6754,6 +6760,23 @@ mod quote_tests {
             .map(|m| m.display_name)
             .collect();
         assert_eq!(names, ["OST", "tag"]);
+        // A bold pick: the compose box exports each word as
+        // `<a href><b>word</b></a>` and the spaces between as `<b>&nbsp;</b>`
+        // (richtext.cpp fragmentHtml); it is still one mention.
+        let bold = format!(
+            "<p>{}&nbsp;x</p>",
+            ["OST", "Test", "Team"]
+                .map(|w| format!(r#"<a href="mention-team:{team}#d1"><b>{w}</b></a>"#))
+                .join("<b>&nbsp;</b>")
+        );
+        let (html, m) = teams_html_and_mentions(&bold);
+        assert_eq!(
+            m.iter()
+                .map(|m| m.display_name.as_str())
+                .collect::<Vec<_>>(),
+            ["OST Test Team"],
+            "{html}"
+        );
         let (html, m) = teams_html_and_mentions(&format!(
             r#"<p><a href="mention-team:{team}">OST Test Team</a>&nbsp;x</p>"#
         ));
