@@ -445,6 +445,15 @@ impl Config {
                     let lock = ProfileLock::take(path);
                     return Self::load_locked(path, store, no_keyring, account, Some(&lock));
                 }
+                Some(Ok(None)) if portal_secret::in_flatpak() && !account.is_empty() => {
+                    // An OST Flatpak from before the Secret portal kept the
+                    // sign-in in the Secret Service, which this sandbox can
+                    // no longer reach: say how to remove that copy.
+                    tracing::warn!(
+                        "{}",
+                        portal_secret::earlier_sign_in_note(KEYRING_SERVICE, account)
+                    );
+                }
                 Some(Ok(None)) => {
                     tracing::warn!("Tokens were in the keyring but are gone; sign in again");
                 }

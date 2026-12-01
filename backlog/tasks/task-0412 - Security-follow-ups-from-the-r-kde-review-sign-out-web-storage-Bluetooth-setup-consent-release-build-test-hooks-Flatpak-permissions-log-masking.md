@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t410'
 created_date: '2026-12-01T06:48:00Z'
-updated_date: '2026-12-01T09:11:00Z'
+updated_date: '2026-12-01T09:26:00Z'
 labels:
   - security
 dependencies: []
@@ -80,6 +80,8 @@ Flatpak, linuxlt, 2026-12-01. The bundle came from the release workflow's dry ru
 - Point 5, linuxlt: the harness build with the Qt message handler still prints QML messages in Qt's format ("qml: …"). In a plain signed-in run, no "CALTEST action" line appears and stderr holds no address. The log file is 0600 and holds no address or eyJ.
 - Point 3: the v0.4.0 .deb and this branch's release dry-run .deb (run 46603048105) both exit 2 for --nav-test, --cal-test --cal-page-steps=…, --loop-test --loop-steps=…, /tmp/shot.png and --keys-test. The dry-run binary has no ost-harness-script marker; the harness build has it (control). On the build box, the release qrc has no HarnessScript/KeysTest and the debug harness binary has the marker. CI's "Harness QML is left out" step passed on PR #131.
 - CodeQL flagged hard-coded keys (alerts 44-48): the tests used constant secrets, and derive() zero-filled a key buffer. The tests now use random secrets and derive() makes no buffer. All five alerts are fixed.
+
+- Codex (P2): a Flatpak signed in before this change still has its tokens in the Secret Service. The sandbox can no longer reach that entry, so it can't clean it up either. I kept the narrowing anyway: the Secret Service talk-name is the very permission the review asked about, and keeping it just for migration would mean keeping it for good. Instead, when the Flatpak finds tokens_in_keyring but no sealed file, it logs the exact command that removes the old entry (secret-tool clear service ost username teams-tokens@io.github.RandyNorthrup.ost). PRIVACY.md and the CHANGELOG give the same command, and a unit test covers the log note.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
