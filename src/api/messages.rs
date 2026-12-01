@@ -5222,16 +5222,24 @@ pub fn apply_edit_extras(
         body["properties"]["importance"] = i.clone().into();
     }
     if !x.removed_files.is_empty() || !x.added_files.is_empty() {
+        // (Both sides as parse_files gives a file's address: a channel
+        // record's decoded path, encoded.)
         let url_of = |f: &serde_json::Value| {
-            f.get("objectUrl")
-                .and_then(|u| u.as_str())
-                .or_else(|| f.pointer("/fileInfo/fileUrl").and_then(|u| u.as_str()))
-                .unwrap_or_default()
-                .to_string()
+            super::files::web_address(
+                f.get("objectUrl")
+                    .and_then(|u| u.as_str())
+                    .or_else(|| f.pointer("/fileInfo/fileUrl").and_then(|u| u.as_str()))
+                    .unwrap_or_default(),
+            )
         };
+        let removed: Vec<String> = x
+            .removed_files
+            .iter()
+            .map(|u| super::files::web_address(u))
+            .collect();
         let mut files: Vec<serde_json::Value> = list("files")
             .into_iter()
-            .filter(|f| !x.removed_files.contains(&url_of(f)))
+            .filter(|f| !removed.contains(&url_of(f)))
             .collect();
         files.extend(x.added_files.iter().cloned());
         body["properties"]["files"] = serde_json::Value::String(
@@ -7210,7 +7218,26 @@ mod quote_tests {
         assert_eq!(b["properties"]["importance"], "high");
         let files: Vec<serde_json::Value> =
             serde_json::from_str(b["properties"]["files"].as_str().unwrap()).unwrap();
-        assert_eq!(files, vec![kept, added]);
+        assert_eq!(files, vec![kept.clone(), added]);
+        // A channel file names its decoded path (Teams' record); the edit
+        // box removes it by the encoded address parse_files gives it.
+        let channel_file = serde_json::json!({"objectUrl": "https://x/sites/T/Shared Documents/C/n#1.txt", "fileName": "n#1.txt"});
+        let in_channel = serde_json::json!({
+            "id": "2", "content": "<p>x</p>",
+            "properties": {"importance": "", "files": serde_json::to_string(&vec![kept.clone(), channel_file]).unwrap(), "cards": "[]"}
+        });
+        let mut c = edit_body(&in_channel, "<p>x</p>", None, 7);
+        apply_edit_extras(
+            &mut c,
+            &in_channel,
+            &EditExtras {
+                removed_files: vec!["https://x/sites/T/Shared%20Documents/C/n%231.txt".into()],
+                ..Default::default()
+            },
+        );
+        let left: Vec<serde_json::Value> =
+            serde_json::from_str(c["properties"]["files"].as_str().unwrap()).unwrap();
+        assert_eq!(left, vec![kept]);
         assert_eq!(
             b["content"],
             "<p>OST TEST 95 from the TUI</p> \n        <span itemtype=\"http://schema.skype.com/FluidEmbedCard\" itemid=\"54be7bb7\"></span>"
