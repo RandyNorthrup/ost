@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 
 // A channel's Posts, as Teams desktop draws them (measured at 1x): each
 // post is a white card on a #FAFAFA page with the author and time, the
@@ -45,19 +47,240 @@ Item {
     onNewestAtTopChanged: Qt.callLater(() => newestAtTop ? list.positionViewAtBeginning() : list.positionViewAtEnd())
     onPostingChanged: if (posting && newestAtTop) Qt.callLater(list.positionViewAtBeginning)
     signal react(string messageId, string key, bool on)
-    /// The post whose reply box is open.
+    // Reply in thread (Teams 26304 on winpc, 2026-12-01, TASK-0417): each
+    // post's "Reply in thread" opens Teams' simplified compose in its place
+    // (ComposeBox: Format, Emoji, Attach, Write with Copilot, Actions and
+    // apps, Send; the @ picker with the channel's people, team, channels
+    // and tags; "Shift+Enter starts a new line." once typed in). Several
+    // can be open at once, each keeping its draft. Esc in an empty one
+    // closes it; in one with a draft it leaves the box (open) for the
+    // post. A click on the page beside the posts closes an empty one that
+    // has the focus. Discard (with the formatting bar) asks, then closes
+    // it; sending closes it.
+    /// The posts whose reply box is open (id: true).
+    property var replyOpen: ({})
+    /// Their boxes (id: ComposeBox), kept here so a draft outlasts its
+    /// card, which the list makes again whenever the messages change.
+    property var replyBoxes: ({})
+    /// The post whose box last had the focus (it gets it back when its card
+    /// is made again).
+    property string replyFocus: ""
+    /// The post whose reply box opened last (a bot's suggestion and the
+    /// harness use it).
     property string replying: ""
-    /// A bot's Action.Compose for a post: its reply opens with the mention.
-    property var pendingSuggestion: null
-    function applySuggestion(postId, action) { replying = postId; pendingSuggestion = { id: postId, action: action } }
-    /// The harness: the open reply box's plain text and whether it holds a mention.
+    /// The channel the replies go to.
+    readonly property string channelId: host ? host.chatId : backend.currentChatId
+    /// Add agent to the channel (the @ picker's last row).
+    signal agentStoreRequested(string channelId)
+    function openReply(id) {
+        if (!id) return null
+        let box = root.replyBoxes[id]
+        if (!box) {
+            box = replyBoxComponent.createObject(root, { postId: id, channel: root.channelId, channelTitle: root.channelName,
+                teamId: root.host ? root.host.teamId : "", teamTitle: root.host ? root.host.teamName : root.teamName, visible: false })
+            root.replyBoxes[id] = box
+            const o = Object.assign({}, root.replyOpen); o[id] = true; root.replyOpen = o
+        }
+        root.replying = id
+        root.replyFocus = id
+        Qt.callLater(() => { if (root.replyBoxes[id] === box) box.focusEditor() })
+        return box
+    }
+    function closeReply(id) {
+        const box = root.replyBoxes[id]
+        if (!box) return
+        const o = Object.assign({}, root.replyOpen); delete o[id]; root.replyOpen = o
+        delete root.replyBoxes[id]
+        if (root.replying === id) root.replying = ""
+        if (root.replyFocus === id) root.replyFocus = ""
+        root.replyStateForTest = ""
+        box.visible = false
+        box.parent = null
+        box.destroy()
+    }
+    /// A card shows its post's box (or lets go of it).
+    function placeReplyBox(box, holder) {
+        if (!box || box.parent === holder) return
+        box.parent = holder
+        box.visible = true
+        if (root.replyFocus === box.postId) Qt.callLater(() => { if (box.parent === holder) box.focusEditor() })
+    }
+    /// The focused reply box in full view (Teams scrolls the posts as it
+    /// opens or grows).
+    function revealReply(id) {
+        if (root.replyFocus !== id) return
+        const i = root.posts.findIndex(p => p.id === id)
+        if (i >= 0) list.positionViewAtIndex(i, ListView.Contain)
+    }
+    /// Esc in a reply box (its @ picker closed): an empty one closes, one
+    /// with a draft stays open and the focus goes to the post's card.
+    function escapeReply(id) {
+        const box = root.replyBoxes[id]
+        if (!box) return
+        const empty = box.empty
+        root.leaveReply(id)
+        if (empty) root.closeReply(id)
+    }
+    function leaveReply(id) {
+        const i = root.posts.findIndex(p => p.id === id)
+        const slot = i >= 0 ? list.itemAtIndex(i) : null
+        root.replyFocus = ""
+        if (slot) slot.focusCard(); else list.forceActiveFocus()
+    }
+    // (Which box has the focus: any other item taking it clears it; a
+    // card being made again leaves none or the window's own item focused.)
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            const w = root.Window.window
+            const it = w ? w.activeFocusItem : null
+            if (!it || it === w.contentItem) return
+            for (let p = it; p; p = p.parent) if (p.replyPostId) { root.replyFocus = p.replyPostId; return }
+            root.replyFocus = ""
+        }
+    }
+    function sendReplyFrom(box) {
+        const id = box.postId
+        const files = box.files.concat(box.cloudLines())
+        const text = box.plainText().trim()
+        if (files.length) backend.sendThreadFilesHtml(box.channel, id, files.join("\n"), (text || box.mediaInUse().length) ? box.formattedText() : "")
+        else backend.sendThreadReply(box.channel, id, box.formattedText(), JSON.stringify(box.mediaInUse()), box.quote ? JSON.stringify(box.quote) : "", false)
+        // (Teams then has the post's Reply in thread focused.)
+        if (box.editor.activeFocus) root.leaveReply(id)
+        root.closeReply(id)
+    }
+    Component {
+        id: replyBoxComponent
+        ComposeBox {
+            id: rbox
+            // The post, its channel and team (kept: the box outlasts a
+            // switch to another channel, as Teams keeps a reply's draft).
+            property string postId: ""
+            property string channel: ""
+            property string channelTitle: ""
+            property string teamId: ""
+            property string teamTitle: ""
+            readonly property string replyPostId: postId
+            width: parent ? parent.width : 0
+            placeholder: qsTr("Reply in thread")
+            chatId: channel
+            chatTitle: channelTitle
+            // (As the post view's reply box: no delivery options, schedule,
+            // video clip or Loop component for a reply.)
+            deliveryOptions: false
+            loopHost: false
+            // The channel's people, the team, its channels and tags.
+            mentionDirectory: false
+            mentionChannel: channel
+            channelMention: ({ id: channel, name: channelTitle })
+            canAddAgent: true
+            onAddAgentRequested: root.agentStoreRequested(channel)
+            teamMention: {
+                if (!teamId) return null
+                const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === teamId)
+                const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
+                return general ? { id: general.id, name: teamTitle, groupId: teamId } : null
+            }
+            tagMentions: {
+                const all = backend.teamTagsJson ? JSON.parse(backend.teamTagsJson) : {}
+                return teamMention ? (all[teamMention.id] || []) : []
+            }
+            files: []
+            onFileRemoved: path => files = files.filter(p => p !== path)
+            cloudFiles: rattach.pending
+            onCloudRemoved: key => rattach.remove(key)
+            onCloudLinkRequested: key => rattach.openLink(key)
+            function cloudLines() { return rattach.lines() }
+            // Teams' Attach popover (suggestions from the post's thread,
+            // Attach cloud files, Browse Teams and Channels, Upload from
+            // this device).
+            onAttachRequested: a => {
+                const g = root.posts.find(p => p.id === postId)
+                rattach.context = (g ? (g.post ? [g.post] : []).concat(g.replies) : []).filter(m => m.kind !== "call" && !m.deleted).slice(-3).reverse()
+                    .map(m => ({ id: m.id, text: m.text || "", sender: String(m.sender_mri || "").replace(/^8:orgid:/, ""), time: m.time }))
+                rattach.openMenu(a || rbox)
+            }
+            onEmojiRequested: a => { if (root.host) root.host.openEmojiFor(rbox) }
+            onSettingsRequested: if (root.host) root.host.openChatSettings()
+            onQuoteDismissed: quote = null
+            onSubmit: root.sendReplyFrom(rbox)
+            // Discard (with the formatting bar), once confirmed.
+            onCancelled: root.closeReply(postId)
+            Keys.onEscapePressed: root.escapeReply(postId)
+            Connections {
+                target: rbox.editor
+                function onTextChanged() {
+                    if (root.replying === rbox.postId)
+                        root.replyStateForTest = JSON.stringify({ post: rbox.postId, text: rbox.plainText(), mention: rbox.editor.text.indexOf('href="mention') >= 0 })
+                }
+            }
+            // The harness: types the text into the newest open box and sends it.
+            Connections {
+                target: root
+                function onAskForTest(text) {
+                    if (root.replying !== rbox.postId) return
+                    rbox.insertText(root.escapeForTest(text))
+                    rbox.trySubmit()
+                }
+            }
+            CloudAttach {
+                id: rattach
+                chatId: rbox.channel
+                channel: true
+                teamName: rbox.teamTitle
+                teamId: rbox.teamId
+                onUploadRequested: { root.uploadFor = rbox; replyUpload.open() }
+                onFailed: text => rbox.showBanner(text, false, 3000)
+            }
+        }
+    }
+    /// The box whose Upload from this device is open.
+    property var uploadFor: null
+    FileDialog {
+        id: replyUpload
+        title: qsTr("Upload from this device")
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            const box = root.uploadFor
+            if (!box) return
+            const paths = selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
+            box.files = box.files.concat(paths.filter(p => box.files.indexOf(p) < 0))
+            box.focusEditor()
+        }
+    }
+    /// A bot's Action.Compose for a post (Teams opens the post's reply with
+    /// its mention: 763654 `eo`, showReplyCompose then setCopilotAtMention).
+    function applySuggestion(postId, action) {
+        const box = root.openReply(postId)
+        if (!box) return
+        if (action.quote) box.quote = { message_id: action.quote.id, sender_mri: action.quote.sender_mri || "", sender_name: action.quote.sender || "", preview: action.quote.quote_text || action.quote.text || "" }
+        for (const m of (action.mentions || [])) box.insertMentionOf({ mri: m.mri, name: m.name, whole: true, appId: m.appId || "" })
+        if (action.text) box.insertText(root.escapeForTest(action.text))
+    }
+    /// The harness: the newest open reply box's plain text and whether it
+    /// holds a mention.
     property string replyStateForTest: ""
     signal clearReplies()
     /// A picture clicked: Teams' viewer on the message's pictures.
     signal openImage(var images, int index, var message)
-    /// The harness: types the text into the open reply box and sends it.
+    /// The harness: types the text into the newest open reply box and sends it.
     signal askForTest(string text)
-    onClearReplies: { replying = ""; replyStateForTest = "" }
+    onClearReplies: { for (const id of Object.keys(root.replyBoxes)) root.closeReply(id); replyStateForTest = "" }
+    /// The harness: a post's reply box, opened.
+    function openReplyForTest(id) { return root.openReply(id) }
+    function replyBoxForTest(id) { return root.replyBoxes[id] || null }
+    /// The harness: a post's reply row as drawn, in the card's terms.
+    function replyGeometryForTest(id) {
+        const i = root.posts.findIndex(p => p.id === id)
+        const slot = i >= 0 ? list.itemAtIndex(i) : null
+        return slot ? slot.replyGeometry() : null
+    }
+    /// The harness: a click on the page beside the posts.
+    function gutterTapForTest() { root.gutterTapped() }
+    function gutterTapped() {
+        const box = root.replyFocus ? root.replyBoxes[root.replyFocus] : null
+        if (box && box.empty && box.editor.activeFocus) root.closeReply(box.postId)
+    }
     function toEnd() { list.positionViewAtEnd() }
     /// Bring a post into view (Find in channel, Go to channel from a post
     /// view); whether it's loaded. The list then stays at it while more
@@ -400,16 +623,36 @@ Item {
         header: root.newestAtTop && !root.selecting ? topCard : null
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         readonly property real cardW: root.compact ? width - 62 : Math.min(1100, width - 2 * (width > 480 ? 88 : 16))
+        // A click on the page beside the posts (not on a card): Teams closes
+        // the focused reply box there when it's empty (TASK-0417).
+        TapHandler {
+            enabled: root.replyFocus !== ""
+            onTapped: point => {
+                const slot = list.itemAt(point.position.x + list.contentX, point.position.y + list.contentY)
+                if (!slot || !slot.onCard(point.position.x + list.contentX - slot.x)) root.gutterTapped()
+            }
+        }
         delegate: Item {
             id: slot
             required property var modelData
             width: list.width; height: card.height
+            function onCard(px) { return px >= card.x && px <= card.x + card.width }
+            // Esc in a reply box with a draft: the post's card has the focus.
+            function focusCard() { card.forceActiveFocus() }
+            /// The harness: the reply row, its box and your picture, in the
+            /// card's terms.
+            function replyGeometry() {
+                const r = replyRow.mapToItem(card, 0, 0), b = replyRow.box
+                const g = it => { const p = it.mapToItem(card, 0, 0); return [p.x, p.y, it.width, it.height] }
+                return { card: [card.x, card.width, card.height], row: [r.y, replyRow.height], open: card.open,
+                    box: b ? g(b) : null, boxHeight: b ? b.boxHeight : 0, avatar: g(replyAvatar), formatting: b ? b.formatting : false }
+            }
         Rectangle {
             id: card
             readonly property var modelData: slot.modelData
             readonly property var post: modelData.post
             readonly property var replies: modelData.replies
-            readonly property bool open: root.replying === modelData.id
+            readonly property bool open: !!root.replyOpen[modelData.id]
             // Teams shows the newest three replies under the post.
             readonly property var shown: replies.length <= 3 ? replies : replies.slice(replies.length - 3)
             // (When it comes into view — shown in the active window's posts
@@ -981,14 +1224,23 @@ Item {
                         }
                     }
                 }
-                // Reply in thread / the reply box.
+                // Reply in thread, or the post's reply compose: Teams'
+                // simplified compose in place (measured on winpc
+                // 2026-12-01, Teams 26304, TASK-0417): the row's padding
+                // 6 18 0 under its line, the box 48 in and 18 from the end
+                // (12 with the formatting bar open), its hint row under
+                // it, and your picture 18 in, centred on the box.
                 Item {
+                    id: replyRow
                     visible: !root.selecting
                     width: card.width
-                    height: !visible ? 0 : card.open ? 74 : 47
+                    readonly property var box: card.open ? root.replyBoxes[card.modelData.id] || null : null
+                    height: !visible ? 0 : box ? 6.67 + box.height : 47
                     Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
                     Avatar {
-                        x: 18; anchors.verticalCenter: parent.verticalCenter
+                        id: replyAvatar
+                        x: 18
+                        y: replyRow.box ? 6.67 + replyRow.box.bannerShownH + replyRow.box.boxHeight / 2 - 10 : (replyRow.height - 20) / 2
                         size: 20; name: root.myName || qsTr("You"); photoId: "me"
                         presence: root.myPresence
                     }
@@ -1003,86 +1255,23 @@ Item {
                         visible: !card.open
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.replying = card.modelData.id; replyBox.input.forceActiveFocus() }
+                        onClicked: root.openReply(card.modelData.id)
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Reply in thread")
                     }
-                    Rectangle {
-                        id: replyBox
-                        property alias input: replyInput
-                        visible: card.open
-                        x: 48; anchors.verticalCenter: parent.verticalCenter
-                        width: card.width - 48 - 18; height: Math.max(44, replyInput.contentHeight + 22)
-                        radius: theme.radius
-                        color: theme.input
-                        border.color: theme.stroke
-                        Rectangle {
-                            anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1
-                            color: replyInput.activeFocus ? theme.brand : "transparent"
-                        }
-                        // A bot's suggested action for this post (Teams opens
-                        // the post's reply with its mention: 763654 `eo`,
-                        // showReplyCompose then setCopilotAtMention).
-                        Connections {
-                            target: root
-                            function onClearReplies() { replyInput.clearBox() }
-                            function onAskForTest(text) {
-                                if (!card.open) return
-                                replyInput.insert(replyInput.length, root.escapeForTest(text))
-                                replyInput.submit()
-                            }
-                            function onPendingSuggestionChanged() {
-                                const p = root.pendingSuggestion
-                                if (!p || p.id !== card.modelData.id) return
-                                root.pendingSuggestion = null
-                                const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                                const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-                                replyInput.textFormat = TextEdit.RichText
-                                replyInput.rich = true
-                                replyInput.insert(replyInput.cursorPosition, (p.action.mentions || []).map(m => '<a href="' + (m.appId ? "mention-bot:" + m.mri + "|" + m.appId : "mention:" + m.mri) + '" ' + style + '>' + esc(m.name) + '</a>&nbsp;').join("") + (p.action.text ? esc(p.action.text) : ""))
-                                replyInput.cursorPosition = replyInput.length
-                                replyInput.forceActiveFocus()
-                            }
-                        }
-                        TextArea {
-                            id: replyInput
-                            /// Holds a mention (rich text, sent as the editor's HTML).
-                            property bool rich: false
-                            onTextChanged: if (card.open) root.replyStateForTest = JSON.stringify({ post: card.modelData.id, text: getText(0, length), mention: rich && text.indexOf('href="mention') >= 0 })
-                            anchors { left: parent.left; right: sendReply.left; verticalCenter: parent.verticalCenter; leftMargin: 8 }
-                            placeholderText: qsTr("Reply in thread")
-                            placeholderTextColor: theme.textSecondary
-                            font.family: theme.font; font.pixelSize: theme.base
-                            color: theme.text
-                            wrapMode: TextArea.Wrap
-                            background: Item {}
-                            function submit() {
-                                if (!getText(0, length).trim()) return
-                                if (rich) backend.sendThreadReply(backend.currentChatId, card.modelData.id, text, "[]", "", false)
-                                else root.reply(card.modelData.id, text.trim())
-                                clearBox()
-                                root.replying = ""
-                            }
-                            function clearBox() { text = ""; rich = false; textFormat = TextEdit.PlainText }
-                            Keys.onReturnPressed: e => { if (e.modifiers & Qt.ShiftModifier) e.accepted = false; else submit() }
-                            Keys.onEscapePressed: { clearBox(); root.replying = "" }
-                            Accessible.name: qsTr("Reply in thread")
-                        }
-                        Rectangle {
-                            id: sendReply
-                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            width: 32; height: 32; radius: theme.radius
-                            color: srh.hovered ? theme.rowHover : "transparent"
-                            FluentIcon {
-                                anchors.centerIn: parent
-                                name: replyInput.length > 0 ? "send-20-filled" : "send-20"; size: 20
-                                color: theme.onFill(sendReply, replyInput.length > 0 ? theme.brand : theme.textStrong)
-                            }
-                            HoverHandler { id: srh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: replyInput.submit() }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Send reply")
-                        }
+                    // The post's box lives in root.replyBoxes while it's
+                    // open, so its draft, files and cursor outlast this
+                    // card (made again whenever the channel's messages
+                    // change); it's shown here.
+                    Item {
+                        id: replyHolder
+                        x: 48; y: 6.67
+                        width: card.width - 48 - (replyRow.box && replyRow.box.formatting ? 12 : 18)
+                        height: replyRow.box ? replyRow.box.height : 0
+                        readonly property var box: replyRow.box
+                        onBoxChanged: root.placeReplyBox(box, replyHolder)
+                        onHeightChanged: if (box) Qt.callLater(root.revealReply, box.postId)
+                        Component.onCompleted: root.placeReplyBox(box, replyHolder)
                     }
                 }
             }

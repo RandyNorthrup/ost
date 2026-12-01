@@ -2968,6 +2968,16 @@ pub mod qobject {
             paths: &QString,
             text: &QString,
         );
+        /// Files sent as a reply with the reply box's formatted text (a
+        /// channel post's Reply in thread).
+        #[qinvokable]
+        fn send_thread_files_html(
+            self: Pin<&mut Backend>,
+            channel_id: &QString,
+            root_id: &QString,
+            paths: &QString,
+            editor_html: &QString,
+        );
         /// Reply in a thread window: the compose's rich text, media and
         /// quote, sent to "<channel>;messageid=<post>".
         #[qinvokable]
@@ -36254,6 +36264,32 @@ impl qobject::Backend {
         }
         let thread = format!("{channel};messageid={root}");
         self.send_files_in(channel, thread, paths, text, None);
+    }
+
+    /// Files into a post's thread with the reply box's formatted text (its
+    /// mentions too), as Teams' Reply in thread sends them.
+    pub fn send_thread_files_html(
+        self: Pin<&mut Self>,
+        channel_id: &QString,
+        root_id: &QString,
+        paths: &QString,
+        editor_html: &QString,
+    ) {
+        let (channel, root) = (channel_id.to_string(), root_id.to_string());
+        if !channel.ends_with("@thread.tacv2")
+            || root.is_empty()
+            || !root.bytes().all(|b| b.is_ascii_digit())
+        {
+            return;
+        }
+        let thread = format!("{channel};messageid={root}");
+        self.send_files_in(
+            channel,
+            thread,
+            paths,
+            &QString::default(),
+            Some(editor_html.to_string()),
+        );
     }
 
     /// Upload `paths` for `chat_id`'s files and send them, with `text`, to

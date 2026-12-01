@@ -258,6 +258,7 @@ Window {
         // "Open N replies from …": this window has no post view, so the
         // post's conversation opens in a window of its own.
         onOpenReplies: rootId => win.openThread({ id: rootId, root_id: rootId })
+        onAgentStoreRequested: id => win.openAgentStore(id)
     }
 
     // A new post.

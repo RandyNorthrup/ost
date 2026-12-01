@@ -2543,6 +2543,8 @@ Rectangle {
         onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         busy: root.busy
         onReply: (id, text) => root.sendReply(id, text)
+        // (A post's reply box: Add agent to the channel in its @ picker.)
+        onAgentStoreRequested: id => root.openAgentStore(id, true)
         onReact: (id, key, on) => root.react(id, key, on)
         host: msgHost
         posting: root.posting
