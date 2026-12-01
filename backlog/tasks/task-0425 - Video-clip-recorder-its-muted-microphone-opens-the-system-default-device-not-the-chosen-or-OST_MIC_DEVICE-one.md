@@ -3,9 +3,11 @@ id: TASK-0425
 title: >-
   Video clip recorder: its muted microphone opens the system default device, not
   the chosen or OST_MIC_DEVICE one
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-01T17:27:00Z'
+updated_date: '2026-12-01T22:41:00Z'
 labels:
   - video-clips
 dependencies: []
@@ -20,6 +22,42 @@ Found in TASK-0420 (2026-12-01, linuxlt). The recorder (VideoClipRecorder > Clip
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A recording uses the microphone picked in the recorder, else the one chosen in Settings > Devices, else OST_MIC_DEVICE's, and never another
-- [ ] #2 With the microphone off (or a silent test run) no microphone is opened; the clip still gets a silent audio track
+- [x] #1 A recording uses the microphone picked in the recorder, else the one chosen in Settings > Devices, else OST_MIC_DEVICE's, and never another
+- [x] #2 With the microphone off (or a silent test run) no microphone is opened; the clip still gets a silent audio track
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Replace the QAudioInput in clipframes.cpp with a QAudioBufferInput (silence when the mic is off)
+2. Open the chosen mic through cpal in clip_frames.rs (recorder pick by device id, OST_MIC_DEVICE, Settings), never a stand-in
+3. Mic menu from Settings > Devices list; unit tests for the off path and device choice
+4. Live check on a test PC with virtual mics only, watching pactl source-outputs
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Cause: ClipFrames always put a QAudioInput in its session (only muted when off), and Qt fell back to the default device for any micId it could not list; OST_MIC_DEVICE was never read.
+- clipframes.cpp: sound goes in through a QAudioBufferInput; no QAudioInput/QMediaDevices. Mic off or testSilent: nothing opened, generated silence keeps the AAC track. Stop waits (up to 2 s) for the encoder to take the last buffers.
+- clip_frames.rs: opens one mic via cpal (new ChosenMicCapture in src/calling/audio.rs, no fallback). Order: recorder pick (unique device id) > OST_MIC_DEVICE > Settings > Devices; system default only when none names a device; all named ones missing -> silence. Samples dropped when the encoder falls behind go in as silence in place (timing kept).
+- Deviation from the AC #1 order: OST_MIC_DEVICE comes before Settings (as calls do) because desktop.json is shared between instances and on linuxlt may name the built-in mic.
+- Mic menu lists backend.audioDevices().inputDevices [{id,name}] and checks the one recording (micDevice property). Harness: --recorder-test --recorder-mic[=<device id>].
+- Tests: 11 unit tests in clip_frames.rs (mic off opens nothing, chosen device is the one opened, fallbacks only to chosen ones, guard against QAudioInput, sample timing).
+- Live (testpc1 and testpc2 WSL, no real mics; virtual ost_t425_mic/mic2; pactl source-outputs watched every ~0.4 s with a kill-by-pid alert that never fired): mic off: no OST stream, clip has 12 s silent AAC (-91 dB); OST_MIC_DEVICE: OST cpal stream only on ost_t425_mic, tone recorded (-15.3 dB); picked ost_t425_mic2: only on mic2. linuxlt (real mic) deliberately not used. A ~19 ms silent gap can appear at a pause (capture latency at the pause flush).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The clip recorder no longer opens any microphone it was not told to, and none at all when the mic is off.
+
+Changes:
+- clipframes.cpp: QAudioBufferInput instead of an always-present (muted) QAudioInput; silence is generated when no mic is open; Stop drains the last audio before stopping.
+- clip_frames.rs + src/calling/audio.rs (ChosenMicCapture): one microphone via cpal, chosen as recorder pick (device id) > OST_MIC_DEVICE > Settings > Devices, system default only if nothing is named, never a stand-in for a missing device; dropped samples keep their place as silence.
+- VideoClipRecorder.qml: Mic menu lists Settings > Devices microphones by id and checks the one recording; backend.audioDevices() adds inputDevices.
+
+Tests: 11 unit tests in desktop/src/clip_frames.rs; live on testpc1/testpc2 WSL with virtual mics and a pactl source-output watcher (mic off: no stream and a silent track; mic on: stream only on the chosen virtual mic, tone recorded).
+
+Note: OST_MIC_DEVICE is ordered before Settings (as in calls) because the settings file is shared between instances.
+<!-- SECTION:FINAL_SUMMARY:END -->
