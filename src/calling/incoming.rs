@@ -2683,6 +2683,10 @@ pub enum EndReason {
     TimedOutInLobby,
     /// Someone removed us from the call or meeting.
     Removed,
+    /// This account's other device took the call over (Teams' "Transfer
+    /// to this device" there: code 0, subCode 5027, its
+    /// isMeetingTransferred).
+    Transferred,
 }
 
 impl EndReason {
@@ -2692,6 +2696,7 @@ impl EndReason {
             EndReason::DeniedInLobby => "deniedFromLobby",
             EndReason::TimedOutInLobby => "notAdmittedForLongTime",
             EndReason::Removed => "removed",
+            EndReason::Transferred => "transferred",
         }
     }
 }
@@ -2711,6 +2716,7 @@ pub fn end_reason(json: &str) -> Option<EndReason> {
         5854 => Some(EndReason::DeniedInLobby),
         5855 => Some(EndReason::TimedOutInLobby),
         5000 | 5300 => Some(EndReason::Removed),
+        5027 => Some(EndReason::Transferred),
         _ => None,
     }
 }
@@ -3068,6 +3074,11 @@ mod tests {
             ),
             Some(EndReason::Removed)
         );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":0,"subCode":5027}}"#),
+            Some(EndReason::Transferred)
+        );
+        assert_eq!(EndReason::Transferred.key(), "transferred");
         assert_eq!(end_reason(r#"{"callEnd":{"code":0,"subCode":0}}"#), None);
         assert_eq!(
             end_reason(r#"{"callEnd":{"code":480,"subCode":5854}}"#),

@@ -61,12 +61,32 @@ impl qobject::Backend {
         self.as_mut().update_other_device_banner();
     }
 
-    /// The banner's call: the first call in the store that isn't ours here
-    /// and wasn't dismissed.
-    pub fn update_other_device_banner(mut self: Pin<&mut Self>) {
-        // This device's calls by id: one we placed or joined, one we
-        // answered (a 1:1 call has no thread to tell it by), and the main
-        // meeting held while we're in one of its breakout rooms.
+    /// Whether a join of `join_url`'s meeting joins a call this account is
+    /// in on another device (Teams' companion selection).
+    pub fn in_meeting_elsewhere(self: Pin<&mut Self>, join_url: &QString) -> bool {
+        let Some(link) = outgoing::MeetingLink::parse(&join_url.to_string()) else {
+            return false;
+        };
+        let (ids, threads) = self.as_ref().own_calls();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let threads: Vec<&str> = threads.iter().map(String::as_str).collect();
+        let found = api::active_calls::call_elsewhere(
+            &self.rust().other_device_calls,
+            &ids,
+            &threads,
+            &link.thread_id,
+            &link.message_id,
+        )
+        .is_some();
+        tracing::info!(found, "join: in this meeting on another device?");
+        found
+    }
+
+    /// This device's calls: their ids (one we placed or joined, one we
+    /// answered: a 1:1 call has no thread to tell it by, and the main
+    /// meeting held while we're in one of its breakout rooms) and the chat
+    /// of the call we're in.
+    fn own_calls(self: Pin<&Self>) -> (Vec<String>, Vec<String>) {
         let (placed, answered, held) = runtime().block_on(async {
             let slot = call_slot().lock().await;
             (
@@ -82,15 +102,21 @@ impl qobject::Backend {
         } else {
             self.rust().call_thread_id.to_string()
         };
-        let own_ids: Vec<&str> = [placed.as_deref(), answered.as_deref(), held.as_deref()]
+        let ids = [placed, answered, held]
             .into_iter()
             .flatten()
             .filter(|s| !s.is_empty())
             .collect();
-        let own_threads: Vec<&str> = [own_thread.as_str()]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect();
+        let threads = [own_thread].into_iter().filter(|s| !s.is_empty()).collect();
+        (ids, threads)
+    }
+
+    /// The banner's call: the first call in the store that isn't ours here
+    /// and wasn't dismissed.
+    pub fn update_other_device_banner(mut self: Pin<&mut Self>) {
+        let (ids, threads) = self.as_ref().own_calls();
+        let own_ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let own_threads: Vec<&str> = threads.iter().map(String::as_str).collect();
         let json = api::active_calls::banner_call(
             &self.rust().other_device_calls,
             &own_ids,

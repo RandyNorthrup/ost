@@ -99,6 +99,8 @@ fn main() {
         "qml/BotAvatar.qml",
         "qml/CallQualitySurvey.qml",
         "qml/RetryScreen.qml",
+        "qml/CompanionSelection.qml",
+        "qml/CallHandoffScreen.qml",
         "qml/MeetingOptionsDialog.qml",
         "qml/MeetingPeoplePicker.qml",
         "qml/ArrowTip.qml",

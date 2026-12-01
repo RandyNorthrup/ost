@@ -110,6 +110,35 @@ pub fn banner_call<'a>(
     })
 }
 
+/// The call on another device that a join of the meeting `thread` /
+/// `message` joins, if any: Teams' activeCallOnDifferentEndpointExists
+/// (findCachedCallByCoordinates: a legacy meeting's call is the one with
+/// its chat and root message; a meeting without a post is message "0").
+/// Every join of such a meeting opens Teams' "How would you like to join
+/// on this device?" instead of its pre-join (prepareIntentBeforeJoin's
+/// updateShowCompanionSelection). This device's own calls (`own_ids`,
+/// `own_threads`) don't count; a dismissed banner doesn't matter.
+pub fn call_elsewhere<'a>(
+    calls: &'a [UserCall],
+    own_ids: &[&str],
+    own_threads: &[&str],
+    thread: &str,
+    message: &str,
+) -> Option<&'a UserCall> {
+    let root = |m: Option<&str>| match m {
+        None | Some("") => "0".to_string(),
+        Some(m) => m.to_string(),
+    };
+    if thread.is_empty() || own_threads.contains(&thread) {
+        return None;
+    }
+    calls.iter().find(|c| {
+        c.thread.as_deref() == Some(thread)
+            && root(c.message.as_deref()) == root(Some(message))
+            && !own_ids.iter().any(|o| o.eq_ignore_ascii_case(&c.id))
+    })
+}
+
 /// The account's calls on all its devices.
 pub async fn user_calls(client: &TeamsClient) -> Result<Vec<UserCall>> {
     let mri = client
@@ -214,5 +243,49 @@ mod tests {
         );
         let all: HashSet<String> = ["A", "B", "C"].iter().map(|s| s.to_string()).collect();
         assert_eq!(banner_call(&calls, &[], &[], &all), None);
+    }
+
+    #[test]
+    fn a_join_of_a_meeting_we_are_in_elsewhere_finds_that_call() {
+        let call = |id: &str, thread: &str, message: Option<&str>| UserCall {
+            id: id.into(),
+            thread: Some(thread.into()),
+            message: message.map(str::to_string),
+            participants: vec![],
+            organizer: None,
+            tenant: None,
+            joined: None,
+        };
+        let calls = vec![
+            call("M", "19:meeting_one@thread.v2", Some("0")),
+            call("P", "19:channel@thread.tacv2", Some("1764460000000")),
+            call("N", "19:meeting_two@thread.v2", None),
+        ];
+        let find = |thread: &str, message: &str| {
+            call_elsewhere(&calls, &[], &[], thread, message).map(|c| c.id.as_str())
+        };
+        assert_eq!(find("19:meeting_one@thread.v2", "0"), Some("M"));
+        // A channel meeting by its post; another post in the channel isn't it.
+        assert_eq!(find("19:channel@thread.tacv2", "1764460000000"), Some("P"));
+        assert_eq!(find("19:channel@thread.tacv2", "0"), None);
+        // The store leaving the message out means no post ("0").
+        assert_eq!(find("19:meeting_two@thread.v2", "0"), Some("N"));
+        assert_eq!(find("19:meeting_three@thread.v2", "0"), None);
+        assert_eq!(find("", "0"), None);
+        // This device's own call isn't "on another device".
+        assert_eq!(
+            call_elsewhere(&calls, &["m"], &[], "19:meeting_one@thread.v2", "0"),
+            None
+        );
+        assert_eq!(
+            call_elsewhere(
+                &calls,
+                &[],
+                &["19:meeting_one@thread.v2"],
+                "19:meeting_one@thread.v2",
+                "0"
+            ),
+            None
+        );
     }
 }

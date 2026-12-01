@@ -219,6 +219,7 @@ Window {
 
     function openMeetNow(channel, subj) {
         fromLink = false; accountsDialog.close()
+        companion = false; transfer = false
         meetNow = true; meetChannel = channel; joinUrl = ""; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
@@ -236,6 +237,7 @@ Window {
     /// no time, and Phone audio offered from the meeting's dial-in).
     function openMeetNowLink(url, subj) {
         fromLink = false; accountsDialog.close()
+        companion = false; transfer = false
         meetNow = true; meetChannel = ""; joinUrl = url; subject = subj; createdSubject = subj
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
@@ -249,6 +251,16 @@ Window {
     /// Opened from a meeting link (Teams free's "Meeting join" window):
     /// the account card at the top, with Change (`accountCard`).
     property bool fromLink: false
+    /// Teams' companion selection (TASK-0408): this account is in the
+    /// meeting on another device, so the window asks "How would you like
+    /// to join on this device?" instead (CompanionSelection.qml). Teams
+    /// preheats only an intent opened with its pre-join (showPrejoin, which
+    /// the companion selection turns off), so nothing is preheated while
+    /// it asks.
+    property bool companion: false
+    /// Its "Transfer to this device" led here (Teams' TransferPreJoin):
+    /// Join now joins with the audio chosen, then our other devices leave.
+    property bool transfer: false
     function openFor(url, subj, start, end) {
         meetNow = false; meetChannel = ""; titleFromDetails = false; fromLink = false
         accountsDialog.close()
@@ -259,9 +271,29 @@ Window {
         micOn = true; audio = "computer"; cameraOn = false
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
-        findRooms()
-        backend.checkPrejoinPhone(url)
+        transfer = false
+        companion = backend.inMeetingElsewhere(url)
+        if (!companion) {
+            findRooms()
+            backend.checkPrejoinPhone(url)
+        }
         show(); raise(); requestActivate()
+    }
+    /// Add this device: joined at once without audio either way, the
+    /// camera off; the other device stays in (Teams' joinContentOnly).
+    function addThisDevice() {
+        companion = false
+        micOn = false; audio = "none"; cameraOn = false
+        win.close()
+        win.join(false, false, false)
+    }
+    /// Transfer to this device: Teams' TransferPreJoin, the ordinary
+    /// pre-join (its Phone audio offered from the meeting, as any pre-join).
+    function transferToThisDevice() {
+        companion = false
+        transfer = true
+        findRooms()
+        backend.checkPrejoinPhone(joinUrl)
     }
     /// Teams' PSTN state for this meeting before joining
     /// (Backend::check_prejoin_phone): checked, then available.
@@ -1578,6 +1610,15 @@ Window {
         Accessible.role: Accessible.Button
         Accessible.name: dt.mic ? qsTr("Selected microphone: %1, open microphone options").arg(dt.label) : qsTr("Selected speaker: %1, open speaker options").arg(dt.label)
     }
+    CompanionSelection {
+        id: companionView
+        anchors.fill: parent; anchors.topMargin: titleRow.height
+        z: 9
+        visible: win.companion && win.retryReason === ""
+        onAddDevice: win.addThisDevice()
+        onTransfer: win.transferToThisDevice()
+    }
+    function companionForTest() { return companionView }
     RetryScreen {
         anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 10
