@@ -2185,6 +2185,104 @@ pub async fn mention_people(
         .collect())
 }
 
+/// What a channel's @ offers of its team and channels (Teams'
+/// MentionsManagerTeamsChannels.getChannelsAndTeams, TASK-0416), from the
+/// team's thread (General's): whether you may mention the team and the
+/// channels (its `spaceAdminSettings.userSettings` teamMention and
+/// channelMention; an owner always may, and a missing or unreadable
+/// setting means no, as Teams parses it), General's name
+/// (`topicThreadTopic`, else "General") and the team's other channels
+/// (`topics`, without deleted ones, in the service's order).
+/// `{team, channel, general, channels: [{id, name}]}`.
+pub fn mention_channels_from(
+    thread: &serde_json::Value,
+    me: &str,
+    owner: bool,
+) -> serde_json::Value {
+    let props = &thread["properties"];
+    let admin = owner
+        || thread["members"].as_array().is_some_and(|ms| {
+            ms.iter().any(|m| {
+                m["id"]
+                    .as_str()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(me))
+                    && m["role"].as_str() == Some("Admin")
+            })
+        });
+    let settings: serde_json::Value = props["spaceAdminSettings"]
+        .as_str()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
+    let allowed = |key: &str| admin || settings["userSettings"][key].as_bool() == Some(true);
+    let general = props["topicThreadTopic"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("General");
+    let topics: Vec<serde_json::Value> = props["topics"]
+        .as_str()
+        .and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(s).ok())
+        .unwrap_or_default();
+    let channels: Vec<serde_json::Value> = topics
+        .iter()
+        .filter(|t| !t["isdeleted"].as_bool().unwrap_or(false))
+        .filter_map(|t| {
+            Some(serde_json::json!({
+                "id": t["id"].as_str()?,
+                "name": t["name"].as_str().unwrap_or_default(),
+            }))
+        })
+        .collect();
+    serde_json::json!({
+        "team": allowed("teamMention"),
+        "channel": allowed("channelMention"),
+        "general": general,
+        "channels": channels,
+    })
+}
+
+/// `mention_channels_from` for a team's thread, read from the chat service
+/// and kept a minute (Teams' MentionsManagerTeamsChannels thread cache).
+pub async fn mention_channels(
+    client: &TeamsClient,
+    team_thread: &str,
+    owner: bool,
+) -> Result<serde_json::Value> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    type Entry = (std::time::Instant, serde_json::Value);
+    static CACHE: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
+    anyhow::ensure!(
+        team_thread.starts_with("19:")
+            && (team_thread.ends_with("@thread.tacv2") || team_thread.ends_with("@thread.skype")),
+        "Not a team"
+    );
+    let cached = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref()?.get(team_thread).cloned())
+        .filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(60));
+    let thread = match cached {
+        Some((_, v)) => v,
+        None => {
+            let url = format!(
+                "{}/v1/threads/{}?view=msnp24Equivalent",
+                client.chat_service_url(),
+                enc(team_thread)
+            );
+            let v: serde_json::Value = client.chat_get(&url).await?.json().await.context("Team")?;
+            if let Ok(mut c) = CACHE.lock() {
+                c.get_or_insert_with(HashMap::new).insert(
+                    team_thread.to_string(),
+                    (std::time::Instant::now(), v.clone()),
+                );
+            }
+            v
+        }
+    };
+    let me = client.self_mri().unwrap_or_default();
+    Ok(mention_channels_from(&thread, &me, owner))
+}
+
 /// Teams' last @ suggestion sort: by display name, case-insensitively (as
 /// localeCompare); a stable sort, so equal names keep the service's order.
 pub fn sort_mention_people(people: &mut [(String, String, String)]) {
@@ -3112,6 +3210,50 @@ mod tests {
         super::sort_mention_people(&mut people);
         let names: Vec<&str> = people.iter().map(|x| x.1.as_str()).collect();
         assert_eq!(names, ["ost alpha", "OST Test 2", "OST Test 3"]);
+    }
+
+    /// OST Test Team's thread as Teams' IndexedDB held it (winpc,
+    /// 2026-12-01): the channels come in `topics` order, deleted ones left
+    /// out; a member may mention the team and channels only where the
+    /// team's settings say so, an owner always.
+    #[test]
+    fn mention_channels_follow_the_team_thread() {
+        let settings = r#"{"userSettings":{"teamMention":true,"channelMention":false}}"#;
+        let topics = r#"[{"id":"19:327@thread.tacv2","name":"OST threads test","isdeleted":false},{"id":"19:632@thread.tacv2","name":"OST test channel 3","isdeleted":true},{"id":"19:782@thread.tacv2","name":"OST test channel","isdeleted":false}]"#;
+        let thread = serde_json::json!({
+            "id": "19:G@thread.tacv2",
+            "properties": { "spaceAdminSettings": settings, "topics": topics, "topicThreadTopic": "General" },
+            "members": [{ "id": "8:orgid:me", "role": "User" }, { "id": "8:orgid:boss", "role": "Admin" }],
+        });
+        let v = super::mention_channels_from(&thread, "8:orgid:me", false);
+        assert_eq!(v["team"], true);
+        assert_eq!(v["channel"], false);
+        assert_eq!(v["general"], "General");
+        let names: Vec<&str> = v["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["OST threads test", "OST test channel"]);
+        // An owner (by the thread's roles, or the team list's) may.
+        assert_eq!(
+            super::mention_channels_from(&thread, "8:orgid:boss", false)["channel"],
+            true
+        );
+        assert_eq!(
+            super::mention_channels_from(&thread, "8:orgid:me", true)["channel"],
+            true
+        );
+        // No settings: no team or channel mentions for a member (Teams'
+        // parse fallback).
+        let bare = serde_json::json!({ "properties": {} });
+        let v = super::mention_channels_from(&bare, "8:orgid:me", false);
+        assert_eq!(
+            (v["team"].as_bool(), v["channel"].as_bool()),
+            (Some(false), Some(false))
+        );
+        assert_eq!(v["channels"].as_array().map(Vec::len), Some(0));
     }
 
     #[test]

@@ -303,6 +303,9 @@ Item {
         const g = root.posts[i]
         return { line: g.replies.length > 3 ? root.repliesSummary(g.replies) : "", bold: root.repliesUnread(g), channelReadTo: root.channelReadTo, post: g.post, replies: g.replies }
     }
+    // Test hook (--undo-mention-test, TASK-0418): the Undo buttons shown
+    // are under this item, in cards named "postCard".
+    function undoRootForTest() { return list.contentItem }
     // Test hook: Join the newest live meeting's post.
     function joinLiveForTest() {
         const p = root.posts.filter(g => g.post && g.post.kind === "call" && [g.post].concat(g.events).some(e => e.call_state === "started" && e.call_active)).pop()
@@ -406,6 +409,7 @@ Item {
             width: list.width; height: card.height
         Rectangle {
             id: card
+            objectName: "postCard"
             readonly property var modelData: slot.modelData
             readonly property var post: modelData.post
             readonly property var replies: modelData.replies
@@ -670,6 +674,12 @@ Item {
                     FluentIcon {
                         visible: card.tomb && !postEdit.active
                         x: 18 + card.sx; y: 76; size: 20; name: "delete-20"; color: theme.textSecondary
+                    }
+                    // Your post deleted here: Undo after the tombstone (TASK-0418).
+                    UndoDeleteButton {
+                        visible: card.tomb && !postEdit.active && !root.selecting && card.post.undoable === true
+                        tombX: postBody.x; y: postBody.y
+                        messageId: card.post ? card.post.id : ""
                     }
                     // Teams' reaction summary, 17 under the body; posts show the
                     // add button even with no reactions.
@@ -948,6 +958,13 @@ Item {
                                     x: 0; y: -7.4; width: card.width
                                     sourceComponent: editComponent
                                     onLoaded: item.message = rep.modelData
+                                }
+                                // Your reply deleted here: Undo after its
+                                // tombstone (TASK-0418).
+                                UndoDeleteButton {
+                                    visible: rep.tomb && !root.selecting && rep.modelData.undoable === true
+                                    tombX: repBody.x; y: repBody.y
+                                    messageId: rep.modelData.id
                                 }
                                 ReactionSummary {
                                     visible: !rep.editing && !rep.tomb && (rep.modelData.reactions || []).length > 0

@@ -311,6 +311,7 @@ fn main() {
         "qml/SuggestedActionsRow.qml",
         "qml/SeeMoreRules.qml",
         "qml/SeeMoreLink.qml",
+        "qml/UndoDeleteButton.qml",
         "qml/ReasoningBlock.qml",
         "qml/OdslBlock.qml",
         "qml/CodeCard.qml",

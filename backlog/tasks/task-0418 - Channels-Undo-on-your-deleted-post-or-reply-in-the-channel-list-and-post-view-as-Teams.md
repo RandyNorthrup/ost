@@ -3,9 +3,11 @@ id: TASK-0418
 title: >-
   Channels: Undo on your deleted post or reply in the channel list and post
   view, as Teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t416'
 created_date: '2026-12-01T10:19:00Z'
+updated_date: '2026-12-01T12:16:00Z'
 labels:
   - channels
 dependencies: []

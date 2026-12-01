@@ -3,9 +3,11 @@ id: TASK-0416
 title: >-
   Channels: @ suggests the team's other channels, and the team, channels and
   tags in a channel's thread shown as a chat, as Teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@t416'
 created_date: '2026-12-01T10:18:00Z'
+updated_date: '2026-12-01T12:16:00Z'
 labels:
   - channels
 dependencies: []

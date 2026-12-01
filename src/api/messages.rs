@@ -893,6 +893,10 @@ pub struct MessageView {
     /// A post Teams cross-posted to other channels (`properties.crossPostId`).
     #[serde(default)]
     pub cross_post_id: String,
+    /// Deleted here and still restorable: Teams' Undo after the tombstone
+    /// (deletionInfo.canBeUndeleted, TASK-0418).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undoable: bool,
     /// A channel announcement's banner.
     #[serde(default)]
     pub announcement: Option<Announcement>,
@@ -2071,6 +2075,22 @@ pub async fn read_timeline_page(
         messages: out,
         older,
     })
+}
+
+/// How long Teams offers Undo after a delete (its `KE`: a day from the
+/// delete time).
+pub const UNDO_DELETE_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Whether Teams offers Undo on a deleted message (deletionInfo.
+/// canBeUndeleted, set when this client deleted it): deleted here less
+/// than a day ago (`deleted_for`, how long ago), and not Urgent or
+/// cross-posted (Teams' updateMessageDeletionInfo and the channel
+/// tombstone's own checks, 395276).
+pub fn undoable(m: &MessageView, deleted_for: Option<std::time::Duration>) -> bool {
+    m.deleted
+        && deleted_for.is_some_and(|d| d < UNDO_DELETE_FOR)
+        && !m.importance.eq_ignore_ascii_case("urgent")
+        && m.cross_post_id.is_empty()
 }
 
 /// Whether a conversation's page keeps others' deleted messages as
@@ -5411,7 +5431,11 @@ pub async fn undelete_message(client: &TeamsClient, chat_id: &str, message_id: &
         message_id
     );
     client
-        .chat_request(reqwest::Method::DELETE, &url, &serde_json::json!({}))
+        .chat_request(
+            reqwest::Method::DELETE,
+            &url,
+            &serde_json::json!({ "deletetime": null }),
+        )
         .await?;
     Ok(())
 }
@@ -6655,6 +6679,36 @@ mod quote_tests {
         kept["properties"] = serde_json::json!({});
         kept["content"] = serde_json::json!("<p>Hi</p>");
         assert!(tombstone_of(&kept).is_none());
+    }
+
+    /// Teams' Undo (TASK-0418): a message deleted here within the day, not
+    /// Urgent or cross-posted; never one deleted elsewhere.
+    #[test]
+    fn undo_only_for_a_recent_delete_made_here() {
+        let hour = std::time::Duration::from_secs(3600);
+        let gone = MessageView {
+            deleted: true,
+            mine: true,
+            ..Default::default()
+        };
+        assert!(undoable(&gone, Some(hour)));
+        assert!(!undoable(&gone, None));
+        assert!(!undoable(&gone, Some(UNDO_DELETE_FOR + hour)));
+        let urgent = MessageView {
+            importance: "urgent".into(),
+            ..gone.clone()
+        };
+        assert!(!undoable(&urgent, Some(hour)));
+        let crossed = MessageView {
+            cross_post_id: "x".into(),
+            ..gone.clone()
+        };
+        assert!(!undoable(&crossed, Some(hour)));
+        let kept = MessageView {
+            deleted: false,
+            ..gone
+        };
+        assert!(!undoable(&kept, Some(hour)));
     }
 
     /// Channels (a posts channel's list, TASK-0410) and post threads keep

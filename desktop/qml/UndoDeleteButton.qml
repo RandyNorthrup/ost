@@ -1,0 +1,35 @@
+import QtQuick
+
+// Teams' Undo after your deleted post's or reply's tombstone in a posts
+// channel and its post view (message-undo-delete-btn, 4584 `W`; shown
+// while the message can be restored, TASK-0418). Measured on winpc
+// 2026-12-01 (Teams desktop 26304, OST test channel): a transparent button
+// right after the italic "This message has been deleted.", its text 2
+// after the tombstone's on the same line, 14/20 semibold, underlined,
+// #4F52B2 (#444791 hovered). Restores the message (undeleteMessage).
+Text {
+    id: undo
+    property string messageId: ""
+    /// Where the tombstone's text starts (the button follows its end).
+    property real tombX: 0
+    x: tombX + tomb.advanceWidth + 2
+    text: qsTr("Undo")
+    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+    font.underline: true
+    lineHeight: 20; lineHeightMode: Text.FixedHeight
+    color: hover.hovered ? theme.brandForeground2 : theme.brandLink
+    TextMetrics {
+        id: tomb
+        font.family: theme.font; font.pixelSize: theme.base; font.italic: true
+        text: qsTr("This message has been deleted.")
+    }
+    function restore() { if (undo.messageId) backend.undoDeleteMessage(undo.messageId) }
+    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    TapHandler { onTapped: undo.restore() }
+    activeFocusOnTab: true
+    Keys.onReturnPressed: undo.restore()
+    Keys.onSpacePressed: undo.restore()
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: undo.restore()
+}

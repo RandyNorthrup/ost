@@ -304,6 +304,8 @@ Item {
     function composeForTest() { return compose }
     function hostForTest() { return thost }
     function postItemForTest() { return postItem }
+    // (--undo-mention-test, TASK-0418: the Undo buttons shown are in it.)
+    function undoRootForTest() { return card }
     function flickForTest() { return flick }
     function findPaneForTest() { return findPane }
     function moreMenuForTest() { moreMenu.parent = moreButton; moreMenu.x = moreButton.width - moreMenu.implicitWidth; moreMenu.y = moreButton.height; moreMenu.open() }
@@ -620,6 +622,7 @@ Item {
         onMovementStarted: win.centeredId = ""
         FluentSurface {
             id: card
+            objectName: "postCard"
             x: win.cardX; y: win.cardY
             width: win.cardW
             height: col.height
@@ -638,7 +641,14 @@ Item {
                     readonly property var m: win.post
                     readonly property bool editing: !!m && thost.editingId === m.id
                     readonly property var mark: editing ? null : thost.highlight(m)
-                    height: !m ? 64 : editing ? (postEdit.item ? postEdit.item.height : 0) + 8 : win.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + 17 + 26 + 8.7
+                    // A deleted post keeps its picture, name and time; as
+                    // in the channel's list, Teams' tombstone takes its
+                    // subject, text and reactions: the trash can 18 in and
+                    // 76 down, the italic text 58 in beside it, the post
+                    // ending 108 down (winpc 2026-12-01, OST test channel's
+                    // post view).
+                    readonly property bool tomb: !!m && m.deleted === true && !win.meetingPost && !editing
+                    height: !m ? 64 : editing ? (postEdit.item ? postEdit.item.height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + 17 + 26 + 8.7
                     // Picking: the content 52 in, no picture.
                     readonly property real cx: win.selecting ? 52 : 18
                     FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
@@ -703,7 +713,7 @@ Item {
                     // The post's subject (as in the channel: 18/600, 16 under).
                     Text {
                         id: postSubject
-                        visible: !!postItem.m && !postItem.editing && !!win.postSubject
+                        visible: !!postItem.m && !postItem.editing && !!win.postSubject && !postItem.tomb
                         x: postItem.cx; y: 64; width: card.width - 18 - postItem.cx
                         wrapMode: Text.Wrap; bottomPadding: 16
                         textFormat: Text.RichText
@@ -717,7 +727,7 @@ Item {
                     // 4 wider, 12 above it).
                     ScheduledMeetingCard {
                         id: meetingCard
-                        visible: !!win.scheduledMeeting && !postItem.editing && !win.selecting
+                        visible: !!win.scheduledMeeting && !postItem.editing && !win.selecting && !postItem.tomb
                         x: postItem.cx - 2; y: 64 + (postSubject.visible ? postSubject.height : 0)
                         width: card.width - 16 - postItem.cx; height: visible ? implicitHeight : 0
                         meeting: win.scheduledMeeting
@@ -729,12 +739,24 @@ Item {
                         id: postBody
                         visible: !!postItem.m && !postItem.editing && !win.meetingPost
                         height: win.meetingPost ? 0 : implicitHeight
-                        x: postItem.cx; y: 64 + (postSubject.visible ? postSubject.height : 0) + (meetingCard.visible ? meetingCard.height + 12 : 0); width: card.width - 18 - postItem.cx
+                        x: postItem.tomb ? 58 : postItem.cx
+                        y: postItem.tomb ? 76 : 64 + (postSubject.visible ? postSubject.height : 0) + (meetingCard.visible ? meetingCard.height + 12 : 0)
+                        width: card.width - 18 - x
                         message: postItem.m
                         mark: win.markFor(postItem.m ? postItem.m.id : "")
                     }
+                    FluentIcon {
+                        visible: postItem.tomb
+                        x: 18; y: 76; size: 20; name: "delete-20"; color: theme.textSecondary
+                    }
+                    // Your post deleted here: Undo after the tombstone (TASK-0418).
+                    UndoDeleteButton {
+                        visible: postItem.tomb && postItem.m.undoable === true
+                        tombX: postBody.x; y: postBody.y
+                        messageId: postItem.m ? postItem.m.id : ""
+                    }
                     ReactionSummary {
-                        visible: !!postItem.m && !postItem.editing && !win.selecting
+                        visible: !!postItem.m && !postItem.editing && !win.selecting && !postItem.tomb
                         x: 18; y: postBody.y + postBody.height + 17
                         host: thost
                         messageId: postItem.m ? postItem.m.id : ""
@@ -763,7 +785,8 @@ Item {
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
-                        enabled: !!postItem.m && !win.selecting
+                        // (No menu on a tombstone, as Teams.)
+                        enabled: !!postItem.m && !win.selecting && !postItem.tomb
                         onTapped: point => thost.openMessageMenu(postItem.m, postItem, true, point.position.x, point.position.y, "post")
                     }
                 }
@@ -949,6 +972,13 @@ Item {
                             x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x
                             message: rep.modelData
                             mark: win.markFor(rep.modelData ? rep.modelData.id : "")
+                        }
+                        // Your reply deleted here: Undo after its tombstone
+                        // (TASK-0418).
+                        UndoDeleteButton {
+                            visible: rep.tomb && !win.selecting && rep.modelData.undoable === true
+                            tombX: repBody.x; y: repBody.y
+                            messageId: rep.modelData.id
                         }
                         ReactionSummary {
                             visible: !rep.editing && (rep.modelData.reactions || []).length > 0 && !win.selecting

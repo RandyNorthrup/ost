@@ -8016,9 +8016,21 @@ fn unread_to_check() -> &'static std::sync::Mutex<HashSet<String>> {
 /// "This message has been deleted" placeholder only to the person who just
 /// deleted it; once reloaded, deleted messages are simply gone (from a chat:
 /// a posts channel keeps everyone's as tombstones, `channel_keeps_tombstones`).
-fn deleted_here() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
-    static SET: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-    SET.get_or_init(Default::default)
+/// With when: Teams' Undo stays a day (TASK-0418).
+type DeletedHere = HashMap<String, std::time::Instant>;
+fn deleted_here() -> &'static std::sync::Mutex<DeletedHere> {
+    static MAP: OnceLock<std::sync::Mutex<DeletedHere>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Mark the messages Teams would offer Undo on (deleted here, within the
+/// day; `api::messages::undoable`): the tombstone's Undo in chats, a posts
+/// channel's list and its post view.
+fn mark_undoable(timeline: &mut [api::messages::MessageView]) {
+    let here = deleted_here().lock().unwrap();
+    for m in timeline.iter_mut() {
+        m.undoable = api::messages::undoable(m, here.get(&m.id).map(|at| at.elapsed()));
+    }
 }
 
 /// Where you had read each chat up to when you opened it. Teams keeps its
@@ -9499,8 +9511,11 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     // as a chat does.
     if !tombstones {
         let here = deleted_here().lock().unwrap();
-        timeline.retain(|m| !m.deleted || here.contains(&m.id));
+        timeline.retain(|m| !m.deleted || here.contains_key(&m.id));
     }
+    // Your post or reply deleted here: Teams' Undo after its tombstone
+    // (TASK-0418).
+    mark_undoable(&mut timeline);
     let (rc, pinned) = tokio::join!(
         api::msgactions::rc_metadata(&client, &channel),
         api::msgactions::pinned_ids(&client, &channel),
@@ -9592,8 +9607,9 @@ async fn load_messages(
     api::messages::mark_first_unread(&mut timeline, opened_at);
     if !tombstones {
         let here = deleted_here().lock().unwrap();
-        timeline.retain(|m| !m.deleted || here.contains(&m.id));
+        timeline.retain(|m| !m.deleted || here.contains_key(&m.id));
     }
+    mark_undoable(&mut timeline);
     // Remove chat history: what came before isn't shown (Teams'
     // MessageIdLessThanClearHistoryTime).
     if let Some(t) = cleared {
@@ -21593,7 +21609,10 @@ impl qobject::Backend {
 
     pub fn delete_message(self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
-        deleted_here().lock().unwrap().insert(id.clone());
+        deleted_here()
+            .lock()
+            .unwrap()
+            .insert(id.clone(), std::time::Instant::now());
         let at = id.clone();
         self.message_action(&at, move |client, chat| {
             Box::pin(async move { api::messages::delete_message(&client, &chat, &id).await })
@@ -30775,6 +30794,15 @@ impl qobject::Backend {
                         let (thread, query) = (s("thread"), s("query"));
                         let people = retry_throttled(|| api::channels::mention_people(&client, &thread, &query)).await?;
                         Ok(json!({ "thread": thread, "query": query, "people": people }))
+                    }
+                    // The team and channels a channel's @ offers (TASK-0416):
+                    // from the team's thread (a private or shared channel's
+                    // own), whether you may mention them and its channels.
+                    "mentionChannels" => {
+                        let thread = s("thread");
+                        let owner = p.get("owner").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let v = retry_throttled(|| api::channels::mention_channels(&client, &thread, owner)).await?;
+                        Ok(json!({ "thread": thread, "result": v }))
                     }
                     // A recording's 126 x 72 thumbnail (Teams' Graph
                     // `drives/{d}/items/{i}/thumbnails/0/c126x72/content`),
