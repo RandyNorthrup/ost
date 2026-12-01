@@ -4564,6 +4564,9 @@ Rectangle {
     /// Go to channel from a post view (Activity's): the channel's list
     /// at the post, once its posts are there (Teams lands on the post).
     function showChannelPost(id) {
+        // (The channel may already be open, on another tab or a post's
+        // details: the posts come back first.)
+        tab = ""; postViewRoot = ""; channelAttendance = null
         findMark = { id: "", terms: [] }
         seekId = id; seekTries = 0
         Qt.callLater(seek)
