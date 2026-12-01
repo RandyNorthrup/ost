@@ -21186,6 +21186,8 @@ Window {
         onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(activityPostView.channelId, op, m, e, c)
         onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
         onOpenFileRequested: f => fileViewer.show(f)
+        // Add agent: the store for the thread's channel.
+        onOpenAgentStore: (id, isChannel) => agentStore.show(activityPostView.channelId, true)
         // Another item's thread: nothing attached for one thread goes to
         // another (the draft text is kept per thread already).
         onChatIdChanged: clearAttachments()

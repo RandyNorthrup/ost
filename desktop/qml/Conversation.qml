@@ -644,7 +644,9 @@ Rectangle {
     readonly property var chatMembers: popout || ownRoster ? windowMembers
         : backend.chatMembersJson ? JSON.parse(backend.chatMembersJson) : []
     /// Not the selected chat's conversation (Activity's thread): it doesn't
-    /// take the selected chat's roster (or its external-chat limits).
+    /// take the selected chat's roster (or its external-chat limits). A
+    /// channel's thread has no roster of its own, as the channel itself
+    /// (load_chat_members loads none for a channel).
     property bool ownRoster: false
     property var windowMembers: []
     function loadWindowChat() {
