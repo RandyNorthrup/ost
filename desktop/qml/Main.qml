@@ -9660,8 +9660,8 @@ Window {
     // Team: the @ picker's rows (MENTION lines; pictures at-<where>-<query>)
     // for Teams' queries in "OST test channel"'s compose and in a thread of
     // "OST threads test" shown as a chat; then posts "OST TEST 416 OST undo
-    // post" in "OST test channel", replies "OST TEST 416 OST undo reply",
-    // deletes the reply, then the post (UNDO lines: the Undo buttons and
+    // post <time>" in "OST test channel", replies "OST TEST 416 OST undo
+    // reply <time>", deletes the reply, then the post (UNDO lines: the Undo buttons and
     // where they sit in the card; pictures undo-*), opens the post's view
     // (Activity's), and restores the reply and the post with their Undo
     // buttons (RESTORED lines). Deletes only what it posted. --undo-only
@@ -9675,6 +9675,7 @@ Window {
         property string threadsRoot: ""
         property string postId: ""
         property string replyId: ""
+        readonly property string runTag: Qt.formatTime(new Date(), "hhmmss")
         property var restore: ((Qt.application.arguments.find(a => a.startsWith("--undo-restore=")) || "").slice(15)).split(",").filter(s => /^[0-9]+$/.test(s))
         readonly property var postQueries: ["OST", "chan", "gen", "team", "test", "2"]
         readonly property var threadQueries: ["OST", "chan", "gen", "team", ""]
@@ -9702,7 +9703,8 @@ Window {
             const threads = team ? team.channels.find(c => c.name === "OST threads test") : null
             if (!ch || !threads) { console.warn("UNDO no channel"); Qt.quit(); return }
             const p = t => "<p>" + t + "</p>"
-            const mine = t => JSON.parse(backend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id))).pop() || null
+            // (Sent: its server id, not the client id it shows under until then.)
+            const mine = t => JSON.parse(backend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id)) && m.id !== m.client_message_id && !m.send_state).pop() || null
             const report = (tag, buttons) => console.warn("UNDO", tag, JSON.stringify(buttons.map(b => { const o = Object.assign({}, b); delete o.item; return o })))
             // Each query: typed, then its rows and a picture, then cleared.
             const ask = (base, queries, c, where) => {
@@ -9736,14 +9738,14 @@ Window {
                 console.warn("UNDO restore", JSON.stringify(restore.map(id => [id, shown.some(m => m.id === id && m.deleted && m.mine)])))
                 restore = []; return
             }
-            if (step === 71) { backend.sendChannelPost(ch.id, p("OST TEST 416 OST undo post"), "[]", ""); step++; return }
+            if (step === 71) { backend.sendChannelPost(ch.id, p("OST TEST 416 OST undo post " + runTag), "[]", ""); step++; return }
             if (step >= 72 && step < 90) {
-                const m = mine("OST TEST 416 OST undo post")
-                if (m) { postId = m.id; backend.sendThreadReply(ch.id, postId, p("OST TEST 416 OST undo reply"), "[]", "", false); step = 90 } else step++
+                const m = mine("OST TEST 416 OST undo post " + runTag)
+                if (m) { postId = m.id; backend.sendThreadReply(ch.id, postId, p("OST TEST 416 OST undo reply " + runTag), "[]", "", false); step = 90 } else step++
                 return
             }
             if (step >= 90 && step < 110) {
-                const r = mine("OST TEST 416 OST undo reply")
+                const r = mine("OST TEST 416 OST undo reply " + runTag)
                 console.warn("UNDO posted", postId, r ? r.id : "pending")
                 if (r) { replyId = r.id; backend.deleteMessage(replyId); step = 110 } else step++
                 return

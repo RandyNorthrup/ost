@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t416'
 created_date: '2026-12-01T10:18:00Z'
-updated_date: '2026-12-01T12:44:00Z'
+updated_date: '2026-12-01T13:12:00Z'
 labels:
   - channels
 dependencies: []
@@ -34,3 +34,11 @@ Found in TASK-0413 (2026-12-01, Teams desktop 26304 on winpc, OST Test Team). Ty
 3. ComposeBox: teamsAndChannels(q) in Teams' order and match rule; Conversation sets channelMention/teamMention for a threads channel's thread shown as a chat.
 4. Harness --undo-mention-test; live check against Teams on winpc; unit tests.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Research (Teams desktop 26304 on winpc, CDP and the 26304 bundles): MentionsManager.getMentions asks MentionsManagerTeamsChannels.getChannelsAndTeams with the query (not for a bare "@"). For a standard channel it reads the team's thread (General's; a private or shared channel's own) and lists: the team (if spaceAdminSettings.userSettings.teamMention, or you're an Admin of the thread; standard channels only), then if channelMention: General (topicThreadTopic, else "General"), then the thread's `topics` (the team's other channels, not deleted, in the service's order: by id). The current channel also answers to "channel", the team to "team". reduceChannelsBySearchQuery keeps those whose name (or alias) matches `(?:^|\P{L})(query)` case-insensitively, at most 20 (maxChannelResultsFromAtMentions).
+- Side by side in Teams (pop-outs of OST test channel, and a thread of OST threads test): "@OST" -> OST Test 2, OST Test 3, OST Test Team (Team), OST threads test, OST test channel, OST layout test, OST test channel 2 (Channel), OST test tag (1 person), Share. "@chan" -> OST test channel, OST test channel 2 (in the thread: OST threads test first). "@gen" -> General. "@team" -> OST Test Team, Team Owners (Automatic group), Forms (bot). "@2" -> OST Test 2, OST test channel 2. The current channel is not moved first: the order is the topics order (the AC's "current first" corrected).
+- Fix: api::channels::mention_channels(_from) + events request mentionChannels (team thread kept a minute, as Teams); ComposeBox.teamsAndChannels (Teams' order, aliases, match rule, 20; team-list fallback sorted by id until the thread answers); Conversation sets channelMention/teamMention for a threads channel's thread shown as a chat (and the channel), from the team holding the channel.
+<!-- SECTION:NOTES:END -->
