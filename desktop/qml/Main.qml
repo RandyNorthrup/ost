@@ -2652,7 +2652,7 @@ Window {
     Connections {
         target: backend
         function onCalendarActionDone(op, result, error) {
-            if (op !== "joinById" || !window.linkJoinById) return
+            if (op !== "joinById" || !window.linkJoinById || backend.calendarActionFrom) return
             window.linkJoinById = false
             if (error) window.showToast({ text: error, intent: "error", duration: 8000 })
             // Its pre-join (opened by the calendar's handler) takes the
@@ -19891,7 +19891,9 @@ Window {
         function onCalendarActionDone(op, result, error) {
             // An agent's meeting: the agent hears it was scheduled (Teams'
             // executeBotStatement {eventId, meetingStatus}).
-            if (op === "schedule" && window.agentMeetingPending) {
+            // (Which calendar asked: a Calendar window names itself.)
+            const from = backend.calendarActionFrom
+            if (op === "schedule" && window.agentMeetingPending && !from) {
                 const p = window.agentMeetingPending
                 window.agentMeetingPending = null
                 if (!error) {
@@ -19902,12 +19904,13 @@ Window {
                 return
             }
             if (op === "meetingLinks" || op === "meetLink") { meetView.actionDone(op, result, error); return }
-            // The Calendar window's own actions are answered there; any
-            // other answer is the main window's calendar's
-            // (calendar_place.mjs, TASK-0414).
-            const owner = CalPlace.take(op)
+            // The Calendar window's own actions are answered there (one from
+            // a window closed since, nowhere); any other answer is the main
+            // window's calendar's (calendar_place.mjs, TASK-0414).
             const cw = window.appWindows["calendar"]
-            if (owner && cw && cw.calendarToken === owner) { cw.calendarActionDone(op, result, error); return }
+            const to = CalPlace.route(from, cw ? cw.calendarKey : "")
+            if (to === "window") { cw.calendarActionDone(op, result, error); return }
+            if (to === "none") return
             calendarView.actionDone(op, result, error)
         }
     }
@@ -20159,8 +20162,8 @@ Window {
         // A channel meeting's "+": Teams' Add a tab picker for the meeting
         // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
         // the meeting apps first); the tab goes on the meeting's post.
-        onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home)
-        onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
+        onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarView)
+        onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarView; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         events: backend.calendarJson ? JSON.parse(backend.calendarJson) : []
         teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
@@ -20294,8 +20297,8 @@ Window {
             if (kind === "meetingChat") { window.calendarMeetingChat(d.url, d.subject, d.events); return }
             if (kind === "plans") { window.openPlans(true); return }
             if (kind === "eventTemplate") { eventsView.newFromTemplate(d.key); return }
-            if (kind === "meetingTabPicker") { window.openMeetingTabPicker(d.home); return }
-            if (kind === "meetingTabUpdate") { tabConfig.meetingTeamThread = d.team; tabConfig.startUpdate(d.tab, d.home, "", false); return }
+            if (kind === "meetingTabPicker") { window.openMeetingTabPicker(d.home, w.calendar); return }
+            if (kind === "meetingTabUpdate") { tabConfig.meetingCalendar = w.calendar; tabConfig.meetingTeamThread = d.team; tabConfig.startUpdate(d.tab, d.home, "", false); return }
             if (kind === "notificationSettings") { window.launchSettings("notifications"); return }
             // Settings at a section (Teams' launchSection id), e.g. the
             // Calls window's More Settings or Device settings.
@@ -21485,7 +21488,8 @@ Window {
     // configuration (Back returns to the picker).
     /// A channel meeting's Add a tab: `home` is its post
     /// ("<channel>;messageid=<post>"), where the tab goes.
-    function openMeetingTabPicker(home) {
+    function openMeetingTabPicker(home, calendar) {
+        tabConfig.meetingCalendar = calendar || calendarView
         const channel = home.split(";")[0]
         const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
         const t = teams.find(t => (t.channels || []).some(c => c.id === channel))
@@ -21507,6 +21511,9 @@ Window {
     TabConfigDialog {
         id: tabConfig
         property string meetingTeamThread: ""
+        /// The calendar whose channel meeting's tabs are being set (the main
+        /// window's or the Calendar window's): its form reloads them.
+        property var meetingCalendar: null
         teamThread: meetingPost ? meetingTeamThread : conversation.isChannel ? conversation.teamThread : ""
         onBack: {
             if (backTo) { const a = backTo; rail.current = "add"; store.quickStartShow(a) }
@@ -21514,9 +21521,12 @@ Window {
         }
         // A tab's Settings saved: the tabs read again and the tab's page
         // framed afresh at its new address.
-        onUpdated: tabId => { if (meetingPost) { calendarView.reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
+        onUpdated: tabId => { if (meetingPost) { (meetingCalendar || calendarView).reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
-        onSaved: tabId => { if (eventApp && eventsView.item) eventsView.item.townhallAppAdded() }
+        onSaved: tabId => {
+            if (eventApp && eventsView.item) eventsView.item.townhallAppAdded()
+            if (meetingPost) (meetingCalendar || calendarView).reloadMeetingTabs()
+        }
     }
     TabAboutDialog { id: tabConfigAbout }
     /// The Store's quick-start dialog's Go (Teams' contextless install):

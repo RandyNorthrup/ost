@@ -1,51 +1,30 @@
 // Which calendar a calendar action's answer belongs to
 // (desktop/qml/calendar_place.mjs, TASK-0414): the main window's calendar
-// and the Calendar window's (Open in new window) share one backend.
-// `node --test desktop/tests/`.
+// and the Calendar window's (Open in new window) share one backend, whose
+// answers come back in any order. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as P from "../qml/calendar_place.mjs";
 
-test("an answer goes to the window that asked, anything else to the main window", () => {
-    P.reset();
-    const win = P.newToken();
-    assert.equal(win, 1);
-    // The main window's calendar marks nothing: its answers are 0's.
-    assert.equal(P.take("prefs"), 0);
-    P.asked("prefs", win);
-    P.asked("calendars", win);
-    assert.equal(P.take("prefs"), win);
-    // Taken once: the next prefs answer is the main window's again.
-    assert.equal(P.take("prefs"), 0);
-    assert.equal(P.take("calendars"), win);
-    assert.equal(P.take("detail"), 0);
+test("a window's actions carry its key, the rest of the args untouched", () => {
+    const key = P.windowKey(3);
+    assert.equal(key, "calwin:3");
+    assert.deepEqual(JSON.parse(P.tag(JSON.stringify({ id: "AAMk", patch: { showAs: "free" } }), key)),
+                     { id: "AAMk", patch: { showAs: "free" }, _from: "calwin:3" });
+    // Args that aren't an object become one.
+    assert.deepEqual(JSON.parse(P.tag("", key)), { _from: "calwin:3" });
+    assert.deepEqual(JSON.parse(P.tag("[1]", key)), { _from: "calwin:3" });
+    assert.deepEqual(JSON.parse(P.tag("not json", key)), { _from: "calwin:3" });
 });
 
-test("two answers to one action go to the windows in the order they asked", () => {
-    P.reset();
-    const a = P.newToken(), b = P.newToken();
-    P.asked("meetNow", a);
-    P.asked("meetNow", b);
-    assert.equal(P.take("meetNow"), a);
-    assert.equal(P.take("meetNow"), b);
-    assert.equal(P.take("meetNow"), 0);
-});
-
-test("a closed window waits for nothing", () => {
-    P.reset();
-    const a = P.newToken(), b = P.newToken();
-    P.asked("schedule", a);
-    P.asked("schedule", b);
-    P.asked("detail", a);
-    P.forget(a);
-    assert.equal(P.take("schedule"), b);
-    assert.equal(P.take("detail"), 0);
-});
-
-test("nothing is marked without an action and a window", () => {
-    P.reset();
-    P.asked("", 1);
-    P.asked("prefs", 0);
-    assert.equal(P.take(""), 0);
-    assert.equal(P.take("prefs"), 0);
+test("an answer goes to the calendar that asked, whatever order answers come in", () => {
+    const win = P.windowKey(1);
+    // The main window's own (and Main's Meet now, an agent's meeting, …).
+    assert.equal(P.route("", win), "main");
+    assert.equal(P.route("", ""), "main");
+    // The window's, while it's open.
+    assert.equal(P.route(win, win), "window");
+    // A window that has closed (or an older one): nobody's.
+    assert.equal(P.route(win, ""), "none");
+    assert.equal(P.route(P.windowKey(2), win), "none");
 });
