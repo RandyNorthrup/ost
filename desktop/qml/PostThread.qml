@@ -767,7 +767,8 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property var prev: index === 0 ? win.post : win.replies[index - 1]
-                        readonly property string divider: prev && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
+                        // (None over a tombstone, as Teams: winpc 2026-11-30.)
+                        readonly property string divider: prev && !modelData.deleted && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
                         readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
                         width: card.width
                         z: rep.z

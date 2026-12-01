@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t409'
 created_date: '2026-11-30T07:13:00Z'
-updated_date: '2026-12-01T04:13:00Z'
+updated_date: '2026-12-01T05:06:00Z'
 labels:
   - activity
 dependencies: []
@@ -34,3 +34,13 @@ Found while checking TASK-0401 on 2026-11-29. In Teams desktop 26304 (winpc, ost
 4. PostThread: deep link (centre, banner deleted/not found, close), Teams' 720 slot breakpoint (card 88 in, 20 down, time inline), tombstone replies, clickable channel title.
 5. --activity-post-test harness, spec, live side by side with Teams on winpc.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: Activity's onOpenItem sent every item to backend.selectChat, so a channel item opened the channel under the actor's name; PostThread (Teams' channel L2) already existed for "See details", Followed threads and the pop-out.
+
+- Teams research (winpc, Teams 26304, ost-test1, CDP on the main window and the Activity window; 26304 bundles on linuxlt): a channel item opens the channel L2 on its reply chain beside the feed (header: team picture, channel title button, post subject; main window: Go to channel, Open conversation in new window, divider, Copilot, Find in post, More = Unfollow / View Copilot history; the Activity window, a secondary window, has no Go to channel or pop-out). The item's message is the deep link (MessagePane _handleDeepLinking): LOADED scrolls it to the centre, DELETED queues the banner "This message has been deleted." (messages_deleteSingleMessage), NOTFOUND "Unable to find the message". Runway padding by slot-container width: 16 in / 7 down, or 74 in / 20 down at 720+ (main window view 832 wide: card 88 in, 656). Wide: times on the name's line (post 21.8 / +10, reply 9.4 / +8, reply text 28 down). Deleted reply = tombstone only (48 in, 9 down, 38 tall). Last read line 16 tall, divider after it +8 (timestampDividerWithExtraTopPadding). Threads channel: header over the thread as a chat with Send to: thread only. Go to channel opens Chat on the channel at the post.
+- OST: activity.rs reply_chain / threaded; Main activityPostView + activityChat; PostThread deeplinkId, banner, wide layout, tombstones, Last read, channel title button; ChannelPosts holds a shown post while the channel loads; messages.rs keeps others' deleted messages as tombstones in a posts channel's reply chain and drops resent duplicates (same sender + clientmessageid, Teams shows one: OST threads test had two "Looks good" stored).
+- Tests: activity::tests::channel_items_name_their_post, messages::tests::others_deleted_messages_are_post_thread_tombstones and resent_messages_show_once, backend tests::post_threads_are_told_from_windows. Harness --activity-post-test (and --thread-reply-send, used to post "OST TEST 409 reply for the Activity post view" as OST Test 3 in OST Test Team > General).
+<!-- SECTION:NOTES:END -->
