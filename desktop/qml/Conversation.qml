@@ -1184,6 +1184,7 @@ Rectangle {
         tabConversationTab = null
         openedAt = new Date()
         tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false; posting = false
+        channelPosts.heldPost = ""
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
         selecting = false; selectedIds = []
@@ -4560,8 +4561,17 @@ Rectangle {
         seekId = inPost || id; seekTries = 0
         seek()
     }
+    /// Go to channel from a post view (Activity's): the channel's list
+    /// at the post, once its posts are there (Teams lands on the post).
+    function showChannelPost(id) {
+        findMark = { id: "", terms: [] }
+        seekId = id; seekTries = 0
+        Qt.callLater(seek)
+    }
     function seek() {
         if (!seekId) return
+        // (The chat just opened: its messages are still coming.)
+        if (root.messages.length === 0) return
         if (root.postsLayout) { if (channelPosts.showPost(seekId)) { seekId = ""; return } }
         else {
             const i = (list.model || []).findIndex(m => m.id === seekId)

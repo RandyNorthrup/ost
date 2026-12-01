@@ -44,6 +44,14 @@ pub struct ActivityItem {
     /// Where to go: the chat or channel thread, and the message in it.
     pub thread_id: String,
     pub message_id: String,
+    /// A channel's activity: the post it belongs to (its reply chain, or
+    /// the message itself when that is the post), which Teams opens beside
+    /// the feed as the post view (its channel L2, the message deep-linked).
+    /// Empty elsewhere.
+    pub reply_chain: String,
+    /// The channel is in the threads layout (chatModalityType
+    /// Conversational): the post view shows the thread as a chat.
+    pub threaded: bool,
     /// For reactions: the emoji as text (for plain-text places).
     pub emoji: String,
     /// For reactions: Teams' emoticon (its client id: the service's `like`
@@ -819,6 +827,14 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         actor_mri,
         actor_name: actor,
         thread_id: s("sourceThreadId"),
+        reply_chain: if channel && !reply_chain.is_empty() {
+            reply_chain
+        } else if channel {
+            message_id.clone()
+        } else {
+            String::new()
+        },
+        threaded: channel && c("chatModalityType") == "Conversational",
         message_id,
         emoji: if kind == "reaction" {
             super::messages::reaction_emoji(super::emoticons::client_key(&sub)).to_string()
@@ -1104,6 +1120,43 @@ mod tests {
             "Looks good. Two small fixes in the shortcuts paragraph."
         );
         assert_eq!(items[2].context, "In chat with you");
+    }
+
+    /// A channel's item names the post Teams opens beside the feed (its
+    /// reply chain; a post's own mention or reaction is the post), and
+    /// whether the channel is in the threads layout; a chat's names none.
+    #[test]
+    fn channel_items_name_their_post() {
+        let feed = serde_json::json!({ "messages": [
+            msg("1", serde_json::json!({"activityType":"reply","activityTimestamp":"2026-11-28T02:02:45Z",
+                "sourceUserImDisplayName":"OST Test 3","sourceThreadType":"space",
+                "sourceThreadId":"19:G@thread.tacv2","sourceMessageId":1795831348390u64,"sourceReplyChainId":1795643454739u64,
+                "activityContext":{"chatModalityType":"PostReply"}}), false),
+            msg("2", serde_json::json!({"activityType":"mention","activitySubtype":"person","activityTimestamp":"2026-11-27T02:02:45Z",
+                "sourceUserImDisplayName":"OST Test 2","sourceThreadType":"topic",
+                "sourceThreadId":"19:C@thread.tacv2","sourceMessageId":"1795700000000"}), false),
+            msg("3", serde_json::json!({"activityType":"reaction","activitySubtype":"like","activityTimestamp":"2026-11-26T02:02:45Z",
+                "sourceUserImDisplayName":"OST Test 2","sourceThreadType":"topic",
+                "sourceThreadId":"19:T@thread.tacv2","sourceMessageId":"1795757986832","sourceReplyChainId":"1795757942761",
+                "activityContext":"{\"chatModalityType\":\"Conversational\"}"}), true),
+            msg("4", serde_json::json!({"activityType":"replyInChat","activityTimestamp":"2026-11-25T02:02:45Z",
+                "sourceUserImDisplayName":"OST Test 2","sourceThreadType":"chat",
+                "sourceThreadId":"19:c@unq.gbl.spaces","sourceMessageId":3u64,"sourceReplyChainId":2u64}), true),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        let posts: Vec<_> = items
+            .iter()
+            .map(|i| (i.reply_chain.as_str(), i.message_id.as_str(), i.threaded))
+            .collect();
+        assert_eq!(
+            posts,
+            [
+                ("1795643454739", "1795831348390", false),
+                ("1795700000000", "1795700000000", false),
+                ("1795757942761", "1795757986832", true),
+                ("", "3", false),
+            ]
+        );
     }
 
     #[test]

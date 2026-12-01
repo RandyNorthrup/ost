@@ -59,9 +59,17 @@ Item {
     signal askForTest(string text)
     onClearReplies: { replying = ""; replyStateForTest = "" }
     function toEnd() { list.positionViewAtEnd() }
-    /// Bring a post into view (Find in channel); whether it's loaded.
+    /// Bring a post into view (Find in channel, Go to channel from a post
+    /// view); whether it's loaded. The list then stays at it while more
+    /// posts load, until it is scrolled by hand.
+    property string heldPost: ""
     function showPost(id) {
         const i = (root.posts || []).findIndex(p => p.id === id)
+        if (i >= 0) { heldPost = id; list.positionViewAtIndex(i, ListView.Center); Qt.callLater(placeHeld) }
+        return i >= 0
+    }
+    function placeHeld() {
+        const i = heldPost ? (root.posts || []).findIndex(p => p.id === heldPost) : -1
         if (i >= 0) list.positionViewAtIndex(i, ListView.Center)
         return i >= 0
     }
@@ -386,7 +394,8 @@ Item {
         // fit, and the list opens scrolled to the end once they don't. At
         // the top: the list opens at its start.
         model: root.posts
-        onCountChanged: Qt.callLater(() => root.newestAtTop ? positionViewAtBeginning() : positionViewAtEnd())
+        onCountChanged: Qt.callLater(() => root.placeHeld() || (root.newestAtTop ? positionViewAtBeginning() : positionViewAtEnd()))
+        onMovementStarted: root.heldPost = ""
         topMargin: root.newestAtTop ? 0 : 8; bottomMargin: 8
         header: root.newestAtTop && !root.selecting ? topCard : null
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }

@@ -9370,6 +9370,12 @@ impl NextPost {
 }
 
 /// The channel a window's key belongs to.
+/// A thread window's key names a channel post's thread
+/// (`<channel>;messageid=<post>`), not a whole chat or channel (`win:…`).
+fn is_post_thread(key: &str) -> bool {
+    !key.starts_with("win:") && key.contains(";messageid=")
+}
+
 fn window_channel(key: &str) -> &str {
     window_conversation(key)
         .split(';')
@@ -9393,13 +9399,18 @@ fn with_thread_lies(
 /// A channel post and its replies ("<channel>;messageid=<post>", the reply
 /// chain Teams reads), with saved, pinned and followed marks and pictures,
 /// into server_timelines.
-async fn load_thread(thread: &str) -> anyhow::Result<()> {
+async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     let client = TeamsClient::new().await?;
     let channel = window_channel(thread).to_string();
     let page =
         api::messages::read_timeline_page(&client, window_conversation(thread), 200, None).await?;
     let mut timeline = page.messages;
-    {
+    // A posts channel's post thread keeps its deleted messages: Teams'
+    // post view shows each as its tombstone ("This message has been
+    // deleted."), and an Activity item can lead to one (TASK-0409). A chat
+    // window, and a threads channel's thread (shown as a chat), drop them
+    // as a chat does.
+    if !tombstones {
         let here = deleted_here().lock().unwrap();
         timeline.retain(|m| !m.deleted || here.contains(&m.id));
     }
@@ -23263,14 +23274,36 @@ impl qobject::Backend {
 
     /// Load a thread window's post and replies again.
     fn reload_thread_window(self: Pin<&mut Self>, thread: String) {
+        // (A posts channel's thread keeps its tombstones; a threads
+        // channel's thread is shown as a chat, which doesn't.)
+        let tombstones =
+            is_post_thread(&thread) && !self.channel_is_threads(window_channel(&thread));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = load_thread(&thread).await;
+            let result = load_thread(&thread, tombstones).await;
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => this.as_mut().refresh_thread_windows(),
                 Err(e) => tracing::warn!("thread not loaded: {}", short_error(&e)),
             });
         });
+    }
+
+    /// Whether a channel is in the threads layout (Conversational), as
+    /// the chat service or the teams list has it.
+    fn channel_is_threads(&self, channel: &str) -> bool {
+        if let Some(layout) = self.rust().channel_layouts.get(channel) {
+            return layout == "Conversational";
+        }
+        let teams: serde_json::Value =
+            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+        teams
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|t| t["channels"].as_array().into_iter().flatten())
+            .any(|c| {
+                c["id"].as_str() == Some(channel) && c["layout"].as_str() == Some("Conversational")
+            })
     }
 
     /// thread_windows_json from the loaded threads and what is being sent.
@@ -36537,9 +36570,19 @@ mod toast_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{chat_muted, photo_target, should_notify};
+    use super::{chat_muted, is_post_thread, photo_target, should_notify};
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
+
+    /// Only a channel post's thread keeps its deleted messages (Teams'
+    /// post view shows their tombstones); a chat or channel window doesn't.
+    #[test]
+    fn post_threads_are_told_from_windows() {
+        assert!(is_post_thread("19:G@thread.tacv2;messageid=1795643454739"));
+        assert!(!is_post_thread("win:19:G@thread.tacv2"));
+        assert!(!is_post_thread("win:19:c@unq.gbl.spaces"));
+        assert!(!is_post_thread("19:c@unq.gbl.spaces"));
+    }
 
     const OID: &str = "4287e791-1b98-4963-8b94-281c50472683";
 

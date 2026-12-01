@@ -79,6 +79,40 @@ OST Test 2's feeds, compared item by item with Teams on winpc
   after another item was open and you came back from another app. A feed
   still loading opens its newest item when it arrives.
 
+## A channel item opens its post (TASK-0409; Teams 26304, winpc 2026-11-30)
+
+- A channel's reply, mention or reaction opens beside the feed as Teams'
+  post view (the channel L2 on `sourceReplyChainId`, or the message itself
+  when it is the post), not the channel: the entity header (61 tall,
+  #FAFAFA) with the team's picture (32) at 20, the channel's name (14/20
+  semibold; "General" translated) 9.7 down — Teams' channel title button:
+  a pointer over it, a click goes to the channel — and under it the
+  post's subject or meeting title (12/16 #616161), else "Post by
+  {author}". At the end, in the main window: Go to channel and Open
+  conversation in new window, a divider, Open Copilot, Find in post and
+  More (Follow / Unfollow thread, View Copilot history), as from a
+  channel's "See details". The Activity window (a secondary window) has
+  no Go to channel or Open in new window.
+- The post and its replies, then "Reply in thread". Teams' runway pads the
+  card 30 in and 7 down, or 88 in and 20 down where the view (its
+  slot-container) is at least 720 wide (at 1280 the view is 832 wide:
+  card 656). Wide, the post's time sits on its name's line (name 21.8
+  down, the time 10 after it, 25.1 down); narrow, under it (13.4 and
+  33.4).
+- A deleted reply is only the tombstone: "This message has been deleted."
+  (14/20 italic) 48 in and 9 down, 38 tall, with no picture, name or time.
+- The item's message is the view's deep link (MessagePane
+  `_handleDeepLinking`): loaded, it is scrolled to the middle of the view;
+  deleted, a banner over the thread says "This message has been deleted."
+  (messages_deleteSingleMessage); missing, "Unable to find the message"
+  (messaging_deep_link_failure). The banner is 39.3 tall on #F0F0F0
+  between 0.67 #E0E0E0 lines, its text 12/17.14 #424242 16 in, with Close
+  notification (28 square, dismiss 16) at the end.
+- A threads-layout channel's item shows its thread as a chat under the
+  same header (its subtitle the thread's first message) with the "Send
+  to: thread only" compose, as Followed threads does.
+- Go to channel opens Chat on the channel, scrolled to the post.
+
 ## The feed's header, filter and calls (Teams web as ost-test1, 2026-11-27)
 
 - **··· (More options)** opens below its end: Mark all as read (glasses
@@ -109,3 +143,7 @@ OST Test 2's feeds, compared item by item with Teams on winpc
 `feed` then asks the apps' definitions and the threads (once per session
 each) and drops what Teams would. ActivityView draws the app icon and
 Team › Channel; Theme.qml's `activityPlace` words the date markup.
+A channel item's post view is Main.qml's `activityPostView` (PostThread in
+the pane, with `deeplinkId`) and, for a threads-layout channel,
+`activityChat`; the item's `reply_chain` and `threaded` come from
+activity.rs. Harness: `--activity-post-test`.
