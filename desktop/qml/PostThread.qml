@@ -1148,7 +1148,9 @@ Item {
         onEmojiRequested: a => thost.openEmojiFor(compose)
         onAttachRequested: a => win.openAttach(a)
         onSubmit: win.send()
-        onCancelled: { quote = null; win.pendingFiles = []; cloudAttach.clear() }
+        // Discard: its delivery option and scheduled time go too.
+        onCancelled: { quote = null; importance = ""; scheduleAt = 0; win.pendingFiles = []; cloudAttach.clear() }
+        onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
         Component.onCompleted: if (!win.inPane) focusEditor()
     }
     signal agentStoreRequested(string channelId)

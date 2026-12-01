@@ -213,6 +213,9 @@ Item {
             onClipRemoved: if (root.host) root.host.dropClipFor(rbox)
             onClipRetry: if (root.host) root.host.retryClipFor(rbox)
             readonly property var attach: rattach
+            // A Loop component's link settings (its description), as the
+            // channel's own box.
+            onLoopLinkRequested: (fileRef, fileName, scope, edit) => rattach.openLoopLink(rbox, fileRef, fileName, scope, edit)
             // The channel's people, the team, its channels and tags.
             mentionDirectory: false
             mentionChannel: channel
