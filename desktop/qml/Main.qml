@@ -21060,6 +21060,19 @@ Window {
     // a chat under the header (activityChat), as Followed threads' does.
     // Go to channel opens the channel in Chat at the post.
     property var activityPost: null
+    /// A Channel Agent's Schedule meeting / Edit, for the conversation it
+    /// came from (the main conversation's, or Activity's thread's channel).
+    function agentMeetingIn(chatId, op, m, e, c) {
+        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const t = teams.find(t => (t.channels || []).some(ch => ch.id === chatId))
+        const ch = t ? t.channels.find(ch => ch.id === chatId) : null
+        const channel = ch ? { teamId: t.id, teamName: t.name, channelId: ch.id, channelName: ch.name } : null
+        if (op === "edit") { rail.current = "calendar"; calendarView.newAgentMeeting(channel, c.subject, c.start, c.duration, c.body); return }
+        const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
+        const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
+        window.agentMeetingPending = { m: m, e: e }
+        backend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + String(c.body).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
+    }
     /// The post an Activity item opens, or null (a chat's item, or a
     /// channel OST doesn't list: the conversation opens instead).
     function activityPostOf(item) {
@@ -21165,9 +21178,12 @@ Window {
             if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
             activityChat.applySuggestion(action)
         }
-        onAgentMeeting: (op, m, e, c) => conversation.agentMeeting(op, m, e, c)
+        onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(activityPostView.channelId, op, m, e, c)
         onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
         onOpenFileRequested: f => fileViewer.show(f)
+        // Another item's thread: nothing attached for one thread goes to
+        // another (the draft text is kept per thread already).
+        onChatIdChanged: clearAttachments()
         onReact: (id, key, on) => backend.toggleReaction(id, key, on)
         onDeleteMessage: id => backend.deleteMessage(id)
         onEditMessage: (id, text) => backend.editMessage(id, text)
@@ -21481,17 +21497,7 @@ Window {
         // in the channel (createTeamEvent) and tells the agent
         // ({eventId, meetingStatus: SCHEDULED}); Edit opens the scheduling
         // form with it.
-        onAgentMeeting: (op, m, e, c) => {
-            const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
-            const t = teams.find(t => (t.channels || []).some(ch => ch.id === backend.currentChatId))
-            const ch = t ? t.channels.find(ch => ch.id === backend.currentChatId) : null
-            const channel = ch ? { teamId: t.id, teamName: t.name, channelId: ch.id, channelName: ch.name } : null
-            if (op === "edit") { rail.current = "calendar"; calendarView.newAgentMeeting(channel, c.subject, c.start, c.duration, c.body); return }
-            const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
-            const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
-            window.agentMeetingPending = { m: m, e: e }
-            backend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + String(c.body).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
-        }
+        onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(backend.currentChatId, op, m, e, c)
         onSuggestedAction: (m, action0) => {
             // Teams resolves a bot mention's app from the bot's installed
             // app when the action doesn't carry it (SuggestedActionsParser):

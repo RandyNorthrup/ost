@@ -5455,6 +5455,8 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
+    /// Drop what is attached but not sent (local files and cloud files).
+    function clearAttachments() { pendingFiles = []; cloudAttach.clear() }
     // Files picked from OneDrive or SharePoint, with Teams' Attach popover,
     // cloud file picker and their cards' Link settings (CloudAttach).
     readonly property alias pendingCloud: cloudAttach.pending
