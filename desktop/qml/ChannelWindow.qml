@@ -11,7 +11,8 @@ import QtQuick.Dialogs
 //   people and meeting buttons as the main window's channel header has
 //   them, Find in channel and More channel options (32 each).
 // - The posts as in the channel, compact (cards 30 in, names over times),
-//   "Post in channel" under them.
+//   "Post in channel" under them. From 720 wide (maximized, winpc
+//   2026-12-01) the main window's layout, the card at most 910, centred.
 // It shows that channel whatever the main window shows (the backend keeps
 // it loaded and live).
 Window {
@@ -247,7 +248,9 @@ Window {
         findMark: host.findMark
         anchors { top: header.bottom; left: parent.left; right: meetingsPane.left; bottom: win.posting && !backend.channelPostsAtTop ? compose.top : parent.bottom }
         anchors.bottomMargin: win.posting && !backend.channelPostsAtTop ? 12 : 0
-        compact: true
+        // (From 720 wide, Teams' wide layout: TASK-0423.)
+        compact: width < 720
+        windowed: true
         messages: win.messages
         myName: backend.userName
         busy: win.messages.length === 0
@@ -281,7 +284,8 @@ Window {
         // (Beside the Meetings pane when it is open, as the posts are.)
         anchors { left: parent.left; right: meetingsPane.left }
         y: atTop ? posts.y + posts.composerY : parent.height - height - 8.7
-        anchors.leftMargin: 28; anchors.rightMargin: 30
+        // (In a wide window 88 into Teams' footer of at most 1056.)
+        anchors.leftMargin: posts.compact ? 28 : posts.footerX + 86; anchors.rightMargin: posts.compact ? 30 : posts.footerX + 88
         placeholder: qsTr("Type a message")
         post: true
         deliveryOptions: false

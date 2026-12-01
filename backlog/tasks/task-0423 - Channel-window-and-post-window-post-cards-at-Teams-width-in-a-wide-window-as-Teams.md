@@ -3,9 +3,11 @@ id: TASK-0423
 title: >-
   Channel window and post window: post cards at Teams' width in a wide window,
   as Teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-task-0423'
 created_date: '2026-12-01T17:08:00Z'
+updated_date: '2026-12-01T20:55:00Z'
 labels:
   - channels
 dependencies: []
@@ -23,3 +25,22 @@ Found in TASK-0421 (2026-12-01). Teams desktop's channel pop-out ("Open in new w
 - [ ] #1 The channel window's post cards have Teams' width and position at the pop-out's sizes (narrow and maximized), checked side by side
 - [ ] #2 The post window's card and its replies' headers match Teams' post pop-out at the same sizes, checked side by side
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure Teams' channel pop-out and post pop-out on winpc (CDP, read-only) at 588, 719, 720, 900, 1100 and maximized 1280: card width/position, runway and footer rules, header rows, compose box.
+2. ChannelPosts: a `windowed` mode; ChannelWindow compact only under 720, wide card min(910, W-178) centred in W-2, Post in channel and compose 88 into a footer of at most 1056.
+3. PostThread: the window uses the wide layout from 720 (card min(910, W-178) centred, 20 down, reply name and time on one line), reply box 76/78 into the footer.
+4. Harness --popout-width-test logs both windows' geometry at the same sizes; compare with Teams side by side.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams measured on winpc 2026-12-01 (ost-test1, OST Test Team > OST test channel 2, CDP read-only, windows resized with Browser.setWindowBounds):
+- Both pop-outs switch at 720 wide (719: narrow, 720: wide). Narrow: runway 14 + padding 16 (card 30 in, W-62 wide), names over times; post window card 7 down.
+- Wide: runway padding 74 and max-width 1058, card max-width 91rem = 910, centred in the window less 2 px (1280: x 184-1094; 1100: x 94; 720: x 88, 542 wide). Names and times on one line (post name 21.8 down, time 10 after, 25.1 down; reply name 1.4 down, time 8 after), the main window's layout. Post window card 20 down.
+- Channel window footer: max-width 1056 centred, Post in channel and the post compose 88 in (1280: button 199, compose 199 + 880).
+- Post window footer: max-width 1056, reply box 76 in, 78 at the right (1280: box 187 + 904; 720: 76 + 566; narrow 28 / 30).
+<!-- SECTION:NOTES:END -->

@@ -562,6 +562,12 @@ Item {
     /// winpc 2026-11-09): cards 30 in from each side, names over times
     /// (the post's time 20 under its name, a reply's 17.1 under).
     property bool compact: false
+    /// Those windows at 720 wide or more (winpc 2026-12-01, TASK-0423):
+    /// the main window's layout (names and times on one line), the card
+    /// at most 910 (Teams' 91rem) and centred in the window less its 2 px
+    /// edge, Post in channel 88 into a footer of at most 1056.
+    property bool windowed: false
+    readonly property real footerX: windowed && !compact ? Math.max(0, (width - 2 - 1056) / 2) : 0
 
     /// The channel's name (a Meet now's post reads `Meeting in "<name>"`).
     property string channelName: ""
@@ -696,7 +702,8 @@ Item {
         topMargin: root.newestAtTop ? 0 : 8; bottomMargin: 8
         header: root.newestAtTop && !root.selecting ? topCard : null
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        readonly property real cardW: root.compact ? width - 62 : Math.min(1100, width - 2 * (width > 480 ? 88 : 16))
+        readonly property real cardW: root.compact ? width - 62 : root.windowed ? Math.min(910, width - 178) : Math.min(1100, width - 2 * (width > 480 ? 88 : 16))
+        readonly property real cardX: root.compact ? 30 : (width - (root.windowed ? 2 : 0) - cardW) / 2
         // A click on the page beside the posts (not on a card): Teams closes
         // the focused reply box there when it's empty (TASK-0417).
         TapHandler {
@@ -754,7 +761,7 @@ Item {
             readonly property bool tomb: !!post && post.deleted === true && !meeting
             // Picking messages: the post's content moves 32 in.
             readonly property real sx: root.selecting ? 32 : 0
-            x: root.compact ? 30 : (list.width - width) / 2
+            x: list.cardX
             width: list.cardW
             height: col.height
             radius: 4
@@ -1505,7 +1512,7 @@ Item {
             height: 15 + (root.posting ? root.composerHeight : 108) + 32
             FluentSurface {
                 visible: !root.posting
-                x: root.compact ? 30 : (list.width - list.cardW) / 2; y: 15
+                x: list.cardX; y: 15
                 width: list.cardW; height: 108
                 depth: 4; radius: 6; color: theme.surface
                 Avatar { x: 16; y: 12; size: 32; name: root.myName; photoId: backend.userMri || ""; presence: root.myPresence }
@@ -1561,7 +1568,7 @@ Item {
     Rectangle {
         id: postButton
         visible: !root.posting && !root.newestAtTop && !root.selecting
-        x: root.compact ? 30 : (root.width - list.cardW) / 2
+        x: root.compact ? 30 : root.windowed ? root.footerX + 88 : (root.width - list.cardW) / 2
         anchors.bottom: parent.bottom; anchors.bottomMargin: 25
         width: pbRow.implicitWidth + 32; height: 32; radius: theme.radius
         color: pbh.hovered ? theme.brandHover : theme.brandFill

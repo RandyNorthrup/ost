@@ -49,7 +49,8 @@ import QtQuick.Dialogs
 //   / Unfollow thread and View Copilot history (Teams' viewSummaryHistory:
 //   its own Copilot's history for the post, in the Copilot pane's place),
 //   with no divider. The header's second line is the post's subject
-//   ("Post by {author}" without one). Under 720 wide the card is 30 in.
+//   ("Post by {author}" without one). Under 720 wide the card is 30 in;
+//   a window from 720 wide is the pane's wide layout, the card at most 910.
 // - A Threads channel's followed thread (`chatThread`, winpc 2026-11-24):
 //   this header (its second line the first message) over the thread as a
 //   chat (Main's followedChat); More adds Mark as unread and Copy link.
@@ -259,10 +260,14 @@ Item {
     // 16 in and 7 down, or 74 in and 20 down where the view (its
     // slot-container) is at least 720 wide (measured on winpc
     // 2026-11-30: 666 and 832 wide). There the post's time sits on its
-    // name's line.
-    readonly property bool wide: inPane && viewW >= 720
-    readonly property real cardW: inPane ? Math.min(1100, viewW - 2 * (wide ? 88 : 30)) : viewW - 62
-    readonly property real cardX: inPane ? (viewW - cardW) / 2 : 30
+    // name's line. A window from 720 wide too (winpc 2026-12-01,
+    // TASK-0423): the card at most 910 (91rem), centred in the window less
+    // its 2 px edge, 20 down; the reply box 76 into a footer of at most
+    // 1056 (78 at the right).
+    readonly property bool wide: viewW >= 720
+    readonly property real cardW: inPane ? Math.min(1100, viewW - 2 * (wide ? 88 : 30)) : wide ? Math.min(910, viewW - 178) : viewW - 62
+    readonly property real cardX: inPane ? (viewW - cardW) / 2 : wide ? (viewW - 2 - cardW) / 2 : 30
+    readonly property real footerX: !inPane && wide ? Math.max(0, (viewW - 2 - 1056) / 2) : 0
     readonly property real cardY: wide ? 20 : 7
     // Find in post: Teams' find pane over the window (under its title
     // row). A result opens in the thread with the terms marked; Escape goes
@@ -1105,7 +1110,7 @@ Item {
         id: compose
         visible: !win.chatThread && !win.selecting
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        anchors.leftMargin: win.inPane ? Math.max(28, win.cardX - 12) : 28; anchors.rightMargin: win.paneW + (win.inPane ? Math.max(30, win.cardX - 12) : 30)
+        anchors.leftMargin: win.inPane ? Math.max(28, win.cardX - 12) : win.wide ? win.footerX + 76 : 28; anchors.rightMargin: win.paneW + (win.inPane ? Math.max(30, win.cardX - 12) : win.wide ? win.footerX + 78 : 30)
         anchors.bottomMargin: 8.7 // its box 26.7 above the bottom (the hint row is 18)
         placeholder: qsTr("Reply in thread")
         // Teams' reply compose (winpc 2026-12-01, TASK-0420): Loop
