@@ -267,7 +267,11 @@ Item {
     property bool viewingFound: false
     property var findMark: ({ id: "", terms: [] })
     function markFor(id) { return id && findMark.id === id ? findMark.terms : [] }
+    /// A Threads channel's thread is shown as a chat by Main (Activity's
+    /// activityChat): a found message or a Copilot source goes there.
+    signal showInChat(string id, var terms)
     function showFound(id, terms) {
+        if (chatThread) { findMark = { id: id, terms: terms || [] }; viewingFound = true; showInChat(id, terms || []); return }
         findMark = { id: id, terms: terms || [] }
         viewingFound = true
         Qt.callLater(() => {

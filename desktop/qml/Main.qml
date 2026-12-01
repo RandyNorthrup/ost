@@ -21132,11 +21132,16 @@ Window {
             w.show()
         }
         onAgentStoreRequested: id => agentStore.show(id, true)
+        onShowInChat: (id, terms) => { activityChat.findMark = { id: id, terms: terms }; activityChat.jumpToMessage(id) }
     }
     Conversation {
         id: activityChat
         readonly property string threadKey: activityPostView.chatThread && activityPostView.rootId ? activityPostView.channelId + ";messageid=" + activityPostView.rootId : ""
+        // (Under the post view's Find in post results and a full-width
+        // Copilot, which belong to the post view: hidden while they show.)
         visible: activityPostView.visible && activityPostView.chatThread
+            && !(activityPostView.finding && !activityPostView.viewingFound) && !activityPostView.copilotCovers
+        ownRoster: true
         x: activityPostView.x; y: activityPostView.y + 61
         width: visible ? activityPostView.viewW : 0; height: activityPostView.height - 61
         pane: true
@@ -21179,7 +21184,7 @@ Window {
             activityChat.applySuggestion(action)
         }
         onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(activityPostView.channelId, op, m, e, c)
-        onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+        onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
         onOpenFileRequested: f => fileViewer.show(f)
         // Another item's thread: nothing attached for one thread goes to
         // another (the draft text is kept per thread already).
@@ -21603,17 +21608,26 @@ Window {
         y: titleBar.height; width: parent.width; height: parent.height - titleBar.height
         // (From a personal chat's Photos tab: back to the chat first.)
         // (Older pages load until the message is there.)
-        onShowMessage: id => { if (conversation.tab === "Photos") conversation.tab = ""; conversation.showFound(id, []) }
+        // (Show message goes back to the conversation the pictures came
+        // from: the main one, or Activity's thread.)
+        property var from: null
+        onShowMessage: id => {
+            if (from && from !== conversation) { from.jumpToMessage(id); return }
+            if (conversation.tab === "Photos") conversation.tab = ""
+            conversation.showFound(id, [])
+        }
+    }
+    function showImages(from, list, i, m) {
+        // Teams' viewer says "Today 4:27 PM" for today, else the
+        // conversation's own stamp.
+        const d = new Date(m.time)
+        const at = from.daysAgo(d) === 0 ? qsTr("Today %1").arg(theme.time(d)) : from.stamp(m.time)
+        imageLightbox.from = from
+        imageLightbox.show(list, i, m.sender || "", at, m.id)
     }
     Connections {
         target: conversation
-        function onOpenImageViewer(list, i, m) {
-            // Teams' viewer says "Today 4:27 PM" for today, else the
-            // conversation's own stamp.
-            const d = new Date(m.time)
-            const at = conversation.daysAgo(d) === 0 ? qsTr("Today %1").arg(theme.time(d)) : conversation.stamp(m.time)
-            imageLightbox.show(list, i, m.sender || "", at, m.id)
-        }
+        function onOpenImageViewer(list, i, m) { window.showImages(conversation, list, i, m) }
     }
     ThreadsPane {
         id: threadsPane
