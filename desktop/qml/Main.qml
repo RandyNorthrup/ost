@@ -9425,8 +9425,10 @@ Window {
     // card, the deep link's state and banner, the replies; the banner
     // closed; a Threads channel's item (when the feed has one) as a chat
     // under the header; then Go to channel (Chat, the channel, at the
-    // post); a "narrow" report with the window 166 narrower (the view under
-    // 720). Pictures -post, -closed, -threads, -channel. Opening items
+    // post); a "deleted" report deep-linked to the thread's deleted reply
+    // (when it has one); a "narrow" report with the window 166 narrower
+    // (the view under 720). Pictures -post, -closed, -deleted, -threads,
+    // -channel. Opening items
     // marks them read, as in Teams; nothing is sent.
     Timer {
         running: Qt.application.arguments.indexOf("--activity-post-test") >= 0 && backend.signedIn && backend.activityJson.length > 2 && backend.teamsJson.length > 2
@@ -9461,7 +9463,14 @@ Window {
                 activityPostView.deeplinkBannerClosed = true
                 step++; return
             }
-            if (step === 4) { report("closed"); shot("closed"); window.width = window.width - 166; step = 40; return }
+            if (step === 4) {
+                report("closed"); shot("closed")
+                // (A deep link to a deleted reply: its banner.)
+                const gone = activityPostView.replies.find(m => m.deleted)
+                if (gone) { window.activityPost = Object.assign({}, window.activityPost, { messageId: gone.id }); step = 41; return }
+                window.width = window.width - 166; step = 40; return
+            }
+            if (step === 41) { report("deleted"); shot("deleted"); window.width = window.width - 166; step = 40; return }
             // (Narrow: the view under 720, as Teams' Activity window at 946.)
             if (step === 40) { report("narrow"); window.width = window.width + 166; step = 5; return }
             if (step === 5) {
