@@ -1471,6 +1471,11 @@ pub mod qobject {
         /// Teams' "Leave on all my devices".
         #[qinvokable]
         fn leave_on_all_devices(self: Pin<&mut Backend>);
+        /// Teams' "Transfer to this device", once the call is connected:
+        /// our other devices leave the call (removeParticipant, scope "all"
+        /// with this endpoint); this one stays.
+        #[qinvokable]
+        fn remove_my_other_devices(self: Pin<&mut Backend>);
         /// A meeting participant's ··· menu: "mute", "spotlight",
         /// "unspotlight", "attendee", "presenter" or "remove".
         #[qinvokable]
@@ -2219,6 +2224,11 @@ pub mod qobject {
         /// Work out the banner's call again (this device's own call changed).
         #[qinvokable]
         fn update_other_device_banner(self: Pin<&mut Backend>);
+        /// Whether this account is in the meeting `join_url` opens on
+        /// another device (Teams' activeCallOnDifferentEndpointExists): its
+        /// join then asks "How would you like to join on this device?".
+        #[qinvokable]
+        fn in_meeting_elsewhere(self: Pin<&mut Backend>, join_url: &QString) -> bool;
         /// Keep the board Whiteboard reported for the meeting (`kind`
         /// "whiteboard" or "annotation"), as Teams does.
         #[qinvokable]
@@ -16137,6 +16147,18 @@ impl qobject::Backend {
             }
             // Then leave, as Teams does.
             let _ = qt.queue(|this| this.hang_up());
+        });
+    }
+
+    pub fn remove_my_other_devices(self: Pin<&mut Self>) {
+        runtime().spawn(async move {
+            match call_slot().lock().await.outgoing.as_ref() {
+                Some(call) => match call.remove_my_other_devices().await {
+                    Ok(()) => tracing::info!("transferred: our other devices leave the call"),
+                    Err(e) => tracing::warn!("transfer to this device: {}", short_error(&e)),
+                },
+                None => tracing::info!("transfer to this device: not in a call"),
+            }
         });
     }
 

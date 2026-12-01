@@ -23,6 +23,9 @@ Window {
     property string state       // "calling" | "connecting" | "connected" | "ended"
     /// Removed from the meeting: Teams' retry screen fills the window.
     property string retryReason: ""
+    /// This account's other device took the meeting over ("Transfer to
+    /// this device" there): Teams' handoff screen, then the window goes.
+    property bool handoff: false
     signal rejoin()
     property bool muted
     property bool hasAudio: true
@@ -6485,6 +6488,16 @@ Window {
         onRetry: { win.retryReason = ""; win.rejoin() }
         onDismiss: win.retryReason = ""
     }
+    signal handoffDone()
+    CallHandoffScreen {
+        id: handoffScreen
+        anchors.fill: parent; anchors.topMargin: titleRow.height
+        z: 100
+        visible: win.handoff
+        meeting: win.meeting
+        onDone: { win.handoff = false; win.handoffDone() }
+    }
+    function handoffForTest() { return handoffScreen }
     // Teams' share tray (ShareTray.qml): under the bar, centred on Share
     // (kept in the window), down to 7.3 above the window's bottom.
     signal startShare(string kind)
@@ -6708,7 +6721,7 @@ Window {
         target: win
         function onStateChanged() {
             if (win.state === "connected") { win.qualitySurvey = null; return }
-            if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason) return
+            if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason || win.handoff) return
             const kind = win.qualityCallKind()
             if (win.seconds < (kind === "meeting" ? 8 : 5)) return
             const json = backend.callQualitySurvey(kind, win.canVideo)
