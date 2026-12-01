@@ -349,15 +349,47 @@ fn main() {
     // script runners and the QtTest-driven checks. Only builds with the
     // test-harness feature get them; release builds have none of their
     // code (Main.qml loads them by name, so it finds nothing there).
+    let harness_qml = [
+        "qml/HarnessScript.qml",
+        "qml/KeysTest.qml",
+        "qml/KbDialogTest.qml",
+        "qml/MenuKeysTest.qml",
+        "qml/FlyoutsTest.qml",
+        "qml/QuickViewsTest.qml",
+    ];
+    let singletons = ["qml/IconCache.qml", "qml/Mri.qml"];
+    // A .qml or .js file is built in only when it is listed here: say so
+    // when one in qml/ isn't (Main.qml would then fail to load it).
+    for entry in std::fs::read_dir("qml").expect("qml dir").flatten() {
+        let path = entry.path();
+        if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("qml" | "js")
+        ) {
+            let rel = format!("qml/{}", entry.file_name().to_string_lossy());
+            if !qml
+                .iter()
+                .chain(&harness_qml)
+                .chain(&singletons)
+                .any(|q| *q == rel)
+            {
+                println!(
+                    "cargo::warning={rel} is not in desktop/build.rs's QML list, so it is not built in"
+                );
+            }
+        }
+    }
     if std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
-        qml.extend([
-            "qml/HarnessScript.qml",
-            "qml/KeysTest.qml",
-            "qml/KbDialogTest.qml",
-            "qml/MenuKeysTest.qml",
-            "qml/FlyoutsTest.qml",
-            "qml/QuickViewsTest.qml",
-        ]);
+        qml.extend(harness_qml);
+    }
+    // Cargo reruns this script only for the paths it names. A directory
+    // covers every file in it, so a file added to or removed from qml/ (or
+    // an asset folder below) reruns it too; a file's own entry only covers
+    // edits to that file. Nothing writes into these folders while building,
+    // so a build that changes nothing leaves the script fresh.
+    watch("qml");
+    for file in qml.iter().chain(&singletons) {
+        watch(file);
     }
     let mut resources: Vec<String> = Vec::new();
     for dir in [
@@ -373,6 +405,7 @@ fn main() {
         "assets/sounds",
         "assets/help",
     ] {
+        watch(dir);
         for entry in std::fs::read_dir(dir).expect("asset dir") {
             let path = entry.expect("asset entry").path();
             if matches!(
@@ -386,13 +419,16 @@ fn main() {
     resources.push("assets/logo.png".into());
     // QML's JavaScript modules (qml/*.mjs), served beside the QML files that
     // import them (the QML module only takes .qml files); Node's tests in
-    // tests/ import the same files.
+    // tests/ import the same files. watch("qml") above reruns this script
+    // when one is added or removed.
     for entry in std::fs::read_dir("qml").expect("qml dir") {
         let path = entry.expect("qml entry").path();
         if path.extension().and_then(|e| e.to_str()) == Some("mjs") {
-            println!("cargo:rerun-if-changed={}", path.display());
             resources.push(path.to_string_lossy().into_owned());
         }
+    }
+    for file in &resources {
+        watch(file);
     }
     // OST's strings keyed to Teams' string ids (i18n/l10n.py writes them;
     // the engine's translator, teams_cli::i18n, compiles them in). The
@@ -448,10 +484,10 @@ fn main() {
         .expect("help_files.rs");
     }
     resources.sort();
-    let module = QmlModule::new("com.ost.desktop")
-        .qml_files(qml)
-        .qml_file(QmlFile::from("qml/IconCache.qml").singleton(true))
-        .qml_file(QmlFile::from("qml/Mri.qml").singleton(true));
+    let module = singletons.into_iter().fold(
+        QmlModule::new("com.ost.desktop").qml_files(qml),
+        |module, file| module.qml_file(QmlFile::from(file).singleton(true)),
+    );
     // qt-build-utils runs qmlcachegen before qmltyperegistrar writes this
     // build's plugin.qmltypes, so an incremental build would compile the
     // QML against the previous build's types: after a Rust QObject gains a
@@ -556,6 +592,12 @@ fn main() {
         })
     };
     builder.build();
+}
+
+/// Rerun this build script when `path` (a file, or anything in a
+/// directory) changes.
+fn watch(path: impl AsRef<std::path::Path>) {
+    println!("cargo::rerun-if-changed={}", path.as_ref().display());
 }
 
 /// Bake shaders/*.frag with Qt's qsb; the .qrc listing them.
