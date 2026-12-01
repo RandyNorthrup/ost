@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-01T20:44:00Z'
-updated_date: '2026-12-01T22:27:00Z'
+updated_date: '2026-12-01T23:44:00Z'
 labels:
   - channels
 dependencies: []
@@ -65,6 +65,8 @@ Built so far: whole-name team, channel and tag mentions (TASK-0416, ComposeBox.i
 - Not verified:
   - Whether Teams also sends a person mention's itemid as a string. Its serializer is shared, but the test rules allowed no person mention.
   - What Backspace does inside a pick, compared with Teams.
+
+- Codex review on #145: a bold or italic pick split into one mention per word, because the compose box exports the spaces between its words as <b>&nbsp;</b>. The pick grouping now accepts balanced inline formatting around those spaces (a0f97bbc), with a unit test.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
