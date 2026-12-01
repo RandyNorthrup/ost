@@ -35,7 +35,7 @@ Item {
     /// The column filters this view's place is shown with (Filter by); an
     /// answer for the place with other filters isn't this view's.
     property var wantFilters: []
-    function isAnswer(f) { return samePlace(f, asked) && Place.sameFilters(f.filters, wantFilters) }
+    function isAnswer(f) { return Place.answers(f, asked, wantFilters) }
     function request(v, d, i) {
         const next = { view: v, drive_id: d || "", item_id: i || "" }
         // The same place again keeps its column filters (another place
@@ -60,13 +60,12 @@ Item {
     onFeedChanged: {
         const f = feed || {}
         if (!asked) return
-        const mine = Place.owner() === placeToken
+        // (A failure names its place and filters too, so another view's
+        // late error never replaces this view's files.)
         if (isAnswer(f)) { pending = false; driveData = f; return }
-        // An error carries no place: it is the answer to the last request.
-        if (f.error !== undefined && f.view === undefined) { if (mine) { pending = false; driveData = f } return }
         // Another view's place came in: while this view is the one in use,
         // it asks for its own again.
-        if (!mine && inUse()) claim()
+        if (Place.owner() !== placeToken && inUse()) claim()
     }
     /// The window you turn to asks for its own place again, unless it was
     /// the last to ask, with its column filters (the backend drops them

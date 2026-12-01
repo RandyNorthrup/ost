@@ -31880,6 +31880,11 @@ impl qobject::Backend {
         let filters = self.rust().drive_filters.clone();
         self.as_mut().rust_mut().drive_view = place;
         self.as_mut().set_drive_busy(true);
+        // A failure names the place and filters it was for, as an answer
+        // does: two OneDrive windows share this feed, and each keeps only
+        // the answers (and errors) to its own requests.
+        let failed_for =
+            json!({ "view": view, "drive_id": drive_id, "item_id": item_id, "filters": filters });
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -32101,7 +32106,11 @@ impl qobject::Backend {
                 this.as_mut().set_drive_busy(false);
                 let text = match result {
                     Ok(v) => v.to_string(),
-                    Err(e) => json!({ "error": short_error(&e) }).to_string(),
+                    Err(e) => {
+                        let mut v = failed_for;
+                        v["error"] = json!(short_error(&e));
+                        v.to_string()
+                    }
                 };
                 this.as_mut().set_drive_json(QString::from(text.as_str()));
             });

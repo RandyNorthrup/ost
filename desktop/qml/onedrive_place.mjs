@@ -31,3 +31,12 @@ export function sameFilters(a, b) {
     const key = list => (list || []).map(f => f.field + "=" + (f.values || []).join("|")).sort().join(";");
     return key(a) === key(b);
 }
+
+/// Whether the backend's drive feed `f` (an answer, or a failure, which
+/// names its place and filters too) answers a view that asked for `asked`
+/// ({view, drive_id, item_id}) with `filters`.
+export function answers(f, asked, filters) {
+    if (!f || !asked || f.view !== asked.view) return false;
+    if ((f.drive_id || "") !== (asked.drive_id || "") || (f.item_id || "") !== (asked.item_id || "")) return false;
+    return sameFilters(f.filters, filters);
+}
