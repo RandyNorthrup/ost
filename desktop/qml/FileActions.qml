@@ -2252,7 +2252,8 @@ Item {
     // Accounts, Groupedlist).
     function activityIcon(kind) {
         return ({ edit: "edit-16", comment: "comment-16", commentResponse: "arrow-reply-16", share: "share-16",
-                  mention: "mention-16", createTask: "task-list-ltr-20", completeTask: "task-list-ltr-20" })[kind] || "edit-16"
+                  mention: "mention-16", createTask: "task-list-ltr-20", completeTask: "task-list-ltr-20",
+                  view: "eye-16", attach: "attach-20", trending: "arrow-trending-20", calendar: "calendar-ltr-16" })[kind] || "edit-16"
     }
     function isVideo(kind) { return ["mp4", "mov", "wmv", "avi", "mkv", "webm", "m4v"].indexOf(String(kind || "").toLowerCase()) >= 0 }
 

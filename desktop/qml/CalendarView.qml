@@ -485,6 +485,7 @@ Item {
     function respondForTest(response, series, note) { details.respond(response, series, note) }
     function monthDebug() { return { events: root.events.length, shown: root.shown.length, start: root.iso(root.start), days: root.days, weeks: root.monthWeeks, laid: monthArea.weeksLaid.map(w => w.bars.length), cellH: monthArea.cellH, rows: monthArea.rowsPerCell } }
     property alias formForTest: form
+    property alias formLayerForTest: formLayer
     property alias detailsForTest: details
     property alias joinIdForTest: joinId
     property alias meetNowForTest: meetNowDialog
@@ -1520,15 +1521,18 @@ Item {
         }
         Row {
             id: leftRow
-            x: 8; anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
+            x: 9; anchors.verticalCenter: parent.verticalCenter
+            spacing: 0
             // The divider goes with the items after it (all in "…": only
             // the pane toggle stays, as with Copilot's pane open on winpc).
             readonly property bool narrow: !root.toolbarShows("today") && !root.toolbarShows("nav") && !root.toolbarShows("range")
             // (Teams' PanelContract / PanelExpand: the pane shown or not.)
             readonly property bool paneOpen: root.paneOverlay ? root.paneOverlayOpen : root.paneShown
             NavButton { visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
-            Rectangle { visible: !leftRow.narrow; width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.dividerSoft }
+            // (A 16 px divider; the toolbar's items sit edge to edge, as Teams': the
+            // toggle at 9, Today at 57, the arrows at 89 and 121, the range at
+            // 153 in its 946 wide Calendar window, 2026-12-01.)
+            Item { visible: !leftRow.narrow; width: 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 7.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Under 1000 px Today is its icon (Teams' hide-text rule).
             BarButton2 { id: todayBtn; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
@@ -1598,7 +1602,8 @@ Item {
                     onSubSubPicked: (i, j, k) => root.filterAct(items[i].submenu[j].submenu[k].act)
                 }
             }
-            Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.dividerSoft }
+            // (A 16 px divider with the row's 4 either side.)
+            Item { width: 8; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 3.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Teams for personal use's calendar (teams.live.com, measured
             // 2026-11-28): Join with an ID, Meet now and New meeting.
             Row {

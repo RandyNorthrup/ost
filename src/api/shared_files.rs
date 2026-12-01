@@ -487,6 +487,7 @@ pub fn row(f: &SharedFile, item: &DriveItem, now: &jiff::ZonedDateTime) -> Value
     v["activity"] = match &f.file.activity {
         Some(a) => json!({
             "kind": a.kind,
+            "type": a.activity_type,
             "text": a.text,
             "lead": a.lead_rest().0,
             "rest": a.lead_rest().1,
@@ -973,6 +974,7 @@ mod tests {
         assert_eq!(v["modified_by"], "OST Test 3");
         assert_eq!(v["modified_text"], "1h ago");
         assert_eq!(v["activity"]["kind"], "share");
+        assert_eq!(v["activity"]["type"], 9);
         assert_eq!(
             v["activity"]["text"],
             "OST Test 3 shared this in a Teams chat"

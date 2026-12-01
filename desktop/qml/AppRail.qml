@@ -119,8 +119,10 @@ Rectangle {
     /// (CoreAppWindow): Teams' own apps its ECS core.allowedCoreAppsPopOut
     /// names (simple collab, chat, channel, activity, calling, events), and
     /// OneDrive, a platform app with a personal tab, which Teams pops out
-    /// as such (Extensibility enablePersonalAppsPopOut; TASK-0402).
-    readonly property var coreWindowKeys: ["chat", "teams", "activity", "calls", "events", "onedrive"]
+    /// as such (Extensibility enablePersonalAppsPopOut; TASK-0402), and
+    /// Calendar, which Teams pops out through Calendar's own app bar action
+    /// (TASK-0414).
+    readonly property var coreWindowKeys: ["chat", "teams", "activity", "calls", "events", "onedrive", "calendar"]
     /// A bot app's 1:1 chat with you, if you have one (Teams offers Block
     /// bot conversation only then; Unblock when its messaging is off).
     /// Blocks changed here since the bar loaded ({chat id: blocked}).

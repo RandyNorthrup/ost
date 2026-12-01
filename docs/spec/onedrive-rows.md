@@ -402,6 +402,13 @@ each width; `desktop/qml/onedrive_layout.mjs`, tested by
   - More ▾ (a 180 wide menu, 32 tall checkable items) holds OneNote, Lists,
     Videos, Loop, Whiteboard, PowerBI, Markdown, HTML and Agent (Agent seen
     in Home's on 2026-11-30). More looks picked while one of them is.
+  - Each item's 20 px icon sits at 30,6. Agent's is OneDrive's brand icon
+    "copilot": the colour Copilot mark (odsp-media's
+    `copilot_v2/ic_fluent_copilot_v2_20_color.svg`, an img) in the light,
+    dark and high contrast themes alike, as the brand icons of Word, Excel
+    and the rest stay in colour (frames with theme=default, dark and
+    contrast on winpc, 2026-12-01). The same holds in Shared's More and the
+    narrow "All ▾" menu (TASK-0414).
   - Pills add up; All clears them. They match OneDrive's type for the file
     (`Visualization.Type`), and Markdown and HTML by extension.
 - "Filter by name or person": 240 x 32 at the card's right edge (16 px
@@ -423,6 +430,50 @@ each width; `desktop/qml/onedrive_layout.mjs`, tested by
   - Activity: the glyph at 18, then the person's name (600) and the rest at
     38, on two lines of 14. The day falls on a third line, which the 56 px
     row cuts off, as in Teams.
+  - Home's Activity column leaves out OneDrive's FrequentlyOpen,
+    RecentlyOpen and WeeklyOpen activities ("You recently opened this");
+    Shared's and a person's leave out WeeklyOpen (`activitiesToIgnore`).
+
+**The Name cell at narrow widths** (TASK-0414; Teams' OneDrive window on
+winpc, swept from 1300 to 520 wide on 2026-12-01; OneDrive's
+`recentListKey`, `SharedWithMeListRowRenderer` and `NameMetaDataCell`,
+odsp-web-prod_2026-11-13.013; `desktop/qml/onedrive_layout.mjs`, tested by
+`desktop/tests/onedrive_layout.test.mjs`)
+- Once a column drops, the rows are 74 tall (`isExtendedHeight`) and the
+  Name cell adds a line under the place line for what's gone (12 px
+  #5E5E5D, cut with "…"):
+  - Activity gone (Home from 780 wide, the grid being the window less 108;
+    Shared from 796): the activity's words in full, the person's name not
+    bold and no day (`message_format` with the users). This names every
+    activity, "You recently opened this" too.
+  - the person gone too (Home from 660): Home the owner, Shared "Shared by
+    {name}".
+  - Name alone (Home from 520): Home "Opened {date} · {owner}" (the
+    Opened column's words, a "·" in #666 with 4 either side); Shared
+    "{date} by {name}" (or "Modified by {name}" without a date). The
+    header goes and the rows start 4 down.
+- The name sits at 10.33, the place line at 30 and the line at 47 (a
+  person's line: 9.5, 29.17, 47.83); without a line the name and place
+  line sit at 14.83 and 34.5. The icon is at 20.67, the selection circle
+  centred. The texts end 100 short of the cell's right edge.
+- The activity's glyph (OneDrive's metaDataIcons: Edit, Comment, Reply,
+  Share, Attach, Accounts, Trending, Calendar, Groupedlist, View for
+  RecentlyOpen; none for FrequentlyOpen and WeeklyOpen) is a 12 px icon in
+  a 14 px box, #424242, at the cell's right less 38.33 and 48 down (48.83
+  with a person's line). Its tooltip is the activity's words. It shows with
+  any line.
+- My files (the files table, `getListFieldsHandlerOverride`) folds its own
+  way. Its columns drop from 910 wide (Sharing first; the grid is the
+  window less 127.4): from then the Name cell has OneDrive's icon column, 14
+  wide (28 with two) and 44 short of the cell's right: People (12 px
+  #424242) when the item is shared, then the activity's glyph (12 px
+  #5E5E5D, tooltip "Activity"), 18.67 down in a 49 px row, 37.33 in a 63
+  px one. The name stops 6 short of it. Activity is then drawn 110 wide
+  and the rest of the grid is left blank.
+  - With File size gone too (from 835): the size or "N items" under the
+    name (12 px #5E5E5D at 12,35.33) in 63 px rows; with Modified By gone
+    too: "Modified by {name} · {size}"; with Name alone: "{modified} by
+    {name} · {size}". The Details pane's narrow list is the second case.
 
 **Shared**
 - The tabs "With you" and "By you" (18, 600; the picked one has a 2 px

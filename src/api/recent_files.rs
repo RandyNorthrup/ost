@@ -66,8 +66,14 @@ pub struct Recent {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Activity {
     /// OneDrive's icon for it, as OST names them: "edit", "comment",
-    /// "commentResponse", "share", "mention", "createTask", or "" (none).
+    /// "commentResponse", "share", "mention", "createTask", "view",
+    /// "attach", "trending", "calendar", or "" (none).
     pub kind: String,
+    /// OneDrive's ActivityType (1 frequently opened, 2 recently opened, 3
+    /// weekly opened, 9 shared with you, …). Home's Activity column leaves
+    /// out 1 to 3 and Shared's 3, but a narrow list's Name cell names them
+    /// ("You recently opened this"; TASK-0414).
+    pub activity_type: u64,
     /// The message with the people's names in ("OST Test 3 shared this in
     /// a Teams chat").
     pub text: String,
@@ -228,14 +234,19 @@ pub(crate) fn invalid_odb(x: &Value) -> Option<&'static str> {
 }
 
 /// OneDrive's icon for an activity type (its ActivityType enum mapped to
-/// glyphs), as OST's Activity column names them.
+/// glyphs, as its NameMetaDataCell maps them), as OST's Activity column
+/// names them.
 fn activity_kind(t: u64) -> &'static str {
     match t {
+        2 => "view",
         4 | 5 | 16 | 17 => "edit",
         6 | 7 | 18 | 19 => "comment",
         8 | 13 | 15 => "commentResponse",
         9 => "share",
+        10 => "attach",
         11 | 12 | 20 | 21 | 26 | 27 => "mention",
+        22 => "trending",
+        23 => "calendar",
         28..=35 => "createTask",
         _ => "",
     }
@@ -244,9 +255,10 @@ fn activity_kind(t: u64) -> &'static str {
 fn activity(entry: &Value) -> Option<Activity> {
     let a = &entry["activity"];
     let format = s(&a["message_format"]);
-    // Home never shows "You recently opened this" (RecentlyOpen).
+    // (Home's Activity column leaves out "You recently opened this", but a
+    // narrow list names it in the Name cell: kept, with its type.)
     let t = a["type"].as_u64().unwrap_or(0);
-    if format.is_empty() || t == 2 {
+    if format.is_empty() {
         return None;
     }
     let users: Vec<String> = a["users"]
@@ -261,6 +273,7 @@ fn activity(entry: &Value) -> Option<Activity> {
     }
     Some(Activity {
         kind: activity_kind(t).into(),
+        activity_type: t,
         text,
         format,
         user: users.first().cloned().unwrap_or_default(),
@@ -576,6 +589,7 @@ pub fn home_row(r: &Recent, item: &DriveItem, now: &jiff::ZonedDateTime) -> Valu
         let (lead, rest) = a.lead_rest();
         v["activity"] = json!({
             "kind": a.kind,
+            "type": a.activity_type,
             "text": a.text,
             "lead": lead,
             "rest": rest,
@@ -770,7 +784,13 @@ mod tests {
             (a.kind.as_str(), a.text.as_str()),
             ("share", "OST Test 3 shared this in a Teams chat")
         );
-        assert!(txt.activity.is_none());
+        // "You recently opened this" is kept with its type (Home's column
+        // leaves it out; a narrow list's Name cell names it).
+        let ta = txt.activity.as_ref().unwrap();
+        assert_eq!(
+            (ta.kind.as_str(), ta.activity_type, ta.text.as_str()),
+            ("view", 2, "You recently opened this")
+        );
         assert_eq!(
             (txt.name.as_str(), txt.kind.as_str()),
             ("ost-share-test.txt", "txt")

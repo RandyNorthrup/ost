@@ -4,6 +4,7 @@ import QtQuick.Window
 import QtWebEngine
 import QtQuick.Dialogs
 import com.ost.desktop
+import "calendar_place.mjs" as CalPlace
 
 Window {
     id: window
@@ -2725,7 +2726,7 @@ Window {
     Timer {
         id: shotTimer
         interval: 15000
-        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !window.callTest && !window.typingTest && !window.reactTest && !window.editTest && !window.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-search-test") < 0 && Qt.application.arguments.indexOf("--activity-newest-test") < 0 && Qt.application.arguments.indexOf("--activity-post-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--thread-reply-send=")) && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-app-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && Qt.application.arguments.indexOf("--calls-pstn-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && window.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|onedrive-narrow|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio|meeting-chat-parity|meeting-window|other-device|companion|handoff)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test=")) && !Qt.application.arguments.some(a => a.startsWith("--personal-reshare-test=")) && Qt.application.arguments.indexOf("--personal-invitee-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-rsvp-test="))
+        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !window.callTest && !window.typingTest && !window.reactTest && !window.editTest && !window.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-search-test") < 0 && Qt.application.arguments.indexOf("--activity-newest-test") < 0 && Qt.application.arguments.indexOf("--activity-post-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--thread-reply-send=")) && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-app-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && Qt.application.arguments.indexOf("--calls-pstn-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && window.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|onedrive-narrow|onedrive-fold|calendar-window|fold-hold|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio|meeting-chat-parity|meeting-window|other-device|companion|handoff)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test=")) && !Qt.application.arguments.some(a => a.startsWith("--personal-reshare-test=")) && Qt.application.arguments.indexOf("--personal-invitee-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-rsvp-test="))
         onTriggered: {
             if (!backend.hasCredentials) {
                 if (!backend.signInPage) {
@@ -12822,6 +12823,116 @@ Window {
             step++
         }
     }
+    // --onedrive-fold-test (TASK-0414): OneDrive's window (Open in new
+    // window) narrowed width by width in Home, Shared and My files (FOLD
+    // lines: the columns, the Name cell's line and glyph, the first rows;
+    // pictures fold-<view>-<width>.png), Home's More menu and the narrow
+    // All menu (Agent's colour Copilot mark); then Calendar's app bar menu,
+    // its Open in new window and the window (946 x 593): its toolbar, the
+    // week before there while the main window's calendar keeps its range, a New
+    // event form there, an event's card there. Quits at the end.
+    // --calendar-window-test: only the Calendar part.
+    // --fold-hold-test=<recent|shared|myfiles>:<width>: OneDrive's window at that
+    // view and width, held (side by side checks); calendar instead
+    // holds the Calendar window.
+    Timer {
+        id: foldTest
+        readonly property var args: Qt.application.arguments
+        readonly property string hold: (args.find(a => a.startsWith("--fold-hold-test=")) || "").slice(17)
+        readonly property bool full: args.indexOf("--onedrive-fold-test") >= 0
+        readonly property bool calendarOnly: args.indexOf("--calendar-window-test") >= 0
+        running: (full || calendarOnly || hold.length > 0) && backend.signedIn && rail.barApps.length > 0
+        interval: 3000; repeat: true
+        property int step: 0
+        property int waits: 0
+        property var w: null
+        property var cw: null
+        property var plan: null
+        property string snapshot: ""
+        function log(tag, x) { console.warn("FOLD", tag, JSON.stringify(x)) }
+        function cap(tag, win) { const c = (win || window).contentItem; (c.parent || c).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-fold-" + tag + ".png"))) }
+        function wv() { return w ? w.oneDriveForTest() : null }
+        function cv() { return cw ? cw.calendarForTest() : null }
+        function ready(v) { return !!v && !backend.driveBusy && !!v.driveData && v.driveData.view === (v.asked ? v.asked.view : "") && (v.shown || []).length > 0 }
+        function openOneDrive() {
+            const e = rail.barEntries.find(x => x.key === "onedrive")
+            if (e) rail.runMenu(e, "popOut")
+            w = window.appWindows["onedrive"] || null
+            log("onedrive window", w ? { title: w.title, size: [w.width, w.height] } : "no OneDrive on the bar")
+        }
+        function openCalendar() {
+            const e = rail.barEntries.find(x => x.key === "calendar")
+            log("calendar menu", e ? rail.flatMenu(rail.menuFor(e, true)).map(x => x.separator ? "|" : x.label) : "no Calendar on the bar")
+            if (e) rail.runMenu(e, "popOut")
+            cw = window.appWindows["calendar"] || null
+            log("calendar window", cw ? { title: cw.title, size: [cw.width, cw.height], token: cw.calendarToken } : null)
+        }
+        // A step is [what it does, what it waits for first].
+        function sweep(view, widths) {
+            const p = [[() => { w.width = 946; wv().open(view) }, null]]
+            for (const width of widths) {
+                p.push([() => { w.width = width }, () => ready(wv())])
+                p.push([() => { log(view + " " + width, wv().foldForTest(6)); cap(view + "-" + width, w) }, null])
+            }
+            return p
+        }
+        function calendarSteps() {
+            return [
+                [() => { rail.current = "calendar"; openCalendar() }, null],
+                [() => { log("calendar window toolbar", JSON.parse(cv().narrowStateForTest())); cap("calendar-window", cw) }, () => !!cv() && cw.calendarEvents.length > 0],
+                [() => { log("main before", { start: calendarView.rangeStartIso, events: JSON.parse(backend.calendarJson || "[]").length }); snapshot = JSON.stringify(cw.calendarEvents); cv().shift(-1) }, null],
+                [() => {
+                    const keys = Object.keys(JSON.parse(backend.calendarWindowsJson || "{}"))
+                    log("apart", { main: calendarView.rangeStartIso, window: cv().rangeStartIso, mainEvents: calendarView.events.length, windowEvents: cv().events.length, windows: keys,
+                                   mainShown: JSON.parse(backend.calendarJson || "[]").map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort(),
+                                   windowShown: cw.calendarEvents.map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort() })
+                    cap("calendar-window-prev", cw)
+                }, () => JSON.stringify(cw.calendarEvents) !== snapshot && cv().rangeStartIso !== calendarView.rangeStartIso],
+                [() => { cv().shift(1); cv().openForm(null, [], null) }, null],
+                [() => { log("form", { window: cv().formLayerForTest.visible, main: calendarView.formLayerForTest.visible }); cap("calendar-window-new", cw) }, null],
+                [() => { cv().formLayerForTest.visible = false; const e = cw.calendarEvents.find(x => !x.is_all_day && x.join_url); log("card", e ? { subject: e.subject, shown: cv().cardForTest(e.subject) } : "no meeting this week") }, null],
+                [() => { cap("calendar-window-card", cw); cv().detailsForTest.close() }, null],
+                [() => { log("prefs", { window: cv().prefsLoaded, timeScale: cv().timeScale }); cw.close() }, null],
+                [() => log("closed", { windows: Object.keys(JSON.parse(backend.calendarWindowsJson || "{}")), main: calendarView.rangeStartIso }), null]
+            ]
+        }
+        function buildPlan() {
+            if (hold === "calendar") return [[() => openCalendar(), null]]
+            // (more: Home's More menu open, captured as fold-more-<theme>.png.)
+            if (hold === "more") return [[() => openOneDrive(), null], [() => wv().open("recent"), null],
+                                         [() => { wv().openPillMenuForTest(); log("more", wv().pillMenuForTest()) }, () => ready(wv())],
+                                         [() => cap("more-" + (theme.forced || "default"), w), () => wv().pillMenuForTest().agentPicture !== ""]]
+            if (hold) {
+                const v = hold.split(":")[0], width = parseInt(hold.split(":")[1] || "946")
+                return [[() => openOneDrive(), null], [() => { w.width = width; wv().open(v) }, null], [() => log("held", wv().foldForTest(6)), () => ready(wv())]]
+            }
+            let p = []
+            if (full) {
+                p.push([() => { window.width = 1280; window.height = 680; rail.current = "onedrive"; openOneDrive() }, null])
+                p = p.concat(sweep("recent", [946, 800, 782, 780, 700, 670, 660, 540, 520]))
+                p.push([() => { w.width = 946; wv().pills = [] }, () => ready(wv())])
+                p.push([() => { wv().openPillMenuForTest(); log("more menu 946", wv().pillMenuForTest()) }, () => ready(wv())])
+                p.push([() => cap("recent-more", w), () => wv().pillMenuForTest().agentPicture !== ""])
+                p.push([() => { wv().closePillMenusForTest(); w.width = 700 }, null])
+                p.push([() => { wv().openPillMenuForTest(); log("all menu 700", wv().pillMenuForTest()) }, null])
+                p.push([() => cap("recent-all", w), null])
+                p.push([() => wv().closePillMenusForTest(), null])
+                p = p.concat(sweep("shared", [946, 800, 700, 600, 520]))
+                p = p.concat(sweep("myfiles", [946, 916, 908, 800, 700, 600]))
+                p.push([() => { w.close(); w = null }, null])
+            }
+            return p.concat(calendarSteps()).concat([[() => Qt.quit(), null]])
+        }
+        onTriggered: {
+            if (!plan) plan = buildPlan()
+            if (step >= plan.length) { stop(); return }
+            const s = plan[step]
+            if (s[1] && !s[1]()) { if (++waits < 20) return; log("gave up waiting", step) }
+            waits = 0
+            try { s[0]() } catch (e) { log("error", step + " " + e) }
+            step++
+        }
+    }
     // --embedded-apps-test[=<list>]: Teams' embedded first-party apps as OST
     // hosts them (TASK-0038, docs/spec/app-host.md), one after another, about
     // 40 s each: whiteboard, shifts, clipchamp (the app bar's personal apps),
@@ -19791,6 +19902,12 @@ Window {
                 return
             }
             if (op === "meetingLinks" || op === "meetLink") { meetView.actionDone(op, result, error); return }
+            // The Calendar window's own actions are answered there; any
+            // other answer is the main window's calendar's
+            // (calendar_place.mjs, TASK-0414).
+            const owner = CalPlace.take(op)
+            const cw = window.appWindows["calendar"]
+            if (owner && cw && cw.calendarToken === owner) { cw.calendarActionDone(op, result, error); return }
             calendarView.actionDone(op, result, error)
         }
     }
@@ -20058,26 +20175,32 @@ Window {
         onDeleteEvent: id => backend.deleteEvent(id)
         onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
         // Chat: the meeting's chat thread (from its join link).
-        onOpenMeetingChat: (url, subject) => {
-            const m = /meetup-join\/([^/?]+)/.exec(url)
-            // (A personal meeting's teams.live.com/meet link doesn't name its
-            // chat; its calendar event does.)
-            const ev = m ? null : (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(e => e.join_url === url && e.chat_id)
-            const chat = m ? decodeURIComponent(m[1]) : ev ? ev.chat_id : ""
-            if (!chat) return
-            rail.current = "chat"
-            backend.selectChat(chat, subject)
-        }
+        onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
         // Join: Teams' pre-join window first, then the meeting.
-        onJoinMeeting: (url, subject) => {
-            // A meeting link, or a short link (/meet/<ID>?p=…): Join with
-            // an ID while the lobby holds you joins by the meeting's ID.
-            // (A personal meeting's is teams.live.com/meet/<ID>?p=….)
-            if (url.indexOf("/l/meetup-join/") < 0 && !/^https:\/\/teams\.(microsoft|live)\.com\/meet\/\d+/.test(url)) { backend.openExternal(url); return }
-            const ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(e => e.join_url === url)
-            preJoin.openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
-        }
+        onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
         onStartMeetNow: (url, subject) => preJoin.openMeetNowLink(url, subject)
+    }
+    /// A calendar's (the main window's or the Calendar window's) meeting
+    /// chat: the chat thread from its join link, or its event's (`evs`, the
+    /// calendar's events) for a personal meeting's teams.live.com/meet link,
+    /// which doesn't name its chat.
+    function calendarMeetingChat(url, subject, evs) {
+        const m = /meetup-join\/([^/?]+)/.exec(url)
+        const ev = m ? null : (evs || []).find(e => e.join_url === url && e.chat_id)
+        const chat = m ? decodeURIComponent(m[1]) : ev ? ev.chat_id : ""
+        if (!chat) return
+        rail.current = "chat"
+        backend.selectChat(chat, subject)
+    }
+    /// A calendar's Join: a meeting link, or a short link (/meet/<ID>?p=…;
+    /// a personal meeting's is teams.live.com/meet/<ID>?p=…), opens Teams'
+    /// pre-join window with the event's times (`evs`, the calendar's
+    /// events); Join with an ID while the lobby holds you joins by the
+    /// meeting's ID. Anything else opens outside.
+    function calendarJoin(url, subject, evs) {
+        if (url.indexOf("/l/meetup-join/") < 0 && !/^https:\/\/teams\.(microsoft|live)\.com\/meet\/\d+/.test(url)) { backend.openExternal(url); return }
+        const ev = (evs || []).find(e => e.join_url === url)
+        preJoin.openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
     }
 
     // Apps not built yet: an honest placeholder instead of the chat.
@@ -20163,6 +20286,16 @@ Window {
             window.raise(); window.requestActivate()
             if (kind === "toast") { window.showToast(d); return }
             if (kind === "calendar") { rail.current = "calendar"; return }
+            // The Calendar window's: a meeting's pre-join, Meet now's, the
+            // meeting's chat, Upgrade, an event template, a channel
+            // meeting's tabs (TASK-0414).
+            if (kind === "joinMeeting") { window.calendarJoin(d.url, d.subject, d.events); return }
+            if (kind === "meetNowLink") { preJoin.openMeetNowLink(d.url, d.subject); return }
+            if (kind === "meetingChat") { window.calendarMeetingChat(d.url, d.subject, d.events); return }
+            if (kind === "plans") { window.openPlans(true); return }
+            if (kind === "eventTemplate") { eventsView.newFromTemplate(d.key); return }
+            if (kind === "meetingTabPicker") { window.openMeetingTabPicker(d.home); return }
+            if (kind === "meetingTabUpdate") { tabConfig.meetingTeamThread = d.team; tabConfig.startUpdate(d.tab, d.home, "", false); return }
             if (kind === "notificationSettings") { window.launchSettings("notifications"); return }
             // Settings at a section (Teams' launchSection id), e.g. the
             // Calls window's More Settings or Device settings.
