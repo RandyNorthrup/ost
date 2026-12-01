@@ -5844,6 +5844,9 @@ Window {
         function ev(subject) { return JSON.parse(backend.calendarJson).find(e => e.subject === subject) }
         property var conn: Connections {
             target: backend
+            // (Only for --cal-test: a calendar action's reply holds
+            // people's addresses and events.)
+            enabled: Qt.application.arguments.indexOf("--cal-test") >= 0
             function onCalendarActionDone(op, result, error) { calTest.done = op + (error ? " ERROR " + error : " ok"); console.warn("CALTEST action", op, error ? "ERROR " + error : "ok", (result || "").slice(0, 400)) }
         }
         onTriggered: {

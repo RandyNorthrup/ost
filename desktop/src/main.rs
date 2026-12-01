@@ -38,6 +38,45 @@ unsafe extern "C" {
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// Qt's and QML's messages to [`ost_qt_message`] (src/native.cpp).
+    fn ost_install_qt_message_handler();
+}
+
+/// Where Qt's and QML's own messages go (console.log/warn in QML, Qt's
+/// warnings), as Qt formats them ("qml: …"): to stderr like OST's other
+/// logs, redacted as they are first ([`teams_cli::redact`],
+/// [`stderr_level`]).
+///
+/// # Safety
+/// `text` points to `len` readable bytes (src/native.cpp's handler).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ost_qt_message(text: *const core::ffi::c_char, len: usize) {
+    use std::io::Write;
+    if text.is_null() {
+        return;
+    }
+    // SAFETY: the caller hands a QByteArray's data and size, alive for
+    // this call.
+    let bytes = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+    let line = teams_cli::redact::redact(&String::from_utf8_lossy(bytes), stderr_level());
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
+}
+
+/// What stderr keeps. A release build launched from the desktop has its
+/// stderr kept by the session (systemd's journal), so it loses what
+/// identifies people too, as the log file does; at a terminal, and in
+/// test-harness builds (whose runs read their own output), names stay and
+/// only credentials go.
+fn stderr_level() -> teams_cli::redact::Level {
+    use std::io::IsTerminal;
+    static LEVEL: std::sync::OnceLock<teams_cli::redact::Level> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| {
+        if cfg!(feature = "test-harness") || std::io::stderr().is_terminal() {
+            teams_cli::redact::Level::Secrets
+        } else {
+            teams_cli::redact::Level::Personal
+        }
+    })
 }
 
 /// OST's log file (what Help › Collect Support Files packs up):
@@ -286,10 +325,11 @@ fn main() {
         // Both logs take credentials out of every line before it's written
         // (teams_cli::redact): logs never hold a token. The file, kept on
         // disk, also loses what identifies people (names, addresses, phone
-        // numbers, message text); the terminal's copy keeps them.
-        use teams_cli::redact::{Masked, Scrubbed};
+        // numbers, message text); so does stderr where it's kept
+        // (stderr_level), while a terminal's copy keeps them.
+        use teams_cli::redact::{Masked, Redacting};
         let stderr = tracing_subscriber::fmt::layer()
-            .with_writer(Scrubbed(std::io::stderr))
+            .with_writer(Redacting(stderr_level(), std::io::stderr))
             .with_filter(filter());
         let to_file = file.map(|f| {
             tracing_subscriber::fmt::layer()
@@ -329,6 +369,9 @@ fn main() {
         // the only thread.
         unsafe { std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags) };
     }
+    // Qt's and QML's messages lose credentials as OST's logs do.
+    // SAFETY: a plain Qt call, made once, before Qt starts.
+    unsafe { ost_install_qt_message_handler() };
     // After a sign-out, this profile's web storage goes before Qt
     // WebEngine opens it again.
     backend::wipe_web_storage_if_signed_out();
