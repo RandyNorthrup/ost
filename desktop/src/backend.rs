@@ -14611,6 +14611,12 @@ impl qobject::Backend {
         let spec: serde_json::Value =
             serde_json::from_str(&spec_json.to_string()).unwrap_or_default();
         let qt = self.qt_thread();
+        // Which clip this is (its first recording), told back with the
+        // result: several boxes' clips can render at once.
+        let source = spec["segments"][0]["path"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         let out = self
             .recorder_file(&QString::from(
                 format!("clip-{}.mp4", teams_cli::clock::now_ms()).as_str(),
@@ -14646,9 +14652,9 @@ impl qobject::Backend {
                     .sum();
                 anyhow::Ok(json!({ "path": format!("file://{out}"), "duration": duration }))
             })();
-            let v = result
-                .unwrap_or_else(|e| json!({ "error": short_error(&e) }))
-                .to_string();
+            let mut v = result.unwrap_or_else(|e| json!({ "error": short_error(&e) }));
+            v["source"] = source.into();
+            let v = v.to_string();
             let _ =
                 qt.queue(move |mut this| this.as_mut().clip_rendered(QString::from(v.as_str())));
         });
