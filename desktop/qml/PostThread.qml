@@ -918,12 +918,22 @@ Item {
                         height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : 52) : editing ? (repEdit.item ? repEdit.item.height : 0) + 8
                             : tomb ? bodyY + repBody.height + 9
                             : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
-                            : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1)
+                            : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1) + (scheduled ? 1.3 : 0)
                         FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
-                        Rectangle {
+                        // (Teams' scheduled row, measured in its post view on
+                        // winpc 2026-12-01: padded 8 18 where a reply has 4 18
+                        // and a 4 margin, so its content sits 0.7 lower and the
+                        // row is 1.3 taller; the card's last row keeps the
+                        // card's rounded bottom.)
+                        transform: Translate { y: rep.scheduled && !win.selecting ? 0.7 : 0 }
+                        Item {
                             visible: rep.scheduled && !win.selecting
-                            anchors.fill: parent; z: -1
-                            color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                            y: -0.7; z: -1
+                            width: parent.width; height: parent.height
+                            readonly property bool last: repSlot.index === win.replies.length - 1
+                            readonly property color fill: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                            Rectangle { anchors.fill: parent; radius: parent.last ? 8 : 0; color: parent.fill }
+                            Rectangle { visible: parent.last; width: parent.width; height: parent.height - 8; color: parent.fill }
                         }
                         SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
                         // Picking: the name and time on one line, 52 in.
