@@ -9707,9 +9707,9 @@ Window {
             // Each query: typed, then its rows and a picture, then cleared.
             const ask = (base, queries, c, where) => {
                 const i = Math.floor((step - base) / 2)
-                if (i >= queries.length) return false
+                if (i >= queries.length) { c.clearForTest(); return false }
                 if ((step - base) % 2 === 0) { c.clearForTest(); c.focusEditor(); c.mentionForTest("@" + queries[i]) }
-                else { console.warn("MENTION", where, JSON.stringify("@" + queries[i]), JSON.stringify(c.mentionRowsForTest())); shot("at-" + where + "-" + (queries[i] || "bare")); c.clearForTest() }
+                else { console.warn("MENTION", where, JSON.stringify("@" + queries[i]), JSON.stringify(c.mentionRowsForTest())); shot("at-" + where + "-" + (queries[i] || "bare")) }
                 return true
             }
             if (step > 400) { console.warn("UNDO timed out"); Qt.quit(); return }
@@ -9757,12 +9757,15 @@ Window {
                 const cp = conversation.channelPostsForTest()
                 cp.repliesForTest(postId)
                 report("list both deleted", undoButtons(cp.undoRootForTest())); shot("undo-list-both")
+                step++; return
+            }
+            if (step === 116) {
                 rail.current = "activity"; activityView.selectedId = "t416"
                 window.activityPost = window.activityPostOf({ thread_id: ch.id, reply_chain: postId, message_id: "" })
                 waited = 0; step++; return
             }
             const inView = () => activityPostView.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
-            if (step === 116) {
+            if (step === 117) {
                 const v = inView()
                 if (v.length < 2 && waited++ < 12) return
                 console.warn("UNDO post view", activityPostView.visible, JSON.stringify(v), JSON.stringify(activityPostView.stateForTest()))
@@ -9796,6 +9799,9 @@ Window {
             }
             if (step === 124) {
                 shot("undo-view-restored")
+                step++; return
+            }
+            if (step === 125) {
                 window.activityPost = null; activityView.selectedId = ""; rail.current = "chat"
                 backend.selectChat(ch.id, ch.name)
                 step++; return
@@ -9805,6 +9811,9 @@ Window {
                 const r = cp.repliesForTest(postId)
                 console.warn("RESTORED list", JSON.stringify(r ? [r.post && [r.post.id, !!r.post.deleted], r.replies.map(x => [x.id, !!x.deleted])] : null))
                 report("list after restore", undoButtons(cp.undoRootForTest())); shot("undo-list-restored")
+                step++; return
+            }
+            if (step === 130) {
                 Qt.quit(); return
             }
             step++
