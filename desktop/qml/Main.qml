@@ -13746,11 +13746,11 @@ Window {
                 }
             } else if (callWindow.handoff && step !== 999) {
                 log("handoff", JSON.stringify(callWindow.handoffForTest().text), "reason", backend.callEndReason, "state", backend.callState)
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-handoff.png")))
+                if (!handoffShot.done) handoffShot.start()
             } else if (joinedAt >= 0 && !callWindow.visible && step < 999) {
                 log("window closed", "state", JSON.stringify(backend.callState), "reason", backend.callEndReason)
                 step = 999
-            } else if (joinedAt >= 0 && step >= joinedAt + Math.ceil(wait / 3)) {
+            } else if (joinedAt >= 0 && step >= joinedAt + Math.ceil(wait / 3) && step < 990) {
                 log("not transferred; leaving")
                 callWindow.leave()
                 step = 990
@@ -13760,6 +13760,13 @@ Window {
         }
     }
 
+    // (The handoff screen captured once it has drawn.)
+    Timer {
+        id: handoffShot
+        property bool done: false
+        interval: 700
+        onTriggered: { done = true; if (callWindow.handoff) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-handoff.png"))) }
+    }
     // --call-notes-test: a solo Teams meeting of your own (a calendar
     // event "OST TEST 212 notes OST" with nobody invited, made now for 30
     // minutes; OST has no calendar Meet now), joined with camera, mic and

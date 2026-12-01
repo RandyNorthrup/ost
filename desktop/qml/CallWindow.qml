@@ -26,6 +26,9 @@ Window {
     /// This account's other device took the meeting over ("Transfer to
     /// this device" there): Teams' handoff screen, then the window goes.
     property bool handoff: false
+    // (Teams' handoff screen replaces the calling screen: the landing's
+    // invite dialog goes with it.)
+    onHandoffChanged: if (handoff) inviteDialog.close()
     signal rejoin()
     property bool muted
     property bool hasAudio: true
