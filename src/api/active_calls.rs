@@ -139,6 +139,23 @@ pub fn call_elsewhere<'a>(
     })
 }
 
+/// The meeting chat a calendar event names for a join link that doesn't
+/// (a short `…/meet/<ID>?p=…` link): the event with that `join_url` and its
+/// `chat_id` (`skypeTeamsDataObject.cid`). `events` is the calendar's list
+/// as the desktop keeps it.
+pub fn chat_of_link(events: &serde_json::Value, url: &str) -> Option<String> {
+    if url.is_empty() {
+        return None;
+    }
+    events.as_array()?.iter().find_map(|e| {
+        (e.get("join_url")?.as_str()? == url)
+            .then(|| e.get("chat_id")?.as_str())
+            .flatten()
+            .filter(|c| c.starts_with("19:"))
+            .map(str::to_string)
+    })
+}
+
 /// The account's calls on all its devices.
 pub async fn user_calls(client: &TeamsClient) -> Result<Vec<UserCall>> {
     let mri = client
@@ -243,6 +260,32 @@ mod tests {
         );
         let all: HashSet<String> = ["A", "B", "C"].iter().map(|s| s.to_string()).collect();
         assert_eq!(banner_call(&calls, &[], &[], &all), None);
+    }
+
+    #[test]
+    fn a_short_link_is_matched_by_its_calendar_event_chat() {
+        let events = serde_json::json!([
+            {"join_url": "https://teams.microsoft.com/meet/123?p=abc", "chat_id": "19:meeting_x@thread.v2"},
+            {"join_url": "https://teams.microsoft.com/meet/456?p=def", "chat_id": ""},
+            {"join_url": "https://teams.microsoft.com/meet/789?p=ghi"}
+        ]);
+        assert_eq!(
+            chat_of_link(&events, "https://teams.microsoft.com/meet/123?p=abc").as_deref(),
+            Some("19:meeting_x@thread.v2")
+        );
+        assert_eq!(
+            chat_of_link(&events, "https://teams.microsoft.com/meet/456?p=def"),
+            None
+        );
+        assert_eq!(
+            chat_of_link(&events, "https://teams.microsoft.com/meet/789?p=ghi"),
+            None
+        );
+        assert_eq!(
+            chat_of_link(&events, "https://teams.microsoft.com/meet/000?p=x"),
+            None
+        );
+        assert_eq!(chat_of_link(&events, ""), None);
     }
 
     #[test]

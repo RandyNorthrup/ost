@@ -4347,6 +4347,11 @@ pub struct JoinHow<'a> {
     /// Teams' Preview as Attendee: join a town hall as its attendees do
     /// (the meeting then streams to us).
     pub as_attendee: bool,
+    /// Join without the computer's audio (Teams' joinCall with
+    /// outgoingAudio and incomingAudio false: Add this device, Don't use
+    /// audio): the media is held from its start, so nothing is sent or
+    /// played before the call shows as connected.
+    pub without_audio: bool,
 }
 
 /// [`join_meeting`], the way `how` says.
@@ -4869,6 +4874,16 @@ async fn start_tagged(
         _ => None,
     };
     let preheat = matches!(target, Target::MeetingPreheat(..));
+    let without_audio = matches!(
+        target,
+        Target::Meeting(
+            _,
+            JoinHow {
+                without_audio: true,
+                ..
+            }
+        )
+    );
     let meeting_join = matches!(target, Target::Meeting(..) | Target::MeetingPreheat(..));
     let (created, _joined) = match target {
         Target::Person(callee, _) => {
@@ -5201,8 +5216,8 @@ async fn start_tagged(
             Ok(m) => {
                 m.set_local_sdp(&offer);
                 // Preheated: Teams' call is muted with its speaker off
-                // until Join now.
-                if preheat {
+                // until Join now. Joined without audio: so from the start.
+                if preheat || without_audio {
                     m.set_held(true);
                 }
                 // We asked for E2EE and the callee's answer said yes.
