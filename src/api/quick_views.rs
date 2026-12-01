@@ -215,6 +215,28 @@ pub async fn mentions(client: &TeamsClient) -> Result<Vec<MentionItem>> {
     Ok(mentions_from(&read(client, "48:mentions").await?))
 }
 
+/// The other way round (Teams' toggleActivityRead fans out to its slices):
+/// an Activity mention opened or marked read marks its `48:mentions`
+/// record read too, when that one is still unread. True when it changed.
+pub async fn mark_mention_read_for(
+    client: &TeamsClient,
+    thread_id: &str,
+    message_id: &str,
+) -> Result<bool> {
+    let v = read(client, "48:mentions").await?;
+    let Some(m) = mentions_from(&v)
+        .into_iter()
+        .find(|m| m.item.thread_id == thread_id && m.item.message_id == message_id)
+    else {
+        return Ok(false);
+    };
+    if !m.item.unread {
+        return Ok(false);
+    }
+    set_mention_read(client, &m.record_id, "", true).await?;
+    Ok(true)
+}
+
 /// Mark a mention read (opening it) or unread (its More options ▸ Mark as
 /// unread), as Teams does: the record's `isread` in `48:mentions`, and the
 /// same mention's Activity record (`activity_id`, when known), which Teams
