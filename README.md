@@ -38,7 +38,7 @@ Download your package from the
 | System | Command |
 | --- | --- |
 | Ubuntu 26.04 | `sudo apt install ./ost-desktop_*.ubuntu26.04_amd64.deb` |
-| Ubuntu 26.10 (releases after 0.4.0) | `sudo apt install ./ost-desktop_*.ubuntu26.10_amd64.deb` |
+| Ubuntu 26.10 | `sudo apt install ./ost-desktop_*.ubuntu26.10_amd64.deb` |
 | Debian testing | `sudo apt install ./ost-desktop_*.debian.forky_amd64.deb` |
 | Fedora 45 | `sudo dnf install ./ost-desktop-*.fc45.x86_64.rpm` |
 | openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./ost-desktop-*.suse.tw.x86_64.rpm` |

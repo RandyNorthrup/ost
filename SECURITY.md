@@ -63,15 +63,15 @@ GitHub's runners from the tagged commit, and that it hasn't changed since.
 Check one with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
-gh attestation verify OST-0.4.0-x86_64.AppImage -R RandyNorthrup/ost
+gh attestation verify OST-0.4.1-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
 To also pin the workflow and the tag:
 
 ```sh
-gh attestation verify OST-0.4.0-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.4.1-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.4.1 --deny-self-hosted-runners
 ```
 
 `sha256sum -c SHA256SUMS --ignore-missing` in the download folder checks the
