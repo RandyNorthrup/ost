@@ -102,6 +102,7 @@ pub fn parse_files(files: &serde_json::Value) -> Vec<FileAttachment> {
                         .and_then(|u| u.as_str())
                         .map(str::to_string)
                 })
+                .map(|u| web_address(&u))
                 .unwrap_or_default();
             let share_url = f
                 .pointer("/fileInfo/shareUrl")
@@ -178,6 +179,31 @@ fn ext_of(name: &str) -> String {
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase()
+}
+
+/// A file's address as a browser and Graph's `/shares` take it. Teams'
+/// record for a file it uploaded to a channel names the file by its decoded
+/// SharePoint path ("…/Shared Documents/notes#1.txt"); such an address
+/// (one with a space or a `#`) has its path percent-encoded, so `#` stays
+/// part of the name instead of starting a fragment. An encoded address
+/// (OneDrive's webUrl) is kept as it is.
+pub fn web_address(url: &str) -> String {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return url.to_string();
+    };
+    if !url.contains([' ', '#']) {
+        return url.to_string();
+    }
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let mut out = format!("https://{host}/");
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Percent-encode one path segment for a Graph `root:/…:` path.
@@ -665,9 +691,9 @@ pub async fn thumbnail(client: &TeamsClient, url: &str) -> Result<Option<Vec<u8>
 /// Graph's address for a file's c960x540 thumbnail, from its link.
 pub fn thumbnail_path(url: &str) -> String {
     use base64::Engine;
-    // (A channel file's record names it with its spaces as they are; Teams
-    // encodes them, "Shared%20Documents", before making the share token.)
-    let url = url.replace(' ', "%20");
+    // (Teams makes the share token from the encoded address,
+    // "Shared%20Documents".)
+    let url = web_address(url);
     let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url.as_bytes());
     format!("/shares/u!{token}/driveItem/thumbnails/0/c960x540/content")
 }

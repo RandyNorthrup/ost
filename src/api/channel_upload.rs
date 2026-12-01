@@ -482,6 +482,23 @@ mod tests {
         let got = super::super::files::parse_files(&json!([teams]));
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].name, "OST-TEST-421-teams-reply.txt");
+        // (Its address as a browser takes it.)
+        assert_eq!(
+            got[0].object_url,
+            "https://scnetsolutions.sharepoint.com/sites/OSTTestTeam/Shared%20Documents/OST%20test%20channel%202/OST-TEST-421-teams-reply.txt"
+        );
+        // A `#` (or `%`) in the name stays part of it; an encoded address
+        // is kept.
+        assert_eq!(
+            super::super::files::web_address(
+                "https://h/sites/T/Shared Documents/C/notes#1 100%.txt"
+            ),
+            "https://h/sites/T/Shared%20Documents/C/notes%231%20100%25.txt"
+        );
+        assert_eq!(
+            super::super::files::web_address("https://h/personal/a/Documents/x%20y.txt"),
+            "https://h/personal/a/Documents/x%20y.txt"
+        );
         assert_eq!(
             got[0].site_url,
             "https://scnetsolutions.sharepoint.com/sites/OSTTestTeam"
