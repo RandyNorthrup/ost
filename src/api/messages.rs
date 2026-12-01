@@ -2044,15 +2044,22 @@ pub async fn read_timeline_page(
     let v: serde_json::Value = resp.json().await.context("Messages reply")?;
     let me = client.self_mri().unwrap_or_default();
     let own_name = client.display_name().unwrap_or_default();
+    // A channel post's reply chain keeps everyone's deleted messages as
+    // tombstones (Teams' post view shows "This message has been
+    // deleted." for each, TASK-0409); a chat shows only its sender's.
+    let post_thread = chat_id.contains(";messageid=");
     let mut out: Vec<MessageView> = v
         .get("messages")
         .and_then(|m| m.as_array())
         .into_iter()
         .flatten()
-        .filter_map(|m| view_of(m, &me, &own_name))
+        .filter_map(|m| {
+            view_of(m, &me, &own_name).or_else(|| post_thread.then(|| tombstone_of(m)).flatten())
+        })
         .filter(|m| !hidden_control(chat_id, m))
         .collect();
     sort_by_arrival(&mut out);
+    drop_resends(&mut out);
     if let Some(raw) = v.get("messages").and_then(|m| m.as_array()) {
         attach_recaps(raw, &mut out, jiff::Timestamp::now());
     }
@@ -2062,6 +2069,29 @@ pub async fn read_timeline_page(
         messages: out,
         older,
     })
+}
+
+/// Someone else's deleted message as its tombstone: the view its sender
+/// would get (deleted, no content), not yours.
+fn tombstone_of(m: &serde_json::Value) -> Option<MessageView> {
+    m.pointer("/properties/deletetime")?;
+    let sender = m
+        .get("from")
+        .and_then(|f| f.as_str())
+        .unwrap_or_default()
+        .rsplit("/contacts/")
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    if sender.is_empty() {
+        return None;
+    }
+    let mut v = view_of(m, &sender, "")?;
+    if !v.deleted {
+        return None;
+    }
+    v.mine = false;
+    Some(v)
 }
 
 /// Control messages Teams doesn't show in a chat: in a 1:1, the members
@@ -2786,6 +2816,20 @@ pub fn mark_agent_adds(out: &mut [MessageView]) {
 
 /// The service lists by last change (a reaction or edit moves a message
 /// up), so order by arrival time; ids are arrival milliseconds.
+/// A message sent twice (a retried send: the same sender and
+/// clientmessageid under two ids) shows once, as Teams keys its messages
+/// by clientmessageid (seen in OST threads test, 2026-11-30: OST Test 1's
+/// "Looks good…" stored as 1795757982126 and 1795757986832, shown once).
+/// The first to arrive stays.
+pub fn drop_resends(out: &mut Vec<MessageView>) {
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|m| {
+        m.client_message_id.is_empty()
+            || m.kind != "message"
+            || seen.insert((m.sender_mri.clone(), m.client_message_id.clone()))
+    });
+}
+
 pub fn sort_by_arrival(out: &mut [MessageView]) {
     out.sort_by(|a, b| {
         let key = |m: &MessageView| m.id.parse::<u64>().unwrap_or(0);
@@ -3107,7 +3151,8 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         .to_string();
     // Teams shows "This message has been deleted" to its sender only (and
     // only right after deleting; the app decides that); for everyone else
-    // the message just disappears.
+    // the message just disappears from a chat (a channel post's thread
+    // keeps it as a tombstone: `tombstone_of`).
     let images = if deleted {
         Vec::new()
     } else {
@@ -6539,6 +6584,59 @@ mod quote_tests {
                 {"@type": "http://schema.skype.com/Mention", "itemid": 1, "mri": team, "mentionType": "team", "displayName": "OST Test Team"}
             ])
         );
+    }
+
+    #[test]
+    fn resent_messages_show_once() {
+        let m = |id: &str, from: &str, cmid: &str| MessageView {
+            id: id.into(),
+            kind: "message".into(),
+            sender_mri: from.into(),
+            client_message_id: cmid.into(),
+            ..Default::default()
+        };
+        let mut out = vec![
+            m("1795757982126", "8:orgid:a", "2479893561361502643"),
+            m("1795757986832", "8:orgid:a", "2479893561361502643"),
+            m("1795757990000", "8:orgid:b", "2479893561361502643"),
+            m("1795757991000", "8:orgid:a", ""),
+            m("1795757992000", "8:orgid:a", ""),
+        ];
+        drop_resends(&mut out);
+        let ids: Vec<_> = out.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "1795757982126",
+                "1795757990000",
+                "1795757991000",
+                "1795757992000"
+            ]
+        );
+    }
+
+    /// A deleted message: gone from someone else's chat, but a tombstone in
+    /// a channel post's thread (Teams' post view), never yours to undo.
+    #[test]
+    fn others_deleted_messages_are_post_thread_tombstones() {
+        // OST Test 3's deleted reply in OST Test Team > General, as the
+        // chat service gave it to ost-test1 (2026-11-30).
+        let m = serde_json::json!({"id": "1795831348390", "messagetype": "RichText/Html", "content": "",
+            "from": "https://x/contacts/8:orgid:c3", "imdisplayname": "OST Test 3",
+            "originalarrivaltime": "2026-11-28T02:02:45.000Z",
+            "properties": {"deletetime": "1795831400000"}});
+        assert!(view_of(&m, "8:orgid:me", "Me").is_none());
+        let t = tombstone_of(&m).unwrap();
+        assert!(t.deleted && !t.mine);
+        assert_eq!(
+            (t.id.as_str(), t.text.as_str(), t.html.as_str()),
+            ("1795831348390", "", "")
+        );
+        // A message that isn't deleted is no tombstone.
+        let mut kept = m.clone();
+        kept["properties"] = serde_json::json!({});
+        kept["content"] = serde_json::json!("<p>Hi</p>");
+        assert!(tombstone_of(&kept).is_none());
     }
 
     #[test]

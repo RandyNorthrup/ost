@@ -49,7 +49,7 @@ import QtQuick.Dialogs
 //   / Unfollow thread and View Copilot history (Teams' viewSummaryHistory:
 //   its own Copilot's history for the post, in the Copilot pane's place),
 //   with no divider. The header's second line is the post's subject
-//   ("Post by {author}" without one). Under 640 wide the card is 30 in.
+//   ("Post by {author}" without one). Under 720 wide the card is 30 in.
 // - A Threads channel's followed thread (`chatThread`, winpc 2026-11-24):
 //   this header (its second line the first message) over the thread as a
 //   chat (Main's followedChat); More adds Mark as unread and Copy link.
@@ -72,6 +72,47 @@ Item {
     /// header here; Main shows the thread as a chat under it (Teams'
     /// message pane with the "Send to" compose).
     property bool chatThread: false
+    /// The message the view was opened at (Teams' deep link, from an
+    /// Activity item, TASK-0409): once the thread is loaded it is scrolled
+    /// to the middle of the view; one that is gone gets Teams' banner over
+    /// the thread instead (MessagePane _handleDeepLinking: "This message
+    /// has been deleted." for a deleted one, "Unable to find the message"
+    /// for one that isn't there), until its close button is pressed.
+    property string deeplinkId: ""
+    /// "", "shown", "deleted" or "notfound".
+    property string deeplinkState: ""
+    property bool deeplinkBannerClosed: false
+    onDeeplinkIdChanged: { deeplinkState = ""; deeplinkBannerClosed = false; Qt.callLater(resolveDeeplink) }
+    onThreadChanged: if (deeplinkId && (deeplinkState === "" || deeplinkState === "notfound")) Qt.callLater(resolveDeeplink)
+    function resolveDeeplink() {
+        if (!deeplinkId || chatThread || !post) return
+        const m = thread.find(x => x.id === deeplinkId)
+        const was = deeplinkState
+        deeplinkState = !m ? "notfound" : m.deleted ? "deleted" : "shown"
+        if (deeplinkState === "shown" && was !== "shown") centerOn(deeplinkId)
+        console.info("POSTVIEW deeplink", deeplinkId, deeplinkState)
+    }
+    readonly property string deeplinkBanner: deeplinkBannerClosed || chatThread ? ""
+        : deeplinkState === "deleted" ? qsTr("This message has been deleted.", "messaging:k7ybb74l7")
+        : deeplinkState === "notfound" ? qsTr("Unable to find the message")
+        : ""
+    /// Teams scrolls a deep-linked message to the middle (scrollToIndex
+    /// "center") and keeps it there while the thread settles; scrolling by
+    /// hand lets go.
+    property string centeredId: ""
+    function centerOn(id) { centeredId = id; Qt.callLater(placeCentered) }
+    function placeCentered() {
+        if (!centeredId) return
+        let item = null
+        if (centeredId === rootId) item = postItem
+        else {
+            const i = replies.findIndex(m => m.id === centeredId)
+            item = i >= 0 ? replyRepeater.itemAt(i) : null
+        }
+        if (!item) return
+        const y = item.mapToItem(card, 0, 0).y + card.y
+        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, y + item.height / 2 - flick.height / 2))
+    }
     signal goToChannel()
     /// A channel meeting's calendar card: Join, and its details.
     signal joinMeeting(string url, string title)
@@ -127,7 +168,16 @@ Item {
     readonly property var scheduledMeeting: post ? post.scheduled_meeting || null : null
     readonly property bool copilotAvailable: { try { return !!JSON.parse(backend.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
     property bool copilotOpen: false
-    onRootIdChanged: { copilotOpen = false; psel.stop() }
+    onRootIdChanged: { copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
+    // Teams' "Last read" line (last-read-line) before the first reply that
+    // came after where the thread was read to when it opened; it stays
+    // there while the view is open (opening marks the thread read).
+    property real readAtOpen: -1
+    readonly property string lastReadBefore: {
+        if (readAtOpen <= 0 || selecting) return ""
+        const r = replies.find(m => m.kind === "message" && !m.mine && Number(m.id) > readAtOpen)
+        return r ? r.id : ""
+    }
     onCopilotAvailableChanged: if (!copilotAvailable) copilotOpen = false
     onCopilotOpenChanged: if (copilotOpen) { finding = false; viewingFound = false; historyOpen = false }
     /// View Copilot history's pane (in Copilot's place).
@@ -191,12 +241,20 @@ Item {
         if (ask.length) backend.loadPresences(JSON.stringify(ask))
     }
     onPostChanged: {
+        if (post && readAtOpen < 0) readAtOpen = Number(post.thread_read_to) || 0
         if (post && !post.sender && post.sender_mri && !peopleNames[post.sender_mri]) backend.resolveNames(JSON.stringify([post.sender_mri]))
         Qt.callLater(markRead)
     }
     // The card: the channel's width in the pane, 30 in in the window.
-    readonly property real cardW: inPane ? Math.min(1100, viewW - 2 * (viewW >= 640 ? 88 : 30)) : viewW - 62
+    // In the pane, Teams' channel-replies-runway (14 in) pads the card
+    // 16 in and 7 down, or 74 in and 20 down where the view (its
+    // slot-container) is at least 720 wide (measured on winpc
+    // 2026-11-30: 666 and 832 wide). There the post's time sits on its
+    // name's line.
+    readonly property bool wide: inPane && viewW >= 720
+    readonly property real cardW: inPane ? Math.min(1100, viewW - 2 * (wide ? 88 : 30)) : viewW - 62
     readonly property real cardX: inPane ? (viewW - cardW) / 2 : 30
+    readonly property real cardY: wide ? 20 : 7
     // Find in post: Teams' find pane over the window (under its title
     // row). A result opens in the thread with the terms marked; Escape goes
     // back to the results.
@@ -316,6 +374,16 @@ Item {
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
+            // In the pane the name is Teams' channel title button
+            // (onClickChannelTitle): a pointer over it, and a click goes to
+            // the channel as Go to channel does.
+            Item {
+                id: channelTitle
+                enabled: win.inPane
+                width: Math.min(parent.implicitWidth, parent.width); height: parent.height
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: win.guardLeave(() => win.goToChannel()) }
+            }
         }
         Text {
             x: 62; y: 31.7
@@ -474,20 +542,68 @@ Item {
     }
     Shortcut { sequence: "Escape"; enabled: win.finding && win.viewingFound; onActivated: win.viewingFound = false }
 
+    // A deep link's banner (Teams' message-pane banner: 39.3 tall on
+    // #F0F0F0 between 0.67 #E0E0E0 lines, the text 12/17.14 #424242 16 in
+    // and 11 down, Close notification 28 square at the end, 5.7 down).
+    Rectangle {
+        id: deeplinkBar
+        visible: win.deeplinkBanner !== "" && !win.chatThread
+        anchors.top: header.bottom
+        width: win.viewW; height: visible ? 39.3 : 0
+        color: theme.pick("#F0F0F0", "#1F1F1F", "#000000")
+        Rectangle { width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Text {
+            x: 16.7; y: 11.1
+            width: parent.width - x - 36; elide: Text.ElideRight
+            text: win.deeplinkBanner
+            font.family: theme.font; font.pixelSize: 12
+            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+            color: theme.textStrong
+        }
+        Rectangle {
+            id: bannerClose
+            x: parent.width - 28.7; y: 5.7
+            width: 28; height: 28; radius: 4
+            color: bannerCloseHover.hovered ? theme.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(bannerClose, theme.textStrong) }
+            HoverHandler { id: bannerCloseHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: win.deeplinkBannerClosed = true }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Close notification")
+        }
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: win.deeplinkBanner
+    }
+    function deeplinkBarForTest() { return deeplinkBar }
+    /// The harness's look at the view: header, card, deep link, replies.
+    function stateForTest() {
+        return { channel: win.channelName, title: win.headerTitle, goToChannel: win.inPane, wide: win.wide,
+                 viewW: Math.round(win.viewW), card: [Math.round(win.cardX), win.cardY, Math.round(win.cardW)],
+                 post: win.post ? win.post.id : "", replies: win.replies.length,
+                 deleted: win.replies.map((m, i) => m.deleted ? i : -1).filter(i => i >= 0),
+                 deeplink: win.deeplinkId, state: win.deeplinkState, banner: win.deeplinkBanner,
+                 bannerShown: deeplinkBar.visible, contentY: Math.round(flick.contentY), centered: win.centeredId,
+                 name: [postName.x, postName.y], time: [Math.round(postTime.x * 10) / 10, postTime.y],
+                 lastReadBefore: win.lastReadBefore, readAtOpen: win.readAtOpen,
+                 rows: win.replies.map((m, i) => { const r = replyRepeater.itemAt(i); return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false] }) }
+    }
+
     // The thread
     Flickable {
         id: flick
         visible: !win.chatThread
-        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: win.selecting ? selectBar.top : compose.top; bottomMargin: win.selecting ? 12 : 38.8; rightMargin: win.paneW }
+        anchors { top: deeplinkBar.visible ? deeplinkBar.bottom : header.bottom; left: parent.left; right: parent.right; bottom: win.selecting ? selectBar.top : compose.top; bottomMargin: win.selecting ? 12 : 38.8; rightMargin: win.paneW }
         clip: true
-        contentHeight: card.height + 7 + 3
+        contentHeight: card.height + win.cardY + 3
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        // Opens at the newest reply.
-        onContentHeightChanged: if (contentHeight > height) contentY = contentHeight - height
+        // Opens at the newest reply (a deep-linked message: at it).
+        onContentHeightChanged: if (win.centeredId) win.placeCentered(); else if (contentHeight > height) contentY = contentHeight - height
+        onHeightChanged: if (win.centeredId) win.placeCentered()
+        onMovementStarted: win.centeredId = ""
         FluentSurface {
             id: card
-            x: win.cardX; y: 7
+            x: win.cardX; y: win.cardY
             width: win.cardW
             height: col.height
             // (Picking: each item draws its own card.)
@@ -532,17 +648,22 @@ Item {
                         photoId: postItem.m ? postItem.m.sender_mri : ""
                         presence: win.presenceOf(postItem.m)
                     }
+                    // (Wide, Teams' status bar joins the name's line: the
+                    // name 21.8 down, the time 10 after it, 25.1 down.)
                     Text {
+                        id: postName
                         visible: !postItem.editing
-                        x: win.selecting ? postItem.cx : 60; y: 13.4
+                        x: win.selecting ? postItem.cx : 60; y: win.wide && !win.selecting ? 21.8 : 13.4
                         text: postItem.m ? win.senderOf(postItem.m) : (win.thread.length ? "" : qsTr("Loading…"))
                         font.family: theme.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         color: postItem.m ? theme.text : theme.textSecondary
                     }
                     Row {
+                        id: postTime
                         visible: !!postItem.m && !postItem.editing
-                        x: win.selecting ? postItem.cx : 60; y: 33.4
+                        x: win.selecting ? postItem.cx : win.wide ? 60 + postName.implicitWidth + 10 : 60
+                        y: win.wide && !win.selecting ? 25.1 : 33.4
                         spacing: 8
                         Text {
                             text: postItem.m ? thost.conversationStamp(postItem.m.time) : ""
@@ -647,13 +768,36 @@ Item {
                         required property int index
                         readonly property var prev: index === 0 ? win.post : win.replies[index - 1]
                         readonly property string divider: prev && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
+                        readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
                         width: card.width
                         z: rep.z
+                        // Teams' last-read-line: 16 tall, "Last read" 12/16
+                        // bold brand in the middle between 0.67 brand lines
+                        // 20 from it (measured on winpc 2026-11-30).
+                        Item {
+                            visible: repSlot.lastRead
+                            width: card.width; height: visible ? 16 : 0
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: lastReadText.x - 20; height: 0.67; color: theme.brand }
+                            Text {
+                                id: lastReadText
+                                anchors.centerIn: parent
+                                text: qsTr("Last read")
+                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
+                                lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                color: theme.brand
+                            }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: lastReadText.x + lastReadText.width + 20; width: parent.width - x; height: 0.67; color: theme.brand }
+                            Accessible.role: Accessible.Separator
+                            Accessible.name: qsTr("Last read")
+                        }
+                        // (After the "Last read" line the day divider has 8
+                        // more at its top: timestampDividerWithExtraTopPadding.)
                         Item {
                             visible: repSlot.divider !== "" && !win.selecting
-                            width: card.width; height: visible ? 16 : 0
+                            width: card.width; height: visible ? (repSlot.lastRead ? 24 : 16) : 0
                             Text {
-                                anchors.centerIn: parent
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
                                 text: repSlot.divider
                                 font.family: theme.font; font.pixelSize: 12
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -677,15 +821,23 @@ Item {
                         readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
                         // (And its Saved and reminder icons.)
                         readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
-                        readonly property real bodyY: win.selecting ? (grouped ? 5 : 24) : grouped ? (groupedStatus ? 25.1 : 8) : 42.2
+                        // A deleted reply is only Teams' tombstone: its
+                        // italic "This message has been deleted." 48 in and
+                        // 9 down, with no picture, name or time (38 tall).
+                        readonly property bool tomb: modelData.deleted === true && !callRow && !editing
+                        // Wide, the time sits on the name's line (the name
+                        // 9.4 down, the time 8 after it) and the text 28
+                        // down (winpc 2026-11-30, 832 wide).
+                        readonly property real bodyY: tomb ? 9 : win.selecting ? (grouped ? 5 : 24) : grouped ? (groupedStatus ? 25.1 : 8) : win.wide ? 28 : 42.2
                         readonly property var mark: editing || grouped ? null : thost.highlight(modelData)
                         width: card.width
                         readonly property bool callRow: modelData.kind === "call"
                         // Teams' Attendance card under the end, at the text (54), 32 down.
                         readonly property bool attendanceCard: callRow && win.canSeeAttendance && modelData.call_state !== "missed" && modelData.call_state !== "started" && !!modelData.call_id
                         height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : 52) : editing ? (repEdit.item ? repEdit.item.height : 0) + 8
+                            : tomb ? bodyY + repBody.height + 9
                             : win.selecting ? bodyY + repBody.height + (grouped ? 5 : 6)
-                            : bodyY + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + 8.1
+                            : bodyY + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1)
                         FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
                         SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
                         // Picking: the name and time on one line, 52 in.
@@ -722,19 +874,20 @@ Item {
                         }
                         z: repHover.hovered || repBar.hovered ? 2 : 1
                         Rectangle {
-                            visible: !!rep.mark && !win.selecting
+                            visible: !!rep.mark && !win.selecting && !rep.tomb
                             x: 4; y: 8; width: 4; height: 20; radius: 2
                             color: rep.mark ? rep.mark.color : "transparent"
                         }
                         Avatar {
-                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting
+                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
                             x: 18; y: 8; size: 20
                             name: rep.modelData.sender; photoId: rep.modelData.sender_mri
                             presence: win.presenceOf(rep.modelData)
                         }
                         Text {
-                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting
-                            x: 50; y: 8
+                            id: repName
+                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
+                            x: 50; y: win.wide ? 9.4 : 8
                             text: rep.modelData.sender
                             font.family: theme.font; font.pixelSize: 12
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
@@ -753,8 +906,8 @@ Item {
                             MessageStatusIcons { y: 0.5; message: rep.modelData }
                         }
                         Row {
-                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting
-                            x: 50; y: 25.1
+                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
+                            x: win.wide ? 50 + repName.implicitWidth + 8 : 50; y: win.wide ? 9.4 : 25.1
                             spacing: 8
                             Text {
                                 text: thost.conversationStamp(rep.modelData.time)
@@ -775,7 +928,7 @@ Item {
                         PostBody {
                             id: repBody
                             visible: !rep.editing && !rep.callRow
-                            x: win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x
+                            x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x
                             message: rep.modelData
                             mark: win.markFor(rep.modelData ? rep.modelData.id : "")
                         }

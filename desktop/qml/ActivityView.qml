@@ -3,7 +3,8 @@ import QtQuick.Controls.Basic
 
 // Activity (Ctrl+1), laid out as Teams desktop's (measured at 1x): a
 // 379 px list of what happened to you; the chosen item's chat opens
-// beside it (Main places the conversation there).
+// beside it (Main places the conversation there), a channel's item its
+// post view (Teams' channel L2, TASK-0409).
 Rectangle {
     id: root
     /// ActivityItem list, newest first.

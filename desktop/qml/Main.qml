@@ -2716,7 +2716,7 @@ Window {
     Timer {
         id: shotTimer
         interval: 15000
-        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !window.callTest && !window.typingTest && !window.reactTest && !window.editTest && !window.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-search-test") < 0 && Qt.application.arguments.indexOf("--activity-newest-test") < 0 && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-app-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && Qt.application.arguments.indexOf("--calls-pstn-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && window.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|onedrive-narrow|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio|meeting-chat-parity|meeting-window|other-device|companion|handoff)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test=")) && !Qt.application.arguments.some(a => a.startsWith("--personal-reshare-test=")) && Qt.application.arguments.indexOf("--personal-invitee-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-rsvp-test="))
+        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !window.callTest && !window.typingTest && !window.reactTest && !window.editTest && !window.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-search-test") < 0 && Qt.application.arguments.indexOf("--activity-newest-test") < 0 && Qt.application.arguments.indexOf("--activity-post-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--thread-reply-send=")) && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-app-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && Qt.application.arguments.indexOf("--calls-pstn-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && window.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|onedrive-narrow|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio|meeting-chat-parity|meeting-window|other-device|companion|handoff)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test=")) && !Qt.application.arguments.some(a => a.startsWith("--personal-reshare-test=")) && Qt.application.arguments.indexOf("--personal-invitee-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-rsvp-test="))
         onTriggered: {
             if (!backend.hasCredentials) {
                 if (!backend.signInPage) {
@@ -9415,6 +9415,103 @@ Window {
             else if (step === 4) rail.current = "activity"
             else if (step === 5) { report("again"); shot("again") }
             else Qt.quit()
+            step++
+        }
+    }
+
+    // --activity-post-test: Activity's channel items open Teams' post view
+    // beside the feed (TASK-0409): POSTVIEW lines for the first channel
+    // reply (or mention / reaction) item: the header, Go to channel, the
+    // card, the deep link's state and banner, the replies; the banner
+    // closed; a Threads channel's item (when the feed has one) as a chat
+    // under the header; then Go to channel (Chat, the channel, at the
+    // post); a "narrow" report with the window 166 narrower (the view under
+    // 720). Pictures -post, -closed, -threads, -channel. Opening items
+    // marks them read, as in Teams; nothing is sent.
+    Timer {
+        running: Qt.application.arguments.indexOf("--activity-post-test") >= 0 && backend.signedIn && backend.activityJson.length > 2 && backend.teamsJson.length > 2
+        interval: 2500; repeat: true
+        property int step: 0
+        property int waited: 0
+        property var item: null
+        function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
+        function report(tag) {
+            console.warn("POSTVIEW", tag, "item", JSON.stringify(item ? [item.kind, item.title, item.reply_chain, item.message_id, item.threaded] : null),
+                         "pick", JSON.stringify(window.activityPost), "visible", activityPostView.visible, "chat", activityChat.visible,
+                         "conversation", conversation.visible, "state", JSON.stringify(activityPostView.stateForTest()))
+        }
+        onTriggered: {
+            const items = activityView.items
+            const channelItems = items.filter(i => !!window.activityPostOf(i))
+            if (step === 0) { rail.current = "activity"; step++; return }
+            if (step === 1) {
+                item = channelItems.find(i => i.kind === "reply" && !window.activityPostOf(i).threaded) || channelItems.find(i => !window.activityPostOf(i).threaded) || null
+                console.warn("POSTVIEW channel items", channelItems.length, "of", items.length)
+                if (!item) { console.warn("POSTVIEW no channel item"); Qt.quit(); return }
+                activityView.selectedId = item.id
+                activityView.openItem(item)
+                step++; return
+            }
+            if (step === 2) {
+                const st = activityPostView.stateForTest()
+                if ((!st.post || !st.state) && waited++ < 12) return
+                report("open"); console.warn("POSTVIEW thread", JSON.stringify(activityPostView.thread.map(m => [m.id, m.kind, !!m.deleted, (m.text || "").slice(0, 24)]))); shot("post"); step++; return
+            }
+            if (step === 3) {
+                activityPostView.deeplinkBannerClosed = true
+                step++; return
+            }
+            if (step === 4) { report("closed"); shot("closed"); window.width = window.width - 166; step = 40; return }
+            // (Narrow: the view under 720, as Teams' Activity window at 946.)
+            if (step === 40) { report("narrow"); window.width = window.width + 166; step = 5; return }
+            if (step === 5) {
+                const t = channelItems.find(i => window.activityPostOf(i).threaded)
+                if (!t) { console.warn("POSTVIEW no threads item"); step = 7; return }
+                item = t
+                activityView.selectedId = t.id
+                activityView.openItem(t)
+                waited = 0
+                step++; return
+            }
+            if (step === 6) {
+                if (activityPostView.thread.length === 0 && waited++ < 12) return
+                report("threads"); console.warn("POSTVIEW threads chat", activityChat.visible, activityChat.messages.length, JSON.stringify(activityPostView.headerTitle), JSON.stringify(activityPostView.thread.map(m => [m.id, m.kind, !!m.deleted, m.client_id || "", (m.text || "").slice(0, 24)]))); shot("threads"); step++; return
+            }
+            if (step === 7) {
+                const it = channelItems.find(i => !window.activityPostOf(i).threaded)
+                activityView.selectedId = it.id
+                activityView.openItem(it)
+                step++; return
+            }
+            if (step === 8) { activityPostView.goToChannel(); step++; waited = 0; return }
+            if (step === 9) {
+                if (conversation.seekId && waited++ < 8) return
+                console.warn("POSTVIEW go to channel", rail.current, JSON.stringify(backend.currentChatId), "pick", JSON.stringify(window.activityPost), "seek", JSON.stringify(conversation.seekId), "posts", conversation.channelPostsForTest().posts.length)
+                shot("channel"); step++; return
+            }
+            Qt.quit()
+        }
+    }
+
+    // --thread-reply-send=<channel id>~<post id>~<text> (test setup for
+    // TASK-0409's side-by-side check, from another test account): replies
+    // to a channel post with the text (~ in it read as spaces after the
+    // first two), logs THREADREPLY and quits once the reply is in.
+    Timer {
+        readonly property var arg: (Qt.application.arguments.find(a => a.startsWith("--thread-reply-send=")) || "").slice(20).split("~")
+        running: arg.length >= 3 && backend.signedIn
+        interval: 3000; repeat: true
+        property int step: 0
+        onTriggered: {
+            const channel = arg[0], root = arg[1], text = arg.slice(2).join(" ")
+            if (step === 0) backend.openThreadWindow(channel, root)
+            else if (step === 1) backend.sendThreadReply(channel, root, "<p>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>", "[]", "", false)
+            else {
+                const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+                const mine = (all[channel + ";messageid=" + root] || []).filter(m => m.mine && (m.text || "").indexOf(text) >= 0)
+                console.warn("THREADREPLY", mine.length ? mine[mine.length - 1].id : "pending", step)
+                if ((mine.length && /^[0-9]+$/.test(String(mine[mine.length - 1].id))) || step > 12) Qt.quit()
+            }
             step++
         }
     }
@@ -20942,6 +21039,92 @@ Window {
         onAskCopilotElsewhere: m => followedPost.askCopilot(m)
     }
     Component { id: followedWindowComponent; ThreadWindow {} }
+    // Activity's channel item (a reply, mention or reaction in a channel):
+    // Teams' post view beside the feed (its channel L2, measured on winpc
+    // 2026-11-30, TASK-0409): the team's picture, the channel's name over
+    // the post's subject, Go to channel and Open in new window, Copilot,
+    // Find in post and More; the post and its replies with the item's
+    // message deep-linked (scrolled to the middle, or Teams' banner when
+    // it is gone); "Reply in thread". A Threads channel's thread shows as
+    // a chat under the header (activityChat), as Followed threads' does.
+    // Go to channel opens the channel in Chat at the post.
+    property var activityPost: null
+    /// The post an Activity item opens, or null (a chat's item, or a
+    /// channel OST doesn't list: the conversation opens instead).
+    function activityPostOf(item) {
+        if (!item || !item.reply_chain || !/^[0-9]+$/.test(item.reply_chain)) return null
+        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const team = teams.find(t => (t.channels || []).some(c => c.id === item.thread_id))
+        if (!team) return null
+        const ch = team.channels.find(c => c.id === item.thread_id)
+        return { channelId: item.thread_id, rootId: item.reply_chain, messageId: item.message_id || "",
+                 teamId: team.id, teamName: team.name, channelName: ch.general ? qsTr("General") : ch.name,
+                 threaded: ch.layout === "Conversational" || !!item.threaded }
+    }
+    PostThread {
+        id: activityPostView
+        readonly property var pick: window.activityPost
+        visible: rail.current === "activity" && !!pick && activityView.selectedId.length > 0
+        inPane: true
+        anchors { top: appBanner.bottom; bottom: statusBar.top; left: activityView.right; right: parent.right }
+        channelId: pick ? pick.channelId : ""
+        rootId: pick ? pick.rootId : ""
+        deeplinkId: pick && !pick.threaded ? pick.messageId : ""
+        teamId: pick ? pick.teamId : ""
+        teamName: pick ? pick.teamName : ""
+        channelName: pick ? pick.channelName : ""
+        chatThread: !!pick && pick.threaded
+        myName: backend.userName
+        onJoinMeeting: (url, title) => preJoin.openFor(url, title, "", "")
+        onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) } }
+        onGoToChannel: {
+            const id = channelId, name = channelName, post = rootId
+            window.activityPost = null
+            rail.current = "chat"
+            chatList.quickOpen = ""
+            backend.selectChat(id, name)
+            conversation.showChannelPost(post)
+        }
+        onPopOut: {
+            const w = followedWindowComponent.createObject(null, { channelId: channelId, rootId: rootId, teamId: teamId, teamName: teamName, channelName: channelName, myName: myName })
+            w.closing.connect(() => w.destroy())
+            w.joinMeeting.connect((url, title) => preJoin.openFor(url, title, "", ""))
+            w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) })
+            w.show()
+        }
+        onAgentStoreRequested: id => agentStore.open()
+    }
+    Conversation {
+        id: activityChat
+        readonly property string threadKey: activityPostView.chatThread && activityPostView.rootId ? activityPostView.channelId + ";messageid=" + activityPostView.rootId : ""
+        visible: activityPostView.visible && activityPostView.chatThread
+        x: activityPostView.x; y: activityPostView.y + 61
+        width: visible ? activityPostView.viewW : 0; height: activityPostView.height - 61
+        pane: true
+        threadPane: true
+        hideHeader: true
+        paneComposeGut: 32
+        threadRepliesDivider: false
+        composeSendToInline: true
+        paneTitle: ""
+        chatName: activityPostView.headerTitle
+        chatId: threadKey
+        threadRoot: activityPostView.rootId
+        threadChannel: activityPostView.channelId
+        isGroup: true
+        teamId: activityPostView.teamId; teamName: activityPostView.teamName
+        myName: backend.userName
+        messages: visible ? activityPostView.thread : []
+        onSuggestedAction: (m, a) => conversation.suggestedAction(m, a)
+        onAgentMeeting: (op, m, e, c) => conversation.agentMeeting(op, m, e, c)
+        onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+        onDeleteMessage: id => backend.deleteMessage(id)
+        onEditMessage: (id, text) => backend.editMessage(id, text)
+        onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
+        askCopilotHere: activityPostView.copilotAvailable && visible
+        onAskCopilotElsewhere: m => activityPostView.askCopilot(m)
+    }
     // Quick views ▸ Discover: Teams' suggested channel posts.
     DiscoverView {
         id: discoverView
@@ -20997,11 +21180,15 @@ Window {
             selectedId = item.id
             selectedKind = item.kind || ""
             backend.markActivityItemRead(item.id)
+            window.activityPost = null
             if (item.kind === "missedCall" || item.kind === "voicemail") {
                 callsView.showFilter(item.kind === "voicemail" ? "voicemail" : "missed")
                 backend.loadCalls()
                 return
             }
+            // A channel's item: its post view (Teams' channel L2).
+            const post = window.activityPostOf(item)
+            if (post) { window.activityPost = post; return }
             if (item.thread_id) {
                 const c = chatList.chats.find(c => c.id === item.thread_id)
                 backend.selectChat(item.thread_id, c ? c.name : (item.actor_name || "Chat"))
@@ -21183,7 +21370,7 @@ Window {
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         myName: backend.userName
         visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannel.visible && !manageTeam.visible && !yourTeams.visible && !window.teamPage)
-            || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls)
+            || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
             left: conversation.tabExpanded || conversation.channelAttendance ? rail.right : rail.current === "activity" ? activityView.right : chatList.right
