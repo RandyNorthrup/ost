@@ -2820,14 +2820,21 @@ pub fn mark_agent_adds(out: &mut [MessageView]) {
 /// clientmessageid under two ids) shows once, as Teams keys its messages
 /// by clientmessageid (seen in OST threads test, 2026-11-30: OST Test 1's
 /// "Looks good…" stored as 1795757982126 and 1795757986832, shown once).
-/// The first to arrive stays.
+/// The last to arrive stays (the copy the service's notifications name:
+/// ost-test1's Activity item for that reply links 1795757986832).
 pub fn drop_resends(out: &mut Vec<MessageView>) {
     let mut seen = std::collections::HashSet::new();
-    out.retain(|m| {
-        m.client_message_id.is_empty()
-            || m.kind != "message"
-            || seen.insert((m.sender_mri.clone(), m.client_message_id.clone()))
-    });
+    let keep: Vec<bool> = out
+        .iter()
+        .rev()
+        .map(|m| {
+            m.client_message_id.is_empty()
+                || m.kind != "message"
+                || seen.insert((m.sender_mri.clone(), m.client_message_id.clone()))
+        })
+        .collect();
+    let mut keep = keep.into_iter().rev();
+    out.retain(|_| keep.next().unwrap_or(true));
 }
 
 pub fn sort_by_arrival(out: &mut [MessageView]) {
@@ -6607,7 +6614,7 @@ mod quote_tests {
         assert_eq!(
             ids,
             [
-                "1795757982126",
+                "1795757986832",
                 "1795757990000",
                 "1795757991000",
                 "1795757992000"

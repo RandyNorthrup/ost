@@ -21174,6 +21174,19 @@ Window {
         onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
         askCopilotHere: activityPostView.copilotAvailable && visible
         onAskCopilotElsewhere: m => activityPostView.askCopilot(m)
+        // The item's message (a reply in the thread) brought into view once
+        // the thread's messages are there.
+        readonly property string seekTarget: activityPostView.pick && activityPostView.pick.threaded && activityPostView.pick.messageId !== activityPostView.rootId ? activityPostView.pick.messageId : ""
+        property string seekDone: ""
+        onSeekTargetChanged: { seekDone = ""; Qt.callLater(seekPick) }
+        onMessagesChanged: Qt.callLater(seekPick)
+        function seekPick() {
+            if (!seekTarget || seekDone === seekTarget || !visible) return
+            if (!messages.some(m => m.id === seekTarget)) return
+            seekDone = seekTarget
+            jumpToMessage(seekTarget)
+            console.info("POSTVIEW thread deeplink", seekTarget)
+        }
     }
     // Quick views ▸ Discover: Teams' suggested channel posts.
     DiscoverView {

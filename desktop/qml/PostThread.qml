@@ -284,7 +284,15 @@ Item {
         openedKey = channelId && rootId ? threadKey : ""
         if (openedKey) backend.openThreadWindow(channelId, rootId)
     }
-    onThreadKeyChanged: reopen()
+    // Another post in the same view (Activity's): the reply box starts
+    // empty, so nothing typed or attached for one post goes to another.
+    onThreadKeyChanged: { resetCompose(); reopen() }
+    function resetCompose() {
+        compose.quote = null
+        compose.clear()
+        pendingFiles = []
+        cloudAttach.clear()
+    }
     Component.onCompleted: reopen()
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); backend.closeThreadWindow(p[0], p[1]) }
 
