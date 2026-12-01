@@ -9663,7 +9663,7 @@ Window {
     // post <time>" in "OST test channel", replies "OST TEST 416 OST undo
     // reply <time>", deletes the reply, then the post (UNDO lines: the Undo buttons and
     // where they sit in the card; pictures undo-*), opens the post's view
-    // (Activity's), and restores the reply and the post with their Undo
+    // (Followed threads'), and restores the reply and the post with their Undo
     // buttons (RESTORED lines). Deletes only what it posted. --undo-only
     // skips the @ part; --undo-restore=<id,…> first restores your messages
     // an earlier run left deleted.
@@ -9762,19 +9762,19 @@ Window {
                 step++; return
             }
             if (step === 116) {
-                rail.current = "activity"; activityView.selectedId = "t416"
-                window.activityPost = window.activityPostOf({ thread_id: ch.id, reply_chain: postId, message_id: "" })
+                chatList.quickOpen = "followed"
+                quickView.threadPick = { thread_id: ch.id, reply_chain: postId, channel: true }
                 waited = 0; step++; return
             }
-            const inView = () => activityPostView.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
+            const inView = () => followedPost.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
             if (step === 117) {
                 const v = inView()
                 if (v.length < 2 && waited++ < 12) return
-                console.warn("UNDO post view", activityPostView.visible, JSON.stringify(v), JSON.stringify(activityPostView.stateForTest()))
+                console.warn("UNDO post view", followedPost.visible, JSON.stringify(v), JSON.stringify(followedPost.stateForTest()))
                 step++; return
             }
             if (step === 118) {
-                const b = undoButtons(activityPostView.undoRootForTest())
+                const b = undoButtons(followedPost.undoRootForTest())
                 report("post view both deleted", b); shot("undo-view-both")
                 const r = b.find(x => x.id === replyId)
                 if (r) r.item.restore()
@@ -9787,7 +9787,7 @@ Window {
                 step++; return
             }
             if (step === 121) {
-                const b = undoButtons(activityPostView.undoRootForTest())
+                const b = undoButtons(followedPost.undoRootForTest())
                 report("post view post deleted", b); shot("undo-view-reply-restored")
                 const q = b.find(x => x.id === postId)
                 if (q) q.item.restore()
@@ -9804,7 +9804,7 @@ Window {
                 step++; return
             }
             if (step === 125) {
-                window.activityPost = null; activityView.selectedId = ""; rail.current = "chat"
+                quickView.threadPick = null; chatList.quickOpen = ""
                 backend.selectChat(ch.id, ch.name)
                 step++; return
             }
