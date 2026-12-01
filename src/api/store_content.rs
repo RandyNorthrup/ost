@@ -1867,6 +1867,154 @@ pub fn team_apps_from_aggregated(v: &serde_json::Value, team_thread: &str) -> Ve
     out
 }
 
+/// A bot a channel's @ offers (TASK-0422): its app and bot ids, name,
+/// short description and picture.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+pub struct MentionBot {
+    pub app_id: String,
+    pub bot_id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: String,
+}
+
+/// The bots a team's channel @ offers, as Teams' getChannelMentionResults
+/// lists the team's installed apps (`Gt` with install scope Team, Teams
+/// 26304): an installed app (Installed, InstalledAndFavorited,
+/// InstalledAndPermanent or AdminPreInstalled) whose first bot isn't
+/// notification-only and has the Team scope, less the outgoing webhook
+/// app, in the entitlements' order (Teams keeps it: "@s" lists
+/// SurveyMonkey, ScrumGenius, Site24x7, Smartsheet). Matching a query is
+/// the picker's.
+pub fn mention_bots_from_aggregated(v: &serde_json::Value, team_thread: &str) -> Vec<MentionBot> {
+    let val = &v["value"];
+    let ents = val["teamsEntitlements"]
+        .as_object()
+        .and_then(|m| {
+            m.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(team_thread))
+                .map(|(_, e)| e.clone())
+        })
+        .unwrap_or_default();
+    let defs = &val["definitions"];
+    let installed = [
+        "Installed",
+        "InstalledAndFavorited",
+        "InstalledAndPermanent",
+        "AdminPreInstalled",
+    ];
+    let mut out: Vec<MentionBot> = Vec::new();
+    for e in ents.as_array().into_iter().flatten() {
+        let Some(id) = e["id"].as_str() else { continue };
+        if !installed.contains(&e["state"].as_str().unwrap_or_default())
+            || id.eq_ignore_ascii_case(OUTGOING_WEBHOOK_APP)
+            || out.iter().any(|b| b.app_id.eq_ignore_ascii_case(id))
+        {
+            continue;
+        }
+        let Some(d) = defs.get(id).or_else(|| {
+            defs.as_object()
+                .and_then(|m| m.iter().find(|(k, _)| k.starts_with(id)).map(|(_, d)| d))
+        }) else {
+            continue;
+        };
+        let bot = &d["bots"][0];
+        let Some(bot_id) = bot["id"].as_str().filter(|b| !b.is_empty()) else {
+            continue;
+        };
+        let notification_only = bot["isNotificationOnly"].as_bool().unwrap_or(false)
+            || bot["capabilities"]["isNotificationOnly"]
+                .as_bool()
+                .unwrap_or(false);
+        let team_scope = bot["scopes"].as_array().is_some_and(|s| {
+            s.iter()
+                .any(|x| x.as_str().is_some_and(|x| x.eq_ignore_ascii_case("team")))
+        });
+        if notification_only || !team_scope {
+            continue;
+        }
+        let s = |k: &str| d[k].as_str().unwrap_or_default().to_string();
+        out.push(MentionBot {
+            app_id: id.to_string(),
+            bot_id: bot_id.to_string(),
+            name: s("name"),
+            description: s("shortDescription"),
+            icon: [s("largeImageUrl"), s("smallImageUrl")]
+                .into_iter()
+                .find(|x| !x.is_empty())
+                .unwrap_or_default(),
+        });
+    }
+    out
+}
+
+/// `mention_bots_from_aggregated` for a team, from the same
+/// aggregatedEntitlements call as Manage apps, kept a minute.
+pub async fn mention_bots(client: &TeamsClient, team_thread: &str) -> Result<Vec<MentionBot>> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    type Entry = (std::time::Instant, Vec<MentionBot>);
+    static CACHE: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
+    anyhow::ensure!(
+        team_thread.starts_with("19:") && team_thread.contains("@thread."),
+        "Not a team"
+    );
+    if let Some((_, bots)) = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref()?.get(team_thread).cloned())
+        .filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(60))
+    {
+        return Ok(bots);
+    }
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let token = super::directory::middle_tier_token().await?;
+    let v: serde_json::Value = client
+        .http()
+        .post(format!(
+            "{base}/beta/teams/apps/aggregatedEntitlements?appbarview=userpinned"
+        ))
+        .bearer_auth(token)
+        .json(&serde_json::json!([team_thread]))
+        .send()
+        .await?
+        .error_for_status()
+        .context("Team apps")?
+        .json()
+        .await
+        .context("Team apps")?;
+    let mut bots = mention_bots_from_aggregated(&v, team_thread);
+    // Built-in apps (Forms) carry Teams-relative icons; the catalog has
+    // the pictures Teams shows (as team_apps).
+    for b in bots
+        .iter_mut()
+        .filter(|b| b.name.is_empty() || !b.icon.starts_with("https://"))
+    {
+        if let Ok(d) = app_details::definition(client, &b.app_id).await {
+            let s = |k: &str| d[k].as_str().unwrap_or_default().to_string();
+            if b.name.is_empty() {
+                b.name = s("name");
+            }
+            if b.description.is_empty() {
+                b.description = s("shortDescription");
+            }
+            let icon = s("largeImageUrl");
+            if icon.starts_with("https://") {
+                b.icon = icon;
+            }
+        }
+    }
+    if let Ok(mut c) = CACHE.lock() {
+        c.get_or_insert_with(HashMap::new).insert(
+            team_thread.to_string(),
+            (std::time::Instant::now(), bots.clone()),
+        );
+    }
+    Ok(bots)
+}
+
 /// Remove an app from a team (`DELETE {mt}/beta/teams/{teamThread}/apps/entitlements/{appId}`,
 /// as Remove does for a chat).
 pub async fn remove_from_team(client: &TeamsClient, team_thread: &str, app_id: &str) -> Result<()> {
@@ -1989,6 +2137,54 @@ pub fn entitlements_from(v: &serde_json::Value) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mention_bots_are_the_teams_installed_team_bots_in_entitlement_order() {
+        // OST Test Team's entitlements as Teams 26304 cached them (winpc,
+        // 2026-12-01), trimmed: Teams' "@t" lists Forms, not Polls (only
+        // notifications), Talla (not installed) or the outgoing webhook.
+        let v = serde_json::json!({ "value": {
+            "teamsEntitlements": { "19:T@thread.tacv2": [
+                { "id": OUTGOING_WEBHOOK_APP, "state": "InstalledAndPermanent" },
+                { "id": "polls", "state": "Installed" },
+                { "id": "zeta", "state": "InstalledAndPermanent" },
+                { "id": "forms", "state": "Installed" },
+                { "id": "personal", "state": "Installed" },
+                { "id": "files", "state": "Installed" },
+                { "id": "talla", "state": "NotInstalled" }
+            ] },
+            "definitions": {
+                OUTGOING_WEBHOOK_APP: { "name": "Outgoing Webhook", "bots": [{ "id": "w", "scopes": ["Team"] }] },
+                "polls": { "name": "Polls", "bots": [{ "id": "p", "scopes": ["GroupChat", "Team"], "isNotificationOnly": true }] },
+                "zeta": { "name": "Zeta", "shortDescription": "Z.", "smallImageUrl": "https://x/z.png", "bots": [{ "id": "z", "scopes": ["team"] }] },
+                "forms": { "name": "Forms for Microsoft Teams", "shortDescription": "Easily create surveys, quizzes and polls.", "largeImageUrl": "https://x/f.png", "bots": [{ "id": "0af95b67", "scopes": ["GroupChat", "Team"] }] },
+                "personal": { "name": "Wrike", "bots": [{ "id": "k", "scopes": ["Personal"] }] },
+                "files": { "name": "Files" },
+                "talla": { "name": "Talla", "bots": [{ "id": "t", "scopes": ["Team"] }] }
+            }
+        } });
+        let bots = mention_bots_from_aggregated(&v, "19:t@thread.tacv2");
+        assert_eq!(
+            bots,
+            vec![
+                MentionBot {
+                    app_id: "zeta".into(),
+                    bot_id: "z".into(),
+                    name: "Zeta".into(),
+                    description: "Z.".into(),
+                    icon: "https://x/z.png".into(),
+                },
+                MentionBot {
+                    app_id: "forms".into(),
+                    bot_id: "0af95b67".into(),
+                    name: "Forms for Microsoft Teams".into(),
+                    description: "Easily create surveys, quizzes and polls.".into(),
+                    icon: "https://x/f.png".into(),
+                },
+            ]
+        );
+        assert!(mention_bots_from_aggregated(&v, "19:other@thread.tacv2").is_empty());
+    }
+
     #[test]
     fn channel_agents_are_teams_installed_bots_less_notification_only_and_webhooks() {
         // OST Test Team's entitlements (2026-11-27): Teams lists Forms only.
