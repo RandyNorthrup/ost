@@ -17,6 +17,13 @@ import QtQuick
 //   - none wider than the text;
 // - a GIF or sticker: as the chat draws it (its own size, up to 404 wide);
 // - a Loop link unfurled in place: Loop's card (as an agent's answer);
+// - a video clip where it was written: the chat's clip card (Teams'
+//   video-placeholder, 400 x 225 at most, 2 in from the text's start and
+//   2 above and below; winpc 2026-12-01, TASK-0424);
+// - a Loop component sent with it (Teams' FluidEmbedCard): Loop's card
+//   across the text's width, 372 tall, 8 under the text, its header with
+//   Pin for everyone and the three message buttons (winpc 2026-12-01,
+//   "OST TEST 420 reply with a Loop component from OST");
 // - quotes and code blocks: the chat's boxes.
 // Clicking a picture opens Teams' viewer (ImageLightbox) on the message's
 // pictures. `picRanges` lists each picture's top and bottom (with its
@@ -30,18 +37,22 @@ Column {
     readonly property var imgs: message ? (message.images || []).concat(message.media || []) : []
     readonly property var flow: message ? (message.flow || []) : []
     readonly property bool inFlow: flow.length > 0
-    // The parts in order: {text} | {pic} | {loop} | {quote} | {code}.
+    // The parts in order: {text} | {pic} | {loop} | {video} | {quote} |
+    // {code}, then any {fluid} (a Loop component's card).
     readonly property var parts: {
         const out = []
         if (!message) return out
         if (message.deleted) return [{ deleted: true }]
         // The text before the first picture (all of it without pictures).
+        // (A Loop component alone shows only its card, as the chat's.)
+        const fluids = (message.cards || []).filter(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard")
         if ((message.html || "") !== "") out.push({ html: message.html, plain: "" })
-        else if (!inFlow && imgs.length === 0 && (message.text || "") !== "") out.push({ html: "", plain: message.text })
+        else if (!inFlow && imgs.length === 0 && !fluids.length && (message.text || "") !== "") out.push({ html: "", plain: message.text })
         if (inFlow) {
             for (const p of flow) {
                 if (p.pic !== undefined) out.push({ pic: imgs[p.pic], index: p.pic })
                 else if (p.loop_url) out.push({ loop: p.loop_url })
+                else if (p.video !== undefined) out.push({ video: (message.videos || [])[p.video] || {} })
                 else if (p.quote !== undefined) out.push({ quote: p.quote })
                 else if (p.code) out.push({ code: p.code })
                 else if (p.html !== undefined && p.html !== "") out.push({ html: p.html })
@@ -49,6 +60,7 @@ Column {
         } else {
             imgs.forEach((im, i) => out.push({ pic: im, index: i }))
         }
+        for (const c of fluids) out.push({ fluid: String((c.content || {}).componentUrl || "") })
         return out
     }
     /// [[top, bottom]] of each picture, in the body's coordinates.
@@ -94,6 +106,8 @@ Column {
             height: modelData.deleted ? delText.height
                 : isPic ? size[1] + 4
                 : modelData.loop !== undefined ? 9 + 372 + 7
+                : modelData.video !== undefined ? (clipLoader.item ? 2 + clipLoader.item.height + 2 : 0)
+                : modelData.fluid !== undefined ? 8 + 372
                 : modelData.quote !== undefined ? 7 + quoteLoader.height + 7
                 : modelData.code !== undefined ? (codeLoader.item ? codeLoader.item.height + 6 : 0)
                 // Teams draws each line 20 tall (the last one too).
@@ -163,6 +177,40 @@ Column {
                             let r = {}
                             try { r = JSON.parse(json) } catch (e) {}
                             if (r.name) postLoop.name = r.name
+                        }
+                    }
+                }
+            }
+            // A video clip (the chat's VideoClipCard), 2 px around it.
+            Loader {
+                id: clipLoader
+                active: part.modelData.video !== undefined
+                x: 2; y: 2
+                sourceComponent: VideoClipCard {
+                    clip: part.modelData.video || ({})
+                    maxWidth: part.width - 4
+                    background: theme.surface
+                }
+            }
+            // A Loop component sent with the message.
+            Loader {
+                active: part.modelData.fluid !== undefined
+                y: 8
+                width: parent.width
+                sourceComponent: LoopCard {
+                    id: fluidLoop
+                    mode: "embed"
+                    width: part.width
+                    componentUrl: part.modelData.fluid || ""
+                    onPinRequested: backend.setMessagePinned(root.message.id, true)
+                    Component.onCompleted: backend.loopHostRequest("pageName", "postfluid:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                    Connections {
+                        target: backend
+                        function onLoopHostReply(id, json) {
+                            if (id !== "postfluid:" + root.message.id + ":" + part.index) return
+                            let r = {}
+                            try { r = JSON.parse(json) } catch (e) {}
+                            if (r.name) fluidLoop.name = r.name
                         }
                     }
                 }

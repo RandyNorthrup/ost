@@ -23,8 +23,14 @@ A reply can also carry more, as a message can:
 - **Loop components** puts a Loop paragraph in the reply. It's saved in the
   channel's files and everyone in the channel can edit it.
 - **Actions and apps** (**+**) ▸ **Schedule message** sends the reply later.
-  It waits at the end of the thread ("Sending on …") until then, and you can
-  edit it or delete it from there.
+  It waits at the end of the thread ("Sending on …") until then, in the
+  channel, the post's conversation, a conversation opened in its own window
+  and a channel opened in its own window. You can edit it or delete it from
+  any of them.
 - **+** ▸ **Set delivery options** marks the reply **Important**.
 - **+** ▸ **Record video clip** records a clip and sends it in the reply.
-- **+** ▸ **Meet Now** starts a meeting in the post's thread.
+- **+** ▸ **Meet Now** starts a meeting in the post's thread. When it ends,
+  "Meeting ended" shows in the thread.
+
+A reply's Loop component and video clip show in the channel, as they do in
+the post's conversation.

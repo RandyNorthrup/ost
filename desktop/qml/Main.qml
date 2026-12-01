@@ -10189,7 +10189,7 @@ Window {
         }
     }
 
-    // --reply-extras-test=<menu|important|schedule|loop|clip|meetnow>
+    // --reply-extras-test=<menu|important|schedule|loop|clip|meetnow|postview|threadlog|cards|windows>
     // --shots=<dir> [--reply-channel=<name>] [--reply-post=<text>]
     // (TASK-0420): Reply in thread on the newest post holding <text> ("OST
     // TEST 420 post" by default) in OST Test Team > <name> ("OST test
@@ -10258,6 +10258,91 @@ Window {
                     if (!r.length) { if (waited++ > 30) { log("SENT none"); Qt.quit() } ; step++; return }
                     console.warn("SENT", JSON.stringify(r[r.length - 1]).slice(0, 1200)); shot("postview-sent"); Qt.quit()
                 }
+                step++; return
+            }
+            // cards (TASK-0424): the post's Loop component and clip replies
+            // in the posts list, the post view and a thread window
+            // (pictures replyx-cards-*); CARDS lines with what each draws.
+            if (mode === "cards") {
+                const parts = m => {
+                    const out = []
+                    for (const p of m.flow || []) if (p.video !== undefined) out.push("clip " + JSON.stringify(((m.videos || [])[p.video] || {}).duration))
+                    for (const c of m.cards || []) if (c.content_type === "application/vnd.microsoft.card.fluidEmbedCard") out.push("loop " + String((c.content || {}).componentUrl || "").slice(0, 60))
+                    return out
+                }
+                if (step === 2) {
+                    const g = cp.posts.find(g => g.id === post)
+                    for (const r of g ? g.replies : []) if (parts(r).length) log("list reply", r.id, (r.text || "").slice(0, 60), parts(r))
+                    shot("cards-list")
+                } else if (step === 4) conversation.openPostView(post)
+                else if (step === 7) {
+                    const pv = conversation.postViewForTest()
+                    for (const r of pv ? pv.replies : []) if (parts(r).length) log("postview reply", r.id, parts(r))
+                    pv.flickForTest().contentY = pv.flickForTest().contentHeight / 3
+                } else if (step === 9) shot("cards-postview-1")
+                else if (step === 10) conversation.postViewForTest().flickForTest().contentY = conversation.postViewForTest().flickForTest().contentHeight * 2 / 3
+                else if (step === 12) shot("cards-postview-2")
+                else if (step === 13) { rec = conversation.openThreadWindow({ id: post }); rec.width = 900; rec.height = 900 }
+                else if (step === 17) { const f = rec.flickForTest(); f.contentY = Math.max(0, f.contentHeight - f.height) ; }
+                else if (step === 19) rec.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-cards-window.png"))
+                else if (step >= 21) { rec.close(); Qt.quit(); return }
+                step++; return
+            }
+            // windows (TASK-0424): a reply scheduled from the posts list
+            // waits at the end of its thread in the post view, a thread
+            // window and the channel window; it's edited there with the main
+            // window on another channel, then cancelled. Pictures
+            // replyx-win-*; WIN lines; SC lines as the schedule mode's.
+            if (mode === "windows") {
+                const wtext = "OST TEST 424 scheduled reply from OST"
+                const ours = () => JSON.parse(backend.windowScheduledJson || "[]").filter(s => String(s.conversation) === channel.id + ";messageid=" + post && /OST TEST 424/.test(s.message.text || ""))
+                const shownIn = list => (list || []).filter(m => !!m.scheduled_at && /OST TEST 424/.test(m.text || "")).map(m => ({ id: m.id, text: m.text, at: new Date(m.scheduled_at).toISOString() }))
+                if (!rec) rec = {}
+                if (step === 2) cp.openReplyForTest(post)
+                else if (step === 3) { const b = box(); b.scheduleAt = b.nextEight() + (b.nextEight() - Date.now() < 3600000 ? 86400000 : 0); b.insertText(wtext) }
+                else if (step === 4) box().trySubmit()
+                else if (step === 5) { rec.tw = conversation.openThreadWindow({ id: post }); rec.cw = window.openChannelWindow(channel.id); conversation.openPostView(post) }
+                else if (!draft) {
+                    const s = ours()
+                    if (!s.length) { if (waited++ > 30) { log("SC none"); Qt.quit() } ; return }
+                    draft = s[0].id; waited = 0
+                    log("SC pending", s.map(x => ({ id: x.id, conversation: x.conversation, at: new Date(x.send_at_ms).toISOString(), text: x.message.text })))
+                } else if (waited === 3) {
+                    const pv = conversation.postViewForTest()
+                    const g = rec.cw.postsForTest().posts.find(g => g.id === post)
+                    console.warn("WIN", "postview", JSON.stringify(shownIn(pv ? pv.replies : [])))
+                    console.warn("WIN", "thread window", JSON.stringify(shownIn(rec.tw.replies)))
+                    console.warn("WIN", "channel window", JSON.stringify(shownIn(g ? g.replies : [])))
+                    const f = rec.tw.flickForTest(); f.contentY = Math.max(0, f.contentHeight - f.height)
+                    rec.cw.postsForTest().showPost(post)
+                    if (pv) { const pf = pv.flickForTest(); pf.contentY = Math.max(0, pf.contentHeight - pf.height) }
+                } else if (waited === 5) {
+                    rec.tw.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-win-thread.png"))
+                    rec.cw.grabForTest(dir + "replyx-win-channel.png")
+                    shot("win-postview")
+                } else if (waited === 6) {
+                    // The main window on another channel: the windows keep it.
+                    const other = team.channels.find(c => c.id !== channel.id)
+                    if (other) backend.selectChat(other.id, other.name)
+                } else if (waited === 10) {
+                    console.warn("WIN", "main on", backend.currentChatId, "thread window", JSON.stringify(shownIn(rec.tw.replies)))
+                    // Edit it from the thread window (its Edit, then Done).
+                    rec.tw.hostForTest().editingId = "scheduled:" + draft
+                } else if (waited === 12) {
+                    const s = ours()[0]
+                    backend.editScheduled(draft, s.message.client_message_id || "", "<p>OST TEST 424 scheduled reply edited in a thread window</p>", "[]", String(s.send_at_ms), "", "{}")
+                    rec.tw.hostForTest().editingId = ""
+                } else if (waited === 18) {
+                    log("SC edited", ours().map(x => ({ id: x.id, conversation: x.conversation, at: new Date(x.send_at_ms).toISOString(), text: x.message.text })))
+                    console.warn("WIN", "thread window after edit", JSON.stringify(shownIn(rec.tw.replies)))
+                    rec.tw.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-win-edited.png"))
+                } else if (waited === 19) { if (args.indexOf("--reply-keep") >= 0) { Qt.quit(); return } for (const x of ours()) backend.cancelScheduled(x.id) }
+                else if (waited === 24) {
+                    log("SC after", ours().map(x => x.id))
+                    console.warn("WIN", "thread window after delete", JSON.stringify(shownIn(rec.tw.replies)))
+                    rec.tw.close(); rec.cw.close(); Qt.quit()
+                }
+                if (draft) waited++
                 step++; return
             }
             const acts = [

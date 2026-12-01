@@ -252,6 +252,8 @@ Window {
         compact: width < 720
         windowed: true
         messages: win.messages
+        // Your scheduled replies, at the end of their threads (TASK-0424).
+        scheduledReplies: { try { return JSON.parse(backend.windowScheduledJson || "[]").filter(s => String(s.conversation).indexOf(win.channelId + ";messageid=") === 0) } catch (e) { return [] } }
         myName: backend.userName
         busy: win.messages.length === 0
         host: host
