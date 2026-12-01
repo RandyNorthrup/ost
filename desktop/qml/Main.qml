@@ -21118,7 +21118,7 @@ Window {
             w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) })
             w.show()
         }
-        onAgentStoreRequested: id => agentStore.open()
+        onAgentStoreRequested: id => agentStore.show(id, true)
     }
     Conversation {
         id: activityChat

@@ -500,7 +500,7 @@ Item {
             else if (win.post) backend.setThreadFollowing(win.post.id, k === "follow")
         }
     }
-    Shortcut { sequence: "Ctrl+F"; enabled: !win.slice; onActivated: win.toggleFind() }
+    Shortcut { sequence: "Ctrl+F"; enabled: !win.slice && win.visible; onActivated: win.toggleFind() }
     Shortcut { sequence: "Alt+C"; enabled: win.visible && win.copilotAvailable && !!win.rootId; onActivated: win.toggleCopilot() }
     function toggleFind() { if (finding && viewingFound) { viewingFound = false; return } finding = !finding; viewingFound = false; if (finding) { copilotOpen = false; historyOpen = false } if (!finding) findMark = { id: "", terms: [] } }
     function copilotForTest() { return copilotPane }
