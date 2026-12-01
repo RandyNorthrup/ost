@@ -9775,7 +9775,6 @@ Window {
         property string replyId: ""
         readonly property string runTag: Qt.formatTime(new Date(), "hhmmss")
         property var replyBox: null
-        property bool orphanDone: false
         property var restore: ((Qt.application.arguments.find(a => a.startsWith("--undo-restore=")) || "").slice(15)).split(",").filter(s => /^[0-9]+$/.test(s))
         readonly property var postQueries: ["OST", "chan", "gen", "team", "test", "2"]
         readonly property var threadQueries: ["OST", "chan", "gen", "team", ""]
@@ -9840,18 +9839,6 @@ Window {
             if (step === 70) { quickView.threadPick = null; chatList.quickOpen = ""; backend.selectChat(ch.id, ch.name); waited = 0; step++; return }
             // (--undo-restore=<id,…>: first restore what an earlier run left
             // deleted, by id; ours only.)
-            // (--undo-delete-orphan: delete the reply an early run of this
-            // test sent under its post's client id, which no post has: yours,
-            // exactly "OST TEST 416 OST undo reply", its root not a post.)
-            if (step === 71 && Qt.application.arguments.indexOf("--undo-delete-orphan") >= 0 && !orphanDone) {
-                const shown = JSON.parse(backend.messagesJson || "[]")
-                const roots = new Set(shown.filter(m => !m.root_id || m.root_id === m.id).map(m => m.id))
-                const o = shown.filter(m => m.mine && !m.deleted && (m.text || "").trim() === "OST TEST 416 OST undo reply" && m.root_id && !roots.has(m.root_id))
-                if (!o.length && waited++ < 8) return
-                console.warn("UNDO orphan", JSON.stringify(o.map(m => [m.id, m.root_id, m.time])))
-                if (o.length === 1) backend.deleteMessage(o[0].id)
-                orphanDone = true; return
-            }
             if (step === 71 && restore.length) {
                 const shown = JSON.parse(backend.messagesJson || "[]")
                 if (!restore.every(id => shown.some(m => m.id === id)) && waited++ < 8) return
