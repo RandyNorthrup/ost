@@ -1600,7 +1600,7 @@ Item {
             deliveryOptions: !scheduledReply
             urgentOffered: false
             onSubmit: {
-                if (scheduledReply) backend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", JSON.stringify(editExtras()))
+                if (scheduledReply) backend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
                 else {
                     backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
                     editSent()

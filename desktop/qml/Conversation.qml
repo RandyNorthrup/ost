@@ -871,10 +871,11 @@ Rectangle {
     Connections {
         target: backend
         function onClipRendered(json) {
-            // (The box waiting for a render: renders run one at a time.)
-            const box = root.clipBoxes().find(b => b.clip.rendering)
-            if (!box) return
+            // (The box whose clip it is: its first recording, told back.)
             const r = JSON.parse(json)
+            const first = c => c.spec && c.spec.segments && c.spec.segments.length ? String(c.spec.segments[0].path) : ""
+            const box = root.clipBoxes().find(b => b.clip.rendering && (!r.source || first(b.clip) === r.source))
+            if (!box) return
             if (r.error) { console.warn("CLIP render failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, rendering: false, error: r.error }); root.clipDone(box); return }
             // The parts' recordings are no longer needed.
             for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
@@ -3147,7 +3148,7 @@ Rectangle {
                     onClipRemoved: root.dropClip(editBox)
                     onClipRetry: root.retryClip(editBox)
                     onSubmit: {
-                        if (msg.scheduledMsg) backend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.editExtras()))
+                        if (msg.scheduledMsg) backend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", editBox.editExtras())
                         else {
                             if (editBox.editWaiting) return
                             backend.editMessageWith(msg.modelData.id, editBox.formattedText(), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.mediaInUse()), editBox.editExtras())
