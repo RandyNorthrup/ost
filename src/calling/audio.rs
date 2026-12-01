@@ -246,10 +246,23 @@ fn find_named(host: &cpal::Host, input: bool, name: &str) -> Option<Device> {
     named
 }
 
-/// The microphone a recording may open: one named device, or the system's
-/// default when nothing names one.
+/// The microphones a person picks from, as `list_devices` lists them:
+/// (unique device id, name). Names can repeat (two of the same headset);
+/// the id tells them apart.
+pub fn list_input_endpoints() -> Vec<(String, String)> {
+    let host = cpal::default_host();
+    endpoints(&host, true)
+        .iter()
+        .filter_map(|d| Some((d.id().ok()?.id().to_string(), device_name(d)?)))
+        .collect()
+}
+
+/// The microphone a recording may open: one device by its unique id (as
+/// `list_input_endpoints` gives it), one by name (the settings' and
+/// OST_MIC_DEVICE's way), or the system's default when nothing names one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MicChoice {
+    Device(String),
     Named(String),
     SystemDefault,
 }
@@ -260,7 +273,7 @@ pub enum MicChoice {
 /// it closes the device.
 pub struct ChosenMicCapture {
     _keep_alive: mpsc::Sender<()>,
-    name: String,
+    id: String,
 }
 
 impl ChosenMicCapture {
@@ -275,30 +288,30 @@ impl ChosenMicCapture {
         let (opened_tx, opened_rx) = mpsc::channel::<Option<String>>();
         let choice = choice.clone();
         thread::spawn(move || {
-            let Some((stream, name)) = open_chosen_input(&choice, rate, sink) else {
+            let Some((stream, id)) = open_chosen_input(&choice, rate, sink) else {
                 let _ = opened_tx.send(None);
                 return;
             };
-            let _ = opened_tx.send(Some(name));
+            let _ = opened_tx.send(Some(id));
             // Until the owner drops it.
             let _ = keep_rx.recv();
             drop(stream);
         });
         // (A device that takes longer is given up: dropping `keep_tx`
         // closes it as soon as it opens.)
-        let name = opened_rx
+        let id = opened_rx
             .recv_timeout(std::time::Duration::from_secs(3))
             .ok()
             .flatten()?;
         Some(Self {
             _keep_alive: keep_tx,
-            name,
+            id,
         })
     }
 
-    /// The opened device's name.
-    pub fn name(&self) -> &str {
-        &self.name
+    /// The opened device's unique id (as `list_input_endpoints` gives it).
+    pub fn id(&self) -> &str {
+        &self.id
     }
 }
 
@@ -309,6 +322,10 @@ fn open_chosen_input(
 ) -> Option<(cpal::Stream, String)> {
     let host = cpal::default_host();
     let device = match choice {
+        MicChoice::Device(id) => host
+            .input_devices()
+            .ok()
+            .and_then(|mut it| it.find(|d| d.id().is_ok_and(|d| d.id() == id.as_str()))),
         MicChoice::Named(name) => find_named(&host, true, name),
         MicChoice::SystemDefault => host.default_input_device(),
     };
@@ -316,10 +333,7 @@ fn open_chosen_input(
         tracing::info!(?choice, "Recording microphone not found; not opened");
         return None;
     };
-    let name = match choice {
-        MicChoice::Named(name) => name.clone(),
-        MicChoice::SystemDefault => device_name(&device).unwrap_or_default(),
-    };
+    let id = device.id().map(|d| d.id().to_string()).unwrap_or_default();
     let (config, device_rate) = pick_config(&device, true, rate)?;
     let channels = usize::from(config.channels.max(1));
     let stream = device
@@ -351,7 +365,7 @@ fn open_chosen_input(
         .map_err(|e| tracing::warn!("Recording microphone didn't start: {}", e))
         .ok()?;
     tracing::info!(device_rate, rate, "Recording microphone open");
-    Some((stream, name))
+    Some((stream, id))
 }
 
 /// About how long played audio takes to come back into the microphone

@@ -7444,7 +7444,7 @@ Window {
     // --recorder-test: in the OST Test 2 chat, Record video clip without the
     // camera or the room's sound: Record audio (the microphone picture,
     // recorded silently), Screen, the device menus, recording, paused,
-    // review and Close's question (--recorder-mic[=<name>]: with the
+    // review and Close's question (--recorder-mic[=<device id>]: with the
     // microphone on; --recorder-camera[=<camera name>], "~"
     // for spaces: in camera mode on that camera, default linuxlt's test
     // camera A). --recorder-send instead continues: the
@@ -7466,7 +7466,7 @@ Window {
                 backend.selectChat(c.id, c.name)
             } else if (step === 2) {
                 rec = conversation.clipRecorderForTest()
-                // --recorder-mic[=<name>, "~" for spaces]: record with the
+                // --recorder-mic[=<device id>, "~" for spaces]: record with the
                 // microphone on (the one named, else the instance's
                 // OST_MIC_DEVICE): only on a virtual microphone.
                 const micArg = Qt.application.arguments.find(a => a === "--recorder-mic" || a.startsWith("--recorder-mic="))

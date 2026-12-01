@@ -34571,8 +34571,14 @@ impl qobject::Backend {
             .into_iter()
             .filter(|g| inputs.contains(&g.mic) && outputs.contains(&g.speaker))
             .collect();
+        // The microphones with their unique ids (names can repeat): the
+        // clip recorder's Mic menu.
+        let input_ids: Vec<_> = teams_cli::calling::audio::list_input_endpoints()
+            .into_iter()
+            .map(|(id, name)| json!({ "id": id, "name": name }))
+            .collect();
         QString::from(
-            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups })
+            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids })
                 .to_string()
                 .as_str(),
         )

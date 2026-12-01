@@ -21,15 +21,16 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[base = QQuickItem]
-        /// The microphone the clip records from ("" when none is open).
-        #[qproperty(QString, mic_name)]
+        /// The unique id of the microphone the clip records from (as
+        /// `backend.audioDevices()` lists it; "" when none is open).
+        #[qproperty(QString, mic_device)]
         type ClipFrames = super::ClipFramesRust;
     }
 
     unsafe extern "RustQt" {
         /// Get ready to record the parent item at `width` x `height` with
-        /// microphone `mic_id` (a name `backend.audioDevices()` lists; ""
-        /// for the one chosen for this device) if `mic_on`, else silence
+        /// microphone `mic_id` (a unique id `backend.audioDevices()` lists;
+        /// "" for the one chosen for this device) if `mic_on`, else silence
         /// (no microphone is opened). The microphone opens now, so the
         /// clip's first moments have sound.
         #[qinvokable]
@@ -77,7 +78,7 @@ use teams_cli::calling::audio::{ChosenMicCapture, MicChoice};
 
 #[derive(Default)]
 pub struct ClipFramesRust {
-    mic_name: QString,
+    mic_device: QString,
     /// Where its open microphone is kept in CLIP_MICS.
     mic_key: Option<usize>,
 }
@@ -92,7 +93,43 @@ const CLIP_AUDIO_KEEP: usize = CLIP_AUDIO_RATE as usize / 2;
 /// hasn't taken.
 struct ClipMic {
     _capture: ChosenMicCapture,
-    samples: Arc<Mutex<VecDeque<i16>>>,
+    samples: Arc<Mutex<Samples>>,
+}
+
+/// The microphone's samples waiting for the encoder, and how many older
+/// ones were let go (the encoder fell behind): those go in as silence in
+/// their place, so the rest keeps its time.
+#[derive(Default)]
+struct Samples {
+    queue: VecDeque<i16>,
+    dropped: usize,
+}
+
+impl Samples {
+    fn push(&mut self, block: &[i16]) {
+        self.queue.extend(block.iter().copied());
+        let over = self.queue.len().saturating_sub(CLIP_AUDIO_KEEP);
+        self.queue.drain(..over);
+        self.dropped += over;
+    }
+
+    /// Fill the front of `out`: silence for dropped samples first, then
+    /// the samples; how many were filled.
+    fn take(&mut self, out: &mut [i16]) -> usize {
+        let gap = self.dropped.min(out.len());
+        out[..gap].fill(0);
+        self.dropped -= gap;
+        let n = self.queue.len().min(out.len() - gap);
+        for (d, s) in out[gap..gap + n].iter_mut().zip(self.queue.drain(..n)) {
+            *d = s;
+        }
+        gap + n
+    }
+
+    fn clear(&mut self) {
+        self.queue.clear();
+        self.dropped = 0;
+    }
 }
 
 /// The open microphones, by the ClipFrames item recording with them.
@@ -104,7 +141,7 @@ fn clip_mics() -> std::sync::MutexGuard<'static, HashMap<usize, ClipMic>> {
 }
 
 /// The microphones a clip may record from, in order: the one `picked` in
-/// the recorder, then OST_MIC_DEVICE's (`env`: this instance's
+/// the recorder (by its unique id), then OST_MIC_DEVICE's (`env`: this instance's
 /// microphone, as calls use it, since the settings file is shared between
 /// instances), else the one chosen in Settings > Devices (`settings`).
 /// The system default is a choice only when neither names a device.
@@ -116,14 +153,10 @@ fn mic_candidates(picked: &str, env: Option<&str>, settings: Option<&str>) -> Ve
     };
     let mut list = Vec::new();
     if let Some(p) = named(Some(picked)) {
-        list.push(MicChoice::Named(p));
+        list.push(MicChoice::Device(p));
     }
     match named(env).or_else(|| named(settings)) {
-        Some(n) => {
-            if !list.contains(&MicChoice::Named(n.clone())) {
-                list.push(MicChoice::Named(n));
-            }
-        }
+        Some(n) => list.push(MicChoice::Named(n)),
         None => list.push(MicChoice::SystemDefault),
     }
     list
@@ -151,21 +184,18 @@ fn open_mic(mic_on: bool, picked: &str) -> Option<(ClipMic, String)> {
         mic_candidates(picked, env.as_deref(), chosen)
     };
     open_clip_mic(mic_on, candidates, |choice| {
-        let samples = Arc::new(Mutex::new(VecDeque::new()));
+        let samples = Arc::new(Mutex::new(Samples::default()));
         let sink = samples.clone();
         let capture = ChosenMicCapture::open(choice, CLIP_AUDIO_RATE, move |block| {
-            let mut q = sink.lock().unwrap_or_else(|e| e.into_inner());
-            q.extend(block.iter().copied());
-            let over = q.len().saturating_sub(CLIP_AUDIO_KEEP);
-            q.drain(..over);
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push(block);
         })?;
-        let name = capture.name().to_string();
+        let id = capture.id().to_string();
         Some((
             ClipMic {
                 _capture: capture,
                 samples,
             },
-            name,
+            id,
         ))
     })
 }
@@ -235,10 +265,10 @@ impl qobject::ClipFrames {
         }
         let key = helper(self.as_mut()) as usize;
         match open_mic(mic_on, &mic_id.to_string()) {
-            Some((mic, name)) => {
+            Some((mic, id)) => {
                 clip_mics().insert(key, mic);
                 self.as_mut().rust_mut().mic_key = Some(key);
-                self.set_mic_name(QString::from(name.as_str()));
+                self.set_mic_device(QString::from(id.as_str()));
             }
             None if mic_on => {
                 tracing::warn!("The clip's microphone isn't there; recording silence")
@@ -272,8 +302,8 @@ impl qobject::ClipFrames {
         let key = helper(self.as_mut()) as usize;
         clip_mics().remove(&key);
         self.as_mut().rust_mut().mic_key = None;
-        if !self.mic_name().is_empty() {
-            self.set_mic_name(QString::default());
+        if !self.mic_device().is_empty() {
+            self.set_mic_device(QString::default());
         }
     }
 }
@@ -293,12 +323,12 @@ extern "C" fn ost_clip_frames_take_audio(
     if out.is_null() || max <= 0 {
         return 0;
     }
-    let mut q = mic.samples.lock().unwrap_or_else(|e| e.into_inner());
-    let n = q.len().min(max as usize);
-    let dst = unsafe { std::slice::from_raw_parts_mut(out, n) };
-    for (d, s) in dst.iter_mut().zip(q.drain(..n)) {
-        *d = s;
-    }
+    let dst = unsafe { std::slice::from_raw_parts_mut(out, max as usize) };
+    let n = mic
+        .samples
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take(dst);
     n as i64
 }
 
@@ -362,24 +392,25 @@ mod tests {
         MicChoice::Named(n.to_string())
     }
 
+    fn device(id: &str) -> MicChoice {
+        MicChoice::Device(id.to_string())
+    }
+
     #[test]
     fn picked_microphone_comes_first() {
+        // The recorder's pick is a unique device id (two microphones can
+        // share a name); the others are names.
         assert_eq!(
             mic_candidates("ost_vmic", Some("ost_env_mic"), Some("Built-in Audio")),
-            vec![named("ost_vmic"), named("ost_env_mic")]
+            vec![device("ost_vmic"), named("ost_env_mic")]
         );
         assert_eq!(
             mic_candidates("ost_vmic", None, Some("Built-in Audio")),
-            vec![named("ost_vmic"), named("Built-in Audio")]
+            vec![device("ost_vmic"), named("Built-in Audio")]
         );
         assert_eq!(
             mic_candidates("ost_vmic", None, None),
-            vec![named("ost_vmic"), MicChoice::SystemDefault]
-        );
-        // The same device isn't tried twice.
-        assert_eq!(
-            mic_candidates("ost_vmic", Some("ost_vmic"), None),
-            vec![named("ost_vmic")]
+            vec![device("ost_vmic"), MicChoice::SystemDefault]
         );
     }
 
@@ -454,8 +485,8 @@ mod tests {
                 Some(c.clone())
             },
         );
-        assert_eq!(opened, Some(named("ost_vmic")));
-        assert_eq!(*tried.borrow(), vec![named("ost_vmic")]);
+        assert_eq!(opened, Some(device("ost_vmic")));
+        assert_eq!(*tried.borrow(), vec![device("ost_vmic")]);
     }
 
     #[test]
@@ -467,7 +498,7 @@ mod tests {
             || mic_candidates("gone", Some("ost_env_mic"), Some("Built-in Audio")),
             |c| {
                 tried.borrow_mut().push(c.clone());
-                (*c != named("gone")).then(|| c.clone())
+                (*c != device("gone")).then(|| c.clone())
             },
         );
         assert_eq!(opened, Some(named("ost_env_mic")));
@@ -483,7 +514,7 @@ mod tests {
             },
         );
         assert_eq!(opened, None);
-        assert_eq!(*tried.borrow(), vec![named("gone"), named("also_gone")]);
+        assert_eq!(*tried.borrow(), vec![device("gone"), named("also_gone")]);
     }
 
     #[test]
@@ -505,6 +536,45 @@ mod tests {
             "clipframes.cpp picks Qt devices"
         );
         assert!(code.contains("setAudioBufferInput"));
+    }
+
+    #[test]
+    fn samples_go_in_whole_and_in_order() {
+        let mut s = Samples::default();
+        s.push(&[1, 2, 3]);
+        let mut out = [9i16; 2];
+        assert_eq!(s.take(&mut out), 2);
+        assert_eq!(out, [1, 2]);
+        // Fewer than asked for: the rest is left for the caller (silence).
+        let mut out = [9i16; 4];
+        assert_eq!(s.take(&mut out), 1);
+        assert_eq!(out, [3, 9, 9, 9]);
+    }
+
+    #[test]
+    fn dropped_samples_keep_the_rest_in_time() {
+        // The encoder fell behind by more than the half second kept: the
+        // samples let go come back as silence in their place, so what's
+        // kept isn't moved earlier (out of step with the picture).
+        let mut s = Samples::default();
+        let kept = [7i16; CLIP_AUDIO_KEEP];
+        s.push(&[5; 100]);
+        s.push(&kept);
+        assert_eq!(s.dropped, 100);
+        let mut out = [1i16; 150];
+        assert_eq!(s.take(&mut out), 150);
+        assert!(out[..100].iter().all(|&x| x == 0));
+        assert!(out[100..].iter().all(|&x| x == 7));
+        assert_eq!(s.dropped, 0);
+        assert_eq!(s.queue.len(), CLIP_AUDIO_KEEP - 50);
+        // A gap longer than one take carries on into the next.
+        s.clear();
+        s.push(&[3; 1000]);
+        s.push(&kept);
+        let mut out = [1i16; 10];
+        assert_eq!(s.take(&mut out), 10);
+        assert!(out.iter().all(|&x| x == 0));
+        assert_eq!(s.dropped, 990);
     }
 
     #[test]
