@@ -1257,6 +1257,9 @@ Rectangle {
     MessageHost {
         id: msgHost
         messages: root.messages
+        // (A channel's thread shown here names its channel: Share to
+        // Outlook and the other message actions go there.)
+        chatId: root.threadChannel || root.chatId
         isGroup: root.isGroup; isChannel: root.isChannel
         teamId: root.teamId; teamName: root.teamName; chatName: root.chatName; isSelfChat: root.isSelf
         defaultBox: compose
@@ -6209,7 +6212,8 @@ Rectangle {
         mentionDirectory: !root.isGroup && !root.isChannel
         everyoneId: root.isGroup ? root.chatId : ""
         channelMention: root.isChannel ? { id: root.chatId, name: root.chatName } : null
-        canAddPeople: root.isGroup && !root.isChannel
+        // (Not in a channel's thread shown as a chat: it has no chat roster.)
+        canAddPeople: root.isGroup && !root.isChannel && !root.threadChannel
         onAddPeopleRequested: root.openAddPeople()
         canAddAgent: root.isGroup || root.isChannel
         onAddAgentRequested: root.openAgentStore(root.chatId, root.isChannel)
