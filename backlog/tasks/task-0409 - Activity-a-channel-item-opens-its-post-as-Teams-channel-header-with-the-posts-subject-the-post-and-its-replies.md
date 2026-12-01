@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t409'
 created_date: '2026-11-30T07:13:00Z'
-updated_date: '2026-12-01T05:50:00Z'
+updated_date: '2026-12-01T08:18:00Z'
 labels:
   - activity
 dependencies: []
@@ -46,6 +46,8 @@ Built so far: Activity's onOpenItem sent every item to backend.selectChat, so a 
 
 - Live (2026-11-30, linuxlt ost-test1, --activity-post-test, final head): header General / Design review with Go to channel, card [88,20,657] wide and [30,7,607] narrow, post name 21.8 with the time at +10, replies 9.4 / +8 / text 28 (narrow 8 / 25.1 / 42.2), tombstone 38 tall with no divider, Last read 16 + divider 24, deep link shown (centred), deleted (banner "This message has been deleted."), missing (banner "Unable to find the message", before tombstones were kept), threads channel as a chat with one reply (resend dropped), Go to channel to Chat on General at the post. Teams (winpc main window 832 view; Activity window 666) gave the same values.
 - Unverified: Teams' deep-link highlight in a thread longer than the view; wide offsets of grouped replies. Follow-up TASK-0410: tombstones in the channel list (L1).
+
+- Codex review on #128 (rounds 746d5051 to e7449874, each fixed and re-checked live with --activity-post-test): Attendance card; threads thread read marking and Last read; Forward selection guard (feed and app rail); Go to channel clears Chat subviews and the channel's tab / post details; older thread pages (up to 4 more); file cards, bot suggested actions, agent meetings and Add agent act on the Activity thread's channel; reply box and attachments reset per thread; threads deep link; shared post threads ref-counted per view; Ctrl+F only while shown; overlays over the thread chat; Show message and Copilot sources go to the thread chat; the thread chat has its own (channel-empty) roster. Follow-up TASK-0413: channel @mention member suggestions (no channel roster anywhere in OST).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -63,4 +65,6 @@ An Activity channel item (reply, mention, reaction) now opens beside the feed as
 Data: activity items carry reply_chain/threaded; a posts channel's reply chain keeps everyone's deleted messages as tombstones; resent duplicates (same sender and clientmessageid) show once.
 
 Tests: activity::tests::channel_items_name_their_post, messages::tests::others_deleted_messages_are_post_thread_tombstones and resent_messages_show_once, desktop tests::post_threads_are_told_from_windows. Harness --activity-post-test. Checked side by side with Teams desktop 26304 on winpc (main window and Activity window). Follow-up TASK-0410 (tombstones in the channel list). PR #128.
+
+Follow-ups: TASK-0410 (tombstones in the channel list), TASK-0413 (channel @mention members).
 <!-- SECTION:FINAL_SUMMARY:END -->
