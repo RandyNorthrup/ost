@@ -3811,10 +3811,10 @@ Rectangle {
                     }
                 }
                 // Undo, 12 px after the tombstone text (14 px semibold brand), for
-                // your own message deleted in this session; never for Urgent
-                // (Teams 4584).
+                // your own message deleted in this session, for a day; never for
+                // Urgent or cross-posted ones (Teams 4584; `undoable`).
                 Text {
-                    visible: msg.modelData.deleted === true && msg.mine && msg.modelData.importance !== "urgent"
+                    visible: msg.modelData.deleted === true && msg.modelData.undoable === true
                     x: body.x + body.contentWidth + 12; y: body.y
                     text: qsTr("Undo")
                     font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
@@ -6227,7 +6227,19 @@ Rectangle {
         everyoneId: root.isGroup && !root.threadChannel ? root.chatId : ""
         // A channel's people (its roster's), in the channel and its threads.
         mentionChannel: root.isChannel ? root.chatId : root.threadChannel
-        channelMention: root.isChannel ? { id: root.chatId, name: root.chatName } : null
+        // The channel and team @ offers, in the channel and in a threads
+        // channel's thread shown as a chat (Teams lists the team, its
+        // channels and tags there too, TASK-0416).
+        readonly property var atTeam: {
+            const id = mentionChannel
+            if (!id) return null
+            return (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
+        }
+        channelMention: {
+            if (!mentionChannel) return null
+            const c = atTeam ? atTeam.channels.find(c => c.id === mentionChannel) : null
+            return { id: mentionChannel, name: root.isChannel || !c ? root.chatName : c.name }
+        }
         // (Not in a channel's thread shown as a chat: it has no chat roster.)
         canAddPeople: root.isGroup && !root.isChannel && !root.threadChannel
         onAddPeopleRequested: root.openAddPeople()
@@ -6235,10 +6247,9 @@ Rectangle {
         onAddAgentRequested: root.openAgentStore(root.chatId, root.isChannel)
         // A team is mentioned by its thread id, its General channel's.
         teamMention: {
-            if (!root.isChannel || !root.teamId) return null
-            const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === root.teamId)
-            const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
-            return general ? { id: general.id, name: root.teamName, groupId: root.teamId } : null
+            const t = atTeam
+            const general = t ? (t.channels.find(c => c.general) || t.channels.find(c => c.name === "General") || t.channels[0]) : null
+            return general ? { id: general.id, name: t.name, groupId: t.id } : null
         }
         tagMentions: {
             const all = backend.teamTagsJson ? JSON.parse(backend.teamTagsJson) : {}

@@ -153,10 +153,85 @@ Item {
         if (rosterCache[key]) { rosterFound = { key: key, people: rosterCache[key] }; return }
         backend.eventsRequest("mentionPeople", "mention:" + key, JSON.stringify({ thread: mentionRoster, query: mentionQuery.trim() }))
     }
-    Timer { id: rosterAsk; interval: 150; onTriggered: root.askRoster() }
+    Timer { id: rosterAsk; interval: 150; onTriggered: { root.askRoster(); root.askTeamChannels() } }
+    // The team and channels @ offers (Teams' getChannelsAndTeams,
+    // TASK-0416) come from the roster thread (the team's, or a private or
+    // shared channel's own): whether you may mention them, General's name
+    // and the team's channels in the service's order ({team, channel,
+    // general, channels: [{id, name}]}); asked again after a minute, as
+    // Teams keeps the thread.
+    property var teamChannels: ({ thread: "", at: 0, result: null })
+    readonly property var mentionTeamOf: {
+        const id = channelMention ? channelMention.id : mentionChannel
+        if (!id) return null
+        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        for (const t of teams) {
+            const c = (t.channels || []).find(c => c.id === id)
+            if (c) return { team: t, channel: c }
+        }
+        return null
+    }
+    function askTeamChannels() {
+        const thread = mentionRoster
+        if (!thread || !(channelMention || teamMention)) return
+        const tc = teamChannels
+        if (tc.thread === thread && tc.result && Date.now() - tc.at < 60000) return
+        backend.eventsRequest("mentionChannels", "mentionchannels:" + thread, JSON.stringify({ thread: thread, owner: !!(mentionTeamOf && mentionTeamOf.team.owner) }))
+    }
+    /// Teams' match for a team or channel (reduceChannelsBySearchQuery,
+    /// `(?:^|\P{L})(query)`, case-insensitive): the query where the name
+    /// starts or after any character that isn't a letter.
+    readonly property var letterTest: { try { return new RegExp("\\p{L}", "u") } catch (e) { return null } }
+    function isLetter(ch) { return letterTest ? letterTest.test(ch) : ch.toLowerCase() !== ch.toUpperCase() }
+    function startsAWord(name, q) {
+        const n = String(name || "").toLowerCase(), ql = String(q || "").toLowerCase()
+        if (!ql) return false
+        for (let i = n.indexOf(ql); i >= 0; i = n.indexOf(ql, i + 1))
+            if (i === 0 || !isLetter(n[i - 1])) return true
+        return false
+    }
+    /// The team, General and the team's other channels that match `q`, in
+    /// Teams' order (the team, General, then the team's channels by id; at
+    /// most 20). The team only from a standard channel; "team" finds the
+    /// team and "channel" the channel you're in (Teams' aliases). A private
+    /// or shared channel offers only itself.
+    function teamsAndChannels(q) {
+        const t = root.teamMention, c = root.channelMention
+        if (!q || !(t || c)) return []
+        const tc = root.teamChannels.thread === root.mentionRoster ? root.teamChannels.result : null
+        const home = root.mentionTeamOf
+        const standard = !home || !(home.channel.channel_type === 1 || home.channel.channel_type === 2)
+        const here = c ? c.id : root.mentionChannel
+        const photo = t ? t.groupId : ""
+        const all = []
+        if (t && standard && (!tc || tc.team))
+            all.push({ kind: "team", mri: t.id, name: t.name, mail: qsTr("Team"), photoId: photo, aliases: ["team"] })
+        const ch = (id, name) => ({ kind: "channel", mri: id, name: name, mail: qsTr("Channel"), photoId: photo, aliases: id === here ? ["channel"] : [] })
+        if (c && (!tc || tc.channel)) {
+            if (!standard || !t) all.push(ch(c.id, c.name))
+            else {
+                const general = home ? home.team.channels.find(g => g.general) : null
+                all.push(ch(t.id, tc ? tc.general : (general ? general.name : qsTr("General"))))
+                // (Until the team's thread answers: its standard channels
+                // from the team list, by id, as Teams orders them.)
+                const others = tc ? tc.channels : home ? home.team.channels.filter(o => !o.general && !o.channel_type).map(o => ({ id: o.id, name: o.name })).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : []
+                for (const o of others) if (o.id !== t.id) all.push(ch(o.id, o.name))
+            }
+        }
+        return all.filter(r => startsAWord(r.name, q) || r.aliases.some(a => startsAWord(a, q))).slice(0, 20)
+    }
     Connections {
         target: root.mentionRoster ? backend : null
         function onEventsReply(id, json) {
+            if (id.indexOf("mentionchannels:") === 0) {
+                const thread = id.slice(16)
+                if (thread !== root.mentionRoster) return
+                let v = null
+                try { v = JSON.parse(json) } catch (e) {}
+                if (!v || v.error || !v.result) { if (v && v.error) console.warn("mention channels unavailable:", v.error); return }
+                root.teamChannels = { thread: thread, at: Date.now(), result: v.result }
+                return
+            }
             if (id.indexOf("mention:") !== 0) return
             const key = id.slice(8)
             if (key.indexOf(root.mentionRoster + "|") !== 0) return
@@ -2979,14 +3054,10 @@ Item {
             for (const p of fromRoster) out.push(p)
             for (const p of fromChannel) if (!out.some(o => o.mri === p.mri)) out.push(p)
             for (const p of found) if (!out.some(o => o.mri === p.mri)) out.push(p)
-            // A channel's team and the channel itself (Teams' channel
-            // picker): by a word of their name, or by "team" / "channel".
+            // The team, General and the team's channels (Teams'
+            // getChannelsAndTeams, TASK-0416).
+            for (const r of root.teamsAndChannels(q)) out.push(r)
             const words = n => (n || "").toLowerCase().split(/\s+/)
-            const t = root.teamMention, c = root.channelMention
-            if (q && t && (words(t.name).some(w => w.startsWith(q)) || t.name.toLowerCase().startsWith(q) || "team".startsWith(q)))
-                out.push({ kind: "team", mri: t.id, name: t.name, mail: qsTr("Team"), photoId: t.groupId })
-            if (q && c && (words(c.name).some(w => w.startsWith(q)) || c.name.toLowerCase().startsWith(q) || "channel".startsWith(q)))
-                out.push({ kind: "channel", mri: c.id, name: c.name, mail: qsTr("Channel"), photoId: t ? t.groupId : "" })
             // Tags, by a word of their name ("1 person", "N people").
             if (q) for (const g of root.tagMentions || [])
                 if (words(g.name).some(w => w.startsWith(q)) || g.name.toLowerCase().startsWith(q))
@@ -3014,10 +3085,30 @@ Item {
             text: qsTr("Suggestions")
             font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
         }
+        // Past the popup's height the rows scroll inside it, as Teams' list
+        // does (a team's channels and tags make it longer than six rows),
+        // keeping the picked row in view.
+        Flickable {
+            id: rowsFlick
+            x: 0; y: 43.2
+            width: mentionPicker.width; height: mentionPicker.height - y - 8
+            contentHeight: rowsCol.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: rowsFlick.contentHeight > rowsFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            Connections {
+                target: mentionPicker
+                function onCurrentChanged() {
+                    const top = mentionPicker.current * 52.3, bottom = top + 52.3
+                    if (top < rowsFlick.contentY) rowsFlick.contentY = top
+                    else if (bottom > rowsFlick.contentY + rowsFlick.height) rowsFlick.contentY = bottom - rowsFlick.height
+                }
+                function onPeopleChanged() { rowsFlick.contentY = 0 }
+            }
         Column {
             id: rowsCol
             // Rows sit 5 apart (measured on winpc, 2026-11-09).
-            x: 0.7; y: 43.2; spacing: 5
+            x: 0.7; y: 0; spacing: 5
             Repeater {
                 model: mentionPicker.people
                 Rectangle {
@@ -3064,6 +3155,7 @@ Item {
                     Accessible.selected: index === mentionPicker.current
                 }
             }
+        }
         }
     }
     // `name` with the word that starts with `q` bold for its first
