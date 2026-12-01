@@ -9763,7 +9763,8 @@ Window {
     // (Followed threads'), and restores the reply and the post with their Undo
     // buttons (RESTORED lines). Deletes only what it posted. --undo-only
     // skips the @ part; --undo-restore=<id,…> first restores your messages
-    // an earlier run left deleted.
+    // an earlier run left deleted. The @ rows are also checked in a post's
+    // Reply in thread box.
     Timer {
         running: Qt.application.arguments.indexOf("--undo-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
         interval: 2500; repeat: true
@@ -9773,6 +9774,8 @@ Window {
         property string postId: ""
         property string replyId: ""
         readonly property string runTag: Qt.formatTime(new Date(), "hhmmss")
+        property var replyBox: null
+        property bool orphanDone: false
         property var restore: ((Qt.application.arguments.find(a => a.startsWith("--undo-restore=")) || "").slice(15)).split(",").filter(s => /^[0-9]+$/.test(s))
         readonly property var postQueries: ["OST", "chan", "gen", "team", "test", "2"]
         readonly property var threadQueries: ["OST", "chan", "gen", "team", ""]
@@ -9814,7 +9817,16 @@ Window {
             if (step > 400) { console.warn("UNDO timed out"); Qt.quit(); return }
             if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step = Qt.application.arguments.indexOf("--undo-only") >= 0 ? 70 : 1; return }
             if (step === 1) { conversation.posting = true; step = 10; return }
-            if (step >= 10 && step < 40) { if (ask(10, postQueries, conversation.composeForTest(), "posts")) { step++; return } conversation.posting = false; step = 40; return }
+            if (step >= 10 && step < 24) { if (ask(10, postQueries, conversation.composeForTest(), "posts")) { step++; return } conversation.posting = false; step = 24; return }
+            // A post's Reply in thread box (TASK-0417's ComposeBox) offers the same.
+            if (step === 24) {
+                const cp = conversation.channelPostsForTest()
+                const g = cp.posts.filter(g => g.post && !g.post.deleted && g.post.kind === "message").pop()
+                replyBox = g ? cp.openReply(g.id) : null
+                console.warn("MENTION reply box", g ? g.id : "none", !!replyBox)
+                step = replyBox ? 25 : 40; return
+            }
+            if (step >= 25 && step < 40) { if (ask(25, ["OST", "chan", "gen"], replyBox, "reply")) { step++; return } conversation.channelPostsForTest().closeReply(replyBox.postId); replyBox = null; step = 40; return }
             if (step === 40) { backend.selectChat(threads.id, threads.name); step++; return }
             if (step === 41) {
                 const roots = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id) && !m.deleted)
@@ -9828,6 +9840,18 @@ Window {
             if (step === 70) { quickView.threadPick = null; chatList.quickOpen = ""; backend.selectChat(ch.id, ch.name); waited = 0; step++; return }
             // (--undo-restore=<id,…>: first restore what an earlier run left
             // deleted, by id; ours only.)
+            // (--undo-delete-orphan: delete the reply an early run of this
+            // test sent under its post's client id, which no post has: yours,
+            // exactly "OST TEST 416 OST undo reply", its root not a post.)
+            if (step === 71 && Qt.application.arguments.indexOf("--undo-delete-orphan") >= 0 && !orphanDone) {
+                const shown = JSON.parse(backend.messagesJson || "[]")
+                const roots = new Set(shown.filter(m => !m.root_id || m.root_id === m.id).map(m => m.id))
+                const o = shown.filter(m => m.mine && !m.deleted && (m.text || "").trim() === "OST TEST 416 OST undo reply" && m.root_id && !roots.has(m.root_id))
+                if (!o.length && waited++ < 8) return
+                console.warn("UNDO orphan", JSON.stringify(o.map(m => [m.id, m.root_id, m.time])))
+                if (o.length === 1) backend.deleteMessage(o[0].id)
+                orphanDone = true; return
+            }
             if (step === 71 && restore.length) {
                 const shown = JSON.parse(backend.messagesJson || "[]")
                 if (!restore.every(id => shown.some(m => m.id === id)) && waited++ < 8) return
