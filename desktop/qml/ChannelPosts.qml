@@ -113,9 +113,16 @@ Item {
     /// The focused reply box in full view (Teams scrolls the posts as it
     /// opens or grows).
     function revealReply(id) {
-        if (root.replyFocus !== id) return
-        const i = root.posts.findIndex(p => p.id === id)
-        if (i >= 0) list.positionViewAtIndex(i, ListView.Contain)
+        const box = root.replyBoxes[id]
+        if (root.replyFocus !== id || !box || !box.parent || !box.visible) return
+        // The box itself in view (not its whole post, which may be taller
+        // than the list): its bottom, else its top when it doesn't fit.
+        const top = box.mapToItem(list.contentItem, 0, 0).y - 8, bottom = top + box.height + 16
+        let y = list.contentY
+        if (bottom > y + list.height) y = bottom - list.height
+        if (top < y) y = top
+        const lowest = list.originY - list.topMargin, highest = list.originY + list.contentHeight + list.bottomMargin - list.height
+        list.contentY = Math.max(lowest, Math.min(y, Math.max(lowest, highest)))
     }
     /// Nothing to send in the box (an app's card counts, as a draft does).
     function replyEmpty(box) { return box.empty && !(box.appCard && box.appCard.fromApp) }

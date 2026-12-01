@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t417'
 created_date: '2026-12-01T10:19:00Z'
-updated_date: '2026-12-01T14:07:00Z'
+updated_date: '2026-12-01T14:20:00Z'
 labels:
   - channels
 dependencies: []
@@ -57,6 +57,8 @@ Found in TASK-0413 (2026-12-01, Teams desktop 26304 on winpc). In a posts channe
 - Codex review, second pass: a reply keeps the link preview and app card it was sent with while its pictures upload (ThreadReply snapshot); an app card alone can be sent and counts as a draft for Esc and the click beside the posts; a quoted message goes with files too (FilesText quote). Compiled on testpc2; not run live.
 
 - Codex review, third pass: the reply box's link previews follow Optional connected experiences and the messaging policy, as the channel's own box.
+
+- Codex review, fourth pass: the focused reply box scrolls itself into view (its bottom, else its top), not its whole post, which can be taller than the list. Live: the formatting bar on a 507 px post keeps the box and Send in view.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
