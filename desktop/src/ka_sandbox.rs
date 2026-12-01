@@ -574,6 +574,26 @@ fn error_json(code: &str, message: &str, path: &str) -> String {
     serde_json::json!({ "code": code, "message": message, "isExpected": true, "isBadLlmInput": true, "retriable": false, "primitivePath": path, "failureOrigin": "primitive" }).to_string()
 }
 
+/// How the messages for a sandbox that went away by itself start.
+const STOPPED: &str = "The sandbox stopped";
+
+/// How a sandbox process ended, for its failure message.
+fn exit_text(status: std::process::ExitStatus) -> String {
+    use std::os::unix::process::ExitStatusExt;
+    if let Some(code) = status.code() {
+        return format!("exit code {code}");
+    }
+    match status.signal() {
+        Some(libc::SIGSYS) => "killed by SIGSYS: a system call the sandbox forbids".into(),
+        Some(libc::SIGXCPU) => "killed by SIGXCPU: its CPU time limit".into(),
+        Some(libc::SIGSEGV) => "killed by SIGSEGV".into(),
+        Some(libc::SIGABRT) => "killed by SIGABRT".into(),
+        Some(libc::SIGKILL) => "killed by SIGKILL".into(),
+        Some(s) => format!("killed by signal {s}"),
+        None => status.to_string(),
+    }
+}
+
 /// Run `plan` in a sandbox process started from `cmd`: calls whose path
 /// `allowed` accepts go to `call` (at most `bounds.parallel` at once).
 pub async fn run<F, Fut>(
@@ -637,7 +657,7 @@ where
                 .await
                 .unwrap_or(0);
             let msg = if n == 0 {
-                Err(fail("The sandbox stopped unexpectedly", "sandboxExecution"))
+                Err(fail(format!("{STOPPED} unexpectedly"), "sandboxExecution"))
             } else if buf.len() > MAX_LINE {
                 Err(fail(
                     "The sandbox sent too much at once",
@@ -727,7 +747,7 @@ where
             .await
             .map_err(|_| {
                 fail(
-                    "The sandbox stopped before the plan ran",
+                    format!("{STOPPED} before the plan ran"),
                     "sandboxInitialization",
                 )
             })?;
@@ -741,7 +761,7 @@ where
             // Answers go back one by one as calls finish, in that order.
             let reply = tokio::select! {
                 msg = rx.recv() => match msg {
-                    None => return Err(fail("The sandbox stopped unexpectedly", "sandboxExecution")),
+                    None => return Err(fail(format!("{STOPPED} unexpectedly"), "sandboxExecution")),
                     Some(Err(f)) => return Err(f),
                     Some(Ok(FromChild::Result(f))) => return Ok(f),
                     Some(Ok(FromChild::ToolCallBatch { calls })) => {
@@ -768,11 +788,11 @@ where
                 stdin
                     .write_all(send(ToChild::ToolResults { results: reply }).as_bytes())
                     .await
-                    .map_err(|_| fail("The sandbox stopped unexpectedly", "sandboxExecution"))?;
+                    .map_err(|_| fail(format!("{STOPPED} unexpectedly"), "sandboxExecution"))?;
             }
         }
     };
-    let finish = match tokio::time::timeout(total, work).await {
+    let mut finish = match tokio::time::timeout(total, work).await {
         Ok(Ok(f)) => f,
         Ok(Err(f)) => f,
         Err(_) => fail(
@@ -781,6 +801,13 @@ where
         ),
     };
     reader.abort();
+    // A child that went away by itself: say how it ended (a crash, the
+    // filter, a limit), once it has (it closed its pipe, so it's going).
+    if finish.message.starts_with(STOPPED)
+        && let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(1), child.wait()).await
+    {
+        finish.message = format!("{} ({})", finish.message, exit_text(status));
+    }
     let _ = child.start_kill();
     let _ = child.wait().await;
     Run {
@@ -999,8 +1026,24 @@ mod tests {
     // The process tests run this test binary again as the sandbox.
     const CHILD_ENV: &str = "OST_KA_SANDBOX_TEST";
 
+    // The child takes over in a constructor, before libtest's main runs,
+    // so it hardens the way `ost-desktop --ka-sandbox` does: on the
+    // process's only thread, before anything else starts. (Run as a libtest
+    // test, it hardened on a worker thread while libtest's main thread could
+    // still be finishing pthread_create; TSYNC put the filter on that thread
+    // too, and the rt_sigprocmask pthread_create ends with killed the whole
+    // child with SIGSYS whenever a loaded machine held the main thread back
+    // that long, TASK-0419.)
+    #[used]
+    #[unsafe(link_section = ".init_array")]
+    static SANDBOX_CHILD: extern "C" fn() = sandbox_child_main;
+
+    /// A child run that got past the constructor: nothing to do (the
+    /// parent then sees no report and fails).
     #[test]
-    fn sandbox_child() {
+    fn sandbox_child() {}
+
+    extern "C" fn sandbox_child_main() {
         match std::env::var(CHILD_ENV).as_deref() {
             Ok("run") => child_main(),
             Ok("env") => {
@@ -1032,6 +1075,18 @@ mod tests {
             Ok(probe) => {
                 // Harden, then try what the filter forbids.
                 let _ = new_vm();
+                if probe == "wait" {
+                    // A second thread for TSYNC to cover, started and parked
+                    // (only futexes from here on) before the filter goes on.
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(());
+                        loop {
+                            std::thread::park();
+                        }
+                    });
+                    let _ = rx.recv();
+                }
                 harden().unwrap();
                 let survived = match probe {
                     "socket" => (unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }) >= 0,
@@ -1050,6 +1105,12 @@ mod tests {
                     // An x32 getpid: x86_64's arch with bit 30 set in the number.
                     #[cfg(target_arch = "x86_64")]
                     "x32" => (unsafe { libc::syscall(0x4000_0000 | libc::SYS_getpid) }) >= 0,
+                    // Takes its plan, then opens a socket mid-run.
+                    "forbidden" => {
+                        let mut line = String::new();
+                        let _ = std::io::stdin().read_line(&mut line);
+                        (unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }) >= 0
+                    }
                     // Hardened and waiting, for the parent to look at it.
                     "wait" => {
                         let mut b = [0u8; 1];
@@ -1362,7 +1423,33 @@ mod tests {
             },
         )
         .await;
-        assert_eq!(run.finish.failure_reason, "runTimeout");
+        assert_eq!(run.finish.failure_reason, "runTimeout", "{:?}", run.finish);
+    }
+
+    #[tokio::test]
+    async fn a_sandbox_that_dies_says_how() {
+        // A child the filter kills mid-run: a crash, not a timeout, and the
+        // message names the signal.
+        let run = run(
+            child_cmd("forbidden"),
+            plan("return 1;"),
+            bounds(),
+            |_| true,
+            |c: Call| async move {
+                CallResult {
+                    call_id: c.call_id,
+                    success: true,
+                    result_json: None,
+                    error_json: None,
+                }
+            },
+        )
+        .await;
+        assert_eq!(run.finish.failure_reason, "sandboxExecution");
+        assert_eq!(
+            run.finish.message,
+            "The sandbox stopped unexpectedly (killed by SIGSYS: a system call the sandbox forbids)"
+        );
     }
 
     #[test]
