@@ -3,20 +3,28 @@
 // backdrops, effects and drawings) is what gets recorded. The helper item
 // (ClipFrames, src/clip_frames.rs) sits inside that picture; it grabs its
 // parent 30 times a second at the clip's size and feeds the frames, with
-// the chosen microphone, to a QMediaRecorder writing an H.264/AAC MP4.
+// the microphone's sound, to a QMediaRecorder writing an H.264/AAC MP4.
 // Grabbing is slower than 30 frames a second and Qt's encoder times frames
 // by their count, so the newest picture is sent on every tick and the
 // picture itself is refreshed as often as it can be grabbed.
+//
+// The sound goes in as buffers (a QAudioBufferInput), never through a Qt
+// microphone: clip_frames.rs opens only the microphone chosen for the clip
+// and hands its samples over (ost_clip_frames_take_audio); with the
+// microphone off nothing is opened and the clip's sound is silence (the
+// MP4 muxer waits for an audio track to interleave, and stalls without).
+#include <QtCore/QByteArray>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
+#include <QtCore/QList>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtGui/QImage>
-#include <QtMultimedia/QAudioDevice>
-#include <QtMultimedia/QAudioInput>
+#include <QtMultimedia/QAudioBuffer>
+#include <QtMultimedia/QAudioBufferInput>
+#include <QtMultimedia/QAudioFormat>
 #include <QtMultimedia/QMediaCaptureSession>
-#include <QtMultimedia/QMediaDevices>
 #include <QtMultimedia/QMediaFormat>
 #include <QtMultimedia/QMediaRecorder>
 #include <QtMultimedia/QVideoFrame>
@@ -28,13 +36,29 @@
 extern "C" void ost_clip_frames_recorded(void *helper, long long ms);
 extern "C" void ost_clip_frames_stopped(void *helper, const char *path);
 extern "C" void ost_clip_frames_failed(void *helper, const char *message);
+// Up to `max` of the clip microphone's newest samples (mono 16-bit, at the
+// rate given to prepare) copied to `out`; the count, or -1 when no
+// microphone is open (the clip's sound is then silence).
+extern "C" long long ost_clip_frames_take_audio(void *helper, qint16 *out, long long max);
 
 namespace {
+
+// Sound is sent this far behind the recording's clock, so the microphone's
+// blocks are in by the time their stretch is due (any shortfall is filled
+// with silence; the rest is sent when the recording stops).
+constexpr qint64 kAudioLagUs = 100000;
+// Buffers the encoder hasn't taken yet, kept at most (about 2 s at a tick
+// each); older ones go.
+constexpr int kAudioQueueMax = 60;
 
 struct ClipRecording {
     QMediaCaptureSession session;
     QMediaRecorder recorder;
-    QAudioInput *audio = nullptr;
+    QAudioBufferInput *audio = nullptr;
+    QAudioFormat audioFormat;
+    qint64 audioSent = 0;
+    QList<QAudioBuffer> audioQueue;
+    void *helper = nullptr;
     QVideoFrameInput *frames = nullptr;
     QTimer ticker;
     QPointer<QQuickItem> source;
@@ -56,7 +80,7 @@ struct ClipRecording {
         ticker.stop();
         session.setRecorder(nullptr);
         session.setVideoFrameInput(nullptr);
-        session.setAudioInput(nullptr);
+        session.setAudioBufferInput(nullptr);
         delete frames;
         delete audio;
     }
@@ -89,10 +113,41 @@ void grab(ClipRecording *r)
     });
 }
 
+// The sound due by now (`lagUs` behind the clock): the microphone's
+// samples, silence where it has none (or no microphone is open). Buffers
+// the encoder has no room for wait for its next readyToSendAudioBuffer.
+void pumpAudio(ClipRecording *r, qint64 lagUs)
+{
+    while (!r->audioQueue.isEmpty()) {
+        if (!r->audio->sendAudioBuffer(r->audioQueue.first()))
+            return;
+        r->audioQueue.removeFirst();
+    }
+    if (r->paused)
+        return;
+    const qint64 rate = r->audioFormat.sampleRate();
+    const qint64 at = r->now() - lagUs;
+    if (at <= 0)
+        return;
+    const qint64 due = at * rate / 1000000 - r->audioSent;
+    if (due <= 0)
+        return;
+    QByteArray pcm(due * qint64(sizeof(qint16)), '\0');
+    ost_clip_frames_take_audio(r->helper, reinterpret_cast<qint16 *>(pcm.data()), due);
+    QAudioBuffer buffer(pcm, r->audioFormat, r->audioSent * 1000000 / rate);
+    r->audioSent += due;
+    if (!r->audioQueue.isEmpty() || !r->audio->sendAudioBuffer(buffer)) {
+        r->audioQueue.append(buffer);
+        while (r->audioQueue.size() > kAudioQueueMax)
+            r->audioQueue.removeFirst();
+    }
+}
+
 // One tick: the newest picture goes to the encoder (when it has room), and
 // a fresh grab starts if none is under way.
 void tick(ClipRecording *r)
 {
+    pumpAudio(r, kAudioLagUs);
     grab(r);
     if (r->paused || r->latest.isNull())
         return;
@@ -110,39 +165,31 @@ void tick(ClipRecording *r)
 
 } // namespace
 
-// Get ready to record `helper`'s parent item at `width` x `height` with the
-// microphone `mic_id` (empty: the default), muted unless `mic_on`. The
-// session, its microphone and recorder are set up ahead of recording:
-// Qt's encoder starts only once audio flows, and a microphone opened at
-// the moment recording starts would cost the clip's first seconds.
-extern "C" bool ost_clip_frames_prepare(void *helper, const char *mic_id, bool mic_on, int width, int height)
+// Get ready to record `helper`'s parent item at `width` x `height`, with
+// sound at `audio_rate` Hz mono (from ost_clip_frames_take_audio). The
+// session and recorder are set up ahead of recording, so it starts at once.
+extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width, int height)
 {
     auto *item = static_cast<QQuickItem *>(helper);
-    if (!item || !item->parentItem())
+    if (!item || !item->parentItem() || audio_rate <= 0)
         return false;
     if (auto *old = recordings().take(helper))
         delete old;
     auto *r = new ClipRecording;
+    r->helper = helper;
     r->source = item->parentItem();
     r->size = QSize(width > 0 ? width : 1280, height > 0 ? height : 720);
     QVideoFrameFormat format(r->size, QVideoFrameFormat::Format_RGBA8888);
     r->frames = new QVideoFrameInput(format);
     r->session.setVideoFrameInput(r->frames);
-    // A microphone always goes in, muted when it's off: the MP4 muxer
-    // waits for an audio track to interleave, and stalls without one.
-    r->audio = new QAudioInput;
-    r->audio->setMuted(!mic_on);
-    const QByteArray want(mic_id ? mic_id : "");
-    if (!want.isEmpty()) {
-        const auto inputs = QMediaDevices::audioInputs();
-        for (const QAudioDevice &d : inputs) {
-            if (d.id() == want) {
-                r->audio->setDevice(d);
-                break;
-            }
-        }
-    }
-    r->session.setAudioInput(r->audio);
+    // Sound always goes in (silence with the microphone off): the MP4
+    // muxer waits for an audio track to interleave, and stalls without one.
+    r->audioFormat.setSampleRate(audio_rate);
+    r->audioFormat.setChannelCount(1);
+    r->audioFormat.setSampleFormat(QAudioFormat::Int16);
+    r->audio = new QAudioBufferInput(r->audioFormat);
+    r->session.setAudioBufferInput(r->audio);
+    QObject::connect(r->audio, &QAudioBufferInput::readyToSendAudioBuffer, &r->ticker, [r]() { pumpAudio(r, kAudioLagUs); });
     QMediaFormat mf(QMediaFormat::MPEG4);
     mf.setVideoCodec(QMediaFormat::VideoCodec::H264);
     mf.setAudioCodec(QMediaFormat::AudioCodec::AAC);
@@ -181,6 +228,8 @@ extern "C" bool ost_clip_frames_start(void *helper, const char *path)
     r->paused = false;
     r->before = 0;
     r->last = -1;
+    r->audioSent = 0;
+    r->audioQueue.clear();
     r->clock.start();
     grab(r);
     r->recorder.record();
@@ -200,6 +249,8 @@ extern "C" bool ost_clip_frames_start(void *helper, const char *path)
 extern "C" void ost_clip_frames_pause(void *helper)
 {
     if (auto *r = recordings().value(helper)) {
+        // The sound up to the pause goes in whole.
+        pumpAudio(r, 0);
         r->paused = true;
         r->before = r->now();
         r->clock.invalidate();
@@ -221,6 +272,7 @@ extern "C" void ost_clip_frames_stop(void *helper)
 {
     if (auto *r = recordings().value(helper)) {
         r->ticker.stop();
+        pumpAudio(r, 0);
         r->paused = true;
         r->recorder.stop();
     }

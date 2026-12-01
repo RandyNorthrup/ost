@@ -205,30 +205,8 @@ fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
         if input { p.0.clone() } else { p.1.clone() }
     };
     if let Some(name) = wanted {
-        let found = endpoints(host, input)
-            .into_iter()
-            .find(|d| device_name(d).as_deref() == Some(name.as_str()));
-        if found.is_some() {
-            return found;
-        }
-        // A name given outside the settings (OST_MIC_DEVICE /
-        // OST_SPEAKER_DEVICE) may be a virtual endpoint the list leaves out,
-        // such as PulseAudio's remap-source (an Audio/Source node with no
-        // factory), named by its node name (its description is shared with
-        // the loopback stream feeding it): use it when it exists.
-        let named = if input {
-            host.input_devices()
-        } else {
-            host.output_devices()
-        }
-        .ok()
-        .and_then(|mut it| {
-            use cpal::traits::DeviceTrait;
-            it.find(|d| d.id().is_ok_and(|id| id.id() == name.as_str()))
-        });
-        if named.is_some() {
-            tracing::info!("Using an unlisted audio device chosen by name");
-            return named;
+        if let Some(found) = find_named(host, input, &name) {
+            return Some(found);
         }
         tracing::info!("Chosen audio device is gone; using the default");
     }
@@ -237,6 +215,143 @@ fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
     } else {
         host.default_output_device()
     }
+}
+
+/// The device of a kind with this name as `list_devices` reports it, else
+/// one the list leaves out whose node name it is; never another. A name
+/// given outside the settings (OST_MIC_DEVICE / OST_SPEAKER_DEVICE) may be
+/// a virtual endpoint the list leaves out, such as PulseAudio's
+/// remap-source (an Audio/Source node with no factory), named by its node
+/// name (its description is shared with the loopback stream feeding it).
+fn find_named(host: &cpal::Host, input: bool, name: &str) -> Option<Device> {
+    let found = endpoints(host, input)
+        .into_iter()
+        .find(|d| device_name(d).as_deref() == Some(name));
+    if found.is_some() {
+        return found;
+    }
+    let named = if input {
+        host.input_devices()
+    } else {
+        host.output_devices()
+    }
+    .ok()
+    .and_then(|mut it| {
+        use cpal::traits::DeviceTrait;
+        it.find(|d| d.id().is_ok_and(|id| id.id() == name))
+    });
+    if named.is_some() {
+        tracing::info!("Using an unlisted audio device chosen by name");
+    }
+    named
+}
+
+/// The microphone a recording may open: one named device, or the system's
+/// default when nothing names one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MicChoice {
+    Named(String),
+    SystemDefault,
+}
+
+/// A microphone opened for a recording (a video clip): only the device
+/// asked for, never a stand-in. Its mono 16-bit samples, at the rate it was
+/// opened at, go to the sink given to `open` on the audio thread. Dropping
+/// it closes the device.
+pub struct ChosenMicCapture {
+    _keep_alive: mpsc::Sender<()>,
+    name: String,
+}
+
+impl ChosenMicCapture {
+    /// Open `choice` (nothing else: a missing device gives `None`) at
+    /// `rate` Hz mono.
+    pub fn open(
+        choice: &MicChoice,
+        rate: u32,
+        sink: impl FnMut(&[i16]) + Send + 'static,
+    ) -> Option<Self> {
+        let (keep_tx, keep_rx) = mpsc::channel::<()>();
+        let (opened_tx, opened_rx) = mpsc::channel::<Option<String>>();
+        let choice = choice.clone();
+        thread::spawn(move || {
+            let Some((stream, name)) = open_chosen_input(&choice, rate, sink) else {
+                let _ = opened_tx.send(None);
+                return;
+            };
+            let _ = opened_tx.send(Some(name));
+            // Until the owner drops it.
+            let _ = keep_rx.recv();
+            drop(stream);
+        });
+        // (A device that takes longer is given up: dropping `keep_tx`
+        // closes it as soon as it opens.)
+        let name = opened_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .ok()
+            .flatten()?;
+        Some(Self {
+            _keep_alive: keep_tx,
+            name,
+        })
+    }
+
+    /// The opened device's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+fn open_chosen_input(
+    choice: &MicChoice,
+    rate: u32,
+    mut sink: impl FnMut(&[i16]) + Send + 'static,
+) -> Option<(cpal::Stream, String)> {
+    let host = cpal::default_host();
+    let device = match choice {
+        MicChoice::Named(name) => find_named(&host, true, name),
+        MicChoice::SystemDefault => host.default_input_device(),
+    };
+    let Some(device) = device else {
+        tracing::info!(?choice, "Recording microphone not found; not opened");
+        return None;
+    };
+    let name = match choice {
+        MicChoice::Named(name) => name.clone(),
+        MicChoice::SystemDefault => device_name(&device).unwrap_or_default(),
+    };
+    let (config, device_rate) = pick_config(&device, true, rate)?;
+    let channels = usize::from(config.channels.max(1));
+    let stream = device
+        .build_input_stream(
+            config,
+            move |data: &[i16], _: &cpal::InputCallbackInfo| {
+                let mono: Vec<i16> = if channels == 1 {
+                    data.to_vec()
+                } else {
+                    data.chunks_exact(channels)
+                        .map(|f| {
+                            (f.iter().map(|&x| i32::from(x)).sum::<i32>() / channels as i32) as i16
+                        })
+                        .collect()
+                };
+                if device_rate == rate {
+                    sink(&mono);
+                } else {
+                    sink(&resample(&mono, device_rate, rate));
+                }
+            },
+            move |err| tracing::warn!("Recording microphone error: {}", err),
+            None,
+        )
+        .map_err(|e| tracing::warn!("Recording microphone didn't open: {}", e))
+        .ok()?;
+    stream
+        .play()
+        .map_err(|e| tracing::warn!("Recording microphone didn't start: {}", e))
+        .ok()?;
+    tracing::info!(device_rate, rate, "Recording microphone open");
+    Some((stream, name))
 }
 
 /// About how long played audio takes to come back into the microphone
