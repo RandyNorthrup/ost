@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t405'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-12-01T04:21:00Z'
+updated_date: '2026-12-01T04:46:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -61,6 +61,8 @@ Live (2026-11-30, OST harness build on linuxlt as ost-test1, 1280x680, --quick-v
 Not verified on desktop: whether merely opening Mentions marks anything read (winpc and testpc1 Teams were in use by other agents); on Teams web it doesn't.
 
 Review fixes (Codex on PR #127): no Seen without a usable horizon; a mention's read request always carries its Activity record; a newer deletion record keeps older copies of a mention out. A 1:1 chat's members come from its id (no extra request). Re-checked live on the rebased build: --quick-views-check --quick-views-write 48 ok, 0 failures; after Mark as unread both the 48:mentions and the 48:notifications record read "false".
+
+Codex round 2-3: Activity-backed mention rows (personal accounts, before 48:mentions is read) offer no Save or Mark as unread; an Activity mention marked read (opened in Activity, or Mark all as read item by item) now marks its 48:mentions record read too (Teams' toggleActivityRead fan-out). Live: --quick-views-check --quick-views-write 53 ok, 0 failures, including the Activity-to-Mentions read.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
