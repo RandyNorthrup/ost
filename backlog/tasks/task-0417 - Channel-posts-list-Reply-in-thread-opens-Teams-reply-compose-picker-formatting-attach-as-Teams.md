@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t417'
 created_date: '2026-12-01T10:19:00Z'
-updated_date: '2026-12-01T13:32:00Z'
+updated_date: '2026-12-01T14:02:00Z'
 labels:
   - channels
 dependencies: []
@@ -53,6 +53,8 @@ Found in TASK-0413 (2026-12-01, Teams desktop 26304 on winpc). In a posts channe
 - Differences left: no Loop components button (OST's thread replies can't send one yet) and the + menu's Schedule message, Set delivery options, Record video clip, Meet Now: a follow-up task. Write with Copilot shows only for an account with Copilot (OST Test 3 has none). The formatting state is 191.7 tall (Teams 193.3), ComposeBox's own measure. @ lists only the current channel of the team (the team's other channels: TASK-0416). Files from this device go to your OneDrive, and the posts list draws no file card: a follow-up task.
 
 - Codex review (PR #135): the reply box now sends its link preview or app card, its pasted pictures and captioned stickers (uploaded to the media store first: upload_compose_pictures, shared with send_rich_media) and keeps inline pictures beside files (sendThreadFilesHtml takes the media); the fun picker's GIFs and stickers go into it (MessageHost acceptsMedia); its Actions and apps run through the conversation's app panel and the app's card returns to that box (Conversation.appBox); Get more apps and app details from the channel window too; the channel window passes its channel name. Live: a reply with a pasted picture, and one with a picture and a file, show both in Teams on winpc.
+
+- Codex review, second pass: a reply keeps the link preview and app card it was sent with while its pictures upload (ThreadReply snapshot); an app card alone can be sent and counts as a draft for Esc and the click beside the posts; a quoted message goes with files too (FilesText quote). Compiled on testpc2; not run live.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

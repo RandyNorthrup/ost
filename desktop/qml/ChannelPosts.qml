@@ -117,12 +117,14 @@ Item {
         const i = root.posts.findIndex(p => p.id === id)
         if (i >= 0) list.positionViewAtIndex(i, ListView.Contain)
     }
+    /// Nothing to send in the box (an app's card counts, as a draft does).
+    function replyEmpty(box) { return box.empty && !(box.appCard && box.appCard.fromApp) }
     /// Esc in a reply box (its @ picker closed): an empty one closes, one
     /// with a draft stays open and the focus goes to the post's card.
     function escapeReply(id) {
         const box = root.replyBoxes[id]
         if (!box) return
-        const empty = box.empty
+        const empty = root.replyEmpty(box)
         root.leaveReply(id)
         if (empty) root.closeReply(id)
     }
@@ -153,7 +155,7 @@ Item {
         backend.setNextUrlPreview(files.length ? "" : box.previewForSend())
         backend.setNextAppCard(files.length ? "" : box.appCardForSend())
         const media = JSON.stringify(box.mediaInUse())
-        if (files.length) backend.sendThreadFilesHtml(box.channel, id, files.join("\n"), (text || box.mediaInUse().length) ? box.formattedText() : "", media)
+        if (files.length) backend.sendThreadFilesHtml(box.channel, id, files.join("\n"), (text || box.mediaInUse().length) ? box.formattedText() : "", media, box.quote ? JSON.stringify(box.quote) : "")
         else backend.sendThreadReply(box.channel, id, box.formattedText(), media, box.quote ? JSON.stringify(box.quote) : "", false)
         // (Teams then has the post's Reply in thread focused.)
         if (box.editor.activeFocus) root.leaveReply(id)
@@ -298,7 +300,7 @@ Item {
     function gutterTapForTest() { root.gutterTapped() }
     function gutterTapped() {
         const box = root.replyFocus ? root.replyBoxes[root.replyFocus] : null
-        if (box && box.empty && box.editor.activeFocus) root.closeReply(box.postId)
+        if (box && root.replyEmpty(box) && box.editor.activeFocus) root.closeReply(box.postId)
     }
     function toEnd() { list.positionViewAtEnd() }
     /// Bring a post into view (Find in channel, Go to channel from a post

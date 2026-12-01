@@ -2978,6 +2978,7 @@ pub mod qobject {
             paths: &QString,
             editor_html: &QString,
             media_json: &QString,
+            quote_json: &QString,
         );
         /// Reply in a thread window: the compose's rich text, media and
         /// quote, sent to "<channel>;messageid=<post>".
@@ -12523,6 +12524,29 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
         opts.mode(0o600);
     }
     std::io::Write::write_all(&mut opts.open(path)?, bytes)
+}
+
+/// A reply to a post's thread as it was sent: where it goes, the compose
+/// box's HTML and quote, and its link preview and app card (kept while its
+/// pictures upload).
+#[derive(Clone)]
+struct ThreadReply {
+    channel: String,
+    root: String,
+    html: String,
+    quote: String,
+    also_channel: bool,
+    url_preview: Option<teams_cli::api::url_preview::UrlPreview>,
+    url_preview_on_send: bool,
+    app_card: Option<teams_cli::api::link_unfurl::AppCard>,
+}
+
+/// A files message's formatted text: the compose box's HTML, its pictures
+/// and emoticons, and a quoted message.
+struct FilesText {
+    html: String,
+    media: Vec<api::messages::ComposeMedia>,
+    quote: Option<api::messages::Quote>,
 }
 
 impl qobject::Backend {
@@ -23542,7 +23566,7 @@ impl qobject::Backend {
     }
 
     pub fn send_thread_reply(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         channel_id: &QString,
         root_id: &QString,
         editor_html: &QString,
@@ -23550,38 +23574,47 @@ impl qobject::Backend {
         quote_json: &QString,
         also_channel: bool,
     ) {
-        let (channel, root) = (channel_id.to_string(), root_id.to_string());
+        let media: Vec<api::messages::ComposeMedia> =
+            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        // The link preview and app card set for this reply, kept with it:
+        // another send could change them while its pictures upload.
+        let reply = ThreadReply {
+            channel: channel_id.to_string(),
+            root: root_id.to_string(),
+            html: editor_html.to_string(),
+            quote: quote_json.to_string(),
+            also_channel,
+            url_preview: self.rust().next_url_preview.clone(),
+            url_preview_on_send: self.rust().next_url_preview_on_send,
+            app_card: self.rust().next_app_card.clone(),
+        };
+        self.send_thread_reply_as(reply, media);
+    }
+
+    fn send_thread_reply_as(
+        mut self: Pin<&mut Self>,
+        reply: ThreadReply,
+        media: Vec<api::messages::ComposeMedia>,
+    ) {
+        let (channel, root) = (reply.channel.clone(), reply.root.clone());
         if !channel.ends_with("@thread.tacv2")
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         // Pasted pictures and captioned stickers go to the media store first.
-        let (html_in, quote_in) = (editor_html.to_string(), quote_json.to_string());
-        let (channel_in, root_in) = (channel.clone(), root.clone());
+        let waiting = reply.clone();
         if self.as_mut().upload_compose_pictures(
             channel.clone(),
             media.clone(),
-            move |this, media| {
-                let json = serde_json::to_string(&media).unwrap_or_default();
-                this.send_thread_reply(
-                    &QString::from(channel_in.as_str()),
-                    &QString::from(root_in.as_str()),
-                    &QString::from(html_in.as_str()),
-                    &QString::from(json.as_str()),
-                    &QString::from(quote_in.as_str()),
-                    also_channel,
-                );
-            },
+            move |this, media| this.send_thread_reply_as(waiting, media),
         ) {
             return;
         }
-        let (html, mentions) =
-            api::messages::teams_html_with_media(&editor_html.to_string(), &media);
-        if html.trim().is_empty() {
+        let (html, mentions) = api::messages::teams_html_with_media(&reply.html, &media);
+        // (An app's card goes even with no text.)
+        if html.trim().is_empty() && reply.app_card.is_none() {
             return;
         }
         if html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE {
@@ -23597,10 +23630,9 @@ impl qobject::Backend {
         } else {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
-        let quote: Option<api::messages::Quote> =
-            serde_json::from_str(&quote_json.to_string()).ok();
+        let quote: Option<api::messages::Quote> = serde_json::from_str(&reply.quote).ok();
         let thread = format!("{channel};messageid={root}");
-        let mut o = self.as_mut().outgoing(
+        let mut o = self.outgoing(
             &thread,
             thread.clone(),
             html,
@@ -23608,7 +23640,12 @@ impl qobject::Backend {
             quote,
             String::new(),
         );
-        o.shared_in_main = also_channel;
+        o.shared_in_main = reply.also_channel;
+        o.url_preview_on_send = reply.url_preview_on_send && reply.app_card.is_none();
+        o.url_preview = reply.url_preview;
+        o.app_card = reply
+            .app_card
+            .map(|c| (c, api::link_unfurl::new_card_client_id()));
         // (Its pasted pictures, as Teams lists them.)
         o.ams_references = std::mem::take(&mut self.as_mut().rust_mut().next_ams_refs);
         o.blur_hash = std::mem::take(&mut self.as_mut().rust_mut().next_blur_hash);
@@ -36266,7 +36303,11 @@ impl qobject::Backend {
             chat_id,
             paths,
             &QString::default(),
-            Some((html, Vec::new())),
+            Some(FilesText {
+                html,
+                media: Vec::new(),
+                quote: None,
+            }),
         );
     }
 
@@ -36300,6 +36341,7 @@ impl qobject::Backend {
         paths: &QString,
         editor_html: &QString,
         media_json: &QString,
+        quote_json: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
         if !channel.ends_with("@thread.tacv2")
@@ -36312,7 +36354,8 @@ impl qobject::Backend {
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         // Pasted pictures and captioned stickers go to the media store first.
         let (paths_in, html_in) = (paths.to_string(), editor_html.to_string());
-        let (channel_in, root_in) = (channel.clone(), root.clone());
+        let (channel_in, root_in, quote_in) =
+            (channel.clone(), root.clone(), quote_json.to_string());
         if self.as_mut().upload_compose_pictures(
             channel.clone(),
             media.clone(),
@@ -36324,6 +36367,7 @@ impl qobject::Backend {
                     &QString::from(paths_in.as_str()),
                     &QString::from(html_in.as_str()),
                     &QString::from(json.as_str()),
+                    &QString::from(quote_in.as_str()),
                 );
             },
         ) {
@@ -36339,7 +36383,11 @@ impl qobject::Backend {
             thread,
             paths,
             &QString::default(),
-            Some((editor_html.to_string(), media)),
+            Some(FilesText {
+                html: editor_html.to_string(),
+                media,
+                quote: serde_json::from_str(&quote_json.to_string()).ok(),
+            }),
         );
     }
 
@@ -36351,16 +36399,21 @@ impl qobject::Backend {
         conversation: String,
         paths: &QString,
         text: &QString,
-        editor_html: Option<(String, Vec<api::messages::ComposeMedia>)>,
+        editor_html: Option<FilesText>,
     ) {
         let text = text.to_string();
         // Formatted text (the compose box's HTML) goes as Teams HTML, with
         // its mentions and the delivery option set for this message.
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        // (A quoted message goes first, as Teams' reply with a quote.)
         let rich = editor_html
-            .filter(|(h, _)| !h.trim().is_empty())
-            .map(|(h, media)| {
-                let (html, mentions) = api::messages::teams_html_with_media(&h, &media);
+            .filter(|t| !t.html.trim().is_empty() || t.quote.is_some())
+            .map(|t| {
+                let (html, mentions) = api::messages::teams_html_with_media(&t.html, &t.media);
+                let html = match &t.quote {
+                    Some(q) => format!("{}{html}", api::messages::quote_html(q)),
+                    None => html,
+                };
                 let mentions = if mentions.is_empty() {
                     String::new()
                 } else {
