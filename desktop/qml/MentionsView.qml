@@ -63,7 +63,9 @@ Rectangle {
     readonly property real paneWidth: 380
     color: theme.surface
 
-    function load() { if (backend.signedIn) backend.channelAction("quick-mentions", "", "", "") }
+    // (A personal account's mentions stay the Activity feed's: its
+    // 48:mentions stream wasn't checked.)
+    function load() { if (backend.signedIn && !backend.personalAccount) backend.channelAction("quick-mentions", "", "", "") }
     Connections {
         target: backend
         function onChannelActionResultChanged() {
@@ -90,7 +92,10 @@ Rectangle {
             root.records = root.records.map(r => r.record_id === m.record_id ? Object.assign({}, r, { unread: !read }) : r)
             const act = activityFor(m)
             if (read && act) backend.markActivityItemRead(act)
-            backend.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: read ? "" : act, read: read }))
+            // (Both records always: the feed's copy here may be out of date
+            // after a Mark as unread, and markActivityItemRead skips an item
+            // it has as read.)
+            backend.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: act, read: read }))
         } else if (read && m.activity_id) backend.markActivityItemRead(m.activity_id)
     }
     function pick(m) { selectedId = m.id; if (m.unread) setRead(m, true); openMention(m) }

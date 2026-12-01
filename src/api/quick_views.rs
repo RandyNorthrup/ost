@@ -173,11 +173,12 @@ pub fn mentions_from(v: &serde_json::Value) -> Vec<MentionItem> {
                 .unwrap_or_default()
         };
         let thread = text("sourceThreadId");
-        if thread.is_empty()
-            || text("activityReason") == "deleted"
-            || !a["deleteActivityTimestamp"].is_null()
-            || !seen.insert(format!("{thread}|{}", text("sourceMessageId")))
-        {
+        // (The newest record of a message wins, a deletion too: older
+        // copies of a deleted mention stay out.)
+        if thread.is_empty() || !seen.insert(format!("{thread}|{}", text("sourceMessageId"))) {
+            continue;
+        }
+        if text("activityReason") == "deleted" || !a["deleteActivityTimestamp"].is_null() {
             continue;
         }
         let mut item = QuickItem {
@@ -543,6 +544,11 @@ mod tests {
             rec("3", "2026-11-29T08:20:26.5840000Z", "19:a_b@unq.gbl.spaces", 150, serde_json::json!({ "isread": "false", "issaved": "true" })),
             // (an older copy of the same mention)
             rec("4", "2026-11-25T21:07:01.0000000Z", "19:x@thread.v2", 100, serde_json::json!({})),
+            // A deleted mention: its newest record is the deletion.
+            serde_json::json!({ "id": "5", "originalarrivaltime": "2026-11-28T00:00:00.0000000Z", "properties": { "activity": {
+                "sourceThreadId": "19:a_b@unq.gbl.spaces", "sourceMessageId": 120, "activityReason": "deleted",
+                "deleteActivityTimestamp": "2026-11-28T00:00:00Z" } } }),
+            rec("6", "2026-11-27T00:00:00.0000000Z", "19:a_b@unq.gbl.spaces", 120, serde_json::json!({})),
         ]});
         let m = mentions_from(&v);
         assert_eq!(
