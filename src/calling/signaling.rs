@@ -1023,7 +1023,12 @@ pub async fn create_group_call(
 /// The call service posts the meeting in the channel (meetup generation)
 /// and the meeting is keyed by that post. From a post's reply compose
 /// (`reply_root`), the meeting is keyed by that post instead (its
-/// groupChat messageId), and its events go in the post's thread.
+/// groupChat messageId), and its events go in the post's thread. Teams
+/// asks for the meeting's post only when there is no post yet
+/// (createCallConfiguration: `enableGroupCallMeetupGeneration` is an ad hoc
+/// channel meeting with no messageId): generated for a reply's Meet Now,
+/// the meeting was keyed by its own "Meeting started" reply, and ending it
+/// left no "Meeting ended" row in the thread (TASK-0424).
 pub async fn create_channel_meeting(
     http: &reqwest::Client,
     epconv_url: &str,
@@ -1032,7 +1037,13 @@ pub async fn create_channel_meeting(
     subject: &str,
     reply_root: Option<&str>,
 ) -> Result<(ConversationCreated, ConversationJoined)> {
-    let opts = CreateOptions {
+    let opts = channel_meeting_options(subject, reply_root);
+    create_call_with(http, epconv_url, params, sdp_offer, &opts).await
+}
+
+/// [`create_channel_meeting`]'s options.
+fn channel_meeting_options<'a>(subject: &'a str, reply_root: Option<&'a str>) -> CreateOptions<'a> {
+    CreateOptions {
         group_chat: true,
         meeting_message_id: reply_root,
         to: Vec::new(),
@@ -1040,7 +1051,7 @@ pub async fn create_channel_meeting(
         invitation_type: None,
         suppress_dialout: true,
         subject: Some(subject),
-        meetup: true,
+        meetup: reply_root.is_none(),
         meeting_info: None,
         scenario: None,
         two_step: false,
@@ -1050,8 +1061,7 @@ pub async fn create_channel_meeting(
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
-    };
-    create_call_with(http, epconv_url, params, sdp_offer, &opts).await
+    }
 }
 
 struct CreateOptions<'a> {
@@ -2253,6 +2263,21 @@ mod preheat_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A channel's Meet now has the service post the meeting; a reply's
+    /// (keyed by its post) doesn't, as Teams' createCallConfiguration
+    /// (TASK-0424).
+    #[test]
+    fn reply_meet_now_asks_for_no_meeting_post() {
+        let post = super::channel_meeting_options("Meeting in \"c\"", None);
+        assert!(post.meetup);
+        assert_eq!(post.meeting_message_id, None);
+        let reply = super::channel_meeting_options("Meeting in \"c\"", Some("1796141107275"));
+        assert!(!reply.meetup);
+        assert_eq!(reply.meeting_message_id, Some("1796141107275"));
+        assert_eq!(reply.conversation_type, Some("adHocMeeting"));
+        assert!(reply.meeting_info.is_none());
+    }
+
     use super::*;
 
     #[test]

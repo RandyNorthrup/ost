@@ -3,10 +3,11 @@ id: TASK-0424
 title: >-
   Channels: scheduled replies shown in the post view, thread windows and channel
   window, and the posts list draws Loop components and clips
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-01T17:27:00Z'
-updated_date: '2026-12-01T17:47:00Z'
+updated_date: '2026-12-01T22:13:00Z'
 labels:
   - channels
 dependencies: []
@@ -25,3 +26,12 @@ Found in TASK-0420 (2026-12-01, Teams desktop 26304 on winpc). Teams shows your 
 - [ ] #2 Ending a reply's Meet Now from OST leaves Teams' Meeting ended row in the thread, as Teams' End meeting does
 - [ ] #3 A scheduled reply shows in its thread in the post view, a thread window and the channel window as Teams shows it, with Edit and Delete
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Posts list: PostBody draws a reply's (and post's) video clip (flow video, VideoClipCard 400 wide, 2 px around) and Loop component (fluidEmbedCard, LoopCard embed, 8 under the text), as measured in Teams on winpc.
+2. Meet Now from a reply: Teams' createCallConfiguration only asks for meetup generation for an ad hoc channel meeting with no messageId; OST asked for it with the post as messageId, so the service keyed a new meeting by its own "Meeting started" reply and never posted "Meeting ended". Send enableGroupCallMeetupGeneration false for a reply's Meet Now.
+3. Scheduled replies in windows: backend windowScheduledJson (your scheduled drafts in channels shown by thread windows and channel pop-outs), loaded when a window opens and with every scheduled-list refresh; editScheduled finds a draft there and keeps its thread. PostThread (post view, thread windows) appends them with "Sending on", #FAFAFA, Edit (editScheduled) and Delete; ChannelWindow passes them to its posts list.
+4. Harness --reply-extras-test=cards|windows; live checks on linuxlt (OST Test 3, virtual mic) and Teams on winpc; meetnow run to confirm the Meeting ended row.
+<!-- SECTION:PLAN:END -->

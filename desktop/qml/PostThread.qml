@@ -223,7 +223,23 @@ Item {
     readonly property bool canSeeAttendance: meetingOrganizer !== "" && meetingOrganizer === backend.userOid
     // Replies: messages, and a meeting's call ends (its starts fold into
     // the post).
-    readonly property var replies: thread.filter(m => m.id !== rootId && !(m.kind === "call" && m.call_state === "started"))
+    // Your scheduled replies wait at the end ("Sending on {day} at {time}",
+    // Edit and ··· Delete), as in the posts list (TASK-0424). The window's
+    // channel's list (windowScheduledJson), and the open channel's.
+    readonly property var scheduledReplies: {
+        const seen = {}, out = []
+        for (const j of [backend.windowScheduledJson, backend.scheduledJson]) {
+            let list = []
+            try { list = JSON.parse(j || "[]") } catch (e) {}
+            for (const s of list) {
+                if (s.conversation !== threadKey || seen[s.id]) continue
+                seen[s.id] = true
+                out.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [], root_id: rootId }))
+            }
+        }
+        return out.sort((a, b) => a.scheduled_at - b.scheduled_at)
+    }
+    readonly property var replies: thread.filter(m => m.id !== rootId && !(m.kind === "call" && m.call_state === "started")).concat(chatThread ? [] : scheduledReplies)
     // A channel meeting's post: live while a start has no end.
     readonly property bool meetingPost: !!post && post.kind === "call"
     readonly property bool meetingLive: meetingPost && thread.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
@@ -827,7 +843,8 @@ Item {
                         required property int index
                         readonly property var prev: index === 0 ? win.post : win.replies[index - 1]
                         // (None over a tombstone, as Teams: winpc 2026-11-30.)
-                        readonly property string divider: prev && !modelData.deleted && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
+                        // (Nor over a scheduled reply, which shows when it goes.)
+                        readonly property string divider: prev && !modelData.deleted && !modelData.scheduled_at && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
                         readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
                         width: card.width
                         z: rep.z
@@ -875,7 +892,11 @@ Item {
                         // the avatar, the indicator bar and the name and
                         // time lines; the text sits at the reply's top
                         // padding. A day divider starts a new group.
-                        readonly property bool grouped: repSlot.divider === "" && thost.replyAttached(win.replies, repSlot.index)
+                        readonly property bool grouped: repSlot.divider === "" && !modelData.scheduled_at && thost.replyAttached(win.replies, repSlot.index)
+                        // A scheduled reply (as the posts list's, Teams on
+                        // winpc 2026-12-01): its row on #FAFAFA across the
+                        // card, "Sending on {day} at {time}" for its time.
+                        readonly property bool scheduled: !!modelData.scheduled_at && !editing
                         // A grouped reply keeps its status bar: "Edited"
                         // on the name's line, the text under it.
                         readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
@@ -899,6 +920,11 @@ Item {
                             : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
                             : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1)
                         FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
+                        Rectangle {
+                            visible: rep.scheduled && !win.selecting
+                            anchors.fill: parent; z: -1
+                            color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                        }
                         SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
                         // Picking: the name and time on one line, 52 in.
                         Row {
@@ -970,7 +996,7 @@ Item {
                             x: win.wide ? 50 + repName.implicitWidth + 8 : 50; y: win.wide ? 9.4 : 25.1
                             spacing: 8
                             Text {
-                                text: thost.conversationStamp(rep.modelData.time)
+                                text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : thost.conversationStamp(rep.modelData.time)
                                 font.family: theme.font; font.pixelSize: 12
                                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                                 color: theme.textSecondary
@@ -1066,9 +1092,18 @@ Item {
             chatId: win.channelId
             chatTitle: win.channelName
             editTeamId: win.teamId; editTeamName: win.teamName
+            // A scheduled reply keeps its time, which can be changed here,
+            // as in the posts list (TASK-0424).
+            readonly property bool scheduledReply: !!message && !!message.scheduled_at
+            scheduleAt: scheduledReply ? message.scheduled_at : 0
+            deliveryOptions: !scheduledReply
+            urgentOffered: false
             onSubmit: {
-                backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
-                editSent()
+                if (scheduledReply) backend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
+                else {
+                    backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
+                    editSent()
+                }
                 thost.editingId = ""
             }
             onCancelled: thost.editingId = ""

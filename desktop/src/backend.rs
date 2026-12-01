@@ -290,6 +290,10 @@ pub mod qobject {
         /// The open chat's scheduled messages, soonest first:
         /// [{id, conversation, send_at_ms, message}].
         #[qproperty(QString, scheduled_json)]
+        /// Your scheduled messages in the channels shown in windows of
+        /// their own (thread windows and channel pop-outs), as
+        /// scheduled_json (TASK-0424).
+        #[qproperty(QString, window_scheduled_json)]
         /// Find in chat's results: {key, loading, error, total, more,
         /// terms, hits: [{id, parent_id, sender_mri, sender_name,
         /// sender_mail, time, text, file_name, file_type, url}]}.
@@ -4187,6 +4191,7 @@ pub struct BackendRust {
     settings_json: QString,
     profile_card_json: QString,
     scheduled_json: QString,
+    window_scheduled_json: QString,
     find_json: QString,
     search_page_json: QString,
     search_in_json: QString,
@@ -9486,6 +9491,14 @@ fn channel_keeps_tombstones(channel: &str, threads: bool) -> bool {
 
 fn is_post_thread(key: &str) -> bool {
     !key.starts_with("win:") && key.contains(";messageid=")
+}
+
+/// Whether `conversation` is `chat` or a thread in it (a channel post's
+/// replies, "<channel>;messageid=<post>").
+fn in_conversation(conversation: &str, chat: &str) -> bool {
+    conversation
+        .strip_prefix(chat)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(";messageid="))
 }
 
 fn window_channel(key: &str) -> &str {
@@ -22339,11 +22352,13 @@ impl qobject::Backend {
         });
     }
 
-    /// The open chat's scheduled messages (from your 48:drafts stream).
+    /// The open chat's scheduled messages (from your 48:drafts stream),
+    /// and those of the channels shown in windows of their own.
     fn load_scheduled(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         self.as_mut().set_scheduled_json(QString::from("[]"));
-        if chat_id.is_empty() || chat_id.starts_with("48:") {
+        let chat_shown = !chat_id.is_empty() && !chat_id.starts_with("48:");
+        if !chat_shown && self.rust().thread_windows.is_empty() {
             return;
         }
         let me = self.rust().my_mri.clone().unwrap_or_default();
@@ -22360,31 +22375,72 @@ impl qobject::Backend {
                 if let Ok(page) = &result {
                     this.as_mut().apply_roamed(page);
                 }
-                let result = result.map(|page| api::scheduled::scheduled_from(&page, &me, &name));
-                if this.rust().current_chat_id.to_string() != chat_id {
+                let list = match result {
+                    Ok(page) => api::scheduled::scheduled_from(&page, &me, &name),
+                    Err(e) => {
+                        tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
+                        return;
+                    }
+                };
+                this.as_mut().show_window_scheduled(&list);
+                if !chat_shown || this.rust().current_chat_id.to_string() != chat_id {
                     return;
                 }
-                match result {
-                    Ok(list) => {
-                        // The chat's or channel's, with a channel's replies
-                        // waiting in their threads (TASK-0420).
-                        let thread = format!("{chat_id};messageid=");
-                        let mine: Vec<_> = list
-                            .into_iter()
-                            .filter(|s| {
-                                s.conversation == chat_id || s.conversation.starts_with(&thread)
-                            })
-                            .collect();
-                        let json = serde_json::to_string(&mine).unwrap_or_else(|_| "[]".into());
-                        this.as_mut()
-                            .set_scheduled_json(QString::from(json.as_str()));
-                    }
-                    Err(e) => {
-                        tracing::debug!("scheduled messages unavailable: {}", short_error(&e))
-                    }
-                }
+                // The chat's or channel's, with a channel's replies
+                // waiting in their threads (TASK-0420).
+                let mine: Vec<_> = list
+                    .into_iter()
+                    .filter(|s| in_conversation(&s.conversation, &chat_id))
+                    .collect();
+                let json = serde_json::to_string(&mine).unwrap_or_else(|_| "[]".into());
+                this.as_mut()
+                    .set_scheduled_json(QString::from(json.as_str()));
             });
         });
+    }
+
+    /// Only the windows' scheduled messages (a window opened): the open
+    /// chat's list stays as it is.
+    fn load_window_scheduled(self: Pin<&mut Self>) {
+        let me = self.rust().my_mri.clone().unwrap_or_default();
+        let name = self.rust().user_name.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::drafts::page(&client).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok(page) => {
+                    this.as_mut().apply_roamed(&page);
+                    let list = api::scheduled::scheduled_from(&page, &me, &name);
+                    this.as_mut().show_window_scheduled(&list);
+                }
+                Err(e) => tracing::debug!("scheduled messages unavailable: {}", short_error(&e)),
+            });
+        });
+    }
+
+    /// window_scheduled_json from your scheduled messages: those in the
+    /// channels that thread windows and channel pop-outs show.
+    fn show_window_scheduled(mut self: Pin<&mut Self>, list: &[api::scheduled::Scheduled]) {
+        let channels: Vec<String> = self
+            .rust()
+            .thread_windows
+            .iter()
+            .map(|t| window_channel(t).to_string())
+            .filter(|c| c.ends_with("@thread.tacv2"))
+            .collect();
+        let shown: Vec<_> = list
+            .iter()
+            .filter(|s| channels.iter().any(|c| in_conversation(&s.conversation, c)))
+            .collect();
+        let json = serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into());
+        if self.rust().window_scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_window_scheduled_json(QString::from(json.as_str()));
+        }
     }
 
     pub fn set_next_schedule(mut self: Pin<&mut Self>, ms: &QString) {
@@ -23094,7 +23150,7 @@ impl qobject::Backend {
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() || html.trim().is_empty() {
+        if html.trim().is_empty() {
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -23103,18 +23159,36 @@ impl qobject::Backend {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
         // Where it goes: the draft's own conversation (a reply's thread
-        // keeps it, TASK-0420), else the chat shown.
+        // keeps it, TASK-0420; a thread window's or channel pop-out's
+        // too, TASK-0424), else the chat shown.
         let draft = id.to_string();
-        let found =
-            serde_json::from_str::<Vec<serde_json::Value>>(&self.rust().scheduled_json.to_string())
+        let find_in = |json: &QString| {
+            serde_json::from_str::<Vec<serde_json::Value>>(&json.to_string())
                 .unwrap_or_default()
                 .into_iter()
-                .find(|s| s["id"].as_str() == Some(draft.as_str()));
+                .find(|s| s["id"].as_str() == Some(draft.as_str()))
+        };
+        let in_chat = find_in(&self.rust().scheduled_json).filter(|s| {
+            s["conversation"]
+                .as_str()
+                .is_some_and(|c| in_conversation(c, &chat_id))
+        });
+        let found = in_chat.or_else(|| find_in(&self.rust().window_scheduled_json));
         let conversation = found
             .as_ref()
             .and_then(|s| s["conversation"].as_str().map(str::to_string))
-            .filter(|c| *c == chat_id || c.starts_with(&format!("{chat_id};messageid=")))
+            .filter(|c| !c.is_empty())
             .unwrap_or_else(|| chat_id.clone());
+        if conversation.is_empty() {
+            return;
+        }
+        // (Placed after the newest message of the chat or channel it goes
+        // to.)
+        let timeline = conversation
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .to_string();
         // (Its delivery option stays as it was scheduled.)
         let importance = found
             .as_ref()
@@ -23125,7 +23199,7 @@ impl qobject::Backend {
         // (Its quote, as the edit box still has it.)
         let quote: Option<api::messages::Quote> =
             serde_json::from_str(&quote_json.to_string()).ok();
-        let mut o = self.outgoing(&chat_id, conversation, html, mentions, quote, importance);
+        let mut o = self.outgoing(&timeline, conversation, html, mentions, quote, importance);
         // (And a Threads reply sent to the channel too stays so.)
         o.shared_in_main = found
             .as_ref()
@@ -23474,6 +23548,8 @@ impl qobject::Backend {
             .or_insert(0) += 1;
         if !self.rust().thread_windows.contains(&thread) {
             self.as_mut().rust_mut().thread_windows.push(thread.clone());
+            // (Your scheduled replies wait at its end, TASK-0424.)
+            self.as_mut().load_window_scheduled();
         }
         self.as_mut().refresh_thread_windows();
         self.as_mut().reload_thread_window(thread);
@@ -23508,6 +23584,7 @@ impl qobject::Backend {
         let key = format!("win:{channel}");
         if !self.rust().thread_windows.contains(&key) {
             self.as_mut().rust_mut().thread_windows.push(key.clone());
+            self.as_mut().load_window_scheduled();
         }
         self.as_mut().refresh_thread_windows();
         self.as_mut().reload_thread_window(key);
@@ -37153,6 +37230,24 @@ mod draft_tests {
             draft_preview("A table:\u{fdd0}A1\u{fdd0}B1\u{fdd1}"),
             "A table: A1 B1 "
         );
+    }
+}
+
+#[cfg(test)]
+mod window_scheduled_tests {
+    use super::*;
+
+    /// A scheduled message belongs to a channel when it goes to the
+    /// channel or to a post's thread in it (TASK-0424).
+    #[test]
+    fn a_channels_scheduled_messages_include_its_threads() {
+        let c = "19:abc@thread.tacv2";
+        assert!(in_conversation(c, c));
+        assert!(in_conversation("19:abc@thread.tacv2;messageid=17961", c));
+        assert!(!in_conversation("19:abcd@thread.tacv2", c));
+        assert!(!in_conversation("19:abc@thread.tacv2x", c));
+        assert!(!in_conversation("19:other@thread.tacv2;messageid=17961", c));
+        assert!(!in_conversation("", c));
     }
 }
 
