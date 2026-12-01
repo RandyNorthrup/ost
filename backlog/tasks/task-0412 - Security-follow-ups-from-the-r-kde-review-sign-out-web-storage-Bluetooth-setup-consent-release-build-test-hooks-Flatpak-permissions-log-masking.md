@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t410'
 created_date: '2026-12-01T06:48:00Z'
-updated_date: '2026-12-01T07:06:00Z'
+updated_date: '2026-12-01T08:46:00Z'
 labels:
   - security
 dependencies: []
@@ -59,4 +59,20 @@ Evidence on main @ 16bf1043 (before this task):
 - Point 3 (test hooks): NOT REAL for release builds since 0.3.0 (TASK-0315): without the test-harness feature main.rs refuses every harness flag before Qt starts (exit 2). Checked the v0.4.0 release .deb on linuxlt (SHA256SUMS OK): --nav-test, --cal-test --cal-page-steps=cv.x(), --loop-test --loop-steps=/tmp/x, /tmp/shot.png, --sign-out-test all exit 2 "unrecognized option". Residual: the QML that evaluates harness script (Main.qml cal-page-steps Function(), loopJs, LoopPage.evalForTest, unused) and the QtTest checks were still compiled into release builds behind backend.testHarness(); the engine's OST_TROUTER_DUMP_DIR / OST_DUMP_RTP / OST_DUMP_MIC / OST_PICKER_DEBUG / TEAMS_EPCONV_URL worked in release builds.
 - Point 4 (Flatpak): network and xdg-download (already the narrowest folder form) needed; --talk-name=org.freedesktop.secrets REAL and avoidable: the Secret portal exists on KDE (kwallet ksecretd, linuxlt) and GNOME (gnome-keyring).
 - Point 5 (log masking): partly REAL. scrub_secrets (every log writer) was regex only: missed camelCase JSON keys (refreshToken, idToken, clientSecret, accessToken), JSON inside strings, header-map Debug output, meeting passcodes (?p=), sharing links (/:w:/ paths, 1drv.ms, ?e=, ?share=), authkey; the log file kept e-mail addresses, phone numbers, names and message bodies (only exports masked them; info-level lines such as signaling.rs "Call accepted (...): {body}" log reply bodies with participants' display names); the log file was created with the umask's mode (0664 on linuxlt, folder 0700).
+
+Live, linuxlt, 2026-12-01 (harness build of this branch, own XDG_CONFIG/DATA/CACHE/STATE folders under ~/ost-build-t410/xdg, OST_NO_KEYRING=1 so no keyring entry; signed in with ost-signin over CDP port 9885/9886):
+- A, only account: ost-test1 signed in -> xdg/data/OST/QtWebEngine/ost-apps held Cookies (16 cookies on login.microsoftonline.com, .microsoftonline.com, login.live.com), Local Storage, Session Storage, GPUCache; 1.8 MB data + 788 KB cache. --sign-out-test: "signed out: removed web storage .../data/OST/QtWebEngine/ost-apps" and ".../cache/OST/QtWebEngine/ost-apps" at the restart; the restarted sign-in page's new ost-apps has 0 cookies (no ESTSAUTH*), config.toml no token fields, accounts.json empty.
+- B, first account signs out while another stays (the gap fixed here): default = ost-test1, OST_PROFILE=t410b = ost-test3, each with 16 cookies. Default --sign-out-test: "signed out of this account; the others stay signed in", window quit, 1.7 s later "removed web storage" for data and cache ost-apps; ost-apps-t410b untouched (16 cookies), t410b still running and in accounts.json. Then t410b signed out: its ost-apps-t410b data and cache removed at its restart. QtWebEngine folders empty at the end.
+- Log files created 0600 (xdg/state/ost/*.log); no e-mail address, tenant name or eyJ in them.
+- Found while checking: QML console output went to stderr through Qt's default handler, not the redaction, and the calendar harness's Connections printed calendar replies (free/busy with people's addresses) in every run ("qml: CALTEST action availability ok {\"freeBusy\":{\"<address>\":...}}" in a --sign-out-test run). Fixed: Qt message handler (native.cpp) -> ost_qt_message -> redact; that Connections only with --cal-test; stderr masks people too in release builds whose stderr isn't a terminal (desktop launches: journal).
+
+Flatpak, linuxlt, 2026-12-01. The bundle came from the release workflow's dry run on this branch (run 46603048105, OST-0.4.0-dryrun16-x86_64.flatpak at 9daad72c). release.yml's flatpak job built it without the test-harness feature. Installed with --user.
+- flatpak info --show-permissions: no org.freedesktop.secrets. Session bus: Notifications, StatusNotifierWatcher, Unity, KWin, plus the KDE runtime's own names. Filesystems: xdg-download, xdg-run/pipewire-0, kdeglobals:ro. Devices: dri.
+- Sign-in as ost-test3 (ost-signin over CDP): the log says "the sign-in is sealed with the desktop's Secret portal" (KWallet's ksecretd on Plasma). ~/.var/app/.../config/teams-cli/tokens.sealed is 0600 (v/iv/ct/mac, no token text). config.toml has tokens_in_keyring = true and no token fields. The host's Secret Service has no item whose account ends in the app id.
+- Restart (flatpak kill, then run): the tokens came from the sealed file (stored sign-in, silent renewal, Trouter connected). No sign-in page appeared.
+- Download: OneDrive > 0.2.0 release checklist > Download wrote ~/Downloads/0.2.0 release checklist.loop (26 KB) from inside the sandbox, and OST showed "1 file was downloaded". The file was deleted afterwards.
+- Sign out (profile menu): the restart removed the web storage, both data and cache ost-apps. tokens.sealed now holds the empty sign-in.
+- Log file: no e-mail address, no eyJ.
+- Incident: right after the download, a click landed on the file row (the release of my context-menu click), and OST opened the Loop file's web address through the OpenURI portal. Randy's Chrome on linuxlt opened a login.microsoftonline.com page. Nothing was entered and no camera or mic was involved. I closed that window within about 15 s. BROWSER=/bin/true doesn't reach a Flatpak, because its links go through the portal.
+- Cleanup: the app was uninstalled with --user --delete-data, and ~/.var/app/io.github.RandyNorthrup.ost is gone. Still there: the per-app secret that the Secret portal keeps in KWallet for the app id (removing it needs the wallet's access prompt). An "Unlock Login Keyring" prompt is open on linuxlt (gcr-prompter started at 00:40:58, before my Flatpak run). It isn't mine, so I left it alone.
 <!-- SECTION:NOTES:END -->

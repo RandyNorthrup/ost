@@ -84,10 +84,11 @@ fn retrieve() -> Option<Vec<u8>> {
 fn derive(secret: &[u8], label: &[u8]) -> [u8; 32] {
     let mut m = HmacSha256::new_from_slice(secret).expect("HMAC takes any key length");
     m.update(label);
-    let out = m.finalize().into_bytes();
-    let mut key = [0u8; 32];
-    key.copy_from_slice(&out);
-    key
+    m.finalize()
+        .into_bytes()
+        .as_slice()
+        .try_into()
+        .expect("SHA-256 gives 32 bytes")
 }
 
 /// A profile's tokens, sealed with the portal's secret.
@@ -125,8 +126,11 @@ impl PortalStore {
     }
 
     fn seal(&self, plain: &str) -> Result<String, String> {
-        let mut iv = [0u8; 16];
-        getrandom::fill(&mut iv).map_err(|e| format!("no random numbers: {e}"))?;
+        let random = || getrandom::u64().map_err(|e| format!("no random numbers: {e}"));
+        let iv: Vec<u8> = [random()?, random()?]
+            .into_iter()
+            .flat_map(u64::to_le_bytes)
+            .collect();
         let mut ct = plain.as_bytes().to_vec();
         Aes256Ctr::new_from_slices(&self.enc, &iv)
             .map_err(|e| e.to_string())?
@@ -193,6 +197,13 @@ impl SecretStore for PortalStore {
 mod tests {
     use super::*;
 
+    /// A secret as the portal gives one: random, 64 bytes.
+    fn secret() -> Vec<u8> {
+        (0..8)
+            .flat_map(|_| getrandom::u64().unwrap().to_le_bytes())
+            .collect()
+    }
+
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ost-sealed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -202,7 +213,7 @@ mod tests {
     #[test]
     fn tokens_round_trip_sealed_in_an_owner_only_file() {
         let d = dir("trip");
-        let s = PortalStore::with_secret(&d, "teams-tokens@app", &[7u8; 64]);
+        let s = PortalStore::with_secret(&d, "teams-tokens@app", &secret());
         assert_eq!(s.get().unwrap(), None);
         s.set(r#"{"refresh_token":"SECRETrefresh"}"#).unwrap();
         let on_disk = std::fs::read_to_string(d.join(FILE_NAME)).unwrap();
@@ -231,11 +242,12 @@ mod tests {
     #[test]
     fn another_secret_profile_or_a_changed_byte_is_refused() {
         let d = dir("refuse");
-        let s = PortalStore::with_secret(&d, "teams-tokens@app", &[7u8; 64]);
+        let mine = secret();
+        let s = PortalStore::with_secret(&d, "teams-tokens@app", &mine);
         s.set("tokens").unwrap();
-        let other_secret = PortalStore::with_secret(&d, "teams-tokens@app", &[8u8; 64]);
+        let other_secret = PortalStore::with_secret(&d, "teams-tokens@app", &secret());
         assert!(other_secret.get().is_err());
-        let other_profile = PortalStore::with_secret(&d, "teams-tokens:test2@app", &[7u8; 64]);
+        let other_profile = PortalStore::with_secret(&d, "teams-tokens:test2@app", &mine);
         assert!(other_profile.get().is_err());
         // Flip one byte of the ciphertext.
         let mut v: serde_json::Value =
