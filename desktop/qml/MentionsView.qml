@@ -279,6 +279,11 @@ Rectangle {
                     Rectangle {
                         id: hcFill2
                         objectName: "mentionSave"
+                        // (Only a 48:mentions row knows whether it's saved:
+                        // an Activity row, before that stream is read or for
+                        // a personal account, has no Save, keeping its place.)
+                        readonly property bool can: !!row.modelData.record_id
+                        opacity: can ? 1 : 0; enabled: can
                         width: 24; height: 24; radius: 4
                         color: saveHover.hovered ? theme.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
@@ -331,10 +336,13 @@ Rectangle {
     }
     // More options on a card (Teams web 2026-11-30): Mark as unread or
     // Mark as read, Go to conversation, each with its icon.
+    // (An Activity row can only be marked read: no Mark as unread there.)
     function menuItems(m) {
-        return [m.unread ? { key: "read", label: qsTr("Mark as read"), icon: "glasses-20" }
-                         : { key: "unread", label: qsTr("Mark as unread"), icon: "glasses-off-20" },
-                { key: "open", label: qsTr("Go to conversation"), icon: "chat-20" }]
+        const out = []
+        if (m.unread) out.push({ key: "read", label: qsTr("Mark as read"), icon: "glasses-20" })
+        else if (m.record_id) out.push({ key: "unread", label: qsTr("Mark as unread"), icon: "glasses-off-20" })
+        out.push({ key: "open", label: qsTr("Go to conversation"), icon: "chat-20" })
+        return out
     }
     // Save this message / Unsave this message (the message's own save, as
     // the message menu's), shown at once.
