@@ -273,6 +273,7 @@ Window {
         post: true
         deliveryOptions: false
         mentionDirectory: false
+        mentionChannel: win.channelId
         channelMention: ({ id: win.channelId, name: win.channelName })
         teamMention: {
             if (!win.teamId) return null

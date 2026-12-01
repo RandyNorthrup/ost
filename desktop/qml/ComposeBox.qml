@@ -124,6 +124,50 @@ Item {
     // In a channel: the channel and its team, mentionable as Teams' channel
     // picker offers them ({id, name}; the team's id is its thread id).
     property var channelMention: null
+    // In a channel (and a channel's thread): the channel whose people @
+    // suggests (Teams' channelEntityProvider, TASK-0413). Its roster is the
+    // team's for a standard channel, the channel's own for a private or
+    // shared one (MentionsManager.getMentions); the backend gives its first
+    // members with nothing typed, else the profile service's search of it.
+    property string mentionChannel: ""
+    readonly property string mentionRoster: {
+        if (!mentionChannel) return ""
+        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        for (const t of teams) {
+            const c = (t.channels || []).find(c => c.id === mentionChannel)
+            if (!c) continue
+            if (c.channel_type === 1 || c.channel_type === 2) return c.id
+            const general = t.channels.find(c => c.general) || t.channels.find(c => c.name === "General")
+            return general ? general.id : c.id
+        }
+        return mentionChannel
+    }
+    /// The roster's people for the newest @ query asked: {key, people}.
+    property var rosterFound: ({ key: "", people: [] })
+    /// Answers already had, by roster and query (for this box's life).
+    property var rosterCache: ({})
+    readonly property string rosterKey: mentionRoster ? mentionRoster + "|" + mentionQuery.trim().toLowerCase() : ""
+    function askRoster() {
+        const key = rosterKey
+        if (!key) return
+        if (rosterCache[key]) { rosterFound = { key: key, people: rosterCache[key] }; return }
+        backend.eventsRequest("mentionPeople", "mention:" + key, JSON.stringify({ thread: mentionRoster, query: mentionQuery.trim() }))
+    }
+    Timer { id: rosterAsk; interval: 150; onTriggered: root.askRoster() }
+    Connections {
+        target: root.mentionRoster ? backend : null
+        function onEventsReply(id, json) {
+            if (id.indexOf("mention:") !== 0) return
+            const key = id.slice(8)
+            if (key.indexOf(root.mentionRoster + "|") !== 0) return
+            let v = null
+            try { v = JSON.parse(json) } catch (e) {}
+            if (!v || v.error) { if (v) console.warn("mention people unavailable:", v.error); return }
+            const people = (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
+            const cache = Object.assign({}, root.rosterCache); cache[key] = people; root.rosterCache = cache
+            if (key === root.rosterKey) root.rosterFound = { key: key, people: people }
+        }
+    }
     // Group chats offer "Add someone to the chat" in the @ picker.
     property bool canAddPeople: false
     signal addPeopleRequested()
@@ -2850,6 +2894,7 @@ Item {
         if (!ok) { mentionAt = -1; if (mentionPicker.opened) mentionPicker.close(); return }
         mentionAt = at; mentionQuery = q
         if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
+        if (root.mentionRoster) rosterAsk.restart()
         if (!mentionPicker.opened) mentionPicker.open()
         mentionPicker.current = 0
     }
@@ -2920,7 +2965,18 @@ Item {
             const q = root.mentionQuery.trim().toLowerCase()
             const fromRoster = root.mentionables.filter(p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q))
             const found = q.length >= 2 && root.mentionDirectory ? (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
+            // A channel's people (its roster thread's): the answer for what
+            // is typed, or, while that is on its way, the last answer's
+            // people who still match.
+            const matches = p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q)
+            const fromChannel = !root.mentionRoster ? [] : root.rosterFound.key === root.rosterKey ? root.rosterFound.people
+                : root.rosterFound.people.filter(matches)
             const out = []
+            // Teams lists the people first, then the team, the channel and
+            // tags (MentionsManager: users, teamsAndChannels, tags).
+            for (const p of fromRoster) out.push(p)
+            for (const p of fromChannel) if (!out.some(o => o.mri === p.mri)) out.push(p)
+            for (const p of found) if (!out.some(o => o.mri === p.mri)) out.push(p)
             // A channel's team and the channel itself (Teams' channel
             // picker): by a word of their name, or by "team" / "channel".
             const words = n => (n || "").toLowerCase().split(/\s+/)
@@ -2933,13 +2989,13 @@ Item {
             if (q) for (const g of root.tagMentions || [])
                 if (words(g.name).some(w => w.startsWith(q)) || g.name.toLowerCase().startsWith(q))
                     out.push({ kind: "tag", mri: g.id, name: g.name, mail: qsTr("%n people", "", g.count) })
-            for (const p of fromRoster) out.push(p)
-            for (const p of found) if (!out.some(o => o.mri === p.mri)) out.push(p)
             // Everyone: offered up to Teams' limit, shown disabled past it.
             if (root.everyoneId && (!q || "everyone".startsWith(q)))
                 out.push({ everyone: true, name: qsTr("Everyone"), mail: qsTr("Notify everyone in the chat"), disabled: !root.everyoneAllowed })
             const rows = out.slice(0, 20)
-            if (root.canAddAgent) rows.push({ kind: "agent", name: root.channelMention ? qsTr("Add agent to the channel") : qsTr("Add agent to the chat"), mail: "" })
+            // (In a channel only before a name is typed: Teams' channel
+            // provider adds it for an @ alone, winpc 2026-12-01.)
+            if (root.canAddAgent && !(root.mentionChannel && q)) rows.push({ kind: "agent", name: root.channelMention || root.mentionChannel ? qsTr("Add agent to the channel") : qsTr("Add agent to the chat"), mail: "" })
             if (root.canAddPeople) rows.push({ kind: "add", name: qsTr("Add someone to the chat"), mail: "" })
             // Always last (Teams): share someone's contact card.
             rows.push({ kind: "share", name: qsTr("Share someone\u2019s contact info"), mail: "" })
@@ -3072,6 +3128,10 @@ Item {
     function clearForTest() { input.clear(); mentionAt = -1; mentionPicker.close() }
     function mentionForTest(text) { input.insert(input.cursorPosition, text); input.cursorPosition = input.length }
     function pickMentionForTest(n) { mentionPicker.current = n || 0; mentionPicker.pick() }
+    /// The @ picker's rows as shown ("kind: name / second line"), [] closed.
+    function mentionRowsForTest() {
+        return mentionPicker.opened ? mentionPicker.people.map(p => (p.kind || (p.everyone ? "everyone" : "person")) + ": " + p.name + (p.mail ? " / " + p.mail : "")) : []
+    }
 
     function deliveryForTest() { deliveryPopup.anchorItem = sideTools; deliveryPopup.open() }
     function plusForTest() {

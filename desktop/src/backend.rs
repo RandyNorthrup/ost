@@ -8014,7 +8014,8 @@ fn unread_to_check() -> &'static std::sync::Mutex<HashSet<String>> {
 
 /// Messages deleted from this app since it started. Teams shows its
 /// "This message has been deleted" placeholder only to the person who just
-/// deleted it; once reloaded, deleted messages are simply gone.
+/// deleted it; once reloaded, deleted messages are simply gone (from a chat:
+/// a posts channel keeps everyone's as tombstones, `channel_keeps_tombstones`).
 fn deleted_here() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
     static SET: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
     SET.get_or_init(Default::default)
@@ -9425,6 +9426,13 @@ const THREAD_OLDER_PAGES: usize = 4;
 
 /// A thread window's key names a channel post's thread
 /// (`<channel>;messageid=<post>`), not a whole chat or channel (`win:…`).
+/// Whether a channel's list keeps everyone's deleted messages as Teams'
+/// tombstones: a posts channel does (TASK-0410); a threads channel is
+/// shown as a chat, which keeps only yours deleted here, and so is a chat.
+fn channel_keeps_tombstones(channel: &str, threads: bool) -> bool {
+    !threads && (channel.ends_with("@thread.tacv2") || channel.ends_with("@thread.skype"))
+}
+
 fn is_post_thread(key: &str) -> bool {
     !key.starts_with("win:") && key.contains(";messageid=")
 }
@@ -9538,8 +9546,12 @@ fn older_pages() -> &'static std::sync::Mutex<HashMap<String, OlderPages>> {
 
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
+/// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
+/// list shows "This message has been deleted." for each, TASK-0410); a
+/// chat, and a threads channel shown as one, keep only those deleted here.
 async fn load_messages(
     chat_id: String,
+    tombstones: bool,
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
     let client = TeamsClient::new().await?;
     let known = read_at_open().lock().unwrap().get(&chat_id).copied();
@@ -9578,7 +9590,7 @@ async fn load_messages(
         )
     };
     api::messages::mark_first_unread(&mut timeline, opened_at);
-    {
+    if !tombstones {
         let here = deleted_here().lock().unwrap();
         timeline.retain(|m| !m.deleted || here.contains(&m.id));
     }
@@ -22177,6 +22189,7 @@ impl qobject::Backend {
                         }
                     }
                 }
+                let was_threads = this.channel_is_threads(&channel);
                 this.as_mut()
                     .rust_mut()
                     .channel_layouts
@@ -22185,6 +22198,13 @@ impl qobject::Backend {
                     tracing::info!(%modality, "channel layout from the chat service");
                     this.as_mut()
                         .set_teams_json(QString::from(teams.to_string().as_str()));
+                }
+                // The list was loaded for the other layout: a posts
+                // channel keeps its tombstones, a threads channel doesn't.
+                if was_threads != this.channel_is_threads(&channel)
+                    && this.rust().current_chat_id.to_string() == channel
+                {
+                    this.as_mut().reload_messages();
                 }
             });
         });
@@ -23456,10 +23476,12 @@ impl qobject::Backend {
 
     /// Load a thread window's post and replies again.
     fn reload_thread_window(self: Pin<&mut Self>, thread: String) {
-        // (A posts channel's thread keeps its tombstones; a threads
-        // channel's thread is shown as a chat, which doesn't.)
-        let tombstones =
-            is_post_thread(&thread) && !self.channel_is_threads(window_channel(&thread));
+        // (A posts channel's thread, and the channel in a window of its
+        // own, keep their tombstones; a threads channel's thread is shown
+        // as a chat, which doesn't.)
+        let channel = window_channel(&thread);
+        let tombstones = (is_post_thread(&thread) || channel == window_conversation(&thread))
+            && channel_keeps_tombstones(channel, self.channel_is_threads(channel));
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = load_thread(&thread, tombstones).await;
@@ -25148,10 +25170,11 @@ impl qobject::Backend {
         if chat_id.is_empty() {
             return;
         }
+        let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id).await;
+            let result = load_messages(chat_id, tombstones).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             let _ = qt.queue(move |mut this| {
                 // Ignore a late answer for a chat the user has already left.
@@ -30744,6 +30767,14 @@ impl qobject::Backend {
                         anyhow::ensure!(thread.starts_with("19:") && !thread.ends_with("@thread.tacv2"), "Not a chat");
                         let text = retry_throttled(|| members_with_presence(&thread)).await?;
                         Ok(serde_json::from_str(&text)?)
+                    }
+                    // The people a channel's @ suggests (TASK-0413): its
+                    // roster thread's first members with nothing typed,
+                    // else the profile service's search of it.
+                    "mentionPeople" => {
+                        let (thread, query) = (s("thread"), s("query"));
+                        let people = retry_throttled(|| api::channels::mention_people(&client, &thread, &query)).await?;
+                        Ok(json!({ "thread": thread, "query": query, "people": people }))
                     }
                     // A recording's 126 x 72 thumbnail (Teams' Graph
                     // `drives/{d}/items/{i}/thumbnails/0/c126x72/content`),
@@ -36762,7 +36793,9 @@ mod toast_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{chat_muted, is_post_thread, photo_target, should_notify};
+    use super::{
+        channel_keeps_tombstones, chat_muted, is_post_thread, photo_target, should_notify,
+    };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
 
@@ -36774,6 +36807,17 @@ mod tests {
         assert!(!is_post_thread("win:19:G@thread.tacv2"));
         assert!(!is_post_thread("win:19:c@unq.gbl.spaces"));
         assert!(!is_post_thread("19:c@unq.gbl.spaces"));
+    }
+
+    /// A posts channel's list keeps its tombstones (TASK-0410); a threads
+    /// channel and chats don't.
+    #[test]
+    fn posts_channels_keep_tombstones() {
+        assert!(channel_keeps_tombstones("19:G@thread.tacv2", false));
+        assert!(channel_keeps_tombstones("19:old@thread.skype", false));
+        assert!(!channel_keeps_tombstones("19:T@thread.tacv2", true));
+        assert!(!channel_keeps_tombstones("19:group@thread.v2", false));
+        assert!(!channel_keeps_tombstones("19:a_b@unq.gbl.spaces", false));
     }
 
     const OID: &str = "4287e791-1b98-4963-8b94-281c50472683";

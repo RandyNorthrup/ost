@@ -428,6 +428,12 @@ Item {
             readonly property bool live: !!liveStart
             readonly property string meetingTitle: !meeting ? "" : (post.meeting_title || qsTr("Meeting in \"%1\"").arg(root.channelName))
             readonly property string subjectText: meeting ? meetingTitle + (live ? "" : " ended") : (post && post.subject ? post.subject : "")
+            // A deleted post keeps its picture, name and time; Teams' tombstone
+            // takes its subject, text and reactions (message-tombstone, winpc
+            // 2026-12-01): the 20 px trash can 18 in and 76 down (#616161),
+            // the italic "This message has been deleted." 58 in beside it, in
+            // a 44 row under the header; the post ends 108 down.
+            readonly property bool tomb: !!post && post.deleted === true && !meeting
             // Picking messages: the post's content moves 32 in.
             readonly property real sx: root.selecting ? 32 : 0
             x: root.compact ? 30 : (list.width - width) / 2
@@ -442,7 +448,7 @@ Item {
                 // The post
                 Item {
                     width: parent.width
-                    height: !card.post ? 44 : postEdit.active ? (postEdit.item ? postEdit.item.height : 0) + 8 : root.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + postActions.extra + 51
+                    height: !card.post ? 44 : postEdit.active ? (postEdit.item ? postEdit.item.height : 0) + 8 : card.tomb ? postBody.y + postBody.height + 12 : root.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + postActions.extra + 51
                     readonly property var mark: postEdit.active ? null : root.highlight(card.post)
                     // Teams' indicator bar: 4 x 32 at (4, 16), rounded 2.
                     Rectangle {
@@ -521,7 +527,7 @@ Item {
                     // (18/25.7 semibold, 16 under it).
                     Column {
                         id: postHead
-                        visible: !!card.post && !postEdit.active
+                        visible: !!card.post && !postEdit.active && !card.tomb
                         x: 18 + card.sx; y: 64; width: card.width - 36 - card.sx
                         readonly property var ann: card.post ? card.post.announcement || null : null
                         // A picture banner: the card's width less 32, Teams'
@@ -605,7 +611,7 @@ Item {
                         readonly property real full: contentH
                         onFullChanged: if (card.post) root.seeMoreFull[card.post.id] = full
                         visible: postText.visible
-                        x: 18 + card.sx; y: 64 + postHead.height; width: card.width - 36 - card.sx
+                        x: (card.tomb ? 58 : 18) + card.sx; y: card.tomb ? 76 : 64 + postHead.height; width: card.width - 18 - x
                         height: card.meeting ? 0 : !cut ? contentH : (open ? contentH : limit) + 20
                         Item {
                             width: parent.width
@@ -661,10 +667,14 @@ Item {
                         host: root.host
                         maxWidth: card.width - 36
                     }
+                    FluentIcon {
+                        visible: card.tomb && !postEdit.active
+                        x: 18 + card.sx; y: 76; size: 20; name: "delete-20"; color: theme.textSecondary
+                    }
                     // Teams' reaction summary, 17 under the body; posts show the
                     // add button even with no reactions.
                     ReactionSummary {
-                        visible: !!card.post && !postEdit.active && !root.selecting
+                        visible: !!card.post && !postEdit.active && !root.selecting && !card.tomb
                         x: 18; y: postBody.y + postBody.height + postActions.extra + 17
                         host: root.host
                         messageId: card.post ? card.post.id : ""
@@ -696,7 +706,8 @@ Item {
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
-                        enabled: !!card.post && !!root.host && !root.selecting
+                        // (No menu on a tombstone, as Teams.)
+                        enabled: !!card.post && !!root.host && !root.selecting && !card.tomb
                         onTapped: point => root.host.openMessageMenu(card.post, card, true, point.position.x, point.position.y, "post")
                     }
                 }
@@ -831,8 +842,15 @@ Item {
                                 // before (measured on Teams on the web,
                                 // 2026-11-27). The first reply shown always
                                 // has its header (Teams' summary view).
-                                readonly property bool grouped: index > 0 && !!root.host
+                                readonly property bool grouped: index > 0 && !!root.host && !tomb
                                     && root.host.replyAttached(card.replies, card.replies.length - card.shown.length + index)
+                                // A deleted reply is only Teams' tombstone
+                                // (message-tombstone, winpc 2026-12-01): its
+                                // italic "This message has been deleted." 48
+                                // in and 1 under the reply's top (5 into a 30
+                                // row), with no picture, name or time; the
+                                // next reply 38 under it.
+                                readonly property bool tomb: modelData.deleted === true && !editing
                                 // A grouped reply keeps its status bar
                                 // (Teams' header row holds only that for a
                                 // "bottom" reply): "Edited" on a line of its
@@ -840,22 +858,23 @@ Item {
                                 readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
                                 // (And its Saved and reminder icons.)
                                 readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
-                                readonly property real headH: grouped ? (groupedStatus ? 20 : 0) : root.compact ? 34.2 : 20
+                                readonly property real headH: tomb ? 1 : grouped ? (groupedStatus ? 20 : 0) : root.compact ? 34.2 : 20
                                 width: card.width
                                 // Editing, Teams' compose spans the card in the reply's
                                 // place, from the line above it.
                                 height: editing ? (repEdit.item ? repEdit.item.height : 0) - 7.4 + 11.4
+                                    : tomb ? headH + repBody.height + 17
                                     : headH + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + 16
                                 z: repHover.hovered || repBar.hovered ? 2 : 1
                                 // A reply's indicator bar: 4 x 20 beside its avatar.
                                 Rectangle {
-                                    readonly property var mark: rep.editing || rep.grouped ? null : root.highlight(rep.modelData)
+                                    readonly property var mark: rep.editing || rep.grouped || rep.tomb ? null : root.highlight(rep.modelData)
                                     visible: !!mark
                                     x: 4; y: 0; width: 4; height: 20; radius: 2
                                     color: mark ? mark.color : "transparent"
                                 }
                                 Avatar {
-                                    visible: !rep.editing && !rep.grouped
+                                    visible: !rep.editing && !rep.grouped && !rep.tomb
                                     x: 18; y: 0; size: 20
                                     name: rep.modelData.sender; photoId: rep.modelData.sender_mri + (rep.modelData.sender_app ? "#" + rep.modelData.sender_app : "")
                                     presence: rep.modelData.sender_app ? "" : root.presenceOf(rep.modelData.sender_mri)
@@ -868,7 +887,7 @@ Item {
                                     MessageStatusIcons { y: -1; message: rep.modelData }
                                 }
                                 Text {
-                                    visible: !rep.editing && !rep.grouped
+                                    visible: !rep.editing && !rep.grouped && !rep.tomb
                                     x: 50; y: root.compact ? 0 : 1.4
                                     text: rep.modelData.sender; font.family: theme.font; font.pixelSize: theme.small; color: theme.text
                                     HoverHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
@@ -892,7 +911,7 @@ Item {
                                     readonly property real full: contentH
                                     onFullChanged: root.seeMoreFull[rep.modelData.id] = full
                                     visible: !rep.editing
-                                    x: 50; y: rep.headH; width: card.width - 70
+                                    x: rep.tomb ? 48 : 50; y: rep.headH; width: card.width - 20 - x
                                     height: !cut ? contentH : (open ? contentH : limit) + 20
                                     Item {
                                         width: parent.width
@@ -954,7 +973,8 @@ Item {
                                 }
                                 TapHandler {
                                     acceptedButtons: Qt.RightButton
-                                    enabled: !!root.host
+                                    // (No menu on a tombstone, as Teams.)
+                                    enabled: !!root.host && !rep.tomb
                                     onTapped: point => root.host.openMessageMenu(rep.modelData, rep, true, point.position.x, point.position.y, "reply")
                                 }
                             }

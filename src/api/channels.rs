@@ -2120,6 +2120,73 @@ pub async fn profile_search(
         .collect())
 }
 
+/// How many people Teams' channel @ suggests before anything is typed
+/// (MentionsManagerUsers' zero state: getFilteredThreadMembers(…, 10)).
+pub const MENTION_ZERO_STATE: usize = 10;
+/// How many people Teams' channel @ search asks the profile service for
+/// (defaultNumberOfTopResultsFromUps, 15 on winpc 2026-12-01).
+pub const MENTION_SEARCH_TOP: u32 = 15;
+
+/// The people a channel's @ suggests (Teams' channelEntityProvider →
+/// MentionsManager.getMentions): its roster thread is the team's (a
+/// standard channel) or the channel's own (private and shared). With
+/// nothing typed after "@", the thread's first members; with a name, the
+/// user profile service's search of that thread (guests included). Never
+/// you, never bots; by name, as Teams sorts them (`TS`, localeCompare).
+/// [{mri, name, mail}].
+pub async fn mention_people(
+    client: &TeamsClient,
+    roster_thread: &str,
+    query: &str,
+) -> Result<Vec<serde_json::Value>> {
+    anyhow::ensure!(
+        roster_thread.starts_with("19:")
+            && (roster_thread.ends_with("@thread.tacv2")
+                || roster_thread.ends_with("@thread.skype")),
+        "Not a channel"
+    );
+    let me = client.self_mri().unwrap_or_default();
+    let query = query.trim();
+    let mut people: Vec<(String, String, String)> = if query.is_empty() {
+        let mris: Vec<String> = thread_members_in_order(client, roster_thread, 100)
+            .await?
+            .into_iter()
+            .filter(|m| is_person_mri(m) && !m.eq_ignore_ascii_case(&me))
+            .take(MENTION_ZERO_STATE)
+            .collect();
+        super::directory::short_profile_records(client, &mris)
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| {
+                Some((
+                    r["mri"].as_str()?.to_string(),
+                    r["displayName"].as_str().unwrap_or_default().to_string(),
+                    r["email"].as_str().unwrap_or_default().to_string(),
+                ))
+            })
+            .collect()
+    } else {
+        profile_search(client, roster_thread, query, MENTION_SEARCH_TOP, true)
+            .await?
+            .into_iter()
+            .filter(|p| is_person_mri(&p.mri) && !p.mri.eq_ignore_ascii_case(&me))
+            .map(|p| (p.mri, p.name, p.mail))
+            .collect()
+    };
+    sort_mention_people(&mut people);
+    Ok(people
+        .into_iter()
+        .map(|(mri, name, mail)| serde_json::json!({ "mri": mri, "name": name, "mail": mail }))
+        .collect())
+}
+
+/// Teams' last @ suggestion sort: by display name, case-insensitively (as
+/// localeCompare); a stable sort, so equal names keep the service's order.
+pub fn sort_mention_people(people: &mut [(String, String, String)]) {
+    people.sort_by_key(|p| p.1.to_lowercase());
+}
+
 /// The members body for adding and removing moderators: added ones
 /// `{id, isModerator: true, expiration: 0}`, removed ones `{id,
 /// isModerator: false}` (Teams' channel-thread roster update, no role).
@@ -3025,6 +3092,22 @@ mod tests {
             kind: "message".into(),
             ..Default::default()
         }
+    }
+
+    /// Teams' channel @ suggestions come by name: the profile service
+    /// answered "@OST" in OST Test Team with OST Test 3 before OST Test 2,
+    /// and Teams listed OST Test 2 first (winpc, 2026-12-01).
+    #[test]
+    fn mention_people_sort_by_name_as_teams() {
+        let p = |m: &str, n: &str| (m.to_string(), n.to_string(), String::new());
+        let mut people = vec![
+            p("8:orgid:3", "OST Test 3"),
+            p("8:orgid:2", "OST Test 2"),
+            p("8:orgid:a", "ost alpha"),
+        ];
+        super::sort_mention_people(&mut people);
+        let names: Vec<&str> = people.iter().map(|x| x.1.as_str()).collect();
+        assert_eq!(names, ["ost alpha", "OST Test 2", "OST Test 3"]);
     }
 
     #[test]

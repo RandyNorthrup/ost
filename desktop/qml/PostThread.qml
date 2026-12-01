@@ -1057,6 +1057,7 @@ Item {
         placeholder: qsTr("Reply in thread")
         deliveryOptions: false
         mentionDirectory: false
+        mentionChannel: win.channelId
         channelMention: ({ id: win.channelId, name: win.channelName })
         canAddAgent: true
         onAddAgentRequested: agentStoreRequested(win.channelId)

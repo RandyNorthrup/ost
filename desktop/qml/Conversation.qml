@@ -6210,7 +6210,11 @@ Rectangle {
         deliveryOptions: !root.isChannel
         // Teams suggests only the members in group chats and channels.
         mentionDirectory: !root.isGroup && !root.isChannel
-        everyoneId: root.isGroup ? root.chatId : ""
+        // (Not in a channel's thread shown as a chat: Teams' channel @ has no
+        // Everyone.)
+        everyoneId: root.isGroup && !root.threadChannel ? root.chatId : ""
+        // A channel's people (its roster's), in the channel and its threads.
+        mentionChannel: root.isChannel ? root.chatId : root.threadChannel
         channelMention: root.isChannel ? { id: root.chatId, name: root.chatName } : null
         // (Not in a channel's thread shown as a chat: it has no chat roster.)
         canAddPeople: root.isGroup && !root.isChannel && !root.threadChannel
@@ -6231,7 +6235,9 @@ Rectangle {
         readonly property var roster: root.chatMembers
         memberCount: roster.length
         meetingChat: root.isMeetingChat
-        mentionables: roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
+        // (A channel's thread suggests the channel's people, mentionChannel: never
+        // the members of whatever chat is selected.)
+        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
         onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); root.posting = false; if (root.draftChat) backend.setDraft(root.draftChat, "") }

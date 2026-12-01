@@ -9540,6 +9540,122 @@ Window {
         }
     }
 
+    // --tombstone-seed (test setup for TASK-0410's side-by-side check, from
+    // a test account): in OST Test Team > General, posts "OST TEST 410 …"
+    // twice, replies to the second, then deletes both posts; logs SEED and
+    // quits.
+    Timer {
+        running: Qt.application.arguments.indexOf("--tombstone-seed") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        interval: 3000; repeat: true
+        property int step: 0
+        property var a: null
+        property var b: null
+        onTriggered: {
+            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const ch = team ? team.channels.find(c => c.general) : null
+            if (!ch) { console.warn("SEED no channel"); Qt.quit(); return }
+            const p = t => "<p>" + t + "</p>"
+            const mine = t => JSON.parse(backend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id))).pop() || null
+            if (step > 70) { console.warn("SEED timed out"); Qt.quit(); return }
+            if (step === 0) backend.selectChat(ch.id, ch.name)
+            else if (step === 2) backend.sendChannelPost(ch.id, p("OST TEST 410 post deleted with no replies"), "[]", "")
+            else if (step === 3) backend.sendChannelPost(ch.id, p("OST TEST 410 post deleted after a reply"), "[]", "")
+            else if (step >= 4 && step < 30) {
+                a = mine("OST TEST 410 post deleted with no replies"); b = mine("OST TEST 410 post deleted after a reply")
+                console.warn("SEED posts", JSON.stringify([a && a.id, b && b.id]))
+                if (a && b) { backend.sendThreadReply(ch.id, b.id, p("OST TEST 410 reply under a deleted post"), "[]", "", false); step = 30 }
+            } else if (step >= 31 && step < 50) {
+                const r = mine("OST TEST 410 reply under a deleted post")
+                console.warn("SEED reply", JSON.stringify(r && [r.id, r.root_id]))
+                if (r) { backend.deleteMessage(a.id); backend.deleteMessage(b.id); step = 50 }
+            } else if (step === 54) {
+                const all = JSON.parse(backend.messagesJson || "[]").filter(m => m.id === a.id || m.id === b.id)
+                console.warn("SEED deleted", JSON.stringify(all.map(m => [m.id, !!m.deleted])))
+                Qt.quit(); return
+            }
+            step++
+        }
+    }
+
+    // --tombstone-mention-test --shots=<dir> (TASK-0410, TASK-0413): OST
+    // Test Team > General's posts with tombstones (TOMB lines; pictures
+    // tomb-<post id>), then the @ picker's rows (MENTION lines; pictures
+    // at-<where>-<bare|OST>) in the posts channel's compose, Activity's post
+    // view, a Followed thread's post view, the threads channel "OST threads
+    // test" and its thread shown as a chat. Nothing is sent.
+    Timer {
+        running: Qt.application.arguments.indexOf("--tombstone-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        interval: 2500; repeat: true
+        property int step: 0
+        property int waited: 0
+        property var tombs: []
+        property string designRoot: ""
+        property string threadsRoot: ""
+        onTriggered: {
+            const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8) + "/"
+            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
+            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const general = team ? team.channels.find(c => c.general) : null
+            const threads = team ? team.channels.find(c => c.name === "OST threads test") : null
+            if (!general) { console.warn("TOMB no channel"); Qt.quit(); return }
+            const rows = (where, c) => console.warn("MENTION", where, JSON.stringify(c ? c.mentionRowsForTest() : null), "roster", c ? c.mentionRoster : "")
+            // (Each compose: "@", then "@OST", then cleared.)
+            const atSteps = (base, where, c, before) => {
+                if (step === base) { if (before) before(); return true }
+                if (step === base + 1) { c.clearForTest(); c.focusEditor(); c.mentionForTest("@"); return true }
+                if (step === base + 2) { rows(where + " bare", c); shot("at-" + where + "-bare"); c.mentionForTest("OST"); return true }
+                if (step === base + 3) { rows(where + " OST", c); shot("at-" + where + "-OST"); c.clearForTest(); return true }
+                return false
+            }
+            if (step === 0) { rail.current = "chat"; backend.selectChat(general.id, general.name); step++; return }
+            if (step === 1) {
+                const cp = conversation.channelPostsForTest()
+                if (cp.posts.length === 0 && waited++ < 12) return
+                tombs = cp.posts.filter(g => (g.post && g.post.deleted) || g.replies.some(r => r.deleted))
+                const design = cp.posts.find(g => g.post && g.post.scheduled_meeting && /Design review/.test(g.post.scheduled_meeting.title || ""))
+                designRoot = design ? design.id : (tombs.length ? tombs[0].id : "")
+                console.warn("TOMB posts", cp.posts.length, "with tombstones", tombs.length, "design", designRoot)
+                step = 100; return
+            }
+            if (step >= 100 && step < 100 + 2 * tombs.length) {
+                const i = Math.floor((step - 100) / 2), g = tombs[i]
+                const cp = conversation.channelPostsForTest()
+                if ((step - 100) % 2 === 0) {
+                    const r = cp.repliesForTest(g.id)
+                    console.warn("TOMB", g.id, JSON.stringify({ post: g.post ? [g.post.sender, !!g.post.deleted, (g.post.text || "").slice(0, 40)] : null, replies: g.replies.map(x => [x.sender, !!x.deleted, (x.text || "").slice(0, 30)]), line: r.line }))
+                } else shot("tomb-" + g.id)
+                step++; return
+            }
+            if (step >= 100 && step < 200) { step = 200; return }
+            // The posts channel's compose (Post in channel).
+            if (atSteps(200, "posts", conversation.composeForTest(), () => { conversation.posting = true })) { step++; return }
+            if (step === 204) { conversation.posting = false; step = 210; return }
+            // Activity's post view of the Design review post.
+            if (atSteps(210, "activity", activityPostView.composeForTest(), () => {
+                rail.current = "activity"; activityView.selectedId = "t410"
+                window.activityPost = window.activityPostOf({ thread_id: general.id, reply_chain: designRoot, message_id: designRoot })
+            })) { step++; return }
+            // A Followed thread's post view.
+            if (atSteps(214, "followed", followedPost.composeForTest(), () => {
+                window.activityPost = null; activityView.selectedId = ""; rail.current = "chat"; chatList.quickOpen = "followed"
+                quickView.threadPick = { thread_id: general.id, reply_chain: designRoot, channel: true }
+            })) { step++; return }
+            if (step === 218) { quickView.threadPick = null; chatList.quickOpen = ""; if (!threads) { Qt.quit(); return } backend.selectChat(threads.id, threads.name); step = 220; waited = 0; return }
+            // The threads channel's compose, then its thread as a chat.
+            if (atSteps(220, "threads", conversation.composeForTest(), null)) { step++; return }
+            if (step === 224) {
+                const roots = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.root_id || m.root_id === m.id)
+                threadsRoot = roots.length ? roots[roots.length - 1].id : ""
+                chatList.quickOpen = "followed"
+                quickView.threadPick = { thread_id: threads.id, reply_chain: threadsRoot, channel: true }
+                step = 225; return
+            }
+            if (atSteps(225, "threads-thread", followedChat.composeForTest(), null)) { step++; return }
+            if (step === 229) { quickView.threadPick = null; chatList.quickOpen = ""; Qt.quit() }
+            step++
+        }
+    }
+
     // --settings-search-test: Settings ▸ Find in Settings (TASK-0401).
     // Teams' queries (meeting controls, voicemail, theme, caption, noise)
     // as SEARCH lines with the rows' geometry, a pick (the page, the
