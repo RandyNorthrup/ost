@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t406'
 created_date: '2026-11-30T05:46:00Z'
-updated_date: '2026-11-30T08:47:00Z'
+updated_date: '2026-12-01T04:24:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -52,6 +52,8 @@ Built so far: ProfileCard.qml (availability with 'Free at' and work hours from g
   - Org General: 12 AddMember/DeleteMember messages, no posts, welcome "Welcome to the Secure Coast Network Solutions team!" / "Secure Coast Network Solutions" (Teams the same; the title line 336 below the header in both).
   - OST test channel 2 / General: post and reply pictures carry Away/Available/Offline badges and Reply in thread yours (Teams the same).
 - "Free on 11/30" (the Sunday case) is covered by the unit test; it shows live only on a non-working day.
+
+- Harness pictures now go to `--people-shots=<prefix>` (no positional shot path), so the flag no longer touches the shared shot-timer line in Main.qml that every PR edits.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
