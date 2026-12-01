@@ -112,6 +112,12 @@ OST Test 2's feeds, compared item by item with Teams on winpc
   same header (its subtitle the thread's first message) with the "Send
   to: thread only" compose, as Followed threads does.
 - Go to channel opens Chat on the channel, scrolled to the post.
+- The thread's data: a posts channel's reply chain keeps everyone's
+  deleted messages (the chat service gives them with `deletetime` and no
+  content) for those tombstones; a threads channel's thread, shown as a
+  chat, drops them as a chat does. A message stored twice with the same
+  sender and `clientmessageid` (a retried send) shows once, as Teams keys
+  messages by clientmessageid.
 
 ## The feed's header, filter and calls (Teams web as ost-test1, 2026-11-27)
 
