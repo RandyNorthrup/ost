@@ -641,8 +641,11 @@ Rectangle {
     property var windowMeeting: null
     // Its members (with presence) the same way: the roster count, @mentions,
     // urgent messages.
-    readonly property var chatMembers: popout ? windowMembers
+    readonly property var chatMembers: popout || ownRoster ? windowMembers
         : backend.chatMembersJson ? JSON.parse(backend.chatMembersJson) : []
+    /// Not the selected chat's conversation (Activity's thread): it doesn't
+    /// take the selected chat's roster (or its external-chat limits).
+    property bool ownRoster: false
     property var windowMembers: []
     function loadWindowChat() {
         windowMeeting = null; windowMembers = []
