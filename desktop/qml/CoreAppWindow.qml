@@ -71,7 +71,7 @@ Window {
     // come back here) and its events under "calwin:<token>" in the
     // backend's calendar_windows_json.
     readonly property int calendarToken: app === "calendar" ? CalPlace.newToken() : 0
-    readonly property string calendarKey: "calwin:" + calendarToken
+    readonly property string calendarKey: CalPlace.windowKey(calendarToken)
     readonly property var calendarEvents: {
         if (app !== "calendar") return []
         const all = backend.calendarWindowsJson ? JSON.parse(backend.calendarWindowsJson) : {}
@@ -92,7 +92,7 @@ Window {
     }
     onClosing: {
         closeShown()
-        if (calendarToken) { CalPlace.forget(calendarToken); backend.closeCalendarWindow(calendarKey) }
+        if (calendarToken) backend.closeCalendarWindow(calendarKey)
     }
 
     readonly property Item titleRowForTest: titleRow
@@ -255,8 +255,8 @@ Window {
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 // Its actions are marked as this window's, so their answers
                 // come back here (calendar_place.mjs).
-                onCalendarAction: (op, args) => { CalPlace.asked(op, win.calendarToken); backend.calendarAction(op, args) }
-                onJoinWithId: (id, pass) => { CalPlace.asked("joinById", win.calendarToken); backend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass })) }
+                onCalendarAction: (op, args) => backend.calendarAction(op, CalPlace.tag(args, win.calendarKey))
+                onJoinWithId: (id, pass) => backend.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
                 onRangeChanged: (s, e) => backend.loadCalendarWindow(win.calendarKey, s, e)
                 onSearchPeople: q => backend.searchPeople(q)
                 onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
@@ -313,6 +313,9 @@ Window {
     function eventsForTest() { return eventsLoader.item }
     function oneDriveForTest() { return oneDriveLoader.item }
     function calendarForTest() { return calendarLoader.item }
+    /// The Calendar window's calendar (a channel meeting's tab settings saved
+    /// in the main window reload its form's tabs).
+    readonly property var calendar: calendarLoader.item
 
     // Teams' picture viewer for this window's chat (its messages' pictures
     // and a personal chat's Photos tab), as the main window's.

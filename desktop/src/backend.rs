@@ -701,6 +701,10 @@ pub mod qobject {
         /// {key: [events]}. Each keeps its own range, apart from the main
         /// window's calendar_json (TASK-0414).
         #[qproperty(QString, calendar_windows_json)]
+        /// While calendar_action_done is being delivered: the calendar that
+        /// asked for that action (its args' "_from", e.g. a Calendar
+        /// window's key), "" for the main window's calendar (TASK-0414).
+        #[qproperty(QString, calendar_action_from)]
         /// Scheduled meetings that started (Teams' live meeting join bar):
         /// [{threadId, callId, subject, joinUrl, start, end}].
         #[qproperty(QString, live_meetings_json)]
@@ -4398,6 +4402,7 @@ pub struct BackendRust {
     calls_json: QString,
     calendar_json: QString,
     calendar_windows_json: QString,
+    calendar_action_from: QString,
     live_meetings_json: QString,
     live_meeting_rosters_json: QString,
     people_json: QString,
@@ -33379,8 +33384,15 @@ impl qobject::Backend {
 
     pub fn calendar_action(mut self: Pin<&mut Self>, op: &QString, args_json: &QString) {
         let op = op.to_string();
-        let args: serde_json::Value =
+        let mut args: serde_json::Value =
             serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
+        // Which calendar asked (a Calendar window's key; none for the main
+        // window's): taken out of the args, named again with the answer.
+        let from = args
+            .as_object_mut()
+            .and_then(|o| o.remove("_from"))
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
         let me = api::calendar::Me {
             name: self.rust().user_name.to_string(),
             mail: self.rust().user_mail.to_string(),
@@ -33803,7 +33815,10 @@ impl qobject::Backend {
                     this.as_mut().toast(&tr("Event was successfully removed"), "success");
                 }
                 tracing::info!(op = %op2, ok = error.is_empty(), "calendar action");
+                this.as_mut()
+                    .set_calendar_action_from(QString::from(from.as_str()));
                 this.as_mut().calendar_action_done(QString::from(op2.as_str()), QString::from(text.as_str()), QString::from(error.as_str()));
+                this.as_mut().set_calendar_action_from(QString::default());
             });
         });
     }
