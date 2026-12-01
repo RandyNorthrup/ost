@@ -175,6 +175,12 @@ Item {
             readonly property string replyPostId: postId
             width: parent ? parent.width : 0
             placeholder: qsTr("Reply in thread")
+            // Link previews as the channel's own box: Optional connected
+            // experiences on and the messaging policy allowing them.
+            previewsAllowed: {
+                const st = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}
+                return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !backend.urlPreviewsBlocked
+            }
             chatId: channel
             chatTitle: channelTitle
             // (As the post view's reply box: no delivery options, schedule,
