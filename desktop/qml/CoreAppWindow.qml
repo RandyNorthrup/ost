@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import "calendar_place.mjs" as CalPlace
 
 // One of Teams' own apps in a window of its own: the app bar menu's "Open
 // in new window" on Chat, Teams, Activity, Calls or Events (Teams' ECS
@@ -14,9 +15,16 @@ import QtQuick.Window
 // - OneDrive (Teams pops it out as a platform app with a personal tab,
 //   TASK-0402): the whole app, its own place apart from the main window's;
 //   at 946 wide it has no left pane (OneDrive's shows from 1024).
+// - Calendar (Teams offers it through Calendar's own app bar action, not
+//   the core pop-outs; TASK-0414): the whole calendar, its own range,
+//   forms and answers apart from the main window's calendar
+//   (calendar_place.mjs); a meeting it joins, its chat, Meet now and the
+//   like go to the main window as Teams' do. At 946 wide its pane folds
+//   and the toolbar narrows as the main window's would.
 Window {
     id: win
-    /// The app: "chat", "activity", "calls", "events" or "onedrive".
+    /// The app: "chat", "activity", "calls", "events", "onedrive" or
+    /// "calendar".
     property string app: "chat"
     /// OneDrive's For you offers Summarize (Copilot on for you).
     property bool copilotOn: false
@@ -59,6 +67,22 @@ Window {
 
     readonly property bool isChannel: chatId.endsWith("@thread.tacv2")
     function closeShown() { if (!chatId) return; if (isChannel) backend.closeChannelWindow(chatId); else backend.closeChatWindow(chatId) }
+    // The Calendar window: its calendar's token (whose actions' answers
+    // come back here) and its events under "calwin:<token>" in the
+    // backend's calendar_windows_json.
+    readonly property int calendarToken: app === "calendar" ? CalPlace.newToken() : 0
+    readonly property string calendarKey: "calwin:" + calendarToken
+    readonly property var calendarEvents: {
+        if (app !== "calendar") return []
+        const all = backend.calendarWindowsJson ? JSON.parse(backend.calendarWindowsJson) : {}
+        return all[calendarKey] || []
+    }
+    /// An answer to one of this window's calendar actions (Main routes
+    /// backend.calendarActionDone here when calendar_place.mjs says so).
+    function calendarActionDone(op, result, error) {
+        const v = calendarLoader.item
+        if (v) v.actionDone(op, result, error)
+    }
     function showChat(id, name) {
         if (id === chatId) return
         closeShown()
@@ -66,7 +90,10 @@ Window {
         if (!id) return
         if (isChannel) backend.openChannelWindow(id); else backend.openChatWindow(id)
     }
-    onClosing: closeShown()
+    onClosing: {
+        closeShown()
+        if (calendarToken) { CalPlace.forget(calendarToken); backend.closeCalendarWindow(calendarKey) }
+    }
 
     readonly property Item titleRowForTest: titleRow
     ChildWindowTitleBar {
@@ -218,6 +245,33 @@ Window {
             }
         }
         Loader {
+            id: calendarLoader
+            anchors.fill: parent
+            active: win.app === "calendar"
+            sourceComponent: CalendarView {
+                events: win.calendarEvents
+                teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
+                // Its actions are marked as this window's, so their answers
+                // come back here (calendar_place.mjs).
+                onCalendarAction: (op, args) => { CalPlace.asked(op, win.calendarToken); backend.calendarAction(op, args) }
+                onJoinWithId: (id, pass) => { CalPlace.asked("joinById", win.calendarToken); backend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass })) }
+                onRangeChanged: (s, e) => backend.loadCalendarWindow(win.calendarKey, s, e)
+                onSearchPeople: q => backend.searchPeople(q)
+                onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
+                onDeleteEvent: id => backend.deleteEvent(id)
+                onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
+                onJoinMeeting: (url, subject) => win.openInMain("joinMeeting", { url: url, subject: subject, events: win.calendarEvents })
+                onStartMeetNow: (url, subject) => win.openInMain("meetNowLink", { url: url, subject: subject })
+                onOpenMeetingChat: (url, subject) => win.openInMain("meetingChat", { url: url, subject: subject, events: win.calendarEvents })
+                onUpgradeRequested: win.openInMain("plans", {})
+                onNewEventTemplate: key => win.openInMain("eventTemplate", { key: key })
+                onAddMeetingTab: (home, teamId) => win.openInMain("meetingTabPicker", { home: home })
+                onUpdateMeetingTab: (t, home, team) => win.openInMain("meetingTabUpdate", { tab: t, home: home, team: team })
+            }
+        }
+        Loader {
             anchors.fill: parent
             id: eventsLoader
             active: win.app === "events"
@@ -258,6 +312,7 @@ Window {
     function tabPickerForTest() { return tabPicker }
     function eventsForTest() { return eventsLoader.item }
     function oneDriveForTest() { return oneDriveLoader.item }
+    function calendarForTest() { return calendarLoader.item }
 
     // Teams' picture viewer for this window's chat (its messages' pictures
     // and a personal chat's Photos tab), as the main window's.

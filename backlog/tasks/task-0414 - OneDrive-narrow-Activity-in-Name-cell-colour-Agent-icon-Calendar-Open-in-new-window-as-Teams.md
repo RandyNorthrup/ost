@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t414'
 created_date: '2026-12-01T09:55:00Z'
-updated_date: '2026-12-01T09:56:00Z'
+updated_date: '2026-12-01T10:48:00Z'
 labels:
   - onedrive
   - calendar
@@ -29,10 +29,10 @@ Built so far: OneDrive's responsive column widths and drops (OneDriveView.qml re
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 At narrow widths OST's OneDrive folds dropped columns into the Name cell at Teams' breakpoints and with Teams' layout: Home and Shared show the activity, the person, or the date and person under the place line with the activity glyph in 74 px rows (no header when only Name is left); My files shows the size or Modified by line and the activity and sharing glyphs in 63 px rows; checked side by side with Teams desktop on winpc
-- [ ] #2 The Agent entry of OneDrive's type menus (Home's and Shared's More, the narrow All menu) shows Teams' colour Copilot mark in light, dark and high contrast, checked side by side with Teams desktop
-- [ ] #3 Calendar's app bar menu offers Open in new window; Calendar opens in a window of its own (Teams' 946 x 593 child window titled Calendar) that works fully there (navigation, views, the event card and pages, New event, Meet now), keeps its own range and replies apart from the main window's calendar, and is checked side by side with Teams desktop
-- [ ] #4 Tests cover the fold rules, the Agent icon and the two calendars' separate state (node tests, cargo tests, harness), and docs/spec is updated
+- [x] #1 At narrow widths OST's OneDrive folds dropped columns into the Name cell at Teams' breakpoints and with Teams' layout: Home and Shared show the activity, the person, or the date and person under the place line with the activity glyph in 74 px rows (no header when only Name is left); My files shows the size or Modified by line and the activity and sharing glyphs in 63 px rows; checked side by side with Teams desktop on winpc
+- [x] #2 The Agent entry of OneDrive's type menus (Home's and Shared's More, the narrow All menu) shows Teams' colour Copilot mark in light, dark and high contrast, checked side by side with Teams desktop
+- [x] #3 Calendar's app bar menu offers Open in new window; Calendar opens in a window of its own (Teams' 946 x 593 child window titled Calendar) that works fully there (navigation, views, the event card and pages, New event, Meet now), keeps its own range and replies apart from the main window's calendar, and is checked side by side with Teams desktop
+- [x] #4 Tests cover the fold rules, the Agent icon and the two calendars' separate state (node tests, cargo tests, harness), and docs/spec is updated
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -45,3 +45,11 @@ Built so far: OneDrive's responsive column widths and drops (OneDriveView.qml re
 5. Calendar window: CoreAppWindow app "calendar" hosting CalendarView; backend loadCalendarWindow / calendarWindowsJson keyed by window; calendar_place.mjs routes calendarActionDone to the view that asked; app bar menu Open in new window.
 6. Harness checks, live side by side on a test PC beside winpc Teams, spec, PR.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-01 research on winpc (Teams 26304, ost-test1) over CDP, my own pop-outs only (OneDrive and Calendar windows, opened from the main window's app bar menu without changing its view): OneDrive's frame narrowed with Emulation from 1300 to 520 in Home, Shared and My files; its frame reloaded with theme=dark and theme=contrast for the Agent icon; OneDrive's code read from its bundles (odsp-web-prod_2026-11-13.013: recentListKey, SharedWithMeListRowRenderer, NameMetaDataCellRenderer, getListFieldsHandlerOverride, filter pivots, brand icon map).
+- Built: onedrive_layout.mjs takes OneDrive's layout and the fold rules (node tests); Rust keeps RecentlyOpen and the other open activities with their type (Home's column still leaves them out); Spartan rows 74 with the line and glyph, header hidden with Name alone; files table icon column and size / Modified by line in 63 rows, Activity 110 once a column drops; Home's grid less 7, Shared's less 22.33, the files gutter 15.36 (Teams' widths exact at every measured width); dates wrap to two lines as OneDrive's. Agent: odsp-media copilot_v2 20 colour picture in every theme. Calendar: CoreAppWindow app "calendar", backend load_calendar_window / calendar_windows_json, calendar_place.mjs routes calendarActionDone; toolbar items edge to edge with 16 px dividers (toggle 9, Today 57, range 153 as Teams').
+- Live on testpc2 (WSLg, ost-test1 = same data as winpc Teams), harness --onedrive-fold-test / --calendar-window-test / --fold-hold-test: Home 946/800/782/780/700/670/660/540/520, Shared 946/800/700/600/520, My files 946/916/908/800/700 all match Teams' header widths, lines, glyphs and positions; Agent colour mark in light, dark and high contrast; Calendar menu Open in new window, window 946 x 593 "Calendar", Filter in "…", the window on last week while the main calendar kept this week (11 events), New event form and an event card in the window, its range dropped on close.
+<!-- SECTION:NOTES:END -->

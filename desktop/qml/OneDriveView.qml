@@ -232,7 +232,7 @@ Item {
         const types = pills.filter(p => p !== "Hidden")
         if (types.length) out = out.filter(it => types.some(p => pillMatches(p, it)))
         const q = nameFilter.trim().toLowerCase()
-        if (q) out = out.filter(it => [it.title || it.name, it.owner, it.modified_by, it.activity ? it.activity.text : ""]
+        if (q) out = out.filter(it => [it.title || it.name, it.owner, it.modified_by, it.activity && Od.activityInColumn(view, it.activity.type) ? it.activity.text : ""]
                                         .some(x => String(x || "").toLowerCase().indexOf(q) >= 0))
         return out
     }
@@ -258,60 +258,17 @@ Item {
         })
         return out
     }
-    /// OneDrive's responsive columns for a grid `t` wide (its
-    /// ODBMyFilesResponsiveBehavior and layout module 4377): DocIcon 40,
-    /// Name 210-800, Modified 130-200, Modified By 130-260, File size
-    /// 85-110, Sharing 75-110, Activity 113-550. Too narrow: columns drop by
-    /// priority (Sharing, File size, Activity, Modified By, Modified); spare
-    /// width is shared evenly up to each maximum, then among all but DocIcon.
-    /// [DocIcon, Name, Modified, Modified By, File size, Sharing, Activity];
-    /// 0 for a dropped column.
-    function responsiveWidths(t) {
-        return layoutWidths(t, [[40, 40, 1, false, false], [210, 800, 1, false, true], [130, 200, 2, true, true], [130, 260, 3, true, true],
-                                [85, 110, 5, true, true], [75, 110, 6, true, true], [113, 550, 4, true, true]])
-    }
-    /// OneDrive's responsive columns for Home and Shared (its
-    /// recentResponsiveBehavior / swmResponsiveBehavior in Teams): Name
-    /// 300-500 and growing, Opened or Date shared 130-200, Owner or Shared
-    /// by 130-260, Activity 113-550.
-    function spartanWidths(t) {
-        return layoutWidths(t, [[300, 500, 1, false, true], [130, 200, 2, true, false], [130, 260, 3, true, false], [113, 550, 4, true, false]])
-    }
-    /// OneDrive's layout (module 4524): `defs` are [min, max, priority,
-    /// can hide, grows past max].
-    function layoutWidths(t, defs) {
-        const cols = defs.map(c => ({ min: c[0], max: c[1], priority: c[2], hide: c[3], unlimited: c[4], grow: 1 }))
-        if (t <= 0) return cols.map(() => 0)
-        const a = cols.map(c => c.min), n = cols.map(c => c.grow), shown = cols.map(() => true)
-        let o = a.reduce((x, y) => x + y, 0), i = cols.length, s = cols.filter(c => c.min !== c.max).length, l = cols.filter(c => c.unlimited).length
-        const hideable = cols.map((c, idx) => ({ c: c, idx: idx })).filter(x => x.c.hide).sort((x, y) => y.c.priority - x.c.priority)
-        if (o > t) {
-            for (let d = 0; d < hideable.length && o > t; d++) {
-                const k = hideable[d].idx
-                o -= cols[k].min; shown[k] = false; a[k] = 0; i -= n[k]; n[k] = 0; s--
-                if (cols[k].unlimited) l--
-            }
-        }
-        let d = t - o
-        const growable = () => cols.some((c, k) => a[k] < c.max && n[k] > 0 || a[k] >= c.max && c.unlimited)
-        for (let guard = 0; d > 1 && s > 0 && growable() && i !== 0 && guard < 50; guard++) {
-            const per = d / i
-            let full = 0
-            for (let k = 0; k < cols.length; k++) {
-                if (!shown[k]) { a[k] = 0; continue }
-                if (a[k] >= cols[k].max) { full++; continue }
-                if (a[k] + per * n[k] > cols[k].max) { d -= cols[k].max - a[k]; a[k] = cols[k].max; s--; i -= n[k]; n[k] = 0 }
-                else { a[k] += per * n[k]; d -= per * n[k] }
-            }
-            if (full === cols.length) break
-        }
-        const m = a.reduce((x, y) => x + y, 0)
-        if (l > 0) {
-            const p = (t - m) / l
-            for (let k = 0; k < cols.length; k++) if (shown[k] && cols[k].unlimited) a[k] += p * cols[k].grow
-        }
-        return a
-    }
+    /// OneDrive's responsive columns (onedrive_layout.mjs): the files
+    /// table's [DocIcon, Name, Modified, Modified By, File size, Sharing,
+    /// Activity] and Home's and Shared's [Name, date, person, Activity] for
+    /// a grid `t` wide; 0 for a dropped column.
+    function responsiveWidths(t) { return Od.responsiveWidths(t) }
+    function spartanWidths(t) { return Od.spartanWidths(t) }
+    /// Words of the Name cell's line at narrow widths (OneDrive's).
+    readonly property var metaWords: ({ opened: qsTr("Opened %1"), sharedBy: qsTr("Shared by %1"), dateBy: qsTr("%1 by %2"), modifiedBy: qsTr("Modified by %1") })
+    /// OneDrive's brand icon "copilot" at 20 px (its type menus' Agent):
+    /// the colour Copilot mark in every theme.
+    readonly property string agentIconUrl: "https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/copilot/svg/copilot_v2/ic_fluent_copilot_v2_20_color.svg"
     /// Column widths you set (Column settings ▸ Widen / Narrow, or a drag):
     /// Teams keeps them on this device for each library's view, by the
     /// column's name (OneDrive's spcolumnsize-unsaved-{view} in the page's
@@ -920,8 +877,11 @@ Item {
                 // under the responsive one. Activity, the last, fills the rest.
                 // The grid can then be wider than the view and scrolls sideways.
                 // (The grid: the card less the 56 px selection column and
-                // the 9.4 px scroll gutter, as Teams measures.)
-                readonly property var base: root.responsiveWidths(width - 56 - 9.4)
+                // the 15.36 px scroll gutter: 818.64 in a 946 wide window and
+                // 804.6 in a 1212 wide one with the pane, as Teams' header
+                // measures, so Sharing goes below 912 as in Teams; TASK-0414.)
+                readonly property real gutter: 15.36
+                readonly property var base: root.responsiveWidths(width - 56 - gutter)
                 readonly property var keys: ["name", "modified", "modified_by", "size", "sharing", "activity"]
                 readonly property var widths: {
                     const stored = root.view === "folder" ? root.columnWidths : ({})
@@ -936,13 +896,26 @@ Item {
                     }
                     const b = base[keys.length]
                     const s = parseFloat(stored[root.colLabel("activity")])
-                    out.activity = b ? Math.max(isNaN(s) ? b : s, width - 56 - 9.4 - used) : 0
+                    // (Once a column has dropped, Teams draws Activity 110
+                    // wide and leaves the rest blank: 800 to 908 wide,
+                    // 2026-12-01.)
+                    out.activity = !b ? 0 : Od.filesExtended(base) ? (isNaN(s) ? 110 : Math.max(s, 110))
+                        : Math.max(isNaN(s) ? b : s, width - 56 - gutter - used)
                     return out
                 }
                 function w(k) { return narrow ? (k === "modified" ? 189.33 : 0) : widths[k] || 0 }
                 function shows(k) { return w(k) > 0 }
                 readonly property real wName: narrow ? Math.max(120, width - 56 - 40 - 189.33) : widths.name
                 readonly property real gridWidth: narrow ? width : 56 + 40 + keys.reduce((a, k) => a + (widths[k] || 0), 0)
+                // Narrow (TASK-0414; OneDrive's getListFieldsHandlerOverride):
+                // once a column drops, the Name cell gets OneDrive's icon
+                // column (the activity's glyph, People when shared), and
+                // with File size and Sharing gone a line under the name
+                // (the size; "Modified by …" or "… by …" too as Modified By
+                // and Modified go), in 63 px rows.
+                readonly property var shownWidths: narrow ? [40, wName, 189.33, 0, 0, 0, 0] : base
+                readonly property bool extended: Od.filesExtended(shownWidths)
+                readonly property string metaLine: Od.filesMetaLine(shownWidths)
                 // Filter by's bar (OneDrive's, measured 2026-11-20): 42.67 tall
                 // above the header; "Modified:" / "Modified By:" (14,
                 // #424242) and a chip per value (24 tall, radius 12, a 24 px
@@ -1105,9 +1078,14 @@ Item {
                         readonly property bool hot: fh.hovered || actions.item === modelData && actions.menuOpen || root.hoverForTest === index
                         readonly property bool fav: actions.isFavorite(modelData)
                         // Compact List: 34 tall rows, 20 px icons.
-                        readonly property bool compact: root.listView === "compact" && !table.narrow && root.view === "folder"
+                        readonly property bool compact: root.listView === "compact" && !table.metaLine && root.view === "folder"
                         readonly property real ty: compact ? 7.67 : 14
-                        width: Math.max(files.width, table.gridWidth); height: table.narrow ? 63 : compact ? 34 : 49
+                        // The Name cell's icons at narrow widths: People when
+                        // the item is shared, the activity's glyph.
+                        readonly property bool sharedMark: table.extended && modelData.sharing === "Shared"
+                        readonly property bool activityMark: table.extended && !!modelData.activity
+                        readonly property real iconsWidth: sharedMark && activityMark ? 28 : sharedMark || activityMark ? 14 : 0
+                        width: Math.max(files.width, table.gridWidth); height: table.metaLine ? Od.FILES_ROW_EXTENDED : compact ? 34 : Od.FILES_ROW
                         Rectangle {
                             id: hcFill6
                             x: 8; width: parent.width - 16; height: parent.height - 1; radius: 8
@@ -1145,7 +1123,7 @@ Item {
                             Text {
                                 id: nameText
                                 x: newMark.visible ? 19.92 : 12; y: frow.ty
-                                width: Math.min(implicitWidth, nameCell.width - x - 8 - (nameCell.tools || frow.fav ? 101 : 0))
+                                width: Math.min(implicitWidth, nameCell.width - x - 8 - (frow.iconsWidth ? frow.iconsWidth + 28 : 0) - (nameCell.tools || frow.fav ? 101 : 0))
                                 elide: Text.ElideRight
                                 text: frow.modelData.title || frow.modelData.name
                                 font.family: theme.font; font.pixelSize: 14; font.weight: frow.sel ? Font.DemiBold : Font.Normal
@@ -1155,13 +1133,43 @@ Item {
                                 Accessible.role: Accessible.Link
                                 Accessible.name: frow.modelData.title || frow.modelData.name
                             }
-                            // Narrow: "Modified by OST Test 1 · 0 items" (12 px #5E5E5D).
+                            // Narrow: "0 items", "Modified by OST Test 1 · 0
+                            // items" or "November 12 by OST Test 1 · 0 items"
+                            // (12 px #5E5E5D, 35.33 down).
                             Text {
-                                visible: table.narrow
-                                x: 12; y: 35.33; width: nameCell.width - 20
+                                readonly property string sizeText: frow.modelData.is_folder ? root.itemCount(frow.modelData.child_count) : root.size(frow.modelData.size)
+                                readonly property string who: frow.modelData.modified_by || root.userName
+                                visible: !!table.metaLine
+                                x: 12; y: 35.33; width: nameCell.width - 20 - (frow.iconsWidth ? frow.iconsWidth + 6 : 0)
                                 elide: Text.ElideRight
-                                text: qsTr("Modified by %1").arg(frow.modelData.modified_by || root.userName) + " · " + (frow.modelData.is_folder ? root.itemCount(frow.modelData.child_count) : root.size(frow.modelData.size))
+                                text: table.metaLine === "size" ? sizeText
+                                    : table.metaLine === "modifiedBy" ? qsTr("Modified by %1").arg(who) + " · " + sizeText
+                                    : qsTr("%1 by %2").arg(frow.modelData.modified_text || "").arg(who) + " · " + sizeText
                                 font.family: theme.font; font.pixelSize: 12; color: theme.onFill([hcFill6, card], theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF"))
+                            }
+                            // The icon column (OneDrive's metaDataCellIcon, 14
+                            // wide, 28 with two): People (#424242) left of the
+                            // activity's glyph (#5E5E5D), at the cell's foot
+                            // (18.67 down in a 49 px row, 37.33 in a 63).
+                            Row {
+                                visible: frow.iconsWidth > 0
+                                x: nameCell.width - 30 - frow.iconsWidth; y: frow.height === Od.FILES_ROW_EXTENDED ? 37.33 : 18.67
+                                Item {
+                                    visible: frow.sharedMark; width: 14; height: 14
+                                    FluentIcon { x: 1; y: 1; size: 12; name: "people-16"; color: theme.onFill([hcFill6, card], root.strong) }
+                                    Accessible.role: Accessible.Graphic
+                                    Accessible.name: qsTr("Shared")
+                                }
+                                Item {
+                                    visible: frow.activityMark; width: 14; height: 16
+                                    FluentIcon { x: 1; y: 2; size: 12; name: frow.modelData.activity ? root.activityIcon(frow.modelData.activity.kind) : ""; color: theme.onFill([hcFill6, card], theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")) }
+                                    HoverHandler { id: activityMarkHover }
+                                    ToolTip.visible: activityMarkHover.hovered
+                                    ToolTip.text: qsTr("Activity")
+                                    ToolTip.delay: 500
+                                    Accessible.role: Accessible.Graphic
+                                    Accessible.name: frow.modelData.activity ? frow.modelData.activity.text : ""
+                                }
                             }
                             // (A favorite keeps its filled star where the
                             // hover tools put it: OneDrive's hero command
@@ -1349,8 +1357,11 @@ Item {
         if (view === "shared") L.push({ id: "Image", label: qsTr("Photos"), icon: "ft-photo-20" })
         L.push({ id: "Whiteboard", label: "Whiteboard", icon: "brand-whiteboard-20" }, { id: "PowerBI", label: "PowerBI", icon: "brand-powerbi-20" },
                { id: "Markdown", label: qsTr("Markdown"), icon: "ft-md-20" }, { id: "Html", label: "HTML", icon: "ft-html-20" })
-        // (Home's More lists Agent too: Teams on winpc, 2026-11-30.)
-        L.push({ id: "Agent", label: qsTr("Agent"), icon: "copilot-16" })
+        // (Home's More lists Agent too: Teams on winpc, 2026-11-30.) Its icon
+        // is OneDrive's brand icon "copilot": the colour Copilot mark
+        // (odsp-media's copilot_v2 20 px picture) in every theme, high
+        // contrast too (TASK-0414); the glyph stands in until it loads.
+        L.push({ id: "Agent", label: qsTr("Agent"), icon: "copilot-16", iconUrl: root.agentIconUrl })
         if (view === "shared") L.push({ id: "Hidden", label: qsTr("Hidden"), icon: "eye-off-20", mono: true })
         return L
     }
@@ -1375,7 +1386,9 @@ Item {
         function pillMenuForTest() {
             const m = sh.pillMode === "menu" ? allMenu : moreFilters
             return { items: m.defs.map(d => (d.id ? (root.pills.indexOf(d.id) >= 0 ? "[x] " : "") : (root.pills.length ? "" : "[x] ")) + d.label),
-                     open: m.opened, y: m.y, height: m.height }
+                     open: m.opened, y: m.y, height: m.height,
+                     // Agent's icon: the colour Copilot mark's picture, once loaded.
+                     agentIcon: (m.defs.find(d => d.id === "Agent") || {}).iconUrl || "", agentPicture: backend.cardImage(root.agentIconUrl) }
         }
         // Home: "For you" (18/600 at 8,29) and its cards from 70.
         Text {
@@ -1597,7 +1610,15 @@ Item {
                         width: 171.33; height: 32; radius: 4
                         color: mfh.hovered ? theme.rowHover : theme.surface
                         FluentIcon { visible: mf.on; x: 6; y: 8; name: "checkmark-16"; size: 16; color: theme.onFill(mf, theme.textStrong) }
-                        FluentIcon { visible: !!mf.modelData.icon; x: 30; y: 6; name: mf.modelData.icon || "filter-20"; size: 20; color: mf.modelData.mono ? theme.onFill(mf, theme.textStrong) : theme.icon }
+                        FluentIcon { visible: !!mf.modelData.icon && !mfPicture.ready; x: 30; y: 6; name: mf.modelData.icon || "filter-20"; size: 20; color: mf.modelData.mono ? theme.onFill(mf, theme.textStrong) : theme.icon }
+                        // A brand picture (Agent's colour Copilot mark).
+                        Image {
+                            id: mfPicture
+                            readonly property bool ready: status === Image.Ready
+                            visible: ready
+                            x: 30; y: 6; width: 20; height: 20; sourceSize: Qt.size(40, 40); smooth: true
+                            source: mf.modelData.iconUrl ? (backend.emoticonsVersion, backend.cardImage(mf.modelData.iconUrl)) : ""
+                        }
                         Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: mf.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mf, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                         HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
@@ -1774,17 +1795,49 @@ Item {
         clip: true
         /// Home: the page scrolls, not the list (it is as tall as its rows).
         property bool pageScroll: false
-        readonly property real fullHeight: 48 + root.shown.length * 56 + 1
-        readonly property real grid: width - 8.33 - 45
+        readonly property real fullHeight: headHeight + root.shown.length * rowHeight + 1
+        // (Home's page scrolls and its grid is the card less 7 and the
+        // 45 px column: 838 in a 946 wide window, so Activity goes below
+        // 781 as in Teams. Shared's list scrolls in its card, which keeps
+        // OneDrive's 14 px scroll bar too: 822.68 at 946, Activity going
+        // below 796.)
+        readonly property real grid: width - (pageScroll ? 7 : 22.33) - 45
         readonly property var w: root.byYou ? [Math.max(grid, 979) * 0.42, Math.max(grid, 979) * 0.58, 0, 0] : root.spartanWidths(grid)
         readonly property real gridWidth: 45 + w.reduce((a, b) => a + b, 0)
+        // Narrow (TASK-0414): once a column drops, the rows are 74 tall and
+        // the Name cell adds a line for what's gone (OneDrive's
+        // NameMetaDataCell): the activity, then the person, then the date
+        // and person; with Name alone the header goes (the rows start 4
+        // down).
+        readonly property bool extended: !root.byYou && Od.spartanExtended(w)
+        readonly property bool headHidden: !root.byYou && Od.spartanHeaderHidden(w)
+        readonly property string metaLine: root.byYou ? "" : Od.spartanMetaLine(w)
+        readonly property real rowHeight: extended ? Od.SPARTAN_ROW_EXTENDED : Od.SPARTAN_ROW
+        readonly property real headHeight: headHidden ? 4 : 48
+        /// The columns and the first rows' Name cells (harness
+        /// --onedrive-fold-test).
+        function foldForTest(n) {
+            const r2 = x => Math.round(x * 100) / 100
+            const rows = []
+            const kids = slList.contentItem.children
+            for (let i = 0; i < kids.length; i++) {
+                const d = kids[i]
+                if (d.meta === undefined || !d.modelData) continue
+                rows.push({ index: d.index, name: d.modelData.title || d.modelData.name, line: d.hasLine ? (d.meta.text || [d.meta.date, d.meta.person].filter(x => !!x).join(" · ")) : "",
+                            glyph: d.glyph, nameY: r2(d.nameY), lineY: d.hasLine ? r2(d.lineY) : null, textRoom: r2(d.textRoom), height: d.height })
+            }
+            rows.sort((a, b) => a.index - b.index)
+            return { width: r2(sl.width), grid: r2(sl.grid), w: sl.w.map(r2), extended: sl.extended, metaLine: sl.metaLine, headHidden: sl.headHidden,
+                     rowHeight: sl.rowHeight, rows: rows.slice(0, n || 6) }
+        }
         readonly property var heads: root.byYou ? [qsTr("Name"), qsTr("Modified by")]
             : root.view === "recent" ? [qsTr("Name"), qsTr("Opened"), qsTr("Owner"), qsTr("Activity")]
             : [qsTr("Name"), qsTr("Date shared"), qsTr("Shared by"), qsTr("Activity")]
         function colX(i) { let x = 45; for (let k = 0; k < i; k++) x += w[k]; return x }
         Item {
             id: slHead
-            x: -slList.contentX; width: Math.max(sl.width, sl.gridWidth); height: 48
+            x: -slList.contentX; width: Math.max(sl.width, sl.gridWidth); height: sl.headHeight
+            visible: !sl.headHidden
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.hairline }
             Repeater {
                 model: sl.heads
@@ -1871,13 +1924,31 @@ Item {
                 required property int index
                 readonly property bool sel: root.selectedIds.indexOf(modelData.id) >= 0
                 readonly property bool hot: srh.hovered || actions.item === modelData && actions.menuOpen
-                width: Math.max(slList.width, sl.gridWidth); height: 56
+                // The Name cell's line at narrow widths (TASK-0414): the
+                // activity in full (OneDrive's message, no day), the person,
+                // or the date and person; the activity's glyph in a 14 px
+                // column at the cell's right, its words as the tooltip.
+                // Measured (Teams' OneDrive window, 700 and 600 wide): the
+                // name at 10.33, the place line at 30 and the line at 47
+                // (a person's at 9.5, 29.17, 47.83); without a line the name
+                // and place sit at 14.83 and 34.5. The texts end 100 short
+                // of the cell's right (the 14 px column, 6 apart, then 24).
+                readonly property var meta: sl.extended ? Od.spartanMetaText(sl.metaLine, root.view, modelData, root.metaWords) : ({ text: "" })
+                readonly property bool hasLine: !!(meta.text || meta.date || meta.person)
+                readonly property bool personLine: sl.metaLine !== "activity"
+                readonly property bool hasPlace: !!modelData.location
+                readonly property real nameY: !sl.extended ? 10 : !hasLine ? (hasPlace ? 14.83 : 27.67) : personLine ? (hasPlace ? 9.5 : 18) : (hasPlace ? 10.33 : 18.83)
+                readonly property real placeY: !sl.extended ? 29 : nameY + 19.67
+                readonly property real lineY: hasPlace ? (personLine ? 47.83 : 47) : nameY + 19.67
+                readonly property real textRoom: sl.extended ? sl.w[0] - 100 : sl.w[0] - 56 - 8
+                readonly property string glyph: sl.extended && modelData.activity ? Od.metaGlyph(modelData.activity.kind) : ""
+                width: Math.max(slList.width, sl.gridWidth); height: sl.rowHeight
                 Rectangle { anchors.fill: parent; anchors.bottomMargin: 0.67; color: sr.sel ? root.selectedFill : sr.hot ? theme.rowHover : "transparent" }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.hairline }
                 Rectangle {
                     id: srCircle
                     visible: sr.hot || sr.sel
-                    x: 13.5; y: 19; width: 18; height: 18; radius: 9
+                    x: 13.5; y: (sr.height - 18) / 2; width: 18; height: 18; radius: 9
                     color: sr.sel ? root.accent : theme.surface
                     border.width: sr.sel ? 0 : 1; border.color: root.strong
                     FluentIcon { visible: sr.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(srCircle, "white") }
@@ -1888,14 +1959,14 @@ Item {
                 }
                 // Name: the icon, the name and the place line.
                 FluentIcon {
-                    x: sl.colX(0) + 8; y: 11; size: 32
+                    x: sl.colX(0) + 8; y: sl.extended ? 20.67 : 11; size: 32
                     name: sr.modelData.is_folder ? "ft-folder-32" : root.fileIcon(sr.modelData.kind)
                     swaps: sr.modelData.is_folder ? root.folderSwaps(sr.modelData.folder_color) : ({})
                 }
                 Text {
                     id: srName
-                    x: sl.colX(0) + 56; y: 10; height: 19
-                    width: Math.min(implicitWidth, sl.w[0] - 56 - 8 - (sr.hot ? 40 : 0))
+                    x: sl.colX(0) + 56; y: sr.nameY; height: 19
+                    width: Math.min(implicitWidth, sr.textRoom - (sr.hot ? 40 : 0))
                     elide: Text.ElideRight
                     text: sr.modelData.title || sr.modelData.name
                     font.family: theme.font; font.pixelSize: 14; font.weight: sr.sel ? Font.DemiBold : Font.Normal; color: root.ink
@@ -1906,8 +1977,8 @@ Item {
                 }
                 Text {
                     visible: !!sr.modelData.location
-                    x: sl.colX(0) + 56; y: 29; height: 16
-                    width: Math.min(implicitWidth, sl.w[0] - 56 - 8); elide: Text.ElideRight
+                    x: sl.colX(0) + 56; y: sr.placeY; height: 16
+                    width: Math.min(implicitWidth, sr.textRoom); elide: Text.ElideRight
                     text: sr.modelData.location || ""
                     font.family: theme.font; font.pixelSize: 12; color: theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")
                     HoverHandler { cursorShape: sr.modelData.parent_id ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -1915,10 +1986,60 @@ Item {
                     Accessible.role: Accessible.Link
                     Accessible.name: qsTr("Location: %1").arg(text)
                 }
+                // The line for the dropped columns (12 px #5E5E5D, cut with
+                // "…"); Home's date and owner with a "·" (#666) between.
+                Row {
+                    id: srMeta
+                    visible: sr.hasLine
+                    x: sl.colX(0) + 56; y: sr.lineY; height: 16
+                    width: sr.textRoom; clip: true
+                    readonly property string single: sr.meta.text || (sr.meta.date && !sr.meta.person ? sr.meta.date : !sr.meta.date ? (sr.meta.person || "") : "")
+                    Text {
+                        visible: !!srMeta.single
+                        width: Math.min(implicitWidth, srMeta.width); elide: Text.ElideRight
+                        text: srMeta.single
+                        font.family: theme.font; font.pixelSize: 12; color: theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")
+                    }
+                    Text {
+                        id: srMetaDate
+                        visible: !srMeta.single
+                        width: Math.min(implicitWidth, srMeta.width); elide: Text.ElideRight
+                        text: sr.meta.date || ""
+                        font.family: theme.font; font.pixelSize: 12; color: theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")
+                    }
+                    Text {
+                        visible: !srMeta.single
+                        leftPadding: 4; rightPadding: 4
+                        text: "·"
+                        font.family: theme.font; font.pixelSize: 12; color: theme.pick("#666666", "#ADADAD", "#FFFFFF")
+                    }
+                    Text {
+                        visible: !srMeta.single
+                        width: Math.max(0, Math.min(implicitWidth, srMeta.width - srMetaDate.width - 12)); elide: Text.ElideRight
+                        text: sr.meta.person || ""
+                        font.family: theme.font; font.pixelSize: 12; color: theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")
+                    }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: srMeta.single || ((sr.meta.date || "") + " · " + (sr.meta.person || ""))
+                }
+                // The activity's glyph (OneDrive's 12 px icon in a 14 px
+                // box, #424242), its words as the tooltip.
+                Item {
+                    id: srGlyph
+                    visible: !!sr.glyph
+                    x: sl.colX(0) + sl.w[0] - 38.33; y: sr.personLine && sr.hasLine ? 48.83 : 48; width: 14; height: 14
+                    FluentIcon { x: 1; y: 1; size: 12; name: sr.glyph; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                    HoverHandler { id: srGlyphHover }
+                    ToolTip.visible: srGlyphHover.hovered && !!sr.modelData.activity
+                    ToolTip.text: sr.modelData.activity ? sr.modelData.activity.text : ""
+                    ToolTip.delay: 500
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: ToolTip.text
+                }
                 RowTool {
                     id: srMore
                     visible: sr.hot
-                    x: srName.x + srName.width + 8; y: 7
+                    x: srName.x + srName.width + 8; y: sr.nameY - 3
                     icon: "more-horizontal-16"; tip: qsTr("More Actions")
                     onClicked: actions.popup(sr.modelData, srMore, 0, srMore.height)
                 }
@@ -1927,6 +2048,9 @@ Item {
                 Text {
                     visible: !root.byYou && sl.w[1] > 0
                     x: sl.colX(1) + 8; anchors.verticalCenter: parent.verticalCenter; width: sl.w[1] - 16; elide: Text.ElideRight
+                    // (A date that doesn't fit wraps onto a second line, as
+                    // OneDrive's does: "Yesterday at 8:45 / PM".)
+                    wrapMode: Text.Wrap; maximumLineCount: 2; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
                     text: sr.modelData.modified_text || ""
                     font.family: theme.font; font.pixelSize: 14; color: theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")
                     HoverHandler { id: srDate }
@@ -1943,8 +2067,10 @@ Item {
                 }
                 // Activity: the glyph, the person's name (600) and the rest,
                 // two lines (the day falls under them, as OneDrive clips it).
+                // (Home's leaves out "You recently opened this" and the like,
+                // Shared's a weekly one: OneDrive's activitiesToIgnore.)
                 Item {
-                    visible: !root.byYou && sl.w[3] > 0 && !!sr.modelData.activity
+                    visible: !root.byYou && sl.w[3] > 0 && !!sr.modelData.activity && Od.activityInColumn(root.view, sr.modelData.activity.type)
                     x: sl.colX(3); width: sl.w[3]; height: 56
                     clip: true
                     FluentIcon {
@@ -2668,7 +2794,7 @@ Item {
     function filterClearAllForTest() { filterPane.picked = []; filterPane.pickedLabels = [] }
     function filtersForTest() { return { filters: root.filters, shown: root.shown.map(i => i.name) } }
 
-    function columnsForTest() { return { width: table.width, base: table.base.map(x => Math.round(x * 100) / 100), widths: table.widths, grid: table.gridWidth, stored: columnWidths, narrow: table.narrow } }
+    function columnsForTest() { return { width: table.width, base: table.base.map(x => Math.round(x * 100) / 100), widths: table.widths, grid: table.gridWidth, stored: columnWidths, narrow: table.narrow, extended: table.extended, metaLine: table.metaLine } }
     function columnHeadForTest(col) { for (let i = 0; i < headRow.children.length; i++) { const h = headRow.children[i]; if (h.col === col || (!col && h.label === qsTr("Activity"))) return h } return null }
     function columnMenuForTest(col) { const h = columnHeadForTest(col); return h ? (h.hasMenu ? h.openMenuForTest() : []) : null }
     function columnResizeForTest(col, wider) { resizeColumn(col, wider) }
@@ -2684,6 +2810,14 @@ Item {
         const at = it => { const p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
         return Object.assign({ width: root.width, nav: pane.visible, card: at(card), shows: (driveData || {}).view || "", asked: asked ? asked.view : "",
                                token: placeToken, served: Place.owner() }, spartanHead.layoutForTest())
+    }
+    /// Narrow Name cells (harness --onedrive-fold-test): Home's and Shared's
+    /// list, or the files table's columns and first rows.
+    function foldForTest(n) {
+        if (root.spartan) return spartanList.foldForTest(n)
+        const r2 = x => Math.round(x * 100) / 100
+        return { width: r2(table.width), base: table.base.map(r2), extended: table.extended, metaLine: table.metaLine,
+                 rows: items.slice(0, n || 6).map(i => ({ name: i.name, shared: i.sharing === "Shared", activity: i.activity ? i.activity.kind : "" })) }
     }
     function openPillMenuForTest() { spartanHead.openPillMenuForTest() }
     function closePillMenusForTest() { spartanHead.closePillMenusForTest() }

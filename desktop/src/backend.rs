@@ -696,6 +696,11 @@ pub mod qobject {
         #[qproperty(QString, calls_json)]
         /// Calendar events for the shown range, as JSON.
         #[qproperty(QString, calendar_json)]
+        /// Calendar events of the calendars in windows of their own (the
+        /// app bar's Open in new window on Calendar), by window key:
+        /// {key: [events]}. Each keeps its own range, apart from the main
+        /// window's calendar_json (TASK-0414).
+        #[qproperty(QString, calendar_windows_json)]
         /// Scheduled meetings that started (Teams' live meeting join bar):
         /// [{threadId, callId, subject, joinUrl, start, end}].
         #[qproperty(QString, live_meetings_json)]
@@ -1919,6 +1924,21 @@ pub mod qobject {
         /// Load calendar events between two UTC instants (ISO 8601).
         #[qinvokable]
         fn load_calendar(self: Pin<&mut Backend>, start_utc: &QString, end_utc: &QString);
+
+        /// Load a calendar window's events between two UTC instants into
+        /// calendar_windows_json under `key`; it stays the window's range
+        /// (refreshed after scheduling) until close_calendar_window.
+        #[qinvokable]
+        fn load_calendar_window(
+            self: Pin<&mut Backend>,
+            key: &QString,
+            start_utc: &QString,
+            end_utc: &QString,
+        );
+
+        /// A calendar window closed: its range and events go.
+        #[qinvokable]
+        fn close_calendar_window(self: Pin<&mut Backend>, key: &QString);
 
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
@@ -4377,6 +4397,7 @@ pub struct BackendRust {
     read_receipts: bool,
     calls_json: QString,
     calendar_json: QString,
+    calendar_windows_json: QString,
     live_meetings_json: QString,
     live_meeting_rosters_json: QString,
     people_json: QString,
@@ -4469,6 +4490,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
     /// The calendar range last shown (UTC start, end), for refreshing.
     calendar_range: Option<(String, String)>,
+    /// The calendar windows' ranges by window key, and their events.
+    calendar_window_ranges: HashMap<String, (String, String)>,
+    calendar_window_events: HashMap<String, serde_json::Value>,
     /// Unsent drafts by chat id.
     drafts: Option<HashMap<String, Draft>>,
 }
@@ -20502,12 +20526,96 @@ impl qobject::Backend {
         });
     }
 
-    /// Reload the calendar range last shown (after scheduling something).
+    /// Reload the calendar range last shown (after scheduling something),
+    /// and each calendar window's.
     fn refresh_calendar(mut self: Pin<&mut Self>) {
         if let Some((a, b)) = self.rust().calendar_range.clone() {
             self.as_mut()
                 .load_calendar(&QString::from(a.as_str()), &QString::from(b.as_str()));
         }
+        let windows: Vec<(String, (String, String))> = self
+            .rust()
+            .calendar_window_ranges
+            .iter()
+            .map(|(k, r)| (k.clone(), r.clone()))
+            .collect();
+        for (key, (a, b)) in windows {
+            self.as_mut().load_calendar_window(
+                &QString::from(key.as_str()),
+                &QString::from(a.as_str()),
+                &QString::from(b.as_str()),
+            );
+        }
+    }
+
+    pub fn load_calendar_window(
+        mut self: Pin<&mut Self>,
+        key: &QString,
+        start_utc: &QString,
+        end_utc: &QString,
+    ) {
+        let (key, start, end) = (key.to_string(), start_utc.to_string(), end_utc.to_string());
+        if key.is_empty() {
+            return;
+        }
+        let range = (start.clone(), end.clone());
+        self.as_mut()
+            .rust_mut()
+            .calendar_window_ranges
+            .insert(key.clone(), range.clone());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::calendar::calendar_view(&client, &start, &end).await
+            }
+            .await;
+            match result {
+                Ok(events) => {
+                    tracing::info!(events = events.len(), %start, %end, "calendar window loaded");
+                    let events = serde_json::to_value(&events).unwrap_or_default();
+                    let _ = qt.queue(move |mut this| {
+                        // A range shown since in that window wins, and a
+                        // closed window takes nothing.
+                        if this.rust().calendar_window_ranges.get(&key) != Some(&range) {
+                            return;
+                        }
+                        this.as_mut()
+                            .rust_mut()
+                            .calendar_window_events
+                            .insert(key, events);
+                        this.as_mut().publish_calendar_windows();
+                    });
+                }
+                Err(e) => tracing::warn!("calendar window failed: {}", short_error(&e)),
+            }
+        });
+    }
+
+    pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {
+        let key = key.to_string();
+        self.as_mut().rust_mut().calendar_window_ranges.remove(&key);
+        if self
+            .as_mut()
+            .rust_mut()
+            .calendar_window_events
+            .remove(&key)
+            .is_some()
+        {
+            self.as_mut().publish_calendar_windows();
+        }
+    }
+
+    fn publish_calendar_windows(mut self: Pin<&mut Self>) {
+        let all: serde_json::Map<String, serde_json::Value> = self
+            .rust()
+            .calendar_window_events
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let text = serde_json::Value::Object(all).to_string();
+        self.as_mut()
+            .set_calendar_windows_json(QString::from(text.as_str()));
     }
 
     pub fn load_calendar(mut self: Pin<&mut Self>, start_utc: &QString, end_utc: &QString) {
