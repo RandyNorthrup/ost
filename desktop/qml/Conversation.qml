@@ -2545,6 +2545,10 @@ Rectangle {
         onReply: (id, text) => root.sendReply(id, text)
         // (A post's reply box: Add agent to the channel in its @ picker.)
         onAgentStoreRequested: id => root.openAgentStore(id, true)
+        // (Its Actions and apps: the app's card comes back into that box.)
+        onComposeAppCommand: (box, app, cmd, anchor) => root.runComposeCommand(app, cmd, anchor, box)
+        onGetMoreAppsRequested: root.getMoreApps()
+        onAppDetailsRequested: id => root.openAppDetails(id)
         onReact: (id, key, on) => root.react(id, key, on)
         host: msgHost
         posting: root.posting
@@ -4418,7 +4422,11 @@ Rectangle {
         onResultPicked: a => root.insertAppAttachment(appPanel.app, a)
     }
     property var appTask: null
-    function runComposeCommand(app, cmd, anchor) {
+    /// The box an app's command was picked in (the compose box, or a post's
+    /// reply box in the posts list): its card goes back there.
+    property var appBox: null
+    function runComposeCommand(app, cmd, anchor, box) {
+        root.appBox = box !== undefined ? box : (root.appBox || compose)
         console.info("COMPOSEAPP command", app.name, cmd ? cmd.id + " " + cmd.type : "(list)")
         if (!cmd || cmd.type === "query") { appPanel.openFor(app, cmd, anchor); return }
         root.appTask = { app: app, cmd: cmd }
@@ -4426,9 +4434,11 @@ Rectangle {
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
     function insertAppAttachment(app, a) {
-        if (!a || !a.contentType) return
-        compose.appCard = { url: "", app_id: String(app.id), app_name: String(app.name || ""), app_icon: String(app.icon || ""), content_type: a.contentType, content: a.content || {}, anonymous: false, fromApp: true }
-        compose.focusEditor()
+        // (Its box went, a reply sent or closed meanwhile: dropped.)
+        const box = root.appBox
+        if (!a || !a.contentType || !box) return
+        box.appCard = { url: "", app_id: String(app.id), app_name: String(app.name || ""), app_icon: String(app.icon || ""), content_type: a.contentType, content: a.content || {}, anonymous: false, fromApp: true }
+        box.focusEditor()
     }
     function appAnswer(json) {
         let r = {}
@@ -6178,7 +6188,7 @@ Rectangle {
         // meeting pane's and a chat window's compose have Loop components,
         // winpc 2026-11-29).
         loopHost: !root.threadRoot && (!root.pane || root.paneLoop)
-        onComposeAppCommand: (app, cmd, anchor) => root.runComposeCommand(app, cmd, anchor)
+        onComposeAppCommand: (app, cmd, anchor) => root.runComposeCommand(app, cmd, anchor, compose)
         onGetMoreAppsRequested: root.getMoreApps()
         // A suggested app's Permissions: its details.
         onAppPermissionsRequested: id => root.openAppDetails(id)

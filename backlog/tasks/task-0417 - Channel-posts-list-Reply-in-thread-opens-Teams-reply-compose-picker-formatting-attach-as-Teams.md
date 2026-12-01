@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t417'
 created_date: '2026-12-01T10:19:00Z'
-updated_date: '2026-12-01T13:05:00Z'
+updated_date: '2026-12-01T13:32:00Z'
 labels:
   - channels
 dependencies: []
@@ -51,6 +51,8 @@ Found in TASK-0413 (2026-12-01, Teams desktop 26304 on winpc). In a posts channe
 - Fix: each open post gets a ComposeBox (replyBoxComponent) made in ChannelPosts and kept in replyBoxes while open; the card shows it in place (48 in, 18 from the end, 12 with the formatting bar; the picture centred on the box) so drafts, files and focus outlast card rebuilds. Channel @ props as the post view (people of the roster, team, channel, tags, Add agent), Attach (CloudAttach + Upload from this device), emoji, the hint's settings link, a bot suggestion's mention. Esc empty closes / with a draft leaves it open and focuses the post; Discard closes; a click beside the posts closes the focused empty one; send closes it. The focused box scrolls into view as it opens or grows. backend.sendThreadFilesHtml sends files with the formatted text and mentions.
 - Live (testpc2 WSL, OST as OST Test 3, --reply-compose-test, OST Test Team > OST test channel 2, side by side with Teams on winpc): row 69.97 (Teams 70), box x 48 / width card-66 (card-60 with formatting; Teams 844/850 of 910), box 45.3 tall, picture centred on the box (both); tools Format, Emoji, Attach, +, Send; @ OST Test 1, OST Test 2, Add agent, Share; @OST adds OST Test Team, the channel, OST test tag; two boxes open at once with a draft kept; Esc, Discard, click beside as Teams. Sent "OST TEST 417 L1 reply from OST to @OST Test 2" (bold, italic, mention) with OST-TEST-417.txt: Teams on winpc shows it in the thread with the formatting, the mention and the file card.
 - Differences left: no Loop components button (OST's thread replies can't send one yet) and the + menu's Schedule message, Set delivery options, Record video clip, Meet Now: a follow-up task. Write with Copilot shows only for an account with Copilot (OST Test 3 has none). The formatting state is 191.7 tall (Teams 193.3), ComposeBox's own measure. @ lists only the current channel of the team (the team's other channels: TASK-0416). Files from this device go to your OneDrive, and the posts list draws no file card: a follow-up task.
+
+- Codex review (PR #135): the reply box now sends its link preview or app card, its pasted pictures and captioned stickers (uploaded to the media store first: upload_compose_pictures, shared with send_rich_media) and keeps inline pictures beside files (sendThreadFilesHtml takes the media); the fun picker's GIFs and stickers go into it (MessageHost acceptsMedia); its Actions and apps run through the conversation's app panel and the app's card returns to that box (Conversation.appBox); Get more apps and app details from the channel window too; the channel window passes its channel name. Live: a reply with a pasted picture, and one with a picture and a file, show both in Teams on winpc.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

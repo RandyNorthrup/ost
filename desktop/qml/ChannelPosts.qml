@@ -72,6 +72,11 @@ Item {
     readonly property string channelId: host ? host.chatId : backend.currentChatId
     /// Add agent to the channel (the @ picker's last row).
     signal agentStoreRequested(string channelId)
+    /// A reply box's Actions and apps: an app's compose command (its card
+    /// goes back into `box`), Get more apps, an app's details.
+    signal composeAppCommand(var box, var app, var command, Item anchor)
+    signal getMoreAppsRequested()
+    signal appDetailsRequested(string appId)
     function openReply(id) {
         if (!id) return null
         let box = root.replyBoxes[id]
@@ -143,8 +148,13 @@ Item {
         const id = box.postId
         const files = box.files.concat(box.cloudLines())
         const text = box.plainText().trim()
-        if (files.length) backend.sendThreadFilesHtml(box.channel, id, files.join("\n"), (text || box.mediaInUse().length) ? box.formattedText() : "")
-        else backend.sendThreadReply(box.channel, id, box.formattedText(), JSON.stringify(box.mediaInUse()), box.quote ? JSON.stringify(box.quote) : "", false)
+        // This box's link preview or app card (shown or removed) goes with
+        // it, as the channel's own box sends them.
+        backend.setNextUrlPreview(files.length ? "" : box.previewForSend())
+        backend.setNextAppCard(files.length ? "" : box.appCardForSend())
+        const media = JSON.stringify(box.mediaInUse())
+        if (files.length) backend.sendThreadFilesHtml(box.channel, id, files.join("\n"), (text || box.mediaInUse().length) ? box.formattedText() : "", media)
+        else backend.sendThreadReply(box.channel, id, box.formattedText(), media, box.quote ? JSON.stringify(box.quote) : "", false)
         // (Teams then has the post's Reply in thread focused.)
         if (box.editor.activeFocus) root.leaveReply(id)
         root.closeReply(id)
@@ -200,6 +210,15 @@ Item {
                     .map(m => ({ id: m.id, text: m.text || "", sender: String(m.sender_mri || "").replace(/^8:orgid:/, ""), time: m.time }))
                 rattach.openMenu(a || rbox)
             }
+            // Actions and apps: an app's command (its search panel or task
+            // module, whose card comes back into this box), Get more apps,
+            // a suggested app's Permissions, an app card's Permissions.
+            onComposeAppCommand: (app, cmd, anchor) => root.composeAppCommand(rbox, app, cmd, anchor)
+            onGetMoreAppsRequested: root.getMoreAppsRequested()
+            onAppPermissionsRequested: id => root.appDetailsRequested(id)
+            onAppCardPermissionsRequested: id => root.appDetailsRequested(id)
+            // The fun picker's GIFs, stickers and pictures go into this box.
+            readonly property bool acceptsMedia: true
             onEmojiRequested: a => { if (root.host) root.host.openEmojiFor(rbox) }
             onSettingsRequested: if (root.host) root.host.openChatSettings()
             onQuoteDismissed: quote = null
