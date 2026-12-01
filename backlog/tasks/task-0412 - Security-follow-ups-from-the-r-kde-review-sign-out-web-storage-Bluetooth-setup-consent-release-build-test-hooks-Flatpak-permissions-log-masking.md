@@ -3,11 +3,11 @@ id: TASK-0412
 title: >-
   Security follow-ups from the r/kde review: sign-out web storage, Bluetooth
   setup consent, release-build test hooks, Flatpak permissions, log masking
-status: In Progress
+status: Done
 assignee:
   - '@t410'
 created_date: '2026-12-01T06:48:00Z'
-updated_date: '2026-12-01T08:46:00Z'
+updated_date: '2026-12-01T09:11:00Z'
 labels:
   - security
 dependencies: []
@@ -30,12 +30,12 @@ Built so far (before this task): TASK-0313 per-profile web storage and a wipe on
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Point 1 (sign-out web storage): result recorded with evidence; signing out or removing an account leaves none of that account's QtWebEngine cookies, local storage, IndexedDB, cache or service workers in any web profile OST uses, other accounts' storage is untouched, a test covers it, and a live sign-out of ost-test1 on linuxlt leaves the profile's storage folder gone or empty
-- [ ] #2 Point 2 (Bluetooth calling setup): result recorded with evidence; nothing applies the D-Bus policy or ModemManager change silently (no package install script, no app start), the user sees every change and opts in explicitly, it can be undone with documented steps and a script, and SECURITY.md and PRIVACY.md describe it
-- [ ] #3 Point 3 (test hooks): result recorded with evidence; every hook that runs caller-supplied JavaScript or exists only for harnesses is compiled out of or refused by release builds, CI and agent builds (agent-build.yml, wslbuild.sh, ghbuild.sh) keep the harness, and the release artifact is checked to have the hooks off
-- [ ] #4 Point 4 (Flatpak permissions): result recorded with evidence; network, Downloads and Secret Service are each narrowed where possible without breaking sign-in, token storage or downloads, every remaining permission has a reason in the manifest, and the Flatpak is built and tested with a sign-in and a file download
-- [ ] #5 Point 5 (log masking): result recorded with evidence; logs and exports mask e-mail addresses and UPNs, display names where logged, phone numbers, meeting join passcodes, file sharing tokens (?e=, tempauth, sig=, SAS), Authorization headers, refresh/ID/Skype tokens and client secrets in JSON bodies, and message bodies, using structured redaction of known secret fields as well as patterns, with unit tests
-- [ ] #6 SECURITY.md, PRIVACY.md and docs updated; CHANGELOG entry under Unreleased
+- [x] #1 Point 1 (sign-out web storage): result recorded with evidence; signing out or removing an account leaves none of that account's QtWebEngine cookies, local storage, IndexedDB, cache or service workers in any web profile OST uses, other accounts' storage is untouched, a test covers it, and a live sign-out of ost-test1 on linuxlt leaves the profile's storage folder gone or empty
+- [x] #2 Point 2 (Bluetooth calling setup): result recorded with evidence; nothing applies the D-Bus policy or ModemManager change silently (no package install script, no app start), the user sees every change and opts in explicitly, it can be undone with documented steps and a script, and SECURITY.md and PRIVACY.md describe it
+- [x] #3 Point 3 (test hooks): result recorded with evidence; every hook that runs caller-supplied JavaScript or exists only for harnesses is compiled out of or refused by release builds, CI and agent builds (agent-build.yml, wslbuild.sh, ghbuild.sh) keep the harness, and the release artifact is checked to have the hooks off
+- [x] #4 Point 4 (Flatpak permissions): result recorded with evidence; network, Downloads and Secret Service are each narrowed where possible without breaking sign-in, token storage or downloads, every remaining permission has a reason in the manifest, and the Flatpak is built and tested with a sign-in and a file download
+- [x] #5 Point 5 (log masking): result recorded with evidence; logs and exports mask e-mail addresses and UPNs, display names where logged, phone numbers, meeting join passcodes, file sharing tokens (?e=, tempauth, sig=, SAS), Authorization headers, refresh/ID/Skype tokens and client secrets in JSON bodies, and message bodies, using structured redaction of known secret fields as well as patterns, with unit tests
+- [x] #6 SECURITY.md, PRIVACY.md and docs updated; CHANGELOG entry under Unreleased
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -75,4 +75,37 @@ Flatpak, linuxlt, 2026-12-01. The bundle came from the release workflow's dry ru
 - Log file: no e-mail address, no eyJ.
 - Incident: right after the download, a click landed on the file row (the release of my context-menu click), and OST opened the Loop file's web address through the OpenURI portal. Randy's Chrome on linuxlt opened a login.microsoftonline.com page. Nothing was entered and no camera or mic was involved. I closed that window within about 15 s. BROWSER=/bin/true doesn't reach a Flatpak, because its links go through the portal.
 - Cleanup: the app was uninstalled with --user --delete-data, and ~/.var/app/io.github.RandyNorthrup.ost is gone. Still there: the per-app secret that the Secret portal keeps in KWallet for the app id (removing it needs the wallet's access prompt). An "Unlock Login Keyring" prompt is open on linuxlt (gcr-prompter started at 00:40:58, before my Flatpak run). It isn't mine, so I left it alone.
+
+- Point 2, linuxlt: install-hfp-calls.sh --dry-run lists the three changes (create the WirePlumber file, create /etc/dbus-1/system.d/ost-hfp-calls.conf with sudo, restart WirePlumber) and says that ModemManager is asked about separately. A run without a terminal and without --yes ends with "Nothing changed." Before and after: neither file exists, and ModemManager is enabled and active.
+- Point 5, linuxlt: the harness build with the Qt message handler still prints QML messages in Qt's format ("qml: …"). In a plain signed-in run, no "CALTEST action" line appears and stderr holds no address. The log file is 0600 and holds no address or eyJ.
+- Point 3: the v0.4.0 .deb and this branch's release dry-run .deb (run 46603048105) both exit 2 for --nav-test, --cal-test --cal-page-steps=…, --loop-test --loop-steps=…, /tmp/shot.png and --keys-test. The dry-run binary has no ost-harness-script marker; the harness build has it (control). On the build box, the release qrc has no HarnessScript/KeysTest and the debug harness binary has the marker. CI's "Harness QML is left out" step passed on PR #131.
+- CodeQL flagged hard-coded keys (alerts 44-48): the tests used constant secrets, and derive() zero-filled a key buffer. The tests now use random secrets and derive() makes no buffer. All five alerts are fixed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+I checked all five points from the r/kde review of v0.2.1 against current main. Each one is either fixed here where it was still real, or recorded with evidence where it wasn't.
+
+Per point:
+1. Web storage after sign-out: mostly not real since 0.3.0 (TASK-0313). One gap was real: when the first account signed out while other accounts stayed signed in, its cookies, storage and cache stayed on disk until that profile's next start. They are now removed as soon as its window has quit (main.rs). Unit tests check that exactly this profile's data and cache folders go and that neighbouring profiles stay. Live on linuxlt, both the only-account and the others-stay cases removed the folders, and the other profile kept its 16 cookies.
+2. Bluetooth calling setup: the system change exists by design, but consent and undo have been in place since 0.3.0 (TASK-0317), and no package or app start runs it. The PipeWire README wrongly said --yes skips the ModemManager question; that is corrected. PRIVACY.md, SECURITY.md and the README now say that nothing runs the setup for you and give the steps to undo it by hand. The dry run was checked on linuxlt.
+3. Test hooks: release builds already refused every harness flag (exit 2), checked on the v0.4.0 .deb and on this branch's release dry run. What was still there:
+   - HarnessScript.qml is now the only code that evaluates a harness run's JavaScript. build.rs adds it, along with the QtTest checks, only with test-harness.
+   - The unused LoopPage.evalForTest is gone.
+   - The engine's traffic-dump and endpoint-override variables now need teams-cli's new dev-hooks feature, which test-harness turns on.
+   - The CI release job now also checks the QML resource list and the release binary.
+4. Flatpak: network is kept (an online-service client; Flatpak has no per-host rules). Downloads is kept as xdg-download (Teams saves without a dialog; the FileChooser portal grants one file per dialog). --talk-name=org.freedesktop.secrets is removed. Tokens are sealed with the Secret portal's per-app secret (AES-256-CTR plus HMAC-SHA-256, bound to the profile) in tokens.sealed, 0600 (config/portal_secret.rs). Every finish-arg has its reason in the manifest. Tested with the release dry-run bundle on linuxlt: sign-in, a restart that kept the sign-in, a download to ~/Downloads, and sign-out.
+5. Log masking: teams_cli::redact replaces the regex-only scrubbing.
+   - Credentials: a structured pass redacts JSON fields by name (any …token, …secret or …password key in any casing, Authorization, cookie, sig, tempauth, authkey, passcodes, long OAuth codes), including JSON inside strings. Patterns catch the rest: headers, cut-off bodies, Debug output, ?p= passcodes, sharing links (/:w:/…, 1drv.ms, ?e=, ?share=).
+   - Personal data: the log file also masks addresses and UPNs, phone numbers, names and message text in JSON fields, and personal-site owners. It is created 0600.
+   - Qt's and QML's messages, which bypassed redaction, now pass through it. stderr in a release build started from the desktop (where the journal keeps it) masks people too.
+   - A calendar test hook printed free/busy replies containing addresses in every run; it now prints only with --cal-test.
+
+Tests: redact (9), portal_secret (2), the web storage tests (2) and the existing feedback/config tests all pass on a build box. CI passed on PR #131. CodeQL alerts 44-48 (hard-coded keys in the new tests) are fixed.
+
+Follow-ups and risks:
+- Flatpak users updating from 0.4.0 may have to sign in once more, because the old Secret Service entry can't be reached any more.
+- The Secret portal was only tested with KWallet. GNOME's gnome-keyring backend wasn't tested.
+- During the Flatpak test, a stray click opened a Loop file's address in Randy's Chrome through the OpenURI portal. I closed it in about 15 s; nothing was entered.
+<!-- SECTION:FINAL_SUMMARY:END -->
