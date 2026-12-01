@@ -43,7 +43,11 @@ Follow-ups to a public review of 0.2.1 (TASK-0412):
   string or in a body cut short), meeting passcodes, sharing links
   (`/:w:/…`, `1drv.ms`, `?e=`, `?share=`) and `authkey`. The log file also
   masks e-mail addresses, phone numbers, names and message text, and is
-  created owner-only (0600).
+  created owner-only (0600). Qt's and QML's own messages (which went to
+  stderr unredacted) now pass through the same redaction; stderr of a
+  release build started from the desktop (kept by the session's journal)
+  masks people as the log file does. A calendar test hook no longer prints
+  calendar replies (people's addresses) outside `--cal-test`.
 - The Bluetooth headset call setup's documentation says that nothing runs
   it for you and how to undo it by hand; the PipeWire notes no longer say
   `--yes` skips the ModemManager question (it never did).

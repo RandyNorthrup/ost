@@ -135,9 +135,12 @@ and states, not message text. Before a line is written, OST takes out:
   and message text in JSON fields (`displayName`, `content`, `subject`…)
   and the owner part of personal OneDrive addresses.
 
-The log file (mode 0600) gets both; what OST prints to a terminal loses
-the credentials but keeps the names. It is rewritten each time OST starts
-(with **Extended diagnostics data** on, it keeps up to 64 MB across starts).
+The log file (mode 0600) gets both, and so does what OST writes to stderr
+(its own log lines and the interface's messages) when it was started from
+the desktop, where the session's journal keeps it; run from a terminal,
+stderr loses the credentials but keeps the names. The log is rewritten each
+time OST starts (with **Extended diagnostics data** on, it keeps up to 64 MB
+across starts).
 Help ▸ **Collect Support Files** copies it to a folder on your Desktop;
 feedback that shares log lines also masks every quoted value, ids and
 addresses' queries (see below). Look through the log before you send it to

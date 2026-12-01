@@ -444,6 +444,18 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::Ma
     }
 }
 
+/// A log writer factory at a level chosen at run time.
+pub struct Redacting<M>(pub Level, pub M);
+
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::MakeWriter<'a>
+    for Redacting<M>
+{
+    type Writer = ScrubWriter<M::Writer>;
+    fn make_writer(&'a self) -> Self::Writer {
+        ScrubWriter::new(self.1.make_writer(), self.0)
+    }
+}
+
 /// One event's writer: collects the event, then writes it redacted.
 pub struct ScrubWriter<W: std::io::Write> {
     inner: W,
