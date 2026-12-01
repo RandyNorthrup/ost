@@ -10155,8 +10155,9 @@ Window {
                 else { console.warn("ORDER", JSON.stringify("@" + orderQs[i]), JSON.stringify(c.mentionRowsForTest())); shot("order-" + orderQs[i]) }
                 step++; return
             }
-            // Each pick: its words before it, the query, then the row.
-            const picks = [["Team ", "OST Test Team", "team: OST Test Team"], [" channel ", "OST test channel 2", "channel: OST test channel 2"],
+            // Each pick: its words before it, the query, then the row (OST's
+            // @ takes at most two spaces).
+            const picks = [["Team ", "OST Test Team", "team: OST Test Team"], [" channel ", "test channel 2", "channel: OST test channel 2"],
                            [" tag ", "OST test tag", "tag: OST test tag"], [" general ", "General", "channel: General"]]
             const base = 10 + orderQs.length * 2
             if (step === base) { c.clearForTest(); c.focusEditor(); c.mentionForTest(text + " "); step++; return }
