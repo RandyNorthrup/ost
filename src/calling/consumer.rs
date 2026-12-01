@@ -119,7 +119,7 @@ pub fn conversation_service_url(
     config: &crate::config::Config,
     region_gtms: Option<&serde_json::Value>,
 ) -> Option<String> {
-    if let Ok(url) = std::env::var("TEAMS_EPCONV_URL") {
+    if let Some(url) = crate::dev_env_string("TEAMS_EPCONV_URL") {
         return Some(url);
     }
     if is_personal_config(config) {

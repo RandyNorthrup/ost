@@ -685,7 +685,7 @@ pub async fn run_call_test(
 /// otherwise falls back to extracting the regional base from potentialCallRequestUrl.
 pub(crate) fn derive_epconv_url(region_gtms: &serde_json::Value) -> Option<String> {
     // Allow env var override for testing different regions
-    if let Ok(url) = std::env::var("TEAMS_EPCONV_URL") {
+    if let Some(url) = crate::dev_env_string("TEAMS_EPCONV_URL") {
         return Some(url);
     }
     // Prefer the explicit conversationServiceUrl from GTMS

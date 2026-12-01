@@ -183,125 +183,13 @@ pub fn details_text(r: &Report, version: &str, os: &str, logs: &str) -> String {
     t
 }
 
-/// Secrets taken out of log text: JWTs (Teams', Graph's and Skype's
-/// tokens), bearer and Skype token headers, refresh tokens (Entra's `0.A…`
-/// / `1.A…`, Microsoft accounts' `M.C…`), Microsoft accounts' opaque
-/// `EwA…` tokens, cookies, token, code and signature parameters in
-/// addresses, forms and JSON (SAS `sig`, OAuth `code`, `access_token`…),
-/// and any long opaque run. OST's log writers ([`Scrubbed`]) apply this to
-/// every line before it is written, so logs never hold a token.
-pub fn scrub_secrets(text: &str) -> String {
-    use std::sync::OnceLock;
-    static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
-    let res = RES.get_or_init(|| {
-        const PARAMS: &str = "access_token|refresh_token|id_token|token|skypetoken|code|client_secret|client_assertion|assertion|password|passwd|sig|signature|tempauth|key|apikey|api_key|otc|sessionToken|sharingToken";
-        [
-            // Headers and their values, to the end of the value.
-            (
-                r#"(?i)\b(authorization|x-skypetoken|cookie|set-cookie|x-ms-auth[a-z-]*)(\s*[:=]\s*)"?[^\r\n"]+"?"#.to_string(),
-                "$1$2<redacted>",
-            ),
-            (
-                r"(?i)\b(bearer)(\s+)[A-Za-z0-9._~+/=%!*$-]{4,}".to_string(),
-                "$1$2<token>",
-            ),
-            (
-                r"(?i)\b(skype_token|skypetoken)([\s=:]+)[A-Za-z0-9._~+/=%!*$-]{20,}".to_string(),
-                "$1$2<token>",
-            ),
-            // JSON fields.
-            (
-                format!(r#"(?i)"({PARAMS})"(\s*:\s*)"(?:[^"\\]|\\.)*""#),
-                "\"$1\"$2\"<redacted>\"",
-            ),
-            // Address, fragment and form parameters.
-            (
-                format!(r#"(?i)([?&#;]|\b)({PARAMS})=[^&#\s"'<>]+"#),
-                "$1$2=<redacted>",
-            ),
-            // JWTs (three parts) and JWEs (five: a personal account's
-            // service tokens).
-            (
-                r"eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){1,4}".to_string(),
-                "<token>",
-            ),
-            (r"\b[01]\.A[A-Za-z0-9_.-]{40,}".to_string(), "<token>"),
-            (
-                r"\bM\.C\d+_[A-Za-z0-9]+\.[A-Za-z0-9!*$_.-]{20,}".to_string(),
-                "<token>",
-            ),
-            (r"\bEw[A-Za-z0-9+/]{100,}={0,2}".to_string(), "<token>"),
-            // (Not across '/': long paths stay readable.)
-            (r"[A-Za-z0-9+_.%=-]{200,}".to_string(), "<long value>"),
-        ]
-        .into_iter()
-        .map(|(p, r)| (regex::Regex::new(&p).expect("secret pattern"), r))
-        .collect()
-    });
-    let mut out = text.to_string();
-    for (re, with) in res {
-        if re.is_match(&out) {
-            out = re.replace_all(&out, *with).into_owned();
-        }
-    }
-    out
-}
+// Log redaction lives in crate::redact (structured JSON fields and
+// patterns); these names stay for the callers that used them here.
+pub use crate::redact::{Masked, ScrubWriter, Scrubbed, mask_personal, scrub_secrets};
 
-/// A log writer factory whose writers take secrets out of each event
-/// ([`scrub_secrets`]) before the wrapped writer sees it.
-pub struct Scrubbed<M>(pub M);
-
-impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::MakeWriter<'a>
-    for Scrubbed<M>
-{
-    type Writer = ScrubWriter<M::Writer>;
-    fn make_writer(&'a self) -> Self::Writer {
-        ScrubWriter {
-            inner: self.0.make_writer(),
-            buf: Vec::new(),
-        }
-    }
-}
-
-/// One event's writer: collects the event, then writes it scrubbed.
-pub struct ScrubWriter<W: std::io::Write> {
-    inner: W,
-    buf: Vec<u8>,
-}
-
-impl<W: std::io::Write> ScrubWriter<W> {
-    fn emit(&mut self) -> std::io::Result<()> {
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-        let text = scrub_secrets(&String::from_utf8_lossy(&self.buf));
-        self.buf.clear();
-        self.inner.write_all(text.as_bytes())?;
-        self.inner.flush()
-    }
-}
-
-impl<W: std::io::Write> std::io::Write for ScrubWriter<W> {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        self.buf.extend_from_slice(b);
-        Ok(b.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        // Whole events only: a token split across two writes is caught
-        // when the event is complete (on drop).
-        Ok(())
-    }
-}
-
-impl<W: std::io::Write> Drop for ScrubWriter<W> {
-    fn drop(&mut self) {
-        let _ = self.emit();
-    }
-}
-
-/// A log line with what could identify people taken out: quoted values
-/// (names, message text, titles), e-mail addresses, phone numbers, ids
-/// (GUIDs, MRIs, thread ids), tokens and URL queries.
+/// A log line as a report takes it: credentials and what identifies people
+/// out ([`mask_personal`]), and also every quoted value (names, message
+/// text, titles), ids (GUIDs, MRIs, thread ids) and URL queries.
 pub fn mask_line(line: &str) -> String {
     use std::sync::OnceLock;
     static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
@@ -319,7 +207,7 @@ pub fn mask_line(line: &str) -> String {
         .map(|(p, r)| (regex::Regex::new(p).expect("mask pattern"), r))
         .collect()
     });
-    let mut out = scrub_secrets(line);
+    let mut out = mask_personal(line);
     for (re, with) in res {
         out = re.replace_all(&out, *with).into_owned();
     }

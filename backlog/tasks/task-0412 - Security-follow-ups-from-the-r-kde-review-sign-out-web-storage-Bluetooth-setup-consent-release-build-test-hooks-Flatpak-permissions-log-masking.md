@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t410'
 created_date: '2026-12-01T06:48:00Z'
-updated_date: '2026-12-01T06:48:00Z'
+updated_date: '2026-12-01T07:06:00Z'
 labels:
   - security
 dependencies: []
@@ -37,3 +37,26 @@ Built so far (before this task): TASK-0313 per-profile web storage and a wipe on
 - [ ] #5 Point 5 (log masking): result recorded with evidence; logs and exports mask e-mail addresses and UPNs, display names where logged, phone numbers, meeting join passcodes, file sharing tokens (?e=, tempauth, sig=, SAS), Authorization headers, refresh/ID/Skype tokens and client secrets in JSON bodies, and message bodies, using structured redaction of known secret fields as well as patterns, with unit tests
 - [ ] #6 SECURITY.md, PRIVACY.md and docs updated; CHANGELOG entry under Unreleased
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-check each point against main @ 16bf1043 and record evidence in the notes.
+2. Point 1: wipe the first account's web storage right after Qt quits when it signs out while other accounts stay (today it waits for its next start); unit tests for exact per-profile folders; live sign-out of ost-test1 in a throwaway profile on linuxlt.
+3. Point 2: check packages and the app never run the HFP setup; fix the contrib README's outdated --yes wording; manual undo steps in SECURITY.md and PRIVACY.md; dry run on linuxlt.
+4. Point 3: move the hooks that evaluate caller-supplied JavaScript into HarnessScript.qml and leave it and the QtTest-based *Test.qml files out of non-harness builds (build.rs); remove the unused LoopPage.evalForTest; gate the engine's traffic-dump variables behind a dev-hooks feature that test-harness turns on; CI release job checks the built QML module; check the v0.4.0 release binary refuses the flags.
+5. Point 4: tokens in the Flatpak through the Secret portal (per-app secret, encrypted file) so --talk-name=org.freedesktop.secrets goes; network and xdg-download kept with reasons; build the Flatpak on linuxlt and test sign-in, a restart that keeps the sign-in, and a download.
+6. Point 5: structured redaction of secret and personal JSON fields in every log line; more URL patterns (passcodes, sharing links, authkey, camelCase token keys, header forms); the log file also masks e-mail addresses, phone numbers and message text and is created 0600; tests.
+7. Docs (SECURITY.md, PRIVACY.md, docs/desktop.md, flatpak manifest comments), CHANGELOG Unreleased; PR, CI, Codex.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Evidence on main @ 16bf1043 (before this task):
+- Point 1 (sign-out web storage): mostly NOT REAL since 0.3.0 (TASK-0313). Every WebEngineView takes Main.qml's webAppsProfile (storage name ost-apps / ost-apps-<OST_PROFILE>, backend.rs web_storage_name); VideoFilterHost uses Qt's default off-the-record profile (nothing on disk). Signing out of the only account writes wipe-web-storage and restarts; main.rs removes ~/.local/share/OST/QtWebEngine/<name> and ~/.cache/OST/QtWebEngine/<name> before Qt WebEngine starts. An added account that signs out is removed with its profile after quit (remove_profile_if_requested). Gap (REAL, small): signing out of the first account while other accounts stay signed in only wrote the marker and quit, so its cookies/storage stayed on disk until that profile's next start.
+- Point 2 (Bluetooth setup): change itself is REAL by design (D-Bus policy lets your user own org.freedesktop.ModemManager1; ModemManager can be stopped), but consent and undo were already there since 0.3.0 (TASK-0317): install-hfp-calls.sh lists every change, --dry-run, asks, separate ModemManager question (--yes never implies it), --uninstall restores files and ModemManager state. No package runs it: debian/ has no maintainer scripts, the rpm spec has no %post, the PKGBUILDs have no install=, Flatpak/AppImage/tarball only ship or mention it; the app only names it in a log reason (hfp_calls.rs). Gaps: contrib/pipewire/README.md still said --yes skips the ModemManager question; no by-hand undo steps; SECURITY.md only linked PRIVACY.md.
+- Point 3 (test hooks): NOT REAL for release builds since 0.3.0 (TASK-0315): without the test-harness feature main.rs refuses every harness flag before Qt starts (exit 2). Checked the v0.4.0 release .deb on linuxlt (SHA256SUMS OK): --nav-test, --cal-test --cal-page-steps=cv.x(), --loop-test --loop-steps=/tmp/x, /tmp/shot.png, --sign-out-test all exit 2 "unrecognized option". Residual: the QML that evaluates harness script (Main.qml cal-page-steps Function(), loopJs, LoopPage.evalForTest, unused) and the QtTest checks were still compiled into release builds behind backend.testHarness(); the engine's OST_TROUTER_DUMP_DIR / OST_DUMP_RTP / OST_DUMP_MIC / OST_PICKER_DEBUG / TEAMS_EPCONV_URL worked in release builds.
+- Point 4 (Flatpak): network and xdg-download (already the narrowest folder form) needed; --talk-name=org.freedesktop.secrets REAL and avoidable: the Secret portal exists on KDE (kwallet ksecretd, linuxlt) and GNOME (gnome-keyring).
+- Point 5 (log masking): partly REAL. scrub_secrets (every log writer) was regex only: missed camelCase JSON keys (refreshToken, idToken, clientSecret, accessToken), JSON inside strings, header-map Debug output, meeting passcodes (?p=), sharing links (/:w:/ paths, 1drv.ms, ?e=, ?share=), authkey; the log file kept e-mail addresses, phone numbers, names and message bodies (only exports masked them; info-level lines such as signaling.rs "Call accepted (...): {body}" log reply bodies with participants' display names); the log file was created with the umask's mode (0664 on linuxlt, folder 0700).
+<!-- SECTION:NOTES:END -->

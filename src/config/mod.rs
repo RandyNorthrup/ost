@@ -105,6 +105,8 @@ impl Secrets {
     }
 }
 
+mod portal_secret;
+
 const KEYRING_SERVICE: &str = "ost";
 const KEYRING_ACCOUNT: &str = "teams-tokens";
 
@@ -152,11 +154,28 @@ fn keyring_disabled() -> bool {
 /// (another run of the profile without the variable, such as OST or
 /// `teams-cli`, moved them there; TASK-0368). Otherwise such a run never
 /// contacts the keyring.
-fn keyring_entry(tokens_in_keyring: impl FnOnce() -> bool) -> Option<keyring::Entry> {
+fn keyring_entry(tokens_in_keyring: impl FnOnce() -> bool) -> Option<Box<dyn SecretStore>> {
     if keyring_disabled() && !tokens_in_keyring() {
         return None;
     }
-    keyring::Entry::new(KEYRING_SERVICE, &keyring_account()).ok()
+    open_secret_store()
+}
+
+/// Where this profile's tokens are kept: in OST's Flatpak, a file sealed
+/// with the desktop's Secret portal (portal_secret: the sandbox needs no
+/// access to the session's Secret Service); otherwise, or when the portal
+/// gives no secret, the desktop keyring (Secret Service).
+fn open_secret_store() -> Option<Box<dyn SecretStore>> {
+    if portal_secret::in_flatpak()
+        && let Some(store) = Config::config_dir()
+            .ok()
+            .and_then(|d| portal_secret::PortalStore::open(&d, &keyring_account()))
+    {
+        return Some(Box::new(store));
+    }
+    keyring::Entry::new(KEYRING_SERVICE, &keyring_account())
+        .ok()
+        .map(|e| Box::new(e) as Box<dyn SecretStore>)
 }
 
 /// This profile's keyring entry, opened on first use: a load or save asks
@@ -164,7 +183,7 @@ fn keyring_entry(tokens_in_keyring: impl FnOnce() -> bool) -> Option<keyring::En
 /// only when the config it just read names the keyring (another run moved
 /// the tokens there), so it reads them from there, then puts them back in
 /// the file at its next save (TASK-0368).
-struct LazyKeyring(std::cell::OnceCell<Option<keyring::Entry>>);
+struct LazyKeyring(std::cell::OnceCell<Option<Box<dyn SecretStore>>>);
 
 impl LazyKeyring {
     fn new() -> Self {
@@ -172,10 +191,7 @@ impl LazyKeyring {
     }
 
     fn get(&self) -> Option<&dyn SecretStore> {
-        self.0
-            .get_or_init(|| keyring::Entry::new(KEYRING_SERVICE, &keyring_account()).ok())
-            .as_ref()
-            .map(|e| e as &dyn SecretStore)
+        self.0.get_or_init(open_secret_store).as_deref()
     }
 }
 
@@ -692,7 +708,7 @@ impl TokenStore for Config {
         // profile's tokens are there (another run moved them).
         if let Some(entry) = keyring_entry(|| {
             self.tokens_in_keyring || Self::config_path().is_ok_and(|p| on_disk_in_keyring(&p))
-        }) && let Err(e) = SecretStore::delete(&entry)
+        }) && let Err(e) = entry.delete()
         {
             tracing::warn!("Could not remove tokens from the keyring: {e}");
         }
@@ -905,7 +921,7 @@ pub fn delete_profile_secrets() {
     // (with OST_NO_KEYRING=1, only when another run put the tokens there)
     if let Some(entry) =
         keyring_entry(|| Config::config_path().is_ok_and(|p| on_disk_in_keyring(&p)))
-        && let Err(e) = SecretStore::delete(&entry)
+        && let Err(e) = entry.delete()
     {
         tracing::warn!("Could not remove the keyring entry: {e}");
     }

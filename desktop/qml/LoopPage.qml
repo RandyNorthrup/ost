@@ -72,7 +72,6 @@ Item {
         backend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title }))
     }
     function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0] }) }
-    function evalForTest(js, cb) { if (backend.testHarness()) web.runJavaScript(js, cb) }
     // The harness types into the page as a person would (real keys), at
     // the end of its canvas, and reads its text back (--loop-test).
     KeyTyper { id: typer }

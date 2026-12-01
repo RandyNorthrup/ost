@@ -530,7 +530,7 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
     let frame_device_samples = (device_rate as usize * 20) / 1000;
     let need_resample = device_rate != target;
     let channels = usize::from(config.channels.max(1));
-    let mut dump = std::env::var_os("OST_DUMP_MIC").and_then(|p| std::fs::File::create(p).ok());
+    let mut dump = crate::dev_env("OST_DUMP_MIC").and_then(|p| std::fs::File::create(p).ok());
     tracing::info!(channels = config.channels, rate = device_rate, buffer = ?config.buffer_size, "audio capture config");
     let mut logged = 0u32;
     let mut acc = Vec::<i16>::with_capacity(frame_device_samples * 2);
@@ -586,7 +586,7 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
                 }
                 // OST_DUMP_MIC=<file>: the processed microphone, as sent
                 // (raw 16-bit mono at the call's rate; for tests).
-                if let Some(path) = std::env::var_os("OST_DUMP_MIC") {
+                if let Some(path) = crate::dev_env("OST_DUMP_MIC") {
                     use std::io::Write;
                     if let Ok(mut f) = std::fs::OpenOptions::new()
                         .create(true)

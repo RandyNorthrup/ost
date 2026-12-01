@@ -517,6 +517,14 @@ Window {
     property alias kConversation: conversation
     property alias kBackend: backend
     readonly property bool backendReady: backend.signedIn && chatList.chats.length > 0
+    // The harness's script runners (HarnessScript.qml): only in builds
+    // with the test-harness feature, which alone have the file; a release
+    // build has no code that runs a harness run's script.
+    Loader {
+        id: harnessScript
+        active: backend.testHarness()
+        source: "HarnessScript.qml"
+    }
     Loader {
         active: Qt.application.arguments.indexOf("--keys-test") >= 0
         source: "KeysTest.qml"
@@ -3629,7 +3637,7 @@ Window {
         anchors.fill: parent
         sourceComponent: WebApp { pageOnly: true; showHeader: false; home: "https://loop.cloud.microsoft/" }
     }
-    function loopJs(code) { if (backend.testHarness()) loopTest.item.view.runJavaScript(code, r => console.warn("LOOP", JSON.stringify(r))) }
+    function loopJs(code) { if (harnessScript.item) harnessScript.item.runInPage(loopTest.item.view, code, r => console.warn("LOOP", JSON.stringify(r))) }
     // Steps from the file OST_LOOP_STEPS names: one JS snippet a line, or
     // "SHOT name", or "INSERT command"; one every 5 s.
     Timer {
@@ -5931,11 +5939,12 @@ Window {
             // calendar) (Outlook's form's parts, TASK-0274..0276).
             else if (arg("cal-page") && arg("cal-page-steps") && step >= 10 && step < 10 + arg("cal-page-steps").split(";;").length) {
                 const f = calendarView.formForTest, s = arg("cal-page-steps").split(";;")[step - 10]
-                if (!backend.testHarness()) return
+                const hs = harnessScript.item
+                if (!hs) return
                 try {
                     if (s.startsWith("cap:")) cap(s.slice(4))
-                    else if (s.startsWith("log:")) console.warn("CALTEST page log", s.slice(4), JSON.stringify(Function("f", "cv", "return (" + s.slice(4) + ")")(f, calendarView)))
-                    else if (s !== "wait") Function("f", "cv", s)(f, calendarView)
+                    else if (s.startsWith("log:")) console.warn("CALTEST page log", s.slice(4), JSON.stringify(hs.value(s.slice(4), f, calendarView)))
+                    else if (s !== "wait") hs.run(s, f, calendarView)
                 } catch (e) { console.warn("CALTEST page step failed", s, e) }
             }
             else if (arg("cal-page") && step === Math.max(10, arg("cal-page-menus") ? 10 + arg("cal-page-menus").split(",").length * 2 : 0, arg("cal-page-set") || args.indexOf("--cal-page-popout") >= 0 ? 14 : 0,

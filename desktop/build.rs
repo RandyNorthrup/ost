@@ -1,7 +1,7 @@
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 fn main() {
-    let qml = [
+    let mut qml = vec![
         "qml/Main.qml",
         "qml/Theme.qml",
         "qml/FluentIcon.qml",
@@ -32,11 +32,6 @@ fn main() {
         "qml/NewChat.qml",
         "qml/ChannelPosts.qml",
         "qml/KeyboardShortcuts.qml",
-        "qml/KeysTest.qml",
-        "qml/KbDialogTest.qml",
-        "qml/MenuKeysTest.qml",
-        "qml/FlyoutsTest.qml",
-        "qml/QuickViewsTest.qml",
         "qml/MentionsView.qml",
         "qml/PreJoin.qml",
         "qml/RoomHome.qml",
@@ -350,6 +345,20 @@ fn main() {
         "qml/ReportUserDialog.qml",
         "qml/VideoTileMenu.qml",
     ];
+    // The test harness's own QML (docs/desktop.md "Test harness"): the
+    // script runners and the QtTest-driven checks. Only builds with the
+    // test-harness feature get them; release builds have none of their
+    // code (Main.qml loads them by name, so it finds nothing there).
+    if std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
+        qml.extend([
+            "qml/HarnessScript.qml",
+            "qml/KeysTest.qml",
+            "qml/KbDialogTest.qml",
+            "qml/MenuKeysTest.qml",
+            "qml/FlyoutsTest.qml",
+            "qml/QuickViewsTest.qml",
+        ]);
+    }
     let mut resources: Vec<String> = Vec::new();
     for dir in [
         "assets/icons",

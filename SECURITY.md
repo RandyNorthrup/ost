@@ -108,11 +108,34 @@ and `ost` builds the tagged source.
 ## Data, tokens and system changes
 
 [PRIVACY.md](PRIVACY.md) lists what OST stores and where, where the sign-in
-tokens live, which hosts it talks to, the Flatpak's permissions, and the
-optional system changes of the Bluetooth headset call setup
-(`install-hfp-calls.sh`), which lists every change and asks before it makes
-any, asks separately before touching ModemManager, and undoes all of it with
-`--uninstall`.
+tokens live, which hosts it talks to, what the log keeps and masks, the
+Flatpak's permissions, and the optional system changes of the Bluetooth
+headset call setup.
+
+- **Sign-out** deletes the account's tokens and its web profile (cookies,
+  local storage, IndexedDB, cache and service workers of the sign-in page
+  and every embedded Microsoft 365 app); other signed-in accounts keep
+  theirs, since each account has its own web profile.
+- **Release builds have no test hooks.** The desktop test harness (launch
+  flags that drive the app, take screenshots or run JavaScript, and the
+  engine's traffic-dump variables) is compiled only with the `test-harness`
+  cargo feature, which CI's test jobs and development builds turn on and
+  no package does. A release build refuses those flags before anything
+  starts, and the harness's script runners and QtTest checks aren't in its
+  QML at all; CI checks both on every pull request.
+- **Logs never hold credentials**, and the log file doesn't hold names,
+  addresses, phone numbers or message text either: JSON fields are
+  redacted by name (any `…token`, `…secret`, `…password`, `Authorization`,
+  `sig`…), and patterns catch the rest (headers, JWTs, refresh tokens,
+  signed addresses, meeting passcodes, sharing links).
+- **The Flatpak** has no access to the Secret Service, your home folder
+  (except Downloads) or devices other than the GPU; the sign-in is sealed
+  with a secret from the Secret portal.
+- **The Bluetooth headset call setup** (`install-hfp-calls.sh`) is never
+  run by a package or by OST. It lists every system change first, asks
+  before making any, asks separately before touching ModemManager, and
+  undoes all of it with `--uninstall` (PRIVACY.md also has the steps by
+  hand).
 
 ## Scope
 
