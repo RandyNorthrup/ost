@@ -3,7 +3,8 @@
 # attaches them, with SHA256SUMS, to the tag's GitHub release:
 #   - the AppImage and the tarball (Ubuntu 26.04: glibc 2.43 is the oldest
 #     they run on),
-#   - .deb for Ubuntu 26.04 and Debian testing,
+#   - .deb for Ubuntu 26.04, Ubuntu 26.10 and Debian testing (each release's
+#     own Qt: a .deb built for one doesn't install on another),
 #   - .rpm for Fedora and openSUSE Tumbleweed,
 #   - the Flatpak bundle (desktop/packaging/flatpak).
 # Every released file, SHA256SUMS included, gets a GitHub build-provenance
@@ -110,10 +111,8 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
       - name: .deb
         run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s) sh desktop/packaging/build-deb.sh "$V" out
-      - name: Install the .debs (their dependencies are the AppImage's Qt modules and plugins)
-        run: |
-          apt-get install -y -q ./out/ost-desktop_*.deb ./out/teams-cli_*.deb
-          ost-desktop --version && teams-cli --version && teams-cli --help | head -n 1
+      - name: Install the .debs and start the app headless (their dependencies are the AppImage's Qt modules and plugins)
+        run: sh desktop/packaging/test-deb-install.sh out
       - name: AppImage
         run: |
           sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage"
@@ -140,10 +139,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  debian:
+  deb:
+    # .deb for Debian testing and Ubuntu 26.10, each in its own container
+    # (the Ubuntu 26.04 one comes from the ubuntu job). Each pins its
+    # release's Qt (qt6-declarative-private-abi, qt6-webengine-private-abi),
+    # so each is built and install-tested where it is installed.
     needs: version
     runs-on: ubuntu-latest
-    container: debian:testing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian
+            image: debian:testing
+          - name: ubuntu-26.10
+            image: ubuntu:26.10
+    container: ${{ matrix.image }}
     env:
       V: ${{ needs.version.outputs.version }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -157,9 +168,11 @@ jobs:
           path: ~/.cargo/registry
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
       - run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s) sh desktop/packaging/build-deb.sh "$V" out
+      - name: Install the .debs and start the app headless
+        run: sh desktop/packaging/test-deb-install.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: debian
+          name: ${{ matrix.name }}
           path: out/*.deb
           if-no-files-found: error
           retention-days: 7
@@ -264,7 +277,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [version, ubuntu, debian, rpm, flatpak]
+    needs: [version, ubuntu, deb, rpm, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write

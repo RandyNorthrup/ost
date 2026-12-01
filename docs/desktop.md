@@ -206,7 +206,11 @@ ost-desktop
 
 Releases carry packages built from the same source (README, Install):
 `desktop/packaging/build-deb.sh` (Debian/Ubuntu, `debian/` in
-`desktop/packaging/debian`), `build-rpm.sh` (Fedora/openSUSE,
+`desktop/packaging/debian`; one .deb each for Ubuntu 26.04, Ubuntu 26.10
+and Debian testing, each built in that release's container, since each
+pins its release's Qt private ABI; `desktop/packaging/test-deb-install.sh`
+installs one with apt and starts it headless, in the release jobs and, for
+Ubuntu 26.10, in CI), `build-rpm.sh` (Fedora/openSUSE,
 `rpm/ost-desktop.spec`), `build-appimage.sh` with `build-tarball.sh`, the
 Flatpak manifest in `desktop/packaging/flatpak` and the AUR PKGBUILDs in
 `desktop/packaging/aur`; `.github/workflows/release.yml` builds them all for

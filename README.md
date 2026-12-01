@@ -38,11 +38,16 @@ Download your package from the
 | System | Command |
 | --- | --- |
 | Ubuntu 26.04 | `sudo apt install ./ost-desktop_*.ubuntu26.04_amd64.deb` |
+| Ubuntu 26.10 (releases after 0.4.0) | `sudo apt install ./ost-desktop_*.ubuntu26.10_amd64.deb` |
 | Debian testing | `sudo apt install ./ost-desktop_*.debian.forky_amd64.deb` |
 | Fedora 45 | `sudo dnf install ./ost-desktop-*.fc45.x86_64.rpm` |
 | openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./ost-desktop-*.suse.tw.x86_64.rpm` |
 | Flatpak | `flatpak install --user ./OST-*-x86_64.flatpak` |
 | Any distribution | `chmod +x OST-*-x86_64.AppImage && ./OST-*-x86_64.AppImage` |
+
+Take the .deb named for your release: each is built against that
+release's own Qt, so one built for another release doesn't install (the
+Ubuntu 26.04 one needs Qt 6.10, Ubuntu 26.10 has Qt 6.11).
 
 Arch Linux packages are coming to the AUR. OST runs on 64-bit x86 Linux
 with Wayland or X11. Requirements, checksums, the terminal client package,
