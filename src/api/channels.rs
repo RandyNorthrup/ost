@@ -2194,7 +2194,12 @@ pub async fn mention_people(
 /// (`topicThreadTopic`, else "General") and the team's other channels
 /// (`topics`, without deleted ones, by id: the chat service lists them
 /// as they were made, Teams' own copy of the thread by id, and it offers
-/// them in that order; OST Test Team on winpc, 2026-12-01).
+/// them in that order; OST Test Team on winpc, 2026-12-01). Teams reads
+/// its copy (ECS People enableThreadFetchFromConversationMgrInMentions,
+/// on by default), whose `topics` it builds from the team list's channels
+/// and writes ordered by id (`orderBy(topics, ["id"], ["asc"])`); only
+/// until the next team list sync after a thread update does the copy hold
+/// the service's order, which is what TASK-0422 saw (TASK-0429).
 /// `{team, channel, general, channels: [{id, name}]}`.
 pub fn mention_channels_from(
     thread: &serde_json::Value,

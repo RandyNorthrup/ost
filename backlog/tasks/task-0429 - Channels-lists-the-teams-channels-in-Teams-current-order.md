@@ -1,9 +1,11 @@
 ---
 id: TASK-0429
 title: 'Channels: @ lists the team''s channels in Teams'' current order'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-01T20:44:00Z'
+updated_date: '2026-12-01T21:55:00Z'
 labels:
   - channels
 dependencies: []
@@ -22,3 +24,11 @@ Built so far: the team's channels in @ (TASK-0416, api::channels::mention_channe
 <!-- AC:BEGIN -->
 - [ ] #1 A channel's @ lists the team's channels in the order Teams lists them, checked side by side
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Find where Teams' @ channel order comes from now (MentionsManagerTeamsChannels, ECS defaults, the thread copies) and check side by side.
+2. Follow it in api::channels::mention_channels_from and ComposeBox's fallback.
+3. Unit test; live side by side with the harness.
+<!-- SECTION:PLAN:END -->

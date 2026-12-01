@@ -4352,8 +4352,9 @@ fn mention_list(props: Option<&serde_json::Value>) -> Vec<(String, String)> {
 
 /// Sanitised HTML with each mention span (in order, matching `mentions`)
 /// as the edit box's mention token: a link to `mention:{mri}` (or
-/// `mention-everyone:`, `-channel:`, `-team:`, `-contact:`), so an edit
-/// sends them again.
+/// `mention-everyone:`, `-channel:`, `-team:`, `-tag:`, `-contact:`), so an
+/// edit sends them again. A team, channel or tag is one link per word, each
+/// `{scheme}:{id}#e{n}` (Teams' edit box, TASK-0428).
 fn mentions_as_tokens(html: &str, mentions: &[(String, String)]) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -4376,7 +4377,18 @@ fn mentions_as_tokens(html: &str, mentions: &[(String, String)]) -> String {
                     "share-contact" => "mention-contact",
                     _ => "mention",
                 };
-                out.push_str(&format!("<a href=\"{scheme}:{}\">{text}</a>", escape(mri)));
+                if matches!(kind.as_str(), "team" | "channel" | "tag") && !text.contains('<') {
+                    // One link per word, as Teams' edit box shows them,
+                    // marked as one pick so they go out as one mention.
+                    let words: Vec<String> = text
+                        .replace("&nbsp;", " ")
+                        .split_whitespace()
+                        .map(|w| format!("<a href=\"{scheme}:{}#e{k}\">{w}</a>", escape(mri)))
+                        .collect();
+                    out.push_str(&words.join("&nbsp;"));
+                } else {
+                    out.push_str(&format!("<a href=\"{scheme}:{}\">{text}</a>", escape(mri)));
+                }
             }
             None => out.push_str(text),
         }
@@ -5861,6 +5873,8 @@ pub fn teams_html_from_editor(qt: &str) -> String {
 pub struct OutMention {
     #[serde(rename = "@type")]
     pub kind: &'static str,
+    /// Sent as a string, as Teams sends it (`"itemid":"0"`).
+    #[serde(serialize_with = "serialize_itemid")]
     pub itemid: usize,
     pub mri: String,
     #[serde(rename = "mentionType")]
@@ -5871,6 +5885,38 @@ pub struct OutMention {
     /// id; a Channel Agent answers only mentions that carry it).
     #[serde(rename = "appId", skip_serializing_if = "String::is_empty")]
     pub app_id: String,
+}
+
+/// Sent HTML that is only spaces (Qt may put one in a style span of its
+/// own, opened and closed there).
+fn only_spaces(html: &str) -> bool {
+    let mut text = String::new();
+    let mut depth = 0i32;
+    let mut rest = html;
+    while let Some(lt) = rest.find('<') {
+        text.push_str(&rest[..lt]);
+        let Some(gt) = rest[lt..].find('>') else {
+            return false;
+        };
+        let tag = &rest[lt + 1..lt + gt];
+        if tag == "/span" {
+            depth -= 1;
+            if depth < 0 {
+                return false;
+            }
+        } else if tag == "span" || tag.starts_with("span ") {
+            depth += 1;
+        } else {
+            return false;
+        }
+        rest = &rest[lt + gt + 1..];
+    }
+    text.push_str(rest);
+    depth == 0 && text.replace("&nbsp;", " ").chars().all(char::is_whitespace)
+}
+
+fn serialize_itemid<S: serde::Serializer>(itemid: &usize, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_str(itemid)
 }
 
 /// Editor HTML to Teams HTML, with the editor's mention tokens (links to
@@ -6029,6 +6075,15 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
     let mut mention_text: Option<String> = None;
     // Where the open mention's span content starts (it is sent as plain text).
     let mut mention_start = 0usize;
+    // A team, channel or tag is in the compose box one link per word, as
+    // Teams' editor puts it (TASK-0428), each link `{scheme}:{id}#{pick}`
+    // for the pick it came from; Teams sends a pick's words as one mention.
+    // The open mention's words before this link, the open mention's link,
+    // and the last such mention closed (its link, where its name starts in
+    // `out`, and where it ended).
+    let mut mention_prefix = String::new();
+    let mut open_group: Option<String> = None;
+    let mut last_group: Option<(String, usize, usize)> = None;
     let body = match (qt.find("<body"), qt.rfind("</body>")) {
         (Some(b), Some(e)) if b < e => {
             let start = qt[b..].find('>').map(|i| b + i + 1).unwrap_or(b);
@@ -6207,7 +6262,32 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                     // A bot with its app (`mention-bot:{mri}|{app id}`).
                     .or_else(|| href.strip_prefix("mention-bot:").map(|m| (m, "bot")))
                     .or_else(|| href.strip_prefix("mention:").map(|m| (m, "person")));
-                if let Some((target_mri, mention_type)) = target {
+                // The next word of the pick the last mention came from (only
+                // spaces between): it joins that mention.
+                let joins = target
+                    .filter(|(_, t)| matches!(*t, "team" | "channel" | "tag"))
+                    .and_then(|_| last_group.clone())
+                    .filter(|(h, _, end)| {
+                        *h == href && h.contains('#') && only_spaces(&out[*end..])
+                    });
+                if let Some((_, name_start, _)) = joins {
+                    out.truncate(name_start);
+                    mention_prefix = mentions
+                        .last()
+                        .map(|m| format!("{} ", m.display_name))
+                        .unwrap_or_default();
+                    open_group = Some(href.clone());
+                    anchors.push(true);
+                    mention_text = Some(String::new());
+                    mention_start = name_start;
+                } else if let Some((target_mri, mention_type)) = target {
+                    let grouped = matches!(mention_type, "team" | "channel" | "tag");
+                    let target_mri = match target_mri.split_once('#') {
+                        Some((m, _)) if grouped => m,
+                        _ => target_mri,
+                    };
+                    mention_prefix.clear();
+                    open_group = (grouped && href.contains('#')).then(|| href.clone());
                     let (mri, app_id) = match target_mri.split_once('|') {
                         Some((m, a)) if mention_type == "bot" => (m, a.to_string()),
                         _ => (target_mri, String::new()),
@@ -6223,9 +6303,10 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                     } else {
                         ""
                     };
-                    if mention_type == "tag" {
-                        // As Teams posted a tag mention (OST Test Team, on
-                        // winpc): its editor's read-only wrapper stays.
+                    if grouped {
+                        // As Teams 26304 posts a team, channel or tag
+                        // mention ("OST TEST 428", OST Test Team, on winpc):
+                        // its editor's read-only wrapper stays.
                         out.push_str(&format!(
                             "<readonly class=\"skipProofing\" itemtype=\"http://schema.skype.com/Mention\" spellcheck=\"false\"><span itemtype=\"http://schema.skype.com/Mention\" itemscope itemid=\"{itemid}\">"
                         ));
@@ -6266,15 +6347,20 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             }
             ("a", true) => {
                 if anchors.pop().unwrap_or(false) {
-                    let name = super::strip_html(&mention_text.take().unwrap_or_default())
+                    let word = super::strip_html(&mention_text.take().unwrap_or_default());
+                    let name = format!("{}{}", std::mem::take(&mut mention_prefix), word.trim())
                         .trim()
                         .to_string();
                     out.truncate(mention_start);
                     out.push_str(&escape(&name));
                     out.push_str("</span>");
-                    if mentions.last().is_some_and(|m| m.mention_type == "tag") {
+                    if mentions
+                        .last()
+                        .is_some_and(|m| matches!(m.mention_type, "team" | "channel" | "tag"))
+                    {
                         out.push_str("</readonly>");
                     }
+                    last_group = open_group.take().map(|h| (h, mention_start, out.len()));
                     if let Some(m) = mentions.last_mut() {
                         m.display_name = name;
                     }
@@ -6616,24 +6702,66 @@ mod quote_tests {
         );
         assert_eq!(j[0]["@type"], "http://schema.skype.com/Mention");
         assert_eq!(j[0]["mentionType"], "person");
-        // A channel and a team, as Teams sent them from OST Test Team's
-        // General channel ("OST TEST 60").
+        // A team, a channel, a tag and General picked in @, one link per
+        // word as the compose box has them (Qt's export), go out as Teams
+        // 26304 posted them ("OST TEST 428", OST Test Team > OST test
+        // channel, on winpc): one mention each, in its read-only wrapper.
         let team = "19:ekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1@thread.tacv2";
-        let (html, m) = teams_html_and_mentions(&format!(
-            r#"<p><a href="mention-channel:{team}">General</a>&nbsp;and <a href="mention-team:{team}">OST Test Team</a>&nbsp;OST TEST 60</p>"#
-        ));
+        let ch2 = "19:e1974817d2fe48858ad1cb8f9df219bb@thread.tacv2";
+        let words = |scheme: &str, id: &str, pick: &str, name: &str| {
+            name.split(' ')
+                .map(|w| format!(r#"<a href="{scheme}:{id}#{pick}"><span style=" text-decoration: none; color:#5b5fc7;">{w}</span></a>"#))
+                .collect::<Vec<_>>()
+                .join("&nbsp;")
+        };
+        let qt = format!(
+            "<p>Team {}&nbsp;channel {}&nbsp;tag {}&nbsp;general {}&nbsp;end</p>",
+            words("mention-team", team, "a1", "OST Test Team"),
+            words("mention-channel", ch2, "a2", "OST test channel 2"),
+            words("mention-tag", "tmu3aacUko", "a3", "OST test tag"),
+            words("mention-channel", team, "a4", "General"),
+        );
+        let (html, m) = teams_html_and_mentions(&qt);
         assert_eq!(
             html,
-            r#"<p><span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">General</span>&nbsp;and <span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="1">OST Test Team</span>&nbsp;OST TEST 60</p>"#
+            r#"<p>Team <readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test Team</span></readonly>&nbsp;channel <readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="1">OST test channel 2</span></readonly>&nbsp;tag <readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="2">OST test tag</span></readonly>&nbsp;general <readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="3">General</span></readonly>&nbsp;end</p>"#
         );
-        let j = serde_json::to_value(&m).unwrap();
         assert_eq!(
-            j,
-            serde_json::json!([
-                {"@type": "http://schema.skype.com/Mention", "itemid": 0, "mri": team, "mentionType": "channel", "displayName": "General"},
-                {"@type": "http://schema.skype.com/Mention", "itemid": 1, "mri": team, "mentionType": "team", "displayName": "OST Test Team"}
-            ])
+            serde_json::to_string(&m).unwrap(),
+            format!(
+                r#"[{{"@type":"http://schema.skype.com/Mention","itemid":"0","mri":"{team}","mentionType":"team","displayName":"OST Test Team"}},{{"@type":"http://schema.skype.com/Mention","itemid":"1","mri":"{ch2}","mentionType":"channel","displayName":"OST test channel 2"}},{{"@type":"http://schema.skype.com/Mention","itemid":"2","mri":"tmu3aacUko","mentionType":"tag","displayName":"OST test tag"}},{{"@type":"http://schema.skype.com/Mention","itemid":"3","mri":"{team}","mentionType":"channel","displayName":"General"}}]"#
+            )
         );
+        // The same team picked twice in a row stays two mentions; text
+        // between a pick's words splits it; a whole-name link (an older
+        // draft) is one mention.
+        let twice = format!(
+            "<p>{}&nbsp;{}</p>",
+            words("mention-team", team, "b1", "OST Test Team"),
+            words("mention-team", team, "b2", "OST Test Team")
+        );
+        let names: Vec<String> = teams_html_and_mentions(&twice)
+            .1
+            .into_iter()
+            .map(|m| m.display_name)
+            .collect();
+        assert_eq!(names, ["OST Test Team", "OST Test Team"]);
+        let split =
+            r#"<p><a href="mention-tag:t#c1">OST</a> and <a href="mention-tag:t#c1">tag</a></p>"#;
+        let names: Vec<String> = teams_html_and_mentions(split)
+            .1
+            .into_iter()
+            .map(|m| m.display_name)
+            .collect();
+        assert_eq!(names, ["OST", "tag"]);
+        let (html, m) = teams_html_and_mentions(&format!(
+            r#"<p><a href="mention-team:{team}">OST Test Team</a>&nbsp;x</p>"#
+        ));
+        assert_eq!(
+            (m.len(), m[0].mri.as_str(), m[0].display_name.as_str()),
+            (1, team, "OST Test Team")
+        );
+        assert!(html.starts_with("<p><readonly "), "{html}");
     }
 
     #[test]
@@ -6747,10 +6875,10 @@ mod quote_tests {
         );
         assert_eq!(
             serde_json::to_value(&m).unwrap(),
-            serde_json::json!([{"@type": "http://schema.skype.com/Mention", "itemid": 0, "mri": "tmu3aacUko", "mentionType": "tag", "displayName": "OST test tag"}])
+            serde_json::json!([{"@type": "http://schema.skype.com/Mention", "itemid": "0", "mri": "tmu3aacUko", "mentionType": "tag", "displayName": "OST test tag"}])
         );
         // Received: a tag you are in mentions you; your own post stays
-        // editable with the tag kept.
+        // editable with the tag kept, one link per word as Teams' edit box.
         let mentions = r#"[{"@type":"http://schema.skype.com/Mention","itemid":"0","mri":"tmu3aacUko","mentionType":"tag","displayName":"OST test tag"}]"#;
         let msg = |from: &str| serde_json::json!({"id": "1", "messagetype": "RichText/Html", "content": html, "from": format!("https://x/contacts/{from}"), "imdisplayname": "X", "properties": {"mentions": mentions}});
         let v = view_of(&msg("8:orgid:x"), "8:orgid:me", "Me").unwrap();
@@ -6766,9 +6894,14 @@ mod quote_tests {
         assert!(v.mentions_me && v.mention_kind == "me" && v.html.contains("mention-me"));
         let own = view_of(&msg("8:orgid:me"), "8:orgid:me", "Me").unwrap();
         assert!(
-            own.edit_html.contains(r#"href="mention-tag:tmu3aacUko""#),
+            own.edit_html.contains(r#"<a href="mention-tag:tmu3aacUko#e0">OST</a>&nbsp;<a href="mention-tag:tmu3aacUko#e0">test</a>&nbsp;<a href="mention-tag:tmu3aacUko#e0">tag</a>"#),
             "{}",
             own.edit_html
+        );
+        // Sent again, it is the same one mention.
+        assert_eq!(
+            teams_html_and_mentions(&own.edit_html),
+            (html.clone(), m.clone())
         );
         crate::api::teams::note_tags_for_test(&[tag(false)]);
     }
@@ -7964,17 +8097,17 @@ mod tests {
         assert_eq!(v.mention_kind, "");
         // Mentions come back as the edit box's tokens, sent again as
         // Teams' mentions.
-        let with_mention = r#"<p>Hi <span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Randy</span>&nbsp;<span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="1">Northrup</span>&nbsp;and <span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="2">General</span></p>"#;
+        let with_mention = r#"<p>Hi <span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Randy</span>&nbsp;<span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="1">Northrup</span>&nbsp;and <readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="2">OST test channel</span></readonly></p>"#;
         let mentions = serde_json::json!([
             {"@type": "http://schema.skype.com/Mention", "itemid": 0, "mri": "8:orgid:r", "mentionType": "person", "displayName": "Randy"},
             {"@type": "http://schema.skype.com/Mention", "itemid": 1, "mri": "8:orgid:r", "mentionType": "person", "displayName": "Northrup"},
-            {"@type": "http://schema.skype.com/Mention", "itemid": 2, "mri": "19:c@thread.tacv2", "mentionType": "channel", "displayName": "General"}
+            {"@type": "http://schema.skype.com/Mention", "itemid": 2, "mri": "19:c@thread.tacv2", "mentionType": "channel", "displayName": "OST test channel"}
         ]).to_string();
         let mm = serde_json::json!({"id": "1", "messagetype": "RichText/Html", "content": with_mention, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me", "properties": {"mentions": mentions}});
         let v2 = view_of(&mm, "8:orgid:me", "Me").unwrap();
         assert_eq!(
             v2.edit_html,
-            r#"<p>Hi <a href="mention:8:orgid:r">Randy</a>&nbsp;<a href="mention:8:orgid:r">Northrup</a>&nbsp;and <a href="mention-channel:19:c@thread.tacv2">General</a></p>"#
+            r#"<p>Hi <a href="mention:8:orgid:r">Randy</a>&nbsp;<a href="mention:8:orgid:r">Northrup</a>&nbsp;and <a href="mention-channel:19:c@thread.tacv2#e2">OST</a>&nbsp;<a href="mention-channel:19:c@thread.tacv2#e2">test</a>&nbsp;<a href="mention-channel:19:c@thread.tacv2#e2">channel</a></p>"#
         );
         let (again, out) = teams_html_and_mentions(&v2.edit_html);
         assert_eq!(again, with_mention);
@@ -7994,7 +8127,7 @@ mod tests {
             [
                 (0, "8:orgid:r", "person", "Randy"),
                 (1, "8:orgid:r", "person", "Northrup"),
-                (2, "19:c@thread.tacv2", "channel", "General")
+                (2, "19:c@thread.tacv2", "channel", "OST test channel")
             ]
         );
         // Someone else's message has no edit form.
