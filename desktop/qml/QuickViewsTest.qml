@@ -16,7 +16,8 @@ import QtTest
 // not Seen by everyone) and a received message's menu (Share to Outlook
 // and Mark as unread in the order of your usage).
 // Nothing is changed, unless --quick-views-write: then the newest unread
-// mention is picked (read) and marked unread again, each read back.
+// mention is picked (read) and marked unread again, then its Activity item
+// marked read (which reads the mention too), each read back.
 // QUICKVIEWS ok / FAIL lines, then
 // "QUICKVIEWS done, failures: N". With --shots=<dir>: quickviews-*.png.
 Item {
@@ -280,6 +281,32 @@ Item {
             if (s === 15) {
                 if (root.waits++ < 8) return
                 root.check("Mark as unread: its record is unread again", !!rec() && rec().unread === true)
+                // Then from the Activity side: the feed read again, the
+                // mention's Activity item marked read.
+                be.loadActivity()
+                root.step++
+                return
+            }
+            if (s === 16) {
+                if (root.waits++ < 8) return
+                root.waits = 0
+                const act = mv.activityFor(root.target)
+                const item = (mv.items || []).find(i => i.id === act)
+                root.check("its Activity item is unread again too", !!item && item.unread === true)
+                if (act) be.markActivityItemRead(act)
+                root.step++
+                return
+            }
+            if (s === 17) {
+                if (root.waits++ < 10) return
+                root.waits = 0
+                mv.load()
+                root.step++
+                return
+            }
+            if (s === 18) {
+                if (root.waits++ < 8) return
+                root.check("an Activity mention marked read marks its Mentions record read (Teams' read coherence)", !!rec() && rec().unread === false)
                 done()
             }
         }
