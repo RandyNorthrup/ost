@@ -4372,14 +4372,22 @@ fn mentions_as_tokens(html: &str, mentions: &[(String, String)]) -> String {
             .unwrap_or(rest.len());
         let text = &rest[open_end..close];
         let after = &rest[(close + "</span>".len()).min(rest.len())..];
+        // One word each, the same person, only a space between (a person
+        // picked twice in the new form has whole names, not words).
+        let one_word = |t: &str| {
+            let t = t.replace("&nbsp;", " ");
+            !t.trim().is_empty() && !t.trim().contains(char::is_whitespace)
+        };
         let next_word = mentions.get(k).is_some_and(|m| {
+            let next = after.trim_start().trim_start_matches("&nbsp;").trim_start();
+            let next_text = next
+                .strip_prefix("<span class=\"mention")
+                .and_then(|s| s.find('>').map(|e| &s[e + 1..]))
+                .and_then(|s| s.find("</span>").map(|e| &s[..e]));
             m.1 == "person"
                 && mentions.get(k + 1) == Some(m)
-                && after
-                    .trim_start()
-                    .trim_start_matches("&nbsp;")
-                    .trim_start()
-                    .starts_with("<span class=\"mention")
+                && one_word(text)
+                && next_text.is_some_and(one_word)
         });
         let word_run = std::mem::replace(&mut in_word_run, next_word) || next_word;
         match mentions.get(k) {
@@ -8329,6 +8337,18 @@ mod tests {
             serde_json::to_string(&out).unwrap(),
             r#"[{"@type":"http://schema.skype.com/Mention","itemid":"0","mri":"8:orgid:t3","mentionType":"person","displayName":"OST Test 3"},{"@type":"http://schema.skype.com/Mention","itemid":"1","mri":"8:orgid:ann","mentionType":"person","displayName":"Ann"}]"#
         );
+        // The same person picked twice in a row (whole names, so not the
+        // older per-word form): two mentions again.
+        let twice = r#"<p><readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test 3</span></readonly>&nbsp;<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="1">OST Test 3</span></readonly></p>"#;
+        let mentions = serde_json::json!([
+            {"@type": "http://schema.skype.com/Mention", "itemid": "0", "mri": "8:orgid:t3", "mentionType": "person", "displayName": "OST Test 3"},
+            {"@type": "http://schema.skype.com/Mention", "itemid": "1", "mri": "8:orgid:t3", "mentionType": "person", "displayName": "OST Test 3"}
+        ])
+        .to_string();
+        let mm = serde_json::json!({"id": "1", "messagetype": "RichText/Html", "content": twice, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me", "properties": {"mentions": mentions}});
+        let v4 = view_of(&mm, "8:orgid:me", "Me").unwrap();
+        assert!(v4.edit_html.contains("#e1\">3</a>"), "{}", v4.edit_html);
+        assert_eq!(teams_html_and_mentions(&v4.edit_html).0, twice);
         // Someone else's message has no edit form.
         let theirs = view_of(&m(c, "8:orgid:them"), "8:orgid:me", "Me").unwrap();
         assert!(theirs.edit_html.is_empty() && theirs.edit_media.is_empty());
