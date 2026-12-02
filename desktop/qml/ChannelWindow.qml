@@ -81,6 +81,19 @@ Window {
         onReactRequested: (id, key, on) => backend.toggleReaction(id, key, on)
         onDeleteRequested: id => backend.deleteMessage(id)
         onThreadWindowRequested: m => win.openThread(m)
+        // Record video clip in the reply and edit boxes, as Teams' pop-out
+        // (TASK-0434): the recorder opens over this window.
+        canRecordClip: true
+        onRecordClipRequestedFor: box => clips.recordFor(box)
+        onClipDropRequestedFor: box => clips.dropClip(box)
+        onClipRetryRequestedFor: box => clips.retryClip(box)
+    }
+    // Teams' recorder for this window's boxes; a clip is stored for the
+    // channel and goes into the box that asked.
+    ClipBoxes {
+        id: clips
+        chat: win.channelId
+        defaultBox: compose
     }
     Component { id: threadWindowComponent; ThreadWindow {} }
     function openThread(m) {
@@ -306,13 +319,29 @@ Window {
         }
         onQuoteDismissed: quote = null
         onEmojiRequested: a => host.openEmojiFor(compose)
+        // Record video clip (+), as the main window's new post box: the
+        // clip goes before the text once it is stored.
+        canRecordClip: true
+        onRecordClipRequested: clips.recordFor(compose)
+        onClipRemoved: clips.dropClip(compose)
+        onClipRetry: clips.retryClip(compose)
         onSubmit: {
+            // (A clip still being stored holds the post: Teams shows
+            // "Processing..." until then.)
+            if (compose.clip && !compose.clip.id) return
             backend.setNextPost(compose.postFields())
-            backend.sendChannelPost(win.channelId, compose.formattedText(), JSON.stringify(compose.mediaInUse()), compose.quote ? JSON.stringify(compose.quote) : "")
+            const media = JSON.stringify(compose.mediaInUse())
+            const quote = compose.quote ? JSON.stringify(compose.quote) : ""
+            if (compose.clip) {
+                const c = compose.clip
+                backend.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
+                compose.clip = null
+            } else backend.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
             compose.quote = null; compose.clear(); compose.resetPost(); win.posting = false
         }
-        onCloseRequested: { compose.resetPost(); compose.clear(); win.posting = false }
-        onCancelled: { quote = null; compose.resetPost(); win.posting = false }
+        // (Discarded with its clip and recordings.)
+        onCloseRequested: { clips.dropClip(compose); compose.resetPost(); compose.clear(); win.posting = false }
+        onCancelled: { clips.dropClip(compose); quote = null; compose.resetPost(); win.posting = false }
     }
 
     // A post's file card opens Teams' viewer over this window.
@@ -342,6 +371,7 @@ Window {
     }
     function postsForTest() { return posts }
     function composeForTest() { return compose }
+    function clipRecorderForTest() { return clips.recorder }
     function channelMenuForTest() { return channelMenu }
     function grabForTest(path) { contentItem.grabToImage(r => r.saveToFile(path)) }
 }

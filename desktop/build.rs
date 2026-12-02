@@ -203,6 +203,7 @@ fn main() {
         "qml/ChannelEditDialog.qml",
         "qml/ChannelEmailDialog.qml",
         "qml/ChannelWindow.qml",
+        "qml/ClipBoxes.qml",
         "qml/WorkflowsDialog.qml",
         "qml/VideoClipCard.qml",
         "qml/LiveStreamPlayer.qml",

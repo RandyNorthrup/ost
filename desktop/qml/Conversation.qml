@@ -828,74 +828,21 @@ Rectangle {
     readonly property bool canRecordClips: !root.popout && (root.threadPane || (!root.threadRoot && !root.pane))
     /// The conversation a recorded clip is stored for.
     readonly property string clipChat: root.threadPane ? root.threadChannel : root.chatId
-    onReplyWithVideoClip: { root.clipBox = compose; clipRecorder.openFor(root.clipChat) }
-    // Teams' recorder; its clip goes into the compose box and is stored at
-    // once (Teams uploads it as the recorder closes).
+    onReplyWithVideoClip: clips.recordFor(compose)
+    // Teams' recorder; its clip goes into the box that asked and is stored
+    // at once (Teams uploads it as the recorder closes).
     /// The compose box the recorder fills: the chat's own, or a message's
     /// edit box (Teams' edit box ▸ Actions and apps ▸ Record video clip).
-    property Item clipBox: compose
-    /// The boxes whose clips are being rendered or stored (several reply
-    /// boxes can each be waiting for theirs, TASK-0420); a result goes to
-    /// the box whose clip it is.
-    property var clipWaiting: []
-    function clipWaitingFor(box) { if (box && root.clipWaiting.indexOf(box) < 0) root.clipWaiting = root.clipWaiting.concat([box]) }
-    function clipDone(box) { root.clipWaiting = root.clipWaiting.filter(b => b !== box) }
-    function clipBoxes() { return [root.clipBox || compose].concat(root.clipWaiting).filter(b => !!b && !!b.clip) }
-    VideoClipRecorder {
-        id: clipRecorder
-        onFinished: clip => {
-            const box = root.clipBox || compose
-            box.clip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
-            root.clipWaitingFor(box)
-            // An edited clip is made into one file first (Teams' recorder
-            // does the same before it hands the clip over).
-            if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
-            else backend.videoClipUpload(root.clipChat, clip.path, clip.thumb)
-        }
+    property alias clipBox: clips.clipBox
+    ClipBoxes {
+        id: clips
+        chat: root.clipChat
+        defaultBox: compose
+        onStored: box => { if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() } }
     }
     /// A clip taken out of a box (its recordings deleted).
-    function dropClip(box) {
-        root.clipDone(box)
-        if (!box || !box.clip) return
-        if (box.clip.path) backend.removeRecorderFile(box.clip.path)
-        if (box.clip.spec) for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
-        box.clip = null
-    }
-    function retryClip(box) {
-        root.clipBox = box
-        box.clip = Object.assign({}, box.clip, { uploading: true, error: "", rendering: !box.clip.path })
-        root.clipWaitingFor(box)
-        if (box.clip.path) backend.videoClipUpload(root.clipChat, box.clip.path, box.clip.thumb)
-        else backend.renderClip(JSON.stringify(box.clip.spec))
-    }
-    Connections {
-        target: backend
-        function onClipRendered(json) {
-            // (The box whose clip it is: its first recording, told back.)
-            const r = JSON.parse(json)
-            const first = c => c.spec && c.spec.segments && c.spec.segments.length ? String(c.spec.segments[0].path) : ""
-            const box = root.clipBoxes().find(b => b.clip.rendering && (!r.source || first(b.clip) === r.source))
-            if (!box) return
-            if (r.error) { console.warn("CLIP render failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, rendering: false, error: r.error }); root.clipDone(box); return }
-            // The parts' recordings are no longer needed.
-            for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
-            box.clip = Object.assign({}, box.clip, { rendering: false, path: r.path, duration: r.duration })
-            backend.videoClipUpload(root.clipChat, r.path, box.clip.thumb)
-        }
-    }
-    Connections {
-        target: backend
-        function onVideoClipUploaded(path, json) {
-            const box = root.clipBoxes().find(b => b.clip.path === path)
-            if (!box) return
-            root.clipDone(box)
-            const r = JSON.parse(json)
-            if (r.error) { console.warn("CLIP upload failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, error: r.error }); return }
-            box.clip = Object.assign({}, box.clip, { uploading: false, id: r.id, url: r.url })
-            console.info("CLIP stored", box === compose ? "compose" : "edit")
-            if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() }
-        }
-    }
+    function dropClip(box) { clips.dropClip(box) }
+    function retryClip(box) { clips.retryClip(box) }
     /// A new conversation's message waits for its clip to be stored.
     property bool sendAfterClip: false
     /// The new chat form's message, once its chat is open here: what was
@@ -913,6 +860,8 @@ Rectangle {
         if (p.clip && files) {
             compose.clip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
+            // (Its result finds this box even after a recording for another.)
+            clips.clipWaitingFor(compose)
             if (compose.clip.rendering) backend.renderClip(JSON.stringify(compose.clip.spec))
             else backend.videoClipUpload(root.clipChat, compose.clip.path, compose.clip.thumb)
             return
@@ -935,7 +884,7 @@ Rectangle {
         root.adoptAndSend(p)
         return true
     }
-    function clipRecorderForTest() { return clipRecorder }
+    function clipRecorderForTest() { return clips.recorder }
     /// The header's More chat options: Open in new window (Ctrl+O), Share
     /// screen (Ctrl+Shift+E: a call to the chat, sharing once it connects)
     /// and a meeting chat's Report a concern.
@@ -1300,7 +1249,7 @@ Rectangle {
         stoBodyType: root.isChannel && !root.postsLayout ? "SingleMessage" : ""
         onThreadWindowRequested: m => root.openThreadWindow(m)
         canRecordClip: root.canRecordClips
-        onRecordClipRequestedFor: box => { root.clipBox = box; clipRecorder.openFor(root.clipChat) }
+        onRecordClipRequestedFor: box => clips.recordFor(box)
         onClipDropRequestedFor: box => root.dropClip(box)
         onClipRetryRequestedFor: box => root.retryClip(box)
         // Forward ▸ Multiple messages in chats (Teams'
@@ -3149,7 +3098,7 @@ Rectangle {
                     filesAllowed: !root.externalChat || (root.personal && root.chatIsCreator)
                     picturesAllowed: !root.externalChat || root.chatIsCreator
                     canRecordClip: root.canRecordClips && !msg.scheduledMsg && !root.externalChat
-                    onRecordClipRequested: { root.clipBox = editBox; clipRecorder.openFor(root.clipChat) }
+                    onRecordClipRequested: clips.recordFor(editBox)
                     onClipRemoved: root.dropClip(editBox)
                     onClipRetry: root.retryClip(editBox)
                     onSubmit: {
@@ -6231,21 +6180,13 @@ Rectangle {
         onMediaPicked: urls => root.addFiles(urls)
         // Record video clip: in a chat's or channel's own compose box.
         canRecordClip: root.canRecordClips && !root.externalChat
-        onRecordClipRequested: { root.clipBox = compose; clipRecorder.openFor(root.clipChat) }
+        onRecordClipRequested: clips.recordFor(compose)
         onClipRemoved: {
-            if (compose.clip) {
-                if (compose.clip.path) backend.removeRecorderFile(compose.clip.path)
-                if (compose.clip.spec) for (const sg of compose.clip.spec.segments) backend.removeRecorderFile(sg.path)
-            }
-            compose.clip = null
+            root.dropClip(compose)
             // (Nothing waits for it any more.)
             root.sendAfterClip = false
         }
-        onClipRetry: {
-            compose.clip = Object.assign({}, compose.clip, { uploading: true, error: "", rendering: !compose.clip.path })
-            if (compose.clip.path) backend.videoClipUpload(root.clipChat, compose.clip.path, compose.clip.thumb)
-            else backend.renderClip(JSON.stringify(compose.clip.spec))
-        }
+        onClipRetry: root.retryClip(compose)
         onSettingsRequested: root.openChatSettings()
         onTyped: root.typing()
         onSubmit: root.sendCompose()
@@ -6358,7 +6299,7 @@ Rectangle {
             onPopOut: { const id = root.postViewRoot; root.postViewRoot = ""; root.openThreadWindow({ id: id, root_id: id }) }
             // Its reply box's Record video clip: this conversation's recorder.
             canRecordClip: root.canRecordClips
-            onRecordClipRequested: box => { root.clipBox = box; clipRecorder.openFor(root.clipChat) }
+            onRecordClipRequested: box => clips.recordFor(box)
             onClipDropRequested: box => root.dropClip(box)
             onClipRetryRequested: box => root.retryClip(box)
             onAgentStoreRequested: id => root.openAgentStore(id, true)
