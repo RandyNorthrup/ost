@@ -3156,6 +3156,7 @@ Item {
     //   match (Everyone, Add agent, Add someone, Share), its add-people mode
     //   goes off: from then on the picker closes whenever only those match.
     property bool mentionOff: false
+    property string mentionOffValue: ""
     function mentionFixedOnly(rows) {
         return rows.every(r => r.everyone || r.kind === "add" || r.kind === "agent" || r.kind === "share")
     }
@@ -3192,9 +3193,11 @@ Item {
         mentionAt = at; mentionQuery = q
         if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
         if (root.mentionRoster || root.mentionChat) rosterAsk.restart()
+        // (It takes effect from the next key: this runs again for the
+        // cursor move of the same key.)
         const fixedOnly = mentionFixedOnly(mentionPicker.people)
-        if (mentionOff && fixedOnly) { if (mentionPicker.opened) mentionPicker.close(); return }
-        if ((value.length > 12 || value.split(" ").length > 2) && fixedOnly) mentionOff = true
+        if (mentionOff && fixedOnly && value !== mentionOffValue) { if (mentionPicker.opened) mentionPicker.close(); return }
+        if (!mentionOff && (value.length > 12 || value.split(" ").length > 2) && fixedOnly) { mentionOff = true; mentionOffValue = value }
         if (!mentionPicker.opened) mentionPicker.open()
         mentionPicker.current = 0
     }
