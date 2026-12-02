@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-01T20:44:00Z'
-updated_date: '2026-12-01T23:44:00Z'
+updated_date: '2026-12-02T00:31:00Z'
 labels:
   - channels
 dependencies: []
@@ -67,6 +67,13 @@ Built so far: whole-name team, channel and tag mentions (TASK-0416, ComposeBox.i
   - What Backspace does inside a pick, compared with Teams.
 
 - Codex review on #145: a bold or italic pick split into one mention per word, because the compose box exports the spaces between its words as <b>&nbsp;</b>. The pick grouping now accepts balanced inline formatting around those spaces (a0f97bbc), with a unit test.
+
+- Person itemid (the coordinator's check, 2026-12-01):
+  - I made one Teams post in OST Test Team > OST test channel, "OST TEST 428 person itemid", mentioning OST Test 3 from winpc's main window. The pop-outs other agents had open didn't render, so I used the main window.
+  - I read the request over CDP, then deleted the post (soft delete).
+  - Teams sent "itemid":"0", a string, for the person, as it does for teams, channels and tags. So a string itemid for every mention type is right.
+  - docs/spec/messages-and-composer.md said a number, taken from an OST-sent message. The spec line is now corrected.
+  - The same capture shows that Teams 26304 also wraps a person's words in the read-only wrapper and sends them as one mention ("OST Test 3"). OST still sends a person as one span per word. That is outside this task's criteria and touches status notes (presence::note_html), so it is follow-up TASK-0435.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
