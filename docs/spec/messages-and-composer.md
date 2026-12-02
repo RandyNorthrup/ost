@@ -964,6 +964,8 @@ Groups are separated by dividers; empty groups are skipped.
     - a brand Clock 12 icon ("Scheduled");
     - hover: Edit and More, with no reactions; More holds Delete (Del) and Translation.
   - Delete cancels it: `DELETE {chatsvc}/v1/users/ME/drafts/{id}`.
+  - A channel reply's scheduled row (Teams 26304 on winpc, 2026-12-02, TASK-0448): the row is #FAFAFA, padded 8 18 inside a 0.67 px #D1D1D1 line above and below. In a 588 wide post window it is 71.6 tall: the picture at (18, 8.7), the name at (50, 8.7), "Sending on …" under it at 25.8, the text at 42.9. From 720 wide "Sending on …" follows the name on its line (57.3 tall).
+  - A deleted scheduled reply leaves "This message has been deleted." in its thread, where the draft was made (its draft id is that time), with no Undo: in the posts list, the post view and post windows (TASK-0442). The thread on the service never has it (Teams keeps its own copy, a ReplyChainMessage with `draftId` and `deleteTime`; read as ost-test1 and OST Test 3, the reply chain and the channel have no such message). OST keeps it for the session.
   - Errors: "Failed to schedule.", "Failed to schedule. Message too large.", "This message was scheduled for a time in the past."
   - Edit ("OST TEST 93"/"94"): inline, with "Select **Done** to deliver on …" above the box (its chevron changes the time).
     - Saving sends `PUT {chatsvc}/v1/users/ME/drafts/{id}` with the same envelope. The message carries the draft's id as `id` and `properties.draftId`, plus `properties.edittime` (ms) and an ISO `version`.

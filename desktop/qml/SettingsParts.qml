@@ -110,7 +110,11 @@ Item {
         Loader {
             id: trailingLoader
             anchors.right: parent.right; anchors.rightMargin: card.trailingRight
-            y: isNaN(card.trailingY) ? card.pad + (card.headerHeight - height) / 2 : card.trailingY
+            // (Centred by the control's own height, which is the Loader's:
+            // reading the Loader's height here re-entered this binding as
+            // setting y resized the Loader, "Binding loop detected for
+            // property y", TASK-0443.)
+            y: isNaN(card.trailingY) ? card.pad + (card.headerHeight - (item ? item.height : 0)) / 2 : card.trailingY
             sourceComponent: card.trailing
         }
         Column {
