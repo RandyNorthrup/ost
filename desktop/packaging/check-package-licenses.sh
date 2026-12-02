@@ -61,7 +61,11 @@ for f in "$DIR"/*; do
       echo "== $b"
       need "$b" "$r" usr/share/licenses/teams-cli/LICENSE usr/share/licenses/teams-cli/THIRD-PARTY-NOTICES-teams-cli.md ;;
     *.AppImage)
-      (cd "$r" && "$f" --appimage-extract >/dev/null)
+      # A copy with its execute bit: downloaded artifacts lose it
+      # (actions/download-artifact), and the released file stays as it is.
+      cp "$f" "$r/app.AppImage"
+      chmod 755 "$r/app.AppImage"
+      (cd "$r" && ./app.AppImage --appimage-extract >/dev/null && rm app.AppImage)
       r="$r/squashfs-root"
       echo "== $b"
       need "$b" "$r" usr/share/doc/ost/LICENSE usr/share/doc/ost/THIRD-PARTY-NOTICES.md \
