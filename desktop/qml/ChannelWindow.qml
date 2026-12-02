@@ -55,7 +55,8 @@ Window {
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     Component.onCompleted: backend.openChannelWindow(channelId)
-    onClosing: backend.closeChannelWindow(channelId)
+    // (A recording under way and clips not yet posted are deleted.)
+    onClosing: { clips.discardAll(); backend.closeChannelWindow(channelId) }
 
     // Find in channel: Teams' find pane over the window (as Find in post's).
     // A result opens in the posts with the terms marked; Escape goes back

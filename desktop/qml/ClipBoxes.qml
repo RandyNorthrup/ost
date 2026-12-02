@@ -19,6 +19,8 @@ Item {
     /// boxes can each be waiting for theirs, TASK-0420); a result goes to
     /// the box whose clip it is.
     property var clipWaiting: []
+    /// The boxes given a clip (a closing window's are discarded).
+    property var filled: []
     /// A box's clip was stored (it can be sent now).
     signal stored(Item box)
     readonly property alias recorder: clipRecorder
@@ -39,6 +41,14 @@ Item {
         if (box.clip.spec) for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
         box.clip = null
     }
+    /// The view is closing: a recording under way and the clips its boxes
+    /// still hold are deleted (the boxes go with it).
+    function discardAll() {
+        if (clipRecorder.opened) { clipRecorder.reset(); clipRecorder.close() }
+        for (const b of root.filled) if (b && b.clip) root.dropClip(b)
+        root.filled = []
+        root.clipWaiting = []
+    }
     /// A box's clip rendered or stored again (after it failed).
     function retryClip(box) {
         root.clipBox = box
@@ -55,6 +65,7 @@ Item {
             if (!box) return
             box.clip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
             root.clipWaitingFor(box)
+            if (root.filled.indexOf(box) < 0) root.filled = root.filled.concat([box])
             // An edited clip is made into one file first (Teams' recorder
             // does the same before it hands the clip over).
             if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
