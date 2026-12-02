@@ -18088,6 +18088,7 @@ Window {
     // reviewed, put in the box, stored, sent with "OST TEST 434 …" (SENT
     // logs it as it came back, deleted after with --clip-delete). close:
     // the window is closed 4 s into a recording (its microphone must go).
+    // delete: deletes --clip-delete-ids=<id,…> once the window shows them.
     // Pictures cwclip-*.
     Timer {
         readonly property string mode: (Qt.application.arguments.find(a => a.startsWith("--channel-window-clip-test=")) || "").slice(27)
@@ -18113,6 +18114,16 @@ Window {
             const text = mode === "reply" ? "OST TEST 434 reply with a video clip from OST's channel window" : "OST TEST 434 post with a video clip from OST's channel window"
             const stop = why => { log(why); if (rec) { rec.cameraOn = false; if (rec.opened) rec.reset() } Qt.quit() }
             if (step === 0) { w = window.openChannelWindow(channel.id); if (!w) return; w.width = 1000; w.height = 700; step++; return }
+            // delete: the test messages --clip-delete-ids=<id,…> (once the
+            // window shows them), then what it shows of them.
+            if (mode === "delete") {
+                const ids = arg("--clip-delete-ids").split(",").filter(s => s)
+                const shown = () => w.messages.filter(m => ids.indexOf(String(m.id)) >= 0)
+                if (step === 1) { if (shown().length < ids.length && waited++ < 30) return; log("to delete", shown().map(m => ({ id: m.id, deleted: !!m.deleted, text: (m.text || "").slice(0, 80) }))); for (const id of ids) backend.deleteMessage(id); waited = 0; step++; return }
+                if (waited++ < 5) return
+                log("after delete", shown().map(m => ({ id: m.id, deleted: !!m.deleted, text: (m.text || "").slice(0, 80) })))
+                w.close(); Qt.quit(); return
+            }
             if (step === 1) {
                 const posts = w.messages.filter(m => m.kind === "message" && !m.deleted && (!m.root_id || m.root_id === m.id) && /^[0-9]+$/.test(String(m.id)))
                 if (!posts.length) { if (waited++ < 20) return; stop("no posts"); return }
@@ -18167,7 +18178,11 @@ Window {
             }
             if (step === 10) {
                 const r = w.messages.filter(m => (m.text || "").indexOf(text) >= 0 && /^[0-9]+$/.test(String(m.id)) && Number(m.id) > Number(sentAt) - 120000)
-                if (!r.length || !(r[r.length - 1].videos || []).length) { if (waited++ < 30) return; stop("SENT none"); return }
+                if (!r.length || !(r[r.length - 1].videos || []).length) {
+                    if (waited++ < 90) return
+                    log("shown", w.messages.filter(m => (m.text || "").indexOf("OST TEST 434") >= 0).map(m => ({ id: m.id, state: m.send_state || "", root: m.root_id || "", videos: (m.videos || []).length, text: (m.text || "").slice(0, 80) })))
+                    stop("SENT none"); return
+                }
                 const m = r[r.length - 1]
                 sentId = m.id
                 console.warn("SENT", JSON.stringify({ id: m.id, root: m.root_id || "", post: mode === "reply" ? post : "", text: m.text, videos: m.videos, box: !!b.clip }))
