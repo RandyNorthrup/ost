@@ -3188,18 +3188,41 @@ Item {
         const value = "@" + q
         const following = mentionPicker.opened && at === mentionAt
         const ok = at >= 0 && (following || value.trim().split(/\s+/).length <= 4)
-        if (!ok) { mentionAt = -1; if (mentionPicker.opened) mentionPicker.close(); return }
+        if (!ok) { mentionAt = -1; mentionHiddenByOff = false; if (mentionPicker.opened) mentionPicker.close(); return }
         if (!following && (value.length <= 12 && value.split(" ").length <= 2)) mentionOff = false
         mentionAt = at; mentionQuery = q
         if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
         if (root.mentionRoster || root.mentionChat) rosterAsk.restart()
-        // (It takes effect from the next key: this runs again for the
-        // cursor move of the same key.)
-        const fixedOnly = mentionFixedOnly(mentionPicker.people)
-        if (mentionOff && fixedOnly && value !== mentionOffValue) { if (mentionPicker.opened) mentionPicker.close(); return }
-        if (!mentionOff && (value.length > 12 || value.split(" ").length > 2) && fixedOnly) { mentionOff = true; mentionOffValue = value }
-        if (!mentionPicker.opened) mentionPicker.open()
+        showMentionRows()
         mentionPicker.current = 0
+    }
+    /// Whether add-people mode closed the picker (it opens again when a
+    /// search answer brings a match).
+    property bool mentionHiddenByOff: false
+    /// Opens or closes the picker for the rows that match the query now:
+    /// after each key, and again when the roster's or the directory's
+    /// answer arrives.
+    function showMentionRows() {
+        const value = "@" + mentionQuery
+        const fixedOnly = mentionFixedOnly(mentionPicker.people)
+        // (Add-people mode takes effect from the next key: checkMention
+        // runs again for the cursor move of the same key.)
+        if (mentionOff && fixedOnly && value !== mentionOffValue) {
+            mentionHiddenByOff = true
+            if (mentionPicker.opened) mentionPicker.close()
+            return
+        }
+        // Only an answer for this query counts as "nothing matches".
+        const pending = !!root.mentionRoster && root.rosterFound.key !== root.rosterKey
+        if (!mentionOff && !pending && (value.length > 12 || value.split(" ").length > 2) && fixedOnly) { mentionOff = true; mentionOffValue = value }
+        mentionHiddenByOff = false
+        if (!mentionPicker.opened) mentionPicker.open()
+    }
+    onRosterFoundChanged: if (mentionAt >= 0 && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
+    Connections {
+        target: backend
+        enabled: root.mentionDirectory && root.mentionAt >= 0 && (mentionPicker.opened || root.mentionHiddenByOff)
+        function onPeopleJsonChanged() { root.showMentionRows() }
     }
     /// Team, channel, tag and person picks made in this box (each pick's
     /// links say which one they came from).
