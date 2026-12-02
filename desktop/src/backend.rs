@@ -2974,6 +2974,19 @@ pub mod qobject {
             media_json: &QString,
             quote_json: &QString,
         );
+        /// A new post with a recorded video clip from a channel window
+        /// (`clip_json`: the recorder's stored clip, {id, url, duration
+        /// (ms), width, height}): the clip's card, then the compose's rich
+        /// text, as the main window's post carries it.
+        #[qinvokable]
+        fn send_channel_clip_post(
+            self: Pin<&mut Backend>,
+            channel_id: &QString,
+            clip_json: &QString,
+            editor_html: &QString,
+            media_json: &QString,
+            quote_json: &QString,
+        );
         /// Files sent as a reply in a thread window.
         #[qinvokable]
         fn send_thread_files(
@@ -23696,8 +23709,38 @@ impl qobject::Backend {
     }
 
     pub fn send_channel_post(
+        self: Pin<&mut Self>,
+        channel_id: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        quote_json: &QString,
+    ) {
+        self.send_channel_post_as(channel_id, None, editor_html, media_json, quote_json);
+    }
+
+    /// A channel window's new post with a recorded clip (Teams' post
+    /// compose ▸ Record video clip): the clip's card before the text, as
+    /// the main window's (send_with_clip), with the recording referenced.
+    pub fn send_channel_clip_post(
+        self: Pin<&mut Self>,
+        channel_id: &QString,
+        clip_json: &QString,
+        editor_html: &QString,
+        media_json: &QString,
+        quote_json: &QString,
+    ) {
+        let clip: serde_json::Value =
+            serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
+        let Some(clip) = clip_message_html(&clip) else {
+            return;
+        };
+        self.send_channel_post_as(channel_id, Some(clip), editor_html, media_json, quote_json);
+    }
+
+    fn send_channel_post_as(
         mut self: Pin<&mut Self>,
         channel_id: &QString,
+        clip: Option<(String, String)>,
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
@@ -23710,6 +23753,11 @@ impl qobject::Backend {
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
+        // A recorded clip's card goes first, as in the main window's post.
+        let (html, clip_id) = match clip {
+            Some((card, id)) => (card + &html, Some(id)),
+            None => (html, None),
+        };
         if html.trim().is_empty() {
             return;
         }
@@ -23736,6 +23784,8 @@ impl qobject::Backend {
             quote,
             String::new(),
         );
+        // (The clip's recording, as Teams lists it with the message.)
+        o.ams_references.extend(clip_id);
         self.as_mut().apply_next_post(&mut o);
         self.submit_outgoing(o);
     }

@@ -1,9 +1,11 @@
 ---
 id: TASK-0434
 title: 'Channel pop-out: Record video clip in its compose boxes as Teams'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-01T23:35:00Z'
+updated_date: '2026-12-02T05:19:00Z'
 labels:
   - channels
   - video-clips
@@ -26,3 +28,12 @@ Built so far: the recorder (VideoClipRecorder, MessageHost.recordClipFor) for th
 - [ ] #2 A clip recorded there lands in the box it was asked from and posts as from the main window
 - [ ] #3 The recorder there uses only the chosen (virtual in tests) microphone, as TASK-0425 makes it
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Factor the recorder and its box bookkeeping out of Conversation into ClipBoxes.qml (recordFor, dropClip, retryClip, render/upload results by box); Conversation uses it with the same behaviour
+2. ChannelWindow: a ClipBoxes for the channel; MessageHost canRecordClip + recordClipFor/drop/retry for the reply and edit boxes; the new post box offers Record video clip and posts the clip through a new backend.sendChannelClipPost (clip card before the text, AMS reference), as the main window does with sendWithClip
+3. Harness --channel-window-clip-test=<post|reply|close>: camera off (refuses with any camera listed), mic on via OST_MIC_DEVICE or silent
+4. Live on testpc WSL with a virtual mic and a pactl source-output watcher that kills OST by pid; delete the test posts after
+<!-- SECTION:PLAN:END -->
