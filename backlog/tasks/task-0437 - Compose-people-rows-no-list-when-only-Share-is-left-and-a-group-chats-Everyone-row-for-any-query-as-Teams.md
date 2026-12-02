@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-02T04:21:00Z'
-updated_date: '2026-12-02T06:07:00Z'
+updated_date: '2026-12-02T06:23:00Z'
 labels:
   - compose
 dependencies: []
@@ -32,6 +32,7 @@ Built so far:
 <!-- AC:BEGIN -->
 - [x] #1 Where Teams shows no list for a query that leaves only Share, OST shows none either, checked side by side in a chat and a channel
 - [x] #2 A group chat's Everyone row shows for the queries Teams shows it for
+- [x] #3 The status-note editor starts, follows and closes its @ list by Teams' rule for that editor (the compose box's query rule without add-people mode; closed when nobody matches or when dismissed), checked side by side
 <!-- AC:END -->
 
 ## Implementation Plan
