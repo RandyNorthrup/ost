@@ -273,12 +273,14 @@ Item {
     // the group chat's: {appId, botId, name, description, icon, state,
     // commands} in Teams' order, asked again after a minute.
     property var teamBots: ({ thread: "", at: 0, bots: null })
-    /// A group chat whose bots @ offers (its thread id).
+    /// A chat whose bots @ offers (its thread id: a group chat's, or a
+    /// 1:1's, TASK-0441).
     property string mentionChat: ""
     readonly property string botThread: teamMention ? (standardChannel ? teamMention.id : "") : mentionChat
     function askTeamBots() {
         const thread = root.botThread
-        if (!thread || !root.mentionQuery.trim()) return
+        // (A chat's Copilot shows for an @ alone too: botRows.)
+        if (!thread || (!root.mentionQuery.trim() && root.teamMention)) return
         const tb = teamBots
         if (tb.thread === thread && tb.bots && Date.now() - tb.at < 60000) return
         backend.eventsRequest("mentionBots", "mentionbots:" + thread, JSON.stringify({
@@ -297,19 +299,30 @@ Item {
     /// The bots whose name matches `q` (as a team's: the query where a word
     /// starts): in a standard channel after the tags, every team bot Teams
     /// offers whatever its state, but a PreConsented one only for someone
-    /// who may install apps (Teams' Ht, TASK-0426); in a group chat after
-    /// the people.
+    /// who may install apps (Teams' Ht, TASK-0426); in a chat after the
+    /// people. In a chat with nothing typed, only the apps in ECS
+    /// botZeroMentionInclusionList (Teams' `Mn`, 930187; its default is
+    /// the chat's Copilot app, which a 1:1 has PreConsented, TASK-0441).
     function botRows(q) {
         const thread = root.botThread
-        if (!q || !thread || root.teamBots.thread !== thread || !root.teamBots.bots) return []
+        if ((!q && root.teamMention) || !thread || root.teamBots.thread !== thread || !root.teamBots.bots) return []
         // (Teams hides the meeting facilitator's voice bot: ECS calling
         // enableMultiModalAiHideBot with its multiModalAiBotId, 641734 GK.)
         const hidden = backend.ecsSetting("calling", "enableMultiModalAiHideBot") === "true" ? root.ecsList("calling", "multiModalAiBotId", ["875394b0-da93-4f18-8a00-33dd8c4c4613"]) : []
         const copilots = root.ecsList("messaging", "chatAgentCopilotBotIds", ["4046041d-19bb-4afe-a8d6-f464d894f139", "1f596be5-e7dc-4c5c-886f-655908ec77b1"])
-        return root.teamBots.bots.filter(b => b.name && startsAWord(b.name, q) && hidden.indexOf(b.botId) < 0
-                                         && (b.state !== "PreConsented" || !root.teamMention || root.mayInstallApps))
+        const isCopilot = b => copilots.indexOf(b.appId) >= 0 || copilots.indexOf(b.botId) >= 0
+        const zero = root.ecsList("messaging", "botZeroMentionInclusionList", ["4046041d-19bb-4afe-a8d6-f464d894f139"])
+        // A chat's Copilot (Teams' chat agent, 930187 `qn`): not in a chat
+        // with people outside the org (isExternalChat), nor in a meeting's
+        // chat while ECS disableChatAgentInMeetingChats is on, nor when ECS
+        // botMentionExclusionList names it.
+        const excluded = root.ecsList("messaging", "botMentionExclusionList", [])
+        const noCopilot = root.externalChat || (root.meetingChat && backend.ecsSetting("messaging", "disableChatAgentInMeetingChats") === "true")
+        return root.teamBots.bots.filter(b => b.name && (q ? startsAWord(b.name, q) : zero.indexOf(b.appId) >= 0) && hidden.indexOf(b.botId) < 0
+                                         && (b.state !== "PreConsented" || !root.teamMention || root.mayInstallApps)
+                                         && (root.teamMention || !isCopilot(b) || (!noCopilot && excluded.indexOf(b.appId) < 0)))
             .map(b => ({ kind: "bot", mri: "28:" + b.botId, appId: b.appId, name: b.name, mail: b.description || "", icon: b.icon || "", commands: b.commands || [],
-                         copilot: copilots.indexOf(b.appId) >= 0 || copilots.indexOf(b.botId) >= 0 }))
+                         copilot: isCopilot(b) }))
     }
     /// An ECS setting as a list of strings (a string setting is a list of
     /// one), or Teams' own default when ECS has none.
@@ -365,10 +378,16 @@ Item {
     // Group chats offer "Add someone to the chat" in the @ picker.
     property bool canAddPeople: false
     signal addPeopleRequested()
-    // Group chats and channels offer "Add agent to the chat / channel",
-    // which opens Teams' agent Store.
+    // Chats and channels offer "Add agent to the chat / channel", which
+    // opens Teams' agent Store.
     property bool canAddAgent: false
     signal addAgentRequested()
+    /// "Share someone's contact info" (Teams' chat provider leaves it out
+    /// in a chat with a Teams free or SMS member, 930187 `co`; TASK-0440).
+    property bool canShareContact: true
+    /// A chat with people outside the org (Teams' isExternalChat): it has
+    /// no Copilot row (TASK-0440).
+    property bool externalChat: false
     property var teamMention: null
     // The team's tags ({id, name, count}), offered after the team and
     // channel as Teams' picker does.
@@ -3192,8 +3211,8 @@ Item {
         showMentionRows()
         mentionPicker.current = 0
     }
-    /// Whether add-people mode closed the picker (it opens again when a
-    /// search answer brings a match).
+    /// Whether add-people mode, or an empty list, closed the picker (it
+    /// opens again when a search answer brings a match).
     property bool mentionHiddenByOff: false
     /// Opens or closes the picker for the rows that match the query now:
     /// after each key, and again when the roster's or the directory's
@@ -3211,10 +3230,19 @@ Item {
         // Only an answer for this query counts as "nothing matches".
         const pending = !!root.mentionRoster && root.rosterFound.key !== root.rosterKey
         if (!mentionOff && !pending && MentionQuery.pastAddPeopleLimit(value) && fixedOnly) { mentionOff = true; mentionOffValue = value }
+        // Nothing to list (a chat without Share, TASK-0440): Teams'
+        // Autocomplete closes an empty list; an answer that brings a row
+        // opens it again.
+        if (mentionPicker.people.length === 0) {
+            mentionHiddenByOff = true
+            if (mentionPicker.opened) mentionPicker.close()
+            return
+        }
         mentionHiddenByOff = false
         if (!mentionPicker.opened) mentionPicker.open()
     }
     onRosterFoundChanged: if (mentionAt >= 0 && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
+    onTeamBotsChanged: if (mentionAt >= 0 && !botMenu && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
     Connections {
         target: backend
         enabled: root.mentionDirectory && root.mentionAt >= 0 && (mentionPicker.opened || root.mentionHiddenByOff)
@@ -3332,7 +3360,12 @@ Item {
             // A picked bot's commands (TASK-0427).
             if (root.botMenu) return root.botCommandRows(root.botQuery)
             const q = root.mentionQuery.trim().toLowerCase()
-            const fromRoster = root.mentionables.filter(p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q))
+            // A chat's members as Teams' searchUsersByConversation finds
+            // them: where a word of the name or address starts, at most 5
+            // (TASK-0441).
+            const fromRoster = root.mentionChannel
+                ? root.mentionables.filter(p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q))
+                : MentionQuery.chatMembers(root.mentionables, root.mentionQuery)
             const found = q.length >= 2 && root.mentionDirectory ? (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
             // A channel's people (its roster thread's): the answer for what
             // is typed, or, while that is on its way, the last answer's
@@ -3343,10 +3376,12 @@ Item {
             const fromChannel = !root.mentionRoster || last.key.indexOf(root.mentionRoster + "|") !== 0 ? []
                 : last.key === root.rosterKey ? last.people : last.people.filter(matches)
             const out = []
-            // A group chat's Copilot goes first, then its people and its
-            // other bots (Teams' getChatMentionResults order, 930187 `B`).
+            // Once a name is typed a chat's Copilot goes first, then its
+            // people and its other bots; for an @ alone the people go first
+            // (Teams' getChatMentionResults order, 930187 `B`; winpc
+            // 2026-12-01, TASK-0441).
             const chatBots = root.teamMention ? [] : root.botRows(q)
-            for (const b of chatBots) if (b.copilot) out.push(b)
+            if (q) for (const b of chatBots) if (b.copilot) out.push(b)
             // Teams lists the people first, then the team, the channel and
             // tags (MentionsManager: users, teamsAndChannels, tags).
             for (const p of fromRoster) out.push(p)
@@ -3358,9 +3393,9 @@ Item {
             // Tags ("1 person", "N people") and Team Owners ("Automatic
             // group"), TASK-0422.
             for (const g of root.tagRows(q)) out.push(g)
-            // A group chat's bots that match follow its people (Teams'
+            // A chat's bots that match follow its people (Teams'
             // getChatMentionResults, TASK-0427).
-            for (const b of chatBots) if (!b.copilot) out.push(b)
+            for (const b of chatBots) if (!q || !b.copilot) out.push(b)
             // Everyone: offered up to Teams' limit, shown disabled past it,
             // whatever is typed (Teams' getChatMentionResults adds it
             // without matching the query; winpc, group and meeting chats,
@@ -3374,8 +3409,8 @@ Item {
             // providers add it for an @ alone, winpc 2026-12-01.)
             if (root.canAddAgent && !q) rows.push({ kind: "agent", name: root.channelMention || root.mentionChannel ? qsTr("Add agent to the channel") : qsTr("Add agent to the chat"), mail: "" })
             if (root.canAddPeople) rows.push({ kind: "add", name: qsTr("Add someone to the chat"), mail: "" })
-            // Always last (Teams): share someone's contact card.
-            rows.push({ kind: "share", name: qsTr("Share someone\u2019s contact info"), mail: "" })
+            // Last (Teams): share someone's contact card.
+            if (root.canShareContact) rows.push({ kind: "share", name: qsTr("Share someone\u2019s contact info"), mail: "" })
             return rows
         }
         function move(d) { if (people.length) current = (current + d + people.length) % people.length }

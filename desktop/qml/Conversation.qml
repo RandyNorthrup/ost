@@ -985,6 +985,11 @@ Rectangle {
     readonly property bool externalChat: !root.isChannel && !root.isMeetingChat && !root.isSelf
         && (root.consumerMembers.length > 0 || !!(chatEntry && chatEntry.external) || root.outsider(root.chatPhotoId))
     readonly property bool externalOneOnOne: externalChat && !root.isGroup
+    /// A work account's chat with someone on Teams free or SMS (Teams'
+    /// hasTflConsumerUser / hasTflSms*User: its @ list has no Add agent
+    /// and no Share, TASK-0440).
+    readonly property bool teamsFreeMember: !root.personal && !root.isChannel
+        && (root.consumerMembers.length > 0 || !!(chatEntry && chatEntry.external) || (!root.isGroup && Mri.isConsumer(root.chatPhotoId)))
     /// A chat request you haven't answered (Teams: "… wants to chat with
     /// you", Block and Accept; the chat's relationshipState.inQuarantine).
     readonly property bool chatRequest: (!!(chatEntry && chatEntry.request) || root.requestLookForTest) && !root.requestAnswered[root.chatId]
@@ -6248,13 +6253,20 @@ Rectangle {
         // and not in a channel's thread (Standard and Important there).
         deliveryOptions: !root.isChannel
         urgentOffered: !root.threadChannel
-        // Teams suggests only the members in group chats and channels.
-        mentionDirectory: !root.isGroup && !root.isChannel
+        // Teams suggests only the members in a chat, a 1:1 too
+        // (getChatMentionResults' searchUsersByConversation: "@ost" in a
+        // 1:1 with OST Test 2 lists only them, winpc 2026-12-01,
+        // TASK-0441), and a channel's people in a channel. (A personal
+        // account's 1:1 still searches, as before.)
+        mentionDirectory: root.personal && !root.isGroup && !root.isChannel
         // (Not in a channel's thread shown as a chat: Teams' channel @ has no
         // Everyone.)
         everyoneId: root.isGroup && !root.threadChannel ? root.chatId : ""
-        // A group chat's bots (TASK-0427).
-        mentionChat: root.isGroup && !root.isChannel && !root.threadChannel ? root.chatId : ""
+        // A chat's bots (TASK-0427): a group chat's, and a work account's
+        // 1:1 (Teams' getChatMentionResults serves both; a 1:1 has the
+        // Copilot app PreConsented, TASK-0441).
+        mentionChat: !root.isChannel && !root.threadChannel && !root.isSelf
+            && (root.isGroup || (!root.personal && root.chatId.endsWith("@unq.gbl.spaces"))) ? root.chatId : ""
         // A channel's people (its roster's), in the channel and its threads.
         mentionChannel: root.isChannel ? root.chatId : root.threadChannel
         // The channel and team @ offers, in the channel and in a threads
@@ -6273,7 +6285,14 @@ Rectangle {
         // (Not in a channel's thread shown as a chat: it has no chat roster.)
         canAddPeople: root.isGroup && !root.isChannel && !root.threadChannel
         onAddPeopleRequested: root.openAddPeople()
-        canAddAgent: root.isGroup || root.isChannel
+        // Teams' chat provider (930187 `ao`) offers Add agent in a 1:1 too,
+        // but not in your own chat, nor in a chat with a Teams free member
+        // or people outside the org; and Share not with a Teams free or
+        // SMS member (`co`). Its Copilot isn't offered in an external chat
+        // either (TASK-0440, TASK-0441). (A personal account's picker is as before.)
+        canAddAgent: root.isChannel || (root.personal ? root.isGroup : !root.isSelf && !root.externalChat && !root.teamsFreeMember)
+        canShareContact: !root.teamsFreeMember
+        externalChat: !root.personal && root.externalChat
         onAddAgentRequested: root.openAgentStore(root.chatId, root.isChannel)
         // A team is mentioned by its thread id, its General channel's.
         teamMention: {

@@ -1763,7 +1763,7 @@ Rectangle {
                     { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
                 ]
                 // Teams focuses the editor when the page opens.
-                function start() { saving = false; noteText.text = ""; noteText.insert(0, root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;")); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
+                function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;")); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
                 // A picked person goes in as Teams' editor puts them: one token
                 // per word of their name (sent as one mention).
                 function pickMention(p) {
@@ -1783,15 +1783,34 @@ Rectangle {
                 Popup {
                     id: notePicker
                     property int current: 0
+                    /// The queries asked since the page opened (an answer to
+                    /// an earlier visit's query isn't shown).
+                    property var asked: ({})
+                    // The newest answer (Teams' top-N people for "@" alone,
+                    // else its statusNote search; TASK-0439), every person
+                    // it gives, in its order.
                     readonly property var people: {
-                        const q = noteText.mentionQuery.trim().toLowerCase()
-                        if (q.length < 2) return []
-                        return (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).slice(0, 8).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" }))
+                        let v = null
+                        try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
+                        if (!v || !asked[v.query]) return []
+                        return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
                     }
-                    // Teams: 128 left of the editor, its bottom on the caret line.
-                    x: 16 - 128; y: Math.max(-40, 71 + noteText.cursorRectangle.y + 8 - height + 6)
+                    readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
+                    // The caret line in the page.
+                    readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
+                    // Teams: 128 left of the editor, its bottom on the caret
+                    // line. A list too tall for that goes below the caret
+                    // line, its right edge at the caret, as tall as the
+                    // window allows (winpc, 2026-12-01: 14 people for "@").
+                    readonly property bool below: caretTop + 6 - full < -40
+                    readonly property real room: {
+                        const w = notePage.Window.window
+                        return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
+                    }
+                    x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
+                    y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
                     width: 300; padding: 0
-                    height: 43.2 + Math.max(1, people.length) * 47.3 + 8
+                    height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
                     closePolicy: Popup.CloseOnPressOutside
                     focus: false
                     // Shown while people match: Teams' list closes on an
@@ -1809,23 +1828,28 @@ Rectangle {
                     onClosed: if (people.length) noteText.mentionAt = -1
                     background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
                     Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                    Column {
-                        y: 43.2
-                        Repeater {
-                            model: notePicker.people
-                            Rectangle {
-                                id: np
-                                required property var modelData
-                                required property int index
-                                width: 298.7; height: 47.3; radius: 2.5
-                                color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
-                                Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
-                                Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
-                                Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
-                                HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: notePage.pickMention(np.modelData) }
-                                Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
-                            }
+                    // (Scrolls when the window can't hold every row.)
+                    ListView {
+                        id: noteRows
+                        y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: notePicker.people
+                        currentIndex: notePicker.current
+                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                        ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                        delegate: Rectangle {
+                            id: np
+                            required property var modelData
+                            required property int index
+                            width: 298.7; height: 47.3; radius: 2.5
+                            color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
+                            Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
+                            Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
+                            Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
+                            HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: notePage.pickMention(np.modelData) }
+                            Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
                         }
                     }
                 }
@@ -1867,7 +1891,13 @@ Rectangle {
                             const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
                             if (found) {
                                 mentionAt = found.at; mentionQuery = found.query
-                                if (found.query.trim().length >= 2) backend.searchPeopleWithMe(found.query.trim())
+                                // Every key asks, from the "@" alone (Teams'
+                                // status-note provider: "@" its top-N people,
+                                // else its search with the query as typed,
+                                // the first no-break space a space; TASK-0439).
+                                const q = ("@" + found.query).replace(" ", " ")
+                                const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
+                                backend.noteMentionPeople(q)
                                 if (notePicker.people.length && !notePicker.opened) notePicker.open()
                             } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
                         }

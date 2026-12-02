@@ -801,18 +801,39 @@ pub async fn search_people(client: &TeamsClient, query: &str) -> Result<Vec<Cand
     if q.is_empty() {
         return Ok(Vec::new());
     }
+    search_v2(
+        client,
+        "includeDLs=false&enableGuest=true&includeBots=true&skypeTeamsInfo=true&source=allTrue",
+        q,
+    )
+    .await
+}
+
+/// The status message's @ search (Teams 26304's status-note editor,
+/// `searchPeoplePickerSuggestionsInSubstrate` with its statusNote
+/// scenario): `POST {mt}/beta/users/searchV2?…&source=statusNote` with
+/// the query as typed, "@" included ("@o"; captured on winpc
+/// 2026-12-01, TASK-0439), in the service's order.
+pub async fn status_note_people(client: &TeamsClient, query: &str) -> Result<Vec<Candidate>> {
+    search_v2(client, STATUS_NOTE_SEARCH, query).await
+}
+
+/// The status note search's flags (Teams' request on winpc, 2026-12-01).
+pub const STATUS_NOTE_SEARCH: &str = "includeDLs=false&enableGuest=true&includeBots=true&includeEDUsers=true&skypeTeamsInfo=true&source=statusNote";
+
+/// `POST {mt}/beta/users/searchV2?{flags}` with `body` as the text: the
+/// people it finds.
+async fn search_v2(client: &TeamsClient, flags: &str, body: &str) -> Result<Vec<Candidate>> {
     let base = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;
     let token = super::directory::middle_tier_token().await?;
     let v: Value = client
         .http()
-        .post(format!(
-            "{base}/beta/users/searchV2?includeDLs=false&enableGuest=true&includeBots=true&skypeTeamsInfo=true&source=allTrue"
-        ))
+        .post(format!("{base}/beta/users/searchV2?{flags}"))
         .bearer_auth(&token)
         .header("content-type", "text/plain")
-        .body(q.to_string())
+        .body(body.to_string())
         .send()
         .await?
         .error_for_status()?

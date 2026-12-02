@@ -717,6 +717,9 @@ pub mod qobject {
         #[qproperty(QString, live_meeting_rosters_json)]
         /// People search results for the new-chat picker, as JSON.
         #[qproperty(QString, people_json)]
+        /// The status message's @ people (note_mention_people): {query,
+        /// people: [{mri, name, mail}]}.
+        #[qproperty(QString, note_people_json)]
         /// The new chat form's suggestions, as Teams' people picker lists
         /// them: {query, items: [{id, name, sub, guest, upn}]} (Teams' top-N
         /// people before anything is typed, else its search).
@@ -1992,6 +1995,11 @@ pub mod qobject {
         /// message picker).
         #[qinvokable]
         fn search_people_with_me(self: Pin<&mut Backend>, query: &QString);
+        /// The status message's @ people for `query` ("@" and what follows
+        /// it) into note_people_json: Teams' top-N people for "@" alone,
+        /// else its statusNote search (TASK-0439).
+        #[qinvokable]
+        fn note_mention_people(self: Pin<&mut Backend>, query: &QString);
         /// The new chat form's suggestions for `query` ("" before anything
         /// is typed) into new_chat_people_json.
         #[qinvokable]
@@ -4447,6 +4455,8 @@ pub struct BackendRust {
     live_meetings_json: QString,
     live_meeting_rosters_json: QString,
     people_json: QString,
+    note_people_json: QString,
+    note_people_generation: u64,
     new_chat_people_json: QString,
     new_chat_people_generation: u64,
     suggest_json: QString,
@@ -21077,6 +21087,72 @@ impl qobject::Backend {
 
     pub fn search_people_with_me(self: Pin<&mut Self>, query: &QString) {
         self.search_people_impl(query, true)
+    }
+
+    /// Teams 26304's status-note editor (async-entry `rC`, TASK-0439):
+    /// "@" alone asks its top-N people (`zeroStateSuggestions`), anything
+    /// longer its people search with the query as typed, "@" included
+    /// (`searchPeoplePickerSuggestionsInSubstrate`, the statusNote
+    /// scenario: middle-tier searchV2 `source=statusNote`).
+    pub fn note_mention_people(mut self: Pin<&mut Self>, query: &QString) {
+        let q = query.to_string();
+        let generation = self.rust().note_people_generation + 1;
+        self.as_mut().rust_mut().note_people_generation = generation;
+        let (my_mail, my_name) = (
+            self.rust().user_mail.to_string(),
+            self.rust().user_name.to_string(),
+        );
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let people: Vec<serde_json::Value> = if client.is_personal() {
+                    // (A personal account's note searches the directory
+                    // from two characters, as before.)
+                    let term = q.trim_start_matches(['@', '\u{FF20}']).trim().to_string();
+                    if term.chars().count() < 2 {
+                        Vec::new()
+                    } else {
+                        api::directory::search_directory(&client, &term, true)
+                            .await?
+                            .into_iter()
+                            .map(|p| json!({ "mri": teams_cli::identity::work_user_mri(&p.id), "name": p.name, "mail": p.mail }))
+                            .collect()
+                    }
+                } else if q == "@" || q == "\u{FF20}" {
+                    let me = client.object_id().unwrap_or_default();
+                    api::search::zero_state_mentions(&me, &my_mail, &my_name)
+                        .await?
+                        .into_iter()
+                        .map(|p| json!({ "mri": teams_cli::identity::work_user_mri(p["oid"].as_str().unwrap_or_default()), "name": p["name"], "mail": p["mail"] }))
+                        .collect()
+                } else {
+                    api::contacts::status_note_people(&client, &q)
+                        .await?
+                        .into_iter()
+                        .map(|c| json!({ "mri": c.mri, "name": c.name, "mail": c.mail }))
+                        .collect()
+                };
+                anyhow::Ok(people)
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                // A newer query has been typed since.
+                if this.rust().note_people_generation != generation {
+                    return;
+                }
+                let people = match result {
+                    Ok(p) => p,
+                    Err(e) => {
+                        tracing::warn!("status note people failed: {}", short_error(&e));
+                        Vec::new()
+                    }
+                };
+                let v = json!({ "query": q, "people": people });
+                this.as_mut()
+                    .set_note_people_json(QString::from(v.to_string().as_str()));
+            });
+        });
     }
 
     fn search_people_impl(mut self: Pin<&mut Self>, query: &QString, include_me: bool) {

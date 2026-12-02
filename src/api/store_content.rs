@@ -2063,13 +2063,14 @@ pub async fn mention_bots(client: &TeamsClient, team_thread: &str) -> Result<Vec
     Ok(bots)
 }
 
-/// The bots a group chat's @ offers (TASK-0427), as Teams'
-/// getChatMentionResults lists the chat's apps (`Gt` with install scope
-/// GroupChat after `go`): an app installed in the chat, or PreConsented
-/// (ECS enablePreconsentedBotAtMention, on by default), whose first bot
-/// has the GroupChat scope and isn't notification-only, in the chat
-/// entitlements' order, with its GroupChat commands; from the chat's
-/// entitlements and the apps' definitions, kept a minute.
+/// The bots a chat's @ offers (a group chat's, TASK-0427, or a 1:1's,
+/// TASK-0441), as Teams' getChatMentionResults lists the chat's apps (`Gt`
+/// with install scope GroupChat after `go`): an app installed in the chat,
+/// PreConsented (ECS enablePreconsentedBotAtMention, on by default), or
+/// the chat's Copilot in any state, whose first bot has the GroupChat
+/// scope and isn't notification-only, in the chat entitlements' order,
+/// with its GroupChat commands; from the chat's entitlements and the
+/// apps' definitions, kept a minute.
 pub async fn mention_chat_bots(
     client: &TeamsClient,
     chat_thread: &str,
@@ -2080,8 +2081,9 @@ pub async fn mention_chat_bots(
     type Entry = (std::time::Instant, bool, Vec<MentionBot>);
     static CACHE: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
     anyhow::ensure!(
-        chat_thread.starts_with("19:") && chat_thread.contains("@thread."),
-        "Not a group chat"
+        chat_thread.starts_with("19:")
+            && (chat_thread.contains("@thread.") || chat_thread.ends_with("@unq.gbl.spaces")),
+        "Not a chat"
     );
     if let Some((_, _, bots)) = CACHE
         .lock()
@@ -2093,13 +2095,11 @@ pub async fn mention_chat_bots(
     {
         return Ok(bots);
     }
-    let ents: Vec<(String, String)> = chat_apps(client, chat_thread)
-        .await?
-        .into_iter()
-        .filter(|(_, st)| {
-            INSTALLED_STATES.contains(&st.as_str()) || (preconsented && st == "PreConsented")
-        })
-        .collect();
+    let ents = mention_chat_entitlements(
+        chat_apps(client, chat_thread).await?,
+        preconsented,
+        &chat_agent_copilot_ids(),
+    );
     let ids: Vec<String> = ents.iter().map(|(id, _)| id.clone()).collect();
     let mut defs = Vec::new();
     for chunk in ids.chunks(40) {
@@ -2113,6 +2113,39 @@ pub async fn mention_chat_bots(
         );
     }
     Ok(bots)
+}
+
+/// The chat entitlements whose apps @ may offer (Teams' `go`, 930187): the
+/// chat's Copilot whatever its state (a 1:1 has it PreConsented), apps
+/// installed in the chat, and PreConsented ones when `preconsented`.
+pub fn mention_chat_entitlements(
+    ents: Vec<(String, String)>,
+    preconsented: bool,
+    copilot_ids: &[String],
+) -> Vec<(String, String)> {
+    ents.into_iter()
+        .filter(|(id, st)| {
+            copilot_ids.iter().any(|c| c.eq_ignore_ascii_case(id))
+                || INSTALLED_STATES.contains(&st.as_str())
+                || (preconsented && st == "PreConsented")
+        })
+        .collect()
+}
+
+/// The chat's Copilot apps and bots (ECS messaging chatAgentCopilotBotIds,
+/// Teams' `SI`; the default is config-prod's).
+pub fn chat_agent_copilot_ids() -> Vec<String> {
+    match super::ecs::setting("messaging", "chatAgentCopilotBotIds") {
+        Some(serde_json::Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        Some(serde_json::Value::String(s)) => vec![s],
+        _ => vec![
+            "4046041d-19bb-4afe-a8d6-f464d894f139".to_string(),
+            "1f596be5-e7dc-4c5c-886f-655908ec77b1".to_string(),
+        ],
+    }
 }
 
 /// `mention_chat_bots` from the chat's entitlements (id, state; in their
@@ -2337,6 +2370,31 @@ mod tests {
             ]
         );
         assert!(mention_bots_from_aggregated(&v, "19:other@thread.tacv2").is_empty());
+    }
+
+    #[test]
+    fn mention_chat_entitlements_keep_the_chats_copilot_in_any_state() {
+        // A 1:1 with OST Test 3 (ost-test1, 2026-12-01): the Copilot app is
+        // PreConsented and Teams lists it for an @ alone.
+        let ents = vec![
+            (
+                "4046041d-19bb-4afe-a8d6-f464d894f139".to_string(),
+                "PreConsented".to_string(),
+            ),
+            ("polls".to_string(), "Installed".to_string()),
+            ("forms".to_string(), "PreConsented".to_string()),
+            ("old".to_string(), "HiddenFromAppStore".to_string()),
+        ];
+        let copilots = vec!["4046041D-19bb-4afe-a8d6-f464d894f139".to_string()];
+        let ids = |v: Vec<(String, String)>| v.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(mention_chat_entitlements(ents.clone(), true, &copilots)),
+            ["4046041d-19bb-4afe-a8d6-f464d894f139", "polls", "forms"]
+        );
+        assert_eq!(
+            ids(mention_chat_entitlements(ents, false, &copilots)),
+            ["4046041d-19bb-4afe-a8d6-f464d894f139", "polls"]
+        );
     }
 
     #[test]
