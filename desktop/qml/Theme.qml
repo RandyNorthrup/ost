@@ -1,4 +1,5 @@
 import QtQuick
+import "message_date.mjs" as MessageDate
 
 // Design tokens, read from the Teams desktop client (its Fluent CSS
 // variables and computed colours, light and dark, at 1x).
@@ -137,6 +138,24 @@ QtObject {
         const d = new Date(t), now = new Date()
         if (d.toDateString() === now.toDateString()) return time(d)
         return d.getFullYear() === now.getFullYear() ? dateNoYear(d) : fmtDate(d, shortYearPattern)
+    }
+    /// Teams' message date format (866788 `r6`): a chat message's, a post's
+    /// and a reply's header, a call row's time and a search result
+    /// message's time. The time today, "Yesterday" and the time, the
+    /// weekday while fewer than 7 whole days have passed (date-fns
+    /// differenceInDays, so a week ago at a later hour is still the
+    /// weekday: winpc 2026-12-02 at 3:35 AM wrote 11/25 8:07 AM "Wednesday
+    /// 8:07 AM"; TASK-0450, TASK-0451), then M/d, or M/d/yy before this
+    /// year (`Gv`), with the time. The rule is message_date.mjs.
+    function messageStamp(t) {
+        const d = new Date(t), tm = time(d)
+        switch (MessageDate.dayKind(d, new Date())) {
+        case "today": return tm
+        case "yesterday": return qsTr("Yesterday") + " " + tm
+        case "weekday": return fmtDate(d, "dddd") + " " + tm
+        case "date": return dateNoYear(d) + " " + tm
+        default: return dateShortYear(d) + " " + tm
+        }
     }
     function dateMaybeYear(d) { const x = new Date(d); return x.getFullYear() === new Date().getFullYear() ? dateNoYear(x) : date(x) }
     function longDate(d) { return fmtDate(d, regional.longDate) }

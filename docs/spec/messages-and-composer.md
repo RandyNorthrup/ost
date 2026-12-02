@@ -161,6 +161,16 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 | control-message time | `r6` |
 
 - **A post's thread** (the post view and thread windows, Teams 26304 on winpc, 2026-12-02, TASK-0450): the post's and each reply's header and each call row use `r6` alike, so yesterday's call rows read "Yesterday 9:23 AM   Meeting started" and "Yesterday 2:20 PM   Meeting ended: 31s" (aria "Meeting started at Yesterday 9:23 AM"). OST: `MessageHost.conversationStamp` for all three in PostThread, ChannelPosts and DiscoverView.
+- **Where each place's date comes from** (Teams' web bundles as loaded on winpc, 2026-12-02, TASK-0451). None of Teams' callers sets `isAvoidingAmbiguousWeekday`, so every weekday below counts whole days. OST keeps the rule in `desktop/qml/message_date.mjs` (`dayKind`, tested by `desktop/tests/message_date.test.mjs`) and the `r6` text in `Theme.messageStamp`.
+
+| where | Teams | OST |
+|---|---|---|
+| chat message header (453026 `timestamp`) and chat call / control rows (624860) | `r6` | `Conversation.stamp` = `MessageHost.conversationStamp` = `Theme.messageStamp` |
+| date divider (893740 `timestamp-divider`) | `Yq` with `isTodayVisible`, `isLongDate`, from the message under it | `MessageHost.dayLabel` |
+| search results, message card time (70312 `cY`) | `r6` with `isTodayVisible:false` | `SearchView.when` |
+| search results, group chat card's last message (70312 `V5`) | time today, M/d, M/d/yy: no weekday | `SearchView.shortDate` |
+| Find in chat (contextual search, 252223 `tz`) | time today, "Yesterday, 3:05 PM", then M/d with no year even for older years; no weekday | `FindPane.when` |
+| chat list, activity feed (slice items' `formatTimestamp`; 854603) | time today, M/d, M/d/yy; no "Yesterday", no weekday | `ChatList.stamp`, `ActivityView.when` (`Theme.sliceStamp`) |
 
 ## 5. Dividers and jump buttons
 - **Date divider** (`date_divider_<key>`, 434910 `yn`/`gn`; renderer 318259 `Wu`):

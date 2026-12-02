@@ -1318,17 +1318,12 @@ Rectangle {
     // Newest first (the list grows upward), with Teams' grouping: a message
     // joins the previous one when the same person sent it under 5 minutes
     // later. latestMine marks your newest message for the sent tick.
-    // Teams' relative dates: the time alone today, then "Yesterday 3:05 PM",
-    // the weekday within a week, and the date beyond that.
+    // Teams' relative dates (`r6`, as a post's header: MessageHost
+    // .conversationStamp): the time alone today, then "Yesterday 3:05 PM",
+    // the weekday while fewer than 7 whole days have passed (TASK-0451: a
+    // week ago at a later hour is still the weekday), and the date beyond.
     function daysAgo(d) { return msgHost.daysAgo(d) }
-    function stamp(t) {
-        const d = new Date(t), n = daysAgo(d), time = theme.time(d)
-        if (n === 0) return time
-        if (n === 1) return qsTr("Yesterday %1").arg(time)
-        if (n > 1 && n < 7) return theme.fmtDate(d, "dddd") + " " + time
-        if (d.getFullYear() === new Date().getFullYear()) return theme.dateNoYear(d) + " " + time
-        return theme.date(d) + " " + time
-    }
+    function stamp(t) { return msgHost.conversationStamp(t) }
     function dayLabel(t) { return msgHost.dayLabel(t) }
 
     /// A meeting chat's "Meeting started" row (Teams' Event/Call start,

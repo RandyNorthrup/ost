@@ -142,7 +142,10 @@ Rectangle {
     function focusField() { field.forceActiveFocus() }
     onChatIdChanged: reset()
 
-    // Times as Teams writes them in the results.
+    // Times as Teams writes them in the results (contextual search, 252223
+    // `tz`): the time today, "Yesterday, 3:05 PM", else M/d, with no weekday
+    // and no year even before this one (its YQ format, no-year formatter;
+    // TASK-0451).
     function when(iso) {
         const d = new Date(iso)
         if (isNaN(d)) return ""
@@ -150,7 +153,7 @@ Rectangle {
         const time = theme.time(d)
         if (days === 0) return time
         if (days === 1) return qsTr("Yesterday, %1").arg(time)
-        return d.getFullYear() === new Date().getFullYear() ? theme.dateNoYear(d) : theme.date(d)
+        return theme.dateNoYear(d)
     }
     function group(iso) {
         const d = new Date(iso), n = new Date()
