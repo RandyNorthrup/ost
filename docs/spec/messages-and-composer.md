@@ -1468,14 +1468,17 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - Person rows (`autocomplete-picker-item-{name}`, option) are 47.3 tall: a 32 px avatar at 20.3, the name 14/20 and email 12/16 at 60.3. The active row is #E6E6E6.
   - Then Everyone ("Notify everyone in the chat"), Add agent to the chat, Add someone to the chat (`chat-add-members`) and Share someone's contact info.
   - In a group chat, "@Ran" suggested only chat members.
-- A picked person goes in as **one mention token per word**: `<mention mri="…" type="person">Randy</mention>&nbsp;<mention …>Northrup</mention>`, coloured #4F52B2, weight 400.
-- Wire format (OST-sent and rendered by Teams as "Mentioned Randy"):
-  - the content has `<span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Randy</span>&nbsp;<span … itemid="1">Northrup</span>`;
-  - `properties.mentions` is a JSON string, one entry per span: `{"@type":"http://schema.skype.com/Mention","itemid":"0","mri":"8:orgid:…","mentionType":"person","displayName":"Randy"}`. `itemid` is a **string**. This was read from what Teams 26304 sent itself (TASK-0428, "OST TEST 428 person itemid", winpc, 2026-12-01: `"itemid":"0"` for a person, as for a team, channel and tag). The older line here said a number N, but that came from an OST-sent message. Teams' IndexedDB copy also turns it into a number.
-- **Teams 26304 (2026-12-01), not yet in OST** (follow-up task TASK-0435):
-  - The editor puts a picked person's words in one `<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false">` wrapper.
-  - It sends them as **one** mention inside that wrapper: `<readonly …><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test 3</span></readonly>&nbsp;`, with a single entry whose `displayName` is "OST Test 3".
-  - OST still sends one span per word.
+- A picked person goes in as **one mention token per word**: `<mention mri="…" type="person">Randy</mention>&nbsp;<mention …>Northrup</mention>`, coloured #4F52B2, weight 400. Teams 26304's editor puts the words in one `<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false">` wrapper, as for a team, channel or tag, and its edit box shows them one per word again.
+- **Wire format** (Teams 26304 as sent, read over CDP: "OST TEST 428 person itemid", OST Test Team > OST test channel, winpc, 2026-12-01):
+  - the content has the person as **one** mention inside that wrapper: `<readonly …><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test 3</span></readonly>&nbsp;`;
+  - `properties.mentions` is a JSON string with a single entry for it: `{"@type":"http://schema.skype.com/Mention","itemid":"0","mri":"8:orgid:…","mentionType":"person","displayName":"OST Test 3"}`. `itemid` is a **string**, as for a team, channel and tag. Teams' IndexedDB copy drops the wrapper and turns `itemid` into a number.
+  - Older messages (from OST and earlier Teams) have one span per word (`itemscope=""`, itemid 0 "Randy", 1 "Northrup"), one entry per span.
+- **OST** (TASK-0435): ComposeBox.insertMention puts one link per word, each `mention:{mri}#{pick}`, and `teams_html_with_media` sends a pick's words as one mention in the wrapper, as above. The edit form (`mentions_as_tokens`) gives a person's words back one link per word (`#e{n}`), so an edit sends the same mention. An older message's per-word spans are edited and sent as they were. A bot keeps its own mention (`mention-bot:`), and a link without a pick (the status editor's) is one span.
+- **The @ query** (Teams 26304: AtMentionsExtension and the compose Autocomplete; checked on winpc in OST test channel, typing key by key, TASK-0430):
+  - An "@" at a word start opens the picker: after the line start or a space, maybe behind punctuation (`atMentionRegex` `(?:^|\s)[-([{<>}\])"'/\\*+=|~_:=.,^]*@`, so "(@OST" works and "a@O" doesn't). It must be within the last 4 words before the caret (the extension's `prevWordLookup: 4`): after Escape or a close, the next key opens it again while "@OST test channel 2" is still within reach, but not after "@OST test channel 2 x".
+  - While open, the picker follows what is typed, with no limit on length or words: "@OST test channel 2" (three spaces) still lists OST test channel 2.
+  - Add-people mode: after a key, when "@" and the query are over 12 characters (`maxAddPeopleSearchQueryLength`) or have more than 2 space-separated parts (`maxAddPeopleSearchQuerySpacesNumber`), and only the fixed rows match (Everyone, Add agent, Add someone, Share), the mode goes off. From the next key the picker closes whenever only those rows match. Measured: "@zzzzzzzzzzzz" is open (Share only) and one more z closes it; "@zz zz " is open and "@zz zz z" closed; "@OST test channel 2 x" is open (Share only) and "…xy" closed.
+  - OST's ComposeBox.checkMention follows these rules. `--mention-query-test` logs OST's steps for the same queries.
 
 ### Share someone's contact info (measured on winpc, 2026-11-07, "OST TEST 64")
 - **Picker row.** It is always last: the contact-card icon (20) at 20.3, text at 59.7, 49.3 tall.

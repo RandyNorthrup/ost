@@ -1,9 +1,11 @@
 ---
 id: TASK-0435
 title: 'Compose: a picked person goes out as one mention in Teams'' read-only wrapper'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-02T00:30:00Z'
+updated_date: '2026-12-02T02:22:00Z'
 labels:
   - compose
 dependencies: []
@@ -34,3 +36,14 @@ Built so far:
 - [ ] #2 Editing such a message sends the same mention again
 - [ ] #3 Status notes with a mention still send Teams' note format
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Find every consumer of the per-person mention format: ComposeBox.insertMention, teams_html_with_media, mentions_as_tokens (edit form), presence::note_html (status notes, TitleBar's status editor).
+2. ComposeBox: a picked person's words carry their pick (mention:{mri}#{pick}); bots keep theirs.
+3. teams_html_with_media: a person pick goes out as one mention in Teams' read-only wrapper (itemscope bare, string itemid); links without a pick stay one span each.
+4. Edit form: a wrapped person comes back one link per word (#e{n}); older per-word spans are left as they were.
+5. note_html: reads the wrapped form as the plain span, so notes keep Teams' note format.
+6. Unit tests (send, edit round trip, notes); harness --word-mention-test picks a person; live post from OST checked in Teams on winpc, then deleted.
+<!-- SECTION:PLAN:END -->

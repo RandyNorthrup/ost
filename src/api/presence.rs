@@ -569,6 +569,20 @@ pub async fn publish_note(
 /// data-itemprops="{&quot;mri&quot;:…,&quot;mentionType&quot;:&quot;person&quot;}">OST Test 1</span>`).
 pub fn note_html(editor_html: &str) -> String {
     let (html, mentions) = super::messages::teams_html_and_mentions(editor_html);
+    // A person picked one link per word with its pick (`mention:{mri}#…`,
+    // as the compose box puts them since TASK-0435) comes back as one span
+    // in Teams' read-only wrapper. A note has no wrapper (Teams' note
+    // above), so it is read as the plain span the joining below expects.
+    let html = html
+        .replace(
+            "<readonly class=\"skipProofing\" itemtype=\"http://schema.skype.com/Mention\" spellcheck=\"false\">",
+            "",
+        )
+        .replace("</readonly>", "")
+        .replace(
+            "<span itemtype=\"http://schema.skype.com/Mention\" itemscope itemid=",
+            "<span itemtype=\"http://schema.skype.com/Mention\" itemscope=\"\" itemid=",
+        );
     // Spans of the same person next to each other (words joined by
     // &nbsp; or a space) become one.
     let open = |i: usize| {
@@ -905,6 +919,22 @@ p, li { white-space: pre-wrap; }
 </style></head><body style=" font-family:'Selawik'; font-size:14px; font-weight:400; font-style:normal;">
 <p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">OST status mention <a href="mention:8:orgid:4287e791-1b98-4963-8b94-281c50472683"><span style=" color:#4f52b2;">OST</span></a> <a href="mention:8:orgid:4287e791-1b98-4963-8b94-281c50472683"><span style=" color:#4f52b2;">Test</span></a> <a href="mention:8:orgid:4287e791-1b98-4963-8b94-281c50472683"><span style=" color:#4f52b2;">1</span></a> </p></body></html>"#;
         assert_eq!(note_html(doc), note_html(editor));
+        // Words that carry their pick (`#…`, as the compose box puts a
+        // person since TASK-0435, which messages send in Teams' read-only
+        // wrapper) still give Teams' note: no wrapper, the same span.
+        let picked = editor.replace("472683\"", "472683#p1\"");
+        assert!(picked.contains("#p1\">OST</a>"), "{picked}");
+        assert_eq!(note_html(&picked), note_html(editor));
+        assert_eq!(note_plain(&picked), "OST status mention OST Test 1");
+        // Two people, one picked each way, and text between.
+        let two = format!(
+            r#"<p>{} and <a href="mention:8:orgid:b#p2">Ann</a>&nbsp;<a href="mention:8:orgid:b#p2">Lee</a></p>"#,
+            &editor[3..editor.len() - 4]
+        );
+        assert_eq!(
+            note_html(&two),
+            r#"<p>OST status mention <span itemtype="http://schema.skype.com/Mention" itemscope itemid="0" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:4287e791-1b98-4963-8b94-281c50472683&quot;,&quot;mentionType&quot;:&quot;person&quot;}">OST Test 1</span> and <span itemtype="http://schema.skype.com/Mention" itemscope itemid="1" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:b&quot;,&quot;mentionType&quot;:&quot;person&quot;}">Ann Lee</span></p>"#
+        );
         // What the profile flyout shows: one mention.
         assert_eq!(
             crate::api::messages::sanitize_note_html(&note_html(editor)),
