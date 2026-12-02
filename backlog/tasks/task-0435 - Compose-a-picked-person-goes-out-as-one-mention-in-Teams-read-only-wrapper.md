@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-02T00:30:00Z'
-updated_date: '2026-12-02T02:49:00Z'
+updated_date: '2026-12-02T04:01:00Z'
 labels:
   - compose
 dependencies: []
@@ -77,6 +77,8 @@ Built so far:
   - In Teams on winpc (ost-test1, my pop-out) it rendered as one mention (itemid 4) in the mention-you orange, with the @ badge, next to the team, channel, tag and General mentions.
   - The run deleted it (DELETED 1796179594537), and Teams shows it deleted.
 - Status notes and edits weren't checked live; the unit tests cover them. TitleBar's status editor wasn't changed: its links have no pick, so note_html gets the same input as before.
+
+- Self-review after opening #148: the edit form treated the same person picked twice in a row (two whole-name spans) as the older per-word form. Now only single-word spans of one person, side by side, count as that form (8bfb884b). A unit test covers it (resent_messages_show_once). CI passed on 8bfb884b.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
