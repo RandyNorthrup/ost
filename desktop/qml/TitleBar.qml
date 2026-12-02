@@ -91,6 +91,8 @@ Rectangle {
     function noteDismissForTest() { notePicker.close() }
     function notePickForTest() { if (notePicker.people.length) notePage.pickMention(notePicker.people[0]); return notePicker.people.length }
     function noteHtmlForTest() { return noteText.text }
+    /// The status note's text and its count ("n / 280").
+    function noteTextForTest() { return { text: noteText.getText(0, noteText.length), count: noteText.count } }
     function noteSaveForTest() { notePage.saving = true; root.setStatusNote(noteText.text, pinBox.checked, "Never") }
     // Test hook: type into search and keep the suggestions open offscreen,
     // where the window never has focus.
@@ -1765,14 +1767,16 @@ Rectangle {
                 // Teams focuses the editor when the page opens.
                 function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;")); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
                 // A picked person goes in as Teams' editor puts them: one token
-                // per word of their name (sent as one mention).
+                // per word of their name (sent as one mention), and no space
+                // after it, only a word joiner (TASK-0449: ComposeBox's
+                // afterPick, not counted or sent).
                 function pickMention(p) {
                     const at = noteText.mentionAt, end = noteText.cursorPosition
                     if (at < 0) return
                     noteText.mentionAt = -1; notePicker.close()
                     const words = String(p.name || "").split(/\s+/).filter(w => w)
                     const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                    const html = words.map(w => '<a href="mention:' + p.mri + '" ' + style + '>' + w.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</a>').join("&nbsp;") + "&nbsp;"
+                    const html = words.map(w => '<a href="mention:' + p.mri + '" ' + style + '>' + w.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</a>').join("&nbsp;") + "&#x2060;"
                     noteText.remove(at, end)
                     noteText.insert(at, html)
                     noteText.cursorPosition = at + words.join(" ").length + 1
@@ -1886,8 +1890,11 @@ Rectangle {
                         // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
                         property int mentionAt: -1
                         property string mentionQuery: ""
+                        // Teams' count leaves the word joiners after picks
+                        // out ("s OST Test 2" is 12, winpc 2026-12-02).
+                        readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
                         onTextChanged: {
-                            if (length > 280) { const p = cursorPosition; remove(280, length); cursorPosition = Math.min(p, 280) }
+                            if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
                             const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
                             if (found) {
                                 mentionAt = found.at; mentionQuery = found.query
@@ -1901,7 +1908,21 @@ Rectangle {
                                 if (notePicker.people.length && !notePicker.opened) notePicker.open()
                             } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
                         }
+                        // Backspace right after a picked person takes their
+                        // last whole word, as the compose box does (Teams'
+                        // editor: TASK-0446, TASK-0449).
+                        function mentionHrefAt(i) {
+                            if (i < 0 || i >= length) return ""
+                            const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
+                            return m ? m[1] : ""
+                        }
                         Keys.onPressed: e => {
+                            if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
+                                let k = cursorPosition
+                                while (k > 0 && getText(k - 1, k) === "\u2060") k--
+                                const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
+                                if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                            }
                             if (!notePicker.opened) return
                             if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
                             else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
@@ -1914,7 +1935,7 @@ Rectangle {
                     Text {
                         anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
                         verticalAlignment: Text.AlignVCenter
-                        text: noteText.length + " / 280"
+                        text: noteText.count + " / 280"
                         font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
                     }
                 }

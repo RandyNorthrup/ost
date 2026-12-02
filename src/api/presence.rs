@@ -926,14 +926,16 @@ p, li { white-space: pre-wrap; }
         assert!(picked.contains("#p1\">OST</a>"), "{picked}");
         assert_eq!(note_html(&picked), note_html(editor));
         assert_eq!(note_plain(&picked), "OST status mention OST Test 1");
-        // Two people, one picked each way, and text between.
+        // Two people, one picked each way, and text between: the space
+        // after a mention as Teams' note has it ("OST TEST 449 note", winpc
+        // 2026-12-02: `OST Test 2</span>&nbsp;and x</p>`, TASK-0449).
         let two = format!(
             r#"<p>{} and <a href="mention:8:orgid:b#p2">Ann</a>&nbsp;<a href="mention:8:orgid:b#p2">Lee</a></p>"#,
             &editor[3..editor.len() - 4]
         );
         assert_eq!(
             note_html(&two),
-            r#"<p>OST status mention <span itemtype="http://schema.skype.com/Mention" itemscope itemid="0" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:4287e791-1b98-4963-8b94-281c50472683&quot;,&quot;mentionType&quot;:&quot;person&quot;}">OST Test 1</span> and <span itemtype="http://schema.skype.com/Mention" itemscope itemid="1" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:b&quot;,&quot;mentionType&quot;:&quot;person&quot;}">Ann Lee</span></p>"#
+            r#"<p>OST status mention <span itemtype="http://schema.skype.com/Mention" itemscope itemid="0" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:4287e791-1b98-4963-8b94-281c50472683&quot;,&quot;mentionType&quot;:&quot;person&quot;}">OST Test 1</span>&nbsp;and <span itemtype="http://schema.skype.com/Mention" itemscope itemid="1" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:b&quot;,&quot;mentionType&quot;:&quot;person&quot;}">Ann Lee</span></p>"#
         );
         // What the profile flyout shows: one mention.
         assert_eq!(

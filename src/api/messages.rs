@@ -6128,6 +6128,16 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
     let mut open_group: Option<String> = None;
     let mut open_wrapped = false;
     let mut last_group: Option<(String, usize, usize)> = None;
+    // A space typed right after a mention goes as the no-break space
+    // Teams' editor holds there ("…</readonly>&nbsp;end", TASK-0435; the
+    // editor puts no space after a pick, only word joiners, TASK-0449),
+    // once something follows it on the line: at a line's end Teams sends
+    // nothing for it ("…</readonly></p>", its draft on winpc 2026-12-02).
+    // Whether a mention just closed with no text after it yet, and where
+    // such a space is in `out` while only spaces and the text's own
+    // formatting have come after it.
+    let mut after_mention = false;
+    let mut pending_space: Option<usize> = None;
     let body = match (qt.find("<body"), qt.rfind("</body>")) {
         (Some(b), Some(e)) if b < e => {
             let start = qt[b..].find('>').map(|i| b + i + 1).unwrap_or(b);
@@ -6145,11 +6155,22 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
         // (The word joiner the picker puts after a bot's mention, TASK-0427,
         // isn't sent.)
         let joined = rest[..lt].replace('\u{2060}', "");
+        if after_mention && !in_pre && joined.starts_with(' ') {
+            pending_space = Some(out.len());
+        }
+        if !joined.is_empty() {
+            after_mention = false;
+        }
         let text = joined.as_str();
         if in_pre {
             out.push_str(text);
         } else {
             out.push_str(&text.replace(['\n', '\r'], ""));
+        }
+        if !text.trim().is_empty()
+            && let Some(at) = pending_space.take()
+        {
+            out.replace_range(at..at + 1, "&nbsp;");
         }
         if let Some(t) = mention_text.as_mut() {
             t.push_str(text);
@@ -6166,6 +6187,21 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             .take_while(|c| c.is_ascii_alphanumeric())
             .collect::<String>()
             .to_ascii_lowercase();
+        // (Only the text's own formatting may come between. Another
+        // mention, a link or a picture after the space makes it the
+        // no-break space; a line's end leaves it a plain one.)
+        if !matches!(
+            name.as_str(),
+            "span" | "b" | "strong" | "i" | "em" | "u" | "s" | "strike" | "del"
+        ) {
+            after_mention = false;
+            if let Some(at) = pending_space.take()
+                && !closing
+                && matches!(name.as_str(), "a" | "img")
+            {
+                out.replace_range(at..at + 1, "&nbsp;");
+            }
+        }
         let style = editor_attr(tag, "style")
             .unwrap_or_default()
             .to_ascii_lowercase()
@@ -6421,6 +6457,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                     if let Some(m) = mentions.last_mut() {
                         m.display_name = name;
                     }
+                    after_mention = true;
                 } else {
                     out.push_str("</a>");
                 }
@@ -6743,6 +6780,66 @@ mod quote_tests {
         assert!(!html.contains('\u{2060}'), "{html}");
         assert!(html.ends_with("</span>&nbsp;Help&nbsp;</p>"), "{html}");
         assert_eq!((m[0].mri.as_str(), m[0].mention_type), ("28:f", "bot"));
+    }
+
+    #[test]
+    fn a_pick_ends_without_a_space_as_teams_sends_it() {
+        // TASK-0449: Teams' editor puts no space after a picked person,
+        // only word joiners, and sends a message ending in the mention as
+        // "…</readonly></p>" ("OST TEST 449", winpc 2026-12-02). The compose
+        // box puts one joiner after the pick.
+        let mri = "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34";
+        let words = |pick: &str| {
+            ["OST", "Test", "3"]
+                .iter()
+                .map(|w| format!("<a href=\"mention:{mri}#{pick}\">{w}</a>"))
+                .collect::<Vec<_>>()
+                .join("&nbsp;")
+        };
+        let wrapped = r#"<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test 3</span></readonly>"#;
+        let (html, m) = teams_html_and_mentions(&format!(
+            "<p>OST TEST 449 ends with {}\u{2060}</p>",
+            words("p1")
+        ));
+        assert_eq!(html, format!("<p>OST TEST 449 ends with {wrapped}</p>"));
+        assert_eq!((m.len(), m[0].display_name.as_str()), (1, "OST Test 3"));
+        // A space typed after it is the only one, and goes as the no-break
+        // space Teams' editor holds there ("…</readonly>&nbsp;end",
+        // TASK-0435's capture); later spaces stay plain.
+        let (html, _) =
+            teams_html_and_mentions(&format!("<p>x {}\u{2060} end of it</p>", words("p2")));
+        assert_eq!(html, format!("<p>x {wrapped}&nbsp;end of it</p>"));
+        // Text typed straight after it: nothing between.
+        let (html, _) = teams_html_and_mentions(&format!("<p>{}\u{2060}y</p>", words("p3")));
+        assert_eq!(html, format!("<p>{wrapped}y</p>"));
+        // The space then bold text, or another pick: still the no-break
+        // space. A space and nothing more on the line stays a space.
+        let (html, _) =
+            teams_html_and_mentions(&format!("<p>{}\u{2060} <b>bold</b></p>", words("p4")));
+        assert_eq!(html, format!("<p>{wrapped}&nbsp;<b>bold</b></p>"));
+        let (html, m) = teams_html_and_mentions(&format!(
+            "<p>{}\u{2060} {}\u{2060}</p>",
+            words("p5"),
+            words("p6")
+        ));
+        assert_eq!(
+            html,
+            format!(
+                "<p>{wrapped}&nbsp;{}</p>",
+                wrapped.replace("itemid=\"0\"", "itemid=\"1\"")
+            )
+        );
+        assert_eq!(m.len(), 2);
+        let (html, _) = teams_html_and_mentions(&format!("<p>{}\u{2060} </p>", words("p7")));
+        assert_eq!(html, format!("<p>{wrapped} </p>"));
+        // A team, channel or tag the same way.
+        let (html, _) = teams_html_and_mentions(
+            "<p><a href=\"mention-tag:tmu3aacUko#t1\">OST</a>&nbsp;<a href=\"mention-tag:tmu3aacUko#t1\">test</a>&nbsp;<a href=\"mention-tag:tmu3aacUko#t1\">tag</a>\u{2060} ok</p>",
+        );
+        assert!(
+            html.ends_with("OST test tag</span></readonly>&nbsp;ok</p>"),
+            "{html}"
+        );
     }
 
     #[test]

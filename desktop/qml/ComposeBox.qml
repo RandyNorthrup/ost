@@ -937,7 +937,11 @@ Item {
             }
         }
         // Mention tokens in Teams' colour; a shared contact's icon.
+        // A mention that ends a line gets a pick's word joiner after it
+        // (TASK-0449: Teams sends no space after a mention), so what's
+        // typed after it is plain text, not the mention's.
         const tokens = String(m.edit_html || "").replace(/<a href="(mention[^"]*)">/g, '<a href="$1" style="color:' + theme.brandForeground1 + '; text-decoration:none">')
+            .replace(/(<a href="mention[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>)(?=<\/p>|<br|<\/li>|<\/td>|$)/g, "$1" + root.afterPick)
         setHtml(m.edit_html ? theme.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
@@ -3265,7 +3269,9 @@ Item {
     /// 2026-12-02, TASK-0446): it removes the mention's last whole word
     /// and the space before it, so a person, team, channel, tag or bot
     /// goes a word at a time and never leaves part of a word as a
-    /// mention. The word joiner after a bot stays (the bot's command menu
+    /// mention (MentionQuery.mentionBackspace). The word joiner after
+    /// any other pick goes with its last word (TASK-0449); the one after a
+    /// bot stays (the bot's command menu
     /// keeps to it, TASK-0445); Backspace there with nothing before the
     /// joiner does nothing while the menu is open (the joiner goes once
     /// it's closed), and with text before it deletes that character with
@@ -3285,29 +3291,24 @@ Item {
             if (!root.botMenu) input.remove(0, pos)
             return true
         }
-        const isGap = c => c === " " || c === "\u00a0"
-        // Right after a space inside one link (a name kept whole, as a
-        // suggested action's bot is): the word before that space goes,
-        // with the space, and nothing after the caret.
-        if (isGap(input.getText(k - 1, k))) {
-            let w = k - 1
-            while (w > 0 && !isGap(input.getText(w - 1, w)) && mentionHrefAt(w - 1) === href) w--
-            input.remove(w, k)
-            return true
-        }
-        let s = k - 1
-        while (s > 0 && !isGap(input.getText(s - 1, s)) && mentionHrefAt(s - 1) === href) s--
-        // (A caret inside the word takes the rest of it too.)
-        let e = k
-        if (k === pos) while (e < input.length && !isGap(input.getText(e, e + 1)) && mentionHrefAt(e) === href) e++
-        // The space between it and the pick's word before it goes with it.
-        if (s > 1 && isGap(input.getText(s - 1, s)) && mentionHrefAt(s - 2) === href) s--
-        input.remove(s, e)
+        // (The joiner after a person, team, channel, tag or Everyone goes
+        // with the pick's last word; a bot's stays.)
+        const bot = href.indexOf("mention-bot:") === 0 || href.indexOf("mention:28:") === 0
+        const cut = MentionQuery.mentionBackspace(i => input.getText(i, i + 1), mentionHrefAt, k, pos, input.length, bot)
+        input.remove(cut.from, cut.to)
         return true
     }
     /// Team, channel, tag and person picks made in this box (each pick's
     /// links say which one they came from).
     property int mentionPicks: 0
+    /// What follows a picked person, team, channel, tag, Everyone or bot:
+    /// no space, as Teams 26304's editor leaves the caret right after the
+    /// mention with only its word joiners there (winpc 2026-12-02,
+    /// TASK-0449: the compose and reply boxes and the status note), so a
+    /// typed space is the only one. One joiner here: what's typed after it
+    /// is plain text, not the mention's. It isn't sent (Teams sends
+    /// "…</readonly></p>" for a message ending in a mention).
+    readonly property string afterPick: "&#x2060;"
     function insertMention(person) {
         if (person.kind === "command") {
             // A bot's command: " <title> " at the caret, after what was
@@ -3352,7 +3353,7 @@ Item {
             const parts = String(person.name || "").split(/\s+/).filter(w => w)
             const link = 'href="mention-' + person.kind + ':' + person.mri + '#' + pick + '" style="color:' + theme.brandForeground1 + '; text-decoration:none"'
             input.remove(at1, end1)
-            input.insert(at1, parts.map(w => '<a ' + link + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + "&nbsp;")
+            input.insert(at1, parts.map(w => '<a ' + link + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick)
             input.cursorPosition = at1 + parts.join(" ").length + 1
             input.forceActiveFocus()
             return
@@ -3365,8 +3366,8 @@ Item {
             const at0 = mentionAt, end0 = input.cursorPosition
             mentionAt = -1; mentionPicker.close()
             input.remove(at0, end0)
-            input.insert(at0, root.memberCount > 2 ? '<a href="mention-everyone:' + root.everyoneId + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">Everyone</a>&nbsp;' : "Everyone&nbsp;")
-            input.cursorPosition = at0 + 9
+            input.insert(at0, root.memberCount > 2 ? '<a href="mention-everyone:' + root.everyoneId + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">Everyone</a>' + root.afterPick : "Everyone")
+            input.cursorPosition = at0 + (root.memberCount > 2 ? 9 : 8)
             input.forceActiveFocus()
             return
         }
@@ -3381,11 +3382,9 @@ Item {
         // (TASK-0435). (Bots stay as they were.)
         const target = isBot && person.appId ? "mention-bot:" + person.mri + "|" + person.appId
             : "mention:" + person.mri + (isBot || person.whole ? "" : "#" + Date.now().toString(36) + "-" + (++root.mentionPicks))
-        // A bot picked from the list ends without a space, with Teams' word
-        // joiner after it (what's typed there is plain text, not the
-        // mention's), and opens its command menu (TASK-0427).
+        // A bot picked from the list opens its command menu (TASK-0427).
         const bot = person.kind === "bot"
-        const html = words.map(w => '<a href="' + target + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + (bot ? "&#x2060;" : "&nbsp;")
+        const html = words.map(w => '<a href="' + target + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick
         const at = mentionAt, end = input.cursorPosition
         mentionAt = -1
         mentionPicker.close()
