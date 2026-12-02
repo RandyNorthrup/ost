@@ -97,6 +97,19 @@ Popup {
         clipPath = ""
         confirmClose = false
     }
+    /// The recording under way (its file), for discard().
+    property string recordingFile: ""
+    /// Throw everything away and close (the window it records for is
+    /// closing): the recording under way too, whose stop would be told
+    /// back only after the recorder is gone, and the frames taken.
+    function discard() {
+        const live = stage === "recording" || stage === "paused" ? recordingFile : ""
+        const frameFiles = shots.concat(...segments.map(sg => sg.shots || []))
+        reset()
+        if (live) backend.removeRecorderFile(live)
+        for (const f of frameFiles) backend.removeRecorderFile(f)
+        close()
+    }
     function openFor(chat) {
         fx.resetAll()
         chatId = chat
@@ -124,6 +137,7 @@ Popup {
         // keeps sound and picture together.
         if (!framesReady) prepareFrames()
         if (!frames.start(file)) { console.warn("RECORDER couldn't start"); return }
+        recordingFile = file
         framesReady = false
         stage = "recording"
         frameTimer.restart()

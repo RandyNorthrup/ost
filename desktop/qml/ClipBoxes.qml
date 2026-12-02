@@ -44,7 +44,7 @@ Item {
     /// The view is closing: a recording under way and the clips its boxes
     /// still hold are deleted (the boxes go with it).
     function discardAll() {
-        if (clipRecorder.opened) { clipRecorder.reset(); clipRecorder.close() }
+        if (clipRecorder.opened) clipRecorder.discard()
         for (const b of root.filled) if (b && b.clip) root.dropClip(b)
         root.filled = []
         root.clipWaiting = []
