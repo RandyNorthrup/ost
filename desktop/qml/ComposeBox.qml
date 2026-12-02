@@ -1967,6 +1967,7 @@ Item {
                 onActiveFocusChanged: if (activeFocus) root.enterKey = backend.setting("enterKey") || "send"
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) { root.autoLinkBeforeCursor(); return }
+                    if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.backspaceMention()) { event.accepted = true; return }
                     if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V) {
                         // A picture (and no text) on the clipboard goes in
                         // as a picture, as Teams' box takes it.
@@ -3189,9 +3190,15 @@ Item {
         if (root.botMenu) {
             // A picked bot's commands that start with what's typed after
             // its mention (Teams keeps the menu while some match; then it
-            // is gone for good, winpc and Teams web 2026-12-01).
+            // is gone for good, winpc and Teams web 2026-12-01). What's
+            // typed is counted from the word joiner after the mention, the
+            // nearest one before the caret: deleting the mention keeps the
+            // joiner, so the menu stays, as Teams' does; deleting past it
+            // ends the menu (winpc 2026-12-02, TASK-0445). (It's that
+            // joiner while as many joiners come before the caret as did
+            // when the bot was picked.)
             const m = root.botMenu
-            const q = pos >= m.at && m.at <= input.length && input.getText(m.at - 1, m.at) === "\u2060" ? before.slice(m.at) : null
+            const q = (before.match(/\u2060/g) || []).length === m.joiners ? before.slice(before.lastIndexOf("\u2060") + 1) : null
             if (q !== null && !/[\n\u2029]/.test(q) && root.botCommandRows(q).length) {
                 root.botQuery = q.replace(/\u00a0/g, " ")
                 if (!mentionPicker.opened) mentionPicker.open()
@@ -3248,6 +3255,45 @@ Item {
         enabled: root.mentionDirectory && root.mentionAt >= 0 && (mentionPicker.opened || root.mentionHiddenByOff)
         function onPeopleJsonChanged() { root.showMentionRows() }
     }
+    /// The mention link a character of the box is in ("" for none).
+    function mentionHrefAt(i) {
+        if (i < 0 || i >= input.length) return ""
+        const m = input.getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
+        return m ? m[1] : ""
+    }
+    /// Backspace right after a picked mention (Teams 26304's editor, winpc
+    /// 2026-12-02, TASK-0446): it removes the mention's last whole word
+    /// and the space before it, so a person, team, channel, tag or bot
+    /// goes a word at a time and never leaves part of a word as a
+    /// mention. The word joiner after a bot stays (the bot's command menu
+    /// keeps to it, TASK-0445); Backspace there with nothing before the
+    /// joiner does nothing while the menu is open (the joiner goes once
+    /// it's closed), and with text before it deletes that
+    /// character with the joiner, as Teams does. True when it handled
+    /// the key.
+    function backspaceMention() {
+        if (input.selectionStart !== input.selectionEnd) return false
+        const pos = input.cursorPosition
+        let k = pos
+        while (k > 0 && input.getText(k - 1, k) === "⁠") k--
+        const href = k > 0 ? mentionHrefAt(k - 1) : ""
+        if (!href) {
+            if (k === pos) return false
+            if (k > 0) input.remove(k - 1, pos)
+            else if (!root.botMenu) input.remove(0, pos)
+            return true
+        }
+        const isGap = c => c === " " || c === " "
+        let s = k - 1
+        while (s > 0 && !isGap(input.getText(s - 1, s)) && mentionHrefAt(s - 1) === href) s--
+        // (A caret inside the word takes the rest of it too.)
+        let e = k
+        if (k === pos) while (e < input.length && !isGap(input.getText(e, e + 1)) && mentionHrefAt(e) === href) e++
+        // The space between it and the pick's word before it goes with it.
+        if (s > 1 && isGap(input.getText(s - 1, s)) && mentionHrefAt(s - 2) === href) s--
+        input.remove(s, e)
+        return true
+    }
     /// Team, channel, tag and person picks made in this box (each pick's
     /// links say which one they came from).
     property int mentionPicks: 0
@@ -3255,12 +3301,15 @@ Item {
         if (person.kind === "command") {
             // A bot's command: " <title> " at the caret, after what was
             // typed (Teams' bot input menu: `${title} ` with a space before
-            // while the bot is picked, winpc 2026-12-01).
+            // while the bot is picked, winpc 2026-12-01). The space before
+            // is a plain one and the one after a no-break space, as Teams'
+            // editor holds them ("He Help&nbsp;", winpc 2026-12-02,
+            // TASK-0444).
             const pos = input.cursorPosition
             root.botMenu = null
             mentionPicker.close()
-            // (A leading space would be lost as HTML: a no-break space.)
-            input.insert(pos, "&nbsp;" + escapeHtml(person.name) + "&nbsp;")
+            // (HTML drops a leading space unless it is kept as written.)
+            input.insert(pos, "<span style=\"white-space:pre\"> </span>" + escapeHtml(person.name) + "&nbsp;")
             input.cursorPosition = pos + String(person.name).length + 2
             input.forceActiveFocus()
             return
@@ -3335,7 +3384,8 @@ Item {
         mentionPicker.close()
         input.forceActiveFocus()
         if (bot && (person.commands || []).length) {
-            root.botMenu = { mri: person.mri, appId: person.appId, at: input.cursorPosition, commands: person.commands }
+            root.botMenu = { mri: person.mri, appId: person.appId, at: input.cursorPosition, commands: person.commands,
+                             joiners: (input.getText(0, input.cursorPosition).match(/⁠/g) || []).length }
             root.checkMention()
         }
     }
@@ -3601,6 +3651,7 @@ Item {
     function clearForTest() { input.clear(); mentionAt = -1; botMenu = null; mentionPicker.close() }
     function mentionForTest(text) { input.insert(input.cursorPosition, text); input.cursorPosition = input.length }
     function pickMentionForTest(n) { mentionPicker.current = n || 0; mentionPicker.pick() }
+    function cursorForTest(p) { input.cursorPosition = p }
     function mentionPickerForTest() { return mentionPicker }
     /// The @ picker's rows as shown ("kind: name / second line"), [] closed.
     function mentionRowsForTest() {
