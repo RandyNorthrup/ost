@@ -69,3 +69,38 @@ test("a chat's members match where a word of the name or address starts, at most
     assert.deepEqual(Q.chatMembers(many, "x").map(m => m.name), ["Ann Bee", "Bo Cat", "Cy Ann", "Di Eve", "Ed Fox"]);
     assert.equal(Q.chatMembers(many, "").length, 5);
 });
+
+// A box's text with its mention links: "[href|text]" marks a link's
+// characters, "~" a word joiner.
+function box(spec) {
+    const chars = [], hrefs = [];
+    for (const m of spec.matchAll(/\[([^|\]]+)\|([^\]]*)\]|([^[]+)/g)) {
+        const text = m[3] !== undefined ? m[3] : m[2];
+        for (const c of text) { chars.push(c === "~" ? "⁠" : c); hrefs.push(m[3] !== undefined ? "" : m[1]); }
+    }
+    const back = pos => { let i = pos; while (i > 0 && chars[i - 1] === "⁠") i--; return i; };
+    const bs = (pos, keep) => Q.mentionBackspace(i => chars[i], i => hrefs[i] || "", back(pos), pos, chars.length, keep);
+    const after = (pos, keep) => { const c = bs(pos, keep); return c && chars.slice(0, c.from).concat(chars.slice(c.to)).join("").replace(/⁠/g, "~"); };
+    return { bs, after, length: chars.length };
+}
+
+test("Backspace after a pick takes its last word, and the joiner with the last one (TASK-0446, TASK-0449)", () => {
+    // Teams on winpc (2026-12-02): "r @OST Test 3" picked, then Backspace:
+    // "r OST Test~", "r OST~", "r " (the joiners go with the last word).
+    let b = box("r [p|OST Test 3]~");
+    assert.equal(b.after(b.length, false), "r OST Test~");
+    b = box("r [p|OST Test]~");
+    assert.equal(b.after(b.length, false), "r OST~");
+    b = box("r [p|OST]~");
+    assert.equal(b.after(b.length, false), "r ");
+    // A bot's joiner stays (its command menu keeps to it, TASK-0445).
+    b = box("x [b|Forms]~");
+    assert.equal(b.after(b.length, true), "x ~");
+    // Text after the joiner: an ordinary Backspace.
+    b = box("r [p|OST]~ y");
+    assert.equal(b.bs(b.length, false), null);
+    // A caret inside the word takes the whole word (the joiner is past the
+    // caret, so it stays).
+    b = box("[t|OST Team]~");
+    assert.equal(b.after(6, false), "OST~");
+});

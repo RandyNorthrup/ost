@@ -1006,7 +1006,10 @@ Item {
                                 if (!rep.callRow) return ""
                                 const m = rep.modelData, s = m.call_seconds || 0
                                 const parts = backend.durationText("call", s)
-                                return theme.time(new Date(m.time)) + "&nbsp;&nbsp;&nbsp;" + (rep.callStart ? qsTr("Meeting started", "messaging:k3eqdu5b0") : m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
+                                // (Its time as a reply's header writes it:
+                                // "Yesterday 9:23 AM", winpc 2026-12-02,
+                                // TASK-0450.)
+                                return thost.conversationStamp(m.time) + "&nbsp;&nbsp;&nbsp;" + (rep.callStart ? qsTr("Meeting started", "messaging:k3eqdu5b0") : m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
                             }
                             font.family: theme.font; font.pixelSize: 12
                             lineHeight: 16; lineHeightMode: Text.FixedHeight

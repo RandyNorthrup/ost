@@ -683,14 +683,22 @@ Item {
         if (!ta || !te) return false
         return ta - te <= 5 * 60 * 1000
     }
-    // Teams' relative dates, as in chats.
+    // Teams' relative dates (its message date format, 866788 `r6`: a post's
+    // and a reply's header and a call row's time, TASK-0450): the time
+    // today, "Yesterday" and the time, the weekday while fewer than 7 whole
+    // days have passed (date-fns differenceInDays, so a week ago at a later
+    // hour is still the weekday: winpc 2026-12-02 at 3:35 AM wrote 11/25
+    // 8:07 AM "Wednesday 8:07 AM"), then the date.
     function conversationStamp(t) {
         const d = new Date(t), now = new Date()
         const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
         const time = theme.time(d)
         if (days === 0) return time
         if (days === 1) return qsTr("Yesterday") + " " + time
-        if (days > 1 && days < 7) return theme.fmtDate(d, "dddd") + " " + time
+        const back = new Date(now)
+        back.setDate(now.getDate() - days)
+        const whole = days - (back < d ? 1 : 0)
+        if (days > 1 && whole < 7) return theme.fmtDate(d, "dddd") + " " + time
         if (d.getFullYear() === now.getFullYear()) return theme.dateNoYear(d) + " " + time
         return theme.date(d) + " " + time
     }

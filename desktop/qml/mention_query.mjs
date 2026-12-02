@@ -87,3 +87,35 @@ function deburr(s) {
         .replace(/Æ/g, "Ae").replace(/æ/g, "ae").replace(/Ø/g, "O").replace(/ø/g, "o")
         .replace(/ß/g, "ss").replace(/Đ/g, "D").replace(/đ/g, "d").replace(/Ł/g, "L").replace(/ł/g, "l");
 }
+
+/// What Backspace removes right after a picked mention, as Teams 26304's
+/// editor does (TASK-0446, TASK-0449; the compose and reply boxes and the
+/// status note are the same editor): the mention's last whole word and the
+/// space before it, never a single letter. A pick ends in a word joiner
+/// (Teams' editor puts seven there and no space, winpc 2026-12-02); the
+/// pick's last word takes the joiners after it with it, unless
+/// `keepJoiners` (a bot's joiner stays: its command menu keeps to it,
+/// TASK-0445). `charAt(i)` and `hrefAt(i)` give the box's character and
+/// its mention link ("" for none), `k` is the caret moved back past the
+/// joiners before it, `pos` the caret and `length` the box's length.
+/// Returns `{ from, to }` to remove, or null when no mention ends at `k`.
+export function mentionBackspace(charAt, hrefAt, k, pos, length, keepJoiners) {
+    const href = k > 0 ? hrefAt(k - 1) : "";
+    if (!href) return null;
+    const isGap = c => c === " " || c === " ";
+    let from = k - 1, to = k;
+    if (isGap(charAt(k - 1))) {
+        // Right after a space inside one link (a name kept whole, as a
+        // suggested action's bot is): the word before that space goes,
+        // with the space, and nothing after the caret.
+        while (from > 0 && !isGap(charAt(from - 1)) && hrefAt(from - 1) === href) from--;
+    } else {
+        while (from > 0 && !isGap(charAt(from - 1)) && hrefAt(from - 1) === href) from--;
+        // (A caret inside the word takes the rest of it too.)
+        if (k === pos) while (to < length && !isGap(charAt(to)) && hrefAt(to) === href) to++;
+        // The space between it and the pick's word before it goes with it.
+        if (from > 1 && isGap(charAt(from - 1)) && hrefAt(from - 2) === href) from--;
+    }
+    if (!keepJoiners && !(from > 0 && hrefAt(from - 1) === href)) to = Math.max(to, pos);
+    return { from, to };
+}
