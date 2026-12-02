@@ -18541,6 +18541,31 @@ Window {
         }
     }
 
+    // --note-query-test (TASK-0437): in Set status message, types each of
+    // --mention-queries=<q>|<q>... key by key (real key presses) and logs
+    // after each key whether the @ list is open and its rows (NOTEQ
+    // lines), to set beside Teams on winpc. Saves nothing.
+    Timer {
+        running: Qt.application.arguments.indexOf("--note-query-test") >= 0 && backend.signedIn
+        interval: 2500; repeat: true
+        property int step: 0
+        property int qi: 0
+        property int ci: 0
+        readonly property var queries: ((Qt.application.arguments.find(a => a.startsWith("--mention-queries=")) || "").slice(18)).split("|").filter(q => q)
+        onTriggered: {
+            if (step === 0) { titleBar.profilePageForTest("note"); step++; return }
+            if (ci > 0) {
+                console.warn("NOTEQ", JSON.stringify(queries[qi].slice(0, ci)), JSON.stringify(titleBar.notePickerForTest()))
+                if (ci >= queries[qi].length) { qi++; ci = 0 }
+            }
+            if (qi >= queries.length) { titleBar.closeProfileForTest(); console.warn("NOTEQ done"); Qt.quit(); return }
+            // (Each query starts in a fresh note: the page's start empties it.)
+            if (ci === 0) titleBar.profilePageForTest("note")
+            draftTyper.typeText(queries[qi][ci])
+            ci++
+        }
+    }
+
     // --status-mention-test --shots=<dir>: type "OST status mention @OST"
     // in Set status message, pick the suggestion, capture, save, log the
     // result, then clear the note and quit.

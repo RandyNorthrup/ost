@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import "mention_query.mjs" as MentionQuery
 
 // Top bar, laid out as Teams desktop's (measured from its DOM at 1x):
 // sidebar toggle, back/forward, search, settings-and-more, profile, and the
@@ -85,6 +86,8 @@ Rectangle {
         else { const i = pauseItems.findIndex(x => x.label === what); if (i >= 0) pickPause(i) }
     }
     function noteTypeForTest(t) { noteText.insert(noteText.cursorPosition, t); noteText.cursorPosition = noteText.length }
+    /// The status note's @ list: its rows' names while open, else null.
+    function notePickerForTest() { return notePicker.opened ? notePicker.people.map(p => p.name) : null }
     function notePickForTest() { if (notePicker.people.length) notePage.pickMention(notePicker.people[0]); return notePicker.people.length }
     function noteHtmlForTest() { return noteText.text }
     function noteSaveForTest() { notePage.saving = true; root.setStatusNote(noteText.text, pinBox.checked, "Never") }
@@ -1759,7 +1762,7 @@ Rectangle {
                     { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
                 ]
                 // Teams focuses the editor when the page opens.
-                function start() { saving = false; noteText.text = ""; noteText.insert(0, root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;")); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.forceActiveFocus() }
+                function start() { saving = false; noteText.text = ""; noteText.insert(0, root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;")); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
                 // A picked person goes in as Teams' editor puts them: one token
                 // per word of their name (sent as one mention).
                 function pickMention(p) {
@@ -1790,7 +1793,13 @@ Rectangle {
                     height: 43.2 + Math.max(1, people.length) * 47.3 + 8
                     closePolicy: Popup.CloseOnPressOutside
                     focus: false
-                    onPeopleChanged: current = 0
+                    // Shown while people match: Teams' list closes on an
+                    // empty answer (and the next key asks again).
+                    onPeopleChanged: {
+                        current = 0
+                        if (noteText.mentionAt >= 0 && people.length) { if (!opened) open() }
+                        else if (opened) close()
+                    }
                     background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
                     Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                     Column {
@@ -1837,19 +1846,23 @@ Rectangle {
                         // Rich text: @mentions are tokens, as in Teams' editor.
                         textFormat: TextEdit.RichText
                         font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                        // "@" and what follows it, before the cursor.
+                        // "@" and what follows it, before the cursor, by Teams'
+                        // rule for the compose box's query (the status note
+                        // is Teams' compose editor with the same mentions
+                        // extension: an "@" at a word start within the last
+                        // 4 words, followed while the list is open). It has
+                        // no add-people mode, so no length limit
+                        // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
                         property int mentionAt: -1
                         property string mentionQuery: ""
                         onTextChanged: {
                             if (length > 280) { const p = cursorPosition; remove(280, length); cursorPosition = Math.min(p, 280) }
-                            const before = getText(0, cursorPosition)
-                            const at = before.lastIndexOf("@")
-                            const q = at >= 0 ? before.slice(at + 1) : ""
-                            if (at >= 0 && (at === 0 || /\s/.test(before[at - 1])) && q.length <= 40 && !/\n/.test(q)) {
-                                mentionAt = at; mentionQuery = q
-                                if (q.trim().length >= 2) backend.searchPeopleWithMe(q.trim())
-                                if (!notePicker.opened) notePicker.open()
-                            } else if (notePicker.opened) { mentionAt = -1; notePicker.close() }
+                            const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
+                            if (found) {
+                                mentionAt = found.at; mentionQuery = found.query
+                                if (found.query.trim().length >= 2) backend.searchPeopleWithMe(found.query.trim())
+                                if (notePicker.people.length && !notePicker.opened) notePicker.open()
+                            } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
                         }
                         Keys.onPressed: e => {
                             if (!notePicker.opened) return

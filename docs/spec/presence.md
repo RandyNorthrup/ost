@@ -629,6 +629,8 @@ These were read from the live client's DOM over read-only CDP. Values are CSS px
   - It has no border at rest. When focused it gets a 2 px brand bottom border.
   - It is focused when the page opens.
   - Placeholder "Type @ to mention someone in your status" (#616161).
+  - @ suggestions: the same AtMentionsExtension as the compose box, with `isAddPeopleModeAtMentionsEnabled: false` and no add-people limits in its editor flags (async-entry, `status_note_editor_placeholder`; TASK-0437). So an "@" at a word start within the last 4 words opens the list and it follows what is typed, as in the compose box (messages-and-composer.md §19), but nothing closes it for length; it closes when the people search answers with nobody (the next key asks again). Measured on winpc: "@ost test 3" lists OST Test 2, OST Test 3 and OST Test Room, "…3 x" closes it; "@zzzzzzzzzzzzzz" is closed from "@z"; "a b c d @os" opens.
+  - Results: "@" alone lists the top-N people (`zeroStateSuggestions`, 14 for ost-test1), and from one character on the substrate people search (`searchPeoplePickerSuggestionsInSubstrate`, statusNote). OST's editor follows the query rule (`qml/mention_query.mjs`) but searches from two characters and has no top-N list.
 - Counter "0 / 280": 14/20 #616161, its right edge 8 in from the editor's and its top at y 282.
 - Checkbox "Show when people message me": a 16 px indicator at (18, 351), radius 2, brand when checked, Checkmark12Filled. Label at (46, 349), 14 #242424.
 - Info button: 24 × 24 at (254, 349), Info20Regular #424242.
