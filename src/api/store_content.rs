@@ -1867,8 +1867,10 @@ pub fn team_apps_from_aggregated(v: &serde_json::Value, team_thread: &str) -> Ve
     out
 }
 
-/// A bot a channel's @ offers (TASK-0422): its app and bot ids, name,
-/// short description and picture.
+/// A bot a channel's or group chat's @ offers (TASK-0422, TASK-0426): its
+/// app and bot ids, name, short description, picture, the app's
+/// installation state in the team or chat, and the commands its bot lists
+/// for that scope (TASK-0427).
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct MentionBot {
     pub app_id: String,
@@ -1876,16 +1878,88 @@ pub struct MentionBot {
     pub name: String,
     pub description: String,
     pub icon: String,
+    pub state: String,
+    pub commands: Vec<BotCommand>,
+}
+
+/// A command a bot lists (its definition's `commandLists`), as Teams' bot
+/// command menu shows it.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+pub struct BotCommand {
+    pub title: String,
+    pub description: String,
+}
+
+/// The installation states Teams counts as installed (its
+/// `isInstalledApp`, 461699 `e6`).
+pub const INSTALLED_STATES: [&str; 4] = [
+    "Installed",
+    "InstalledAndFavorited",
+    "InstalledAndPermanent",
+    "AdminPreInstalled",
+];
+
+/// `d`'s bot as an @ offers it in `scope` ("team" or "groupChat"): its
+/// first bot, when that has the scope and isn't notification-only (Teams'
+/// `Gt`), with the commands of its command lists for the scope (Teams' bot
+/// input menu, 930187 `In`: the `commandLists` whose scopes include it).
+pub fn mention_bot_from_definition(
+    app_id: &str,
+    state: &str,
+    d: &serde_json::Value,
+    scope: &str,
+) -> Option<MentionBot> {
+    let has_scope = |v: &serde_json::Value| {
+        v.as_array().is_some_and(|s| {
+            s.iter()
+                .any(|x| x.as_str().is_some_and(|x| x.eq_ignore_ascii_case(scope)))
+        })
+    };
+    let bot = &d["bots"][0];
+    let bot_id = bot["id"].as_str().filter(|b| !b.is_empty())?;
+    let notification_only = bot["isNotificationOnly"].as_bool().unwrap_or(false)
+        || bot["capabilities"]["isNotificationOnly"]
+            .as_bool()
+            .unwrap_or(false);
+    if notification_only || !has_scope(&bot["scopes"]) {
+        return None;
+    }
+    let s = |k: &str| d[k].as_str().unwrap_or_default().to_string();
+    let commands = bot["commandLists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| has_scope(&l["scopes"]))
+        .flat_map(|l| l["commands"].as_array().cloned().unwrap_or_default())
+        .filter_map(|c| {
+            Some(BotCommand {
+                title: c["title"].as_str().filter(|t| !t.is_empty())?.to_string(),
+                description: c["description"].as_str().unwrap_or_default().to_string(),
+            })
+        })
+        .collect();
+    Some(MentionBot {
+        app_id: app_id.to_string(),
+        bot_id: bot_id.to_string(),
+        name: s("name"),
+        description: s("shortDescription"),
+        icon: [s("largeImageUrl"), s("smallImageUrl")]
+            .into_iter()
+            .find(|x| !x.is_empty())
+            .unwrap_or_default(),
+        state: state.to_string(),
+        commands,
+    })
 }
 
 /// The bots a team's channel @ offers, as Teams' getChannelMentionResults
-/// lists the team's installed apps (`Gt` with install scope Team, Teams
-/// 26304): an installed app (Installed, InstalledAndFavorited,
-/// InstalledAndPermanent or AdminPreInstalled) whose first bot isn't
-/// notification-only and has the Team scope, less the outgoing webhook
-/// app, in the entitlements' order (Teams keeps it: "@s" lists
-/// SurveyMonkey, ScrumGenius, Site24x7, Smartsheet). Matching a query is
-/// the picker's.
+/// lists the team's apps (`Gt` with install scope Team, Teams 26304): each
+/// app in the team's entitlements whose first bot has the Team scope and
+/// isn't notification-only, whatever its state (installed, NotInstalled or
+/// PreConsented: "@s" lists SurveyMonkey, ScrumGenius, Site24x7 and
+/// Smartsheet, TASK-0426), in the entitlements' order. Teams' `Ht` keeps a
+/// PreConsented app only for someone who may install apps in the team; the
+/// picker does that, as it matches the query.
 pub fn mention_bots_from_aggregated(v: &serde_json::Value, team_thread: &str) -> Vec<MentionBot> {
     let val = &v["value"];
     let ents = val["teamsEntitlements"]
@@ -1897,19 +1971,10 @@ pub fn mention_bots_from_aggregated(v: &serde_json::Value, team_thread: &str) ->
         })
         .unwrap_or_default();
     let defs = &val["definitions"];
-    let installed = [
-        "Installed",
-        "InstalledAndFavorited",
-        "InstalledAndPermanent",
-        "AdminPreInstalled",
-    ];
     let mut out: Vec<MentionBot> = Vec::new();
     for e in ents.as_array().into_iter().flatten() {
         let Some(id) = e["id"].as_str() else { continue };
-        if !installed.contains(&e["state"].as_str().unwrap_or_default())
-            || id.eq_ignore_ascii_case(OUTGOING_WEBHOOK_APP)
-            || out.iter().any(|b| b.app_id.eq_ignore_ascii_case(id))
-        {
+        if out.iter().any(|b| b.app_id.eq_ignore_ascii_case(id)) {
             continue;
         }
         let Some(d) = defs.get(id).or_else(|| {
@@ -1918,32 +1983,10 @@ pub fn mention_bots_from_aggregated(v: &serde_json::Value, team_thread: &str) ->
         }) else {
             continue;
         };
-        let bot = &d["bots"][0];
-        let Some(bot_id) = bot["id"].as_str().filter(|b| !b.is_empty()) else {
-            continue;
-        };
-        let notification_only = bot["isNotificationOnly"].as_bool().unwrap_or(false)
-            || bot["capabilities"]["isNotificationOnly"]
-                .as_bool()
-                .unwrap_or(false);
-        let team_scope = bot["scopes"].as_array().is_some_and(|s| {
-            s.iter()
-                .any(|x| x.as_str().is_some_and(|x| x.eq_ignore_ascii_case("team")))
-        });
-        if notification_only || !team_scope {
-            continue;
+        let state = e["state"].as_str().unwrap_or_default();
+        if let Some(b) = mention_bot_from_definition(id, state, d, "team") {
+            out.push(b);
         }
-        let s = |k: &str| d[k].as_str().unwrap_or_default().to_string();
-        out.push(MentionBot {
-            app_id: id.to_string(),
-            bot_id: bot_id.to_string(),
-            name: s("name"),
-            description: s("shortDescription"),
-            icon: [s("largeImageUrl"), s("smallImageUrl")]
-                .into_iter()
-                .find(|x| !x.is_empty())
-                .unwrap_or_default(),
-        });
     }
     out
 }
@@ -2004,6 +2047,11 @@ pub async fn mention_bots(client: &TeamsClient, team_thread: &str) -> Result<Vec
             if icon.starts_with("https://") {
                 b.icon = icon;
             }
+            if b.commands.is_empty()
+                && let Some(c) = mention_bot_from_definition(&b.app_id, "", &d, "team")
+            {
+                b.commands = c.commands;
+            }
         }
     }
     if let Ok(mut c) = CACHE.lock() {
@@ -2013,6 +2061,82 @@ pub async fn mention_bots(client: &TeamsClient, team_thread: &str) -> Result<Vec
         );
     }
     Ok(bots)
+}
+
+/// The bots a group chat's @ offers (TASK-0427), as Teams'
+/// getChatMentionResults lists the chat's apps (`Gt` with install scope
+/// GroupChat after `go`): an app installed in the chat, or PreConsented
+/// (ECS enablePreconsentedBotAtMention, on by default), whose first bot
+/// has the GroupChat scope and isn't notification-only, in the chat
+/// entitlements' order, with its GroupChat commands; from the chat's
+/// entitlements and the apps' definitions, kept a minute.
+pub async fn mention_chat_bots(
+    client: &TeamsClient,
+    chat_thread: &str,
+    preconsented: bool,
+) -> Result<Vec<MentionBot>> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    type Entry = (std::time::Instant, bool, Vec<MentionBot>);
+    static CACHE: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
+    anyhow::ensure!(
+        chat_thread.starts_with("19:") && chat_thread.contains("@thread."),
+        "Not a group chat"
+    );
+    if let Some((_, _, bots)) = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref()?.get(chat_thread).cloned())
+        .filter(|(at, p, _)| {
+            *p == preconsented && at.elapsed() < std::time::Duration::from_secs(60)
+        })
+    {
+        return Ok(bots);
+    }
+    let ents: Vec<(String, String)> = chat_apps(client, chat_thread)
+        .await?
+        .into_iter()
+        .filter(|(_, st)| {
+            INSTALLED_STATES.contains(&st.as_str()) || (preconsented && st == "PreConsented")
+        })
+        .collect();
+    let ids: Vec<String> = ents.iter().map(|(id, _)| id.clone()).collect();
+    let mut defs = Vec::new();
+    for chunk in ids.chunks(40) {
+        defs.extend(app_details::definitions(client, chunk).await?);
+    }
+    let bots = mention_chat_bots_from(&ents, &defs);
+    if let Ok(mut c) = CACHE.lock() {
+        c.get_or_insert_with(HashMap::new).insert(
+            chat_thread.to_string(),
+            (std::time::Instant::now(), preconsented, bots.clone()),
+        );
+    }
+    Ok(bots)
+}
+
+/// `mention_chat_bots` from the chat's entitlements (id, state; in their
+/// order, already the ones Teams offers) and the apps' definitions.
+pub fn mention_chat_bots_from(
+    ents: &[(String, String)],
+    defs: &[serde_json::Value],
+) -> Vec<MentionBot> {
+    let mut out: Vec<MentionBot> = Vec::new();
+    for (id, state) in ents {
+        if out.iter().any(|b| b.app_id.eq_ignore_ascii_case(id)) {
+            continue;
+        }
+        let Some(d) = defs
+            .iter()
+            .find(|d| d["id"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(id)))
+        else {
+            continue;
+        };
+        if let Some(b) = mention_bot_from_definition(id, state, d, "groupChat") {
+            out.push(b);
+        }
+    }
+    out
 }
 
 /// Remove an app from a team (`DELETE {mt}/beta/teams/{teamThread}/apps/entitlements/{appId}`,
@@ -2138,51 +2262,113 @@ pub fn entitlements_from(v: &serde_json::Value) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn mention_bots_are_the_teams_installed_team_bots_in_entitlement_order() {
-        // OST Test Team's entitlements as Teams 26304 cached them (winpc,
-        // 2026-12-01), trimmed: Teams' "@t" lists Forms, not Polls (only
-        // notifications), Talla (not installed) or the outgoing webhook.
+    fn mention_bots_are_the_teams_team_bots_in_entitlement_order_whatever_their_state() {
+        // OST Test Team's entitlements (2026-12-01), trimmed: Teams' "@t"
+        // lists Forms (installed) and Talla (NotInstalled), not Polls (only
+        // notifications), Wrike (personal only) or Files (no bot).
         let v = serde_json::json!({ "value": {
             "teamsEntitlements": { "19:T@thread.tacv2": [
-                { "id": OUTGOING_WEBHOOK_APP, "state": "InstalledAndPermanent" },
                 { "id": "polls", "state": "Installed" },
-                { "id": "zeta", "state": "InstalledAndPermanent" },
                 { "id": "forms", "state": "Installed" },
                 { "id": "personal", "state": "Installed" },
                 { "id": "files", "state": "Installed" },
-                { "id": "talla", "state": "NotInstalled" }
+                { "id": "talla", "state": "NotInstalled" },
+                { "id": "survey", "state": "PreConsented" }
             ] },
             "definitions": {
-                OUTGOING_WEBHOOK_APP: { "name": "Outgoing Webhook", "bots": [{ "id": "w", "scopes": ["Team"] }] },
                 "polls": { "name": "Polls", "bots": [{ "id": "p", "scopes": ["GroupChat", "Team"], "isNotificationOnly": true }] },
-                "zeta": { "name": "Zeta", "shortDescription": "Z.", "smallImageUrl": "https://x/z.png", "bots": [{ "id": "z", "scopes": ["team"] }] },
-                "forms": { "name": "Forms for Microsoft Teams", "shortDescription": "Easily create surveys, quizzes and polls.", "largeImageUrl": "https://x/f.png", "bots": [{ "id": "0af95b67", "scopes": ["GroupChat", "Team"] }] },
+                "forms": { "name": "Forms for Microsoft Teams", "shortDescription": "Easily create surveys, quizzes and polls.", "largeImageUrl": "https://x/f.png",
+                    "bots": [{ "id": "0af95b67", "scopes": ["groupChat", "team"], "commandLists": [
+                        { "scopes": ["team", "groupChat"], "commands": [
+                            { "title": "Your question? Option1, Option2", "description": "Example: What color do you like? Red, Green" },
+                            { "title": "Help", "description": "Get quick answers and advanced tips" }
+                        ] },
+                        { "scopes": ["personal"], "commands": [{ "title": "Hi", "description": "Personal only" }] }
+                    ] }] },
                 "personal": { "name": "Wrike", "bots": [{ "id": "k", "scopes": ["Personal"] }] },
                 "files": { "name": "Files" },
-                "talla": { "name": "Talla", "bots": [{ "id": "t", "scopes": ["Team"] }] }
+                "talla": { "name": "Talla", "smallImageUrl": "https://x/t.png", "bots": [{ "id": "t", "scopes": ["Team"] }] },
+                "survey": { "name": "SurveyMonkey", "bots": [{ "id": "s", "scopes": ["team"], "commandLists": [
+                    { "scopes": ["team"], "commands": [{ "title": "help", "description": "Find out what I can do" }, { "title": "", "description": "untitled" }] }
+                ] }] }
             }
         } });
         let bots = mention_bots_from_aggregated(&v, "19:t@thread.tacv2");
+        let cmd = |t: &str, d: &str| BotCommand {
+            title: t.into(),
+            description: d.into(),
+        };
         assert_eq!(
             bots,
             vec![
-                MentionBot {
-                    app_id: "zeta".into(),
-                    bot_id: "z".into(),
-                    name: "Zeta".into(),
-                    description: "Z.".into(),
-                    icon: "https://x/z.png".into(),
-                },
                 MentionBot {
                     app_id: "forms".into(),
                     bot_id: "0af95b67".into(),
                     name: "Forms for Microsoft Teams".into(),
                     description: "Easily create surveys, quizzes and polls.".into(),
                     icon: "https://x/f.png".into(),
+                    state: "Installed".into(),
+                    commands: vec![
+                        cmd(
+                            "Your question? Option1, Option2",
+                            "Example: What color do you like? Red, Green"
+                        ),
+                        cmd("Help", "Get quick answers and advanced tips"),
+                    ],
+                },
+                MentionBot {
+                    app_id: "talla".into(),
+                    bot_id: "t".into(),
+                    name: "Talla".into(),
+                    description: String::new(),
+                    icon: "https://x/t.png".into(),
+                    state: "NotInstalled".into(),
+                    commands: vec![],
+                },
+                MentionBot {
+                    app_id: "survey".into(),
+                    bot_id: "s".into(),
+                    name: "SurveyMonkey".into(),
+                    description: String::new(),
+                    icon: String::new(),
+                    state: "PreConsented".into(),
+                    commands: vec![cmd("help", "Find out what I can do")],
                 },
             ]
         );
         assert!(mention_bots_from_aggregated(&v, "19:other@thread.tacv2").is_empty());
+    }
+
+    #[test]
+    fn mention_chat_bots_are_the_chats_group_chat_bots_with_their_group_chat_commands() {
+        // OST group test (2026-12-01): Teams' "@w" lists Workflows, which
+        // has no group chat commands, so picking it opens nothing.
+        let ents = vec![
+            ("workflows".to_string(), "Installed".to_string()),
+            ("polls".to_string(), "Installed".to_string()),
+            ("teamonly".to_string(), "Installed".to_string()),
+            ("forms".to_string(), "PreConsented".to_string()),
+        ];
+        let defs = vec![
+            serde_json::json!({ "id": "workflows", "name": "Workflows", "shortDescription": "Quickly automate tasks.", "bots": [{ "id": "w", "scopes": ["personal", "groupChat", "team"],
+                "commandLists": [{ "scopes": ["personal"], "commands": [{ "title": "help", "description": "x" }] }] }] }),
+            serde_json::json!({ "id": "polls", "name": "Polls", "bots": [{ "id": "p", "scopes": ["groupChat"], "capabilities": { "isNotificationOnly": true } }] }),
+            serde_json::json!({ "id": "teamonly", "name": "Team bot", "bots": [{ "id": "o", "scopes": ["team"] }] }),
+            serde_json::json!({ "id": "FORMS", "name": "Forms", "bots": [{ "id": "f", "scopes": ["groupChat"],
+                "commandLists": [{ "scopes": ["groupChat"], "commands": [{ "title": "Help", "description": "Tips" }] }] }] }),
+        ];
+        let bots = mention_chat_bots_from(&ents, &defs);
+        let got: Vec<(String, String, usize)> = bots
+            .iter()
+            .map(|b| (b.name.clone(), b.state.clone(), b.commands.len()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("Workflows".to_string(), "Installed".to_string(), 0),
+                ("Forms".to_string(), "PreConsented".to_string(), 1),
+            ]
+        );
     }
 
     #[test]
