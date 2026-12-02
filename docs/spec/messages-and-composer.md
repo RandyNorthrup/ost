@@ -1471,7 +1471,11 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
 - A picked person goes in as **one mention token per word**: `<mention mri="…" type="person">Randy</mention>&nbsp;<mention …>Northrup</mention>`, coloured #4F52B2, weight 400.
 - Wire format (OST-sent and rendered by Teams as "Mentioned Randy"):
   - the content has `<span itemtype="http://schema.skype.com/Mention" itemscope="" itemid="0">Randy</span>&nbsp;<span … itemid="1">Northrup</span>`;
-  - `properties.mentions` is a JSON string, one entry per span: `{"@type":"http://schema.skype.com/Mention","itemid":N,"mri":"8:orgid:…","mentionType":"person","displayName":"Randy"}`.
+  - `properties.mentions` is a JSON string, one entry per span: `{"@type":"http://schema.skype.com/Mention","itemid":"0","mri":"8:orgid:…","mentionType":"person","displayName":"Randy"}`. `itemid` is a **string**. This was read from what Teams 26304 sent itself (TASK-0428, "OST TEST 428 person itemid", winpc, 2026-12-01: `"itemid":"0"` for a person, as for a team, channel and tag). The older line here said a number N, but that came from an OST-sent message. Teams' IndexedDB copy also turns it into a number.
+- **Teams 26304 (2026-12-01), not yet in OST** (follow-up task TASK-0435):
+  - The editor puts a picked person's words in one `<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false">` wrapper.
+  - It sends them as **one** mention inside that wrapper: `<readonly …><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test 3</span></readonly>&nbsp;`, with a single entry whose `displayName` is "OST Test 3".
+  - OST still sends one span per word.
 
 ### Share someone's contact info (measured on winpc, 2026-11-07, "OST TEST 64")
 - **Picker row.** It is always last: the contact-card icon (20) at 20.3, text at 59.7, 49.3 tall.
@@ -1502,10 +1506,13 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - Typing matches the team ("OST Test Team", subtitle "Team") and the channel ("General", subtitle "Channel"). Both rows show the team's square picture (32, radius 4).
   - The typed part of a name is bold (700). "@cha" matches the current channel through the word "channel".
   - Only team members are suggested. "@Ran" found nobody, since Randy isn't in the team.
-- **Wire format** (Teams-sent "OST TEST 60"; OST-sent "OST TEST 62" and "OST TEST 63" are byte for byte the same).
-  - A channel mention is one span. Its mention has `mentionType` "channel", `mri` = the channel's thread id and `displayName` = the channel name.
-  - A team mention is one span holding the whole team name. Its mention has `mentionType` "team", `mri` = the team's thread id (the General channel's id) and `displayName` = the team name.
-  - Teams' editor holds a team as one token per word, but it sends one span.
+- **Wire format** (Teams 26304 as sent, read over CDP: "OST TEST 428", OST Test Team > OST test channel, 2026-12-01, TASK-0428).
+  - The editor holds a team, channel or tag as one `<mention type="team|channel|tag" mri="…">` per word, with a pick's words inside one `<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false">`. Teams' edit box shows them the same way.
+  - Sent, each pick is one span inside that wrapper: `<readonly …><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST Test Team</span></readonly>&nbsp;`, with one mention entry per pick and `itemid` a string.
+  - A channel mention has `mentionType` "channel", `mri` = the channel's thread id and `displayName` = the channel name. General's `mri` is the team's thread id.
+  - A team mention has `mentionType` "team", `mri` = the team's thread id (the General channel's id) and `displayName` = the team name.
+  - The older captures ("OST TEST 60" to "OST TEST 63") were read from Teams' IndexedDB copy, which drops the wrapper.
+  - OST puts one link per word, each marked with its pick (`mention-{kind}:{id}#{pick}`), and sends a pick's words as one mention, as above.
 - **Post highlight** (763654 `L`). The first match wins:
   - pinned: green, pin icon;
   - mentions you: orange, mention icon. Important or Urgent replace it when the message has them;
@@ -1523,7 +1530,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
 ### Tags (measured on winpc, 2026-11-09, OST Test Team > General, "OST TEST 69")
 - **Source.** The picker reads the team's tags from `GET {csa}/api/v1/teams/{teamThreadId}/tagCards?tagType=any` (chatsvcagg token): `tagCards[] {tagId, tagName, memberIds, memberCount, tagType, currentMemberIsPartOfTag}`.
 - **Picker row.** After the team and channel rows, matched by a word of the tag's name. 47.3 tall like a person row: a 32 px circle #C5CBFA holding the Tag 20 icon in #444791, the name 14/20 with the typed part bold, and "1 person" / "N people" (12/16) under it. (The code's "Channel tag | # people" label did not show on this build.)
-- **Compose.** The tag is one token in BrandForeground1.
+- **Compose.** The tag is one token per word in BrandForeground1, as for a team (Teams 26304, TASK-0428).
 - **Wire format** (Teams-sent "OST TEST 69"; OST-sent "OST TEST 70" rendered the same):
   - the content keeps the editor's wrapper: `<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false"><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">OST test tag</span></readonly>`. The service stores it without the wrapper;
   - its mention has `mentionType` "tag", `mri` = the `tagId` and `displayName` = the tag name.
