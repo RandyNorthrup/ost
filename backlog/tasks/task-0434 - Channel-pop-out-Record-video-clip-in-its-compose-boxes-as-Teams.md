@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-01T23:35:00Z'
-updated_date: '2026-12-02T07:26:00Z'
+updated_date: '2026-12-02T08:22:00Z'
 labels:
   - channels
   - video-clips
@@ -66,6 +66,12 @@ Built so far: the recorder (VideoClipRecorder, MessageHost.recordClipFor) for th
   - The test posts and the reply were deleted (1796190550237, 1796194152221, 1796195248141). The first post stays as a tombstone because it had a reply.
   - Local recordings and frames were removed, the virtual mic modules unloaded and /tmp/t434 deleted.
   - The stored clips stay in the media store, which has no delete.
+
+- Codex round 1:
+  - The recorder (a fixed 800x584 dialog) did not fit the pop-out default 588x493 window. ClipBoxes now grows a smaller window to hold it before opening (16 px margin, capped at its screen).
+  - The post edit box now forwards clip Remove and Retry to the host, and Cancel drops its clip.
+  - Re-checked live on testpc1 (reply mode, default window size): the window grew to 832x616 with the whole recorder inside. The mic stream was only on ost_t434_mic, and the reply came back with videos 1.
+  - Cleanup: that reply (1796199386722) was deleted, and the recordings, mic modules and /tmp/t434 were removed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
