@@ -10120,11 +10120,12 @@ Window {
         }
     }
 
-    // --word-mention-test --shots=<dir> (TASK-0428, TASK-0429). In OST
-    // Test Team's "OST test channel" compose: the @ picker's rows for
-    // "@OST" and "@t" (ORDER lines; pictures order-*), then picks OST Test
-    // Team, OST test channel 2, OST test tag and General into "OST TEST 428
-    // OST per-word <time>" and logs the editor's links (WORDS line; picture
+    // --word-mention-test --shots=<dir> (TASK-0428, TASK-0429, TASK-0430,
+    // TASK-0435). In OST Test Team's "OST test channel" compose: the @
+    // picker's rows for "@OST" and "@t" (ORDER lines; pictures order-*),
+    // then picks OST Test Team, OST test channel 2, OST test tag, General
+    // and a person (--word-person=<name>, default OST Test 1) into "OST
+    // TEST 428 OST per-word <time>" and logs the editor's links (WORDS line; picture
     // words). With --post it posts that, logs the post's HTML, mentions and
     // edit form (POSTED lines), keeps it --keep=<seconds> (default 60) for
     // a look in Teams, then deletes it (DELETED). Deletes only its own post.
@@ -10155,10 +10156,13 @@ Window {
                 else { console.warn("ORDER", JSON.stringify("@" + orderQs[i]), JSON.stringify(c.mentionRowsForTest())); shot("order-" + orderQs[i]) }
                 step++; return
             }
-            // Each pick: its words before it, the query, then the row (OST's
-            // @ takes at most two spaces).
-            const picks = [["Team ", "OST Test Team", "team: OST Test Team"], [" channel ", "test channel 2", "channel: OST test channel 2"],
-                           [" tag ", "OST test tag", "tag: OST test tag"], [" general ", "General", "channel: General"]]
+            // Each pick: its words before it, the query, then the row (the
+            // channel's query has three spaces, as Teams takes it, TASK-0430;
+            // the person goes out in Teams' read-only wrapper, TASK-0435).
+            const person = (Qt.application.arguments.find(a => a.startsWith("--word-person=")) || "--word-person=OST Test 1").slice(14)
+            const picks = [["Team ", "OST Test Team", "team: OST Test Team"], [" channel ", "OST test channel 2", "channel: OST test channel 2"],
+                           [" tag ", "OST test tag", "tag: OST test tag"], [" general ", "General", "channel: General"],
+                           [" person ", person, "person: " + person]]
             const base = 10 + orderQs.length * 2
             if (step === base) { c.clearForTest(); c.focusEditor(); c.mentionForTest(text + " "); step++; return }
             const j = step - base - 1
@@ -10264,6 +10268,38 @@ Window {
                 plan = p
             }
             if (step < plan.length) plan[step++]()
+        }
+    }
+
+    // --mention-query-test (TASK-0430). In OST Test Team's "OST test
+    // channel" compose, types each of Teams' measured queries key by key
+    // (as real key presses) and logs after each key whether the @ picker
+    // is open and how many rows it has (QUERY lines), to set beside Teams
+    // 26304's own steps on winpc. Sends nothing.
+    Timer {
+        running: Qt.application.arguments.indexOf("--mention-query-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        interval: 1500; repeat: true
+        property int step: 0
+        property int qi: 0
+        property int ci: 0
+        readonly property var queries: ["@OST test channel 2 xy", "@zzzzzzzzzzzzzz", "@zz zz zz", "x (@OST a@O"]
+        onTriggered: {
+            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
+            if (!ch) { console.warn("QUERY no channel"); Qt.quit(); return }
+            if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step++; return }
+            if (step === 1) { conversation.posting = true; step++; return }
+            const c = conversation.composeForTest()
+            // The last key's result (the roster's answer has had time).
+            if (ci > 0) {
+                const rows = c.mentionRowsForTest()
+                console.warn("QUERY", JSON.stringify(queries[qi][ci - 1]), rows.length ? "open " + rows.length : "closed", "|", JSON.stringify(c.plainText()))
+                if (ci >= queries[qi].length) { qi++; ci = 0 }
+            }
+            if (qi >= queries.length) { c.clearForTest(); conversation.posting = false; console.warn("QUERY done"); Qt.quit(); return }
+            if (ci === 0) { c.clearForTest(); c.focusEditor() }
+            draftTyper.typeText(queries[qi][ci])
+            ci++
         }
     }
 

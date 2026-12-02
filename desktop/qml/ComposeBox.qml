@@ -3143,6 +3143,22 @@ Item {
     // mention token in BrandForeground1, then a space.
     property int mentionAt: -1
     property string mentionQuery: ""
+    // Teams 26304's rule for the @ query (AtMentionsExtension and the
+    // compose Autocomplete, read from its bundles and checked on winpc,
+    // TASK-0430):
+    // - an "@" at a word start (after the line start or a space, maybe
+    //   behind punctuation such as "(") opens the picker while it is in the
+    //   last 4 words before the caret (the extension's prevWordLookup);
+    // - while the picker is open it follows what is typed, any length;
+    // - once "@" and the query are over 12 characters or hold more than 2
+    //   space-separated parts (maxAddPeopleSearchQueryLength,
+    //   maxAddPeopleSearchQuerySpacesNumber) while only the fixed rows
+    //   match (Everyone, Add agent, Add someone, Share), its add-people mode
+    //   goes off: from then on the picker closes whenever only those match.
+    property bool mentionOff: false
+    function mentionFixedOnly(rows) {
+        return rows.every(r => r.everyone || r.kind === "add" || r.kind === "agent" || r.kind === "share")
+    }
     function checkMention() {
         const pos = input.cursorPosition
         const before = input.getText(0, pos)
@@ -3161,18 +3177,29 @@ Item {
             root.botMenu = null
             if (mentionPicker.opened) mentionPicker.close()
         }
-        const at = before.lastIndexOf("@")
+        const line0 = Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\u2029")) + 1
+        const line = before.slice(line0)
+        // The last "@" at a word start on this line.
+        let at = -1
+        const start = /(?:^|\s)[-([{<>}\])"'\/\\*+=|~_:.,^]*@/g
+        for (let m = start.exec(line); m; m = start.exec(line)) at = line0 + m.index + m[0].length - 1
         const q = at >= 0 ? before.slice(at + 1) : ""
-        const ok = at >= 0 && (at === 0 || /\s/.test(before[at - 1])) && !/[\n\u2029]/.test(q) && q.length <= 40 && (q.match(/ /g) || []).length <= 2
+        const value = "@" + q
+        const following = mentionPicker.opened && at === mentionAt
+        const ok = at >= 0 && (following || value.trim().split(/\s+/).length <= 4)
         if (!ok) { mentionAt = -1; if (mentionPicker.opened) mentionPicker.close(); return }
+        if (!following && (value.length <= 12 && value.split(" ").length <= 2)) mentionOff = false
         mentionAt = at; mentionQuery = q
         if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
         if (root.mentionRoster || root.mentionChat) rosterAsk.restart()
+        const fixedOnly = mentionFixedOnly(mentionPicker.people)
+        if (mentionOff && fixedOnly) { if (mentionPicker.opened) mentionPicker.close(); return }
+        if ((value.length > 12 || value.split(" ").length > 2) && fixedOnly) mentionOff = true
         if (!mentionPicker.opened) mentionPicker.open()
         mentionPicker.current = 0
     }
-    /// Team, channel and tag picks made in this box (each pick's links say
-    /// which one they came from).
+    /// Team, channel, tag and person picks made in this box (each pick's
+    /// links say which one they came from).
     property int mentionPicks: 0
     function insertMention(person) {
         if (person.kind === "command") {
@@ -3238,7 +3265,12 @@ Item {
         const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
         // A bot with its app goes as Teams' bot mention (mentionType "bot"
         // and the app id: a Channel Agent answers only those).
-        const target = person.appId && String(person.mri).indexOf("28:") === 0 ? "mention-bot:" + person.mri + "|" + person.appId : "mention:" + person.mri
+        const isBot = String(person.mri).indexOf("28:") === 0
+        // A person's words carry their pick ("#…"), so they go out as Teams
+        // 26304 sends a person: one mention in its read-only wrapper
+        // (TASK-0435). (Bots stay as they were.)
+        const target = isBot && person.appId ? "mention-bot:" + person.mri + "|" + person.appId
+            : "mention:" + person.mri + (isBot || person.whole ? "" : "#" + Date.now().toString(36) + "-" + (++root.mentionPicks))
         // A bot picked from the list ends without a space, with Teams' word
         // joiner after it (what's typed there is plain text, not the
         // mention's), and opens its command menu (TASK-0427).
