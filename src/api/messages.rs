@@ -5920,7 +5920,7 @@ fn spaces_between(html: &str) -> Option<bool> {
     }
     text.push_str(rest);
     let text = text.replace("&nbsp;", " ");
-    (open.is_empty() && text.chars().all(char::is_whitespace)).then(|| !text.is_empty())
+    (open.is_empty() && text.chars().all(char::is_whitespace)).then_some(!text.is_empty())
 }
 
 fn serialize_itemid<S: serde::Serializer>(itemid: &usize, s: S) -> Result<S::Ok, S::Error> {
