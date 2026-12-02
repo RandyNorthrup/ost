@@ -6106,7 +6106,10 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
     let mut in_pre = false;
     let mut rest = body;
     while let Some(lt) = rest.find('<') {
-        let text = &rest[..lt];
+        // (The word joiner the picker puts after a bot's mention, TASK-0427,
+        // isn't sent.)
+        let joined = rest[..lt].replace('\u{2060}', "");
+        let text = joined.as_str();
         if in_pre {
             out.push_str(text);
         } else {
@@ -6687,6 +6690,17 @@ const MIN_BACK_COMPAT_MESSAGE_MS: u64 = 1_748_895_600_000;
 #[cfg(test)]
 mod quote_tests {
     use super::*;
+
+    #[test]
+    fn the_word_joiner_after_a_picked_bot_isnt_sent() {
+        // A bot picked from @ and one of its commands (TASK-0427): the
+        // mention, the joiner the picker puts after it, " Help ".
+        let qt = "<p><a href=\"mention-bot:28:f|81fe\">Forms</a>\u{2060}&nbsp;Help&nbsp;</p>";
+        let (html, m) = teams_html_and_mentions(qt);
+        assert!(!html.contains('\u{2060}'), "{html}");
+        assert!(html.ends_with("</span>&nbsp;Help&nbsp;</p>"), "{html}");
+        assert_eq!((m[0].mri.as_str(), m[0].mention_type), ("28:f", "bot"));
+    }
 
     #[test]
     fn editor_mentions_become_teams_mentions() {

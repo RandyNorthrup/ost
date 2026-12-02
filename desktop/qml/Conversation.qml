@@ -6253,6 +6253,8 @@ Rectangle {
         // (Not in a channel's thread shown as a chat: Teams' channel @ has no
         // Everyone.)
         everyoneId: root.isGroup && !root.threadChannel ? root.chatId : ""
+        // A group chat's bots (TASK-0427).
+        mentionChat: root.isGroup && !root.isChannel && !root.threadChannel ? root.chatId : ""
         // A channel's people (its roster's), in the channel and its threads.
         mentionChannel: root.isChannel ? root.chatId : root.threadChannel
         // The channel and team @ offers, in the channel and in a threads

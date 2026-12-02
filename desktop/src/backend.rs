@@ -31167,12 +31167,20 @@ impl qobject::Backend {
                         let v = retry_throttled(|| api::channels::mention_channels(&client, &thread, owner)).await?;
                         Ok(json!({ "thread": thread, "result": v }))
                     }
-                    // The team's installed bots a channel's @ offers
-                    // (TASK-0422), in Teams' order, with their pictures as
-                    // local files (the app CDN's octet-stream icons).
+                    // The team's bots a channel's @ offers (TASK-0422,
+                    // TASK-0426), or a group chat's (`chat`, TASK-0427), in
+                    // Teams' order with their states and commands, and their
+                    // pictures as local files (the app CDN's octet-stream
+                    // icons).
                     "mentionBots" => {
                         let thread = s("thread");
-                        let bots = retry_throttled(|| api::store_content::mention_bots(&client, &thread)).await?;
+                        let chat = p.get("chat").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let preconsented = p.get("preconsented").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let bots = if chat {
+                            retry_throttled(|| api::store_content::mention_chat_bots(&client, &thread, preconsented)).await?
+                        } else {
+                            retry_throttled(|| api::store_content::mention_bots(&client, &thread)).await?
+                        };
                         let mut out = Vec::new();
                         for mut b in bots {
                             if b.icon.starts_with("https://")
@@ -31180,7 +31188,7 @@ impl qobject::Backend {
                             {
                                 b.icon = format!("file://{}", path.display());
                             }
-                            out.push(json!({ "appId": b.app_id, "botId": b.bot_id, "name": b.name, "description": b.description, "icon": b.icon }));
+                            out.push(json!({ "appId": b.app_id, "botId": b.bot_id, "name": b.name, "description": b.description, "icon": b.icon, "state": b.state, "commands": b.commands }));
                         }
                         Ok(json!({ "thread": thread, "bots": out }))
                     }

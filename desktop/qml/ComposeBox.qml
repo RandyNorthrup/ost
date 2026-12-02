@@ -266,32 +266,75 @@ Item {
             .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
             .slice(0, 10)
     }
-    // The team's installed bots @ offers (Teams' getChannelMentionResults
-    // with the team's installed apps, TASK-0422), from the team's thread:
-    // {appId, botId, name, description, icon} in Teams' order, asked again
-    // after a minute.
+    // The bots @ offers (Teams' getChannelMentionResults with the team's
+    // apps, TASK-0422 and TASK-0426; getChatMentionResults with a group
+    // chat's, TASK-0427), from the team's thread in a standard channel or
+    // the group chat's: {appId, botId, name, description, icon, state,
+    // commands} in Teams' order, asked again after a minute.
     property var teamBots: ({ thread: "", at: 0, bots: null })
+    /// A group chat whose bots @ offers (its thread id).
+    property string mentionChat: ""
+    readonly property string botThread: teamMention ? (standardChannel ? teamMention.id : "") : mentionChat
     function askTeamBots() {
-        const thread = root.teamMention ? root.teamMention.id : ""
-        if (!thread || !root.standardChannel || !root.mentionQuery.trim()) return
+        const thread = root.botThread
+        if (!thread || !root.mentionQuery.trim()) return
         const tb = teamBots
         if (tb.thread === thread && tb.bots && Date.now() - tb.at < 60000) return
-        backend.eventsRequest("mentionBots", "mentionbots:" + thread, JSON.stringify({ thread: thread }))
+        backend.eventsRequest("mentionBots", "mentionbots:" + thread, JSON.stringify({
+            thread: thread, chat: !root.teamMention,
+            preconsented: backend.ecsSetting("extensibility", "enablePreconsentedBotAtMention") !== "false"
+        }))
+    }
+    /// You may install apps in the channel's team (Teams' team setting
+    /// check for @: an owner; a member when members may add apps; a guest
+    /// when guests may).
+    readonly property bool mayInstallApps: {
+        const t = mentionTeamOf ? mentionTeamOf.team : null
+        if (!t) return false
+        return t.role === "admin" || (t.role === "user" && t.member_apps !== false) || (t.role === "guest" && !!t.guest_apps)
     }
     /// The bots whose name matches `q` (as a team's: the query where a word
-    /// starts), for a standard channel only, after the tags.
+    /// starts): in a standard channel after the tags, every team bot Teams
+    /// offers whatever its state, but a PreConsented one only for someone
+    /// who may install apps (Teams' Ht, TASK-0426); in a group chat after
+    /// the people.
     function botRows(q) {
-        const thread = root.teamMention ? root.teamMention.id : ""
-        if (!q || !thread || !root.standardChannel || root.teamBots.thread !== thread || !root.teamBots.bots) return []
-        return root.teamBots.bots.filter(b => b.name && startsAWord(b.name, q))
-            .map(b => ({ kind: "bot", mri: "28:" + b.botId, appId: b.appId, name: b.name, mail: b.description || "", icon: b.icon || "" }))
+        const thread = root.botThread
+        if (!q || !thread || root.teamBots.thread !== thread || !root.teamBots.bots) return []
+        // (Teams hides the meeting facilitator's voice bot: ECS calling
+        // enableMultiModalAiHideBot with its multiModalAiBotId, 641734 GK.)
+        const hidden = backend.ecsSetting("calling", "enableMultiModalAiHideBot") === "true" ? root.ecsList("calling", "multiModalAiBotId", ["875394b0-da93-4f18-8a00-33dd8c4c4613"]) : []
+        const copilots = root.ecsList("messaging", "chatAgentCopilotBotIds", ["4046041d-19bb-4afe-a8d6-f464d894f139", "1f596be5-e7dc-4c5c-886f-655908ec77b1"])
+        return root.teamBots.bots.filter(b => b.name && startsAWord(b.name, q) && hidden.indexOf(b.botId) < 0
+                                         && (b.state !== "PreConsented" || !root.teamMention || root.mayInstallApps))
+            .map(b => ({ kind: "bot", mri: "28:" + b.botId, appId: b.appId, name: b.name, mail: b.description || "", icon: b.icon || "", commands: b.commands || [],
+                         copilot: copilots.indexOf(b.appId) >= 0 || copilots.indexOf(b.botId) >= 0 }))
+    }
+    /// An ECS setting as a list of strings (a string setting is a list of
+    /// one), or Teams' own default when ECS has none.
+    function ecsList(area, key, fallback) {
+        let v = null
+        try { v = JSON.parse(backend.ecsSetting(area, key) || "null") } catch (e) {}
+        return Array.isArray(v) ? v.map(String) : v ? [String(v)] : (fallback || [])
+    }
+    // A picked bot's command menu (Teams' bot input menu, TASK-0427): the
+    // bot, where the text after its mention starts and its commands; the
+    // menu lists the commands that start with what is typed there.
+    property var botMenu: null
+    property string botQuery: ""
+    function botCommandRows(q) {
+        const m = root.botMenu
+        if (!m) return []
+        const ql = String(q || "").replace(/\u00a0/g, " ").toLowerCase()
+        return m.commands.filter(c => !ql || String(c.title).toLowerCase().startsWith(ql))
+            .map(c => ({ kind: "command", name: c.title, mail: c.description || "" }))
     }
     Connections {
-        target: root.mentionRoster ? backend : null
+        target: root.mentionRoster || root.mentionChat ? backend : null
         function onEventsReply(id, json) {
             if (id.indexOf("mentionbots:") === 0) {
                 const thread = id.slice(12)
-                if (!root.teamMention || thread !== root.teamMention.id) return
+                if (thread !== root.botThread) return
                 let v = null
                 try { v = JSON.parse(json) } catch (e) {}
                 if (!v || v.error || !Array.isArray(v.bots)) { if (v && v.error) console.warn("mention bots unavailable:", v.error); return }
@@ -3103,13 +3146,28 @@ Item {
     function checkMention() {
         const pos = input.cursorPosition
         const before = input.getText(0, pos)
+        if (root.botMenu) {
+            // A picked bot's commands that start with what's typed after
+            // its mention (Teams keeps the menu while some match; then it
+            // is gone for good, winpc and Teams web 2026-12-01).
+            const m = root.botMenu
+            const q = pos >= m.at && m.at <= input.length && input.getText(m.at - 1, m.at) === "\u2060" ? before.slice(m.at) : null
+            if (q !== null && !/[\n\u2029]/.test(q) && root.botCommandRows(q).length) {
+                root.botQuery = q.replace(/\u00a0/g, " ")
+                if (!mentionPicker.opened) mentionPicker.open()
+                mentionPicker.current = 0
+                return
+            }
+            root.botMenu = null
+            if (mentionPicker.opened) mentionPicker.close()
+        }
         const at = before.lastIndexOf("@")
         const q = at >= 0 ? before.slice(at + 1) : ""
         const ok = at >= 0 && (at === 0 || /\s/.test(before[at - 1])) && !/[\n\u2029]/.test(q) && q.length <= 40 && (q.match(/ /g) || []).length <= 2
         if (!ok) { mentionAt = -1; if (mentionPicker.opened) mentionPicker.close(); return }
         mentionAt = at; mentionQuery = q
         if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
-        if (root.mentionRoster) rosterAsk.restart()
+        if (root.mentionRoster || root.mentionChat) rosterAsk.restart()
         if (!mentionPicker.opened) mentionPicker.open()
         mentionPicker.current = 0
     }
@@ -3117,6 +3175,19 @@ Item {
     /// which one they came from).
     property int mentionPicks: 0
     function insertMention(person) {
+        if (person.kind === "command") {
+            // A bot's command: " <title> " at the caret, after what was
+            // typed (Teams' bot input menu: `${title} ` with a space before
+            // while the bot is picked, winpc 2026-12-01).
+            const pos = input.cursorPosition
+            root.botMenu = null
+            mentionPicker.close()
+            // (A leading space would be lost as HTML: a no-break space.)
+            input.insert(pos, "&nbsp;" + escapeHtml(person.name) + "&nbsp;")
+            input.cursorPosition = pos + String(person.name).length + 2
+            input.forceActiveFocus()
+            return
+        }
         if (mentionAt < 0) return
         if (person.kind === "add" || person.kind === "agent") {
             // The "@" and what follows it go; Teams' dialog opens.
@@ -3168,7 +3239,11 @@ Item {
         // A bot with its app goes as Teams' bot mention (mentionType "bot"
         // and the app id: a Channel Agent answers only those).
         const target = person.appId && String(person.mri).indexOf("28:") === 0 ? "mention-bot:" + person.mri + "|" + person.appId : "mention:" + person.mri
-        const html = words.map(w => '<a href="' + target + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + "&nbsp;"
+        // A bot picked from the list ends without a space, with Teams' word
+        // joiner after it (what's typed there is plain text, not the
+        // mention's), and opens its command menu (TASK-0427).
+        const bot = person.kind === "bot"
+        const html = words.map(w => '<a href="' + target + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + (bot ? "&#x2060;" : "&nbsp;")
         const at = mentionAt, end = input.cursorPosition
         mentionAt = -1
         mentionPicker.close()
@@ -3177,14 +3252,22 @@ Item {
         input.cursorPosition = at + words.join(" ").length + 1
         mentionPicker.close()
         input.forceActiveFocus()
+        if (bot && (person.commands || []).length) {
+            root.botMenu = { mri: person.mri, appId: person.appId, at: input.cursorPosition, commands: person.commands }
+            root.checkMention()
+        }
     }
     Popup {
         id: mentionPicker
         parent: Overlay.overlay
         // As wide as its longest row, 300 to 500 (Teams' list on winpc,
         // 2026-12-01: a bot's long description makes it 500 and wraps).
-        width: Math.min(500, Math.max(300, Math.ceil(people.reduce((w, p) => Math.max(w, 88.6 + Math.max(pickName.advanceWidth(p.name || ""), pickLine.advanceWidth(p.mail || ""))), 0))))
+        // (A bot's command has no picture: its text is 20 in and 28 short
+        // of the row's end, Teams web 2026-12-01.)
+        width: Math.min(500, Math.max(300, Math.ceil(people.reduce((w, p) => Math.max(w, (p.kind === "command" ? 49.3 : 88.6) + Math.max(pickName.advanceWidth(p.name || ""), pickLine.advanceWidth(p.mail || ""))), 0))))
         padding: 0
+        // Closing it ends a bot's command menu.
+        onClosed: root.botMenu = null
         FontMetrics { id: pickName; font.family: theme.font; font.pixelSize: 14 }
         FontMetrics { id: pickLine; font.family: theme.font; font.pixelSize: 12 }
         height: Math.min(310.3, 43.2 + rowsCol.height + 8)
@@ -3192,6 +3275,8 @@ Item {
         focus: false
         property int current: 0
         readonly property var people: {
+            // A picked bot's commands (TASK-0427).
+            if (root.botMenu) return root.botCommandRows(root.botQuery)
             const q = root.mentionQuery.trim().toLowerCase()
             const fromRoster = root.mentionables.filter(p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q))
             const found = q.length >= 2 && root.mentionDirectory ? (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
@@ -3204,6 +3289,10 @@ Item {
             const fromChannel = !root.mentionRoster || last.key.indexOf(root.mentionRoster + "|") !== 0 ? []
                 : last.key === root.rosterKey ? last.people : last.people.filter(matches)
             const out = []
+            // A group chat's Copilot goes first, then its people and its
+            // other bots (Teams' getChatMentionResults order, 930187 `B`).
+            const chatBots = root.teamMention ? [] : root.botRows(q)
+            for (const b of chatBots) if (b.copilot) out.push(b)
             // Teams lists the people first, then the team, the channel and
             // tags (MentionsManager: users, teamsAndChannels, tags).
             for (const p of fromRoster) out.push(p)
@@ -3215,15 +3304,18 @@ Item {
             // Tags ("1 person", "N people") and Team Owners ("Automatic
             // group"), TASK-0422.
             for (const g of root.tagRows(q)) out.push(g)
+            // A group chat's bots that match follow its people (Teams'
+            // getChatMentionResults, TASK-0427).
+            for (const b of chatBots) if (!b.copilot) out.push(b)
             // Everyone: offered up to Teams' limit, shown disabled past it.
             if (root.everyoneId && (!q || "everyone".startsWith(q)))
                 out.push({ everyone: true, name: qsTr("Everyone"), mail: qsTr("Notify everyone in the chat"), disabled: !root.everyoneAllowed })
             // Then the team's bots that match (Teams' bots follow the
             // mentions, before Share).
-            const rows = out.slice(0, 20).concat(root.botRows(q))
-            // (In a channel only before a name is typed: Teams' channel
-            // provider adds it for an @ alone, winpc 2026-12-01.)
-            if (root.canAddAgent && !(root.mentionChannel && q)) rows.push({ kind: "agent", name: root.channelMention || root.mentionChannel ? qsTr("Add agent to the channel") : qsTr("Add agent to the chat"), mail: "" })
+            const rows = out.slice(0, 20).concat(root.teamMention ? root.botRows(q) : [])
+            // (Only before a name is typed: Teams' channel and chat
+            // providers add it for an @ alone, winpc 2026-12-01.)
+            if (root.canAddAgent && !q) rows.push({ kind: "agent", name: root.channelMention || root.mentionChannel ? qsTr("Add agent to the channel") : qsTr("Add agent to the chat"), mail: "" })
             if (root.canAddPeople) rows.push({ kind: "add", name: qsTr("Add someone to the chat"), mail: "" })
             // Always last (Teams): share someone's contact card.
             rows.push({ kind: "share", name: qsTr("Share someone\u2019s contact info"), mail: "" })
@@ -3232,8 +3324,10 @@ Item {
         function move(d) { if (people.length) current = (current + d + people.length) % people.length }
         function pick() { if (people.length) { const p = people[Math.max(0, Math.min(current, people.length - 1))]; if (!p.disabled) root.insertMention(p) } else close() }
         readonly property rect caret: input.cursorRectangle
-        x: { const p = input.mapToItem(Overlay.overlay, input.positionToRectangle(Math.max(0, root.mentionAt)).x, 0); return Math.min(Overlay.overlay.width - width - 8, Math.max(8, p.x)) }
-        y: { const p = input.mapToItem(Overlay.overlay, 0, input.positionToRectangle(Math.max(0, root.mentionAt)).y); return Math.max(8, p.y - height - 1) }
+        // (A bot's commands open at the caret, as Teams' do.)
+        readonly property int anchorAt: root.botMenu ? input.cursorPosition : Math.max(0, root.mentionAt)
+        x: { const p = input.mapToItem(Overlay.overlay, input.positionToRectangle(anchorAt).x, 0); return Math.min(Overlay.overlay.width - width - 8, Math.max(8, p.x)) }
+        y: { const p = input.mapToItem(Overlay.overlay, 0, input.positionToRectangle(anchorAt).y); return Math.max(8, p.y - height - 1) }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         Text {
             x: 20.7; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter
@@ -3277,7 +3371,9 @@ Item {
                     // (A bot's description wraps: 16 more for each line,
                     // as Teams' 63.3 tall SurveyMonkey row.)
                     width: mentionPicker.width - 1.3
-                    height: modelData.kind === "share" || modelData.kind === "agent" || modelData.everyone ? 49.3 : modelData.kind === "add" ? 48.7 : 47.3 + (modelData.kind === "bot" ? 16 * Math.max(0, secondLine.lineCount - 1) : 0)
+                    // (A bot's command: 48 tall, Teams web 2026-12-01.)
+                    readonly property bool command: modelData.kind === "command"
+                    height: modelData.kind === "share" || modelData.kind === "agent" || modelData.everyone ? 49.3 : modelData.kind === "add" ? 48.7 : (command ? 48 : 47.3) + (secondLine.wraps ? 16 * Math.max(0, secondLine.lineCount - 1) : 0)
                     color: index === mentionPicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : prowHover.hovered ? theme.menuHover : "transparent"
                     Avatar { visible: !prow.modelData.everyone && !prow.modelData.kind; x: 19.6; y: 7.6; size: 32; name: prow.modelData.name; photoId: prow.modelData.mri || "" }
                     // A team or channel: the team's picture, a 4 px square.
@@ -3326,11 +3422,13 @@ Item {
                     // The typed part in bold (Teams).
                     // (Text 27.7 short of the row's end, as Teams' 211.3 of
                     // a 298.7 row.)
-                    Text { x: prow.action ? 59 : 59.6; y: prow.action ? 14.5 : 5.6; height: 20; verticalAlignment: Text.AlignVCenter; width: prow.width - 87.3; elide: Text.ElideRight; textFormat: prow.action ? Text.PlainText : Text.StyledText; text: prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name, root.mentionQuery.trim()); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, prow.modelData.disabled ? theme.disabled : theme.text) }
+                    // (A bot's command: 20 in and 28 short of the end, what's
+                    // typed after the bot in bold.)
+                    Text { x: prow.command ? 20 : prow.action ? 59 : 59.6; y: prow.command ? 6 : prow.action ? 14.5 : 5.6; height: 20; verticalAlignment: Text.AlignVCenter; width: prow.width - (prow.command ? 48 : 87.3); elide: Text.ElideRight; textFormat: prow.action ? Text.PlainText : Text.StyledText; text: prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name, prow.command ? root.botQuery : root.mentionQuery.trim()); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, prow.modelData.disabled ? theme.disabled : theme.text) }
                     Text {
                         id: secondLine
-                        readonly property bool wraps: prow.modelData.kind === "bot"
-                        visible: !!prow.modelData.mail; x: 59.6; y: 25.6; width: prow.width - 87.3
+                        readonly property bool wraps: prow.modelData.kind === "bot" || prow.command
+                        visible: !!prow.modelData.mail; x: prow.command ? 20 : 59.6; y: prow.command ? 26 : 25.6; width: prow.width - (prow.command ? 48 : 87.3)
                         height: wraps ? implicitHeight : 16; lineHeight: 16; lineHeightMode: Text.FixedHeight
                         verticalAlignment: Text.AlignVCenter
                         wrapMode: wraps ? Text.Wrap : Text.NoWrap; elide: wraps ? Text.ElideNone : Text.ElideRight
@@ -3408,7 +3506,7 @@ Item {
         mentionAt = input.cursorPosition
         insertMention(person)
     }
-    function clearForTest() { input.clear(); mentionAt = -1; mentionPicker.close() }
+    function clearForTest() { input.clear(); mentionAt = -1; botMenu = null; mentionPicker.close() }
     function mentionForTest(text) { input.insert(input.cursorPosition, text); input.cursorPosition = input.length }
     function pickMentionForTest(n) { mentionPicker.current = n || 0; mentionPicker.pick() }
     function mentionPickerForTest() { return mentionPicker }
