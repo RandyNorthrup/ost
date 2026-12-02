@@ -334,30 +334,33 @@ fn open_chosen_input(
         return None;
     };
     let id = device.id().map(|d| d.id().to_string()).unwrap_or_default();
-    let (config, device_rate) = pick_config(&device, true, rate)?;
+    let (config, format, device_rate) = pick_capture_config(&device, rate)?;
     let channels = usize::from(config.channels.max(1));
-    let stream = device
-        .build_input_stream(
-            config,
-            move |data: &[i16], _: &cpal::InputCallbackInfo| {
-                let mono: Vec<i16> = if channels == 1 {
-                    data.to_vec()
-                } else {
-                    data.chunks_exact(channels)
-                        .map(|f| {
-                            (f.iter().map(|&x| i32::from(x)).sum::<i32>() / channels as i32) as i16
-                        })
-                        .collect()
-                };
-                if device_rate == rate {
-                    sink(&mono);
-                } else {
-                    sink(&resample(&mono, device_rate, rate));
-                }
-            },
-            move |err| tracing::warn!("Recording microphone error: {}", err),
-            None,
-        )
+    // Mono 16-bit at `rate`, whatever the device gives.
+    let deliver = move |mono: Vec<i16>| {
+        if device_rate == rate {
+            sink(&mono);
+        } else {
+            sink(&resample(&mono, device_rate, rate));
+        }
+    };
+    let built = match format {
+        SampleFormat::I16 => build_mono_capture::<i16>(&device, config, channels, deliver),
+        SampleFormat::F32 => build_mono_capture::<f32>(&device, config, channels, deliver),
+        SampleFormat::I32 => build_mono_capture::<i32>(&device, config, channels, deliver),
+        SampleFormat::U16 => build_mono_capture::<u16>(&device, config, channels, deliver),
+        SampleFormat::F64 => build_mono_capture::<f64>(&device, config, channels, deliver),
+        SampleFormat::I8 => build_mono_capture::<i8>(&device, config, channels, deliver),
+        SampleFormat::U8 => build_mono_capture::<u8>(&device, config, channels, deliver),
+        other => {
+            tracing::warn!(
+                ?other,
+                "Recording microphone's sample format isn't supported"
+            );
+            return None;
+        }
+    };
+    let stream = built
         .map_err(|e| tracing::warn!("Recording microphone didn't open: {}", e))
         .ok()?;
     stream
@@ -366,6 +369,61 @@ fn open_chosen_input(
         .ok()?;
     tracing::info!(device_rate, rate, "Recording microphone open");
     Some((stream, id))
+}
+
+/// A capture configuration the device supports, in the sample format it
+/// offers (16-bit preferred, then float, then any): (config, format, rate),
+/// at `rate` where it can.
+fn pick_capture_config(device: &Device, rate: u32) -> Option<(StreamConfig, SampleFormat, u32)> {
+    let configs: Vec<cpal::SupportedStreamConfigRange> =
+        device.supported_input_configs().ok()?.collect();
+    let rank = |f: SampleFormat| match f {
+        SampleFormat::I16 => 0,
+        SampleFormat::F32 => 1,
+        SampleFormat::I32 => 2,
+        _ => 3,
+    };
+    let cfg = configs
+        .iter()
+        .min_by_key(|c| (rank(c.sample_format()), c.channels() != 1))?;
+    let at = if cfg.min_sample_rate() <= rate && cfg.max_sample_rate() >= rate {
+        rate
+    } else if cfg.min_sample_rate() <= 48_000 && cfg.max_sample_rate() >= 48_000 {
+        48_000
+    } else {
+        cfg.max_sample_rate()
+    };
+    let sc: StreamConfig = (*cfg).with_sample_rate(at).into();
+    Some((sc, cfg.sample_format(), at))
+}
+
+/// An input stream of samples of type `T` mixed down to mono 16-bit and
+/// handed to `deliver`.
+fn build_mono_capture<T>(
+    device: &Device,
+    config: StreamConfig,
+    channels: usize,
+    mut deliver: impl FnMut(Vec<i16>) + Send + 'static,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    T: cpal::SizedSample + Send + 'static,
+    i16: cpal::FromSample<T>,
+{
+    device.build_input_stream(
+        config,
+        move |data: &[T], _: &cpal::InputCallbackInfo| {
+            let mono = data
+                .chunks_exact(channels)
+                .map(|f| {
+                    let sum: i32 = f.iter().map(|&x| i32::from(x.to_sample::<i16>())).sum();
+                    (sum / channels as i32) as i16
+                })
+                .collect();
+            deliver(mono);
+        },
+        move |err| tracing::warn!("Recording microphone error: {}", err),
+        None,
+    )
 }
 
 /// About how long played audio takes to come back into the microphone

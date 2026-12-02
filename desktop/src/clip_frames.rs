@@ -85,9 +85,10 @@ pub struct ClipFramesRust {
 
 /// The clip's sound: mono 16-bit at this rate.
 const CLIP_AUDIO_RATE: u32 = 48_000;
-/// The microphone's samples kept for the encoder at most (half a second);
-/// older ones go.
-const CLIP_AUDIO_KEEP: usize = CLIP_AUDIO_RATE as usize / 2;
+/// The microphone's samples kept for the encoder at most (3 s: the GUI
+/// thread can stall a second or more while the encoder starts); older ones
+/// go, and come back as silence in their place.
+const CLIP_AUDIO_KEEP: usize = CLIP_AUDIO_RATE as usize * 3;
 
 /// A clip's open microphone and the samples it gave that the encoder
 /// hasn't taken.
@@ -553,7 +554,7 @@ mod tests {
 
     #[test]
     fn dropped_samples_keep_the_rest_in_time() {
-        // The encoder fell behind by more than the half second kept: the
+        // The encoder fell behind by more than the samples kept: the
         // samples let go come back as silence in their place, so what's
         // kept isn't moved earlier (out of step with the picture).
         let mut s = Samples::default();
