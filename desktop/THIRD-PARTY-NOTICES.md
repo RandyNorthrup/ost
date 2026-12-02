@@ -36,9 +36,19 @@ The other libraries OST links at run time are likewise shared
 libraries: FFmpeg (libavcodec, libavformat, libavutil, libavfilter,
 libswscale; LGPL-2.1-or-later, or GPL-2.0-or-later where a
 distribution builds it with GPL parts), webrtc-audio-processing
-(BSD-3-Clause), LayerShellQt (LGPL-3.0-or-later), libopus
-(BSD-3-Clause), OpenSSL (Apache-2.0), PipeWire (MIT), ALSA
-(LGPL-2.1-or-later), D-Bus and glibc, each with its own licence.
+(BSD-3-Clause), LayerShellQt (LGPL-3.0-or-later, loaded as a Qt
+plugin), OpenSSL (Apache-2.0), PipeWire (MIT), ALSA (LGPL-2.1-or-later)
+and the C and C++ runtimes, each with its own licence. libopus and
+OpenH264 are compiled in from their sources (opusic-sys, openh264-sys2;
+their licences are with the crates below).
+
+Ubuntu builds FFmpeg with GPL parts (x264, x265), so in the packages
+that bundle Ubuntu's FFmpeg (below) it and those libraries are under
+the GNU GPL version 2 or later. OST's own code stays under the MIT
+License, which the GPL allows it to be combined with; the GPL's terms
+(its texts are in usr/share/common-licenses) apply to that combination
+as distributed, and OST's complete source is at
+https://github.com/RandyNorthrup/ost.
 
 Where they come from depends on the package:
 

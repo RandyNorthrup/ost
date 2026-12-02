@@ -4,7 +4,9 @@ teams-cli, OST's terminal client, is open source under the MIT License
 (see LICENSE). OST grew out of Mark Ruvald Pedersen's eisbaw/ost
 (https://github.com/eisbaw/ost). It is built with the software below,
 each under its own licence. It links the system's OpenSSL, PipeWire,
-ALSA, libopus and D-Bus as shared libraries, under their own licences.
+ALSA, webrtc-audio-processing and C/C++ runtimes as shared libraries,
+under their own licences; libopus and OpenH264 are compiled in from
+their sources (opusic-sys, openh264-sys2; their licences are below).
 
 OST is an independent project, not affiliated with, endorsed by or
 supported by Microsoft. Microsoft, Microsoft Teams, Microsoft 365,
