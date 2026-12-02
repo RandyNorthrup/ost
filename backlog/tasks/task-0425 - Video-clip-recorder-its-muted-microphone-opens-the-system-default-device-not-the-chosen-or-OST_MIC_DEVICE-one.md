@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-01T17:27:00Z'
-updated_date: '2026-12-01T22:41:00Z'
+updated_date: '2026-12-02T02:50:00Z'
 labels:
   - video-clips
 dependencies: []
@@ -45,6 +45,8 @@ Found in TASK-0420 (2026-12-01, linuxlt). The recorder (VideoClipRecorder > Clip
 - Mic menu lists backend.audioDevices().inputDevices [{id,name}] and checks the one recording (micDevice property). Harness: --recorder-test --recorder-mic[=<device id>].
 - Tests: 11 unit tests in clip_frames.rs (mic off opens nothing, chosen device is the one opened, fallbacks only to chosen ones, guard against QAudioInput, sample timing).
 - Live (testpc1 and testpc2 WSL, no real mics; virtual ost_t425_mic/mic2; pactl source-outputs watched every ~0.4 s with a kill-by-pid alert that never fired): mic off: no OST stream, clip has 12 s silent AAC (-91 dB); OST_MIC_DEVICE: OST cpal stream only on ost_t425_mic, tone recorded (-15.3 dB); picked ost_t425_mic2: only on mic2. linuxlt (real mic) deliberately not used. A ~19 ms silent gap can appear at a pause (capture latency at the pause flush).
+
+- Codex round 2: the recording mic now opens in any sample format the device supports (I16/F32/I32/...) converted to 16-bit mono; the mic ring keeps 3 s (a GUI stall while the encoder starts had turned up to ~1 s into silence with 0.5 s). Re-checked live on testpc1 (mic on, OST_MIC_DEVICE): stream only on ost_t425_mic, tone throughout (-15.3 dB), audio 12.0 s vs video 11.9 s.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
