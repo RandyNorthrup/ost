@@ -3268,9 +3268,11 @@ Item {
     /// mention. The word joiner after a bot stays (the bot's command menu
     /// keeps to it, TASK-0445); Backspace there with nothing before the
     /// joiner does nothing while the menu is open (the joiner goes once
-    /// it's closed), and with text before it deletes that
-    /// character with the joiner, as Teams does. True when it handled
-    /// the key.
+    /// it's closed), and with text before it deletes that character with
+    /// the joiner, as Teams does. True when it handled the key; false
+    /// leaves it to the box (then the joiner is already gone and the key
+    /// deletes the character before it as usual: a whole emoji, not half
+    /// of one).
     function backspaceMention() {
         if (input.selectionStart !== input.selectionEnd) return false
         const pos = input.cursorPosition
@@ -3279,8 +3281,8 @@ Item {
         const href = k > 0 ? mentionHrefAt(k - 1) : ""
         if (!href) {
             if (k === pos) return false
-            if (k > 0) input.remove(k - 1, pos)
-            else if (!root.botMenu) input.remove(0, pos)
+            if (k > 0) { input.remove(k, pos); return false }
+            if (!root.botMenu) input.remove(0, pos)
             return true
         }
         const isGap = c => c === " " || c === "\u00a0"

@@ -10379,7 +10379,7 @@ Window {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "medit-" + n + ".png"))
             const c = () => conversation.composeForTest()
             const plain = () => c().plainText()
-            const codes = () => Array.from(plain()).map(ch => ch.charCodeAt(0) < 0x80 && ch !== " " ? ch : "U+" + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")).join("")
+            const codes = () => Array.from(plain()).map(ch => ch.charCodeAt(0) < 0x80 && ch !== " " ? ch : "U+" + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")).join("")
             const html = () => c().formattedText().replace(/\n/g, " ").replace(/^.*<body[^>]*>/, "").replace(/<\/body>.*$/, "")
             const links = () => (c().formattedText().match(/<a href="[^"]*">(?:<span[^>]*>)?[^<]*/g) || []).map(a => a.replace(/<span[^>]*>/, "").replace(/^<a href="([^"#]*)[^"]*">/, "$1 "))
             const rows = () => JSON.stringify(c().mentionRowsForTest())
@@ -10419,6 +10419,10 @@ Window {
                        () => { console.warn("BOTBS picked Help", codes(), "|", html()); shot("botbs") })
                 p.push(at("x @forms"), () => {}, pickRow("bot: Forms"), () => console.warn("BOTBSX picked menu", rows(), "|", codes()))
                 p.push(...bs("BOTBSX", 6))
+                // An emoji right before the joiner goes whole (Codex review).
+                p.push(at("x "), () => c().mentionForTest("@forms"), () => {}, pickRow("bot: Forms"), ...bs("BOTBSE", 4),
+                       () => { c().cursorForTest(2); c().mentionForTest("\ud83d\ude00"); console.warn("BOTBSE emoji", rows(), "|", codes()) })
+                p.push(...bs("BOTBSE", 2))
                 // TASK-0446: Backspace takes a pick back a word at a time.
                 for (const [q, row, n] of [["@OST Test Team", "team: OST Test Team", 5], ["@test channel 2", "channel: OST test channel 2", 6],
                                            ["@OST test tag", "tag: OST test tag", 5], ["@" + person, "person: " + person, 2 + person.split(" ").length]]) {

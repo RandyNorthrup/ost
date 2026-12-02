@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-02T09:15:00Z'
-updated_date: '2026-12-02T10:04:00Z'
+updated_date: '2026-12-02T10:10:00Z'
 labels:
   - compose
 dependencies: []
@@ -42,6 +42,8 @@ Built so far: one mention link per word, each carrying its pick (TASK-0428, TASK
 - Live (testpc1, OST Test 3, --mention-edit-test with real Backspace key presses, nothing sent): team, channel, tag and person (OST Test 1) go a word at a time after OST's own trailing space: e.g. "x OST test channel 2 " -> "x OST test channel 2" -> "x OST test channel" -> "x OST test" -> "x OST" -> "x " -> "x"; links stay whole words; a caret inside "Te|am" removes "Team" and its space. Same as Teams.
 
 - Codex review on #155: with the caret right after a space inside one link (a name kept whole, as a suggested action's bot is inserted), Backspace took the word before and the word after. It now takes only the word before that space, with the space. Live on testpc1 (--mention-edit-test, MENTIONBS whole): "x Forms for |Microsoft Teams" -> "x Forms Microsoft Teams", still one link. The word joiner and no-break space in the code are now escapes.
+
+- Codex review on #155 (second): with text right before a bot's leftover word joiner, Backspace removed one UTF-16 unit, splitting an emoji. Now it removes only the joiner and leaves the key to the box, which deletes the whole character before it. Live on testpc1 (BOTBSE): "x 😀\u2060" -> "x " in one Backspace; the harness logs code points.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
