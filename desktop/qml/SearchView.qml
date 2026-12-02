@@ -211,15 +211,18 @@ Rectangle {
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === thread); if (c) return { team: t, channel: c } }
         return null
     }
+    // A message card's time: Teams' message date format (its card time,
+    // 70312 `cY`, is `r6`), whole days for the weekday as in a chat
+    // (TASK-0451).
     function when(iso) {
         const d = new Date(iso)
-        if (isNaN(d)) return ""
-        const days = Math.round((dayStart(new Date()) - dayStart(d)) / 86400000)
-        const time = theme.time(d)
-        if (days === 0) return time
-        if (days === 1) return qsTr("Yesterday %1").arg(time)
-        if (days > 1 && days < 7) return theme.fmtDate(d, "dddd") + " " + time
-        return d.getFullYear() === new Date().getFullYear() ? theme.dateNoYear(d) : theme.date(d)
+        return isNaN(d) ? "" : theme.messageStamp(d)
+    }
+    // A group chat card's last message (70312 `V5`): the time today, else
+    // M/d, or M/d/yy before this year; no weekday (TASK-0451).
+    function chatDate(iso) {
+        const d = new Date(iso)
+        return isNaN(d) ? "" : theme.sliceStamp(d)
     }
     function shortDate(iso) {
         const d = new Date(iso)
@@ -1023,7 +1026,7 @@ Rectangle {
                 Avatar { x: 16; y: 16; size: 32; name: parent.parent.c.name; group: true; meeting: String(parent.parent.c.thread).indexOf("meeting_") >= 0 }
                 Text { x: 60; y: 15; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.c.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 Text { x: 60; y: 38.3; width: parent.width - 60 - 120; elide: Text.ElideRight; text: root.membersLine(parent.parent.c); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; text: root.shortDate(parent.parent.c.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; text: root.chatDate(parent.parent.c.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                 TapHandler { onTapped: root.openChat(parent.parent.c.thread, parent.parent.c.name, "", []) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
@@ -1118,7 +1121,7 @@ Rectangle {
                         Avatar { x: 16; y: 16; size: 32; name: parent.modelData.name; group: true; meeting: String(parent.modelData.thread).indexOf("meeting_") >= 0 }
                         Text { x: 60; y: 16; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Text { x: 60; y: 40; width: parent.width - 60 - 50; elide: Text.ElideRight; text: root.membersLine(parent.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: 42; text: root.shortDate(parent.modelData.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: 42; text: root.chatDate(parent.modelData.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                         TapHandler { onTapped: root.openChat(parent.modelData.thread, parent.modelData.name, "", []) }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         Accessible.role: Accessible.ListItem

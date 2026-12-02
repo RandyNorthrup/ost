@@ -220,12 +220,10 @@ Rectangle {
         }
     }
 
-    // Relative time as Teams shows it in the feed: time today, M/d before.
-    function when(t) {
-        const d = new Date(t), now = new Date()
-        if (d.toDateString() === now.toDateString()) return theme.time(d)
-        return theme.dateNoYear(d)
-    }
+    // Relative time as Teams shows it in the feed (854603, as its slice
+    // items' formatTimestamp): the time today, else M/d, or M/d/yy before
+    // this year. Never "Yesterday" or a weekday (TASK-0451).
+    function when(t) { return theme.sliceStamp(t) }
 
     ListView {
         id: list
