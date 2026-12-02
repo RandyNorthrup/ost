@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-02T09:15:00Z'
-updated_date: '2026-12-02T09:53:00Z'
+updated_date: '2026-12-02T10:04:00Z'
 labels:
   - compose
 dependencies: []
@@ -40,6 +40,8 @@ Built so far: one mention link per word, each carrying its pick (TASK-0428, TASK
 - Teams 26304 on winpc (ost-test1, my pop-out's Reply in thread box, CDP, nothing sent): with the caret right after a picked mention, each Backspace removes its last whole word with the &nbsp; before it: OST Test 3 (3, Test, OST), OST Test Team (a typed space first, then Team, Test, OST), OST test channel 2 (2, channel, test, OST), OST test tag (tag, test, OST), Forms for Microsoft Teams. The last word takes the read-only wrapper with it. Teams adds no space after a pick (follow-up TASK-0449).
 - OST deleted one letter, leaving a mention of part of a word (it would post "OST Test Tea"). ComposeBox.backspaceMention (from Keys.onPressed, no selection, no Ctrl/Alt): when the character before the caret, past any word joiners, is in a mention link (mention:, mention-team:, -channel:, -tag:, -bot:, -everyone:), it removes that word (the whole word if the caret is inside it) and the space before it when the word before that is the same link. Other Backspaces are untouched.
 - Live (testpc1, OST Test 3, --mention-edit-test with real Backspace key presses, nothing sent): team, channel, tag and person (OST Test 1) go a word at a time after OST's own trailing space: e.g. "x OST test channel 2 " -> "x OST test channel 2" -> "x OST test channel" -> "x OST test" -> "x OST" -> "x " -> "x"; links stay whole words; a caret inside "Te|am" removes "Team" and its space. Same as Teams.
+
+- Codex review on #155: with the caret right after a space inside one link (a name kept whole, as a suggested action's bot is inserted), Backspace took the word before and the word after. It now takes only the word before that space, with the space. Live on testpc1 (--mention-edit-test, MENTIONBS whole): "x Forms for |Microsoft Teams" -> "x Forms Microsoft Teams", still one link. The word joiner and no-break space in the code are now escapes.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

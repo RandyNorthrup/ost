@@ -10430,6 +10430,11 @@ Window {
                 p.push(at("x "), () => c().mentionForTest("@OST Test Team"), () => {}, pickRow("team: OST Test Team"),
                        () => { const t = plain(); c().cursorForTest(t.indexOf("Team") + 2); console.warn("MENTIONBS inside at", t.indexOf("Team") + 2) },
                        key("\u0008"), () => console.warn("MENTIONBS inside after", codes(), "|", JSON.stringify(links())))
+                // A name kept whole in one link (a suggested action's bot),
+                // the caret after a space inside it: one word goes.
+                p.push(at("x "), () => c().mentionForTest('<a href="mention:28:t442">Forms for Microsoft Teams</a>&nbsp;'),
+                       () => { const t = plain(); c().cursorForTest(t.indexOf("Microsoft")); console.warn("MENTIONBS whole at", t.indexOf("Microsoft")) },
+                       key("\u0008"), () => console.warn("MENTIONBS whole after", codes(), "|", JSON.stringify(links())))
                 p.push(() => { c().clearForTest(); conversation.posting = false; console.warn("MEDIT done"); Qt.quit() })
                 plan = p
             }
