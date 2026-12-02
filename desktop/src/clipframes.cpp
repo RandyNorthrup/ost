@@ -119,32 +119,28 @@ void grab(ClipRecording *r)
 }
 
 // The sound due by now (`lagUs` behind the clock): the microphone's
-// samples, silence where it has none (or no microphone is open). Buffers
-// the encoder has no room for wait for its next readyToSendAudioBuffer.
+// samples, silence where it has none (or no microphone is open). It is
+// always taken (so the clock's position and the microphone's samples stay
+// matched, also across a pause), then queued; buffers the encoder has no
+// room for wait for its next readyToSendAudioBuffer. Each carries its own
+// start time, so one dropped from a full queue leaves a gap, not a shift.
 void pumpAudio(ClipRecording *r, qint64 lagUs)
 {
+    const qint64 rate = r->audioFormat.sampleRate();
+    const qint64 at = r->now() - lagUs;
+    const qint64 due = r->paused || at <= 0 ? 0 : at * rate / 1000000 - r->audioSent;
+    if (due > 0) {
+        QByteArray pcm(due * qint64(sizeof(qint16)), '\0');
+        ost_clip_frames_take_audio(r->helper, reinterpret_cast<qint16 *>(pcm.data()), due);
+        r->audioQueue.append(QAudioBuffer(pcm, r->audioFormat, r->audioSent * 1000000 / rate));
+        r->audioSent += due;
+        while (r->audioQueue.size() > kAudioQueueMax)
+            r->audioQueue.removeFirst();
+    }
     while (!r->audioQueue.isEmpty()) {
         if (!r->audio->sendAudioBuffer(r->audioQueue.first()))
             return;
         r->audioQueue.removeFirst();
-    }
-    if (r->paused)
-        return;
-    const qint64 rate = r->audioFormat.sampleRate();
-    const qint64 at = r->now() - lagUs;
-    if (at <= 0)
-        return;
-    const qint64 due = at * rate / 1000000 - r->audioSent;
-    if (due <= 0)
-        return;
-    QByteArray pcm(due * qint64(sizeof(qint16)), '\0');
-    ost_clip_frames_take_audio(r->helper, reinterpret_cast<qint16 *>(pcm.data()), due);
-    QAudioBuffer buffer(pcm, r->audioFormat, r->audioSent * 1000000 / rate);
-    r->audioSent += due;
-    if (!r->audioQueue.isEmpty() || !r->audio->sendAudioBuffer(buffer)) {
-        r->audioQueue.append(buffer);
-        while (r->audioQueue.size() > kAudioQueueMax)
-            r->audioQueue.removeFirst();
     }
 }
 
