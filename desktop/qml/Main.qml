@@ -18114,12 +18114,22 @@ Window {
             const text = mode === "reply" ? "OST TEST 434 reply with a video clip from OST's channel window" : "OST TEST 434 post with a video clip from OST's channel window"
             const stop = why => { log(why); if (rec) { rec.cameraOn = false; if (rec.opened) rec.reset() } Qt.quit() }
             if (step === 0) { w = window.openChannelWindow(channel.id); if (!w) return; w.width = 1000; w.height = 700; step++; return }
-            // delete: the test messages --clip-delete-ids=<id,…> (once the
-            // window shows them), then what it shows of them.
+            // delete: the test messages --clip-delete-ids=<id,…> and your
+            // own "OST TEST 434" ones the window shows (replies first), then
+            // what it shows of them.
             if (mode === "delete") {
                 const ids = arg("--clip-delete-ids").split(",").filter(s => s)
-                const shown = () => w.messages.filter(m => ids.indexOf(String(m.id)) >= 0)
-                if (step === 1) { if (shown().length < ids.length && waited++ < 30) return; log("to delete", shown().map(m => ({ id: m.id, deleted: !!m.deleted, text: (m.text || "").slice(0, 80) }))); for (const id of ids) backend.deleteMessage(id); waited = 0; step++; return }
+                const ours = m => m.mine && !m.deleted && /^[0-9]+$/.test(String(m.id)) && (m.text || "").indexOf("OST TEST 434") >= 0
+                const shown = () => w.messages.filter(m => ids.indexOf(String(m.id)) >= 0 || (m.mine && (m.text || "").indexOf("OST TEST 434") >= 0))
+                if (step === 1) {
+                    if (w.messages.filter(m => ids.indexOf(String(m.id)) >= 0).length < ids.length && waited++ < 30) return
+                    const all = ids.concat(w.messages.filter(ours).map(m => String(m.id)).filter(id => ids.indexOf(id) < 0))
+                    const isReply = id => { const m = w.messages.find(m => String(m.id) === id); return !!m && !!m.root_id && m.root_id !== m.id }
+                    all.sort((a, b) => (isReply(b) ? 1 : 0) - (isReply(a) ? 1 : 0))
+                    log("to delete", all, shown().map(m => ({ id: m.id, root: m.root_id || "", deleted: !!m.deleted, videos: (m.videos || []).length, text: (m.text || "").slice(0, 80) })))
+                    for (const id of all) backend.deleteMessage(id)
+                    waited = 0; step++; return
+                }
                 if (waited++ < 5) return
                 log("after delete", shown().map(m => ({ id: m.id, deleted: !!m.deleted, text: (m.text || "").slice(0, 80) })))
                 w.close(); Qt.quit(); return
@@ -18185,7 +18195,7 @@ Window {
                 }
                 const m = r[r.length - 1]
                 sentId = m.id
-                console.warn("SENT", JSON.stringify({ id: m.id, root: m.root_id || "", post: mode === "reply" ? post : "", text: m.text, videos: m.videos, box: !!b.clip }))
+                console.warn("SENT", JSON.stringify({ id: m.id, root: m.root_id || "", post: mode === "reply" ? post : "", text: m.text, videos: m.videos, box: b ? !!b.clip : "closed" }))
                 shot(mode + "-sent")
                 if (args.indexOf("--clip-delete") < 0) { Qt.quit(); return }
                 backend.deleteMessage(sentId)
