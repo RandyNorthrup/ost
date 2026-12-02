@@ -127,6 +127,10 @@ modules:
       - install -Dm644 desktop/packaging/${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
       - install -Dm644 LICENSE /app/share/licenses/${FLATPAK_ID}/LICENSE
       - install -Dm644 desktop/THIRD-PARTY-NOTICES.md /app/share/licenses/${FLATPAK_ID}/THIRD-PARTY-NOTICES.md
+      - install -Dm644 THIRD-PARTY-NOTICES-teams-cli.md /app/share/licenses/${FLATPAK_ID}/THIRD-PARTY-NOTICES-teams-cli.md
+      # The bundle carries Qt WebEngine (the BaseApp) and LayerShellQt:
+      # their licences, LGPL-3.0 and GPL-3.0, beside the notices.
+      - install -Dm644 -t /app/share/licenses/${FLATPAK_ID} desktop/packaging/licenses/LGPL-3.0.txt desktop/packaging/licenses/GPL-3.0.txt
     sources:
       - type: dir
         path: ../../..

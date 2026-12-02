@@ -1,6 +1,9 @@
 #!/bin/sh
 # Pack the release tarball: the AppImage with the install scripts (menu
-# entry, icon, metainfo, Bluetooth headset setup), LICENSE and INSTALL notes.
+# entry, icon, metainfo, Bluetooth headset setup), INSTALL notes, and the
+# AppImage's own licence files beside it: LICENSE, the third-party notices
+# and the list of the libraries it bundles (their copyright files stay
+# inside the AppImage, usr/share/doc).
 #
 #   sh desktop/packaging/build-tarball.sh <version> <AppImage> [out dir]
 #
@@ -18,7 +21,13 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/$N/packaging"
 cp "$APP" "$T/$N/OST-$V-x86_64.AppImage"
 chmod 755 "$T/$N/OST-$V-x86_64.AppImage"
-cp "$SRC/LICENSE" "$T/$N/"
+# The licence files from the AppImage itself, so they match what it holds.
+(cd "$T" && "$APP" --appimage-extract 'usr/share/doc/ost/*' >/dev/null)
+for f in LICENSE THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES-teams-cli.md BUNDLED-LIBRARIES.md; do
+  [ -f "$T/squashfs-root/usr/share/doc/ost/$f" ] || { echo "error: the AppImage has no usr/share/doc/ost/$f" >&2; exit 1; }
+  cp "$T/squashfs-root/usr/share/doc/ost/$f" "$T/$N/"
+done
+rm -rf "$T/squashfs-root"
 for f in install-user.sh install-hfp-calls.sh ost-hfp-calls.dbus.conf ost-hfp-calls.wireplumber.conf \
          io.github.RandyNorthrup.ost.desktop io.github.RandyNorthrup.ost.png io.github.RandyNorthrup.ost.metainfo.xml; do
   cp "$P/$f" "$T/$N/packaging/"

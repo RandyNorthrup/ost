@@ -35,7 +35,8 @@ jobs:
   # completed successfully on the previous head: the code is what already passed. GitHub counts skipped
   # required checks as passing; the coordinator's merge gate also requires the
   # PR's last code commit to have passed. Pushes to main, new PRs and
-  # force-pushes (rebases) always run everything.
+  # force-pushes (rebases) always run everything. The third-party notices'
+  # Markdown counts as code (the audit job checks it against Cargo.lock).
   changes:
     name: Changed files
     runs-on: ubuntu-latest
@@ -61,7 +62,9 @@ jobs:
           code=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$ACTION" = synchronize ] \
              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$AFTER" \
-             && ! git diff --no-renames --name-only "$BEFORE" "$AFTER" | grep -qvE '^(backlog|docs)/|\.md$'; then
+             && ! git diff --no-renames --name-only "$BEFORE" "$AFTER" \
+                  | sed -E 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
+                  | grep -qvE '^(backlog|docs)/|\.md$'; then
             # Only skip when the previous head's required checks finished and succeeded (a run
             # still going, failed or cancelled by this push's concurrency group runs everything).
             ok=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \
@@ -89,24 +92,38 @@ jobs:
       CARGO_DENY_SHA256: 13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d
       CARGO_AUDIT_URL: https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz
       CARGO_AUDIT_SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+      # The third-party notices' generator (desktop/third_party_notices.py
+      # pins the same version).
+      CARGO_ABOUT_URL: https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+      CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install cargo-deny and cargo-audit
+      - name: Install cargo-deny, cargo-audit and cargo-about
         run: |
           d=$RUNNER_TEMP/audit-tools
           mkdir -p "$d/bin"
           curl -fsSL --retry 3 -o "$d/deny.tar.gz" "$CARGO_DENY_URL"
           curl -fsSL --retry 3 -o "$d/audit.tar.gz" "$CARGO_AUDIT_URL"
-          printf '%s  %s\n' "$CARGO_DENY_SHA256" "$d/deny.tar.gz" "$CARGO_AUDIT_SHA256" "$d/audit.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 3 -o "$d/about.tar.gz" "$CARGO_ABOUT_URL"
+          printf '%s  %s\n' "$CARGO_DENY_SHA256" "$d/deny.tar.gz" "$CARGO_AUDIT_SHA256" "$d/audit.tar.gz" \
+            "$CARGO_ABOUT_SHA256" "$d/about.tar.gz" | sha256sum -c -
           tar -xzf "$d/deny.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-deny'
           tar -xzf "$d/audit.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-audit'
+          tar -xzf "$d/about.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-about'
           echo "$d/bin" >> "$GITHUB_PATH"
+      # --workspace: every member's graph (teams-cli, ost-desktop, ost-vfx),
+      # not only the root package's.
       - name: cargo deny (advisories, licenses, sources, bans)
-        run: cargo deny --locked check advisories licenses sources bans
+        run: cargo deny --workspace --locked check advisories licenses sources bans
       - name: cargo audit (fails on any vulnerability)
         run: cargo audit
+      # The notices every package ships (and Settings > About shows) list
+      # every crate compiled in with its licence text: they must match
+      # Cargo.lock, the assets' NOTICE.md and the Loop host's bundle.
+      - name: Third-party notices are up to date (just notices)
+        run: python3 desktop/third_party_notices.py --check
 
   fmt:
     name: Format

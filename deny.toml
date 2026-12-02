@@ -54,6 +54,10 @@ exceptions = [
     # (their source is on crates.io), nothing else of OST's does. dirs-sys's
     # dependency. Review by 2027-11-25.
     { crate = "option-ext", allow = ["MPL-2.0"] },
+    # The Unlicense is a public-domain dedication with a permissive fallback
+    # licence: nothing to comply with beyond keeping its text in the
+    # notices. ksni is the tray icon (ost-desktop). Review by 2027-11-25.
+    { crate = "ksni", allow = ["Unlicense"] },
 ]
 
 [licenses.private]

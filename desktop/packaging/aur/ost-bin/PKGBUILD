@@ -54,10 +54,8 @@ provides=("$_name=$pkgver" 'teams-cli')
 conflicts=("$_name" 'teams-cli')
 # Prebuilt binaries and their bundled libraries: kept as released.
 options=('!strip' '!debug')
-source=("LICENSE-$pkgver::https://raw.githubusercontent.com/RandyNorthrup/ost/v$pkgver/LICENSE")
 source_x86_64=("OST-$pkgver-$CARCH.AppImage::https://github.com/RandyNorthrup/ost/releases/download/v$pkgver/OST-$pkgver-$CARCH.AppImage")
 noextract=("OST-$pkgver-$CARCH.AppImage")
-sha256sums=('SKIP')
 sha256sums_x86_64=('SKIP')
 
 prepare() {
@@ -88,7 +86,14 @@ package() {
   install -d "$pkgdir/usr/bin"
   ln -s "/usr/lib/$_name/bin/ost-desktop" "$pkgdir/usr/bin/ost-desktop"
   ln -s "/usr/lib/$_name/bin/teams-cli" "$pkgdir/usr/bin/teams-cli"
-  install -Dm644 "$srcdir/LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  # The bundled libraries' copyright files.
+  # OST's licence and third-party notices (the AppImage's
+  # usr/share/doc/ost), and the bundled libraries' list, copyright files
+  # and the licence texts those refer to (usr/share/doc/<package>,
+  # usr/share/common-licenses).
+  local doc="$dir/share/doc/$_name" f
+  for f in LICENSE THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES-teams-cli.md BUNDLED-LIBRARIES.md; do
+    install -Dm644 "$doc/$f" "$pkgdir/usr/share/licenses/$pkgname/$f"
+  done
   ln -s "/usr/lib/$_name/share/doc" "$pkgdir/usr/share/licenses/$pkgname/bundled"
+  ln -s "/usr/lib/$_name/share/common-licenses" "$pkgdir/usr/share/licenses/$pkgname/common-licenses"
 }

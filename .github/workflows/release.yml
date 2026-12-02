@@ -269,6 +269,19 @@ jobs:
           flatpak build-bundle repo "OST-$V-x86_64.flatpak" io.github.RandyNorthrup.ost \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
       - if: steps.has.outputs.yes == 'true'
+        name: Licence files in the bundle
+        run: |
+          # The bundle as a user installs it (its runtime is already here).
+          flatpak install --user --noninteractive --bundle "OST-$V-x86_64.flatpak"
+          d=$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files/share/licenses/io.github.RandyNorthrup.ost
+          ls -la "$d"
+          for f in LICENSE THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES-teams-cli.md LGPL-3.0.txt GPL-3.0.txt; do
+            [ -s "$d/$f" ] || { echo "::error::the Flatpak bundle has no share/licenses/io.github.RandyNorthrup.ost/$f"; exit 1; }
+          done
+          echo "Other licence files in the bundle (the BaseApp's Qt WebEngine, LayerShellQt):"
+          (cd "$d/../.." && find . \( -ipath '*licen*' -o -iname '*copying*' -o -iname '*notice*' \) -type f | sort | head -n 50)
+          flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost
+      - if: steps.has.outputs.yes == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: flatpak
@@ -291,10 +304,22 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
+      # Each package (.deb, .rpm, AppImage, tarball) carries LICENSE and the
+      # third-party notices, and the AppImage its bundled libraries'
+      # copyright files; the log lists every package's licence files. The
+      # Flatpak is checked in its job.
+      - name: Licence files in every package
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio
+          sh desktop/packaging/check-package-licenses.sh dist
       - name: SHA256SUMS
         run: |
           cd dist

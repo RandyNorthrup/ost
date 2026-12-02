@@ -5674,6 +5674,14 @@ Rectangle {
             }
             AboutCard {
                 icon: "info-20"; title: qsTr("Legal information")
+                // OST's trademark disclaimer (README, metainfo), where Teams
+                // has its own legal line.
+                Text {
+                    width: parent.width; wrapMode: Text.WordWrap
+                    text: qsTr("OST is an independent project, not affiliated with or endorsed by Microsoft. Microsoft and Microsoft Teams are trademarks of the Microsoft group of companies.")
+                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
+                }
+                Item { width: 1; height: 8 }
                 AboutLink { label: qsTr("OST Legal Information"); url: "https://github.com/RandyNorthrup/ost/blob/main/LICENSE" }
             }
             AboutCard {

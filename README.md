@@ -161,14 +161,19 @@ saves you a browser tab every workday, you can help keep it going.
   </tr>
 </table>
 
+Thanks also to everyone who has [contributed](https://github.com/RandyNorthrup/ost/graphs/contributors).
+
 OST grew out of Mark Ruvald Pedersen's [eisbaw/ost](https://github.com/eisbaw/ost).
 *Ost* is Danish for cheese.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party assets are listed in
-[NOTICE.md](desktop/assets/NOTICE.md) and
-[THIRD-PARTY-NOTICES.md](desktop/THIRD-PARTY-NOTICES.md).
+MIT, see [LICENSE](LICENSE). The software OST is built with, and its
+licences, are in [THIRD-PARTY-NOTICES.md](desktop/THIRD-PARTY-NOTICES.md)
+(OST desktop, also under Settings > About > Third party notice) and
+[THIRD-PARTY-NOTICES-teams-cli.md](THIRD-PARTY-NOTICES-teams-cli.md)
+(teams-cli); the bundled assets are listed in
+[NOTICE.md](desktop/assets/NOTICE.md). Every package installs them.
 
 OST is an independent project, not affiliated with, endorsed by or
 supported by Microsoft. Microsoft, Microsoft Teams, Microsoft 365, OneDrive,
