@@ -3,9 +3,11 @@ id: TASK-0437
 title: >-
   Compose: @ people rows: no list when only Share is left, and a group chat's
   Everyone row for any query, as Teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-02T04:21:00Z'
+updated_date: '2026-12-02T05:19:00Z'
 labels:
   - compose
 dependencies: []
@@ -31,3 +33,13 @@ Built so far:
 - [ ] #1 Where Teams shows no list for a query that leaves only Share, OST shows none either, checked side by side in a chat and a channel
 - [ ] #2 A group chat's Everyone row shows for the queries Teams shows it for
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams 26304's rule in its bundles (930187 getChatMentionResults/getChannelMentionResults, 270952 _shouldHideAutoComplete, the worker's static items) and measure it key by key in my own pop-outs on winpc.
+2. ComposeBox: Everyone row for any query in group and meeting chats; keep the Share-only behaviour if Teams keeps it.
+3. Move the @ query rule (word start, last 4 words, add-people limits) into a shared qml/mention_query.mjs with node tests; ComposeBox and the status-note editor both use it.
+4. Status-note editor: Teams' rule for that editor (same AtMentionsExtension, add-people mode off).
+5. Side-by-side checks against Teams on winpc, PR, CI, Codex.
+<!-- SECTION:PLAN:END -->

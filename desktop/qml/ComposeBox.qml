@@ -3155,6 +3155,9 @@ Item {
     //   maxAddPeopleSearchQuerySpacesNumber) while only the fixed rows
     //   match (Everyone, Add agent, Add someone, Share), its add-people mode
     //   goes off: from then on the picker closes whenever only those match.
+    // Before that a list of only fixed rows stays open, even Share alone
+    // ("@d" in a 1:1 chat or a channel: Teams' providers always add Share,
+    // and only add-people mode hides it; winpc, TASK-0437).
     property bool mentionOff: false
     property string mentionOffValue: ""
     function mentionFixedOnly(rows) {
@@ -3365,8 +3368,11 @@ Item {
             // A group chat's bots that match follow its people (Teams'
             // getChatMentionResults, TASK-0427).
             for (const b of chatBots) if (!b.copilot) out.push(b)
-            // Everyone: offered up to Teams' limit, shown disabled past it.
-            if (root.everyoneId && (!q || "everyone".startsWith(q)))
+            // Everyone: offered up to Teams' limit, shown disabled past it,
+            // whatever is typed (Teams' getChatMentionResults adds it
+            // without matching the query; winpc, group and meeting chats,
+            // TASK-0437).
+            if (root.everyoneId)
                 out.push({ everyone: true, name: qsTr("Everyone"), mail: qsTr("Notify everyone in the chat"), disabled: !root.everyoneAllowed })
             // Then the team's bots that match (Teams' bots follow the
             // mentions, before Share).

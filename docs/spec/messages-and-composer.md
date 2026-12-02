@@ -1457,7 +1457,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - At most 20 channel results.
 - **Extra rows**: "Add agent to the chat / channel" (opens the in-context Store, store.md §3), "Add someone to the chat" (group chats), "Share someone's contact info". Name suffixes "(You)" and "(External)". Rows sit 5 apart; Everyone, Add agent and Share are 49.3 tall, Add someone 48.7, people 47.3 (measured on winpc, 2026-11-09).
 - **Everyone row rules** (worker `getEveryoneActionItem`):
-  - It is offered when (members − 1) fits the chat's limit.
+  - It is offered when (members − 1) fits the chat's limit, whatever is typed: getChatMentionResults adds it after the people and bots without matching the query (930187 `so`/`uo`). Measured on winpc (TASK-0437): "@d", "@zz" and "@x y" list Everyone in a group chat and in a meeting chat.
   - When it would only fit the larger (meeting) limit, it is shown disabled, with the tooltip "Not available for chats over 1,000 users." (peoplePicker).
   - Above People `atMentionEveryoneBannerThreshold` it carries the banner `AtMentionEveryoneOverThreshold`: messaging `tmp_at_mention_everyone_over_threshold_banner_message_mf`, "{n, plural, =1{1 person will be notified} other{# people will be notified}}".
   - Not built yet: the banner's look couldn't be measured, because no test chat has that many members.
@@ -1478,7 +1478,8 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - An "@" at a word start opens the picker: after the line start or a space, maybe behind punctuation (`atMentionRegex` `(?:^|\s)[-([{<>}\])"'/\\*+=|~_:=.,^]*@`, so "(@OST" works and "a@O" doesn't). It must be within the last 4 words before the caret (the extension's `prevWordLookup: 4`): after Escape or a close, the next key opens it again while "@OST test channel 2" is still within reach, but not after "@OST test channel 2 x".
   - While open, the picker follows what is typed, with no limit on length or words: "@OST test channel 2" (three spaces) still lists OST test channel 2.
   - Add-people mode: after a key, when "@" and the query are over 12 characters (`maxAddPeopleSearchQueryLength`) or have more than 2 space-separated parts (`maxAddPeopleSearchQuerySpacesNumber`), and only the fixed rows match (Everyone, Add agent, Add someone, Share), the mode goes off. From the next key the picker closes whenever only those rows match. Measured: "@zzzzzzzzzzzz" is open (Share only) and one more z closes it; "@zz zz " is open and "@zz zz z" closed; "@OST test channel 2 x" is open (Share only) and "…xy" closed.
-  - OST's ComposeBox.checkMention follows these rules. `--mention-query-test` logs OST's steps for the same queries.
+  - Before add-people mode goes off, a list of only fixed rows stays open, even Share alone: the chat and channel providers always add Share (930187 `ao`, getChannelMentionResults `It`) and only `_shouldHideAutoComplete` with add-people mode off hides such a list (270952). Measured on winpc (TASK-0437): "@d", "@zz" and "@q" leave only Share and stay open in a 1:1 chat, in OST test channel and in OST layout test. A group chat with a Teams personal (consumer) or SMS member offers no Share and no Add agent (`co`), so there "@d" lists Everyone and Add someone.
+  - OST's ComposeBox.checkMention follows these rules. `--mention-query-test` logs OST's steps for the same queries; `--mention-query-in=<chat>` and `--mention-queries=<q>|<q>` run it in a chat with other queries.
 
 ### Share someone's contact info (measured on winpc, 2026-11-07, "OST TEST 64")
 - **Picker row.** It is always last: the contact-card icon (20) at 20.3, text at 59.7, 49.3 tall.
