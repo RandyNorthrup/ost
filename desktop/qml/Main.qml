@@ -18544,7 +18544,9 @@ Window {
     // --note-query-test (TASK-0437): in Set status message, types each of
     // --mention-queries=<q>|<q>... key by key (real key presses) and logs
     // after each key whether the @ list is open and its rows (NOTEQ
-    // lines), to set beside Teams on winpc. Saves nothing.
+    // lines), to set beside Teams on winpc. Saves nothing. A "~" after a
+    // key dismisses the list right after that key (as Escape does), while
+    // its search is still on its way.
     Timer {
         running: Qt.application.arguments.indexOf("--note-query-test") >= 0 && backend.signedIn
         interval: 2500; repeat: true
@@ -18563,6 +18565,7 @@ Window {
             if (ci === 0) titleBar.profilePageForTest("note")
             draftTyper.typeText(queries[qi][ci])
             ci++
+            if (queries[qi][ci] === "~") { titleBar.noteDismissForTest(); ci++ }
         }
     }
 

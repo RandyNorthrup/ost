@@ -88,6 +88,7 @@ Rectangle {
     function noteTypeForTest(t) { noteText.insert(noteText.cursorPosition, t); noteText.cursorPosition = noteText.length }
     /// The status note's @ list: its rows' names while open, else null.
     function notePickerForTest() { return notePicker.opened ? notePicker.people.map(p => p.name) : null }
+    function noteDismissForTest() { notePicker.close() }
     function notePickForTest() { if (notePicker.people.length) notePage.pickMention(notePicker.people[0]); return notePicker.people.length }
     function noteHtmlForTest() { return noteText.text }
     function noteSaveForTest() { notePage.saving = true; root.setStatusNote(noteText.text, pinBox.checked, "Never") }
@@ -1795,11 +1796,17 @@ Rectangle {
                     focus: false
                     // Shown while people match: Teams' list closes on an
                     // empty answer (and the next key asks again).
+                    // (Only while the note page is up, for the query being
+                    // typed.)
                     onPeopleChanged: {
                         current = 0
-                        if (noteText.mentionAt >= 0 && people.length) { if (!opened) open() }
+                        if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
                         else if (opened) close()
                     }
+                    // Dismissed with people in it (Escape, a press outside):
+                    // that query is done; a search answer still on its way
+                    // doesn't bring it back. The next key looks again.
+                    onClosed: if (people.length) noteText.mentionAt = -1
                     background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
                     Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                     Column {

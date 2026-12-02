@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-02T04:21:00Z'
-updated_date: '2026-12-02T05:53:00Z'
+updated_date: '2026-12-02T06:00:00Z'
 labels:
   - compose
 dependencies: []
@@ -71,6 +71,8 @@ Built so far:
   - OST side (--note-query-test, testpc1): "@ost test 3" lists OST Test 3, "…3 x" closes; "@zzzzzzzzzzzzzz" closed throughout; "a b c d @os" and "a b c d e @os" open; "x@os" never opens.
   - Results differ (not the rule): Teams answers "@" alone with the top-N people and searches from one character; OST from two. Filed as TASK-0439.
 - Left over: in a chat with a personal or SMS member Teams drops Share and Add agent; OST still shows both. In a 1:1 chat Teams lists Copilot and Add agent for "@" alone; OST doesn't.
+
+- Codex review on #151: a search answer still on its way reopened the status list after Escape or a press outside. Now a dismissal with people in the list ends that query (mentionAt -1), and an answer reopens it only while the note page is up. The next key looks again, as in Teams. --note-query-test takes "~" after a key to dismiss right then. On testpc1, "@ost t~" stayed closed when its answer came, and "…e" opened it again.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
