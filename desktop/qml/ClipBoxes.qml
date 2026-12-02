@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 // Teams' Record video clip for a window's compose boxes: the recorder,
 // opened for the box that asked; its clip goes into that box and is stored
@@ -28,7 +29,28 @@ Item {
     /// Record a clip for `box`.
     function recordFor(box) {
         root.clipBox = box
+        root.fitRecorder()
         clipRecorder.openFor(root.chat)
+    }
+    /// The recorder is a fixed 800 x 584 dialog over its window: a smaller
+    /// window (a channel's pop-out opens at 588 x 493) grows to hold it,
+    /// within its screen, so Close and Continue stay in reach.
+    function fitRecorder() {
+        const w = root.Window.window
+        if (!w || w.visibility !== Window.Windowed) return
+        const margin = 16
+        const s = w.screen
+        const maxW = s ? s.width : Infinity
+        const maxH = s ? s.height : Infinity
+        const wantW = Math.min(maxW, clipRecorder.width + 2 * margin)
+        const wantH = Math.min(maxH, clipRecorder.height + 2 * margin)
+        if (w.width < wantW) w.width = wantW
+        if (w.height < wantH) w.height = wantH
+        // (Kept on its screen.)
+        if (s) {
+            if (w.x + w.width > s.virtualX + maxW) w.x = Math.max(s.virtualX, s.virtualX + maxW - w.width)
+            if (w.y + w.height > s.virtualY + maxH) w.y = Math.max(s.virtualY, s.virtualY + maxH - w.height)
+        }
     }
     function clipWaitingFor(box) { if (box && root.clipWaiting.indexOf(box) < 0) root.clipWaiting = root.clipWaiting.concat([box]) }
     function clipDone(box) { root.clipWaiting = root.clipWaiting.filter(b => b !== box) }

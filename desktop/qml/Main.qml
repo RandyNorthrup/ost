@@ -18113,7 +18113,7 @@ Window {
             if (!channel) { log("no channel"); Qt.quit(); return }
             const text = mode === "reply" ? "OST TEST 434 reply with a video clip from OST's channel window" : "OST TEST 434 post with a video clip from OST's channel window"
             const stop = why => { log(why); if (rec) { rec.cameraOn = false; if (rec.opened) rec.reset() } Qt.quit() }
-            if (step === 0) { w = window.openChannelWindow(channel.id); if (!w) return; w.width = 1000; w.height = 700; step++; return }
+            if (step === 0) { w = window.openChannelWindow(channel.id); if (!w) return; step++; return }
             // delete: the test messages --clip-delete-ids=<id,…> and your
             // own "OST TEST 434" ones the window shows (replies first), then
             // what it shows of them.
@@ -18152,7 +18152,7 @@ Window {
                 rec = w.clipRecorderForTest()
                 rec.cameraOn = false
                 rec.testSilent = args.indexOf("--clip-mic-off") >= 0
-                log("recorder", { opened: rec.opened, inWindow: rec.parent ? rec.parent.Window.window === w : false, chat: rec.chatId })
+                log("recorder", { opened: rec.opened, inWindow: rec.parent ? rec.parent.Window.window === w : false, chat: rec.chatId, window: [w.width, w.height], recorder: [rec.width, rec.height] })
                 step++; return
             }
             if (step === 5) {

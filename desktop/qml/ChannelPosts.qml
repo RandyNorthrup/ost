@@ -1632,6 +1632,10 @@ Item {
             onSettingsRequested: root.host.openChatSettings()
             canRecordClip: root.host ? root.host.canRecordClip : false
             onRecordClipRequested: if (root.host) root.host.recordClipFor(pbox)
+            // (Its clip taken out, or stored again after a failure, as a
+            // reply box's.)
+            onClipRemoved: if (root.host) root.host.dropClipFor(pbox)
+            onClipRetry: if (root.host) root.host.retryClipFor(pbox)
             chatTitle: root.host ? root.host.chatName : ""
             editTeamId: root.host ? root.host.teamId : ""
             editTeamName: root.host ? root.host.teamName : ""
@@ -1640,7 +1644,8 @@ Item {
                 editSent()
                 root.host.editingId = ""
             }
-            onCancelled: root.host.editingId = ""
+            // (A clip recorded for the edit goes with it.)
+            onCancelled: { root.host.dropClipFor(pbox); root.host.editingId = "" }
         }
     }
     function escapeForTest(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;") }
