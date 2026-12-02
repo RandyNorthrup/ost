@@ -1262,6 +1262,69 @@ pub async fn zero_state_people(
     ))
 }
 
+/// The status message's people for an "@" alone (Teams 26304's status-note
+/// editor asks its worker's `zeroStateSuggestions` with
+/// zeroStateSuggestionsTopNCacheStartRank/EndRank, 1 and 20, TASK-0439):
+/// the people among the top-N list's first 20 places, each as {oid, name,
+/// mail}, you under your own name (no "(You)") and each with their
+/// address. A room isn't listed (winpc, 2026-12-01: ost-test1's 7th place,
+/// OST Test Room, is missing from Teams' 14).
+pub async fn zero_state_mentions(
+    my_oid: &str,
+    my_mail: &str,
+    my_name: &str,
+) -> Result<Vec<serde_json::Value>> {
+    let reply = with_me(top_n_reply(my_oid).await?, my_oid, my_mail, my_name);
+    Ok(zero_state_mention_rows(&reply, my_oid))
+}
+
+/// [`zero_state_mentions`] from the top-N reply (after [`with_me`]).
+pub fn zero_state_mention_rows(reply: &serde_json::Value, my_oid: &str) -> Vec<serde_json::Value> {
+    let mail_of = |oid: &str| -> String {
+        reply["Groups"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|g| g["Suggestions"].as_array().into_iter().flatten())
+            .find(|s| {
+                s["ExternalDirectoryObjectId"]
+                    .as_str()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(oid))
+                    || crate::identity::mri_id(s["MRI"].as_str().unwrap_or_default())
+                        .eq_ignore_ascii_case(oid)
+            })
+            .and_then(|s| s["EmailAddresses"][0].as_str().map(str::to_string))
+            .unwrap_or_default()
+    };
+    // The first 20 places (rank counts every suggestion), rooms left out.
+    let mut top = reply.clone();
+    for g in top["Groups"].as_array_mut().into_iter().flatten() {
+        if g["Type"] != "People" {
+            continue;
+        }
+        if let Some(s) = g["Suggestions"].as_array_mut() {
+            s.truncate(ZERO_STATE_COUNT);
+            s.retain(|p| p["PeopleSubtype"] != "Room");
+        }
+    }
+    people_only(parse_recipients(&top, my_oid), ZERO_STATE_COUNT)
+        .into_iter()
+        .map(|p| {
+            let oid = p["oid"].as_str().unwrap_or_default().to_string();
+            let name = p["plain_name"]
+                .as_str()
+                .or(p["name"].as_str())
+                .unwrap_or_default()
+                .to_string();
+            let mut mail = mail_of(&oid);
+            if mail.is_empty() {
+                mail = p["upn"].as_str().unwrap_or_default().to_string();
+            }
+            serde_json::json!({ "oid": oid, "name": name, "mail": mail })
+        })
+        .collect()
+}
+
 /// Teams' top-N people store (its worker's substrate-suggestions-manager,
 /// Teams 26304): Substrate's people for an empty query
 /// (`scenarioNameForSubstrateTopN`, "peoplecache"; `maxTopNFetchSize`
@@ -1900,6 +1963,55 @@ mod tests {
                 "OST Guest 08 | g8@y.com"
             ]
         );
+        // The status message's @ alone (TASK-0439): the same people, you
+        // under your name, each with their address (Teams on winpc,
+        // 2026-12-01: "OST Test 1 | ost-test1@…").
+        let top = serde_json::json!({ "Groups": [{ "Type": "People", "Suggestions": [
+            { "DisplayName": "OST Test 2", "PeopleType": "Person", "PeopleSubtype": "OrganizationUser", "UserPrincipalName": "ost-test2@x.com", "EmailAddresses": ["ost-test2@x.com"], "ExternalDirectoryObjectId": "9edcc62f", "ReferenceId": "a" },
+            { "DisplayName": "OST Test Room", "PeopleType": "Other", "PeopleSubtype": "Room", "MRI": "8:orgid:42401e65", "ExternalDirectoryObjectId": "42401e65", "ReferenceId": "r" },
+            { "DisplayName": "OST Test Team", "PeopleType": "Group", "PeopleSubtype": "UnifiedGroup", "ReferenceId": "b" },
+            { "PeopleType": "Person", "PeopleSubtype": "PersonalContact", "ReferenceId": "c" },
+            { "DisplayName": "OST Guest 08", "PeopleType": "Other", "PeopleSubtype": "Guest", "MRI": "8:orgid:e7dbe546", "UserPrincipalName": "g8_y.com#EXT#@x.com", "EmailAddresses": ["g8@y.com"], "ReferenceId": "d" }
+        ] }] });
+        let rows: Vec<String> = zero_state_mention_rows(
+            &with_me(top, "4287e791", "ost-test1@x.com", "OST Test 1"),
+            "4287e791",
+        )
+        .iter()
+        .map(|p| {
+            format!(
+                "{} {} {}",
+                p["oid"].as_str().unwrap(),
+                p["name"].as_str().unwrap(),
+                p["mail"].as_str().unwrap()
+            )
+        })
+        .collect();
+        assert_eq!(
+            rows,
+            [
+                "9edcc62f OST Test 2 ost-test2@x.com",
+                "4287e791 OST Test 1 ost-test1@x.com",
+                "e7dbe546 OST Guest 08 g8@y.com"
+            ]
+        );
+        // Only the first 20 places count, whatever they hold.
+        let many: Vec<serde_json::Value> = (0..22)
+            .map(|i| {
+                if i < 3 {
+                    serde_json::json!({ "DisplayName": format!("Team {i}"), "PeopleType": "Group", "PeopleSubtype": "UnifiedGroup", "ReferenceId": format!("g{i}") })
+                } else {
+                    serde_json::json!({ "DisplayName": format!("P{i}"), "PeopleType": "Person", "PeopleSubtype": "OrganizationUser", "ExternalDirectoryObjectId": format!("o{i}"), "UserPrincipalName": format!("p{i}@x.com"), "ReferenceId": format!("p{i}") })
+                }
+            })
+            .collect();
+        let rows = zero_state_mention_rows(
+            &serde_json::json!({ "Groups": [{ "Type": "People", "Suggestions": many }] }),
+            "",
+        );
+        assert_eq!(rows.len(), 17);
+        assert_eq!(rows[16]["name"], "P19");
+        assert_eq!(rows[16]["mail"], "p19@x.com");
         let z = zero_state_body();
         assert_eq!(z["Scenario"]["Name"], "peoplecache");
         assert_eq!(z["EntityRequests"].as_array().unwrap().len(), 1);

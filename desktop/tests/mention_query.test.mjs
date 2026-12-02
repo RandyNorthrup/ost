@@ -52,3 +52,20 @@ test("the add-people limits: over 12 characters or more than 2 parts", () => {
     assert.equal(Q.pastAddPeopleLimit("@zz zz"), false);
     assert.equal(Q.pastAddPeopleLimit("@zz zz "), true);
 });
+
+test("a chat's members match where a word of the name or address starts, at most 5 (TASK-0441)", () => {
+    // Teams on winpc, 1:1 with OST Test 2 (2026-12-01): "@c", "@co", "@o",
+    // "@ost" and "@2" all list OST Test 2.
+    const two = [{ mri: "a", name: "OST Test 2", mail: "ost-test2@scnetsolutions.com" }];
+    for (const q of ["", "c", "co", "o", "ost", "2", "Test", "scnet"]) assert.equal(Q.chatMembers(two, q).length, 1, q);
+    for (const q of ["est", "x", "netsol"]) assert.equal(Q.chatMembers(two, q).length, 0, q);
+    // Accents don't count.
+    assert.equal(Q.chatMembers([{ mri: "b", name: "Zoë Ångström", mail: "" }], "ang").length, 1);
+    // Names first, then addresses; each once; 5 at most.
+    const many = ["Ann Bee", "Bo Cat", "Cy Ann", "Di Eve", "Ed Fox", "Flo Gee", "Gus Ann"]
+        .map((n, i) => ({ mri: "m" + i, name: n, mail: n.split(" ")[0].toLowerCase() + "@x.com" }));
+    assert.deepEqual(Q.chatMembers(many, "a").map(m => m.name), ["Ann Bee", "Cy Ann", "Gus Ann"]);
+    assert.deepEqual(Q.chatMembers(many, "b").map(m => m.name), ["Ann Bee", "Bo Cat"]);
+    assert.deepEqual(Q.chatMembers(many, "x").map(m => m.name), ["Ann Bee", "Bo Cat", "Cy Ann", "Di Eve", "Ed Fox"]);
+    assert.equal(Q.chatMembers(many, "").length, 5);
+});

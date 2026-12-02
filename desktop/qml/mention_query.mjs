@@ -44,3 +44,46 @@ export function pastAddPeopleLimit(value) {
     const v = String(value);
     return v.length > ADD_PEOPLE_MAX_LENGTH || v.split(" ").length > ADD_PEOPLE_MAX_PARTS;
 }
+
+/// Teams' chat member search for a query (its worker's
+/// searchUsersByConversation, filter `l2`; Teams 26304, TASK-0441): with
+/// nothing typed every member; otherwise the members whose name, then
+/// whose address, holds the query where a word starts (at the start or
+/// after a non-letter, Teams' `(?:^|\P{L})(query)`: "c" finds
+/// "…@scnetsolutions.com"), case and accents ignored, without repeats; at
+/// most 5. `members` are {mri, name, mail}; `query` is what follows the
+/// "@" (its first no-break space a space).
+export const CHAT_MEMBERS_MAX = 5;
+export function chatMembers(members, query) {
+    const q = String(query || "").replace(" ", " ");
+    let out = members || [];
+    if (q) {
+        const byName = out.filter(m => m && m.name && atWordStart(deburr(m.name), deburr(q)));
+        const byMail = out.filter(m => m && m.mail && atWordStart(String(m.mail), q));
+        out = [];
+        for (const m of byName.concat(byMail)) if (!out.some(o => o.mri === m.mri)) out.push(m);
+    }
+    return out.slice(0, CHAT_MEMBERS_MAX);
+}
+
+/// Whether `q` is in `text` at its start or right after a non-letter.
+export function atWordStart(text, q) {
+    const t = String(text).toLowerCase(), n = String(q).toLowerCase();
+    if (!n) return true;
+    for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1))
+        if (i === 0 || !isLetter(t.charAt(i - 1))) return true;
+    return false;
+}
+
+function isLetter(c) {
+    return c.toLowerCase() !== c.toUpperCase()
+        || /[ªºƻǀ-ǃʔא-תؠ-يก-ะぁ-ゖァ-ヺ㐀-䶿一-鿿가-힣]/.test(c);
+}
+
+/// Letters without their accents (lodash's deburr, as Teams uses it).
+function deburr(s) {
+    const v = String(s);
+    return (typeof v.normalize === "function" ? v.normalize("NFD") : v).replace(/[̀-ͯ]/g, "")
+        .replace(/Æ/g, "Ae").replace(/æ/g, "ae").replace(/Ø/g, "O").replace(/ø/g, "o")
+        .replace(/ß/g, "ss").replace(/Đ/g, "D").replace(/đ/g, "d").replace(/Ł/g, "L").replace(/ł/g, "l");
+}
