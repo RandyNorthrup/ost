@@ -3,6 +3,7 @@ import QtCore
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop
+import "mention_query.mjs" as MentionQuery
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -3145,7 +3146,7 @@ Item {
     property string mentionQuery: ""
     // Teams 26304's rule for the @ query (AtMentionsExtension and the
     // compose Autocomplete, read from its bundles and checked on winpc,
-    // TASK-0430):
+    // TASK-0430; mention_query.mjs, shared with the status-note editor):
     // - an "@" at a word start (after the line start or a space, maybe
     //   behind punctuation such as "(") opens the picker while it is in the
     //   last 4 words before the caret (the extension's prevWordLookup);
@@ -3181,18 +3182,10 @@ Item {
             root.botMenu = null
             if (mentionPicker.opened) mentionPicker.close()
         }
-        const line0 = Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\u2029")) + 1
-        const line = before.slice(line0)
-        // The last "@" at a word start on this line.
-        let at = -1
-        const start = /(?:^|\s)[-([{<>}\])"'\/\\*+=|~_:.,^]*@/g
-        for (let m = start.exec(line); m; m = start.exec(line)) at = line0 + m.index + m[0].length - 1
-        const q = at >= 0 ? before.slice(at + 1) : ""
-        const value = "@" + q
-        const following = mentionPicker.opened && at === mentionAt
-        const ok = at >= 0 && (following || value.trim().split(/\s+/).length <= 4)
-        if (!ok) { mentionAt = -1; mentionHiddenByOff = false; if (mentionPicker.opened) mentionPicker.close(); return }
-        if (!following && (value.length <= 12 && value.split(" ").length <= 2)) mentionOff = false
+        const found = MentionQuery.find(before, mentionPicker.opened ? mentionAt : -1)
+        if (!found) { mentionAt = -1; mentionHiddenByOff = false; if (mentionPicker.opened) mentionPicker.close(); return }
+        const at = found.at, q = found.query
+        if (!found.following && !MentionQuery.pastAddPeopleLimit("@" + q)) mentionOff = false
         mentionAt = at; mentionQuery = q
         if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
         if (root.mentionRoster || root.mentionChat) rosterAsk.restart()
@@ -3217,7 +3210,7 @@ Item {
         }
         // Only an answer for this query counts as "nothing matches".
         const pending = !!root.mentionRoster && root.rosterFound.key !== root.rosterKey
-        if (!mentionOff && !pending && (value.length > 12 || value.split(" ").length > 2) && fixedOnly) { mentionOff = true; mentionOffValue = value }
+        if (!mentionOff && !pending && MentionQuery.pastAddPeopleLimit(value) && fixedOnly) { mentionOff = true; mentionOffValue = value }
         mentionHiddenByOff = false
         if (!mentionPicker.opened) mentionPicker.open()
     }
