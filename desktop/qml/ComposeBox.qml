@@ -3275,7 +3275,7 @@ Item {
         if (input.selectionStart !== input.selectionEnd) return false
         const pos = input.cursorPosition
         let k = pos
-        while (k > 0 && input.getText(k - 1, k) === "⁠") k--
+        while (k > 0 && input.getText(k - 1, k) === "\u2060") k--
         const href = k > 0 ? mentionHrefAt(k - 1) : ""
         if (!href) {
             if (k === pos) return false
@@ -3283,7 +3283,16 @@ Item {
             else if (!root.botMenu) input.remove(0, pos)
             return true
         }
-        const isGap = c => c === " " || c === " "
+        const isGap = c => c === " " || c === "\u00a0"
+        // Right after a space inside one link (a name kept whole, as a
+        // suggested action's bot is): the word before that space goes,
+        // with the space, and nothing after the caret.
+        if (isGap(input.getText(k - 1, k))) {
+            let w = k - 1
+            while (w > 0 && !isGap(input.getText(w - 1, w)) && mentionHrefAt(w - 1) === href) w--
+            input.remove(w, k)
+            return true
+        }
         let s = k - 1
         while (s > 0 && !isGap(input.getText(s - 1, s)) && mentionHrefAt(s - 1) === href) s--
         // (A caret inside the word takes the rest of it too.)
@@ -3385,7 +3394,7 @@ Item {
         input.forceActiveFocus()
         if (bot && (person.commands || []).length) {
             root.botMenu = { mri: person.mri, appId: person.appId, at: input.cursorPosition, commands: person.commands,
-                             joiners: (input.getText(0, input.cursorPosition).match(/⁠/g) || []).length }
+                             joiners: (input.getText(0, input.cursorPosition).match(/\u2060/g) || []).length }
             root.checkMention()
         }
     }
