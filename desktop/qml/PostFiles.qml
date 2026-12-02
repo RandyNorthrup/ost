@@ -8,9 +8,12 @@ import QtQuick.Window
 // - the grid starts 8 under the text, at its left; each card keeps a
 //   1 px margin, so a lone card sits 1 in and 9 down;
 // - one file: a 320 wide card (FileCard, `post`) with its 16:9 preview,
-//   no wider than the text and, by the window's width (Teams' container
-//   queries on its experience layout), at most 190 under 480, 266 under
-//   640, 190 under 720 and 266 under 947;
+//   242 wide in a window under 1024 (Teams' richFilePreviewSingleFile and
+//   its Compact form, by isMinWidthBreakpointAtLeast1024; measured in its
+//   pop-outs at 588-1280 wide, winpc 2026-12-01, TASK-0433), no wider
+//   than the text and, by the window's width (Teams' container queries on
+//   its experience layout), at most 190 under 480, 266 under 640, 190
+//   under 720 and 266 under 947;
 // - several: columns of 240 (190 for a window 360-480 or 640-720 wide),
 //   8 apart, two across from a 1280 wide window and one below it; each
 //   card the column's width with a 1 px margin on top, rows 8 apart;
@@ -33,7 +36,8 @@ Item {
     readonly property real colW: (ww >= 360 && ww < 480) || (ww >= 640 && ww < 720) ? 190 : 240
     readonly property real singleMax: ww < 480 ? 190 : ww < 640 ? 266 : ww < 720 ? 190 : ww < 947 ? 266 : 320
     readonly property int columns: several ? Math.max(1, Math.min(cards.length, ww >= 1280 ? 2 : 1, Math.floor((width + 8) / (colW + 8)))) : 1
-    readonly property real cardW: several ? colW : Math.max(120, Math.min(320, singleMax, width - 2))
+    readonly property real singleW: ww >= 1024 ? 320 : 242
+    readonly property real cardW: several ? colW : Math.max(120, Math.min(singleW, singleMax, width - 2))
     visible: cards.length > 0
     implicitHeight: cards.length ? 8 + grid.height + (several ? 0 : 1) : 0
     height: implicitHeight
@@ -87,7 +91,8 @@ Item {
             const c = grid.children[i]
             if (!c.modelData) continue
             const p = c.mapToItem(root, 1, 1)
-            out.push({ name: c.modelData.name, x: p.x, y: p.y, width: root.cardW, height: c.height - 1 })
+            const fc = c.children[0]
+            out.push({ name: c.modelData.name, x: p.x, y: p.y, width: root.cardW, height: c.height - 1, hasPreview: !!fc && fc.hasPreview, previewArea: !!fc && fc.previewArea, thumbnail: fc ? fc.thumbnail : "" })
         }
         return out
     }

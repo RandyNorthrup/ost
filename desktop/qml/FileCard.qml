@@ -14,7 +14,10 @@ import QtQuick.Window
 //   this file; More actions (···, the same size, radius 6) opens the menu:
 //   Open in Browser, Download, Share, Copy link, Favorite / Unfavorite.
 // - The preview: 318.67 x 179.33 (16:9), #F5F5F5 under the picture; a
-//   file without one keeps the head alone.
+//   file without one keeps the head alone, except in a channel post,
+//   where Teams keeps the area and centres the 32 px type icon in it
+//   ("Default Thumbnail Preview": a file that has been deleted or has no
+//   thumbnail yet; winpc 2026-12-01, TASK-0433).
 // A narrower card (a channel post's files side by side, 240) keeps the
 // head's actions at its right edge (Main actions W - 81.33, Share at
 // W - 72.67 and More at W - 40.67 from its edge) and a 16:9 preview,
@@ -46,9 +49,11 @@ Item {
     readonly property real previewHeight: (width - 1.33) * 9 / 16
     readonly property bool video: ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(file.file_type || "").toLowerCase()) >= 0
     readonly property bool hasPreview: !compact && thumbnail !== "" && pic.status !== Image.Error
+    /// The preview's area: the picture, or a post's default one.
+    readonly property bool previewArea: hasPreview || (post && !compact)
     readonly property real hair: Math.max(0.67, 1 / Screen.devicePixelRatio)
     width: 320
-    height: compact ? (footer ? 56 : 48) : hasPreview ? 50 + previewHeight : 50
+    height: compact ? (footer ? 56 : 48) : previewArea ? 50 + previewHeight : 50
     Accessible.role: Accessible.Grouping
     Accessible.name: file.name || ""
 
@@ -116,7 +121,7 @@ Item {
     }
     // (A post's card clips its preview to its rounded corners, as Teams'
     // overflow: hidden; the card sits on the white post.)
-    RoundedCorners { visible: root.post && root.hasPreview; anchors.fill: parent; radius: 8; background: theme.surface; z: 2 }
+    RoundedCorners { visible: root.post && root.previewArea; anchors.fill: parent; radius: 8; background: theme.surface; z: 2 }
     Item {
         id: inner
         visible: !root.compact
@@ -129,8 +134,8 @@ Item {
             width: parent.width; height: 48.67
             color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
             radius: root.post ? 7.33 : 5.33
-            Rectangle { y: parent.height - 6; width: parent.width; height: 6; color: parent.color; visible: root.hasPreview }
-            Rectangle { y: parent.height - root.hair; width: parent.width; height: root.hair; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000"); visible: root.hasPreview }
+            Rectangle { y: parent.height - 6; width: parent.width; height: 6; color: parent.color; visible: root.previewArea }
+            Rectangle { y: parent.height - root.hair; width: parent.width; height: root.hair; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000"); visible: root.previewArea }
             Rectangle {
                 id: main
                 x: 8; y: 2; width: root.width - 81.33; height: 44; radius: 8
@@ -196,9 +201,10 @@ Item {
         }
         // The preview
         Rectangle {
-            visible: root.hasPreview
+            visible: root.previewArea
             y: 48.67; width: parent.width; height: root.previewHeight
             color: theme.pick("#F5F5F5", "#141414", "#000000")
+            FluentIcon { visible: !root.hasPreview; anchors.centerIn: parent; size: 32; name: root.typeIcon(root.file.file_type) }
             Image {
                 id: pic
                 anchors.fill: parent
@@ -211,7 +217,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openRequested() }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Thumbnail Preview")
+            Accessible.name: root.hasPreview ? qsTr("Thumbnail Preview") : qsTr("Default Thumbnail Preview")
         }
     }
 }

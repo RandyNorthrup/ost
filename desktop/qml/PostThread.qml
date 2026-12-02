@@ -221,8 +221,10 @@ Item {
         return m ? m[1].toLowerCase() : ""
     }
     readonly property bool canSeeAttendance: meetingOrganizer !== "" && meetingOrganizer === backend.userOid
-    // Replies: messages, and a meeting's call ends (its starts fold into
-    // the post).
+    // Replies: messages, and a meeting's call starts and ends where they
+    // came, as Teams' post view lists them (a reply Meet Now's
+    // "Meeting started" rows, winpc 2026-12-01, TASK-0431). A channel
+    // meeting's own start is the post, so it shows no row of its own.
     // Your scheduled replies wait at the end ("Sending on {day} at {time}",
     // Edit and ··· Delete), as in the posts list (TASK-0424). The window's
     // channel's list (windowScheduledJson), and the open channel's.
@@ -239,7 +241,7 @@ Item {
         }
         return out.sort((a, b) => a.scheduled_at - b.scheduled_at)
     }
-    readonly property var replies: thread.filter(m => m.id !== rootId && !(m.kind === "call" && m.call_state === "started")).concat(chatThread ? [] : scheduledReplies)
+    readonly property var replies: thread.filter(m => m.id !== rootId && !(meetingPost && m.kind === "call" && m.call_state === "started" && !!m.call_id && m.call_id === post.call_id)).concat(chatThread ? [] : scheduledReplies)
     // A channel meeting's post: live while a start has no end.
     readonly property bool meetingPost: !!post && post.kind === "call"
     readonly property bool meetingLive: meetingPost && thread.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
@@ -309,13 +311,22 @@ Item {
     Rectangle { anchors.fill: parent; color: theme.channelPage }
     property string openedKey: ""
     function reopen() {
+        const key = channelId && rootId ? threadKey : ""
+        if (key === openedKey) return
         if (openedKey) { const p = openedKey.split(";messageid="); backend.closeThreadWindow(p[0], p[1]) }
-        openedKey = channelId && rootId ? threadKey : ""
+        openedKey = key
         if (openedKey) backend.openThreadWindow(channelId, rootId)
     }
+    // Opening the thread changes threadWindowsJson, which `thread` reads.
+    // threadKey can change while `thread` itself is being worked out (the
+    // view's first read of it evaluates channelId and rootId), so opening
+    // there re-entered `thread`: "Binding loop detected for property
+    // thread" (TASK-0432). It opens just after instead; the timer is the
+    // view's own, so nothing opens once the view is gone.
+    Timer { id: reopenLater; interval: 0; onTriggered: win.reopen() }
     // Another post in the same view (Activity's): the reply box starts
     // empty, so nothing typed or attached for one post goes to another.
-    onThreadKeyChanged: { resetCompose(); reopen() }
+    onThreadKeyChanged: { resetCompose(); reopenLater.restart() }
     function resetCompose() {
         compose.quote = null
         compose.clear()
@@ -629,7 +640,16 @@ Item {
                  bannerShown: deeplinkBar.visible, contentY: Math.round(flick.contentY), centered: win.centeredId,
                  name: [postName.x, postName.y], time: [Math.round(postTime.x * 10) / 10, postTime.y],
                  lastReadBefore: win.lastReadBefore, readAtOpen: win.readAtOpen,
-                 rows: win.replies.map((m, i) => { const r = replyRepeater.itemAt(i); return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false] }) }
+                 rows: win.replies.map((m, i) => { const r = replyRepeater.itemAt(i); return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false, m.kind === "call" ? m.call_state : m.kind] }),
+                 // Each file card: post or reply index, name, size, preview.
+                 files: win.filesForTest() }
+    }
+    function filesForTest() {
+        const out = []
+        const add = (where, f) => { for (const c of f.cardsForTest()) out.push([where, c.name, Math.round(c.width * 10) / 10, Math.round(c.height * 10) / 10, c.hasPreview, c.previewArea, c.thumbnail !== ""]) }
+        add("post", postFiles)
+        for (let i = 0; i < win.replies.length; i++) { const r = replyRepeater.itemAt(i); if (r) add("reply " + i, r.filesForTest) }
+        return out
     }
 
     // The thread
@@ -846,6 +866,7 @@ Item {
                         // (Nor over a scheduled reply, which shows when it goes.)
                         readonly property string divider: prev && !modelData.deleted && !modelData.scheduled_at && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
                         readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
+                        readonly property Item filesForTest: repFiles
                         width: card.width
                         z: rep.z
                         // Teams' last-read-line: 16 tall, "Last read" 12/16
@@ -910,12 +931,16 @@ Item {
                         // 9.4 down, the time 8 after it) and the text 28
                         // down (winpc 2026-11-30, 832 wide).
                         readonly property real bodyY: tomb ? 9 : win.selecting ? (grouped ? 5 : 24) : grouped ? (groupedStatus ? 25.1 : 8) : win.wide ? 28 : 42.2
-                        readonly property var mark: editing || grouped ? null : thost.highlight(modelData)
+                        // (A call's row is Teams' control message: no
+                        // message chrome, so no mark beside it either.)
+                        readonly property var mark: editing || grouped || callRow ? null : thost.highlight(modelData)
                         width: card.width
                         readonly property bool callRow: modelData.kind === "call"
                         // Teams' Attendance card under the end, at the text (54), 32 down.
                         readonly property bool attendanceCard: callRow && win.canSeeAttendance && modelData.call_state !== "missed" && modelData.call_state !== "started" && !!modelData.call_id
-                        height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : 52) : editing ? (repEdit.item ? repEdit.item.height : 0) + 8
+                        // (A start's row is 48 tall, an end's 52.)
+                        readonly property bool callStart: callRow && modelData.call_state === "started"
+                        height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : callStart ? 48 : 52) : editing ? (repEdit.item ? repEdit.item.height : 0) + 8
                             : tomb ? bodyY + repBody.height + 9
                             : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
                             : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1) + (scheduled ? 1.3 : 0)
@@ -944,10 +969,13 @@ Item {
                             Text { text: thost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                             Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                         }
-                        // A call's end (Teams' call row).
+                        // A call's start or end (Teams' call rows): a start
+                        // has the filled video glyph in the brand colour,
+                        // an end the outline one in #616161.
                         FluentIcon {
                             visible: rep.callRow
-                            x: 18; y: 16; size: 20; name: "video-20"; color: theme.textSecondary
+                            x: 18; y: 16; size: 20; name: rep.callStart ? "video-20-filled" : "video-20"
+                            color: rep.callStart ? theme.brand : theme.textSecondary
                         }
                         Text {
                             visible: rep.callRow
@@ -957,7 +985,7 @@ Item {
                                 if (!rep.callRow) return ""
                                 const m = rep.modelData, s = m.call_seconds || 0
                                 const parts = backend.durationText("call", s)
-                                return theme.time(new Date(m.time)) + "&nbsp;&nbsp;&nbsp;" + (m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
+                                return theme.time(new Date(m.time)) + "&nbsp;&nbsp;&nbsp;" + (rep.callStart ? qsTr("Meeting started", "messaging:k3eqdu5b0") : m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
                             }
                             font.family: theme.font; font.pixelSize: 12
                             lineHeight: 16; lineHeightMode: Text.FixedHeight

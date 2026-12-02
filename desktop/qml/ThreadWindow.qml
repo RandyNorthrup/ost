@@ -34,6 +34,7 @@ Window {
     function flickForTest() { return view.flickForTest() }
     function findPaneForTest() { return view.findPaneForTest() }
     function moreMenuForTest() { view.moreMenuForTest() }
+    function viewForTest() { return view }
 
     ChildWindowTitleBar {
         id: titleRow
