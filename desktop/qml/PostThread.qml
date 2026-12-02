@@ -343,6 +343,19 @@ Item {
     // (--undo-mention-test, TASK-0418: the Undo buttons shown are in it.)
     function undoRootForTest() { return card }
     function flickForTest() { return flick }
+    /// Each reply's row as drawn: its place in the card and how it shows.
+    function replyRowsForTest() {
+        const out = []
+        for (let i = 0; i < replyRepeater.count; i++) {
+            const slot = replyRepeater.itemAt(i)
+            const r = slot ? slot.repForTest : null
+            if (!r) continue
+            const p = r.mapToItem(card, 0, 0)
+            out.push({ id: r.modelData.id, deleted: !!r.modelData.deleted, tomb: r.tomb, scheduled: r.scheduled, kind: r.modelData.kind,
+                       y: Math.round(p.y * 10) / 10, h: Math.round(r.height * 10) / 10, bodyY: r.bodyY, text: String(r.modelData.text || "").slice(0, 50) })
+        }
+        return out
+    }
     function findPaneForTest() { return findPane }
     function moreMenuForTest() { moreMenu.parent = moreButton; moreMenu.x = moreButton.width - moreMenu.implicitWidth; moreMenu.y = moreButton.height; moreMenu.open() }
 
@@ -867,6 +880,7 @@ Item {
                         readonly property string divider: prev && !modelData.deleted && !modelData.scheduled_at && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
                         readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
                         readonly property Item filesForTest: repFiles
+                        readonly property Item repForTest: rep
                         width: card.width
                         z: rep.z
                         // Teams' last-read-line: 16 tall, "Last read" 12/16
@@ -947,18 +961,25 @@ Item {
                         FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
                         // (Teams' scheduled row, measured in its post view on
                         // winpc 2026-12-01: padded 8 18 where a reply has 4 18
-                        // and a 4 margin, so its content sits 0.7 lower and the
-                        // row is 1.3 taller; the card's last row keeps the
-                        // card's rounded bottom.)
+                        // and a 4 margin, inside a 0.67 line above and below,
+                        // so its content sits 0.7 lower and the row is 1.3
+                        // taller. A 588 wide window is the same: the name 8.7
+                        // down, "Sending on" 25.8, the text 42.9, 71.6 tall.)
                         transform: Translate { y: rep.scheduled && !win.selecting ? 0.7 : 0 }
                         Item {
                             visible: rep.scheduled && !win.selecting
                             y: -0.7; z: -1
                             width: parent.width; height: parent.height
-                            readonly property bool last: repSlot.index === win.replies.length - 1
-                            readonly property color fill: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-                            Rectangle { anchors.fill: parent; radius: parent.last ? 8 : 0; color: parent.fill }
-                            Rectangle { visible: parent.last; width: parent.width; height: parent.height - 8; color: parent.fill }
+                            // Its 0.67 px NeutralStroke1 lines above and
+                            // below (the border inside Teams' 8 18 padding),
+                            // square at the card's end too (winpc
+                            // 2026-12-02, 588 and 900 wide, TASK-0448).
+                            Rectangle { anchors.fill: parent; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
+                            // (At least a device pixel, as Chromium draws a
+                            // thin border: a 0.67 line on a row at a fractional
+                            // y could miss every pixel.)
+                            Rectangle { width: parent.width; height: theme.tableBorder; color: theme.stroke }
+                            Rectangle { y: parent.height - height; width: parent.width; height: theme.tableBorder; color: theme.stroke }
                         }
                         SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
                         // Picking: the name and time on one line, 52 in.

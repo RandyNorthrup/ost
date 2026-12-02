@@ -8090,6 +8090,67 @@ fn deleted_here() -> &'static std::sync::Mutex<DeletedHere> {
     MAP.get_or_init(Default::default)
 }
 
+/// Your scheduled channel replies deleted here, as the tombstones Teams
+/// leaves for them, by their thread ("<channel>;messageid=<post>"). Teams
+/// keeps a deleted scheduled reply in its thread as "This message has been
+/// deleted." (no Undo), in the posts list, the post view and post windows
+/// (winpc 2026-12-02, TASK-0442). The service never has it, so it's
+/// shown from here.
+type DeletedDrafts = Vec<(String, api::messages::MessageView)>;
+fn deleted_drafts() -> &'static std::sync::Mutex<DeletedDrafts> {
+    static LIST: OnceLock<std::sync::Mutex<DeletedDrafts>> = OnceLock::new();
+    LIST.get_or_init(Default::default)
+}
+
+/// The tombstone a scheduled message (an entry of scheduled_json) leaves
+/// once deleted: only a channel reply's, which Teams keeps in its thread.
+/// It stands where the draft was made (its id is that time in ms, as
+/// Teams' own copy has it).
+fn draft_tombstone(scheduled: &serde_json::Value) -> Option<(String, api::messages::MessageView)> {
+    let conversation = scheduled["conversation"].as_str()?;
+    let (_, root) = conversation.split_once(";messageid=")?;
+    let id = scheduled["id"].as_str()?;
+    let time = teams_cli::clock::ms_iso(id.parse::<i64>().ok()?)?;
+    let m = &scheduled["message"];
+    let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+    Some((
+        conversation.to_string(),
+        api::messages::MessageView {
+            id: id.to_string(),
+            kind: "message".into(),
+            sender: text("sender"),
+            sender_mri: text("sender_mri"),
+            time,
+            mine: true,
+            deleted: true,
+            root_id: root.to_string(),
+            ..Default::default()
+        },
+    ))
+}
+
+/// `timeline` with the tombstones of your scheduled replies deleted here
+/// that belong to `conversation` (a channel, a channel window's or a post's
+/// thread), each in its place by id, unless the message is there already.
+fn with_deleted_drafts(
+    conversation: &str,
+    mut timeline: Vec<api::messages::MessageView>,
+) -> Vec<api::messages::MessageView> {
+    let drafts = deleted_drafts().lock().unwrap();
+    for (thread, tomb) in drafts.iter() {
+        if !in_conversation(thread, conversation) || timeline.iter().any(|m| m.id == tomb.id) {
+            continue;
+        }
+        let key = tomb.id.parse::<u64>().unwrap_or(u64::MAX);
+        let at = timeline
+            .iter()
+            .position(|m| m.id.parse::<u64>().is_ok_and(|id| id > key))
+            .unwrap_or(timeline.len());
+        timeline.insert(at, tomb.clone());
+    }
+    timeline
+}
+
 /// Mark the messages Teams would offer Undo on (deleted here, within the
 /// day; `api::messages::undoable`): the tombstone's Undo in chats, a posts
 /// channel's list and its post view.
@@ -9428,7 +9489,7 @@ fn with_lies(
     let lies = outbox().for_conversation(chat_id);
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
     outbox().arrived(&arrived);
-    timeline
+    with_deleted_drafts(chat_id, timeline)
 }
 
 /// A window's conversation: "win:<channel>" is a whole channel's window (its
@@ -9541,7 +9602,7 @@ fn with_thread_lies(
     let lies = outbox().for_conversation(window_conversation(thread));
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
     outbox().arrived(&arrived);
-    timeline
+    with_deleted_drafts(window_conversation(thread), timeline)
 }
 
 /// A channel post and its replies ("<channel>;messageid=<post>", the reply
@@ -23205,6 +23266,16 @@ impl qobject::Backend {
 
     pub fn cancel_scheduled(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
+        // A channel reply's leaves its tombstone in the thread (TASK-0442).
+        let tomb = [
+            self.rust().scheduled_json.to_string(),
+            self.rust().window_scheduled_json.to_string(),
+        ]
+        .iter()
+        .filter_map(|j| serde_json::from_str::<Vec<serde_json::Value>>(j).ok())
+        .flatten()
+        .find(|s| s["id"].as_str() == Some(id.as_str()))
+        .and_then(|s| draft_tombstone(&s));
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -23213,7 +23284,13 @@ impl qobject::Backend {
             }
             .await;
             let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().load_scheduled(),
+                Ok(()) => {
+                    if let Some(tomb) = tomb {
+                        deleted_drafts().lock().unwrap().push(tomb);
+                        this.as_mut().refresh_lies();
+                    }
+                    this.as_mut().load_scheduled()
+                }
                 Err(e) => this
                     .as_mut()
                     .set_status_text(QString::from(short_error(&e).as_str())),
@@ -37388,6 +37465,80 @@ mod window_scheduled_tests {
         assert!(!in_conversation("19:abc@thread.tacv2x", c));
         assert!(!in_conversation("19:other@thread.tacv2;messageid=17961", c));
         assert!(!in_conversation("", c));
+    }
+
+    /// A deleted scheduled reply leaves Teams' tombstone in its thread,
+    /// where the draft was made (Teams 26304 on winpc 2026-12-02: draft
+    /// 1796163819669, originalArrivalTime 2026-12-01T22:23:39.669Z); a
+    /// scheduled post or chat message leaves none (TASK-0442).
+    #[test]
+    fn a_deleted_scheduled_reply_leaves_its_tombstone_in_its_thread() {
+        let channel = "19:t442@thread.tacv2";
+        let thread = format!("{channel};messageid=1796141107275");
+        let s = json!({ "id": "1796163819669", "conversation": thread, "send_at_ms": 1796227200000_i64,
+                        "message": { "sender": "OST Test 1", "sender_mri": "8:orgid:4287e791", "text": "OST TEST 448" } });
+        let (conv, tomb) = draft_tombstone(&s).expect("a reply's tombstone");
+        assert_eq!(conv, thread);
+        assert_eq!(tomb.id, "1796163819669");
+        assert_eq!(tomb.time, "2026-12-01T22:23:39.669Z");
+        assert_eq!(tomb.root_id, "1796141107275");
+        assert_eq!(tomb.sender, "OST Test 1");
+        assert!(tomb.deleted && tomb.mine && tomb.text.is_empty() && !tomb.undoable);
+        assert!(
+            draft_tombstone(
+                &json!({ "id": "1796163819670", "conversation": channel, "message": {} })
+            )
+            .is_none()
+        );
+        assert!(
+            draft_tombstone(
+                &json!({ "id": "1796163819671", "conversation": "19:x@thread.v2", "message": {} })
+            )
+            .is_none()
+        );
+
+        deleted_drafts().lock().unwrap().push((conv, tomb));
+        let m = |id: &str| api::messages::MessageView {
+            id: id.into(),
+            root_id: "1796141107275".into(),
+            ..Default::default()
+        };
+        let ids =
+            |t: Vec<api::messages::MessageView>| t.into_iter().map(|m| m.id).collect::<Vec<_>>();
+        let timeline = vec![m("1796141107275"), m("1796163629534"), m("1796170000000")];
+        // In its thread, its channel's list and its channel's window, in
+        // its place; nowhere else, and not twice.
+        assert_eq!(
+            ids(with_deleted_drafts(&thread, timeline.clone())),
+            [
+                "1796141107275",
+                "1796163629534",
+                "1796163819669",
+                "1796170000000"
+            ]
+        );
+        assert_eq!(
+            ids(with_deleted_drafts(channel, timeline[..2].to_vec())),
+            ["1796141107275", "1796163629534", "1796163819669"]
+        );
+        assert_eq!(
+            ids(with_deleted_drafts(
+                "19:t442@thread.tacv2;messageid=1",
+                timeline.clone()
+            ))
+            .len(),
+            3
+        );
+        assert_eq!(
+            ids(with_deleted_drafts(
+                "19:other@thread.tacv2",
+                timeline.clone()
+            ))
+            .len(),
+            3
+        );
+        let again = with_deleted_drafts(&thread, timeline);
+        assert_eq!(ids(with_deleted_drafts(&thread, again)).len(), 4);
     }
 }
 

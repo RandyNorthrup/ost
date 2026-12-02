@@ -1047,7 +1047,10 @@ Rectangle {
         width: parent.width - 1
         height: parent.height - y - (root.jumpShown ? jumpBar.height : 0)
         onContentYChanged: root.updateJump()
-        onHeightChanged: root.updateJump()
+        // (Just after: the bar showing changes this height, so working it
+        // out while the height is being set re-entered the height's own
+        // binding, "Binding loop detected for property height", TASK-0443.)
+        onHeightChanged: Qt.callLater(root.updateJump)
         clip: true
         contentHeight: listCol.height + 8
         boundsBehavior: Flickable.StopAtBounds
