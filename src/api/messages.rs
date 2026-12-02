@@ -5887,18 +5887,19 @@ pub struct OutMention {
     pub app_id: String,
 }
 
-/// Sent HTML that is only spaces, maybe in formatting opened and closed
-/// there (Qt puts a formatted space between a bold mention's words in
-/// `<b>&nbsp;</b>`, or in a style span of its own).
-fn only_spaces(html: &str) -> bool {
+/// What lies between two links of one pick, when it is only spaces or
+/// nothing, maybe in formatting opened and closed there (Qt puts a
+/// formatted space between a bold mention's words in `<b>&nbsp;</b>`, or
+/// in a style span of its own): whether there is a space (two words) or
+/// not (one word in two runs, part of it formatted). None for anything
+/// else.
+fn spaces_between(html: &str) -> Option<bool> {
     let mut text = String::new();
     let mut open: Vec<String> = Vec::new();
     let mut rest = html;
     while let Some(lt) = rest.find('<') {
         text.push_str(&rest[..lt]);
-        let Some(gt) = rest[lt..].find('>') else {
-            return false;
-        };
+        let gt = rest[lt..].find('>')?;
         let tag = &rest[lt + 1..lt + gt];
         let name: String = tag
             .trim_start_matches('/')
@@ -5906,11 +5907,11 @@ fn only_spaces(html: &str) -> bool {
             .take_while(|c| c.is_ascii_alphanumeric())
             .collect();
         if !matches!(name.as_str(), "span" | "b" | "i" | "u" | "s") {
-            return false;
+            return None;
         }
         if tag.starts_with('/') {
             if open.pop().as_deref() != Some(name.as_str()) {
-                return false;
+                return None;
             }
         } else {
             open.push(name);
@@ -5918,7 +5919,8 @@ fn only_spaces(html: &str) -> bool {
         rest = &rest[lt + gt + 1..];
     }
     text.push_str(rest);
-    open.is_empty() && text.replace("&nbsp;", " ").chars().all(char::is_whitespace)
+    let text = text.replace("&nbsp;", " ");
+    (open.is_empty() && text.chars().all(char::is_whitespace)).then(|| !text.is_empty())
 }
 
 fn serialize_itemid<S: serde::Serializer>(itemid: &usize, s: S) -> Result<S::Ok, S::Error> {
@@ -6273,14 +6275,17 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                 let joins = target
                     .filter(|(_, t)| matches!(*t, "team" | "channel" | "tag"))
                     .and_then(|_| last_group.clone())
-                    .filter(|(h, _, end)| {
-                        *h == href && h.contains('#') && only_spaces(&out[*end..])
+                    .filter(|(h, _, _)| *h == href && h.contains('#'))
+                    .and_then(|(_, name_start, end)| {
+                        spaces_between(&out[end..]).map(|space| (name_start, space))
                     });
-                if let Some((_, name_start, _)) = joins {
+                if let Some((name_start, space)) = joins {
                     out.truncate(name_start);
+                    // (A space only where the words had one: a word with
+                    // part of it formatted comes in two runs.)
                     mention_prefix = mentions
                         .last()
-                        .map(|m| format!("{} ", m.display_name))
+                        .map(|m| format!("{}{}", m.display_name, if space { " " } else { "" }))
                         .unwrap_or_default();
                     open_group = Some(href.clone());
                     anchors.push(true);
@@ -6777,6 +6782,20 @@ mod quote_tests {
             ["OST Test Team"],
             "{html}"
         );
+        // Part of a word bold: that word comes in two runs with nothing
+        // between them, and stays one word.
+        let part = format!(
+            r#"<p><a href="mention-team:{team}#e1">O</a><a href="mention-team:{team}#e1"><b>ST</b></a>&nbsp;<a href="mention-team:{team}#e1">Test</a>&nbsp;<a href="mention-team:{team}#e1">Team</a></p>"#
+        );
+        let (html, m) = teams_html_and_mentions(&part);
+        assert_eq!(
+            m.iter()
+                .map(|m| m.display_name.as_str())
+                .collect::<Vec<_>>(),
+            ["OST Test Team"],
+            "{html}"
+        );
+        assert!(html.contains(">OST Test Team</span>"), "{html}");
         let (html, m) = teams_html_and_mentions(&format!(
             r#"<p><a href="mention-team:{team}">OST Test Team</a>&nbsp;x</p>"#
         ));

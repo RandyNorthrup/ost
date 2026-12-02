@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-01T20:44:00Z'
-updated_date: '2026-12-02T00:31:00Z'
+updated_date: '2026-12-02T00:42:00Z'
 labels:
   - channels
 dependencies: []
@@ -74,6 +74,8 @@ Built so far: whole-name team, channel and tag mentions (TASK-0416, ComposeBox.i
   - Teams sent "itemid":"0", a string, for the person, as it does for teams, channels and tags. So a string itemid for every mention type is right.
   - docs/spec/messages-and-composer.md said a number, taken from an OST-sent message. The spec line is now corrected.
   - The same capture shows that Teams 26304 also wraps a person's words in the read-only wrapper and sends them as one mention ("OST Test 3"). OST still sends a person as one span per word. That is outside this task's criteria and touches status notes (presence::note_html), so it is follow-up TASK-0435.
+
+- Codex review on #145 (second finding): a word with only part of it formatted comes in two adjacent runs with nothing between them, and the join put a space there ("O ST"). The join now adds a space only where the words had one (spaces_between), with a unit test.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
