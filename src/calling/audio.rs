@@ -337,12 +337,11 @@ fn open_chosen_input(
     let (config, format, device_rate) = pick_capture_config(&device, rate)?;
     let channels = usize::from(config.channels.max(1));
     // Mono 16-bit at `rate`, whatever the device gives.
-    let deliver = move |mono: Vec<i16>| {
-        if device_rate == rate {
-            sink(&mono);
-        } else {
-            sink(&resample(&mono, device_rate, rate));
-        }
+    // (Resampled as one stream, so callbacks join without losing time.)
+    let mut resampler = (device_rate != rate).then(|| StreamResampler::new(device_rate, rate));
+    let deliver = move |mono: Vec<i16>| match resampler.as_mut() {
+        Some(r) => sink(&r.process(&mono)),
+        None => sink(&mono),
     };
     let built = match format {
         SampleFormat::I16 => build_mono_capture::<i16>(&device, config, channels, deliver),
@@ -436,6 +435,50 @@ const TARGET_RATE: u32 = 8000;
 // ---------------------------------------------------------------------------
 // Resampling helpers (public for testing)
 // ---------------------------------------------------------------------------
+
+/// Linear-interpolation resampling of a stream that arrives in blocks: the
+/// position between samples and the last sample carry over from one block
+/// to the next, so the output keeps the input's duration exactly (no
+/// rounding per block) and joins without a step.
+pub struct StreamResampler {
+    /// Input samples per output sample.
+    step: f64,
+    /// The next output's position in the coming block (-1 is the previous
+    /// block's last sample).
+    t: f64,
+    prev: Option<i16>,
+}
+
+impl StreamResampler {
+    pub fn new(src_rate: u32, dst_rate: u32) -> Self {
+        Self {
+            step: f64::from(src_rate.max(1)) / f64::from(dst_rate.max(1)),
+            t: 0.0,
+            prev: None,
+        }
+    }
+
+    pub fn process(&mut self, input: &[i16]) -> Vec<i16> {
+        let Some(&last) = input.last() else {
+            return Vec::new();
+        };
+        let prev = self.prev.unwrap_or(input[0]);
+        let at = |i: isize| if i < 0 { prev } else { input[i as usize] };
+        let n = input.len() as f64;
+        let mut out = Vec::with_capacity((n / self.step) as usize + 2);
+        while self.t < n - 1.0 {
+            let i = self.t.floor();
+            let frac = self.t - i;
+            let s0 = f64::from(at(i as isize));
+            let s1 = f64::from(at(i as isize + 1));
+            out.push((s0 + frac * (s1 - s0)).round() as i16);
+            self.t += self.step;
+        }
+        self.t -= n;
+        self.prev = Some(last);
+        out
+    }
+}
 
 /// Downsample from `src_rate` to `dst_rate` using simple linear interpolation.
 ///
@@ -1063,6 +1106,48 @@ fn rms_level(samples: &[i16]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_resampler_keeps_duration_across_blocks() {
+        // 10 s at 44.1 kHz in 512-sample callbacks comes out as 10 s at
+        // 48 kHz (per-block rounding would lose ~5 ms a second).
+        let mut r = StreamResampler::new(44_100, 48_000);
+        let block = [0i16; 512];
+        let mut produced = 0usize;
+        let mut fed = 0usize;
+        while fed < 441_000 {
+            produced += r.process(&block).len();
+            fed += block.len();
+        }
+        let want = fed as f64 * 48_000.0 / 44_100.0;
+        assert!(
+            (produced as f64 - want).abs() <= 2.0,
+            "{produced} vs {want}"
+        );
+    }
+
+    #[test]
+    fn stream_resampler_joins_blocks_smoothly() {
+        // A ramp split into odd-sized blocks resamples to a ramp: no step
+        // where blocks meet.
+        let ramp: Vec<i16> = (0..3000).map(|i| (i * 10) as i16).collect();
+        let mut r = StreamResampler::new(32_000, 48_000);
+        let mut out = Vec::new();
+        for chunk in ramp.chunks(97) {
+            out.extend(r.process(chunk));
+        }
+        for w in out.windows(2) {
+            let d = i32::from(w[1]) - i32::from(w[0]);
+            assert!((6..=7).contains(&d), "step {d}");
+        }
+        // Same rate: unchanged.
+        let mut same = StreamResampler::new(48_000, 48_000);
+        let mut out = Vec::new();
+        for chunk in ramp.chunks(97) {
+            out.extend(same.process(chunk));
+        }
+        assert_eq!(out.len(), ramp.len() - 1);
+    }
 
     #[test]
     fn test_resample_identity() {
