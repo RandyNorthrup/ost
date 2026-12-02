@@ -5,11 +5,17 @@ Source: https://github.com/RandyNorthrup/ost
 
 Files: *
 Copyright: 2026 Randy Northrup
-           2026 the eisbaw/ost authors (the terminal client OST grew from)
+           2026 Mark Ruvald Pedersen and the other eisbaw/ost authors
+           (https://github.com/eisbaw/ost, the terminal client OST grew from)
+           OST's contributors (https://github.com/RandyNorthrup/ost/graphs/contributors)
 License: MIT
-Comment: The bundled fonts, icons, sounds and other assets, and the Rust
- crates compiled in, are listed with their licenses in
- /usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md.
+Comment: The Rust crates compiled into each binary, with their copyright
+ notices and license texts, are in /usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md
+ (ost-desktop) and /usr/share/doc/teams-cli/THIRD-PARTY-NOTICES.md
+ (teams-cli). The former also covers the bundled fonts, icons, sounds and
+ other assets, the JavaScript and model compiled in, and Qt, which these
+ packages use from the distribution (LGPL-3.0, its text included there).
+ OST is not affiliated with or endorsed by Microsoft.
 
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy

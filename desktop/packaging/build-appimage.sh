@@ -137,6 +137,79 @@ for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
 install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml" \
   AppDir/usr/share/metainfo/io.github.RandyNorthrup.ost.metainfo.xml
 
+# Licences. OST's own and its third-party notices in usr/share/doc/ost; for
+# every bundled library (Qt is LGPL-3.0, FFmpeg LGPL/GPL, ...): its Ubuntu
+# package's copyright file in usr/share/doc/<package>/copyright, the
+# licence texts those files refer to in usr/share/common-licenses, and
+# BUNDLED-LIBRARIES.md, which names each library's package, version and
+# source package (the corresponding source).
+D=AppDir/usr/share/doc/ost
+install -Dm644 "$SRC/LICENSE" "$D/LICENSE"
+install -Dm644 "$SRC/desktop/THIRD-PARTY-NOTICES.md" "$D/THIRD-PARTY-NOTICES.md"
+install -Dm644 "$SRC/THIRD-PARTY-NOTICES-teams-cli.md" "$D/THIRD-PARTY-NOTICES-teams-cli.md"
+pkgs=$(mktemp)
+# Every bundled file (not OST's own binaries or the desktop entry, icon and
+# metainfo), keyed as the system has it: a library by its name, Qt's
+# plugins, QML modules, libexec, resources and translations by their path
+# under qt6/ (usr/plugins/x/y.so is /usr/lib/<arch>/qt6/plugins/x/y.so).
+(cd AppDir/usr && find . -path ./bin -prune -o -path ./share -prune -o -type f -print) | sed 's|^\./||' \
+  | sort > "$pkgs.files"
+# The package each one came from, from dpkg's file lists.
+for l in /var/lib/dpkg/info/*.list; do
+  p=$(basename "$l" .list)
+  sed "s|^|${p%%:*} |" "$l"
+done | awk -v files="$pkgs.files" '
+  BEGIN { while ((getline f < files) > 0) want[f ~ /^lib\// ? substr(f, 5) : f] = f }
+  {
+    path = $2; n = split(path, part, "/"); base = part[n]
+    key = ""
+    if (path ~ /\/lib\// && (base in want)) key = base
+    else if ((i = index(path, "/qt6/")) > 0) { rest = substr(path, i + 5); if (rest in want) key = rest }
+    if (key != "" && !(key in found)) { found[key] = $1; print $1, want[key] }
+  }
+  END { for (k in want) if (!(k in found)) print "-", want[k] }' | sort -u > "$pkgs"
+grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
+[ -s "$pkgs.names" ] || { echo "error: found no package for the bundled libraries" >&2; exit 1; }
+{
+  echo "# Libraries bundled in OST $V's AppImage"
+  echo
+  echo "Unmodified Ubuntu 26.04 builds, linked dynamically. Each package's"
+  echo "copyright and licence terms are in usr/share/doc/<package>/copyright"
+  echo "(the licence texts they refer to are in usr/share/common-licenses)."
+  echo "The complete corresponding source of each is its Ubuntu source package"
+  echo "at that version: \`apt-get source <source package>=<source version>\`, or"
+  echo "https://launchpad.net/ubuntu/+source/<source package>/<source version>."
+  echo "On request, for at least three years after this release, the OST project"
+  echo "also provides it: open an issue at https://github.com/RandyNorthrup/ost/issues."
+  echo "How to run OST with your own build of one of them: THIRD-PARTY-NOTICES.md,"
+  echo "\"Qt and the other libraries OST runs on\"."
+  echo
+  echo "| Package | Version | Source package | Source version | Files |"
+  echo "|---|---|---|---|---|"
+  while read -r p; do
+    info=$(dpkg-query -W -f='${Version}|${source:Package}|${source:Version}' "$p" | head -n 1)
+    # Its files in the AppImage (paths under usr/), the first eight named.
+    files=$(awk -v p="$p" '$1 == p { n++; if (n <= 8) { printf "%s%s", sep, $2; sep = ", " } }
+                           END { if (n > 8) printf " and %d more", n - 8 }' "$pkgs")
+    echo "| $p | $(echo "$info" | cut -d'|' -f1) | $(echo "$info" | cut -d'|' -f2) | $(echo "$info" | cut -d'|' -f3) | $files |"
+    c=/usr/share/doc/$p/copyright
+    [ -f "$c" ] || { echo "error: $p has no $c" >&2; exit 1; }
+    install -Dm644 "$(readlink -f "$c")" "AppDir/usr/share/doc/$p/copyright"
+  done < "$pkgs.names"
+  if grep -q '^- ' "$pkgs"; then
+    echo
+    echo "Files no Ubuntu package lists under that name (generated while the"
+    echo "AppImage was built, such as Qt's plugin caches):"
+    echo
+    sed -n 's/^- /- usr\//p' "$pkgs"
+  fi
+} > "$D/BUNDLED-LIBRARIES.md"
+grep -ho '/usr/share/common-licenses/[A-Za-z0-9.+_-]*' AppDir/usr/share/doc/*/copyright | sed 's/[.]$//' | sort -u | while read -r l; do
+  if [ -f "$l" ]; then install -Dm644 "$l" "AppDir$l"; fi
+done
+echo "bundled libraries: $(wc -l < "$pkgs.names") packages; $(grep -c '^- ' "$pkgs" || true) files not from a package"
+rm -f "$pkgs" "$pkgs.files" "$pkgs.names"
+
 # AppRun: OST, or teams-cli ("<AppImage> teams-cli …", or the AppImage
 # linked as teams-cli).
 rm -f AppDir/AppRun

@@ -39,11 +39,18 @@ override_dh_auto_install:
 	install -Dm755 $(PKG)/install-hfp-calls.sh debian/ost-desktop/usr/share/ost-desktop/install-hfp-calls.sh
 	install -Dm644 $(PKG)/ost-hfp-calls.dbus.conf debian/ost-desktop/usr/share/ost-desktop/ost-hfp-calls.dbus.conf
 	install -Dm644 $(PKG)/ost-hfp-calls.wireplumber.conf debian/ost-desktop/usr/share/ost-desktop/ost-hfp-calls.wireplumber.conf
+	install -Dm644 LICENSE debian/ost-desktop/usr/share/doc/ost-desktop/LICENSE
 	install -Dm644 desktop/THIRD-PARTY-NOTICES.md debian/ost-desktop/usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md
 	install -Dm755 $(REL)/teams-cli debian/teams-cli/usr/bin/teams-cli
+	install -Dm644 LICENSE debian/teams-cli/usr/share/doc/teams-cli/LICENSE
+	install -Dm644 THIRD-PARTY-NOTICES-teams-cli.md debian/teams-cli/usr/share/doc/teams-cli/THIRD-PARTY-NOTICES.md
 
 override_dh_installdocs:
 	dh_installdocs README.md
+
+# The notices stay readable where debian/copyright points (not .md.gz).
+override_dh_compress:
+	dh_compress -X.md
 
 # The binaries are large; no -dbgsym packages and no DWARF compression pass.
 override_dh_strip:

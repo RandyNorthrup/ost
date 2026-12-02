@@ -88,7 +88,7 @@ Suggests:       teams-cli
 %description
 Native Linux desktop client for Microsoft Teams: chat, channels, calls and
 meetings, calendar and files, built in Rust and Qt Quick. Unofficial, not
-affiliated with Microsoft.
+affiliated with or endorsed by Microsoft.
 
 OST looks and works like the Teams desktop app; only the name and the logo
 differ. Sign in with your own Microsoft work or school account.
@@ -103,7 +103,7 @@ Recommends:     pipewire
 %description -n teams-cli
 teams-cli is OST's terminal client for Microsoft Teams: chats, channels and
 calls in a text interface, and command-line tools. Unofficial, not affiliated
-with Microsoft.
+with or endorsed by Microsoft.
 
 %prep
 %autosetup -n ost-%{version}
@@ -127,8 +127,8 @@ install -Dm644 $P/ost-hfp-calls.dbus.conf %{buildroot}%{_datadir}/ost-desktop/os
 install -Dm644 $P/ost-hfp-calls.wireplumber.conf %{buildroot}%{_datadir}/ost-desktop/ost-hfp-calls.wireplumber.conf
 
 %files
-%license LICENSE
-%doc README.md desktop/THIRD-PARTY-NOTICES.md
+%license LICENSE desktop/THIRD-PARTY-NOTICES.md
+%doc README.md
 %{_bindir}/ost-desktop
 %{_datadir}/applications/%{appid}.desktop
 %{_datadir}/icons/hicolor/256x256/apps/%{appid}.png
@@ -137,5 +137,5 @@ install -Dm644 $P/ost-hfp-calls.wireplumber.conf %{buildroot}%{_datadir}/ost-des
 %{_datadir}/ost-desktop/
 
 %files -n teams-cli
-%license LICENSE
+%license LICENSE THIRD-PARTY-NOTICES-teams-cli.md
 %{_bindir}/teams-cli

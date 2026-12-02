@@ -1,0 +1,97 @@
+#!/bin/sh
+# Check that every release package carries OST's licence and third-party
+# notices, and list the licence files each one holds (the release
+# workflow runs it on all the files it is about to publish):
+#
+#   sh desktop/packaging/check-package-licenses.sh <dir>
+#
+# <dir> holds the .debs, .rpms, AppImage and tarball (the Flatpak is
+# checked in its own job, where flatpak can install the bundle). Needs
+# dpkg-deb, rpm2cpio and cpio. Fails if any package misses a file.
+set -eu
+DIR=$(cd "$1" && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+fail=0
+seen=0
+
+# need <package file> <unpacked root> <path>...: each path must be a
+# non-empty file.
+need() {
+  name=$1 root=$2
+  shift 2
+  for p in "$@"; do
+    if [ -s "$root/$p" ]; then
+      echo "  ok  $p"
+    else
+      echo "::error::$name has no $p"
+      fail=1
+    fi
+  done
+}
+
+# list <unpacked root>: the licence files in it.
+list() {
+  (cd "$1" && find . \( -path '*/share/doc/*' -o -path '*/share/licenses/*' -o -path '*/common-licenses/*' \
+                        -o -iname 'LICENSE*' -o -iname '*NOTICE*' -o -iname 'BUNDLED-LIBRARIES*' \) \
+                     \( -type f -o -type l \) | sed 's|^\./|  |' | sort)
+}
+
+for f in "$DIR"/*; do
+  b=$(basename "$f")
+  r="$T/$b.d"
+  mkdir -p "$r"
+  case "$b" in
+    ost-desktop_*.deb)
+      dpkg-deb -x "$f" "$r"
+      echo "== $b"
+      need "$b" "$r" usr/share/doc/ost-desktop/copyright usr/share/doc/ost-desktop/LICENSE \
+        usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md ;;
+    teams-cli_*.deb)
+      dpkg-deb -x "$f" "$r"
+      echo "== $b"
+      need "$b" "$r" usr/share/doc/teams-cli/copyright usr/share/doc/teams-cli/LICENSE \
+        usr/share/doc/teams-cli/THIRD-PARTY-NOTICES.md ;;
+    ost-desktop-*.rpm)
+      (cd "$r" && rpm2cpio "$f" | cpio -idm --quiet)
+      echo "== $b"
+      need "$b" "$r" usr/share/licenses/ost-desktop/LICENSE usr/share/licenses/ost-desktop/THIRD-PARTY-NOTICES.md ;;
+    teams-cli-*.rpm)
+      (cd "$r" && rpm2cpio "$f" | cpio -idm --quiet)
+      echo "== $b"
+      need "$b" "$r" usr/share/licenses/teams-cli/LICENSE usr/share/licenses/teams-cli/THIRD-PARTY-NOTICES-teams-cli.md ;;
+    *.AppImage)
+      (cd "$r" && "$f" --appimage-extract >/dev/null)
+      r="$r/squashfs-root"
+      echo "== $b"
+      need "$b" "$r" usr/share/doc/ost/LICENSE usr/share/doc/ost/THIRD-PARTY-NOTICES.md \
+        usr/share/doc/ost/THIRD-PARTY-NOTICES-teams-cli.md usr/share/doc/ost/BUNDLED-LIBRARIES.md
+      # Every package BUNDLED-LIBRARIES.md names has its copyright file.
+      for p in $(sed -n 's/^| \([a-z0-9][a-z0-9.+-]*\) | .*/\1/p' "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md" | grep -v '^Package$'); do
+        [ -s "$r/usr/share/doc/$p/copyright" ] || { echo "::error::$b has no usr/share/doc/$p/copyright"; fail=1; }
+      done
+      echo "  $(ls "$r/usr/share/doc" | grep -vc '^ost$') bundled packages' copyright files"
+      # Qt is linked as shared libraries, not compiled in.
+      if readelf -d "$r/usr/bin/ost-desktop" | grep -q 'NEEDED.*libQt6Core\.so\.6'; then
+        echo "  ok  ost-desktop links libQt6Core.so.6 dynamically"
+      else
+        echo "::error::$b: ost-desktop doesn't link Qt dynamically"
+        fail=1
+      fi ;;
+    *.tar.gz)
+      tar -xzf "$f" -C "$r"
+      d=$(ls "$r")
+      echo "== $b"
+      need "$b" "$r/$d" LICENSE THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES-teams-cli.md BUNDLED-LIBRARIES.md
+      # The AppImage inside is checked like the one beside it.
+      r="$r/$d" ;;
+    *) rm -rf "$r"; continue ;;
+  esac
+  seen=$((seen + 1))
+  echo "  licence files:"
+  list "$r" | grep -vE '/share/doc/[^/]+/copyright$' || true
+  rm -rf "$T/$b.d"
+done
+[ "$seen" -gt 0 ] || { echo "::error::no packages in $DIR"; exit 1; }
+[ "$fail" = 0 ] || exit 1
+echo "all $seen packages carry LICENSE and the third-party notices"

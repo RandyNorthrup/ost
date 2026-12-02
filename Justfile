@@ -28,9 +28,14 @@ build-full:
 
 # --- Quality ---
 
-# Regenerate desktop/THIRD-PARTY-NOTICES.md (Settings ▸ About ▸ Third party notice) after changing dependencies
+# Regenerate the third-party notices (desktop/THIRD-PARTY-NOTICES.md, shown in Settings ▸ About ▸ Third party notice,
+# and THIRD-PARTY-NOTICES-teams-cli.md) after changing dependencies or assets; needs cargo-about 0.9.3
 notices:
     python3 desktop/third_party_notices.py
+
+# Fail if the third-party notices are out of date (as CI does)
+notices-check:
+    python3 desktop/third_party_notices.py --check
 
 # Run clippy lints (as CI does)
 lint:

@@ -5,8 +5,9 @@
 // (res.cdn.office.net), loaded at run time as Teams loads it.
 //
 // Rebuild fluid-loader.js (outside the repo's build; node 20+):
-//   npm ci && npm run build
-// Its third-party licences are listed in desktop/THIRD-PARTY-NOTICES.md.
+//   npm ci && npm run build && python3 third_party_licenses.py
+// Its packages' licence texts are in THIRD-PARTY-LICENSES.md (that script
+// writes it), which desktop/THIRD-PARTY-NOTICES.md includes (just notices).
 export { Loader } from "@fluidframework/container-loader/internal";
 export { DependencyContainer } from "@fluidframework/synthesize/internal";
 export { OdspDriverUrlResolverForShareLink } from "./node_modules/@fluidframework/odsp-driver/lib/odspDriverUrlResolverForShareLink.js";

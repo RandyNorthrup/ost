@@ -60,8 +60,11 @@ work account or other people's chats.
 - Don't commit secrets, tokens, logs with personal data, Microsoft's
   translated strings (OST downloads them at run time) or large binaries such
   as models (download them on first use with a pinned SHA-256).
-- After changing dependencies, regenerate the third-party notices with
-  `just notices`.
+- After changing dependencies (Cargo.lock) or bundled assets, regenerate
+  the third-party notices with `just notices` (needs
+  `cargo install --locked cargo-about@0.9.3`) and commit them; CI fails
+  when they're out of date. A new asset needs its row in
+  `desktop/assets/NOTICE.md` first.
 
 ## How features are matched to Teams
 
