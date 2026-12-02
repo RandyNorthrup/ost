@@ -199,7 +199,7 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
   if grep -q '^- ' "$pkgs"; then
     echo
     echo "Files no Ubuntu package lists under that name (generated while the"
-    echo "AppImage was built, such as Qt's plugin caches):"
+    echo "AppImage was built, such as linuxdeploy's qt.conf):"
     echo
     sed -n 's/^- /- usr\//p' "$pkgs"
   fi
