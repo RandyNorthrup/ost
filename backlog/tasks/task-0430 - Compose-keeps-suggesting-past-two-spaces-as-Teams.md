@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-01T22:26:00Z'
-updated_date: '2026-12-02T02:49:00Z'
+updated_date: '2026-12-02T04:19:00Z'
 labels:
   - channels
 dependencies: []
@@ -60,6 +60,10 @@ Built so far: the @ query rule from the first @mentions work (39540cdb): ends at
   - Rerun: open or closed after every key matched Teams for "@OST test channel 2 xy" (open through "…2 x", closed at "xy"), "@" + 14 z (closed from the 13th z), "@zz zz zz" (closed from "@zz zz z") and "x (@OST a@O" (opens at "(@", still open at "a@O").
   - Row counts differ a little ("@O": Teams 11, OST 10), which comes from the people list and is outside this task.
 - --word-mention-test --post: "@OST test channel 2" (three spaces) found and picked OST test channel 2. The post reached Teams with that mention, and the run deleted it.
+
+- Codex review on #148: while the channel roster's answer was still on its way, only the fixed rows showed, so a long query turned add-people mode off and the next key closed the picker even when the person existed. Now only an answer for the current query can turn the mode off, and the roster's or directory's answer re-evaluates the picker (showMentionRows), opening it again when the answer has a match (718a45ad).
+
+- After the fix, --mention-query-test on testpc1 (718a45ad's harness build) gave the same open/closed sequence as Teams for all four queries, with no QML errors.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
