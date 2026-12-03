@@ -4,11 +4,11 @@ title: >-
   Review fixes: native/C++ and video hardening (clip recorder teardown,
   FFmpeg/NV12 checked math, banner, richtext code blocks, vfxplayer bitstream,
   video paint/soften/screencast perf)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T06:58:00Z'
-updated_date: '2026-12-03T08:35:00Z'
+updated_date: '2026-12-03T11:00:00Z'
 labels: []
 dependencies: []
 ---
@@ -21,15 +21,15 @@ Batch Q9 of the external review fixes (overall-verified batch 12, security M-05/
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 ClipRecording disconnects recorder signals in its destructor, connects them queued, and emits stopped/failed queued (C3, H-11)
-- [ ] #2 clipedit.cpp null-checks every FFmpeg allocation and caps the EAGAIN loop: try the other sink once, then fail (C4b, L-03, C-8)
-- [ ] #3 native.cpp banner null-checks and skips on Wayland (H14a)
-- [ ] #4 cameo height clamped with usize math (H14c); NV12 sizes use checked_mul with an 8192 cap in vfx lib/avatar and desktop video_effects/avatars (H14d)
-- [ ] #5 richtext: a code block followed by a table no longer duplicates the first cell (M4a); code-block lang is allow-listed and JSON built with QJsonObject (M4b)
-- [ ] #6 apm.cpp allocates with nothrow (L1c); vfxplayer checks allocations and rejects 1-bit bitstream formats (L1d, M-05)
-- [ ] #7 main.rs set_var runs before the listener thread starts; lipsync uses .first() (M-05)
-- [ ] #8 video_item paints from a borrowed QImage without a per-paint clone; clipframes checks ready before the 33 ms copy; soften reuses its buffer and the background cache is keyed by Arc; screencast rate-limits before converting (perf B5)
-- [ ] #9 Tests cover the checked math, richtext code-block-then-table, vfxplayer bitstream reject and C++ behaviour through Rust FFI tests
+- [x] #1 ClipRecording disconnects recorder signals in its destructor, connects them queued, and emits stopped/failed queued (C3, H-11)
+- [x] #2 clipedit.cpp null-checks every FFmpeg allocation and caps the EAGAIN loop: try the other sink once, then fail (C4b, L-03, C-8)
+- [x] #3 native.cpp banner null-checks and skips on Wayland (H14a)
+- [x] #4 cameo height clamped with usize math (H14c); NV12 sizes use checked_mul with an 8192 cap in vfx lib/avatar and desktop video_effects/avatars (H14d)
+- [x] #5 richtext: a code block followed by a table no longer duplicates the first cell (M4a); code-block lang is allow-listed and JSON built with QJsonObject (M4b)
+- [x] #6 apm.cpp allocates with nothrow (L1c); vfxplayer checks allocations and rejects 1-bit bitstream formats (L1d, M-05)
+- [x] #7 main.rs set_var runs before the listener thread starts; lipsync uses .first() (M-05)
+- [x] #8 video_item paints from a borrowed QImage without a per-paint clone; clipframes checks ready before the 33 ms copy; soften reuses its buffer and the background cache is keyed by Arc; screencast rate-limits before converting (perf B5)
+- [x] #9 Tests cover the checked math, richtext code-block-then-table, vfxplayer bitstream reject and C++ behaviour through Rust FFI tests
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +58,27 @@ Re-checked on main ca0c5e7e; every item still present.
 - M-05: QML_XHR/QTWEBENGINE set_var moved before hand_over_to_running_instance (listener thread); tract out[0] -> .first() in avatar (lip-sync lock), segmentation, sign detection, voice isolation.
 - Perf: VideoFrame paints via ost_paint_rgba (native.cpp) from a QImage borrowing the frame (no per-paint clone); soften keeps its integral-image buffer (Processor.soften_sum); background cache holds the Arc (Arc::ptr_eq, no raw-pointer key, unsafe Send impl removed); screencast take_frame() drops frames under 26 ms apart before to_i420.
 - Tests: yuv420_len, soften buffer reuse across sizes, avatars/video_effects size refusal, vfxplayer PGM plays / PBM (monowhite) refused via FFI, richtext code-then-table and lang allow-list via ost_rich_blocks_to_html (offscreen QGuiApplication), cameo fit/compose, screencast frame gate, clip render of a lavfi test pattern + broken graph error via FFI.
+
+- Codex P2 (PR #179): after a switch to the other stream, an EOF there left the switch flag set; the flag is now consumed each turn (c85d16f1).
+- CI on c85d16f1: Build and test (incl. the offscreen richtext FFI test, vfxplayer, clip render) and Clippy green; Codex clean.
+- Not live-checked: the clip recorder queued signals / ready gate (no harness for the recorder; behaviour covered by code review and the FFI tests of the parts it uses).
+
+- screencast gate test and `clippy --features audio,screencast --lib` run on linuxlt: 3/3 passed, clean.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Review batch Q9 (native C++ and video), PR #179.
+
+- Clip recorder: teardown disconnects first; recorder signals queued (no re-entrant &mut into the item); no frame copy while the encoder is full.
+- clipedit: every FFmpeg allocation checked; EAGAIN tries the other sink once, then fails.
+- native.cpp banner/toolbar: null checks, Wayland-only layer-shell anchoring.
+- Checked sizes: ost_vfx::yuv420_len (checked_mul, 8192 cap) at all four NV12 sites; cameo size clamped with usize math.
+- richtext: code block then table no longer repeats the first cell; code languages allow-listed; state/regions JSON built with QJsonObject.
+- apm/vfxplayer: nothrow + checked allocations; 1-bit bitstream backgrounds refused.
+- main.rs set_var before the instance listener thread; tract outputs via .first().
+- Perf: VideoFrame paints from a borrowed QImage (no per-paint clone); soften reuses its sums; background cache keyed by Arc; screencast drops frames before converting.
+
+Tests: vfx size/soften, avatars/video_effects size refusal, vfxplayer PGM/PBM via FFI, richtext via ost_rich_blocks_to_html (offscreen app), clip render via FFI, cameo fit/compose, screencast gate.
+<!-- SECTION:FINAL_SUMMARY:END -->
