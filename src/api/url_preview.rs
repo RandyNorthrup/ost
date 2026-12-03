@@ -144,7 +144,9 @@ fn query_url(url: &str) -> String {
 /// `urlpV2`, only the older `urlp` (`https://urlp.asm.skype.com`), which
 /// Teams free uses as its preview service.
 pub async fn fetch(client: &TeamsClient, url: &str) -> Result<Option<UrlPreview>> {
-    if excluded(url) {
+    // (An optional connected experience the organization's policy may turn
+    // off.)
+    if excluded(url) || !crate::policy::current().connected_experiences_allowed() {
         return Ok(None);
     }
     let base = client

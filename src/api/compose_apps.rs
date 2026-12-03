@@ -153,6 +153,9 @@ pub async fn installed(client: &TeamsClient, conversation: &str) -> Result<Vec<V
             .unwrap_or_default();
         out.extend(defs.iter().filter_map(compose_entry));
     }
+    // Apps the organization's policy blocks aren't offered.
+    let policy = crate::policy::current();
+    out.retain(|a| policy.app_allowed(a["id"].as_str().unwrap_or_default(), false));
     let mru = super::tab_add::apps_usage(client).await;
     sort_recent(&mut out, &mru);
     Ok(out)
@@ -185,7 +188,7 @@ pub async fn suggested(client: &TeamsClient, conversation: &str) -> Result<Vec<V
         .iter()
         .filter(|d| {
             let id = d.get("id").and_then(Value::as_str).unwrap_or_default().to_lowercase();
-            !have.contains(&id)
+            !have.contains(&id) && crate::policy::current().app_allowed(&id, false)
         })
         .filter_map(|d| {
             compose_entry(d)?;
@@ -433,6 +436,10 @@ pub async fn invoke(
     conversation: &str,
 ) -> Result<Value> {
     anyhow::ensure!(plain_bot(bot), "Not an app");
+    anyhow::ensure!(
+        crate::policy::current().app_allowed(app_id, false),
+        "This app is blocked by your organization"
+    );
     anyhow::ensure!(
         matches!(
             kind,
