@@ -318,7 +318,7 @@ Popup {
     EmojiPanel {
         id: emojiPanel
         visible: root.tab === "emoji"
-        active: root.opened
+        active: root.visible
         compose: true
         customSection: true
         y: 52.7; width: root.width; height: 432.3

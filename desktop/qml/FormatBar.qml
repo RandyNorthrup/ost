@@ -183,8 +183,11 @@ Item {
         parent: Overlay.overlay
         width: 247; padding: 0
         height: Math.min(306, menuCol.height + 16)
+        // (Its rows are made the first time it shows: TASK-0484.)
+        property bool built: false
         // Measured: its left at the button's, its bottom at the button's top.
         function show() {
+            built = true
             const p = moreBtn.mapToItem(Overlay.overlay, 0, 0)
             x = Math.max(8, Math.min(Overlay.overlay.width - width - 8, p.x))
             y = Math.max(8, p.y - height)
@@ -198,7 +201,7 @@ Item {
                 id: menuCol
                 width: 247
                 Repeater {
-                    model: root.layout.over
+                    model: overflow.built ? root.layout.over : []
                     Column {
                         id: grp
                         required property var modelData
@@ -299,7 +302,7 @@ Item {
         Grid {
             x: 16.67; y: 36.67; columns: 7
             Repeater {
-                model: 35
+                model: tableGrid.visible ? 35 : 0
                 Rectangle {
                     required property int index
                     readonly property int c: index % 7 + 1
@@ -348,7 +351,7 @@ Item {
             Accessible.name: colors.highlight ? qsTr("No highlight") : qsTr("Automatic")
         }
         Repeater {
-            model: colors.swatches
+            model: colors.visible ? colors.swatches : []
             Rectangle {
                 required property var modelData
                 required property int index
@@ -379,7 +382,7 @@ Item {
         }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         Repeater {
-            model: [[qsTr("Large"), "24"], [qsTr("Medium"), ""], [qsTr("Small"), "13"]]
+            model: !sizes.visible ? [] : [[qsTr("Large"), "24"], [qsTr("Medium"), ""], [qsTr("Small"), "13"]]
             Rectangle {
                 id: hcFill2
                 required property var modelData
@@ -411,7 +414,7 @@ Item {
         }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         Repeater {
-            model: [{ t: qsTr("Heading 1"), l: 1, s: 18, w: Font.Light, y: 10.7, h: 33 }, { t: qsTr("Heading 2"), l: 2, s: 14, w: Font.Bold, y: 47.7, h: 28 },
+            model: !styles.visible ? [] : [{ t: qsTr("Heading 1"), l: 1, s: 18, w: Font.Light, y: 10.7, h: 33 }, { t: qsTr("Heading 2"), l: 2, s: 14, w: Font.Bold, y: 47.7, h: 28 },
                     { t: qsTr("Heading 3"), l: 3, s: 12, w: Font.Bold, y: 79.7, h: 28 }, { t: qsTr("Paragraph"), l: 0, s: 14, w: Font.Normal, y: 111.7, h: 28 }]
             Rectangle {
                 id: hcFill3

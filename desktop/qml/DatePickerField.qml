@@ -79,110 +79,118 @@ Item {
         onAboutToShow: { year = root.date.getFullYear(); month = root.date.getMonth(); years = false }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
 
-        // Day picker.
-        Item {
-            x: 0.67; y: 0.67; width: 220; height: 241
-            Text { x: 22; y: 16.7; height: 18.7; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.monthNames[popup.month] + " " + popup.year; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            NavButton { x: 152; y: 12; icon: "arrow-up-16"; enabled: root.monthInRange(popup.month === 0 ? popup.year - 1 : popup.year, (popup.month + 11) % 12); label: qsTr("Go to previous month")
-                onClicked: { if (popup.month === 0) { popup.month = 11; popup.year-- } else popup.month-- } }
-            NavButton { x: 180; y: 12; icon: "arrow-down-16"; enabled: root.monthInRange(popup.month === 11 ? popup.year + 1 : popup.year, (popup.month + 1) % 12); label: qsTr("Go to next month")
-                onClicked: { if (popup.month === 11) { popup.month = 0; popup.year++ } else popup.month++ } }
-            Repeater {
-                model: [0, 1, 2, 3, 4, 5, 6].map(d => Qt.locale().standaloneDayName(d, Locale.NarrowFormat))
-                Text { required property string modelData; required property int index; x: 12 + 28 * index; y: 44; width: 28; height: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-            }
-            Repeater {
-                // The weeks that hold this month's days, from Sunday.
-                model: {
-                    const first = new Date(popup.year, popup.month, 1)
-                    const start = new Date(popup.year, popup.month, 1 - first.getDay())
-                    const days = new Date(popup.year, popup.month + 1, 0).getDate()
-                    const weeks = Math.ceil((first.getDay() + days) / 7)
-                    const out = []
-                    for (let i = 0; i < weeks * 7; i++) out.push(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
-                    return out
-                }
-                Rectangle {
-                    id: day
-                    required property var modelData
-                    required property int index
-                    readonly property bool usable: root.inRange(modelData)
-                    readonly property bool today: root.sameDay(modelData, new Date())
-                    readonly property bool chosen: root.sameDay(modelData, root.date)
-                    x: 14 + 28 * (index % 7); y: 70 + 28 * Math.floor(index / 7); width: 24; height: 24; radius: 4
-                    color: chosen ? theme.pick("#DCE0FA", "#2F2F4A", "#000000") : dayHover.hovered && usable ? theme.menuHover : "transparent"
-                    border.color: chosen ? theme.brand : "transparent"; border.width: chosen ? 0.67 : 0
-                    Rectangle { id: hcFill1; visible: day.today; anchors.centerIn: parent; width: 20; height: 20; radius: 10; color: theme.brand }
-                    Text {
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: day.modelData.getDate()
-                        font.family: theme.font; font.pixelSize: 12; font.weight: day.today ? Font.DemiBold : Font.Normal
-                        color: theme.onFill([hcFill1, day], day.today ? "white" : !day.usable ? theme.disabled : day.modelData.getMonth() !== popup.month ? theme.pick("#707070", "#ADADAD", "#FFFFFF") : theme.text)
+        // The pickers are made while the popup shows (TASK-0484: ~200 of
+        // these fields, each with a month of day cells, slowed start-up).
+        Loader {
+            anchors.fill: parent
+            active: popup.visible
+            sourceComponent: Item {
+                // Day picker.
+                Item {
+                    x: 0.67; y: 0.67; width: 220; height: 241
+                    Text { x: 22; y: 16.7; height: 18.7; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.monthNames[popup.month] + " " + popup.year; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    NavButton { x: 152; y: 12; icon: "arrow-up-16"; enabled: root.monthInRange(popup.month === 0 ? popup.year - 1 : popup.year, (popup.month + 11) % 12); label: qsTr("Go to previous month")
+                        onClicked: { if (popup.month === 0) { popup.month = 11; popup.year-- } else popup.month-- } }
+                    NavButton { x: 180; y: 12; icon: "arrow-down-16"; enabled: root.monthInRange(popup.month === 11 ? popup.year + 1 : popup.year, (popup.month + 1) % 12); label: qsTr("Go to next month")
+                        onClicked: { if (popup.month === 11) { popup.month = 0; popup.year++ } else popup.month++ } }
+                    Repeater {
+                        model: [0, 1, 2, 3, 4, 5, 6].map(d => Qt.locale().standaloneDayName(d, Locale.NarrowFormat))
+                        Text { required property string modelData; required property int index; x: 12 + 28 * index; y: 44; width: 28; height: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; color: theme.text }
                     }
-                    HoverHandler { id: dayHover; cursorShape: day.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: day.usable; onTapped: { root.picked(day.modelData); popup.close() } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: day.modelData.getDate() + ", " + root.monthNames[day.modelData.getMonth()] + ", " + day.modelData.getFullYear()
+                    Repeater {
+                        // The weeks that hold this month's days, from Sunday.
+                        model: {
+                            const first = new Date(popup.year, popup.month, 1)
+                            const start = new Date(popup.year, popup.month, 1 - first.getDay())
+                            const days = new Date(popup.year, popup.month + 1, 0).getDate()
+                            const weeks = Math.ceil((first.getDay() + days) / 7)
+                            const out = []
+                            for (let i = 0; i < weeks * 7; i++) out.push(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+                            return out
+                        }
+                        Rectangle {
+                            id: day
+                            required property var modelData
+                            required property int index
+                            readonly property bool usable: root.inRange(modelData)
+                            readonly property bool today: root.sameDay(modelData, new Date())
+                            readonly property bool chosen: root.sameDay(modelData, root.date)
+                            x: 14 + 28 * (index % 7); y: 70 + 28 * Math.floor(index / 7); width: 24; height: 24; radius: 4
+                            color: chosen ? theme.pick("#DCE0FA", "#2F2F4A", "#000000") : dayHover.hovered && usable ? theme.menuHover : "transparent"
+                            border.color: chosen ? theme.brand : "transparent"; border.width: chosen ? 0.67 : 0
+                            Rectangle { id: hcFill1; visible: day.today; anchors.centerIn: parent; width: 20; height: 20; radius: 10; color: theme.brand }
+                            Text {
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                text: day.modelData.getDate()
+                                font.family: theme.font; font.pixelSize: 12; font.weight: day.today ? Font.DemiBold : Font.Normal
+                                color: theme.onFill([hcFill1, day], day.today ? "white" : !day.usable ? theme.disabled : day.modelData.getMonth() !== popup.month ? theme.pick("#707070", "#ADADAD", "#FFFFFF") : theme.text)
+                            }
+                            HoverHandler { id: dayHover; cursorShape: day.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler { enabled: day.usable; onTapped: { root.picked(day.modelData); popup.close() } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: day.modelData.getDate() + ", " + root.monthNames[day.modelData.getMonth()] + ", " + day.modelData.getFullYear()
+                        }
+                    }
                 }
-            }
-        }
-        Rectangle { visible: root.monthPicker; x: 220.67; y: 0.67; width: 1; height: 241; color: theme.dividerSoft }
+                Rectangle { visible: root.monthPicker; x: 220.67; y: 0.67; width: 1; height: 241; color: theme.dividerSoft }
 
-        // Month picker (or the years).
-        Item {
-            visible: root.monthPicker
-            x: 0.67; y: 0.67; width: 440; height: 241
-            Rectangle {
-                id: hcFill2
-                x: 232.7; y: 12; width: 140; height: 28; radius: 4
-                color: yearHover.hovered && !popup.years ? theme.menuHover : "transparent"
-                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: popup.years ? (popup.year - popup.year % 10) + " - " + (popup.year - popup.year % 10 + 9) : popup.year; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
-                HoverHandler { id: yearHover; cursorShape: popup.years ? Qt.ArrowCursor : Qt.PointingHandCursor }
-                TapHandler { enabled: !popup.years; onTapped: popup.years = true }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("%1, change year").arg(popup.year)
-            }
-            NavButton { x: 372.7; y: 12; icon: "arrow-up-16"; label: popup.years ? qsTr("Previous decade") : qsTr("Go to previous year")
-                enabled: popup.years ? popup.year - popup.year % 10 - 1 >= root.minDate.getFullYear() : popup.year - 1 >= root.minDate.getFullYear()
-                onClicked: popup.year -= popup.years ? 10 : 1 }
-            NavButton { x: 400.7; y: 12; icon: "arrow-down-16"; label: popup.years ? qsTr("Next decade") : qsTr("Go to next year")
-                enabled: popup.years ? popup.year - popup.year % 10 + 10 <= root.maxDate.getFullYear() : popup.year + 1 <= root.maxDate.getFullYear()
-                onClicked: popup.year += popup.years ? 10 : 1 }
-            Repeater {
-                model: 12
-                Rectangle {
-                    id: cell
-                    required property int index
-                    readonly property int yearShown: popup.year - popup.year % 10 + index
-                    readonly property bool usable: popup.years ? yearShown >= root.minDate.getFullYear() && yearShown <= root.maxDate.getFullYear() : root.monthInRange(popup.year, index)
-                    visible: !popup.years || index < 10
-                    x: 232.7 + 52 * (index % 4); y: 44 + 56 * Math.floor(index / 4); width: 40; height: 40; radius: 4
-                    color: cellHover.hovered && usable ? theme.menuHover : "transparent"
-                    Text {
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: popup.years ? cell.yearShown : root.shortMonthNames[cell.index]
-                        font.family: theme.font; font.pixelSize: 12
-                        color: theme.onFill(cell, cell.usable ? theme.textStrong : theme.disabled)
+                // Month picker (or the years).
+                Item {
+                    visible: root.monthPicker
+                    x: 0.67; y: 0.67; width: 440; height: 241
+                    Rectangle {
+                        id: hcFill2
+                        x: 232.7; y: 12; width: 140; height: 28; radius: 4
+                        color: yearHover.hovered && !popup.years ? theme.menuHover : "transparent"
+                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: popup.years ? (popup.year - popup.year % 10) + " - " + (popup.year - popup.year % 10 + 9) : popup.year; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                        HoverHandler { id: yearHover; cursorShape: popup.years ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                        TapHandler { enabled: !popup.years; onTapped: popup.years = true }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("%1, change year").arg(popup.year)
                     }
-                    HoverHandler { id: cellHover; cursorShape: cell.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: cell.usable; onTapped: { if (popup.years) { popup.year = cell.yearShown; popup.years = false } else popup.month = cell.index } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: popup.years ? String(cell.yearShown) : root.monthNames[cell.index]
+                    NavButton { x: 372.7; y: 12; icon: "arrow-up-16"; label: popup.years ? qsTr("Previous decade") : qsTr("Go to previous year")
+                        enabled: popup.years ? popup.year - popup.year % 10 - 1 >= root.minDate.getFullYear() : popup.year - 1 >= root.minDate.getFullYear()
+                        onClicked: popup.year -= popup.years ? 10 : 1 }
+                    NavButton { x: 400.7; y: 12; icon: "arrow-down-16"; label: popup.years ? qsTr("Next decade") : qsTr("Go to next year")
+                        enabled: popup.years ? popup.year - popup.year % 10 + 10 <= root.maxDate.getFullYear() : popup.year + 1 <= root.maxDate.getFullYear()
+                        onClicked: popup.year += popup.years ? 10 : 1 }
+                    Repeater {
+                        model: 12
+                        Rectangle {
+                            id: cell
+                            required property int index
+                            readonly property int yearShown: popup.year - popup.year % 10 + index
+                            readonly property bool usable: popup.years ? yearShown >= root.minDate.getFullYear() && yearShown <= root.maxDate.getFullYear() : root.monthInRange(popup.year, index)
+                            visible: !popup.years || index < 10
+                            x: 232.7 + 52 * (index % 4); y: 44 + 56 * Math.floor(index / 4); width: 40; height: 40; radius: 4
+                            color: cellHover.hovered && usable ? theme.menuHover : "transparent"
+                            Text {
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                text: popup.years ? cell.yearShown : root.shortMonthNames[cell.index]
+                                font.family: theme.font; font.pixelSize: 12
+                                color: theme.onFill(cell, cell.usable ? theme.textStrong : theme.disabled)
+                            }
+                            HoverHandler { id: cellHover; cursorShape: cell.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler { enabled: cell.usable; onTapped: { if (popup.years) { popup.year = cell.yearShown; popup.years = false } else popup.month = cell.index } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: popup.years ? String(cell.yearShown) : root.monthNames[cell.index]
+                        }
+                    }
+                    Text {
+                        id: goToday
+                        readonly property bool usable: !(popup.year === new Date().getFullYear() && popup.month === new Date().getMonth()) || popup.years
+                        x: 353.6; y: 211; height: 30; verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Go to today")
+                        font.family: theme.font; font.pixelSize: 12
+                        color: usable ? theme.text : theme.disabled
+                        HoverHandler { cursorShape: goToday.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false } }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Go to today")
+                    }
                 }
-            }
-            Text {
-                id: goToday
-                readonly property bool usable: !(popup.year === new Date().getFullYear() && popup.month === new Date().getMonth()) || popup.years
-                x: 353.6; y: 211; height: 30; verticalAlignment: Text.AlignVCenter
-                text: qsTr("Go to today")
-                font.family: theme.font; font.pixelSize: 12
-                color: usable ? theme.text : theme.disabled
-                HoverHandler { cursorShape: goToday.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false } }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Go to today")
             }
         }
     }

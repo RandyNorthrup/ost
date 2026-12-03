@@ -136,29 +136,42 @@ Rectangle {
     }
 
     // The conversation, as a chat.
-    Conversation {
-        id: thread
-        visible: !!pane.rootId
+    // The thread's conversation, made the first time a thread opens (a
+    // Conversation is thousands of objects; TASK-0484).
+    readonly property var thread: threadLoader.item
+    Loader {
+        id: threadLoader
+        readonly property bool wanted: !!pane.rootId
+        property bool made: false
+        onWantedChanged: if (wanted) made = true
+        visible: wanted
+        active: made || wanted
         anchors.fill: parent
         anchors.leftMargin: 0.67
-        pane: true
-        paneTitle: qsTr("Conversation"); paneTitleSemibold: true; paneTitleX: 20; paneCloseRight: 52
-        chatName: "Conversation"
-        chatId: pane.threadKey
-        threadRoot: pane.rootId
-        threadChannel: pane.channelId
-        isGroup: true
-        teamId: pane.teamId; teamName: pane.teamName
-        myName: pane.myName
-        linkedTabs: pane.channelTabs
-        messages: {
-            const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
-            return all[pane.threadKey] || []
+        sourceComponent: Component {
+            Conversation {
+                id: thread
+                anchors.fill: parent
+                pane: true
+                paneTitle: qsTr("Conversation"); paneTitleSemibold: true; paneTitleX: 20; paneCloseRight: 52
+                chatName: "Conversation"
+                chatId: pane.threadKey
+                threadRoot: pane.rootId
+                threadChannel: pane.channelId
+                isGroup: true
+                teamId: pane.teamId; teamName: pane.teamName
+                myName: pane.myName
+                linkedTabs: pane.channelTabs
+                messages: {
+                    const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+                    return all[pane.threadKey] || []
+                }
+                onClosePane: pane.closed()
+                onOpenLinkedTab: id => pane.openTab(id)
+                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                onDeleteMessage: id => backend.deleteMessage(id)
+                onEditMessage: (id, text) => backend.editMessage(id, text)
+            }
         }
-        onClosePane: pane.closed()
-        onOpenLinkedTab: id => pane.openTab(id)
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteMessage: id => backend.deleteMessage(id)
-        onEditMessage: (id, text) => backend.editMessage(id, text)
     }
 }

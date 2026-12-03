@@ -887,7 +887,7 @@ Rectangle {
         root.adoptAndSend(p)
         return true
     }
-    function clipRecorderForTest() { return clips.recorder }
+    function clipRecorderForTest() { return clips.makeRecorder() }
     /// The header's More chat options: Open in new window (Ctrl+O), Share
     /// screen (Ctrl+Shift+E: a call to the chat, sharing once it connects)
     /// and a meeting chat's Report a concern.
@@ -4919,32 +4919,42 @@ Rectangle {
     }
     // Reload tab: Teams renders the tab again (its own state goes).
     function reloadTabView(t) {
-        if (t.kind === "StaticExtension") channelFiles.reset()
+        if (t.kind === "StaticExtension") { if (channelFiles) channelFiles.reset() }
         else if (t.kind === "ChannelPage" && webTabLoader.item) webTabLoader.item.reload()
         else if (hostedTabLoader.item && hostedTabLoader.shown && hostedTabLoader.shown.id === t.id) hostedTabLoader.item.reload()
     }
 
     function channelFilesForTest() { return channelFiles }
     // A channel's Shared tab: its folder in the team's SharePoint library.
-    ChannelFiles {
-        id: channelFiles
-        visible: root.isChannel && root.tab === "Shared"
+    // (Made the first time a channel's Shared tab opens: TASK-0484.)
+    readonly property var channelFiles: channelFilesLoader.item
+    Loader {
+        id: channelFilesLoader
+        readonly property bool wanted: root.isChannel && root.tab === "Shared"
+        property bool made: false
+        onWantedChanged: if (wanted) made = true
+        visible: wanted
+        active: made || wanted
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
-        teamId: root.teamId
-        channelId: root.isChannel ? root.chatId : ""
-        channelName: root.chatName
-        reply: backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : ({})
-        busy: backend.channelFilesBusy
-        onLoad: (t, c, d, i) => backend.channelFilesLoad(t, c, d, i)
-        onChange: (op, d, i, arg) => backend.channelFilesChange(op, d, i, arg)
+        sourceComponent: ChannelFiles {
+            teamId: root.teamId
+            channelId: root.isChannel ? root.chatId : ""
+            channelName: root.chatName
+            reply: backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : ({})
+            busy: backend.channelFilesBusy
+            onLoad: (t, c, d, i) => backend.channelFilesLoad(t, c, d, i)
+            onChange: (op, d, i, arg) => backend.channelFilesChange(op, d, i, arg)
+        }
     }
     // Shared: the files and links in this chat.
     Item {
         id: sharedPane
         visible: (root.tab === "Shared" && !root.isChannel) || (root.tab === "Files" && !root.personal)
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
-        readonly property var files: root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.sender, time: m.time }, f))), []).reverse()
-        readonly property var links: root.messages.reduce((a, m) => {
+        // (Only while it shows: every message's files and links, gathered
+        // again on every update; TASK-0484.)
+        readonly property var files: !visible ? [] : root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.sender, time: m.time }, f))), []).reverse()
+        readonly property var links: !visible ? [] : root.messages.reduce((a, m) => {
             const found = (m.html || "").match(/href="(https?:[^"]+)"/g) || []
             return a.concat(found.map(h => ({ url: h.slice(6, -1).replace(/&amp;/g, "&"), from: m.sender, time: m.time })))
         }, []).reverse()

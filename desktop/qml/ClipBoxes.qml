@@ -24,11 +24,16 @@ Item {
     property var filled: []
     /// A box's clip was stored (it can be sent now).
     signal stored(Item box)
-    readonly property alias recorder: clipRecorder
+    // Teams' recorder, made the first time it's used (TASK-0484: one per
+    // conversation, each with its players and camera session, was made at
+    // start-up).
+    readonly property var recorder: recorderLoader.item
+    function makeRecorder() { recorderLoader.active = true; return recorderLoader.item }
 
     /// Record a clip for `box`.
     function recordFor(box) {
         root.clipBox = box
+        const clipRecorder = root.makeRecorder()
         root.fitRecorder()
         clipRecorder.openFor(root.chat)
     }
@@ -37,7 +42,8 @@ Item {
     /// within its screen, so Close and Continue stay in reach.
     function fitRecorder() {
         const w = root.Window.window
-        if (!w || w.visibility !== Window.Windowed) return
+        const clipRecorder = root.recorder
+        if (!w || !clipRecorder || w.visibility !== Window.Windowed) return
         const margin = 16
         const s = w.screen
         const maxW = s ? s.width : Infinity
@@ -66,7 +72,7 @@ Item {
     /// The view is closing: a recording under way and the clips its boxes
     /// still hold are deleted (the boxes go with it).
     function discardAll() {
-        if (clipRecorder.opened) clipRecorder.discard()
+        if (root.recorder && root.recorder.opened) root.recorder.discard()
         for (const b of root.filled) if (b && b.clip) root.dropClip(b)
         root.filled = []
         root.clipWaiting = []
@@ -80,18 +86,21 @@ Item {
         else backend.renderClip(JSON.stringify(box.clip.spec))
     }
 
-    VideoClipRecorder {
-        id: clipRecorder
-        onFinished: clip => {
-            const box = root.clipBox || root.defaultBox
-            if (!box) return
-            box.clip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
-            root.clipWaitingFor(box)
-            if (root.filled.indexOf(box) < 0) root.filled = root.filled.concat([box])
-            // An edited clip is made into one file first (Teams' recorder
-            // does the same before it hands the clip over).
-            if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
-            else backend.videoClipUpload(root.chat, clip.path, clip.thumb)
+    Loader {
+        id: recorderLoader
+        active: false
+        sourceComponent: VideoClipRecorder {
+            onFinished: clip => {
+                const box = root.clipBox || root.defaultBox
+                if (!box) return
+                box.clip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
+                root.clipWaitingFor(box)
+                if (root.filled.indexOf(box) < 0) root.filled = root.filled.concat([box])
+                // An edited clip is made into one file first (Teams' recorder
+                // does the same before it hands the clip over).
+                if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
+                else backend.videoClipUpload(root.chat, clip.path, clip.thumb)
+            }
         }
     }
     Connections {

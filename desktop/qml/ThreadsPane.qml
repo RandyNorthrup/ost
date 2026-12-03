@@ -84,7 +84,7 @@ Rectangle {
     onThreadKeyChanged: {
         if (openedRoot) backend.closeThreadWindow(openedChannel, openedRoot)
         openedChannel = channelId; openedRoot = rootId
-        thread.threadLastReadAfter = 0
+        threadLastReadAfter = 0
         if (rootId) {
             backend.openThreadWindow(channelId, rootId)
             // Opening it, Teams keeps "Last read" where it was, clears a
@@ -93,7 +93,7 @@ Rectangle {
             const t = threads.find(t => t.id === rootId)
             if (t) {
                 const after = t.thread_bookmark > 0 ? t.thread_bookmark : (t.thread_read_to || 0)
-                if (t.thread_unread > 0) thread.threadLastReadAfter = after
+                if (t.thread_unread > 0) threadLastReadAfter = after
                 if (t.thread_bookmark > 0) backend.setThreadRead(rootId, "clear", "")
                 if (t.thread_last_id && Number(t.thread_last_id) > (t.thread_read_to || 0)) backend.setThreadRead(rootId, "read", t.thread_last_id)
             }
@@ -104,13 +104,15 @@ Rectangle {
     /// thread's compose is there).
     function applySuggestion(action) { pendingSuggestion = action; suggestionTimer.restart() }
     property var pendingSuggestion: null
+    /// The open thread's "Last read" (the reply it was read to).
+    property real threadLastReadAfter: 0
     function threadForTest() { return thread }
     function copilotForTest() { return copilot }
     Timer {
         id: suggestionTimer; interval: 150; repeat: true
         property int tries: 0
         onTriggered: {
-            if (thread.visible && thread.composeReady()) { stop(); tries = 0; thread.applySuggestion(pane.pendingSuggestion); pane.pendingSuggestion = null }
+            if (thread && thread.visible && thread.composeReady()) { stop(); tries = 0; thread.applySuggestion(pane.pendingSuggestion); pane.pendingSuggestion = null }
             else if (++tries > 40) { stop(); tries = 0 }
         }
     }
@@ -121,37 +123,51 @@ Rectangle {
     }
     Rectangle { z: 3; visible: !pane.copilotOpen; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
-    Conversation {
-        id: thread
-        visible: !!pane.rootId
+    // The thread's conversation, made the first time a thread opens (a
+    // Conversation is thousands of objects; TASK-0484).
+    readonly property var thread: threadLoader.item
+    Loader {
+        id: threadLoader
+        readonly property bool wanted: !!pane.rootId
+        property bool made: false
+        onWantedChanged: if (wanted) made = true
+        visible: wanted
+        active: made || wanted
         anchors.fill: parent
         anchors.leftMargin: pane.copilotOpen ? 0 : 0.67
         anchors.rightMargin: pane.copilotOpen ? copilot.width : 0
-        pane: true
-        threadPane: true
-        paneTitle: ""
-        chatName: pane.title
-        chatId: pane.threadKey
-        threadRoot: pane.rootId
-        threadChannel: pane.channelId
-        isGroup: true
-        teamId: pane.teamId; teamName: pane.teamName
-        myName: pane.myName
-        messages: {
-            const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
-            return all[pane.threadKey] || []
+        sourceComponent: Component {
+            Conversation {
+                id: thread
+                anchors.fill: parent
+                threadLastReadAfter: pane.threadLastReadAfter
+                pane: true
+                threadPane: true
+                paneTitle: ""
+                chatName: pane.title
+                chatId: pane.threadKey
+                threadRoot: pane.rootId
+                threadChannel: pane.channelId
+                isGroup: true
+                teamId: pane.teamId; teamName: pane.teamName
+                myName: pane.myName
+                messages: {
+                    const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+                    return all[pane.threadKey] || []
+                }
+                onClosePane: pane.closed()
+                onSuggestedAction: (m, a) => pane.suggestedAction(m, a)
+                onAgentMeeting: (op, m, e, c) => pane.agentMeeting(op, m, e, c)
+                onOpenImageViewer: (l, i, m) => pane.openImageViewer(l, i, m)
+                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                onDeleteMessage: id => backend.deleteMessage(id)
+                onEditMessage: (id, text) => backend.editMessage(id, text)
+                // Ask Copilot in the thread (Teams' channel L2: the thread's
+                // Copilot opens with the prompt, openThreadsCopilot).
+                askCopilotHere: pane.copilotAvailable && !!pane.rootId
+                onAskCopilotElsewhere: m => pane.askCopilot(m, thread.askableTextFor(m))
+            }
         }
-        onClosePane: pane.closed()
-        onSuggestedAction: (m, a) => pane.suggestedAction(m, a)
-        onAgentMeeting: (op, m, e, c) => pane.agentMeeting(op, m, e, c)
-        onOpenImageViewer: (l, i, m) => pane.openImageViewer(l, i, m)
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteMessage: id => backend.deleteMessage(id)
-        onEditMessage: (id, text) => backend.editMessage(id, text)
-        // Ask Copilot in the thread (Teams' channel L2: the thread's
-        // Copilot opens with the prompt, openThreadsCopilot).
-        askCopilotHere: pane.copilotAvailable && !!pane.rootId
-        onAskCopilotElsewhere: m => pane.askCopilot(m, thread.askableTextFor(m))
     }
     property var copilotAsk: null
     function askCopilot(m, text) {

@@ -912,6 +912,10 @@ Item {
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
     readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#141414")
+    // A dashed line's tile: 3 px of the colour, then 3 px gap.
+    function dashTile(c) {
+        return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="6" height="1"><rect width="3" height="1" fill="' + c.toString() + '"/></svg>')
+    }
     readonly property color calPane: theme.pick("#FFFFFF", "#0F0F0F", "#000000")
     readonly property color calRange: theme.pick("#DCE0FA", "#383966", "#383966")
     /// The peek card's lines and edge (neutralLight; #5C5C5C in high
@@ -1830,14 +1834,18 @@ Item {
                         font.family: theme.font; font.pixelSize: 11; color: theme.textSecondary
                     }
                     Rectangle { x: root.gutter; width: parent.width - root.gutter; height: 1; color: root.calLine }
-                    // The time scale's slots: a dashed line at each, the hour solid.
+                    // The time scale's slots: a dashed line at each, the hour solid
+                    // (one tiled picture per line: a Rectangle per dash was 5k-60k
+                    // items, rebuilt on every resize; TASK-0484).
                     Repeater {
                         model: Math.max(0, Math.round(60 / root.timeScale) - 1)
-                        Row {
+                        Image {
                             required property int index
                             x: root.gutter; y: (index + 1) * root.slotHeight
-                            spacing: 3
-                            Repeater { model: Math.ceil((grid.contentWidth - root.gutter) / 6); Rectangle { width: 3; height: 1; color: root.calDash } }
+                            width: Math.ceil((grid.contentWidth - root.gutter) / 6) * 6 - 3; height: 1
+                            fillMode: Image.TileHorizontally; horizontalAlignment: Image.AlignLeft
+                            smooth: false
+                            source: root.dashTile(root.calDash)
                         }
                     }
                 }
@@ -1970,9 +1978,12 @@ Item {
                 readonly property int col: root.todayIndex
                 visible: col >= 0
                 y: (root.now.getHours() + root.now.getMinutes() / 60) * root.hourHeight
-                Row {
-                    x: root.gutter; spacing: 3
-                    Repeater { model: Math.max(0, Math.ceil((root.colX(Math.max(0, nowLine.col)) - root.gutter) / 6)); Rectangle { width: 3; height: 1; color: root.calPrimary } }
+                Image {
+                    x: root.gutter; height: 1
+                    width: Math.max(0, Math.ceil((root.colX(Math.max(0, nowLine.col)) - root.gutter) / 6) * 6 - 3)
+                    fillMode: Image.TileHorizontally; horizontalAlignment: Image.AlignLeft
+                    smooth: false
+                    source: root.dashTile(root.calPrimary)
                 }
                 Rectangle { x: root.colX(Math.max(0, nowLine.col)); width: root.colW(Math.max(0, nowLine.col)); height: 2; y: -0.5; color: root.calPrimary }
                 Rectangle { x: root.colX(Math.max(0, nowLine.col)) - 5; y: -5; width: 10; height: 10; radius: 5; color: root.calPrimary }

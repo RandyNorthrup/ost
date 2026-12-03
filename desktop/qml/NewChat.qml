@@ -210,9 +210,13 @@ Rectangle {
         onAccepted: root.addFiles(selectedFiles)
     }
     // Teams' recorder; the clip is stored once the chat is made.
-    VideoClipRecorder {
-        id: clipRecorder
-        onFinished: clip => compose.clip = Object.assign({}, clip, { uploading: false, id: "", url: "" })
+    // (Made the first time it is used: TASK-0484.)
+    Loader {
+        id: clipRecorderLoader
+        active: false
+        sourceComponent: VideoClipRecorder {
+            onFinished: clip => compose.clip = Object.assign({}, clip, { uploading: false, id: "", url: "" })
+        }
     }
     function attachForTest(paths) { root.pendingFiles = paths }
     function cloudForTest() { return cloudAttach }
@@ -624,7 +628,7 @@ Rectangle {
         onCloudLinkRequested: key => cloudAttach.openLink(key)
         onAttachRequested: a => cloudAttach.openMenu(a || compose)
         canRecordClip: !root.externalPicked
-        onRecordClipRequested: clipRecorder.openFor("")
+        onRecordClipRequested: { clipRecorderLoader.active = true; clipRecorderLoader.item.openFor("") }
         onClipRemoved: {
             if (compose.clip) {
                 if (compose.clip.path) backend.removeRecorderFile(compose.clip.path)
