@@ -353,11 +353,13 @@ fn main() {
         "qml/VideoTileMenu.qml",
     ];
     // The test harness's own QML (docs/desktop.md "Test harness"): the
-    // script runners and the QtTest-driven checks. Only builds with the
-    // test-harness feature get them; release builds have none of their
-    // code (Main.qml loads them by name, so it finds nothing there).
+    // script runners, the timers that drive the --*-test runs and the
+    // QtTest-driven checks. Only builds with the test-harness feature get
+    // them; release builds have none of their code (Main.qml loads them by
+    // name, so it finds nothing there).
     let harness_qml = [
         "qml/HarnessScript.qml",
+        "qml/HarnessTimers.qml",
         "qml/KeysTest.qml",
         "qml/KbDialogTest.qml",
         "qml/DrivePerfTest.qml",
@@ -408,7 +410,8 @@ fn main() {
     for dir in [
         "assets/icons",
         "assets/fonts",
-        "assets/tray",
+        // (Not assets/tray: tray.rs compiles its PNGs in itself, and no QML
+        // uses them.)
         "assets/funstuff",
         "assets/lobby",
         "assets/dialogs",
@@ -623,7 +626,7 @@ fn bake_shaders() -> std::path::PathBuf {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("shaders");
     std::fs::create_dir_all(&out).expect("shader dir");
     println!("cargo::rerun-if-changed=shaders");
-    let qsb = find_qsb().expect("qsb (Qt Shader Tools) is needed to build OST: install qt6-shader-baker (Debian/Ubuntu) or qt6-shadertools (Arch)");
+    let mut qsb = None;
     let mut files: Vec<String> = Vec::new();
     let mut entries: Vec<_> = std::fs::read_dir("shaders")
         .expect("shaders")
@@ -638,11 +641,25 @@ fn bake_shaders() -> std::path::PathBuf {
         println!("cargo::rerun-if-changed={}", src.display());
         let name = format!("{}.qsb", src.file_name().unwrap().to_string_lossy());
         let dst = out.join(&name);
+        let entry = format!(
+            "    <file alias=\"shaders/{name}\">{}</file>\n",
+            dst.display()
+        );
+        // Baked already, after the shader (and this script, which holds
+        // qsb's options) last changed: nothing to do. This script reruns
+        // whenever any QML file changes, so qsb isn't run every time.
+        if baked_after(&dst, &[&src, std::path::Path::new("build.rs")]) {
+            files.push(entry);
+            continue;
+        }
+        let qsb = qsb.get_or_insert_with(|| {
+            find_qsb().expect("qsb (Qt Shader Tools) is needed to build OST: install qt6-shader-baker (Debian/Ubuntu) or qt6-shadertools (Arch)")
+        });
         // Baked beside it first: the .qsb files are watched (through the
         // .qrc), so rewriting one unchanged would rerun this script at
         // every build.
         let baked = out.join(format!("{name}.new"));
-        let ok = std::process::Command::new(&qsb)
+        let ok = std::process::Command::new(&*qsb)
             .args([
                 "--glsl",
                 "100es,120,150",
@@ -660,10 +677,7 @@ fn bake_shaders() -> std::path::PathBuf {
         assert!(ok, "qsb failed on {}", src.display());
         write_if_changed(&dst, &std::fs::read(&baked).expect("baked shader"));
         let _ = std::fs::remove_file(&baked);
-        files.push(format!(
-            "    <file alias=\"shaders/{name}\">{}</file>\n",
-            dst.display()
-        ));
+        files.push(entry);
     }
     let qrc = out.join("shaders.qrc");
     write_if_changed(
@@ -675,6 +689,14 @@ fn bake_shaders() -> std::path::PathBuf {
         .as_bytes(),
     );
     qrc
+}
+
+/// Whether `out` exists and was written no earlier than every one of
+/// `inputs` (a missing input or time counts as not).
+fn baked_after(out: &std::path::Path, inputs: &[&std::path::Path]) -> bool {
+    let time = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let Some(t) = time(out) else { return false };
+    inputs.iter().all(|i| time(i).is_some_and(|ti| ti <= t))
 }
 
 /// Write `path` only when its content differs, so its time stays put

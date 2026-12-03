@@ -261,6 +261,8 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
       - run: sh desktop/packaging/build-rpm.sh "$V" "$PWD/rpm"
       - run: mkdir out && cp rpm/RPMS/*/*.rpm out/
+      - name: Install the .rpms and start the app headless
+        run: sh desktop/packaging/test-rpm-install.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.name }}
@@ -336,7 +338,39 @@ jobs:
           done
           echo "Other licence files in the bundle (the BaseApp's Qt WebEngine, LayerShellQt):"
           (cd "$d/../.." && find . \( -ipath '*licen*' -o -iname '*copying*' -o -iname '*notice*' \) -type f | sort | head -n 50)
-          flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost
+      - if: steps.has.outputs.yes == 'true'
+        name: The bundle starts headless
+        run: |
+          # Both apps name Cargo.toml's version; the desktop app starts
+          # (offscreen, a fresh home: Microsoft's sign-in page) and is still
+          # running after 30 s, with no missing library, plugin or QML module.
+          app=io.github.RandyNorthrup.ost
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          for cmd in ost-desktop teams-cli; do
+            out=$(flatpak run --user --command="$cmd" "$app" --version)
+            echo "$cmd --version: $out"
+            [ "$out" = "$cmd $v" ] || { echo "::error::the Flatpak's $cmd --version printed '$out', expected '$cmd $v'"; exit 1; }
+          done
+          T=$(mktemp -d)
+          log="$T/stderr.log"
+          # (HOME stays: the --user installation is under it. The job's home
+          # has no earlier OST data.)
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$T}"
+          set +e
+          timeout -k 5 30 flatpak run --user \
+            --env=QT_QPA_PLATFORM=offscreen --env=QTWEBENGINE_DISABLE_SANDBOX=1 --env=BROWSER=/bin/true \
+            --no-talk-name=org.freedesktop.portal.Desktop "$app" >"$log" 2>&1
+          status=$?
+          set -e
+          echo "== the Flatpak's ost-desktop, offscreen, 30 s: exit $status; its output:"
+          cat "$log"
+          [ "$status" = 124 ] || { echo "::error::the Flatpak's ost-desktop exited ($status) before 30 s"; exit 1; }
+          if grep -E -i 'error while loading shared libraries|cannot open shared object|Cannot load library|Could not (load|find) the Qt platform plugin|module "[^"]*" is not installed|plugin cannot be loaded|failed to load component' "$log"; then
+            echo "::error::the Flatpak's ost-desktop is missing a library, plugin or QML module"; exit 1
+          fi
+      - if: steps.has.outputs.yes == 'true' && always()
+        name: Uninstall the bundle
+        run: flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost || true
       - if: steps.has.outputs.yes == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -414,6 +448,9 @@ jobs:
     runs-on: ubuntu-latest
     if: needs.version.outputs.prerelease == 'false' && needs.version.outputs.dry_run != 'true'
     container: archlinux:latest
+    permissions:
+      contents: read
+      attestations: read
     env:
       V: ${{ needs.version.outputs.version }}
       AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
@@ -426,9 +463,19 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # The release's SHA256SUMS, checked against its build-provenance
+      # attestation: update-aur.sh holds the AUR's sums to it.
+      - if: steps.key.outputs.yes == 'true'
+        name: The release's attested SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pacman -S --noconfirm --needed github-cli
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -D "$RUNNER_TEMP/release"
+          gh attestation verify "$RUNNER_TEMP/release/SHA256SUMS" -R "$GITHUB_REPOSITORY"
       - if: steps.key.outputs.yes == 'true'
         name: Update and push the AUR packages
-        run: sh desktop/packaging/update-aur.sh "$V"
+        run: SHA256SUMS="$RUNNER_TEMP/release/SHA256SUMS" sh desktop/packaging/update-aur.sh "$V"
 
   # ---- The bundled libraries' source for a release that is already out
   # (-f source_for_tag=<tag>; nothing else runs). It builds

@@ -91,10 +91,13 @@ logs don't hold tokens, but check anyway).
   removed from every log line before it is written. Report a problem opens
   the issue form with only your text; logs are saved to a file you review
   and attach yourself.
-- **No test hooks in releases.** The desktop test harness (launch flags,
-  scripted steps, JavaScript injection) is compiled only with the
-  `test-harness` cargo feature, which release packages don't enable; a
-  release build refuses those flags, and CI checks it. Qt's own
+- **No test hooks in releases.** A release build refuses the desktop test
+  harness's launch flags before anything starts, and CI checks it. The
+  harness's own code (the script runners that inject JavaScript, the
+  timers that drive the scripted steps, the QtTest checks) is compiled
+  only with the `test-harness` cargo feature, which release packages don't
+  enable. The views keep small `…ForTest` helpers and checks of those flags,
+  which nothing in a release build calls or sets. Qt's own
   `QTWEBENGINE_REMOTE_DEBUGGING` and `QTWEBENGINE_CHROMIUM_FLAGS` variables
   still work in release builds; the
   [hardening guide](docs/security/hardening.md#environment-variables) lists
@@ -191,8 +194,10 @@ headset call setup.
   engine's traffic-dump variables) is compiled only with the `test-harness`
   cargo feature, which CI's test jobs and development builds turn on and
   no package does. A release build refuses those flags before anything
-  starts, and the harness's script runners and QtTest checks aren't in its
-  QML at all; CI checks both on every pull request.
+  starts, and the harness's script runners, the timers that drive its runs
+  (`HarnessTimers.qml`) and its QtTest checks aren't in its QML at all; CI
+  checks both on every pull request. What stays in every build is small:
+  the views' `…ForTest` helpers and checks of the (refused) flags.
 - **Logs never hold credentials**, and the log file doesn't hold names,
   addresses, phone numbers or message text either: JSON fields are
   redacted by name (any `…token`, `…secret`, `…password`, `Authorization`,

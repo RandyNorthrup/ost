@@ -37167,6 +37167,14 @@ impl qobject::Backend {
 
     pub fn exclude_window_from_capture(&self, title: &QString) {
         let title = title.to_string();
+        // Not from inside the Flatpak: it has no KWin access (no
+        // --talk-name=org.kde.KWin, so the sandbox can't run scripts in the
+        // compositor), and a script path in the sandbox's runtime folder
+        // isn't one KWin, outside it, would read.
+        if in_flatpak() {
+            tracing::info!(%title, "in the Flatpak: not asking KWin to keep it out of screen shares");
+            return;
+        }
         runtime().spawn(async move {
             match exclude_from_capture(&title).await {
                 Ok(()) => tracing::info!(%title, "kept out of screen shares"),
@@ -39947,6 +39955,12 @@ mod chat_copilot_gate_tests {
     }
 }
 
+/// Whether OST runs inside the Flatpak (flatpak puts /.flatpak-info in
+/// every sandbox).
+fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+}
+
 /// Keep our window titled `title` out of screen shares: KWin's
 /// `excludeFromCapture` (Plasma 6), set by a KWin script for OST's own
 /// window, as Teams' annotation window uses WDA_EXCLUDEFROMCAPTURE.
@@ -39966,8 +39980,10 @@ async fn exclude_from_capture_once(title: &str) -> anyhow::Result<()> {
     let script = format!(
         "for (const w of workspace.windowList()) {{ if (w.pid === {pid} && w.caption === \"{esc}\") {{ w.excludeFromCapture = true; }} }}"
     );
-    let path = std::env::temp_dir().join(format!("ost-exclude-{pid}.js"));
-    std::fs::write(&path, script)?;
+    // In OST's own runtime folder (0700), created new: never a shared /tmp
+    // file someone else could have put there first for KWin to run.
+    let path =
+        teams_cli::private_files::write_new(&format!("exclude-{pid}.js"), script.as_bytes())?;
     let conn = zbus::Connection::session().await?;
     let name = format!("ost-exclude-{pid}");
     let scripting = zbus::Proxy::new(

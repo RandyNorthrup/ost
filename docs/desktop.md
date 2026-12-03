@@ -171,25 +171,33 @@ with screenshots, and lists what OST knowingly does differently from Teams.
 ## Build
 
 Requirements: Rust (stable), Qt 6.9 or newer (developed on 6.11) with
-Qt Quick, Qt Quick Controls, Qt Multimedia (video clips in messages) and
-Qt WebEngine (embedded apps), FFmpeg's libraries (editing recorded clips,
-playing video backgrounds), a C++ compiler and CMake (for CXX-Qt),
-the ALSA development files (calls), NASM (openh264, video), and the
-PipeWire development files plus clang (screen sharing; at run time an
-xdg-desktop-portal backend for your desktop), OpenSSL, the WebRTC audio
-processing library (`webrtc-audio-processing-1`, for echo cancellation and
-noise suppression in calls) and pkg-config.
+Qt Quick, Qt Quick Controls, Qt Multimedia (video clips in messages),
+Qt WebEngine and Qt WebChannel (embedded apps), Qt PDF and Qt SVG, the Qt
+shader tools, FFmpeg's libraries (editing recorded clips, playing video
+backgrounds), a C++ compiler, clang, lld (the link: GNU ld drops some of
+the Qt and FFmpeg objects) and CMake (for CXX-Qt), the ALSA development
+files (calls), NASM (openh264, video), Opus, the PipeWire development files
+(screen sharing; at run time an xdg-desktop-portal backend for your
+desktop), D-Bus, OpenSSL, the WebRTC audio processing library
+(`webrtc-audio-processing-1`, for echo cancellation and noise suppression
+in calls) and pkg-config.
 
 ```bash
-# Arch
-sudo pacman -S qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-shadertools ffmpeg alsa-lib cmake nasm \
-  pipewire clang xdg-desktop-portal openssl webrtc-audio-processing-1 pkgconf
-# Debian / Ubuntu
-sudo apt install qt6-base-dev qt6-declarative-dev qml6-module-qtquick-controls \
-  qml6-module-qtquick-window qml6-module-qtquick-shapes qml6-module-qtquick-effects qml6-module-qtquick-dialogs libqt6svg6 qml6-module-qtmultimedia qt6-webengine-dev qml6-module-qtwebengine qt6-shader-baker \
-  libavfilter-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
-  libasound2-dev cmake nasm libpipewire-0.3-dev clang xdg-desktop-portal \
-  libssl-dev libwebrtc-audio-processing-dev pkg-config
+# Arch (the AUR PKGBUILD's depends and makedepends)
+sudo pacman -S qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-webchannel qt6-wayland \
+  qt6-imageformats qt6-shadertools ffmpeg alsa-lib opus dbus cmake nasm clang lld pkgconf \
+  pipewire xdg-desktop-portal openssl webrtc-audio-processing-1
+# Debian / Ubuntu (the Build-Depends in desktop/packaging/debian/control;
+# as root, `sh desktop/packaging/build-deb.sh --deps-only` installs them)
+sudo apt install cargo rustc clang lld cmake nasm pkgconf \
+  qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
+  qt6-multimedia-dev qt6-webengine-dev qt6-pdf-dev qt6-svg-dev qt6-shader-baker \
+  qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-effects \
+  qml6-module-qtquick-shapes qml6-module-qtquick-window qml6-module-qtmultimedia \
+  qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-pdf \
+  libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
+  libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
+  libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal
 
 cargo build --release -p ost-desktop
 ```
@@ -322,6 +330,7 @@ ost-desktop '<link>'` opens it in another account's.
 | `OST_NO_KEYRING=1` | Don't use the system keyring: keep tokens in the config file (0600) instead (headless machines, CI). This is an explicit opt-in and weaker than the keyring; without it and without a keyring, tokens stay in memory only. A run of the same profile without the variable moves the file's tokens into the keyring; a run with it then reads them from there and puts them back in the file at its next save, so the profile stays signed in either way. |
 | `OST_DUMP_RTP=<file>` | Test-harness builds only: append every decrypted RTP packet of payload type `OST_DUMP_RTP_PT` (default 113, x-much2) to the file, length-prefixed (protocol research). `OST_OFFER_MUCH=1` offers x-much2 in meetings even with spatial audio off. |
 | `OST_TROUTER_DUMP_DIR=<dir>` | Test-harness builds only: write every push frame (and call SDP) there, owner-only. Frames contain message text and call links: for protocol work only. |
+| `OST_CALL_DUMPS=1` | Builds with teams-cli's `dev-hooks` feature only (the desktop's test-harness builds): `teams-cli call-test` and the recorder bot keep their raw data (received audio, the recorder's answers and push frames) in `$XDG_RUNTIME_DIR/ost`, owner-only. For protocol work only. |
 | `OST_VOICE_PROFILE_WAV=<file>` | Test-harness builds only: use that WAV as your voice profile's recording for Voice isolation instead of the Recognition service's (tests; e.g. `vfx/testdata/a_profile.wav`). Voice isolation's model is downloaded to `~/.cache/ost/models/` on first need and checked against its pinned SHA-256; until it's loaded, calls get standard noise suppression. |
 | `OST_MIC_DEVICE=<name>` / `OST_SPEAKER_DEVICE=<name>` | This instance's microphone / speaker, by the name Settings lists or a PipeWire node name (tests with several instances sharing one settings file: a remap-source fed with test speech, a null sink whose monitor records what the call plays). |
 | `OST_DUMP_MIC=<file>` | Test-harness builds only: write the processed microphone, as sent in calls (raw s16le mono), to that file (diagnostics). |
@@ -355,14 +364,18 @@ launch (`unrecognized option`, exit status 2), takes only `--help`,
 `--version`, `--room` and Qt's own options, ignores `OST_QML_DIR`,
 `OST_QML_DEBUG` (`1`: Qt's QML debugging services, so `qmlprofiler` can
 record where start-up and a chat switch spend the GUI thread), `OST_CQF_ALWAYS`, `OST_VOICE_PROFILE_WAV` and the engine's traffic-dump
-variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`,
+variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`, `OST_CALL_DUMPS`,
 `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
 which `test-harness` turns on), and `OST_TEST_TOKEN_LIFETIME` (seconds:
 the longest any new token is taken to last, to see the tokens refresh
 across an expiry in a live check). The harness's own QML is left out of it
 altogether (`desktop/build.rs`): `HarnessScript.qml`, the only code that
-evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`), and the
-QtTest-driven checks (`KeysTest.qml` and the others). CI's "Release build
+evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`),
+`HarnessTimers.qml`, the timers that run the `--*-test` flags' steps (Main.qml
+creates them only in a test-harness build, in its own context, so they use
+its ids and properties directly), and the QtTest-driven checks
+(`KeysTest.qml` and the others). A new harness timer goes in
+`HarnessTimers.qml`, not Main.qml. CI's "Release build
 refuses test-harness flags" job checks both on every pull request.
 
 With a first argument that is a PNG path, it captures itself there (and to

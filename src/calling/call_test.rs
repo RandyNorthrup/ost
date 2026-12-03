@@ -626,19 +626,15 @@ pub async fn run_call_test(
     let rec = recorder.lock().await;
     let echo_result = test_tone::detect_echo(rec.samples(), 1000.0, 8000.0);
 
-    // Dump received audio to raw files for offline analysis
-    {
-        let pcm_path = "/tmp/received_audio.pcm";
+    // Dump received audio to raw files for offline analysis (developer
+    // builds with OST_CALL_DUMPS only: crate::private_files).
+    if crate::private_files::dumps_on() {
         let samples = rec.samples();
-        let mut f = std::fs::File::create(pcm_path).ok();
-        if let Some(ref mut f) = f {
-            use std::io::Write;
-            for &s in samples {
-                let _ = f.write_all(&s.to_le_bytes());
-            }
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        if let Some(pcm_path) = crate::private_files::dev_dump("received_audio.pcm", &bytes) {
             tracing::info!(
                 "Raw PCM i16 LE saved to {} ({} samples, {:.1}s)",
-                pcm_path,
+                pcm_path.display(),
                 samples.len(),
                 samples.len() as f64 / 8000.0
             );
@@ -1122,14 +1118,12 @@ fn spawn_media_leg(
                                     }
                                     drop(rssrc);
 
-                                    // Dump raw PCMU payload to file (before decode)
-                                    if let Ok(mut f) = std::fs::OpenOptions::new()
-                                        .create(true).append(true)
-                                        .open("/tmp/received_audio.ulaw")
-                                    {
-                                        use std::io::Write;
-                                        let _ = f.write_all(&pkt.payload);
-                                    }
+                                    // Dump raw PCMU payload to file (before decode;
+                                    // developer builds with OST_CALL_DUMPS only)
+                                    crate::private_files::dev_dump_append(
+                                        "received_audio.ulaw",
+                                        &pkt.payload,
+                                    );
 
                                     // Decode PCMU to linear PCM
                                     let samples: Vec<i16> = pkt

@@ -76,8 +76,10 @@ finish-args:
   # The tray icon (StatusNotifierItem) and the launcher's unread badge.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=com.canonical.Unity
-  # Keeping OST's own windows out of screen shares on KDE Plasma.
-  - --talk-name=org.kde.KWin
+  # No KWin access (org.kde.KWin): its scripting interface runs scripts
+  # outside the sandbox. Inside the Flatpak OST doesn't keep its annotation
+  # window out of screen shares on KDE Plasma (the .deb, .rpm and AppImage
+  # do).
   # Away when the screen locks (logind's LockedHint, read only); work
   # location from the Wi-Fi network's name (NetworkManager, read only);
   # nearby Teams Rooms from their Bluetooth beacons (BlueZ: an LE scan while

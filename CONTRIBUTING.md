@@ -20,11 +20,11 @@ be agreed before you write it.
 
 ## Build
 
-The dependencies and commands are in the README's
-[Build from source](README.md#build-from-source) and in
-[docs/desktop.md](docs/desktop.md#build): Rust stable (edition 2024), Qt 6.9
-or newer, FFmpeg, PipeWire, ALSA, OpenSSL, webrtc-audio-processing, clang,
-CMake and NASM. CI builds on Ubuntu 26.04 with the packages listed in
+The dependencies and commands are in [docs/desktop.md](docs/desktop.md#build)
+(and the wiki's
+[Building from source](https://github.com/RandyNorthrup/ost/wiki/Building-from-source)):
+Rust stable (edition 2024), Qt 6.9 or newer, FFmpeg, PipeWire, ALSA, Opus,
+D-Bus, OpenSSL, webrtc-audio-processing, clang, lld, CMake and NASM. CI builds on Ubuntu 26.04 with the packages listed in
 [desktop/packaging/debian/control](desktop/packaging/debian/control)
 (`sudo sh desktop/packaging/build-deb.sh --deps-only` installs them there).
 
