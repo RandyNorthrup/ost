@@ -150,20 +150,20 @@ pub async fn download(
     } else {
         format!("{base}/content")
     };
-    let r = crate::auth::token_hosts::http_client()
+    let mut r = crate::auth::token_hosts::http_client()
         .get(&url)
         .bearer_auth(token)
         .send()
         .await
         .context("The file")?;
     anyhow::ensure!(r.status().is_success(), "The file answered {}", r.status());
-    let bytes = r.bytes().await?;
     let clean: String = name
         .chars()
         .filter(|c| !"/\\:*?\"<>|".contains(*c))
         .collect();
     let path = dir.join(clean);
-    std::fs::write(&path, &bytes)?;
+    // (Streamed to the file: a recording can be gigabytes.)
+    super::disk_cache::stream_to_path(&mut r, &path).await?;
     Ok(path)
 }
 

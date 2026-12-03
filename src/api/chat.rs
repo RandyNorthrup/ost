@@ -2460,6 +2460,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .is_some_and(|(at, _, _)| at.elapsed() < std::time::Duration::from_secs(600));
+    // A slice that failed isn't kept: this list shows what was read, and
+    // the next load reads them all again.
+    let mut failed = false;
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -2474,9 +2477,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 format!("{back}&pageSize=200")
             };
             let Ok(r) = client.chat_get(&url).await else {
+                failed = true;
                 break;
             };
             let Ok(mut more) = r.json::<serde_json::Value>().await else {
+                failed = true;
                 break;
             };
             pages += 1;
@@ -2526,6 +2531,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             None => (Vec::new(), 0),
         }
     };
+    if failed {
+        *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
     if let Some(list) = raw.get_mut("conversations").and_then(|c| c.as_array_mut()) {
         list.extend(extra);
     }

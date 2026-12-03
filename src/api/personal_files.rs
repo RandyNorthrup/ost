@@ -1010,8 +1010,9 @@ pub async fn shared_item(client: &TeamsClient, share_url: &str) -> Result<(Strin
     Ok((version, url))
 }
 
-/// The bytes at a pre-authorised download address (no token goes with it).
-pub async fn download_from(url: &str) -> Result<Vec<u8>> {
+/// The reply from a pre-authorised download address (no token goes with
+/// it), its body still to be read (streamed to a file, never held whole).
+pub async fn download_from(url: &str) -> Result<reqwest::Response> {
     let resp = crate::auth::token_hosts::plain_client()
         .get(url)
         .send()
@@ -1020,12 +1021,20 @@ pub async fn download_from(url: &str) -> Result<Vec<u8>> {
     if !resp.status().is_success() {
         bail!("Download failed: HTTP {}", resp.status().as_u16());
     }
-    Ok(resp.bytes().await.context("Download")?.to_vec())
+    Ok(resp)
+}
+
+/// Keep what a pre-authorised download address holds as `path` (a cached
+/// copy only you can read), streamed.
+pub async fn download_to(url: &str, path: &std::path::Path) -> Result<()> {
+    let mut resp = download_from(url).await?;
+    super::disk_cache::stream_to_private(&mut resp, path).await?;
+    Ok(())
 }
 
 /// Download a file shared in a personal chat: redeem its link for the
-/// item's download address, then get the bytes from there.
-pub async fn download_shared(client: &TeamsClient, share_url: &str) -> Result<Vec<u8>> {
+/// item's download address; the reply from there, its body to be streamed.
+pub async fn download_shared(client: &TeamsClient, share_url: &str) -> Result<reqwest::Response> {
     let (_, url) = shared_item(client, share_url).await?;
     download_from(&url).await
 }

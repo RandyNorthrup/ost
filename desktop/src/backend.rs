@@ -8394,10 +8394,19 @@ fn emoticon_catalog() -> &'static std::sync::RwLock<Option<std::sync::Arc<api::e
     C.get_or_init(Default::default)
 }
 
-/// Emoticon image URL → local file URL ("" while downloading or failed).
-fn emoticon_files() -> &'static std::sync::Mutex<HashMap<String, String>> {
-    static M: OnceLock<std::sync::Mutex<HashMap<String, String>>> = OnceLock::new();
+/// Emoticon (and card, custom emoji) image URL → local file URL; a failed
+/// download is tried again later, not kept (`FetchMap`).
+fn emoticon_files() -> &'static api::disk_cache::FetchMap {
+    static M: OnceLock<api::disk_cache::FetchMap> = OnceLock::new();
     M.get_or_init(Default::default)
+}
+
+/// A picture of `emoticon_files` landed: the views ask again.
+fn emoticon_landed(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
+    let _ = qt.queue(|mut this| {
+        let v = this.rust().emoticons_version + 1;
+        this.as_mut().set_emoticons_version(v);
+    });
 }
 
 /// The state files each account keeps (`state_file` stems): a removed
@@ -14957,8 +14966,7 @@ impl qobject::Backend {
                     &ext,
                 ));
                 if !path.exists() {
-                    let bytes = api::personal_files::download_from(&download).await?;
-                    write_private(&path, &bytes)?;
+                    api::personal_files::download_to(&download, &path).await?;
                 }
                 anyhow::Ok(json!({ "path": format!("file://{}", path.display()), "qualities": [] }))
             }
@@ -26366,18 +26374,16 @@ impl qobject::Backend {
     /// first use; "" until then (emoticonsVersion changes when it lands).
     fn custom_emoji_picture(self: Pin<&mut Self>, document_id: &str) -> QString {
         let key = format!("custom:{document_id}");
-        if let Some(f) = emoticon_files().lock().unwrap().get(&key) {
-            return QString::from(f.as_str());
+        match emoticon_files().begin(&key) {
+            api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
         }
         if let Some(path) = custom_emoji_cached(document_id) {
             let url = format!("file://{}", path.display());
-            emoticon_files().lock().unwrap().insert(key, url.clone());
+            emoticon_files().done(&key, url.clone());
             return QString::from(url.as_str());
         }
-        emoticon_files()
-            .lock()
-            .unwrap()
-            .insert(key.clone(), String::new());
         let doc = document_id.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -26388,16 +26394,13 @@ impl qobject::Backend {
             .await;
             match result {
                 Ok(path) => {
-                    emoticon_files()
-                        .lock()
-                        .unwrap()
-                        .insert(key, format!("file://{}", path.display()));
-                    let _ = qt.queue(|mut this| {
-                        let v = this.rust().emoticons_version + 1;
-                        this.as_mut().set_emoticons_version(v);
-                    });
+                    emoticon_files().done(&key, format!("file://{}", path.display()));
+                    emoticon_landed(&qt);
                 }
-                Err(e) => tracing::warn!("custom emoji picture failed: {}", short_error(&e)),
+                Err(e) => {
+                    emoticon_files().failed(&key);
+                    tracing::warn!("custom emoji picture failed: {}", short_error(&e))
+                }
             }
         });
         QString::default()
@@ -26443,26 +26446,21 @@ impl qobject::Backend {
         let Some(url) = catalog.image_url(&key.to_string(), size.max(16) as u32, false) else {
             return QString::default();
         };
-        if let Some(f) = emoticon_files().lock().unwrap().get(&url) {
-            return QString::from(f.as_str());
+        match emoticon_files().begin(&url) {
+            api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
         }
-        emoticon_files()
-            .lock()
-            .unwrap()
-            .insert(url.clone(), String::new());
         runtime().spawn(async move {
             match api::emoticons::image_file(&url, &cache_base()).await {
                 Ok(path) => {
-                    emoticon_files()
-                        .lock()
-                        .unwrap()
-                        .insert(url, format!("file://{}", path.display()));
-                    let _ = qt.queue(|mut this| {
-                        let v = this.rust().emoticons_version + 1;
-                        this.as_mut().set_emoticons_version(v);
-                    });
+                    emoticon_files().done(&url, format!("file://{}", path.display()));
+                    emoticon_landed(&qt);
                 }
-                Err(e) => tracing::warn!("emoticon image failed: {}", short_error(&e)),
+                Err(e) => {
+                    emoticon_files().failed(&url);
+                    tracing::warn!("emoticon image failed: {}", short_error(&e))
+                }
             }
         });
         QString::default()
@@ -26628,28 +26626,23 @@ impl qobject::Backend {
         if !url.starts_with("https://") {
             return QString::default();
         }
-        if let Some(f) = emoticon_files().lock().unwrap().get(&url) {
-            return QString::from(f.as_str());
+        match emoticon_files().begin(&url) {
+            api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
         }
-        emoticon_files()
-            .lock()
-            .unwrap()
-            .insert(url.clone(), String::new());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let client = TeamsClient::new().await.ok();
             match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref()).await {
                 Ok(path) => {
-                    emoticon_files()
-                        .lock()
-                        .unwrap()
-                        .insert(url, format!("file://{}", path.display()));
-                    let _ = qt.queue(|mut this| {
-                        let v = this.rust().emoticons_version + 1;
-                        this.as_mut().set_emoticons_version(v);
-                    });
+                    emoticon_files().done(&url, format!("file://{}", path.display()));
+                    emoticon_landed(&qt);
                 }
-                Err(e) => tracing::warn!("card image failed: {}", short_error(&e)),
+                Err(e) => {
+                    emoticon_files().failed(&url);
+                    tracing::warn!("card image failed: {}", short_error(&e))
+                }
             }
         });
         QString::default()
@@ -26668,13 +26661,11 @@ impl qobject::Backend {
             "{}/evergreen-assets/personal-expressions/v2/assets/categories/{id}/thumbnail.svg",
             api::emoticons::STATICS
         );
-        if let Some(f) = emoticon_files().lock().unwrap().get(&url) {
-            return QString::from(f.as_str());
+        match emoticon_files().begin(&url) {
+            api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
         }
-        emoticon_files()
-            .lock()
-            .unwrap()
-            .insert(url.clone(), String::new());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let file = cache_base()
@@ -26695,16 +26686,13 @@ impl qobject::Backend {
             .await;
             match result {
                 Ok(()) => {
-                    emoticon_files()
-                        .lock()
-                        .unwrap()
-                        .insert(url, format!("file://{}", file.display()));
-                    let _ = qt.queue(|mut this| {
-                        let v = this.rust().emoticons_version + 1;
-                        this.as_mut().set_emoticons_version(v);
-                    });
+                    emoticon_files().done(&url, format!("file://{}", file.display()));
+                    emoticon_landed(&qt);
                 }
-                Err(e) => tracing::warn!("emoticon category icon failed: {}", short_error(&e)),
+                Err(e) => {
+                    emoticon_files().failed(&url);
+                    tracing::warn!("emoticon category icon failed: {}", short_error(&e))
+                }
             }
         });
         QString::default()

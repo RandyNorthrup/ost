@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::client::TeamsClient;
-use super::files::{MAX_FILE_BYTES, save_unique, seg, upload_in_session};
+use super::files::{MAX_FILE_BYTES, save_unique_stream, seg, upload_in_session};
 
 /// One file or folder.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -188,23 +188,81 @@ pub(crate) fn parse_item(v: &serde_json::Value) -> Option<DriveItem> {
     })
 }
 
-fn parse_items(v: &serde_json::Value) -> Vec<DriveItem> {
-    v.get("value")
-        .and_then(|x| x.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(parse_item)
-        .collect()
+/// A list's rows (every page's `value`) as items.
+fn parse_items(rows: &[serde_json::Value]) -> Vec<DriveItem> {
+    rows.iter().filter_map(parse_item).collect()
 }
 
-async fn get_items(client: &TeamsClient, path: &str) -> Result<Vec<DriveItem>> {
-    let v: serde_json::Value = client
-        .graph_get(path)
+/// Graph's v1.0 and beta addresses (a `@odata.nextLink` is followed only
+/// back to the same one, so the token goes nowhere else).
+const GRAPH_V1: &str = "https://graph.microsoft.com/v1.0";
+const GRAPH_BETA: &str = "https://graph.microsoft.com/beta";
+/// The most pages a list reads (of 200 rows: 10,000 rows).
+const MAX_PAGES: usize = 50;
+
+/// A Graph collection's rows: those of `first` (its first page, already
+/// read), then of each `@odata.nextLink` on `base` after it (up to
+/// `max_pages` pages in all), read with `fetch` (given the link's path
+/// under `base`). A later page that fails ends the list there (logged).
+pub async fn all_pages<F, Fut>(
+    first: serde_json::Value,
+    base: &str,
+    max_pages: usize,
+    mut fetch: F,
+) -> Vec<serde_json::Value>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<serde_json::Value>>,
+{
+    let mut rows = Vec::new();
+    let mut page = first;
+    let mut pages = 1usize;
+    loop {
+        if let Some(serde_json::Value::Array(a)) =
+            page.get_mut("value").map(serde_json::Value::take)
+        {
+            rows.extend(a);
+        }
+        let Some(next) = page
+            .get("@odata.nextLink")
+            .and_then(|l| l.as_str())
+            .and_then(|l| l.strip_prefix(base))
+            .filter(|p| p.starts_with('/'))
+            .map(str::to_string)
+        else {
+            break;
+        };
+        if pages >= max_pages {
+            tracing::info!("Graph list: stopped after {pages} pages");
+            break;
+        }
+        page = match fetch(next).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("Graph list: page {} failed: {e:#}", pages + 1);
+                break;
+            }
+        };
+        pages += 1;
+    }
+    rows
+}
+
+/// A Graph v1.0 page.
+async fn graph_page(client: &TeamsClient, path: String) -> Result<serde_json::Value> {
+    client
+        .graph_get(&path)
         .await?
         .json()
         .await
-        .context("Drive reply")?;
-    Ok(parse_items(&v))
+        .context("Drive reply")
+}
+
+/// The items of a Graph v1.0 list, every page of it.
+async fn get_items(client: &TeamsClient, path: &str) -> Result<Vec<DriveItem>> {
+    let first = graph_page(client, path.to_string()).await?;
+    let rows = all_pages(first, GRAPH_V1, MAX_PAGES, |p| graph_page(client, p)).await;
+    Ok(parse_items(&rows))
 }
 
 /// Files you opened lately (OneDrive Home), as Teams lists them: from
@@ -674,7 +732,11 @@ pub async fn meetings(client: &TeamsClient) -> Result<Vec<DriveItem>> {
         ))
         .await?
     {
-        Some(r) => Ok(parse_items(&r.json().await?)),
+        Some(r) => {
+            let first = r.json().await.context("Drive reply")?;
+            let rows = all_pages(first, GRAPH_V1, MAX_PAGES, |p| graph_page(client, p)).await;
+            Ok(parse_items(&rows))
+        }
         None => Ok(Vec::new()),
     }
 }
@@ -711,21 +773,25 @@ async fn my_site(client: &TeamsClient) -> Result<String> {
 /// Your OneDrive's recycle bin (Graph beta).
 pub async fn recycle_bin(client: &TeamsClient) -> Result<Vec<Deleted>> {
     let site = my_site(client).await?;
-    let v: serde_json::Value = client
-        .graph_beta(&format!("/sites/{site}/recycleBin/items?$top=200"), None)
-        .await?
-        .json()
-        .await?;
+    let beta_page = |path: String| async move {
+        anyhow::Ok(
+            client
+                .graph_beta(&path, None)
+                .await?
+                .json::<serde_json::Value>()
+                .await?,
+        )
+    };
+    let first = beta_page(format!("/sites/{site}/recycleBin/items?$top=200")).await?;
+    let rows = all_pages(first, GRAPH_BETA, MAX_PAGES, beta_page).await;
     let s = |x: &serde_json::Value, p: &str| {
         x.pointer(p)
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string()
     };
-    Ok(v.get("value")
-        .and_then(|x| x.as_array())
-        .into_iter()
-        .flatten()
+    Ok(rows
+        .iter()
         .filter(|i| !s(i, "/id").is_empty())
         .map(|i| Deleted {
             id: s(i, "/id"),
@@ -834,13 +900,11 @@ pub async fn download(client: &TeamsClient, item: &DriveItem, dir: &Path) -> Res
     if item.is_folder {
         bail!("{} is a folder", item.name);
     }
-    let bytes = client
+    let mut resp = client
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
-        .await?
-        .bytes()
-        .await
-        .context("Download")?;
-    save_unique(dir, &item.name, &bytes)
+        .await?;
+    // (Streamed to the file: never held whole in memory.)
+    save_unique_stream(&mut resp, dir, &item.name).await
 }
 
 /// Upload a local file into a folder (`folder_id` empty: your OneDrive's
@@ -994,6 +1058,12 @@ pub async fn thumbnail_sized(
         .context("No cache folder")?
         .join("ost/thumbs");
     std::fs::create_dir_all(&dir)?;
+    // The cached copy first.
+    let (path, keep) = thumb_file(&dir, item, size)?;
+    if super::disk_cache::fresh(&path, keep) {
+        super::disk_cache::touch(&path);
+        return Ok(Some(path));
+    }
     let Some(resp) = client
         .graph_get_opt(&format!(
             "{}/thumbnails/0/{size}/content",
@@ -1007,9 +1077,30 @@ pub async fn thumbnail_sized(
     if bytes.is_empty() {
         return Ok(None);
     }
-    let path = dir.join(format!("{}-{size}.jpg", check_id(&item.id)?));
     std::fs::write(&path, &bytes)?;
     Ok(Some(path))
+}
+
+/// How long a cached thumbnail is used: while its file is unchanged when
+/// the item's last change is known (it's in the name), else an hour.
+const THUMB_KEEP_VERSIONED: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+const THUMB_KEEP: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Where an item's thumbnail of `size` is cached in `dir`, and how long
+/// that copy is used.
+fn thumb_file(dir: &Path, item: &DriveItem, size: &str) -> Result<(PathBuf, std::time::Duration)> {
+    let id = check_id(&item.id)?;
+    Ok(if item.modified.is_empty() {
+        (dir.join(format!("{id}-{size}.jpg")), THUMB_KEEP)
+    } else {
+        (
+            dir.join(format!(
+                "{id}-{size}-{}.jpg",
+                super::disk_cache::tag(&item.modified)
+            )),
+            THUMB_KEEP_VERSIONED,
+        )
+    })
 }
 
 /// What Preview shows for a file: its text, a picture, or PDF pages (Office
@@ -1063,17 +1154,15 @@ pub async fn preview(client: &TeamsClient, item: &DriveItem) -> Result<Preview> 
         item_path(&item.drive_id, &item.id)?,
         if convert { "?format=pdf" } else { "" }
     );
-    let bytes = client
-        .graph_get(&url)
-        .await?
-        .bytes()
-        .await
-        .context("Preview")?;
+    let mut resp = client.graph_get(&url).await?;
     if kind == "text" {
-        let cut = &bytes[..bytes.len().min(TEXT_LIMIT)];
+        // Only the start is read (and shown), however large the file.
+        let cut = super::disk_cache::read_prefix(&mut resp, TEXT_LIMIT)
+            .await
+            .context("Preview")?;
         return Ok(Preview {
             kind: "text".into(),
-            text: String::from_utf8_lossy(cut).into_owned(),
+            text: String::from_utf8_lossy(&cut).into_owned(),
             path: String::new(),
         });
     }
@@ -1089,7 +1178,9 @@ pub async fn preview(client: &TeamsClient, item: &DriveItem) -> Result<Preview> 
         item.kind.to_ascii_lowercase()
     };
     let path = dir.join(format!("{}.{ext}", check_id(&item.id)?));
-    std::fs::write(&path, &bytes)?;
+    super::disk_cache::stream_to_path(&mut resp, &path)
+        .await
+        .context("Preview")?;
     Ok(Preview {
         kind: kind.into(),
         text: String::new(),
@@ -1395,6 +1486,12 @@ pub async fn location_picture(
             serde_json::json!({ "oid": v["owner"]["user"]["id"], "name": v["owner"]["user"]["displayName"] }),
         );
     }
+    // The cached logo first (a site's logo seldom changes: a day).
+    let path = site_logo_file(web)?;
+    if super::disk_cache::fresh(&path, SITE_LOGO_KEEP) {
+        super::disk_cache::touch(&path);
+        return Ok(serde_json::json!({ "path": format!("file://{}", path.display()) }));
+    }
     let personal = super::quick_access::personal_site(client).await?;
     let q: String = url::form_urlencoded::byte_serialize(format!("'{web}'").as_bytes()).collect();
     let url = format!(
@@ -1413,19 +1510,26 @@ pub async fn location_picture(
     if bytes.is_empty() {
         bail!("No logo");
     }
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .context("No cache folder")?
-        .join("ost/sitelogos");
-    std::fs::create_dir_all(&dir)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, &bytes)?;
+    Ok(serde_json::json!({ "path": format!("file://{}", path.display()) }))
+}
+
+/// How long a cached site logo is used before it's fetched again.
+const SITE_LOGO_KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Where a site's logo is cached (`sitelogos` in OST's cache).
+fn site_logo_file(web: &str) -> Result<PathBuf> {
     let name: String = web
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    let path = dir.join(format!("{name}.img"));
-    std::fs::write(&path, &bytes)?;
-    Ok(serde_json::json!({ "path": format!("file://{}", path.display()) }))
+    Ok(super::disk_cache::base()
+        .context("No cache folder")?
+        .join("sitelogos")
+        .join(format!("{name}.img")))
 }
 
 /// Open in app: a copy of the file in OST's cache (replaced each time), for
@@ -1445,14 +1549,13 @@ pub async fn local_copy(client: &TeamsClient, item: &DriveItem) -> Result<PathBu
         .file_name()
         .and_then(|n| n.to_str())
         .context("Bad file name")?;
-    let bytes = client
+    let mut resp = client
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
-        .await?
-        .bytes()
+        .await?;
+    let path = dir.join(name);
+    super::disk_cache::stream_to_path(&mut resp, &path)
         .await
         .context("Download")?;
-    let path = dir.join(name);
-    std::fs::write(&path, &bytes)?;
     Ok(path)
 }
 
@@ -1704,7 +1807,7 @@ mod tests {
             { "name": "no id" },
             { "id": "01S", "name": "Shortcuts", "folder": { "childCount": 0 }, "specialFolder": { "name": "shortcuts" } }
         ]});
-        let items = parse_items(&v);
+        let items = parse_items(v["value"].as_array().unwrap());
         // Teams lists OneDrive's Shortcuts folder too (its own icon).
         assert_eq!(items.len(), 3);
         assert_eq!(
@@ -1738,5 +1841,135 @@ mod tests {
         assert!(item_path("b!a-b_c", "01ABC").is_ok());
         assert!(item_path("", "../../me").is_err());
         assert!(item_path("b!x/../y", "1").is_err());
+    }
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use super::*;
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+
+    fn rows(from: usize, n: usize) -> Vec<Value> {
+        (from..from + n)
+            .map(|i| json!({"id": format!("I{i}"), "name": format!("f{i}.txt")}))
+            .collect()
+    }
+
+    /// Pages served by path, and the paths asked for.
+    struct Pages {
+        by_path: HashMap<String, Value>,
+        asked: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Pages {
+        fn new(pages: &[(&str, Value)]) -> Self {
+            Self {
+                by_path: pages
+                    .iter()
+                    .map(|(p, v)| (p.to_string(), v.clone()))
+                    .collect(),
+                asked: Default::default(),
+            }
+        }
+        async fn get(&self, path: String) -> Result<Value> {
+            self.asked.borrow_mut().push(path.clone());
+            self.by_path
+                .get(&path)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("HTTP 503 for {path}"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_follows_its_next_links_to_the_end() {
+        let pages = Pages::new(&[
+            (
+                "/drives/b!d/items/X/children?$skiptoken=2",
+                json!({"value": rows(200, 200), "@odata.nextLink": format!("{GRAPH_V1}/drives/b!d/items/X/children?$skiptoken=3")}),
+            ),
+            (
+                "/drives/b!d/items/X/children?$skiptoken=3",
+                json!({"value": rows(400, 17)}),
+            ),
+        ]);
+        let first = json!({"value": rows(0, 200), "@odata.nextLink": format!("{GRAPH_V1}/drives/b!d/items/X/children?$skiptoken=2")});
+        let all = all_pages(first, GRAPH_V1, MAX_PAGES, |p| pages.get(p)).await;
+        assert_eq!(all.len(), 417);
+        assert_eq!(all[0]["id"], "I0");
+        assert_eq!(all[416]["id"], "I416");
+        assert_eq!(pages.asked.borrow().len(), 2);
+        let items: Vec<DriveItem> = all.iter().filter_map(parse_item).collect();
+        assert_eq!(items.len(), 417);
+    }
+
+    #[tokio::test]
+    async fn a_list_stops_at_its_page_limit() {
+        // Every page points at another: only `max_pages` are read.
+        let next = |n: usize| format!("{GRAPH_BETA}/sites/S/recycleBin/items?$skiptoken={n}");
+        let mut served = Vec::new();
+        for n in 2..10 {
+            served.push((
+                format!("/sites/S/recycleBin/items?$skiptoken={n}"),
+                json!({"value": rows(n * 10, 10), "@odata.nextLink": next(n + 1)}),
+            ));
+        }
+        let served: Vec<(&str, Value)> = served
+            .iter()
+            .map(|(p, v)| (p.as_str(), v.clone()))
+            .collect();
+        let pages = Pages::new(&served);
+        let first = json!({"value": rows(0, 10), "@odata.nextLink": next(2)});
+        let all = all_pages(first, GRAPH_BETA, 3, |p| pages.get(p)).await;
+        assert_eq!(all.len(), 30);
+        assert_eq!(pages.asked.borrow().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_next_link_elsewhere_is_not_followed() {
+        // The token goes only to Graph itself (and v1.0 links stay v1.0).
+        for link in [
+            "https://evil.example/v1.0/me/drive/root/children?$skiptoken=2",
+            "https://graph.microsoft.com/beta/me/drive/root/children?$skiptoken=2",
+            "https://graph.microsoft.com/v1.0@evil.example/x",
+        ] {
+            let pages = Pages::new(&[]);
+            let first = json!({"value": rows(0, 3), "@odata.nextLink": link});
+            let all = all_pages(first, GRAPH_V1, MAX_PAGES, |p| pages.get(p)).await;
+            assert_eq!(all.len(), 3, "{link}");
+            assert!(pages.asked.borrow().is_empty(), "{link} followed");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_later_page_keeps_the_rows_so_far() {
+        let pages = Pages::new(&[]);
+        let first = json!({"value": rows(0, 200), "@odata.nextLink": format!("{GRAPH_V1}/me/drive/root/children?$skiptoken=2")});
+        let all = all_pages(first, GRAPH_V1, MAX_PAGES, |p| pages.get(p)).await;
+        assert_eq!(all.len(), 200);
+        assert_eq!(pages.asked.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_thumbnail_is_cached_by_the_files_version() {
+        let dir = Path::new("/c/thumbs");
+        let mut item = DriveItem {
+            id: "01ABC".into(),
+            modified: "2026-12-01T10:00:00Z".into(),
+            ..Default::default()
+        };
+        let (a, keep) = thumb_file(dir, &item, "c320x180").unwrap();
+        assert_eq!(keep, THUMB_KEEP_VERSIONED);
+        assert!(a.starts_with(dir));
+        item.modified = "2026-12-02T10:00:00Z".into();
+        let (b, _) = thumb_file(dir, &item, "c320x180").unwrap();
+        assert_ne!(a, b, "a changed file's thumbnail is fetched again");
+        // Version unknown: the copy is used for an hour.
+        item.modified.clear();
+        let (c, keep) = thumb_file(dir, &item, "c320x180").unwrap();
+        assert_eq!((c, keep), (dir.join("01ABC-c320x180.jpg"), THUMB_KEEP));
+        // Ids are checked before they name a file.
+        item.id = "../x".into();
+        assert!(thumb_file(dir, &item, "c320x180").is_err());
     }
 }

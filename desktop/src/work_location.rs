@@ -190,23 +190,57 @@ pub fn set_mode(m: Mode, runtime: &tokio::runtime::Runtime, sink: Sink) {
 /// it is unlocked. A changed mode handles the current network again, as
 /// Teams reprocesses it when you opt in (ADL_MANUAL_TRIGGER).
 async fn watch() {
-    let mut last: Option<(Mode, Network)> = None;
+    let mut seen = Seen::default();
     let mut allow: Option<(Instant, Vec<String>)> = None;
     loop {
         let m = mode();
         if m != Mode::Off && !api::presence::changes().borrow().locked {
             let now = current_network().await;
-            if last.as_ref() != Some(&(m, now.clone())) {
-                last = Some((m, now.clone()));
-                match process(m, &now, &mut allow).await {
+            let state = (m, now.clone());
+            if seen.due(&state, Instant::now()) {
+                let result = process(m, &now, &mut allow).await;
+                seen.record(state, result.is_ok(), Instant::now());
+                match result {
                     Ok(r) => tracing::info!("WORKLOC network change: {r}"),
                     Err(e) => tracing::warn!("WORKLOC network change failed: {e:#}"),
                 }
             }
         } else if m == Mode::Off {
-            last = None;
+            seen = Seen::default();
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// A network change that failed is handled again after this long (as long
+/// as the network stays the same), not every few seconds.
+const RETRY_FAILED: Duration = Duration::from_secs(60);
+
+/// The networks `watch` has handled: the last one done, and one that
+/// failed (and when), to try again.
+#[derive(Debug, Default)]
+struct Seen {
+    done: Option<(Mode, Network)>,
+    failed: Option<((Mode, Network), Instant)>,
+}
+
+impl Seen {
+    /// Whether `state` (the mode and network now) is to be handled.
+    fn due(&self, state: &(Mode, Network), now: Instant) -> bool {
+        if self.done.as_ref() == Some(state) {
+            return false;
+        }
+        !matches!(&self.failed, Some((s, at)) if s == state && now.saturating_duration_since(*at) < RETRY_FAILED)
+    }
+
+    /// `state` was handled; only a success is kept as done.
+    fn record(&mut self, state: (Mode, Network), ok: bool, now: Instant) {
+        if ok {
+            self.done = Some(state);
+            self.failed = None;
+        } else {
+            self.failed = Some((state, now));
+        }
     }
 }
 
@@ -380,6 +414,25 @@ mod tests {
         // An empty allow list: Teams unsubscribes (EMPTY_SSID_ALLOWLIST).
         assert_eq!(action_for(&wifi("Condor Cave"), &[]), Action::Skip);
         assert_eq!(action_for(&Network::Wired, &[]), Action::Skip);
+    }
+
+    #[test]
+    fn a_failed_network_change_is_tried_again() {
+        let wifi = (Mode::On, Network::Wifi("Condor Cave".into(), "b".into()));
+        let t0 = Instant::now();
+        let mut seen = Seen::default();
+        assert!(seen.due(&wifi, t0));
+        // Failed (offline after a wake, say): not every five seconds...
+        seen.record(wifi.clone(), false, t0);
+        assert!(!seen.due(&wifi, t0 + Duration::from_secs(5)));
+        // ...but again after a while.
+        assert!(seen.due(&wifi, t0 + RETRY_FAILED));
+        // Another network is handled at once.
+        assert!(seen.due(&(Mode::On, Network::Wired), t0 + Duration::from_secs(5)));
+        // Once it worked, it's done until the network changes.
+        seen.record(wifi.clone(), true, t0 + RETRY_FAILED);
+        assert!(!seen.due(&wifi, t0 + RETRY_FAILED * 10));
+        assert!(seen.due(&(Mode::On, Network::Offline), t0 + RETRY_FAILED * 10));
     }
 
     #[test]
