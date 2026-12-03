@@ -5314,6 +5314,28 @@ fn content_camera()
     &C
 }
 
+/// Sharing waits on the meeting's recording consent (Teams'
+/// checkExplicitRecordingConsent).
+#[derive(Debug)]
+struct ConsentNeeded;
+
+impl std::fmt::Display for ConsentNeeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the meeting needs your agreement to be recorded first")
+    }
+}
+
+impl std::error::Error for ConsentNeeded {}
+
+/// A share source as start_share names it.
+fn share_source_name(kind: teams_cli::calling::screencast::Source) -> &'static str {
+    match kind {
+        teams_cli::calling::screencast::Source::Screen => "screen",
+        teams_cli::calling::screencast::Source::Window => "window",
+        teams_cli::calling::screencast::Source::Any => "any",
+    }
+}
+
 /// Offer what's captured to the call (see [`offer_screen`]).
 async fn offer_capture(
     capture: teams_cli::calling::screencast::ScreenCapture,
@@ -5321,6 +5343,14 @@ async fn offer_capture(
 ) -> anyhow::Result<bool> {
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
+    // Nothing is shared while the meeting needs our agreement to be
+    // recorded (it may have started while the picker was open).
+    if slot.outgoing.as_ref().is_some_and(|c| {
+        let (details, consent) = c.recording_consent();
+        details.required(consent)
+    }) {
+        return Err(anyhow::Error::new(ConsentNeeded));
+    }
     let mut call = MediaCall::of(slot).context("The call has ended")?;
     if call.describes_media() {
         call.start_share(capture, frames)?;
@@ -19415,9 +19445,10 @@ impl qobject::Backend {
                 match action.as_str() {
                     "mic" if this.rust().call_muted => this.as_mut().toggle_mute(),
                     "camera" if !this.rust().call_camera_on => this.as_mut().toggle_camera(),
-                    "share" if !this.rust().call_sharing => this.as_mut().toggle_share(),
                     a => {
-                        if let Some(device) = a.strip_prefix("contentCamera:") {
+                        if let Some(kind) = a.strip_prefix("share:") {
+                            this.as_mut().start_share(&QString::from(kind));
+                        } else if let Some(device) = a.strip_prefix("contentCamera:") {
                             this.as_mut().start_content_camera(&QString::from(device));
                         }
                     }
@@ -21451,6 +21482,7 @@ impl qobject::Backend {
         camera.set_preview(false);
         // Control (Teams: give control is for screens and windows).
         self.as_mut().rust_mut().presenting.kind = None;
+        let action = format!("contentCamera:{}", String::from(device));
         let qt = self.qt_thread();
         runtime().spawn(async move {
             match offer_camera_content(camera).await {
@@ -21459,6 +21491,12 @@ impl qobject::Backend {
                     spawn_share_watch(qt.clone());
                 }
                 Ok(false) => {}
+                Err(e) if e.is::<ConsentNeeded>() => {
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut()
+                            .recording_consent_asked(QString::from(action.as_str()))
+                    });
+                }
                 Err(e) => {
                     tracing::warn!("content from camera: {}", short_error(&e));
                     let _ = qt.queue(move |mut this| {
@@ -21486,8 +21524,9 @@ impl qobject::Backend {
     fn share_kind(mut self: Pin<&mut Self>, kind: teams_cli::calling::screencast::Source) {
         let on = !self.rust().call_sharing;
         if on && self.rust().call_recording_consent_required {
+            let action = format!("share:{}", share_source_name(kind));
             self.as_mut()
-                .recording_consent_asked(QString::from("share"));
+                .recording_consent_asked(QString::from(action.as_str()));
             return;
         }
         if on {
@@ -21504,6 +21543,15 @@ impl qobject::Backend {
                 // Sharing in a meeting: it started at once.
                 let _ = qt.queue(|mut this| this.as_mut().set_call_sharing(true));
                 spawn_share_watch(qt.clone());
+            } else if let Err(e) = result.as_ref()
+                && e.is::<ConsentNeeded>()
+            {
+                // A recording started while the picker was open: ask first.
+                let action = format!("share:{}", share_source_name(kind));
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .recording_consent_asked(QString::from(action.as_str()))
+                });
             } else if let Err(e) = result {
                 tracing::warn!("share: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
