@@ -2546,6 +2546,15 @@ Window {
     FontLoader { source: "../assets/fonts/selawksl.ttf" }
     FontLoader { source: "../assets/fonts/CascadiaMono-Regular.ttf" }
 
+    // The chat list, parsed once per change and shared by every view (each
+    // used to parse chatsJson itself, the eagerly made Conversations about
+    // ten times over).
+    QtObject {
+        id: chatStore
+        readonly property var list: { try { return backend.chatsJson ? JSON.parse(backend.chatsJson) : [] } catch (e) { return [] } }
+        readonly property var byId: { const m = ({}); for (const c of list) m[c.id] = c; return m }
+    }
+
     Backend {
         id: backend
         // --assume-focused: captures run offscreen, where nothing has focus.
@@ -22143,7 +22152,7 @@ Window {
         rail.current = "search"
         searchView.search(q, tab, filters)
     }
-    function chatsJsonList() { try { return JSON.parse(backend.chatsJson || "[]") } catch (e) { return [] } }
+    function chatsJsonList() { return chatStore.list }
     SearchView {
         id: searchView
         visible: rail.current === "search"
@@ -22583,7 +22592,7 @@ Window {
         // does a channel meeting's Attendance view.
         visible: rail.current === "chat" && !conversation.tabExpanded && !conversation.channelAttendance && !window.teamPage && !window.requestsInPlace
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
-        chats: backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+        chats: chatStore.list
         teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
         // The new chat form selects nothing but its own row.
         currentId: window.composing ? "" : backend.currentChatId
@@ -23256,7 +23265,7 @@ Window {
         onOpenEventHighlights: (title, startMs) => eventsView.openEventHighlights(title, startMs)
         // (Teams opens it in a window of its own, titled with the chat.)
         onOpenChatForAttendance: (id, title) => {
-            const c = (backend.chatsJson ? JSON.parse(backend.chatsJson) : []).find(c => c.id === id)
+            const c = chatStore.byId[id]
             window.openChatWindow(id, c && c.name ? c.name : title, "", "", true)
         }
         onShareApp: id => appShare.start(id)

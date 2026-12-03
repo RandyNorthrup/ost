@@ -32,7 +32,7 @@ Window {
         anchors { top: titleRow.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         people: win.people
         suggested: backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({ query: "", items: [] })
-        chats: backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+        chats: chatStore.list
         myMri: backend.userMri
         myName: backend.userName
         // No conversation behind it: the window keeps its note and compose.

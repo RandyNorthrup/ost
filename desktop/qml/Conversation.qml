@@ -912,7 +912,8 @@ Rectangle {
     // The thread's liveness entry (the chat list's liveCall) says so even
     // when the call's start isn't among the loaded messages.
     /// This chat's entry in the chat list (read once per list update).
-    readonly property var chatEntry: (backend.chatsJson ? JSON.parse(backend.chatsJson) : []).find(c => c.id === root.chatId) || null
+    // (From the chat list parsed once for every view: chatStore.)
+    readonly property var chatEntry: chatStore.byId[root.chatId] || null
     readonly property var liveCall: chatEntry && chatEntry.liveCall ? chatEntry.liveCall : null
     readonly property bool chatMuted: !!(chatEntry && chatEntry.muted)
     /// An event's or meeting's group chat (Teams' backroom chat): "event", "meeting" or "".
@@ -954,7 +955,7 @@ Rectangle {
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
             if (ids.length === 0) return
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+            const chats = chatStore.list
             const d = {}
             for (const id of ids) {
                 const c = chats.find(x => x.id === id)

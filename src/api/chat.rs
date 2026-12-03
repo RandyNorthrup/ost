@@ -774,6 +774,8 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
     wanted.dedup();
     let missing: Vec<String> = {
         let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+        let misses = PROFILE_MISSES.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
         wanted
             .iter()
             .filter(|m| {
@@ -782,6 +784,7 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
                     .and_then(|c| c.get(*m))
                     .is_none_or(|(at, _)| at.elapsed() > TITLE_PROFILE_TTL)
             })
+            .filter(|m| !misses.fresh(m, now))
             .cloned()
             .collect()
     };
@@ -818,10 +821,225 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
                     };
                     cache.insert(mri, (std::time::Instant::now(), person));
                 }
+                // (People it doesn't know, such as deleted accounts, aren't
+                // asked for again on every reload.)
+                let now = std::time::Instant::now();
+                let mut misses = PROFILE_MISSES.lock().unwrap_or_else(|e| e.into_inner());
+                for m in chunk {
+                    if cache
+                        .get(m)
+                        .is_none_or(|(at, _)| at.elapsed() > TITLE_PROFILE_TTL)
+                    {
+                        misses.note(m, now + NAME_MISS_TTL);
+                    }
+                }
             }
-            Err(e) => tracing::debug!("short profiles for chat names: {e:#}"),
+            Err(e) => {
+                tracing::debug!("short profiles for chat names: {e:#}");
+                let now = std::time::Instant::now();
+                let mut misses = PROFILE_MISSES.lock().unwrap_or_else(|e| e.into_inner());
+                for m in chunk {
+                    misses.note(m, now + NAME_ERROR_TTL);
+                }
+            }
         }
     }
+}
+
+/// Lookups that found no name, by lowercase MRI, with when to try again,
+/// so a chat-list reload or a message page doesn't ask for a deleted
+/// account (or ask again right after a failed request) every time.
+#[derive(Default)]
+struct NameMisses(std::collections::HashMap<String, std::time::Instant>);
+
+impl NameMisses {
+    /// Whether `mri` failed lately (not to be asked for until later).
+    fn fresh(&self, mri: &str, now: std::time::Instant) -> bool {
+        self.0
+            .get(&mri.to_ascii_lowercase())
+            .is_some_and(|until| *until > now)
+    }
+
+    /// Remember that `mri` found no name, until `until`.
+    fn note(&mut self, mri: &str, until: std::time::Instant) {
+        // (Expired entries go once the map grows.)
+        if self.0.len() >= 4096 {
+            let now = std::time::Instant::now();
+            self.0.retain(|_, u| *u > now);
+        }
+        self.0.insert(mri.to_ascii_lowercase(), until);
+    }
+
+    /// Forget `mri` (its name was found).
+    fn clear(&mut self, mri: &str) {
+        self.0.remove(&mri.to_ascii_lowercase());
+    }
+}
+
+/// People the short profiles didn't know (or couldn't be read for) lately.
+static PROFILE_MISSES: std::sync::LazyLock<std::sync::Mutex<NameMisses>> =
+    std::sync::LazyLock::new(Default::default);
+/// People no lookup found a name for lately (Graph didn't know them either).
+static NAME_MISSES: std::sync::LazyLock<std::sync::Mutex<NameMisses>> =
+    std::sync::LazyLock::new(Default::default);
+/// How long a person no lookup knows isn't asked for again.
+const NAME_MISS_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+/// How long after a failed request (throttled, offline) the people in it
+/// aren't asked for again.
+const NAME_ERROR_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A person's name if already known: from the chat names' profiles, else
+/// from the names learnt from messages and lookups.
+fn cached_person_name(mri: &str) -> Option<String> {
+    known_person_name(mri)
+        .or_else(|| super::messages::cached_name(mri))
+        .or_else(|| super::messages::cached_name(&mri.to_ascii_lowercase()))
+        .filter(|n| !n.trim().is_empty())
+}
+
+/// People's display names by lowercase MRI, as quickly as they can be
+/// had: the short profiles read lately (read again, one request per 50,
+/// once an hour), the names learnt from messages, then Graph for the work
+/// users still unnamed (one `$batch` per 20, a few at once). People no
+/// lookup finds aren't asked for again for a while.
+pub(crate) async fn people_names(
+    client: &TeamsClient,
+    mris: &[String],
+) -> std::collections::HashMap<String, String> {
+    let wanted = names_wanted(mris, std::time::Instant::now());
+    fetch_title_profiles(client, &wanted).await;
+    let (mut out, unnamed) = split_known(wanted);
+    let ask: Vec<(String, String)> = unnamed
+        .iter()
+        .filter_map(|m| {
+            let oid = crate::identity::work_object_id(m)?;
+            uuid::Uuid::parse_str(oid).ok()?;
+            Some((m.clone(), oid.to_string()))
+        })
+        .collect();
+    let found = graph_display_names(client, &ask).await;
+    out.extend(settle_names(unnamed, &found, std::time::Instant::now()));
+    out
+}
+
+/// The people to name (lowercase person MRIs, each once), less those no
+/// lookup found lately and whose name isn't known otherwise.
+fn names_wanted(mris: &[String], now: std::time::Instant) -> Vec<String> {
+    let mut wanted: Vec<String> = mris
+        .iter()
+        .filter(|m| m.starts_with("8:"))
+        .map(|m| m.to_ascii_lowercase())
+        .collect();
+    wanted.sort();
+    wanted.dedup();
+    let misses = NAME_MISSES.lock().unwrap_or_else(|e| e.into_inner());
+    wanted.retain(|m| !misses.fresh(m, now) || cached_person_name(m).is_some());
+    wanted
+}
+
+/// The names known already, and the people still unnamed.
+fn split_known(wanted: Vec<String>) -> (std::collections::HashMap<String, String>, Vec<String>) {
+    let mut known = std::collections::HashMap::new();
+    let mut unnamed = Vec::new();
+    for m in wanted {
+        match cached_person_name(&m) {
+            Some(n) => {
+                known.insert(m, n);
+            }
+            None => unnamed.push(m),
+        }
+    }
+    (known, unnamed)
+}
+
+/// Take Graph's answers for the people still unnamed: the names found are
+/// remembered (and returned); the rest are misses, asked for again after
+/// NAME_ERROR_TTL when the request failed, else after NAME_MISS_TTL.
+fn settle_names(
+    unnamed: Vec<String>,
+    found: &std::collections::HashMap<String, std::result::Result<String, bool>>,
+    now: std::time::Instant,
+) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let mut misses = NAME_MISSES.lock().unwrap_or_else(|e| e.into_inner());
+    for m in unnamed {
+        match found.get(&m) {
+            Some(Ok(n)) => {
+                misses.clear(&m);
+                super::messages::remember_name(&m, n);
+                out.insert(m, n.clone());
+            }
+            Some(Err(true)) => misses.note(&m, now + NAME_ERROR_TTL),
+            _ => misses.note(&m, now + NAME_MISS_TTL),
+        }
+    }
+    out
+}
+
+/// Work users' display names from Graph (`GET /users/{oid}` in one
+/// `$batch` per 20, up to four batches at once), by the MRI they were
+/// asked for: Err(true) where the request failed (throttled, offline) and
+/// may work shortly, Err(false) where Graph has no such user.
+async fn graph_display_names(
+    client: &TeamsClient,
+    people: &[(String, String)],
+) -> std::collections::HashMap<String, std::result::Result<String, bool>> {
+    use futures::StreamExt;
+    let batches = people.chunks(20).map(|chunk| async move {
+        let body = serde_json::json!({ "requests": chunk.iter().enumerate().map(|(i, (_, oid))| serde_json::json!({
+            "id": i.to_string(),
+            "method": "GET",
+            "url": format!("/users/{oid}?$select=displayName"),
+        })).collect::<Vec<_>>() });
+        let reply: Option<serde_json::Value> = match client.graph_post("/$batch", &body).await {
+            Ok(r) => r.json().await.ok(),
+            Err(e) => {
+                tracing::debug!("people's names from Graph: {e:#}");
+                None
+            }
+        };
+        batch_names(chunk, reply.as_ref())
+    });
+    futures::stream::iter(batches)
+        .buffer_unordered(4)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// One Graph `$batch` reply's names for `chunk` ((MRI, oid), asked with
+/// the ids "0", "1", …): the name, Err(false) where Graph has no such user,
+/// Err(true) where that request (or the whole batch, `reply` None) failed.
+fn batch_names(
+    chunk: &[(String, String)],
+    reply: Option<&serde_json::Value>,
+) -> Vec<(String, std::result::Result<String, bool>)> {
+    let mut out: Vec<(String, std::result::Result<String, bool>)> =
+        chunk.iter().map(|(m, _)| (m.clone(), Err(true))).collect();
+    for r in reply
+        .and_then(|v| v["responses"].as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(i) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()) else {
+            continue;
+        };
+        let Some(slot) = out.get_mut(i) else {
+            continue;
+        };
+        slot.1 = match r["status"].as_u64() {
+            Some(200) => r["body"]["displayName"]
+                .as_str()
+                .filter(|n| !n.trim().is_empty())
+                .map(str::to_string)
+                .ok_or(false),
+            Some(400 | 403 | 404) => Err(false),
+            _ => Err(true),
+        };
+    }
+    out
 }
 
 /// The generated names of the group chats `chats` (id, roster version)
@@ -1010,38 +1228,14 @@ pub(crate) fn other_member_oid(chat_id: &str, me: &str) -> Option<String> {
     }
 }
 
-/// A user's display name from Graph (by object id or `8:orgid:` MRI).
+/// A user's display name (by object id or `8:orgid:` MRI): known, else
+/// their short profile, else Graph.
 pub async fn user_display_name(client: &TeamsClient, user: &str) -> Option<String> {
     let oid = crate::identity::work_object_id(user).unwrap_or(user);
-    resolve_user_name(client, oid, &mut Default::default()).await
-}
-
-/// Look up a user's display name in Graph, once per oid per listing.
-async fn resolve_user_name(
-    client: &TeamsClient,
-    oid: &str,
-    cache: &mut std::collections::HashMap<String, Option<String>>,
-) -> Option<String> {
-    if let Some(hit) = cache.get(oid) {
-        return hit.clone();
-    }
-    #[derive(Deserialize)]
-    struct User {
-        #[serde(rename = "displayName")]
-        display_name: Option<String>,
-    }
-    let name = match client
-        .graph_get(&format!("/users/{oid}?$select=displayName"))
+    let mri = format!("8:orgid:{}", oid.to_ascii_lowercase());
+    people_names(client, std::slice::from_ref(&mri))
         .await
-    {
-        Ok(resp) => resp.json::<User>().await.ok().and_then(|u| u.display_name),
-        Err(e) => {
-            tracing::debug!("Could not resolve user {oid}: {e:#}");
-            None
-        }
-    };
-    cache.insert(oid.to_string(), name.clone());
-    name
+        .remove(&mri)
 }
 
 /// List recent chats using the native Teams API (prints to stdout).
@@ -2251,82 +2445,93 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // (Older slices change only when a chat in them changes, and then it is
     // on the first page too: they're kept for ten minutes, each kept chat
     // brought up to date from the first page as it's read.)
+    // (Kept in place and brought up to date there; only the chats the
+    // first page doesn't hold are copied into the list.)
     static OLDER: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>, usize)>> =
         std::sync::Mutex::new(None);
-    let cached = OLDER
+    let fresh = OLDER
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .filter(|(at, _, _)| at.elapsed() < std::time::Duration::from_secs(600))
-        .map(|(_, v, n)| (v.clone(), *n));
-    let (mut older, pages) = match cached {
-        Some(c) => c,
-        None => {
-            let mut back = raw
+        .is_some_and(|(at, _, _)| at.elapsed() < std::time::Duration::from_secs(600));
+    if !fresh {
+        let mut back = raw
+            .pointer("/_metadata/backwardLink")
+            .and_then(|l| l.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let (mut older, mut pages) = (Vec::new(), 0usize);
+        while !back.is_empty() && pages < 20 {
+            let url = if back.contains("pageSize=") {
+                back.clone()
+            } else {
+                format!("{back}&pageSize=200")
+            };
+            let Ok(r) = client.chat_get(&url).await else {
+                break;
+            };
+            let Ok(mut more) = r.json::<serde_json::Value>().await else {
+                break;
+            };
+            pages += 1;
+            let page = more
+                .get_mut("conversations")
+                .and_then(|c| c.as_array_mut())
+                .map(std::mem::take)
+                .unwrap_or_default();
+            if page.is_empty() {
+                break;
+            }
+            older.extend(page);
+            back = more
                 .pointer("/_metadata/backwardLink")
                 .and_then(|l| l.as_str())
                 .unwrap_or_default()
                 .to_string();
-            let (mut older, mut pages) = (Vec::new(), 0usize);
-            while !back.is_empty() && pages < 20 {
-                let url = if back.contains("pageSize=") {
-                    back.clone()
-                } else {
-                    format!("{back}&pageSize=200")
-                };
-                let Ok(r) = client.chat_get(&url).await else {
-                    break;
-                };
-                let Ok(more) = r.json::<serde_json::Value>().await else {
-                    break;
-                };
-                pages += 1;
-                let page = more
-                    .get("conversations")
-                    .and_then(|c| c.as_array())
+        }
+        *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((std::time::Instant::now(), older, pages));
+    }
+    let (extra, pages) = {
+        let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+        let first: &[serde_json::Value] = raw
+            .get("conversations")
+            .and_then(|c| c.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        match kept.as_mut() {
+            Some((_, older, pages)) => {
+                refresh_older(older, first);
+                let mut seen: std::collections::HashSet<&str> = first
+                    .iter()
+                    .filter_map(|c| c.get("id").and_then(|i| i.as_str()))
+                    .collect();
+                let extra: Vec<serde_json::Value> = older
+                    .iter()
+                    .filter(|c| {
+                        c.get("id")
+                            .and_then(|i| i.as_str())
+                            .is_some_and(|i| seen.insert(i))
+                    })
                     .cloned()
-                    .unwrap_or_default();
-                if page.is_empty() {
-                    break;
-                }
-                older.extend(page);
-                back = more
-                    .pointer("/_metadata/backwardLink")
-                    .and_then(|l| l.as_str())
-                    .unwrap_or_default()
-                    .to_string();
+                    .collect();
+                (extra, *pages)
             }
-            *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some((std::time::Instant::now(), older.clone(), pages));
-            (older, pages)
+            None => (Vec::new(), 0),
         }
     };
-    if let Some(first) = raw.get("conversations").and_then(|c| c.as_array())
-        && refresh_older(&mut older, first)
-        && let Some((_, kept, _)) = OLDER.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
-    {
-        kept.clone_from(&older);
-    }
     if let Some(list) = raw.get_mut("conversations").and_then(|c| c.as_array_mut()) {
-        let mut seen: std::collections::HashSet<String> = list
-            .iter()
-            .filter_map(|c| c.get("id").and_then(|i| i.as_str()).map(str::to_string))
-            .collect();
-        list.extend(older.into_iter().filter(|c| {
-            c.get("id")
-                .and_then(|i| i.as_str())
-                .is_some_and(|i| seen.insert(i.to_string()))
-        }));
+        list.extend(extra);
     }
-    let body: ConversationsResponse =
-        serde_json::from_value(raw.clone()).context("Failed to parse conversations response")?;
+    let body = ConversationsResponse::deserialize(&raw)
+        .context("Failed to parse conversations response")?;
 
     let conversations = body.conversations.unwrap_or_default();
     // The same conversations as JSON, for the unread rule.
-    let raw_convs: Vec<serde_json::Value> = raw
+    let raw_convs: &[serde_json::Value] = raw
         .get("conversations")
         .and_then(|c| c.as_array())
-        .cloned()
+        .map(Vec::as_slice)
         .unwrap_or_default();
 
     let own_oid = client.object_id();
@@ -2336,7 +2541,17 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default();
-    let mut names: std::collections::HashMap<String, Option<String>> = Default::default();
+    // 1:1 chats' other people's names, from what's known, the rest in
+    // batches (not one request per chat on every reload).
+    let peer_mris: Vec<String> = conversations
+        .iter()
+        .filter(|c| !has_topic(c))
+        .filter_map(|c| {
+            let other = other_member_oid(c.id.as_deref()?, own_oid.as_deref()?)?;
+            Some(format!("8:orgid:{}", other.to_ascii_lowercase()))
+        })
+        .collect();
+    let peer_names = people_names(client, &peer_mris).await;
     // Meeting chats' backroom kinds, as Teams learns them: from its chat
     // sync (CSA), not from each meeting's thread (see `chat_sync`). Only
     // the titled ones whose properties don't say already.
@@ -2553,9 +2768,10 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         if !is_group
             && !has_topic(conv)
             && let Some(other) = own_oid.as_deref().and_then(|me| other_member_oid(&id, me))
-            && let Some(display) = resolve_user_name(client, &other, &mut names).await
+            && let Some(display) =
+                peer_names.get(&format!("8:orgid:{}", other.to_ascii_lowercase()))
         {
-            name = display;
+            name = display.clone();
         }
 
         let mut preview_system = false;
@@ -2797,7 +3013,6 @@ pub async fn read_messages_data(
 
     let me = client.self_mri().unwrap_or_default();
     let own_name = client.display_name();
-    let mut names: std::collections::HashMap<String, Option<String>> = Default::default();
     let mut result = Vec::new();
     // Messages come newest-first; show them oldest first.
     for m in body["messages"].as_array().into_iter().flatten().rev() {
@@ -2816,7 +3031,7 @@ pub async fn read_messages_data(
             let organizer = match between(content, "<MeetingOrganizerId value=\"", "\"")
                 .and_then(crate::identity::work_object_id)
             {
-                Some(oid) => resolve_user_name(client, oid, &mut names).await,
+                Some(oid) => user_display_name(client, oid).await,
                 None => None,
             };
             let Some(text) = recording_summary(content, organizer.as_deref()) else {
@@ -2833,6 +3048,146 @@ pub async fn read_messages_data(
     }
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod name_cache_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn person(mri: &str, display: &str) -> ChatPerson {
+        ChatPerson {
+            mri: mri.into(),
+            display: display.into(),
+            given: String::new(),
+            surname: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_miss_is_skipped_until_it_expires_and_cleared_once_found() {
+        let now = Instant::now();
+        let mut m = NameMisses::default();
+        assert!(!m.fresh("8:orgid:a", now));
+        m.note("8:orgid:A", now + Duration::from_secs(60));
+        assert!(m.fresh("8:orgid:a", now));
+        assert!(m.fresh("8:ORGID:A", now + Duration::from_secs(59)));
+        assert!(!m.fresh("8:orgid:a", now + Duration::from_secs(61)));
+        m.clear("8:orgid:a");
+        assert!(!m.fresh("8:orgid:a", now));
+    }
+
+    #[test]
+    fn the_miss_list_drops_expired_entries_as_it_grows() {
+        let past = Instant::now();
+        let mut m = NameMisses::default();
+        for i in 0..4096 {
+            m.note(&format!("8:orgid:old{i}"), past);
+        }
+        m.note("8:orgid:new", Instant::now() + Duration::from_secs(600));
+        assert_eq!(m.0.len(), 1);
+    }
+
+    #[test]
+    fn known_names_are_used_and_only_the_rest_looked_up() {
+        // (MRIs of this test's own: the caches are shared.)
+        let profiled = "8:orgid:11111111-1111-1111-1111-000000000001";
+        let messaged = "8:orgid:11111111-1111-1111-1111-000000000002";
+        let unknown = "8:orgid:11111111-1111-1111-1111-000000000003";
+        TITLE_PROFILES
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Default::default)
+            .insert(
+                profiled.into(),
+                (Instant::now(), person(profiled, "Pat Profile")),
+            );
+        super::super::messages::remember_name(messaged, "Max Message");
+        let wanted = names_wanted(
+            &[
+                // (MRIs match in any case.)
+                profiled.replace("8:orgid:", "8:ORGID:"),
+                messaged.into(),
+                unknown.into(),
+                unknown.into(),
+                "28:bot".into(),
+            ],
+            Instant::now(),
+        );
+        assert_eq!(wanted, [profiled, messaged, unknown]);
+        let (known, unnamed) = split_known(wanted);
+        assert_eq!(known[profiled], "Pat Profile");
+        assert_eq!(known[messaged], "Max Message");
+        assert_eq!(unnamed, [unknown]);
+    }
+
+    #[test]
+    fn failed_lookups_are_cached_for_a_while_and_found_names_remembered() {
+        let found_mri = "8:orgid:22222222-2222-2222-2222-000000000001";
+        let gone = "8:orgid:22222222-2222-2222-2222-000000000002";
+        let throttled = "8:orgid:22222222-2222-2222-2222-000000000003";
+        let now = Instant::now();
+        let answers: std::collections::HashMap<_, _> = [
+            (found_mri.to_string(), Ok("Fran Found".to_string())),
+            (gone.to_string(), Err(false)),
+            (throttled.to_string(), Err(true)),
+        ]
+        .into_iter()
+        .collect();
+        let named = settle_names(
+            vec![found_mri.into(), gone.into(), throttled.into()],
+            &answers,
+            now,
+        );
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[found_mri], "Fran Found");
+        // Remembered: the next lookup needs no request.
+        assert_eq!(cached_person_name(found_mri).as_deref(), Some("Fran Found"));
+        let all = [
+            found_mri.to_string(),
+            gone.to_string(),
+            throttled.to_string(),
+        ];
+        // Not asked for again on the next reload...
+        assert_eq!(names_wanted(&all, now), [found_mri]);
+        // ...a failed request's people after a minute, the unknown after ten.
+        assert_eq!(
+            names_wanted(&all, now + NAME_ERROR_TTL + Duration::from_secs(1)),
+            [found_mri, throttled]
+        );
+        assert_eq!(
+            names_wanted(&all, now + NAME_MISS_TTL + Duration::from_secs(1)),
+            [found_mri, gone, throttled]
+        );
+    }
+
+    #[test]
+    fn a_graph_batch_reply_is_read_per_person() {
+        let chunk = [
+            ("8:orgid:a".to_string(), "a".to_string()),
+            ("8:orgid:b".to_string(), "b".to_string()),
+            ("8:orgid:c".to_string(), "c".to_string()),
+            ("8:orgid:d".to_string(), "d".to_string()),
+        ];
+        let reply = serde_json::json!({ "responses": [
+            { "id": "2", "status": 404, "body": { "error": {} } },
+            { "id": "0", "status": 200, "body": { "displayName": "Ann" } },
+            { "id": "1", "status": 429, "body": {} },
+            { "id": "9", "status": 200, "body": { "displayName": "Nobody asked" } },
+        ] });
+        let got = batch_names(&chunk, Some(&reply));
+        assert_eq!(got[0], ("8:orgid:a".into(), Ok("Ann".into())));
+        assert_eq!(got[1], ("8:orgid:b".into(), Err(true)));
+        assert_eq!(got[2], ("8:orgid:c".into(), Err(false)));
+        // (No answer for it: as if its request failed.)
+        assert_eq!(got[3], ("8:orgid:d".into(), Err(true)));
+        // The whole batch failed: everyone may be asked again shortly.
+        assert!(
+            batch_names(&chunk, None)
+                .iter()
+                .all(|(_, r)| *r == Err(true))
+        );
+    }
 }
 
 #[cfg(test)]
