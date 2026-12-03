@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q15'
 created_date: '2026-12-03T02:16:00Z'
-updated_date: '2026-12-03T02:16:00Z'
+updated_date: '2026-12-03T02:21:00Z'
 labels:
   - security
 dependencies: []
@@ -38,3 +38,16 @@ Security review batch 9 (security-verified.md: H-10, M-08.4, M-02.1, L-03 rest),
 - [ ] #9 The browser sign-in checks state before reporting an error, and only main-frame navigations answer it
 - [ ] #10 Unit tests cover every guard
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-check each finding on main 6a611f67 (all still present).
+2. room_remote: bind sessions to the meeting thread, prune when the call ends/changes, refuse commands outside it; drop after 3 bad salts.
+3. better_together: drop the wired shortcut; salt 0 never proves proximity.
+4. teams_link: msteams: without // needs empty, / or ?; web_address() always puts / after the host.
+5. portal_secret: cache only Some, retry with doubling backoff (5 s to 5 min).
+6. backend.rs: Desktop Entry Exec= escaping, percent-encoded file:// for ShowItems, link_gate::classify in open_file.
+7. spa code_from: state before error; SignIn.qml: only main-frame navigations answer (rule in sign_in_nav.mjs).
+8. Unit/JS tests for every guard; CI.
+<!-- SECTION:PLAN:END -->

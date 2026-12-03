@@ -919,6 +919,11 @@ pub mod qobject {
         #[qinvokable]
         fn sign_in_navigated(self: Pin<&mut Backend>, url: &QString, silent: bool) -> bool;
 
+        /// Whether `url` is the browser sign-in's return address (a
+        /// subframe going there is refused without answering the sign-in).
+        #[qinvokable]
+        fn sign_in_return_address(self: &Backend, url: &QString) -> bool;
+
         /// Renew the browser sign-in silently (Teams on the web's 24-hour
         /// sign-in) through `renewPage`; refreshes the app when done.
         #[qinvokable]
@@ -12475,13 +12480,123 @@ fn set_autostart(on: bool) -> anyhow::Result<()> {
         Some(a) => std::path::PathBuf::from(a),
         None => std::env::current_exe()?,
     };
+    let exec = desktop_exec_arg(&exe)?;
     std::fs::create_dir_all(&dir)?;
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=OST\nComment=Teams client\nExec=\"{}\"\nIcon=io.github.RandyNorthrup.ost\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
-        exe.display()
+        "[Desktop Entry]\nType=Application\nName=OST\nComment=Teams client\nExec={exec}\nIcon=io.github.RandyNorthrup.ost\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
     );
     std::fs::write(&file, entry)?;
     Ok(())
+}
+
+/// `path` as one argument of a desktop entry's `Exec=` key (the Desktop
+/// Entry spec): double-quoted with `"`, `` ` ``, `$` and `\` escaped
+/// inside the quotes, then `\` escaped again as the key's string value
+/// requires, and `%` doubled so it isn't a field code. A path that isn't
+/// UTF-8 or has a line break or another control character can't be
+/// written into the entry, so it's refused.
+fn desktop_exec_arg(path: &std::path::Path) -> anyhow::Result<String> {
+    let p = path
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("The app's path isn't UTF-8"))?;
+    anyhow::ensure!(
+        !p.chars().any(char::is_control),
+        "The app's path has a line break or control character"
+    );
+    let mut quoted = String::with_capacity(p.len() + 2);
+    quoted.push('"');
+    for c in p.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted.push('"');
+    Ok(quoted.replace('\\', r"\\").replace('%', "%%"))
+}
+
+/// A local path as a `file://` URI: every byte but RFC 3986's unreserved
+/// characters and `/` percent-encoded, so the path's `%`, `#`, `?`, quotes
+/// and backslashes can't change what it names (or end a GVariant string).
+fn file_uri(path: &std::path::Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::from("file://");
+    for &b in path.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Whether a file's address may go to the browser: only what the link
+/// gate takes as a web link.
+fn browser_file_link(url: &str) -> bool {
+    matches!(
+        crate::link_gate::classify(url),
+        Some(crate::link_gate::LinkKind::Web)
+    )
+}
+
+#[cfg(test)]
+mod desktop_hand_off_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn exec_paths_are_quoted_and_escaped_as_the_desktop_entry_spec_says() {
+        let exec = |p: &str| desktop_exec_arg(Path::new(p)).unwrap();
+        assert_eq!(exec("/usr/bin/ost-desktop"), r#""/usr/bin/ost-desktop""#);
+        assert_eq!(
+            exec("/home/a b/OST.AppImage"),
+            r#""/home/a b/OST.AppImage""#
+        );
+        // Inside the quotes `"` becomes `\"`; the string value then writes
+        // that backslash as `\\`.
+        assert_eq!(exec(r#"/x/"q""#), r#""/x/\\"q\\"""#);
+        assert_eq!(exec("/x/`id`"), r#""/x/\\`id\\`""#);
+        assert_eq!(exec("/x/$HOME"), r#""/x/\\$HOME""#);
+        // One backslash: `\\` inside the quotes, `\\\\` in the file.
+        assert_eq!(exec(r"/x/a\b"), r#""/x/a\\\\b""#);
+        // A field code would be expanded: `%` is doubled.
+        assert_eq!(exec("/x/100%u"), r#""/x/100%%u""#);
+        // A line break would start a new key: refused.
+        for bad in ["/x/a\nExec=evil", "/x/a\rb", "/x/a\tb", "/x/\u{1b}b"] {
+            assert!(desktop_exec_arg(Path::new(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn file_uris_are_percent_encoded() {
+        assert_eq!(
+            file_uri(Path::new("/home/u/Downloads/report.pdf")),
+            "file:///home/u/Downloads/report.pdf"
+        );
+        assert_eq!(
+            file_uri(Path::new(r"/home/u/Downloads/a b'c\d%e#f?g.txt")),
+            "file:///home/u/Downloads/a%20b%27c%5Cd%25e%23f%3Fg.txt"
+        );
+        assert_eq!(file_uri(Path::new("/tmp/ü")), "file:///tmp/%C3%BC");
+    }
+
+    #[test]
+    fn only_web_links_open_files_in_the_browser() {
+        assert!(browser_file_link("https://contoso.sharepoint.com/x/y.docx"));
+        for bad in [
+            "",
+            "https://",
+            "https:///etc/passwd",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "mailto:a@example.com",
+            "https://contoso.sharepoint.com/\nx",
+            "smb://server/share",
+        ] {
+            assert!(!browser_file_link(bad), "{bad:?}");
+        }
+    }
 }
 
 /// How many notifications the Activity feed shows.
@@ -12900,6 +13015,10 @@ impl qobject::Backend {
                 Err(e) => tracing::warn!("sign-in realm discovery: {}", short_error(&e)),
             }
         });
+    }
+
+    pub fn sign_in_return_address(&self, url: &QString) -> bool {
+        teams_cli::auth::spa::BrowserSignIn::is_redirect(&url.to_string())
     }
 
     pub fn sign_in_navigated(mut self: Pin<&mut Self>, url: &QString, silent: bool) -> bool {
@@ -35938,10 +36057,9 @@ impl qobject::Backend {
         // Open containing folder with the file selected (the desktop's file
         // manager, org.freedesktop.FileManager1), else just the folder.
         let reveal = |p: &std::path::Path| {
-            let uri = format!(
-                "['file://{}']",
-                p.display().to_string().replace('\'', "%27")
-            );
+            // A GVariant string array: the URI is percent-encoded, so it
+            // has no quote or backslash to escape.
+            let uri = format!("['{}']", file_uri(p));
             let shown = std::process::Command::new("gdbus")
                 .args([
                     "call",
@@ -36355,8 +36473,10 @@ impl qobject::Backend {
         }
         let desktop = choice == "desktop";
         if !(desktop && is_office_file(&name) && office_app().is_some()) {
-            if url.starts_with("https://") {
+            if browser_file_link(&url) {
                 open_web_address(&url);
+            } else {
+                tracing::info!("open file: {}", crate::link_gate::refusal_note(&url));
             }
             return;
         }

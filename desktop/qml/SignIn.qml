@@ -1,5 +1,6 @@
 import QtQuick
 import QtWebEngine
+import "sign_in_nav.mjs" as SignInNav
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,
 // in OST's web profile so embedded apps share the session). Its return
@@ -60,9 +61,13 @@ Rectangle {
         url: ready && root.page ? root.page : "about:blank"
         settings.javascriptCanOpenWindows: false
         onNavigationRequested: req => {
-            const u = req.url.toString()
-            if (backend.signInNavigated(u, false)) req.reject()
-            else if (u.indexOf("https://") !== 0 && u !== "about:blank") req.reject()
+            // Only the page itself answers the sign-in: a frame inside it
+            // going to the return address is refused and changes nothing
+            // (sign_in_nav.mjs).
+            if (SignInNav.navigation(req.url.toString(), req.isMainFrame,
+                                     u => backend.signInReturnAddress(u),
+                                     u => backend.signInNavigated(u, false)) === "reject")
+                req.reject()
         }
         onPermissionRequested: p => p.deny()
         // --seti-signin --shots=<dir> (TASK-0078): a new profile's sign-in
