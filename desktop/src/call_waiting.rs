@@ -266,6 +266,8 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
         slot.left_calls.push(id);
     }
     slot.waiting_restored_at = Some(std::time::Instant::now());
+    // Invitations still on their way were for the second call.
+    CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
     let ui = held.ui;
     let _ = qt.queue(move |this| this.restore_held_call(ui));
     true
@@ -458,6 +460,7 @@ impl qobject::Backend {
         }
         self.as_mut().set_call_held(true);
         self.as_mut().set_call_state(QString::from("connected"));
+        self.as_mut().call_switched();
     }
 }
 
