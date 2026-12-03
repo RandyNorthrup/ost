@@ -975,7 +975,10 @@ Window {
         // re-enter a binding.)
         active: false
         onShownChanged: if (shown) active = true
-        Component.onCompleted: if (shown) active = true
+        // (Checked once the window is made: the backend's start, which
+        // runs as it completes, can still change what is shown, e.g. the
+        // sign-in once credentials are found.)
+        Component.onCompleted: Qt.callLater(() => { if (shown) active = true })
         /// The view, made now if it isn't yet (a background preload under
         /// way is finished at once).
         function get() {
