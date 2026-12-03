@@ -1,0 +1,1 @@
+{"value": [{"objectId": "A", "isAllDayEvent": true, "startTime": "2026-11-27T00:00:00+00:00", "endTime": "2026-11-28T00:00:00+00:00"}, {"objectId": "B", "isAllDay": true, "startTime": "2026-11-27T00:00:00-08:00", "endTime": "2026-11-29T00:00:00-08:00"}, {"objectId": "C", "startTime": "2026-11-27T19:00:00+00:00", "endTime": "2026-11-27T19:30:00+00:00"}]}

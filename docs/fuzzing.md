@@ -33,7 +33,7 @@ crate turns on.
 | `html_sanitizer` | Message HTML: `sanitize_core` through every entry point, `strip_html`, `body_for_display`, link previews, reader text | `api/messages.rs`, `api/chat.rs`, `calling/meeting_info.rs`, `api/url_preview.rs`, `api/reader_text.rs` |
 | `chat_message` | A chat service message as JSON, as the chat shows it | `api/messages.rs` |
 | `adaptive_card` | Adaptive and other cards, their reader text, bot invoke replies and action values | `api/messages.rs`, `api/reader_text.rs`, `api/bot_invoke.rs` |
-| `percent_decode` | Every percent-decoding helper, through the code that reads network addresses with it | `api/*`, `calling/outgoing.rs`, `desktop/src/teams_link.rs`, `desktop/src/link_gate.rs` |
+| `percent_decode` | The percent-decoding helpers (strict and lenient) and the code that reads network addresses with them | `text.rs`, `api/*`, `calling/outgoing.rs`, `desktop/src/teams_link.rs`, `desktop/src/link_gate.rs` |
 | `teams_link` | Teams deep links and the link gate (what OST opens, `href` escaping) | `desktop/src/teams_link.rs`, `desktop/src/link_gate.rs` |
 | `calendar` | Calendar replies: the middle tier, Outlook's OWS/EWS JSON, Graph, meeting links, ids | `api/calendar.rs` |
 | `redact` | Log redaction at both levels | `redact.rs` |
