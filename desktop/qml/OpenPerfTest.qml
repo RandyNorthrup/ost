@@ -31,6 +31,53 @@ Item {
     property double olderAt: 0
     property int olderFrom: 0
     property var results: []
+    // --open-perf-keyed: in the first chat, a reaction added to the newest
+    // message from someone else and taken off again: the message delegates
+    // made before must all still be there (an update keeps them), the
+    // reaction must show, and the view must stay where it was scrolled to.
+    // OPENPERF keyed lines. (The reaction is taken off again.)
+    readonly property bool keyed: args.indexOf("--open-perf-keyed") >= 0
+    property int kstep: 0
+    property double kAt: 0
+    property var kTarget: null
+    property real kY: 0
+    function tagged(list) {
+        let n = 0, all = 0
+        for (let i = 0; i < list.count; i++) { const it = list.itemAtIndex(i); if (it) { all++; if (it.objectName === "openperf-kept") n++ } }
+        return [n, all]
+    }
+    function hasMine(c, id, key) {
+        const m = c.messages.find(m => m.id === id)
+        return !!m && (m.reactions || []).some(r => r.key === key && r.mine)
+    }
+    function keyedStep(be, c) {
+        const list = c.listForTest()
+        if (kstep === 0) {
+            kTarget = c.messages.filter(m => !m.mine && m.kind === "message" && !m.deleted && !(m.reactions || []).some(r => r.key === "like" && r.mine)).pop() || null
+            if (!kTarget) { console.warn("OPENPERF keyed skipped: no message from someone else"); finish(); return }
+            for (let i = 0; i < list.count; i++) { const it = list.itemAtIndex(i); if (it) it.objectName = "openperf-kept" }
+            console.warn("OPENPERF keyed tagged", tagged(list)[0])
+            be.toggleReaction(kTarget.id, "like", true)
+            kAt = Date.now(); kstep = 1
+        } else if (kstep === 1) {
+            if (!hasMine(c, kTarget.id, "like")) { if (Date.now() - kAt > 20000) { console.warn("OPENPERF keyed FAIL reaction never showed"); finish() } return }
+            const t = tagged(list)
+            console.warn("OPENPERF keyed reaction shown ms", Date.now() - kAt, "delegates kept", t[0], "of", t[1], t[0] === t[1] ? "ok" : "FAIL")
+            list.positionViewAtEnd()
+            kstep = 2; kAt = Date.now()
+        } else if (kstep === 2) {
+            if (Date.now() - kAt < 1500) return
+            kY = list.contentY
+            be.toggleReaction(kTarget.id, "like", false)
+            kstep = 3; kAt = Date.now()
+        } else if (kstep === 3) {
+            if (hasMine(c, kTarget.id, "like")) { if (Date.now() - kAt > 20000) { console.warn("OPENPERF keyed FAIL reaction never went"); finish() } return }
+            if (Date.now() - kAt < 1500) return
+            console.warn("OPENPERF keyed reaction removed; scrolled view", Math.abs(list.contentY - kY) < 1 ? "kept ok" : "moved FAIL", kY, list.contentY)
+            finish()
+        }
+    }
+    function finish() { console.warn("OPENPERF done"); phase = 4; Qt.quit() }
     Component.onCompleted: console.warn("OPENPERF loaded", ids.length, "chats", rounds, "rounds")
 
     // Messages on screen: the conversation's list has rows and a frame has
@@ -103,6 +150,7 @@ Item {
                 if (root.olderAt > 0 && Date.now() - root.olderAt > 30000) { console.warn("OPENPERF older timeout"); root.olderAt = 0 }
                 if (root.olderAt > 0 || be.messagesLoadingOlder) return
                 if (root.olderDone >= root.olderPages || !be.messagesHasOlder) {
+                    if (root.keyed) { root.phase = 5; root.kstep = 0; return }
                     console.warn("OPENPERF done")
                     root.phase = 4
                     Qt.quit()
@@ -114,6 +162,7 @@ Item {
                 be.loadOlderMessages()
                 root.quiet = -12
             }
+            else if (root.phase === 5) root.keyedStep(be, c)
         }
     }
 }

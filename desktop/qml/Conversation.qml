@@ -1118,6 +1118,7 @@ Rectangle {
     function hoverTitleForTest(on) { if (on) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
     function channelPostsForTest() { return channelPosts }
     /// The control and call rows on show, oldest first (TASK-0400).
+    function listForTest() { return list }
     function rowsForTest() {
         const out = []
         for (let i = list.count - 1; i >= 0; i--) {
