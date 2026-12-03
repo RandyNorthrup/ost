@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@q21-fuzz-agent'
 created_date: '2026-12-03T02:22:00Z'
-updated_date: '2026-12-03T11:31:00Z'
+updated_date: '2026-12-03T11:56:00Z'
 labels:
   - security
   - testing
@@ -58,6 +58,8 @@ Review round (PR #177):
 - Codex: srtp now asserts that an unchanged, freshly protected packet opens (every SRTCP packet; RTP when its sequence number is ahead of its stream's newest); fuzz/run.sh fails a target whose run exits nonzero even without an artifact.
 - The new assertion found two inputs in 15 minutes, both its own model's fault: a sequence number exactly 0x8000 ahead is taken as ahead by RFC 3711's receiver (estimate_roc) and as behind by our sender (protect keeps local_last_seq), so the receiver's newest moved and a later packet the harness thought fresh was rightly too old. Harmless in practice (no sender jumps half the space), so the harness now stops asserting for a stream after such a jump. Inputs kept as fuzz/regressions/srtp/half-space-jump*. A 35-minute srtp run afterwards: 0 findings, 4.1M executions.
 - CodeQL (hard-coded cryptographic value): the SRTP keys and the ICE password in the srtp/stun targets and the seed writer are made at random at run time, as TASK-0454 did for the unit tests. CodeQL (URL substring): the calendar seed filter checks a prefix.
+
+Rebased onto main after TASK-0473 (#178): it capped the legacy FU-A reassembly in calling/video.rs the same way (MAX_NAL_SIZE, 4 MiB, with its own test), so this branch now keeps main's video.rs and drops its own cap and test. The Cargo.toml pipewire fix stays (main's video feature still lacked it).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -70,9 +72,9 @@ Changes:
 - teams-cli `fuzzing` feature: cfg-gated `fuzzing` modules in api/calendar.rs and calling/turn.rs reach their private parsers; everything else goes through public entry points, so files owned by other batches were not touched.
 - Seeds: 960+ unit-test fixtures (literals and json! values, fuzz/seeds_from_tests.py, plus dictionary-compressed SDP as Teams sends it) and packets from the unit tests' builders (fuzz/tests/write_seeds.rs). fuzz/tests/replay.rs runs seeds and regression inputs on stable Rust.
 - fuzz/run.sh (fork mode, keeps going after findings) and .github/workflows/fuzz.yml (Sundays + workflow_dispatch with `seconds`, 4 shards in the CI container, findings and logs as artifacts, dated nightly).
-- Fixes: calling/video.rs caps legacy FU-A reassembly at 4 MiB (unbounded before), with a unit test; Cargo.toml asks pipewire for v0_3_53 so the video feature builds without audio.
+- Fix: Cargo.toml asks pipewire for v0_3_53 so the video feature builds without audio. (The unbounded legacy FU-A reassembly in calling/video.rs found while writing h264_fua was capped on main by TASK-0473; main's version is kept.)
 
 Findings: before TASK-0454 merged, sdp_compress/sdp_parse hung on empty or truncated deflate blobs (raw_inflate loop; media-input batch, fixed by TASK-0454); minimized inputs kept as regressions. On current main, 35 minutes per target on testpc2 found nothing. Details in the notes.
 
-Tests: replay test (2 passed), calling::video tests (15 passed) on testpc2; one fuzz.yml run (60 s per target) passed on a wip branch.
+Tests: replay test (2 passed) on testpc2; one fuzz.yml run (60 s per target) passed on a wip branch.
 <!-- SECTION:FINAL_SUMMARY:END -->

@@ -519,6 +519,8 @@ pub fn percent_decode(data: &[u8]) {
     let _ = calling::outgoing::MeetingLink::parse_join(s);
     let _ = teams_link::parse(&format!("msteams:/l/chat/0/0?users={s}"));
     let _ = link_gate::local_path(&format!("file://{s}"), &[]);
+    let _ = link_gate::file_url_to_path(&format!("file://{s}"));
+    let _ = link_gate::file_url_to_path(s);
 }
 
 /// Teams links (deep links from messages, the command line and the

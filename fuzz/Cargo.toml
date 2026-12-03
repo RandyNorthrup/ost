@@ -31,6 +31,8 @@ teams-cli = { path = "..", features = ["fuzzing"] }
 serde_json = "1"
 base64 = "0.23"
 getrandom = "0.4"
+# desktop/src/link_gate.rs (compiled in) parses file URLs with it.
+reqwest = { version = "0.13", default-features = false }
 flate2 = { version = "1", features = ["zlib-rs"], default-features = false }
 
 [lib]

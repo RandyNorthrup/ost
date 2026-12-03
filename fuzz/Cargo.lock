@@ -2581,6 +2581,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "libfuzzer-sys",
+ "reqwest",
  "serde_json",
  "teams-cli",
 ]
