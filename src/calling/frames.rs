@@ -38,6 +38,29 @@ pub fn publish(key: &str, width: u32, height: u32, rgba: Vec<u8>) {
             seq,
         },
     );
+    drop(s);
+    notify(key);
+}
+
+/// Called with a stream's key whenever it gets a new frame or is
+/// cleared, on the thread that did it (a media thread): the desktop's
+/// video items redraw on a new frame instead of polling for one.
+type Listener = Box<dyn Fn(&str) + Send + Sync>;
+
+fn listener() -> &'static OnceLock<Listener> {
+    static L: OnceLock<Listener> = OnceLock::new();
+    &L
+}
+
+/// Set the one listener (later calls are ignored).
+pub fn set_listener(f: impl Fn(&str) + Send + Sync + 'static) {
+    let _ = listener().set(Box::new(f));
+}
+
+fn notify(key: &str) {
+    if let Some(l) = listener().get() {
+        l(key);
+    }
 }
 
 /// The newest frame of `key`, if any.
@@ -85,6 +108,7 @@ pub fn clear(key: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(key);
+    notify(key);
 }
 
 #[cfg(test)]
@@ -101,5 +125,19 @@ mod tests {
         assert_eq!(latest("t-frames").unwrap().seq, 2);
         clear("t-frames");
         assert!(latest("t-frames").is_none());
+    }
+
+    #[test]
+    fn listener_hears_new_frames_and_clears() {
+        static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        set_listener(|k| {
+            if k.starts_with("t-listen") {
+                HEARD.lock().unwrap().push(k.to_string());
+            }
+        });
+        publish("t-listen", 1, 1, vec![0; 4]);
+        publish("t-listen", 1, 1, vec![0; 3]); // wrong size: not a frame
+        clear("t-listen");
+        assert_eq!(*HEARD.lock().unwrap(), ["t-listen", "t-listen"]);
     }
 }

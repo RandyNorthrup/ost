@@ -621,7 +621,6 @@ Popup {
                         width: parent.width; height: root.areaH - 30
                         source: root.visible && !root.infoView ? "content-camera" : ""
                         fit: true; letterbox: false
-                        Timer { interval: 66; repeat: true; running: root.visible && !root.infoView; onTriggered: previewFrame.refresh() }
                     }
                     Text {
                         y: root.areaH - 20

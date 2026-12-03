@@ -3221,7 +3221,6 @@ Window {
                     source: soloSelf.visible ? "self" : ""
                     transform: Scale { origin.x: soloVideo.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
                 }
-                Timer { interval: 33; repeat: true; running: soloSelf.visible; onTriggered: soloVideo.refresh() }
                 ReactionShown { z: 3; mri: win.selfId }
                 Rectangle {
                     x: 8; anchors.bottom: parent.bottom; anchors.bottomMargin: 8
@@ -3557,11 +3556,6 @@ Window {
                     y: area ? area.y * contentTile.height : 0
                     width: area ? area.width * contentTile.width : contentTile.width
                     height: area ? area.height * contentTile.height : contentTile.height
-                    Timer {
-                        interval: 33; repeat: true
-                        running: win.visible && contentTile.visible
-                        onTriggered: { meetingShare.refresh(); if (contentTile.camKey) presenterCam.refresh() }
-                    }
                 }
                 VideoFrame {
                     id: presenterCam
@@ -3748,11 +3742,6 @@ Window {
             color: theme.hc("#CC000000", "#000000")
             Text { id: shareText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1 is presenting").arg(win.peer); color: "white"; font.family: theme.font; font.pixelSize: theme.small }
         }
-        Timer {
-            interval: 33; repeat: true
-            running: win.visible && win.state === "connected"
-            onTriggered: { remoteVideo.refresh(); shareVideo.refresh() }
-        }
         // While you share, as Teams: a red-outlined "You're presenting".
         Rectangle {
             visible: win.sharing
@@ -3835,11 +3824,6 @@ Window {
                 anchors.fill: parent; anchors.margins: 1
                 visible: win.cameraOn && hasFrame
                 transform: Scale { origin.x: selfVideo.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
-            }
-            Timer {
-                interval: 66; repeat: true
-                running: win.visible && win.cameraOn
-                onTriggered: selfVideo.refresh()
             }
             Rectangle {
                 visible: win.muted || !win.hasAudio
@@ -4303,7 +4287,6 @@ Window {
                     source: "share"
                     fit: true
                     letterbox: false
-                    Timer { interval: 33; repeat: true; running: true; onTriggered: poppedShare.refresh() }
                 }
                 Rectangle {
                     id: hcFill6

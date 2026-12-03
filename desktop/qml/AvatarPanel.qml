@@ -101,7 +101,6 @@ Item {
                     visible: hasFrame
                     source: root.previewing ? "self" : ""
                     radius: 4
-                    Timer { interval: 33; repeat: true; running: root.previewing; onTriggered: preview.refresh() }
                 }
                 Text {
                     visible: !preview.visible && !videoEffects.avatarId

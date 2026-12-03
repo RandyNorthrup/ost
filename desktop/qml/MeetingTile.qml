@@ -129,11 +129,6 @@ Item {
             // tile's own background around it (as Teams shows it).
             fit: !!mt.call && mt.call.fitted(mt.self ? "me" : (mt.person.id || ""))
             transform: Scale { origin.x: video.width / 2; xScale: mt.self ? -1 : 1 }
-            Timer {
-                interval: 33; repeat: true
-                running: mt.visible && video.source !== ""
-                onTriggered: video.refresh()
-            }
         }
         // Teams' actively signing badge (293537; on video tiles only):
         // the 5-bar waveform in a pill at the tile's top-left indicator

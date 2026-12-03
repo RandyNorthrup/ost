@@ -368,6 +368,7 @@ fn main() {
         "qml/QuickViewsTest.qml",
         "qml/PerfTest.qml",
         "qml/OpenPerfTest.qml",
+        "qml/VideoItemTest.qml",
     ];
     let singletons = ["qml/IconCache.qml", "qml/Mri.qml"];
     // A .qml or .js file is built in only when it is listed here: say so
@@ -515,6 +516,7 @@ fn main() {
         let _ = std::fs::remove_file(stale);
     }
     // The clip recorder's effects are fragment shaders (shaders/*.frag),
+    // and VideoFrame draws with a shader pair of its own (video_frame.*),
     // baked for Qt's RHI with qsb (Debian/Ubuntu: qt6-shader-baker; Arch:
     // qt6-shadertools) into OUT_DIR and served beside the QML as
     // shaders/<name>.frag.qsb.
@@ -565,6 +567,9 @@ fn main() {
             cc.file("src/clipedit.cpp");
             cc.file("src/vfxplayer.cpp");
             cc.file("src/vfxpicture.cpp");
+            cc.file("src/videonode.cpp");
+            // videonode.h, for video_item.rs's bridge.
+            cc.include(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         })
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
@@ -577,6 +582,8 @@ fn main() {
     println!("cargo::rerun-if-changed=src/clipedit.cpp");
     println!("cargo::rerun-if-changed=src/vfxplayer.cpp");
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
+    println!("cargo::rerun-if-changed=src/videonode.cpp");
+    println!("cargo::rerun-if-changed=src/videonode.h");
     // The clip editor renders, and video backgrounds play, with FFmpeg's
     // libraries (as Qt Multimedia does).
     for lib in ["avfilter", "avformat", "avcodec", "avutil", "swscale"] {
@@ -621,7 +628,7 @@ fn watch(path: impl AsRef<std::path::Path>) {
     println!("cargo::rerun-if-changed={}", path.as_ref().display());
 }
 
-/// Bake shaders/*.frag with Qt's qsb; the .qrc listing them.
+/// Bake shaders/*.frag and *.vert with Qt's qsb; the .qrc listing them.
 fn bake_shaders() -> std::path::PathBuf {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("shaders");
     std::fs::create_dir_all(&out).expect("shader dir");
@@ -635,7 +642,10 @@ fn bake_shaders() -> std::path::PathBuf {
         .collect();
     entries.sort();
     for src in entries {
-        if src.extension().and_then(|e| e.to_str()) != Some("frag") {
+        if !matches!(
+            src.extension().and_then(|e| e.to_str()),
+            Some("frag" | "vert")
+        ) {
             continue;
         }
         println!("cargo::rerun-if-changed={}", src.display());
@@ -659,7 +669,11 @@ fn bake_shaders() -> std::path::PathBuf {
         // .qrc), so rewriting one unchanged would rerun this script at
         // every build.
         let baked = out.join(format!("{name}.new"));
+        // A material's vertex shader also needs the batchable variant
+        // (-b) that Qt Quick's batch renderer asks for.
+        let vertex = src.extension().and_then(|e| e.to_str()) == Some("vert");
         let ok = std::process::Command::new(&*qsb)
+            .args(vertex.then_some("-b"))
             .args([
                 "--glsl",
                 "100es,120,150",

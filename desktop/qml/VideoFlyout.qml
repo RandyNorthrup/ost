@@ -132,7 +132,6 @@ Popup {
                 source: root.opened && (root.cameraOn || root.previewing) ? "self" : ""
                 radius: 4
                 transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
-                Timer { interval: 33; repeat: true; running: root.opened; onTriggered: preview.refresh() }
             }
             Text {
                 visible: !preview.visible

@@ -628,7 +628,6 @@ Window {
                 x: 1; y: 1; width: parent.width - 2; height: 329 - 45
                 radius: 3
                 transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
-                Timer { interval: 33; repeat: true; running: win.visible && (win.cameraOn || win.avatarPreview); onTriggered: preview.refresh() }
             }
             // Avatars: "Select an avatar", or the avatar loading.
             Text {

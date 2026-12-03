@@ -3709,7 +3709,6 @@ Rectangle {
                             visible: hasFrame
                             source: videoCard.showing && (videoCard.previewing || backend.callState === "connected") ? "self" : ""
                             transform: Scale { origin.x: deviceFrame.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
-                            Timer { interval: 33; repeat: true; running: videoCard.showing; onTriggered: deviceFrame.refresh() }
                         }
                         // The eyedropper (Teams' picker cursor, hotspot 2,19)
                         // while picking.
