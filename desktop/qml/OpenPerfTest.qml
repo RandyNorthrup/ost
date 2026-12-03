@@ -60,6 +60,8 @@ Item {
             if (root.ids.length === 0) {
                 const chats = root.win.kChatList.chats
                 for (let i = 0; i < chats.length; i++) console.warn("OPENPERF chat", i, chats[i].id, chats[i].kind || "", chats[i].isGroup ? "group" : "")
+                const teams = be.teamsJson ? JSON.parse(be.teamsJson) : []
+                for (const t of teams) for (const ch of (t.channels || [])) console.warn("OPENPERF channel", ch.id, ch.layout || "")
                 root.phase = 4
                 Qt.quit()
                 return
