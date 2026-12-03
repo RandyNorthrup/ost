@@ -110,7 +110,8 @@ fn shapes_by_id(svg: &str) -> HashMap<&str, &str> {
         let Some(stop) = svg[id_end..].find(['<', '>']).map(|i| i + id_end) else {
             continue;
         };
-        if stop == 0 || &svg[stop - 1..=stop] != "/>" {
+        // (Bytes, not a slice: the byte before may be inside a character.)
+        if stop == 0 || svg.as_bytes()[stop] != b'>' || svg.as_bytes()[stop - 1] != b'/' {
             continue;
         }
         shapes
@@ -273,6 +274,16 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         assert_eq!(fixed.matches("<use").count(), 0);
         assert_eq!(fixed.matches("<defs><clipPath").count(), 5_000);
+        // An id= in a comment, before a multibyte character, is no shape
+        // (and no panic).
+        assert!(
+            for_qt(r#"<svg><!-- id="x"é> --><clipPath></clipPath></svg>"#.as_bytes()).is_some()
+        );
+        let fixed = for_qt(
+            r##"<svg><rect id="x" é/><clipPath><use href="#x"/></clipPath></svg>"##.as_bytes(),
+        )
+        .unwrap();
+        assert!(String::from_utf8(fixed).unwrap().contains("<rect  é/>"));
         // Too big to rewrite at all.
         let huge = format!("<svg><clipPath>{}</clipPath></svg>", " ".repeat(MAX_INPUT));
         assert!(for_qt(huge.as_bytes()).is_none());
