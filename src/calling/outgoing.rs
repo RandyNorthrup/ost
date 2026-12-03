@@ -375,13 +375,11 @@ impl OutgoingCall {
             .await?;
             self.resume_link = Some(resume);
         } else {
-            let link = self.resume_link.take().context("The call isn't on hold")?;
-            super::incoming::request_resume(
-                &self.http,
-                &self.skype_token,
-                &link,
-                &cb("call/resumeCompletion/"),
-            )
+            let (http, token, completion) =
+                (&self.http, &self.skype_token, cb("call/resumeCompletion/"));
+            super::incoming::resume_with(&mut self.resume_link, |link| async move {
+                super::incoming::request_resume(http, token, &link, &completion).await
+            })
             .await?;
         }
         self.set_held(held);

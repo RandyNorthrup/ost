@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -121,9 +121,21 @@ struct Graph {
     sources: Vec<u32>,
     /// Ports: id -> (node, output, channel).
     ports: HashMap<u32, (u32, bool, String)>,
-    /// Links made: (output port, input port).
-    linked: Vec<(u32, u32)>,
-    links: Vec<pw::link::Link>,
+    /// Links made: (output port, input port) and the link, dropped (and
+    /// with it the link) once either port is gone.
+    links: Vec<((u32, u32), pw::link::Link)>,
+}
+
+/// Forget the links that end at a port that is gone (or a port of a node
+/// that is gone): `ports` are those still there.
+fn drop_stale_links<T>(
+    links: &mut Vec<((u32, u32), T)>,
+    removed: u32,
+    ports: &HashMap<u32, (u32, bool, String)>,
+) {
+    links.retain(|((o, i), _)| {
+        *o != removed && *i != removed && ports.contains_key(o) && ports.contains_key(i)
+    });
 }
 
 fn run(stop: &Arc<AtomicBool>) -> Result<()> {
@@ -145,7 +157,9 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
             "audio.position" => "FL,FR",
         },
     )?;
-    let channels = Rc::new(RefCell::new(2usize));
+    // Read on PipeWire's real-time thread (RT_PROCESS): an atomic, not an
+    // Rc<RefCell> shared across threads.
+    let channels = Arc::new(AtomicUsize::new(2));
     // Our stream's node, once PipeWire has made it.
     let our_node = Rc::new(std::cell::Cell::new(u32::MAX));
     let _listener = stream
@@ -168,7 +182,7 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
             }
             let mut info = spa::param::audio::AudioInfoRaw::new();
             if info.parse(param).is_ok() {
-                *ch.borrow_mut() = info.channels().max(1) as usize;
+                ch.store(info.channels().max(1) as usize, Ordering::Relaxed);
             }
         })
         .process(|stream, ch| {
@@ -184,7 +198,7 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
                 .chunks_exact(4)
                 .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect();
-            let mono = to_mono(&floats, *ch.borrow());
+            let mono = to_mono(&floats, ch.load(Ordering::Relaxed));
             let mut q = queue().lock().unwrap_or_else(|e| e.into_inner());
             q.extend(mono);
             let excess = q.len().saturating_sub(MAX_QUEUED);
@@ -250,7 +264,7 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
                 for (inp, in_channel) in &inputs {
                     // Same channel, or a mono stream into both.
                     if !(channel == *in_channel || channel == "MONO")
-                        || g.linked.contains(&(out, *inp))
+                        || g.links.iter().any(|(k, _)| *k == (out, *inp))
                     {
                         continue;
                     }
@@ -264,10 +278,7 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
                             "object.linger" => "false",
                         },
                     ) {
-                        Ok(link) => {
-                            g.linked.push((out, *inp));
-                            g.links.push(link);
-                        }
+                        Ok(link) => g.links.push(((out, *inp), link)),
                         Err(e) => tracing::warn!("system sound link: {e}"),
                     }
                 }
@@ -316,7 +327,10 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
                 let mut g = graph.borrow_mut();
                 g.sources.retain(|s| *s != id);
                 g.ports.remove(&id);
-                g.linked.retain(|(o, i)| *o != id && *i != id);
+                // A node going takes its ports: their links go too.
+                g.ports.retain(|_, p| p.0 != id);
+                let Graph { links, ports, .. } = &mut *g;
+                drop_stale_links(links, id, ports);
             }
         })
         .register();
@@ -362,6 +376,23 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_to_ports_that_are_gone_are_dropped() {
+        let mut ports = HashMap::new();
+        for (id, node, out) in [(10, 1, true), (11, 1, true), (20, 2, false), (21, 2, false)] {
+            ports.insert(id, (node, out, "FL".to_string()));
+        }
+        let mut links = vec![((10, 20), "a"), ((11, 21), "b"), ((10, 21), "c")];
+        // Port 11 goes: its link goes, the others stay.
+        ports.remove(&11);
+        drop_stale_links(&mut links, 11, &ports);
+        assert_eq!(links.iter().map(|l| l.1).collect::<Vec<_>>(), ["a", "c"]);
+        // Node 2 goes (its ports with it): every link into it goes.
+        ports.retain(|_, p| p.0 != 2);
+        drop_stale_links(&mut links, 2, &ports);
+        assert!(links.is_empty());
+    }
 
     #[test]
     fn mixing_adds_and_keeps_sound_while_muted() {

@@ -389,7 +389,9 @@ fn pipewire_endpoints() -> Option<Vec<Endpoint>> {
             }
         })
         .register();
-    mainloop.run();
+    if !super::pw_defaults::run_bounded(&mainloop, &core, super::pw_defaults::QUERY_LIMIT) {
+        return None;
+    }
 
     let devices = devices.borrow();
     let get = |own: &Props, dev: Option<&Props>, key: &str| -> String {

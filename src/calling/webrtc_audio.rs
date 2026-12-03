@@ -90,6 +90,12 @@ const SRTP_KEYING_LEN: usize = 2 * (16 + 14);
 const ICE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the DTLS handshake may take once the peer is known.
 const DTLS_TIMEOUT: Duration = Duration::from_secs(10);
+/// DTLS records waiting for the handshake or the data channel; more are
+/// dropped (a flight is a handful of records; DTLS retransmits).
+const DTLS_QUEUE: usize = 256;
+/// A whole UDP datagram: a DTLS flight's certificate record or a large
+/// RTP packet is never cut short (a cut record fails its MAC).
+const RECV_BUF: usize = 65536;
 /// STUN consent / keep-alive period (RFC 7675 asks for <= 5 s on average).
 const CONSENT_INTERVAL: Duration = Duration::from_secs(4);
 
@@ -1555,7 +1561,7 @@ pub struct WebRtcStats {
 
 /// A running WebRTC audio session; dropping it stops the media.
 pub struct WebRtcAudioSession {
-    tasks: Vec<tokio::task::JoinHandle<()>>,
+    tasks: super::task_guard::TaskSet,
     /// Teams' network strength for this call (0 Good, 1 Poor, 2 Bad),
     /// rated every second.
     strength: Arc<std::sync::atomic::AtomicU8>,
@@ -1669,9 +1675,7 @@ impl Drop for WebRtcAudioSession {
             #[cfg(feature = "video")]
             super::webrtc_video::set_native_camera(false);
         }
-        for t in &self.tasks {
-            t.abort();
-        }
+        self.tasks.abort_all();
         #[cfg(feature = "audio")]
         if last {
             super::apm::stop();
@@ -1857,6 +1861,12 @@ impl WebRtcAudioSession {
             .as_ref()
             .map(|v| v.screen_control(c))
             .is_some()
+    }
+
+    /// Whether the other side holds us, from an offer this session didn't
+    /// answer itself (the one that moved the media to it).
+    pub fn set_held_by_peer(&self, held: bool) {
+        self.held_by_peer.store(held, Ordering::Relaxed);
     }
 
     /// The other side has the call on hold.
@@ -2223,7 +2233,8 @@ impl WebRtcAudioSession {
         dtls_client: bool,
     ) -> Result<Self> {
         let socket = local.socket.clone();
-        let (dtls_tx, dtls_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        // Bounded: a flood of DTLS-looking datagrams is dropped, not queued.
+        let (dtls_tx, dtls_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
         let (peer_tx, mut peer_rx) = mpsc::channel::<SocketAddr>(8);
         let srtp_ctx: Arc<Mutex<Option<srtp::SrtpStreams>>> = Arc::new(Mutex::new(None));
         let stats = Arc::new(Mutex::new(WebRtcStats::default()));
@@ -2256,7 +2267,7 @@ impl WebRtcAudioSession {
         #[cfg(not(feature = "audio"))]
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>> = None;
 
-        let mut tasks = Vec::new();
+        let mut tasks = super::task_guard::TaskSet::new();
         let held = Arc::new(AtomicBool::new(false));
         // Each speaker's own audio (x-much2), when the meeting took it.
         let much_pt = Arc::new(std::sync::atomic::AtomicU8::new(
@@ -2406,7 +2417,7 @@ impl WebRtcAudioSession {
         // Call health counts this call from here.
         super::call_health::begin_call();
         // Receive and demultiplex.
-        let pending = PendingChecks::default();
+        let pending = ice::PendingChecks::default();
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
             socket: socket.clone(),
             local_pwd: local.pwd.clone(),
@@ -2457,9 +2468,9 @@ impl WebRtcAudioSession {
                 .candidates
                 .iter()
                 .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .filter_map(|c| format!("{}:{}", c.address, c.port).parse().ok())
+                .filter_map(ice::IceCandidate::socket_addr)
                 .collect();
-            tokio::spawn(async move {
+            let checks = tokio::spawn(async move {
                 for _ in 0..30 {
                     for t in &targets {
                         let txn = ice::generate_transaction_id();
@@ -2476,7 +2487,9 @@ impl WebRtcAudioSession {
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-            })
+            });
+            // Stopped when ICE ends, and when this start fails first.
+            super::task_guard::AbortOnDrop::from(checks)
         };
         let first = tokio::time::timeout(ICE_TIMEOUT, peer_rx.recv())
             .await
@@ -2492,12 +2505,7 @@ impl WebRtcAudioSession {
                 .candidates
                 .iter()
                 .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .find(|c| {
-                    format!("{}:{}", c.address, c.port)
-                        .parse::<SocketAddr>()
-                        .ok()
-                        == Some(*a)
-                })
+                .find(|c| c.socket_addr() == Some(*a))
                 .map(|c| u64::from(c.priority))
                 // An address the peer checked us from (peer reflexive).
                 .unwrap_or(u64::from(u32::MAX) / 2)
@@ -2813,60 +2821,20 @@ fn in_range(range: &std::sync::atomic::AtomicU64, ssrc: u32) -> bool {
     ((r >> 32) as u32..=r as u32).contains(&ssrc)
 }
 
-/// The transaction IDs of our recent ICE checks: a Binding response only
-/// counts when it answers one of them (and carries the peer's
-/// MESSAGE-INTEGRITY), so a spoofed response can't name a path.
-#[derive(Clone, Default)]
-struct PendingChecks(Arc<std::sync::Mutex<std::collections::VecDeque<[u8; 12]>>>);
-
-/// Most checks remembered (the initial checks send about 2 per candidate
-/// a second for 15 s).
-const MAX_PENDING_CHECKS: usize = 512;
-
-impl PendingChecks {
-    fn sent(&self, txn: [u8; 12]) {
-        let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        q.push_back(txn);
-        while q.len() > MAX_PENDING_CHECKS {
-            q.pop_front();
-        }
-    }
-
-    /// Whether `data` is a Binding success response to one of our checks,
-    /// signed with the peer's password (taking that check off the list).
-    fn answered(&self, data: &[u8], remote_pwd: &str) -> bool {
-        if !ice::is_stun_response(data) {
-            return false;
-        }
-        let Some(txn) = ice::get_transaction_id(data) else {
-            return false;
-        };
-        let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(at) = q.iter().position(|t| *t == txn) else {
-            return false;
-        };
-        if !ice::verify_message_integrity(data, remote_pwd.as_bytes()) {
-            return false;
-        }
-        q.remove(at);
-        true
-    }
-}
-
 struct RecvCtx {
     socket: Arc<UdpSocket>,
     local_pwd: String,
     /// The peer's ICE password: responses to our checks are signed with it.
     remote_pwd: String,
     /// Our checks still waiting for an answer.
-    pending: PendingChecks,
+    pending: ice::PendingChecks,
     /// The peer ICE chose (None until then): only its media counts for
     /// congestion control.
     remote: Arc<Mutex<Option<SocketAddr>>>,
     /// The peer's ICE ufrag: only its checks name the peer (a call that
     /// rang several devices hears from each that answered early).
     remote_ufrag: String,
-    dtls_tx: std::sync::mpsc::Sender<Vec<u8>>,
+    dtls_tx: std::sync::mpsc::SyncSender<Vec<u8>>,
     peer_tx: mpsc::Sender<SocketAddr>,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     stats: Arc<Mutex<WebRtcStats>>,
@@ -2907,7 +2875,7 @@ struct RecvCtx {
 type KeyframeSlot = Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>>;
 
 async fn recv_loop(ctx: RecvCtx) {
-    let mut buf = vec![0u8; 2048];
+    let mut buf = vec![0u8; RECV_BUF];
     let health = super::call_health::current();
     let started = std::time::Instant::now();
     let mut decoder = super::audio_codec::Decoder::new(ctx.opus_pt);
@@ -2937,17 +2905,15 @@ async fn recv_loop(ctx: RecvCtx) {
         let data = &buf[..len];
         match data.first().copied().unwrap_or(255) {
             0..=3 => {
-                if ice::is_stun_request(data)
-                    && let Some(txn) = ice::get_transaction_id(data)
-                {
-                    let resp =
-                        ice::build_binding_response(&txn, from, Some(ctx.local_pwd.as_bytes()));
-                    let _ = ctx.socket.send_to(&resp, from).await;
-                }
+                // Checks signed with our password are answered (any of
+                // the peer's forks may check us); an unsigned or forged one
+                // gets nothing and names no path.
+                let signed = ice::is_stun_request(data)
+                    && ice::answer_check(&ctx.socket, data, from, &ctx.local_pwd).await;
                 // Either their check reached us or ours was answered: this
                 // address works.
                 // Every working address is reported once (ICE picks the best).
-                if ((ice::is_stun_request(data) && ice::check_is_from(data, &ctx.remote_ufrag))
+                if ((signed && ice::check_is_from(data, &ctx.remote_ufrag))
                     || ctx.pending.answered(data, &ctx.remote_pwd))
                     && announced.len() < 8
                     && announced.insert(from)
@@ -2956,7 +2922,8 @@ async fn recv_loop(ctx: RecvCtx) {
                 }
             }
             20..=63 => {
-                let _ = ctx.dtls_tx.send(data.to_vec());
+                // Full: dropped (DTLS retransmits); gone: the session ended.
+                let _ = ctx.dtls_tx.try_send(data.to_vec());
             }
             128..=191 => {
                 // RTCP (payload types 200-204 after the marker bit) is
@@ -3557,7 +3524,15 @@ impl std::io::Read for DtlsIo {
                 buf[..n].copy_from_slice(&pkt[..n]);
                 Ok(n)
             }
-            Err(_) => Err(std::io::ErrorKind::WouldBlock.into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Err(std::io::ErrorKind::WouldBlock.into())
+            }
+            // The receive loop ended (the call is over): an error, not "try
+            // again", or the reader would spin on the closed channel.
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "the call's receive loop ended",
+            )),
         }
     }
 }
@@ -3764,46 +3739,37 @@ a=fingerprint:sha-256 91:15:3E\r\na=setup:actpass\r\na=mid:0\r\na=rtcp-mux\r\n\
 m=video 59842 RTP/SAVP 102 104\r\na=mid:1\r\n\
 m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
 
-    #[test]
-    fn only_signed_answers_to_our_checks_name_a_path() {
-        let pending = PendingChecks::default();
-        let pwd = &format!("{:016x}", random_u64());
-        let guess = format!("{:016x}", random_u64());
-        let addr: SocketAddr = "192.0.2.7:5000".parse().unwrap();
-        let ours = ice::generate_transaction_id();
-        pending.sent(ours);
-
-        // A spoofer doesn't know our transaction ID ...
-        let other = ice::generate_transaction_id();
-        assert!(!pending.answered(
-            &ice::build_binding_response(&other, addr, Some(pwd.as_bytes())),
-            pwd
-        ));
-        // ... nor the peer's password (or leaves MESSAGE-INTEGRITY out).
-        assert!(!pending.answered(
-            &ice::build_binding_response(&ours, addr, Some(guess.as_bytes())),
-            pwd
-        ));
-        assert!(!pending.answered(&ice::build_binding_response(&ours, addr, None), pwd));
-        // A request with our ID isn't an answer.
-        let req = ice::build_ice_binding_request(&ours, "a:b", pwd.as_bytes(), 1, true, 2);
-        assert!(!pending.answered(&req, pwd));
-
-        // The peer's answer counts, once.
-        let real = ice::build_binding_response(&ours, addr, Some(pwd.as_bytes()));
-        assert!(pending.answered(&real, pwd));
-        assert!(!pending.answered(&real, pwd));
-
-        // Only the most recent checks are remembered.
-        let first = ice::generate_transaction_id();
-        pending.sent(first);
-        for _ in 0..MAX_PENDING_CHECKS {
-            pending.sent(ice::generate_transaction_id());
+    #[tokio::test]
+    async fn dtls_reads_end_when_the_receive_loop_does() {
+        use std::io::Read;
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let peer = socket.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
+        let mut io = DtlsIo {
+            socket,
+            peer,
+            rx,
+            wait: Duration::from_millis(5),
+        };
+        let mut buf = [0u8; 16];
+        // Nothing yet: try again.
+        let e = io.read(&mut buf).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock);
+        // A record comes through whole.
+        tx.try_send(vec![7; 3]).unwrap();
+        assert_eq!(io.read(&mut buf).unwrap(), 3);
+        // The queue is bounded: the overflow is dropped, not stored.
+        for _ in 0..DTLS_QUEUE {
+            tx.try_send(vec![1]).unwrap();
         }
-        assert!(!pending.answered(
-            &ice::build_binding_response(&first, addr, Some(pwd.as_bytes())),
-            pwd
-        ));
+        assert!(tx.try_send(vec![1]).is_err());
+        for _ in 0..DTLS_QUEUE {
+            io.read(&mut buf).unwrap();
+        }
+        // The receive loop ended: an error, not an endless "would block".
+        drop(tx);
+        let e = io.read(&mut buf).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::ConnectionAborted);
     }
 
     #[test]

@@ -92,6 +92,7 @@ pub mod spatial;
 pub mod srtp;
 #[cfg(feature = "audio")]
 pub mod system_sound;
+pub mod task_guard;
 pub mod test_tone;
 pub mod transcript;
 pub mod turn;

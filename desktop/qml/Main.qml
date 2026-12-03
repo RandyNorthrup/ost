@@ -13404,6 +13404,22 @@ Window {
         }
     }
 
+    // --share-cycle (with a call test that stays, e.g. --remote-hangup):
+    // 30 s after the call connects, share a window, stop, share again and
+    // stop, 15 s apart (the desktop's picker asks each time unless
+    // OST_SCREENCAST_RESTORE names a kept source); SHARE lines.
+    Timer {
+        running: Qt.application.arguments.indexOf("--share-cycle") >= 0 && backend.callState === "connected" && step < 6
+        interval: 15000; repeat: true
+        property int step: 0
+        onTriggered: {
+            console.warn("SHARE step", step, "sharing", backend.callSharing)
+            if (step === 2 || step === 4) backend.startShare("window")
+            else if ((step === 3 || step === 5) && backend.callSharing) backend.toggleShare()
+            step++
+        }
+    }
+
     // --hold-test: in a call, hold and resume, send dial-pad tones, and
     // capture when the other side holds; stays until they hang up.
     Connections {

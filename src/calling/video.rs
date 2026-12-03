@@ -457,6 +457,13 @@ impl VideoDepacketizer {
             self.fu_buffer.extend_from_slice(&payload[2..]);
             self.fu_in_progress = true;
         } else if self.fu_in_progress {
+            if self.fu_buffer.len() + payload.len() - 2 > MAX_NAL_SIZE {
+                // A NAL unit with no end in sight: dropped, not grown
+                // without bound.
+                self.fu_buffer = Vec::new();
+                self.fu_in_progress = false;
+                bail!("FU-A NAL unit over {MAX_NAL_SIZE} bytes");
+            }
             self.fu_buffer.extend_from_slice(&payload[2..]);
         } else {
             // Middle/end fragment without a start — discard
@@ -476,6 +483,10 @@ impl VideoDepacketizer {
         }
     }
 }
+
+/// The largest NAL unit reassembled from FU-A fragments (a 1080p
+/// keyframe is well under a megabyte).
+pub const MAX_NAL_SIZE: usize = 4 * 1024 * 1024;
 
 impl Default for VideoDepacketizer {
     fn default() -> Self {
@@ -540,6 +551,49 @@ pub fn generate_black_iframe() -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fu_a_reassembly_stops_at_its_cap() {
+        let mut d = VideoDepacketizer::new();
+        let fu = |start: bool, end: bool, len: usize| {
+            let header =
+                5 | if start { FU_START_BIT } else { 0 } | if end { FU_END_BIT } else { 0 };
+            let mut p = vec![0x60 | NAL_TYPE_FU_A, header];
+            p.resize(2 + len, 0xAA);
+            p
+        };
+        let chunk = 1200;
+        assert!(
+            d.depacketize(&fu(true, false, chunk), false)
+                .unwrap()
+                .is_none()
+        );
+        // Middles without an end, past the cap: refused, and the partial
+        // NAL is gone.
+        let mut refused = false;
+        for _ in 0..(MAX_NAL_SIZE / chunk + 2) {
+            if d.depacketize(&fu(false, false, chunk), false).is_err() {
+                refused = true;
+                break;
+            }
+        }
+        assert!(refused);
+        assert!(d.fu_buffer.capacity() < chunk * 2);
+        assert!(
+            d.depacketize(&fu(false, true, chunk), true)
+                .unwrap()
+                .is_none()
+        );
+        // The next NAL reassembles normally.
+        assert!(
+            d.depacketize(&fu(true, false, 10), false)
+                .unwrap()
+                .is_none()
+        );
+        let nal = d.depacketize(&fu(false, true, 10), true).unwrap().unwrap();
+        assert_eq!(nal.len(), 21);
+        assert_eq!(nal[0] & 0x1F, 5);
+    }
 
     #[test]
     fn test_packetize_small_nal() {

@@ -297,17 +297,30 @@ pub struct TurnClient {
     lifetime: u32,
 }
 
+/// The any-address of `server`'s family, port 0.
+fn unspecified_for(server: SocketAddr) -> SocketAddr {
+    let ip: std::net::IpAddr = if server.is_ipv6() {
+        std::net::Ipv6Addr::UNSPECIFIED.into()
+    } else {
+        std::net::Ipv4Addr::UNSPECIFIED.into()
+    };
+    SocketAddr::new(ip, 0)
+}
+
 impl TurnClient {
     /// Create a new TURN client.
     pub async fn new(server: &TurnServer, username: &str, credential: &str) -> Result<Self> {
-        let addr_str = format!("{}:{}", server.host, server.port);
-        let server_addr: SocketAddr = tokio::net::lookup_host(&addr_str)
+        // (host, port), not "host:port" text: an IPv6 literal has colons.
+        let host = server.host.trim_start_matches('[').trim_end_matches(']');
+        let server_addr: SocketAddr = tokio::net::lookup_host((host, server.port))
             .await
             .context("Failed to resolve TURN server")?
             .next()
             .context("No address for TURN server")?;
 
-        let socket = UdpSocket::bind("0.0.0.0:0")
+        // Our socket is of the server's family (an IPv4 socket can't reach
+        // an IPv6 server).
+        let socket = UdpSocket::bind(unspecified_for(server_addr))
             .await
             .context("Failed to bind TURN client socket")?;
 
@@ -579,9 +592,10 @@ impl TurnClient {
             }
 
             match tokio::time::timeout(remaining, self.socket.recv_from(&mut buf)).await {
-                Ok(Ok((len, _from))) => {
+                Ok(Ok((len, from))) => {
                     let data = &buf[..len];
-                    if len < STUN_HEADER_SIZE {
+                    // Only the server answers for the server.
+                    if len < STUN_HEADER_SIZE || from != self.server_addr {
                         continue;
                     }
 
@@ -1009,6 +1023,34 @@ fn crc32(data: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_client_socket_follows_the_servers_family() {
+        let v6: SocketAddr = "[2001:db8::1]:3478".parse().unwrap();
+        let v4: SocketAddr = "192.0.2.1:3478".parse().unwrap();
+        assert_eq!(unspecified_for(v6), "[::]:0".parse().unwrap());
+        assert_eq!(unspecified_for(v4), "0.0.0.0:0".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn an_ipv6_literal_server_resolves() {
+        for host in ["::1", "[::1]"] {
+            let server = TurnServer {
+                host: host.into(),
+                port: 3478,
+                transport: TurnTransport::Udp,
+            };
+            // Hosts without IPv6 can't bind the socket; the address
+            // must still resolve (it didn't as "::1:3478").
+            match TurnClient::new(&server, "u", "p").await {
+                Ok(c) => {
+                    assert_eq!(c.server_addr, "[::1]:3478".parse().unwrap());
+                    assert!(c.socket.local_addr().unwrap().is_ipv6());
+                }
+                Err(e) => assert!(!format!("{e:#}").contains("resolve"), "{host}: {e:#}"),
+            }
+        }
+    }
 
     #[test]
     fn long_term_key_is_md5_of_user_realm_password() {

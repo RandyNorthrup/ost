@@ -9,6 +9,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use super::media::{MediaSession, MediaStats, VideoMediaSession};
+use super::task_guard::AbortOnDrop;
 use super::{CallNotification, ice, sdp, signaling, srtp, turn, webrtc_audio};
 
 /// A call invitation pushed over Trouter, not yet answered.
@@ -438,6 +439,9 @@ pub(crate) async fn answer_renegotiation(
         fresh.set_local_sdp(&sdp);
         fresh.set_muted(muted);
         fresh.set_held(held);
+        // The offer that moved the media may itself hold us (sendonly or
+        // inactive audio): the new session knows it, as a re-answer would.
+        fresh.set_held_by_peer(webrtc_audio::offer_holds(&offer));
         if let Some(map) = map {
             fresh.set_mid_map(map);
         }
@@ -591,6 +595,21 @@ pub(crate) async fn request_hold(
 }
 
 /// Take the call off hold (the resume link from `request_hold`).
+/// Resume a held call with `resume` (the call controller's resume): the
+/// resume link is cleared only once that succeeds, so a failed resume (a
+/// network error, a 5xx) can be tried again rather than leaving the call
+/// on hold with no way back.
+pub(crate) async fn resume_with<F, Fut>(resume_link: &mut Option<String>, resume: F) -> Result<()>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let link = resume_link.clone().context("The call isn't on hold")?;
+    resume(link).await?;
+    *resume_link = None;
+    Ok(())
+}
+
 pub(crate) async fn request_resume(
     http: &reqwest::Client,
     skype_token: &str,
@@ -1520,13 +1539,10 @@ impl ActiveCall {
             .await?;
             self.resume_link = Some(resume);
         } else {
-            let link = self.resume_link.take().context("The call isn't on hold")?;
-            request_resume(
-                &auth.http,
-                &auth.skype_token,
-                &link,
-                &me.callback("call/resumeCompletion/"),
-            )
+            let completion = me.callback("call/resumeCompletion/");
+            resume_with(&mut self.resume_link, |link| async move {
+                request_resume(&auth.http, &auth.skype_token, &link, &completion).await
+            })
             .await?;
         }
         self.set_held(held);
@@ -2041,7 +2057,8 @@ pub async fn answer(
                             };
                             // ICE runs while we accept, as the peer only
                             // starts its checks once the call is accepted.
-                            audio_task = Some(tokio::spawn(async move {
+                            // Aborted if the accept below fails first.
+                            audio_task = Some(AbortOnDrop::spawn(async move {
                                 MediaSession::start_with_ice(
                                     0,
                                     &candidates,
@@ -2156,7 +2173,8 @@ async fn answer_webrtc(
     .context("Media answer failed")?;
     // ICE and DTLS run while we accept: the caller starts its checks once
     // the call is accepted.
-    let media = tokio::spawn(webrtc_audio::WebRtcAudioSession::start(local, offer));
+    // Aborted (its ICE and DTLS with it) if the accept below fails.
+    let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, offer));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
         skype_token,
@@ -2270,7 +2288,7 @@ async fn answer_meeting_offer(
     }
     .context("Media answer failed")?;
     let camera_on = local.camera_on;
-    let media = tokio::spawn(webrtc_audio::WebRtcAudioSession::start(local, parsed));
+    let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, parsed));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
         skype_token,
@@ -2794,6 +2812,31 @@ impl CallAuth {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_failed_resume_keeps_the_call_resumable() {
+        let mut link = Some("https://cc.example/resume".to_string());
+        // The controller refuses (or the network drops): still on hold,
+        // with the link to try again.
+        let r = super::resume_with(&mut link, |l| async move {
+            assert_eq!(l, "https://cc.example/resume");
+            anyhow::bail!("503")
+        })
+        .await;
+        assert!(r.is_err());
+        assert_eq!(link.as_deref(), Some("https://cc.example/resume"));
+        // The retry works, and only then is the link spent.
+        super::resume_with(&mut link, |_| async { Ok(()) })
+            .await
+            .unwrap();
+        assert_eq!(link, None);
+        // Not on hold: nothing to resume.
+        assert!(
+            super::resume_with(&mut link, |_| async { Ok(()) })
+                .await
+                .is_err()
+        );
+    }
+
     #[test]
     fn personal_group_chat_call_is_a_group_call() {
         let v = serde_json::json!({

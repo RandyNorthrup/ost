@@ -32,6 +32,10 @@ pub enum Source {
 pub struct ScreenCapture {
     stop: Arc<AtomicBool>,
     session: Option<ashpd::desktop::Session<Screencast>>,
+    /// The runtime the portal session was made on: its close runs there
+    /// even when the capture is dropped on a thread outside any runtime
+    /// (the share's sender thread), or the portal session stays open.
+    runtime: Option<tokio::runtime::Handle>,
     /// Content from camera: the camera capture, kept running.
     _camera: Option<super::camera::CameraCapture>,
     /// Content from camera after its dialog: the processed camera.
@@ -107,6 +111,7 @@ impl ScreenCapture {
             Self {
                 stop,
                 session: Some(session),
+                runtime: Some(tokio::runtime::Handle::current()),
                 _camera: None,
                 _content: None,
             },
@@ -123,6 +128,7 @@ impl ScreenCapture {
             Self {
                 stop: Arc::new(AtomicBool::new(false)),
                 session: None,
+                runtime: None,
                 _camera: Some(camera),
                 _content: None,
             },
@@ -142,6 +148,7 @@ impl ScreenCapture {
             Self {
                 stop: ended,
                 session: None,
+                runtime: None,
                 _camera: None,
                 _content: Some(camera.clone()),
             },
@@ -159,12 +166,32 @@ impl ScreenCapture {
 impl Drop for ScreenCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(session) = self.session.take()
-            && let Ok(rt) = tokio::runtime::Handle::try_current()
-        {
-            rt.spawn(async move {
-                let _ = session.close().await;
+        if let Some(session) = self.session.take() {
+            close_on(self.runtime.as_ref(), async move {
+                if let Err(e) = session.close().await {
+                    tracing::debug!("screen-share portal session close: {e}");
+                }
             });
+        }
+    }
+}
+
+/// Run `close` on `runtime` (the one the session was made on), else on
+/// the current one; whether it was started. Called from `drop`, which
+/// may run on any thread.
+fn close_on(
+    runtime: Option<&tokio::runtime::Handle>,
+    close: impl std::future::Future<Output = ()> + Send + 'static,
+) -> bool {
+    let current = tokio::runtime::Handle::try_current().ok();
+    match runtime.or(current.as_ref()) {
+        Some(rt) => {
+            rt.spawn(close);
+            true
+        }
+        None => {
+            tracing::warn!("screen-share portal session left open: no runtime to close it on");
+            false
         }
     }
 }
@@ -464,6 +491,35 @@ fn to_i420(px: &[u8], w: u32, h: u32, stride: usize, layout: Layout) -> Option<Y
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The share's sender thread drops the capture outside any runtime:
+    /// the portal session's close still runs, on the runtime kept for it.
+    #[test]
+    fn the_portal_close_runs_when_dropped_off_the_runtime() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let handle = rt.handle().clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let started = std::thread::spawn(move || {
+            assert!(tokio::runtime::Handle::try_current().is_err());
+            close_on(Some(&handle), async move {
+                let _ = tx.send(());
+            })
+        })
+        .join()
+        .unwrap();
+        assert!(started);
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the close ran");
+        // Without a kept runtime, off the runtime, nothing can run it.
+        let none = std::thread::spawn(|| close_on(None, async {}))
+            .join()
+            .unwrap();
+        assert!(!none);
+    }
 
     #[test]
     fn screens_are_fitted_to_720p_with_even_sides() {

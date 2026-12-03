@@ -19,6 +19,12 @@ pub const SRTP_AUTH_TAG_LEN: usize = 10;
 
 /// The SDES crypto suite this module implements.
 const CRYPTO_SUITE: &str = "AES_CM_128_HMAC_SHA1_80";
+/// SDES session parameters that leave part of the media unprotected.
+const UNPROTECTED_PARAMS: [&str; 3] = [
+    "UNENCRYPTED_SRTCP",
+    "UNENCRYPTED_SRTP",
+    "UNAUTHENTICATED_SRTP",
+];
 
 /// Master key length for AES-128 (16 bytes).
 const MASTER_KEY_LEN: usize = 16;
@@ -138,6 +144,18 @@ impl ReplayWindow {
 }
 
 /// Most evicted inbound streams whose replay state is remembered.
+///
+/// A stream evicted longer ago than this many others comes back as new:
+/// rollover counter 0 and an empty replay window. That is safe:
+/// - only a packet that authenticates with the session's keys stores a
+///   stream, and with it evicts one, so pushing a stream's record out
+///   takes the peer itself starting 1,088 other streams (64 live and
+///   1,024 remembered); no one without the keys can evict anything;
+/// - a returning stream whose real counter is above 0 fails
+///   authentication at 0 (the counter is in the tag), so its packets are
+///   dropped, never decrypted with the wrong keystream;
+/// - the replays it could then let through are the peer's own old
+///   packets, from a peer that holds the keys and could send anything.
 const MAX_EVICTED: usize = 1024;
 
 /// The SRTP streams of one direction, by SSRC, with when each was last
@@ -362,6 +380,17 @@ pub fn parse_crypto_line(line: &str) -> Result<SrtpKeyingMaterial> {
         bail!("unsupported SRTP crypto suite {:?}", suite.unwrap_or(""));
     }
     let key_part = &line[inline_pos + "inline:".len()..];
+    // Session parameters after the key (RFC 4568 6.3): ones that turn
+    // SRTCP or SRTP encryption, or SRTP authentication, off are refused
+    // (we protect and expect everything; an UNENCRYPTED_SRTCP peer would
+    // send its RTCP in the clear, E=0).
+    if let Some(off) = key_part
+        .split_whitespace()
+        .skip(1)
+        .find(|p| UNPROTECTED_PARAMS.contains(p))
+    {
+        bail!("SRTP crypto line turns protection off ({off})");
+    }
 
     // Key is everything up to the first '|' or end of string
     let b64_key = if let Some(pipe) = key_part.find('|') {
@@ -1102,6 +1131,22 @@ mod tests {
             assert!(parse_crypto_line(&line).is_err(), "{suite}");
         }
         let line = format!("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:{b64}|2^31");
+        assert!(parse_crypto_line(&line).is_ok());
+    }
+
+    #[test]
+    fn crypto_lines_turning_protection_off_are_refused() {
+        let mut key = [0u8; 30];
+        getrandom::fill(&mut key).unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(key);
+        for param in UNPROTECTED_PARAMS {
+            let line = format!("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:{b64}|2^31 {param}");
+            assert!(parse_crypto_line(&line).is_err(), "{param}");
+            let line = format!("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:{b64} KDR=0 {param}");
+            assert!(parse_crypto_line(&line).is_err(), "{param} after another");
+        }
+        // Other session parameters are fine.
+        let line = format!("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:{b64}|2^31 KDR=0");
         assert!(parse_crypto_line(&line).is_ok());
     }
 

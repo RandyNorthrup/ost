@@ -575,8 +575,10 @@ async fn video_recv_loop(
             Ok((len, from)) => {
                 let data = &buf[..len];
 
-                if len >= 20 && super::ice::is_stun_response(data) {
-                    tracing::debug!("Video: STUN response from {}", from);
+                // This session sends no ICE checks, so no STUN response can
+                // answer one of ours: none counts, and none reaches SRTP.
+                if super::ice::is_stun_message(data) {
+                    tracing::trace!("Video: unsolicited STUN from {}", from);
                     continue;
                 }
 
@@ -644,9 +646,10 @@ async fn recv_loop(
             Ok((len, from)) => {
                 let data = &buf[..len];
 
-                // Skip STUN packets
-                if len >= 20 && super::ice::is_stun_response(data) {
-                    tracing::debug!("Received STUN response from {}", from);
+                // This session sends no ICE checks, so no STUN response can
+                // answer one of ours: none counts, and none reaches SRTP.
+                if super::ice::is_stun_message(data) {
+                    tracing::trace!("Unsolicited STUN from {}", from);
                     continue;
                 }
 
@@ -717,21 +720,19 @@ async fn recv_loop_with_stun(
             Ok((len, from)) => {
                 let data = &buf[..len];
 
-                // Handle STUN messages
-                if len >= 20 && ice::is_stun_message(data) {
+                // STUN: the peer's checks signed with our password are
+                // answered (keeping the path alive); our ICE checks ended
+                // before media started, so a response answers none of
+                // them and counts for nothing.
+                if ice::is_stun_message(data) {
                     if ice::is_stun_request(data) {
-                        // Respond to STUN binding request from peer
-                        if let Some(txn_id) = ice::get_transaction_id(data) {
-                            let response = ice::build_binding_response(
-                                &txn_id,
-                                from,
-                                Some(local_pwd.as_bytes()),
-                            );
-                            let _ = socket.send_to(&response, from).await;
+                        if ice::answer_check(&socket, data, from, &local_pwd).await {
                             tracing::debug!("Responded to STUN request from {} during media", from);
+                        } else {
+                            tracing::debug!("Unsigned STUN request from {} ignored", from);
                         }
                     } else {
-                        tracing::debug!("Received STUN response from {}", from);
+                        tracing::trace!("Unsolicited STUN response from {}", from);
                     }
                     continue;
                 }
