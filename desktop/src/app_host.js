@@ -415,17 +415,19 @@
             }
             case "settings.setSettings": {
                 const s = args[0] || {};
+                // The tab's address must be one of the app's own, whether
+                // a content page saves it or a configuration page sets up
+                // a new tab with it (OST checks it again when it saves).
+                await domainsReady;
+                if (!appAddress(fill(s.contentUrl), firstOrigin, domains)) {
+                    ost.log("setSettings refused: the address is not one of the app's");
+                    respond(source, from, d, [false, { errorCode: 4000, message: "Url is invalid" }]);
+                    return;
+                }
                 if (cfg.frameContext === "content") {
                     // A content page setting its tab up (the Notes page once
                     // it has made the channel's section): Teams saves the
-                    // tab, answers, then loads the new address, which must
-                    // be one of the app's own (OST checks it again).
-                    await domainsReady;
-                    if (!appAddress(fill(s.contentUrl), firstOrigin, domains)) {
-                        ost.log("setSettings refused: the address is not one of the app's");
-                        respond(source, from, d, [false, { errorCode: 4000, message: "Url is invalid" }]);
-                        return;
-                    }
+                    // tab, answers, then loads the new address.
                     const r = JSON.parse(await native("saveTab", Object.assign({ settings: s }, sites())));
                     respond(source, from, d, r.ok ? [true] : [false, { errorCode: 500, message: r.error || "" }]);
                     if (r.ok) { ost.event("tabSaved", JSON.stringify({ entityId: String(s.entityId || "") })); relaunch(s.entityId, s.contentUrl); }
@@ -590,17 +592,17 @@
                 if (!cfg.cart) { respond(source, from, d, [{ errorCode: 100 }]); return; }
                 const q = args[0] || {};
                 const items = cfg.cart.cartItems || [];
-                if (func === "marketplace.addOrUpdateCartItems") {
+                if (f === "marketplace.addOrUpdateCartItems") {
                     for (const it of (q.cartItems || [])) {
                         const i = items.findIndex(x => x.id === it.id);
                         if (i >= 0) items[i] = Object.assign({}, items[i], it); else items.push(it);
                     }
-                } else if (func === "marketplace.removeCartItems") {
+                } else if (f === "marketplace.removeCartItems") {
                     cfg.cart.cartItems = items.filter(x => (q.cartItemIds || []).indexOf(x.id) < 0);
                 } else {
                     cfg.cart.cartInfo.status = String(q.cartStatus || cfg.cart.cartInfo.status);
                 }
-                if (func !== "marketplace.removeCartItems") cfg.cart.cartItems = items;
+                if (f !== "marketplace.removeCartItems") cfg.cart.cartItems = items;
                 cfg.cart.cartInfo.updatedAt = new Date().toISOString();
                 respond(source, from, d, [null, cfg.cart]);
                 ost.event("cart", JSON.stringify(cfg.cart));

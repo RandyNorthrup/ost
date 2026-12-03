@@ -5494,7 +5494,8 @@ async fn breakout_run_at(
         // matched by email to the meeting's invitees; rooms already made
         // are replaced.
         "import_csv" => {
-            let path = std::path::PathBuf::from(str_of(&args["path"]));
+            // (A file URL from the dialog, decoded here, review M3a.)
+            let path = crate::link_gate::file_url_to_path(&str_of(&args["path"]));
             if path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -7993,6 +7994,32 @@ static CHANNEL_ACTIVITY: std::sync::Mutex<std::collections::BTreeMap<String, i64
 /// asking never waits on a call request in progress).
 static CALL_GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// The newest profile card asked for (load_profile_card).
+static PROFILE_CARD_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The profile card's JSON for the answer to card request `generation`
+/// for `who` (object id `oid`), tagged with whom it is for (`for`); None
+/// once a newer card was asked for, so a late answer for the person
+/// opened before never becomes the open card (review H7a: its chat, call
+/// and quick message would go to them).
+fn profile_card_answer(
+    result: Result<serde_json::Value, String>,
+    oid: &str,
+    who: &str,
+    generation: u64,
+) -> Option<serde_json::Value> {
+    if PROFILE_CARD_GENERATION.load(Ordering::SeqCst) != generation {
+        return None;
+    }
+    let mut v = match result {
+        Ok(c) if c.is_object() => c,
+        Ok(_) => json!({ "id": oid }),
+        Err(e) => json!({ "id": oid, "error": e }),
+    };
+    v["for"] = json!(who);
+    Some(v)
+}
+
 /// Your group chats without a name of their own, hidden ones too, from
 /// the chat service's list: the chats a call someone is invited into can
 /// go on in (Teams' chatsWithUsers searches its whole local store).
@@ -8184,6 +8211,55 @@ impl UnreadChats {
             };
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod stale_answer_tests {
+    use super::*;
+
+    #[test]
+    fn a_late_profile_card_is_dropped_and_each_says_whom_it_is_for() {
+        // Person A's card was asked for, then B's.
+        let a = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        let b = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        let late = profile_card_answer(
+            Ok(json!({ "id": "a", "displayName": "A" })),
+            "a",
+            "8:orgid:a",
+            a,
+        );
+        assert_eq!(late, None, "A's late answer must not become B's card");
+        let v = profile_card_answer(
+            Ok(json!({ "id": "b", "displayName": "B" })),
+            "b",
+            "8:orgid:b",
+            b,
+        )
+        .unwrap();
+        assert_eq!(v["for"], "8:orgid:b");
+        assert_eq!(v["displayName"], "B");
+        let e = profile_card_answer(Err("Not found".into()), "b", "8:orgid:b", b).unwrap();
+        assert_eq!(
+            e,
+            json!({ "id": "b", "error": "Not found", "for": "8:orgid:b" })
+        );
+    }
+
+    #[test]
+    fn a_late_chat_load_keeps_the_open_chats_pinned_banner() {
+        // B's load kept its banner; A's (the chat left) finishes after it.
+        set_pinned_banner("19:q7-b@thread.v2", json!({ "id": "2", "text": "B's pin" }));
+        set_pinned_banner("19:q7-a@thread.v2", json!({ "id": "1", "text": "A's pin" }));
+        assert!(pinned_banner_json("19:q7-b@thread.v2").contains("B's pin"));
+        set_pinned_banner("19:q7-b@thread.v2", serde_json::Value::Null);
+        assert_eq!(pinned_banner_json("19:q7-b@thread.v2"), "");
+        assert_eq!(pinned_banner_json("19:q7-none@thread.v2"), "");
+        // Kept bounded.
+        for i in 0..(PINNED_BANNERS_KEPT * 2) {
+            set_pinned_banner(&format!("19:q7-{i}@thread.v2"), json!({ "id": i }));
+        }
+        assert!(pinned_banner().lock().unwrap().len() <= PINNED_BANNERS_KEPT);
     }
 }
 
@@ -8495,10 +8571,32 @@ fn server_timelines() -> &'static std::sync::Mutex<HashMap<String, Vec<api::mess
     MAP.get_or_init(Default::default)
 }
 
-/// The open chat's pinned banner (`pinned_json`), per chat.
-fn pinned_banner() -> &'static std::sync::Mutex<(String, serde_json::Value)> {
-    static P: OnceLock<std::sync::Mutex<(String, serde_json::Value)>> = OnceLock::new();
+/// The chats' pinned banners (`pinned_json`), by chat: a late load of the
+/// chat left before can't replace the open chat's banner before its own
+/// load shows it (review H7b).
+fn pinned_banner() -> &'static std::sync::Mutex<HashMap<String, serde_json::Value>> {
+    static P: OnceLock<std::sync::Mutex<HashMap<String, serde_json::Value>>> = OnceLock::new();
     P.get_or_init(Default::default)
+}
+
+/// The most chats' banners kept (each is replaced on the chat's next load).
+const PINNED_BANNERS_KEPT: usize = 64;
+
+/// Keep `chat`'s pinned banner (null: none).
+fn set_pinned_banner(chat: &str, banner: serde_json::Value) {
+    let mut m = pinned_banner().lock().unwrap();
+    if m.len() >= PINNED_BANNERS_KEPT && !m.contains_key(chat) {
+        m.clear();
+    }
+    m.insert(chat.to_string(), banner);
+}
+
+/// `chat`'s pinned banner as `pinned_json` ("" for none).
+fn pinned_banner_json(chat: &str) -> String {
+    match pinned_banner().lock().unwrap().get(chat) {
+        Some(b) if !b.is_null() => b.to_string(),
+        _ => String::new(),
+    }
 }
 
 /// The open chat's pinned message ids, newest first.
@@ -9957,7 +10055,7 @@ async fn load_messages(
             }
         }
     };
-    *pinned_banner().lock().unwrap() = (chat_id.clone(), banner);
+    set_pinned_banner(&chat_id, banner);
     *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
     for img in timeline.iter_mut().flat_map(|m| m.images.iter_mut()) {
         match cached_image(&client, img).await {
@@ -15003,7 +15101,7 @@ impl qobject::Backend {
 
     pub fn remove_recorder_file(self: Pin<&mut Self>, path: &QString) {
         let path = path.to_string();
-        let path = std::path::PathBuf::from(path.strip_prefix("file://").unwrap_or(&path));
+        let path = crate::link_gate::file_url_to_path(&path);
         // Only the recorder's own files.
         if path.parent().is_some_and(|d| d.ends_with("ost/recordings")) {
             let _ = std::fs::remove_file(path);
@@ -15012,7 +15110,7 @@ impl qobject::Backend {
 
     pub fn save_recording(mut self: Pin<&mut Self>, path: &QString) {
         let path = path.to_string();
-        let src = std::path::PathBuf::from(path.strip_prefix("file://").unwrap_or(&path));
+        let src = crate::link_gate::file_url_to_path(&path);
         let Some(dir) = download_dir() else { return };
         let msg = match std::fs::read(&src)
             .map_err(anyhow::Error::from)
@@ -15041,8 +15139,7 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
-                let file =
-                    |p: &str| std::path::PathBuf::from(p.strip_prefix("file://").unwrap_or(p));
+                let file = crate::link_gate::file_url_to_path;
                 let original = tokio::fs::read(file(&path))
                     .await
                     .context("Reading the recording")?;
@@ -15082,7 +15179,7 @@ impl qobject::Backend {
             .to_string();
         runtime().spawn_blocking(move || {
             let result = (|| {
-                let local = |p: &str| p.strip_prefix("file://").unwrap_or(p).to_string();
+                let local = crate::link_gate::file_url_to_path_string;
                 let segments: Vec<api::video_clips::Segment> = spec["segments"]
                     .as_array()
                     .into_iter()
@@ -15366,12 +15463,8 @@ impl qobject::Backend {
     }
 
     pub fn add_video_background(self: Pin<&mut Self>, url: &QString) -> QString {
-        let raw = url.to_string();
-        let path = raw
-            .strip_prefix("file://")
-            .map(str::to_string)
-            .unwrap_or(raw);
-        let out = match crate::video_effects::add_upload(std::path::Path::new(&path)) {
+        let path = crate::link_gate::file_url_to_path(&url.to_string());
+        let out = match crate::video_effects::add_upload(&path) {
             Ok(id) => serde_json::json!({ "id": id }),
             Err(e) => {
                 tracing::warn!("adding a background: {e:?}");
@@ -15506,7 +15599,7 @@ impl qobject::Backend {
 
     pub fn image_download(mut self: Pin<&mut Self>, local_path: &QString, name: &QString) {
         let path = local_path.to_string();
-        let path = std::path::PathBuf::from(path.strip_prefix("file://").unwrap_or(&path));
+        let path = crate::link_gate::file_url_to_path(&path);
         // Only OST's own picture cache.
         let Some(cache) = std::env::var_os("XDG_CACHE_HOME")
             .map(std::path::PathBuf::from)
@@ -22234,8 +22327,7 @@ impl qobject::Backend {
                             api::cloud_attach::send_record(&client, &chat, &f).await
                         }
                         None => {
-                            let p =
-                                std::path::PathBuf::from(l.strip_prefix("file://").unwrap_or(l));
+                            let p = crate::link_gate::file_url_to_path(l);
                             api::files::upload_for_chat(&client, &chat, &p).await
                         }
                     };
@@ -24876,7 +24968,7 @@ impl qobject::Backend {
 
     pub fn add_custom_emoji(mut self: Pin<&mut Self>, name: &QString, path: &QString) {
         let name = name.to_string().trim().to_string();
-        let path = path.to_string().trim_start_matches("file://").to_string();
+        let path = crate::link_gate::file_url_to_path_string(&path.to_string());
         if !api::custom_emoji::valid_name(&name) {
             return;
         }
@@ -25043,7 +25135,8 @@ impl qobject::Backend {
     }
 
     pub fn file_size(&self, path: &QString) -> i64 {
-        std::fs::metadata(path.to_string())
+        // (A path or a file URL, review M3a.)
+        std::fs::metadata(crate::link_gate::file_url_to_path(&path.to_string()))
             .map(|m| m.len() as i64)
             .unwrap_or(-1)
     }
@@ -26192,14 +26285,7 @@ impl qobject::Backend {
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
-                        let banner = {
-                            let b = pinned_banner().lock().unwrap();
-                            if b.0 == wanted && !b.1.is_null() {
-                                b.1.to_string()
-                            } else {
-                                String::new()
-                            }
-                        };
+                        let banner = pinned_banner_json(&wanted);
                         this.as_mut()
                             .set_pinned_json(QString::from(banner.as_str()));
                         this.as_mut().set_messages_has_older(has_older);
@@ -28646,7 +28732,7 @@ impl qobject::Backend {
                         json!({ "ok": true })
                     }
                     "submitApp" => {
-                        let path = reqwest::Url::parse(&s("file")).ok().and_then(|u| u.to_file_path().ok()).unwrap_or_else(|| std::path::PathBuf::from(s("file")));
+                        let path = crate::link_gate::file_url_to_path(&s("file"));
                         json!({ "ok": true, "id": api::manage_apps::submit_app(&c, &path).await? })
                     }
                     _ => anyhow::bail!("unknown"),
@@ -29188,15 +29274,8 @@ impl qobject::Backend {
                         // domains, as Teams checks it (review M-02.2c): it
                         // is saved for the channel, and every member's OST
                         // then frames it as the app's own page.
-                        let f = api::app_host::facts(&c, &app).await?;
-                        let tenant = api::app_host::tenant_sharepoint_hosts(&api::app_host::sharepoint_host(&c).await);
-                        let or = |k: &str, d: Option<&String>| Some(s(k)).filter(|v| !v.is_empty()).or_else(|| d.cloned()).unwrap_or_default();
-                        let sites = api::app_host::HostSites { team_site_domain: or("teamSiteDomain", tenant.first()), my_site_domain: or("mySiteDomain", tenant.get(1)), ..Default::default() };
                         let url = settings.get("contentUrl").and_then(|v| v.as_str()).unwrap_or_default();
-                        anyhow::ensure!(
-                            api::tab_add::content_url_allowed(url, &sites, &api::app_host::app_domains(&f, &sites)),
-                            "The tab's address is not one of the app's valid domains"
-                        );
+                        api::tab_add::ensure_app_content_url(&c, &app, url, &s("teamSiteDomain"), &s("mySiteDomain")).await?;
                         api::tab_add::set_settings(&c, &home, &tab, &settings).await
                     }
                     .await;
@@ -30389,7 +30468,7 @@ impl qobject::Backend {
                     "team-picture" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
                         let image = match a["path"].as_str().filter(|p| !p.is_empty()) {
-                            Some(p) => std::fs::read(p.strip_prefix("file://").unwrap_or(p)).context("Picture")?,
+                            Some(p) => std::fs::read(crate::link_gate::file_url_to_path(p)).context("Picture")?,
                             None => {
                                 let name = team_entry["name"].as_str().unwrap_or_default().to_string();
                                 api::channels::team_default_picture(&client, &name).await?
@@ -30695,7 +30774,7 @@ impl qobject::Backend {
                     // arg {name, description, url, icon}: icon a PNG file path.
                     "team-webhook" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).context("Webhook")?;
-                        let icon = a["icon"].as_str().filter(|p| !p.is_empty()).map(|p| p.strip_prefix("file://").unwrap_or(p).to_string());
+                        let icon = a["icon"].as_str().filter(|p| !p.is_empty()).map(crate::link_gate::file_url_to_path_string);
                         api::store_content::create_outgoing_webhook(&client, &team_thread, a["name"].as_str().unwrap_or_default(), a["description"].as_str().unwrap_or_default(), a["url"].as_str().unwrap_or_default(), icon.as_deref()).await?;
                         Ok(serde_json::Value::Null)
                     }
@@ -31757,7 +31836,7 @@ impl qobject::Backend {
                     "setThemeColor" => api::events::set_theme_color(&client, &s("id"), &s("eTag"), &s("color")).await,
                     "setThemeImage" => {
                         let path = s("path");
-                        let path = path.strip_prefix("file://").unwrap_or(&path).to_string();
+                        let path = crate::link_gate::file_url_to_path_string(&path);
                         let bytes = std::fs::read(&path).context("The image")?;
                         api::events::set_theme_image(&client, &s("id"), &s("eTag"), &s("which"), &s("current"), &bytes).await
                     }
@@ -32554,7 +32633,7 @@ impl qobject::Backend {
                     // dialog): the chosen PNG or JPEG, or Remove's DELETE.
                     "tflSetPicture" => {
                         // (A file URL, its escapes decoded: "My%20Pictures".)
-                        let path = reqwest::Url::parse(&s("path")).ok().and_then(|u| u.to_file_path().ok()).unwrap_or_else(|| std::path::PathBuf::from(s("path")));
+                        let path = crate::link_gate::file_url_to_path(&s("path"));
                         let bytes = std::fs::read(&path).context("The image")?;
                         if let Err(e) = api::personal_settings::picture_check(&bytes) {
                             let code = if bytes.len() > api::personal_settings::PICTURE_MAX_BYTES { "tooBig" } else { "format" };
@@ -32571,7 +32650,7 @@ impl qobject::Backend {
                     // says so as soon as it's chosen).
                     "tflCheckPicture" => {
                         // (A file URL, its escapes decoded: "My%20Pictures".)
-                        let path = reqwest::Url::parse(&s("path")).ok().and_then(|u| u.to_file_path().ok()).unwrap_or_else(|| std::path::PathBuf::from(s("path")));
+                        let path = crate::link_gate::file_url_to_path(&s("path"));
                         let bytes = std::fs::read(&path).context("The image")?;
                         Ok(match api::personal_settings::picture_check(&bytes) {
                             Ok(()) => json!({ "ok": true }),
@@ -32896,6 +32975,10 @@ impl qobject::Backend {
             item_id.to_string(),
         );
         self.as_mut().set_channel_files_busy(true);
+        // Only the newest folder asked for is shown: a late answer for the
+        // channel or folder left before is dropped (review H7c).
+        static GENERATION: AtomicU64 = AtomicU64::new(0);
+        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -32915,10 +32998,13 @@ impl qobject::Backend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                if GENERATION.load(Ordering::SeqCst) != generation {
+                    return;
+                }
                 this.as_mut().set_channel_files_busy(false);
                 let text = match result {
                     Ok(v) => v.to_string(),
-                    Err(e) => json!({ "error": short_error(&e) }).to_string(),
+                    Err(e) => json!({ "channel": channel, "error": short_error(&e) }).to_string(),
                 };
                 this.as_mut().set_channel_files_json(QString::from(text.as_str()));
             });
@@ -33673,7 +33759,7 @@ impl qobject::Backend {
             return;
         };
         let path = path.to_string();
-        let path = path.strip_prefix("file://").unwrap_or(&path).to_string();
+        let path = crate::link_gate::file_url_to_path_string(&path);
         if path.is_empty() {
             if let PendingSave::Zip { op, .. } = pending {
                 self.as_mut().drive_action_done(
@@ -34405,7 +34491,7 @@ impl qobject::Backend {
                         let (d, i) = (s("drive_id"), s("item_id"));
                         let mut n = 0;
                         for p in args["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str()) {
-                            let p = std::path::PathBuf::from(p.strip_prefix("file://").unwrap_or(p));
+                            let p = crate::link_gate::file_url_to_path(p);
                             if p.is_dir() {
                                 n += upload_tree(&client, &d, &i, &p).await?;
                             } else {
@@ -34581,7 +34667,7 @@ impl qobject::Backend {
                     "attachFile" => {
                         let path = s("path");
                         // (QML hands a local path, decoded.)
-                        let path = std::path::PathBuf::from(path.strip_prefix("file://").unwrap_or(&path));
+                        let path = crate::link_gate::file_url_to_path(&path);
                         api::event_form::attach_file(&s("id"), &path).await
                     }
                     "deleteAttachment" => {
@@ -34645,7 +34731,7 @@ impl qobject::Backend {
                     }
                     "uploadShare" => {
                         let path = s("path");
-                        let mut v = api::event_form::upload_and_share(&client, std::path::Path::new(path.strip_prefix("file://").unwrap_or(&path)), &s("folderId")).await?;
+                        let mut v = api::event_form::upload_and_share(&client, &crate::link_gate::file_url_to_path(&path), &s("folderId")).await?;
                         v["icon"] = api::event_form::file_type_icon(v["name"].as_str().unwrap_or_default()).into();
                         Ok(v)
                     }
@@ -34678,8 +34764,15 @@ impl qobject::Backend {
                     // An attachment's Preview (opened) and Download (saved
                     // in Downloads).
                     "attachmentFile" => {
-                        let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
                         let download = args["download"].as_bool().unwrap_or(false);
+                        // Preview opens it in the desktop's app for it only
+                        // under chat files' rules (Office files) or for a
+                        // viewer's kind (PDF, pictures, text); anything else
+                        // (a program, a script, a page) is only downloaded.
+                        if !download && !crate::link_gate::previewable_locally(&s("name")) {
+                            anyhow::bail!(tr("This file can't be previewed. Download it to open it."));
+                        }
+                        let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
                         let dir = if download {
                             download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
                         } else {
@@ -35613,8 +35706,11 @@ impl qobject::Backend {
         let who = who.to_string();
         let mri = teams_cli::identity::user_mri(&who);
         let oid = teams_cli::identity::mri_id(&mri).to_string();
+        let generation = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         self.as_mut().set_profile_card_json(QString::from(
-            json!({ "id": oid, "loading": true }).to_string().as_str(),
+            json!({ "id": oid, "for": who, "loading": true })
+                .to_string()
+                .as_str(),
         ));
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -35675,9 +35771,10 @@ impl qobject::Backend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
-                let v = match result {
-                    Ok(c) => c,
-                    Err(e) => json!({ "id": oid, "error": short_error(&e) }),
+                let Some(v) = profile_card_answer(result.map_err(|e| short_error(&e)), &oid, &who, generation)
+                else {
+                    tracing::info!("profile card: a late answer for an earlier card dropped");
+                    return;
                 };
                 this.as_mut().set_profile_card_json(QString::from(v.to_string().as_str()));
             });
@@ -36581,7 +36678,7 @@ impl qobject::Backend {
     }
 
     pub fn face_capture_submit(self: Pin<&mut Self>, path: &QString, pose: &QString) {
-        let path = path.to_string().trim_start_matches("file://").to_string();
+        let path = crate::link_gate::file_url_to_path_string(&path.to_string());
         let pose = match pose.to_string().as_str() {
             "Left" => api::biometric::HeadPose::Left,
             "Right" => api::biometric::HeadPose::Right,
@@ -36731,7 +36828,7 @@ impl qobject::Backend {
     }
 
     pub fn voice_capture_file(self: Pin<&mut Self>, path: &QString) {
-        match std::fs::read(path.to_string().trim_start_matches("file://")) {
+        match std::fs::read(crate::link_gate::file_url_to_path(&path.to_string())) {
             Ok(wav) => self.enroll_voice(wav),
             Err(e) => tracing::warn!("voice capture file: {e}"),
         }
@@ -37488,9 +37585,7 @@ impl qobject::Backend {
                         .filter(|i| !i.is_empty())
                         .map(|i| Part::Reshare(i.to_string()));
                 }
-                Some(Part::Local(std::path::PathBuf::from(
-                    l.strip_prefix("file://").unwrap_or(l),
-                )))
+                Some(Part::Local(crate::link_gate::file_url_to_path(l)))
             })
             .collect();
         if chat_id.is_empty() || parts.is_empty() {
@@ -37625,7 +37720,7 @@ impl qobject::Backend {
                 let base = client.ams_url().context("No media store address")?;
                 let mut hashes = Vec::new();
                 for m in media.iter_mut().filter(|m| pending(m)) {
-                    let path = m.path.trim_start_matches("file://").to_string();
+                    let path = crate::link_gate::file_url_to_path_string(&m.path);
                     let bytes = std::fs::read(&path).context("Reading the picture")?;
                     m.file_size = bytes.len() as u64;
                     let pasted = m.kind == "pasted";
@@ -38272,27 +38367,7 @@ fn is_office_file(name: &str) -> bool {
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    matches!(
-        ext.as_str(),
-        "doc"
-            | "docx"
-            | "docm"
-            | "dot"
-            | "dotx"
-            | "ppt"
-            | "pptx"
-            | "pptm"
-            | "pps"
-            | "ppsx"
-            | "pot"
-            | "potx"
-            | "xls"
-            | "xlsx"
-            | "xlsm"
-            | "xlsb"
-            | "xlt"
-            | "xltx"
-    )
+    crate::link_gate::OFFICE_EXTENSIONS.contains(&ext.as_str())
 }
 
 /// The desktop's default app for Word files: its .desktop id and name

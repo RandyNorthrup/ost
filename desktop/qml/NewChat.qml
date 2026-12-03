@@ -195,7 +195,7 @@ Rectangle {
     property var pendingFiles: []
     function clearAttachments() { pendingFiles = []; cloudAttach.clear() }
     function addFiles(urls) {
-        const paths = urls.map(u => String(u).replace(/^file:\/\//, ""))
+        const paths = urls.map(u => decodeURIComponent(String(u).replace(/^file:\/\//, "")))
         pendingFiles = pendingFiles.concat(paths.filter(p => pendingFiles.indexOf(p) < 0))
     }
     CloudAttach {

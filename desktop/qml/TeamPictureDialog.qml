@@ -24,7 +24,7 @@ Popup {
     function start() { pending = ""; saving = false; open() }
     function save() {
         saving = true
-        backend.channelAction("team-picture", teamId, teamThread, JSON.stringify({ path: pending === "remove" ? "" : pending.toString().replace(/^file:\/\//, "") }))
+        backend.channelAction("team-picture", teamId, teamThread, JSON.stringify({ path: pending === "remove" ? "" : pending.toString() }))
     }
     Connections {
         target: backend

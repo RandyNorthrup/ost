@@ -100,7 +100,7 @@ Popup {
             keys: ["text/uri-list"]
             onDropped: d => {
                 const url = (d.urls || [])[0]
-                if (url) { root.close(); root.picked(url.toString().replace(/^file:\/\//, "")) }
+                if (url) { root.close(); root.picked(url.toString()) }
             }
         }
     }
@@ -132,6 +132,7 @@ Popup {
         id: fileDialog
         title: qsTr("Import")
         nameFilters: [qsTr("CSV files (*.csv)")]
-        onAccepted: { root.close(); root.picked(selectedFile.toString().replace(/^file:\/\//, "")) }
+        // (The file URL as it is: OST decodes it, review M3a.)
+        onAccepted: { root.close(); root.picked(selectedFile.toString()) }
     }
 }

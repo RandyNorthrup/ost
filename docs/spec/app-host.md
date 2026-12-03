@@ -138,10 +138,12 @@ doesn't handle gets no answer.
   (`FULL_TRUST_RESOURCES`, src/api/app_host.rs).
 - OST's own limits beyond what was measured (security review, TASK-0462):
   - a dialog's page (`tasks.startTask` url) and the address a content page
-    saves (`settings.setSettings` contentUrl) must be the app's own (its
-    first origin or valid domains), else `{errorCode: 4000, message: "Url
-    is invalid"}`; OST checks the saved address again against the app's
-    valid domains before writing the tab;
+    saves or a configuration page sets for a new tab
+    (`settings.setSettings` contentUrl) must be the app's own (its first
+    origin or valid domains), else `{errorCode: 4000, message: "Url is
+    invalid"}`; OST checks the address again against the app's valid
+    domains before writing the tab (saveTab and the new tab's
+    `add_app_tab` alike, TASK-0477);
   - `teams.fullTrust` is in the runtime answer, and `getUserJoinedTeams`
     answered with your teams, for full-trust (`isFullTrust`) and
     Microsoft-owned (`isMicrosoftOwned`: Shifts) apps only;

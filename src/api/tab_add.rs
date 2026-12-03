@@ -423,6 +423,44 @@ pub fn content_url_allowed(
     super::app_host::origin_valid_for_app(&format!("https://{host}/"), domains)
 }
 
+/// The sites an app's tab address is filled from: the context's
+/// (`team_site`, `my_site`) where the page gave them, else the tenant's
+/// own SharePoint hosts (`tenant`: root, then OneDrive's).
+pub fn tab_sites(team_site: &str, my_site: &str, tenant: &[String]) -> super::app_host::HostSites {
+    let or = |v: &str, d: Option<&String>| {
+        Some(v.to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| d.cloned())
+            .unwrap_or_default()
+    };
+    super::app_host::HostSites {
+        team_site_domain: or(team_site, tenant.first()),
+        my_site_domain: or(my_site, tenant.get(1)),
+        ..Default::default()
+    }
+}
+
+/// Refuse a tab address (`url`) that isn't on one of `app_id`'s valid
+/// domains (content_url_allowed), as Teams checks it: a content page's
+/// saved address (saveTab) and a configuration page's new tab alike.
+pub async fn ensure_app_content_url(
+    client: &TeamsClient,
+    app_id: &str,
+    url: &str,
+    team_site: &str,
+    my_site: &str,
+) -> Result<()> {
+    let f = super::app_host::facts(client, app_id).await?;
+    let tenant =
+        super::app_host::tenant_sharepoint_hosts(&super::app_host::sharepoint_host(client).await);
+    let sites = tab_sites(team_site, my_site, &tenant);
+    anyhow::ensure!(
+        content_url_allowed(url, &sites, &super::app_host::app_domains(&f, &sites)),
+        "The tab's address is not one of the app's valid domains"
+    );
+    Ok(())
+}
+
 /// Save a tab's new settings from its app, as Teams does: the thread
 /// property rewritten. A tab Teams' client made (it has a `dateAdded`,
 /// e.g. a channel's New list) is updated in place, Teams' updatePlatformTab
@@ -755,6 +793,10 @@ pub async fn add_app_tab(
         !app_id.is_empty() && app_id.len() < 100 && !app_id.contains(['"', '\\', '/']),
         "Not an app"
     );
+    // The configuration page's address must be one of the app's, as for a
+    // content page's saved one (saveTab): the tab is saved on the thread
+    // and every member's OST frames it as the app's own page.
+    ensure_app_content_url(client, app_id, url, "", "").await?;
     let (orders, names) = existing_tabs(client, thread_id).await?;
     let suggested = settings
         .get("suggestedDisplayName")
@@ -1840,6 +1882,48 @@ mod tests {
         ] {
             assert!(!ok(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_new_tabs_sites_come_from_the_page_or_the_tenant() {
+        let tenant = vec![
+            "contoso.sharepoint.com".to_string(),
+            "contoso-my.sharepoint.com".to_string(),
+        ];
+        // A configuration page's new tab: the tenant's own sites.
+        let s = tab_sites("", "", &tenant);
+        assert_eq!(s.team_site_domain, "contoso.sharepoint.com");
+        assert_eq!(s.my_site_domain, "contoso-my.sharepoint.com");
+        // A content page's context wins where it names them.
+        let s = tab_sites("fabrikam.sharepoint.com", "", &tenant);
+        assert_eq!(s.team_site_domain, "fabrikam.sharepoint.com");
+        assert_eq!(s.my_site_domain, "contoso-my.sharepoint.com");
+        // No tenant sites known: a placeholder host fills to nothing and
+        // is refused.
+        let s = tab_sites("", "", &[]);
+        let domains = vec![s.fill("{teamSiteDomain}")];
+        assert!(!content_url_allowed(
+            "https://{teamSiteDomain}/sites/x",
+            &s,
+            &domains
+        ));
+        // A new tab from a configuration page on a foreign site is refused,
+        // one on the app's domain kept.
+        let s = tab_sites("", "", &tenant);
+        let domains: Vec<String> = ["*.onenote.com", "{teamSiteDomain}"]
+            .iter()
+            .map(|d| s.fill(d))
+            .collect();
+        assert!(content_url_allowed(
+            "https://{teamSiteDomain}/sites/x",
+            &s,
+            &domains
+        ));
+        assert!(!content_url_allowed(
+            "https://evil.example/tab",
+            &s,
+            &domains
+        ));
     }
 
     #[test]

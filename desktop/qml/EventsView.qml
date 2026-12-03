@@ -3873,7 +3873,7 @@ Rectangle {
         function pick(which) { pickFor = which; brandFile.open() }
         function picked(url) {
             if (!/\.(png|jpe?g)$/i.test(url)) { error = qsTr("Choose a PNG or JPG file."); return }
-            const size = backend.fileSize(url.replace(/^file:\/\//, ""))
+            const size = backend.fileSize(url)
             if (size > 5 * 1024 * 1024) { error = qsTr("Choose a file smaller than %1 MB. ").arg(5); return }
             error = ""
             cropSource = url; view = pickFor

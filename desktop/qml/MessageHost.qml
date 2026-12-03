@@ -401,7 +401,7 @@ Item {
                 moreActionsMenu.items = it.more || [{ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" }]
                 moreActionsMenu.parent = messageMenu.parent; moreActionsMenu.x = messageMenu.x - moreActionsMenu.implicitWidth; moreActionsMenu.y = messageMenu.y + messageMenu.height - 40; moreActionsMenu.open()
             }
-            else if (it.key === "read") { readersMenu.items = root.readersFor(m.id).readers.map(x => ({ key: x.mri, label: x.name })); readersMenu.parent = messageMenu.parent; readersMenu.x = messageMenu.x + messageMenu.width; readersMenu.y = messageMenu.y; readersMenu.open() }
+            else if (it.key === "read") { const rd = root.readersFor(m.id); if (!rd) return; readersMenu.items = (rd.readers || []).map(x => ({ key: x.mri, label: x.name })); readersMenu.parent = messageMenu.parent; readersMenu.x = messageMenu.x + messageMenu.width; readersMenu.y = messageMenu.y; readersMenu.open() }
         }
     }
     ReportDialog { id: reportDialog }
@@ -631,7 +631,7 @@ Item {
             const sep = id.indexOf(";")
             if (sep > 0) {
                 const name = id.slice(0, sep), doc = id.slice(sep + 1), file = backend.emoticonUrl(id, 20)
-                if (!file) { (root.emojiTarget || compose).insertText(":" + name + ":"); return }
+                if (!file) { const box = root.emojiTarget || root.defaultBox; if (box) box.insertText(":" + name + ":"); return }
                 root.insertPicked({ src: file, kind: "custom", id: id, title: name, url: backend.customEmojiSendUrl(doc) })
                 return
             }

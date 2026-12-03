@@ -95,6 +95,60 @@ pub fn refusal_note(url: &str) -> String {
     }
 }
 
+/// Office files: the kind chat files open in the desktop's own app
+/// (Settings ▸ Files and links ▸ Desktop app); every other chat file opens
+/// on the web, never locally.
+pub const OFFICE_EXTENSIONS: &[&str] = &[
+    "doc", "docx", "docm", "dot", "dotx", "ppt", "pptx", "pptm", "pps", "ppsx", "pot", "potx",
+    "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx",
+];
+
+/// What else a downloaded file may be opened with locally for a Preview:
+/// viewers' kinds (PDF, pictures, plain text), never anything the desktop
+/// could run or render as a page (programs, scripts, `.desktop` entries,
+/// HTML, SVG).
+const VIEWER_EXTENSIONS: &[&str] = &[
+    "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "txt", "csv", "rtf", "odt", "ods", "odp",
+];
+
+/// Whether a file named `name` that OST fetched (a meeting's attachment)
+/// may be handed to the desktop's app for it on Preview: the chat files'
+/// rule (Office files) plus viewers' kinds. Anything else is only
+/// downloaded.
+pub fn previewable_locally(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let ext = ext.to_ascii_lowercase();
+    !stem.is_empty()
+        && (OFFICE_EXTENSIONS.contains(&ext.as_str()) || VIEWER_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// A local path from QML: a `file://` URL (a FileDialog's choice, a
+/// dropped file), percent-decoded as the URL it is (`%20`, non-ASCII,
+/// `%23` for `#`), or a plain path as it is (review M3a). OST also builds
+/// some `file://` addresses by hand (`"file://" + path`, not encoded): an
+/// address that only makes sense that way (a `?` or `#` in it, or a file
+/// that exists only under the undecoded name) is taken as it is.
+pub fn file_url_to_path(path_or_url: &str) -> PathBuf {
+    let Some(rest) = path_or_url.strip_prefix("file://") else {
+        return PathBuf::from(path_or_url);
+    };
+    let decoded = reqwest::Url::parse(path_or_url)
+        .ok()
+        .filter(|u| u.query().is_none() && u.fragment().is_none())
+        .and_then(|u| u.to_file_path().ok());
+    match decoded {
+        Some(p) if p.exists() || !Path::new(rest).exists() => p,
+        _ => PathBuf::from(rest),
+    }
+}
+
+/// [`file_url_to_path`] as a string (lossy for a non-UTF-8 name).
+pub fn file_url_to_path_string(path_or_url: &str) -> String {
+    file_url_to_path(path_or_url).to_string_lossy().into_owned()
+}
+
 /// A local file or folder OST saved, as a path or a `file://` URL: its
 /// resolved path when it exists inside one of `roots` (the folders OST
 /// saves into), else None. Resolving first (symlinks, `..`) keeps a path
@@ -293,6 +347,76 @@ mod tests {
         );
         assert_eq!(refusal_note("FILE:///home/me"), "refused a file: link");
         assert_eq!(refusal_note("no scheme"), "refused a link without a scheme");
+    }
+
+    #[test]
+    fn previews_open_only_documents_and_viewers_kinds() {
+        for ok in [
+            "Agenda.docx",
+            "deck.PPTX",
+            "budget.xlsx",
+            "notes.pdf",
+            "map.png",
+            "a.b.txt",
+        ] {
+            assert!(previewable_locally(ok), "{ok}");
+        }
+        for bad in [
+            "setup.exe",
+            "run.sh",
+            "app.desktop",
+            "page.html",
+            "page.htm",
+            "logo.svg",
+            "tool.AppImage",
+            "x.jar",
+            "archive.zip",
+            "noextension",
+            ".pdf",
+            "",
+        ] {
+            assert!(!previewable_locally(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn file_urls_become_decoded_paths() {
+        use std::path::PathBuf;
+        // A FileDialog's URL: spaces, non-ASCII, `#` and `%` encoded.
+        assert_eq!(
+            file_url_to_path("file:///home/u/My%20Docs/caf%C3%A9%20%23%25.csv"),
+            PathBuf::from("/home/u/My Docs/café #%.csv")
+        );
+        // Plain paths stay as they are, `%20` and all.
+        assert_eq!(
+            file_url_to_path("/home/u/a%20b.png"),
+            PathBuf::from("/home/u/a%20b.png")
+        );
+        assert_eq!(file_url_to_path(""), PathBuf::new());
+        // A hand-built address ("file://" + path): what only makes sense
+        // unencoded is taken as it is.
+        assert_eq!(
+            file_url_to_path("file:///tmp/ost no such #1.png"),
+            PathBuf::from("/tmp/ost no such #1.png")
+        );
+        assert_eq!(
+            file_url_to_path("file:///tmp/ost-no-such?x.png"),
+            PathBuf::from("/tmp/ost-no-such?x.png")
+        );
+        // A file that exists only under its undecoded name.
+        let dir = std::env::temp_dir().join(format!("ost-file-url-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let literal = dir.join("100%41.txt");
+        std::fs::write(&literal, b"x").unwrap();
+        let url = format!("file://{}", literal.display());
+        assert_eq!(file_url_to_path(&url), literal);
+        // …and one whose encoded URL names it.
+        let spaced = dir.join("a b.txt");
+        std::fs::write(&spaced, b"x").unwrap();
+        let url = format!("file://{}", spaced.display()).replace(' ', "%20");
+        assert_eq!(file_url_to_path(&url), spaced);
+        assert_eq!(file_url_to_path_string(&url), spaced.display().to_string());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

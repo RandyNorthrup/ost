@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
+import "request_ids.mjs" as RequestIds
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -4427,6 +4428,13 @@ Rectangle {
         onResultPicked: a => root.insertAppAttachment(appPanel.app, a)
     }
     property var appTask: null
+    /// The app task request this conversation waits on: its own id per
+    /// conversation window and request, so another window's (or chat's)
+    /// answer never lands here (review H7d).
+    readonly property string appReqSeed: RequestIds.seed("compose-app")
+    property int appReqSeq: 0
+    property string appReqId: ""
+    function nextAppReq() { appReqId = appReqSeed + (++appReqSeq); return appReqId }
     /// The box an app's command was picked in (the compose box, or a post's
     /// reply box in the posts list): its card goes back there.
     property var appBox: null
@@ -4434,8 +4442,8 @@ Rectangle {
         root.appBox = box !== undefined ? box : (root.appBox || compose)
         console.info("COMPOSEAPP command", app.name, cmd ? cmd.id + " " + cmd.type : "(list)")
         if (!cmd || cmd.type === "query") { appPanel.openFor(app, cmd, anchor); return }
-        root.appTask = { app: app, cmd: cmd }
-        if (cmd.fetchTask) backend.composeAppRequest("invoke", "compose-app-task", JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
+        root.appTask = { app: app, cmd: cmd, chat: root.chatId }
+        if (cmd.fetchTask) backend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
     function insertAppAttachment(app, a) {
@@ -4449,7 +4457,8 @@ Rectangle {
         let r = {}
         try { r = JSON.parse(json) } catch (e) {}
         const t = root.appTask
-        if (!t) return
+        // (The chat changed meanwhile: dropped.)
+        if (!t || t.chat !== root.chatId) return
         console.info("COMPOSEAPP answer", JSON.stringify(Object.keys(r)), r.task ? r.task.type : "", r.composeExtension ? r.composeExtension.type : "")
         if (r.error || r.errorCode) { root.toastRequested({ text: qsTr("Unable to reach app. Please try again.") }); return }
         if (r.task && r.task.type === "continue" && r.task.value) { root.openAppTask(t.app, t.cmd, r.task.value); return }
@@ -4464,7 +4473,7 @@ Rectangle {
     Connections {
         target: backend
         function onComposeAppReply(id, json) {
-            if (id === "compose-app-task" || id === "compose-app-submit") root.appAnswer(json)
+            if (RequestIds.isAnswerTo(id, root.appReqId)) { root.appReqId = ""; root.appAnswer(json) }
         }
     }
     function openAppTask(app, cmd, info) {
@@ -4474,7 +4483,7 @@ Rectangle {
         d.finished.connect((callId, error, result) => {
             console.info("COMPOSEAPP task closed", error ? String(error) : "submitted")
             if (!error && result !== undefined && result !== null)
-                backend.composeAppRequest("invoke", "compose-app-submit", JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id, args: { data: result }, conversation: root.chatId }))
+                backend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id, args: { data: result }, conversation: root.chatId }))
             Qt.callLater(() => d.destroy())
         })
         root.appTaskDialog = d

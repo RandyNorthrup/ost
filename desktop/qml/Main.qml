@@ -13851,6 +13851,8 @@ Window {
                 else if (s === 12) { console.warn("STOREDEV after add", store.deviceDetailsStateForTest(), "cart", store.cartCount); cap("store-dev-added") }
                 else if (s === 13) store.openCartForTest()
                 else if (s === 14) cap("store-dev-cart")
+                // (--store-checkout: Check out instead, the Client Store page left open.)
+                else if (s === 15 && Qt.application.arguments.indexOf("--store-checkout") >= 0) { store.checkoutForTest(); console.warn("STOREDEV checkout", store.checkoutCartForTest()); running = false }
                 else if (s === 15) store.emptyCartForTest()
                 else if (s === 16) { console.warn("STOREDEV emptied", store.cartCount); cap("store-dev-cart-empty") }
                 else if (s === 17) { store.closeDeviceDialogsForTest(); store.openDevices("featured") }
@@ -14024,6 +14026,30 @@ Window {
         target: backend
         enabled: Qt.application.arguments.some(a => a.startsWith("--channel-share-test="))
         function onChannelActionResultChanged() { console.warn("CHSHARE result", backend.channelActionResult.slice(0, 6000)) }
+    }
+    // --profile-card-race=<who A>,<who B> (review H7a): six rounds, each
+    // opening one person's card and at once the other's (A then B, then B
+    // then A), so the first card's answer comes while the second is open;
+    // then PROFILERACE with whom the card is for, its name and the MRI its
+    // chat, call and quick message use (each must be the second person's).
+    // Quits unless --profile-race-stay.
+    Timer {
+        readonly property var people: ((Qt.application.arguments.find(a => a.startsWith("--profile-card-race=")) || "").slice(20)).split(",").filter(x => x)
+        running: people.length === 2 && backend.signedIn
+        interval: 4000; repeat: true
+        property int round: 0
+        onTriggered: {
+            if (round > 0) {
+                const want = people[(round - 1) % 2 === 0 ? 1 : 0]
+                console.warn("PROFILERACE", round, "want", want, "for", profileCard.card.for || "", "loading", !!profileCard.card.loading,
+                             "name", profileCard.card.displayName || "", "mri", profileCard.mri, profileCard.mri === want || profileCard.mri === Mri.work(want) ? "OK" : "WRONG")
+            }
+            if (round === 6) { profileCard.close(); if (Qt.application.arguments.indexOf("--profile-race-stay") < 0) Qt.quit(); running = false; return }
+            const first = people[round % 2], second = people[(round + 1) % 2]
+            profileCard.show(first)
+            profileCard.show(second)
+            round++
+        }
     }
     // --profile-org-test=<object id>: that person's profile card on
     // Organization (Teams' org chart from Loki, TASK-0133): PROFILEORG lines

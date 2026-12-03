@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "profile_card.mjs" as ProfileCardJs
 
 // Teams' compact profile card, opened by hovering a person's picture or
 // name (measured on winpc 2026-11-12 with OST Test 2's card in a chat
@@ -42,7 +43,8 @@ Popup {
     property string who: ""
     property Item pendingItem: null
     property string pendingWho: ""
-    readonly property var card: backend.profileCardJson ? JSON.parse(backend.profileCardJson) : ({})
+    // Only the card loaded for `who` (profile_card.mjs, review H7a).
+    readonly property var card: ProfileCardJs.cardFor(backend.profileCardJson, who)
     readonly property string mri: card.id ? Mri.work(card.id) : who
     // Their data once it has loaded for this person (the full card shares
     // it), else what the hovered item showed.
