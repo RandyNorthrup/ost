@@ -14,6 +14,8 @@
 //! top hits already show. The texts are Teams' (its suggestion converters).
 
 use anyhow::{Context, Result};
+
+use crate::net::TimedSend;
 use serde_json::{Value, json};
 
 const URL: &str = "https://substrate.office.com/search/api/v1/suggestions";
@@ -261,7 +263,7 @@ async fn send(url: &str, body: Option<Value>, me: &Me, tenant: &str) -> Result<V
     if !me.oid.is_empty() && !tenant.is_empty() {
         req = req.header("x-anchormailbox", format!("Oid:{}@{tenant}", me.oid));
     }
-    let resp = req.send().await.context("Suggestions request")?;
+    let resp = req.send_timed().await.context("Suggestions request")?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     anyhow::ensure!(

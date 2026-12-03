@@ -4301,6 +4301,9 @@ pub struct BackendRust {
     messages_load: Option<(String, u64)>,
     messages_load_again: bool,
     messages_load_seq: u64,
+    /// The open chat's scheduled messages are asked for once its messages
+    /// are in: off the open's critical path (TASK-0493).
+    scheduled_after_load: bool,
     /// The channel name channel_tabs_load was last given (reloads reuse it).
     channel_tabs_name: String,
     store_busy: bool,
@@ -10281,6 +10284,7 @@ pub fn remove_profile_if_requested() {
             let _ = std::fs::remove_file(f);
         }
     }
+    crate::timeline_cache::clear();
 }
 
 fn quit_application() {
@@ -10934,10 +10938,18 @@ fn with_thread_lies(
 /// chain Teams reads), with saved, pinned and followed marks and pictures,
 /// into server_timelines.
 async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
+    use futures::StreamExt;
+    let generation = crate::timeline_cache::generation();
     let client = TeamsClient::new().await?;
     let channel = window_channel(thread).to_string();
-    let page =
-        api::messages::read_timeline_page(&client, window_conversation(thread), 200, None).await?;
+    // One round: the replies, saved and followed marks, and pins together
+    // (TASK-0495).
+    let (page, rc, pinned) = tokio::join!(
+        api::messages::read_timeline_page(&client, window_conversation(thread), 200, None),
+        api::msgactions::rc_metadata(&client, &channel),
+        api::msgactions::pinned_ids(&client, &channel),
+    );
+    let page = page?;
     let mut timeline = page.messages;
     // A long post thread's older replies too (a few pages more), so an
     // Activity item's deep link to an older reply finds it (TASK-0409).
@@ -10977,10 +10989,6 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     // Your post or reply deleted here: Teams' Undo after its tombstone
     // (TASK-0418).
     mark_undoable(&mut timeline);
-    let (rc, pinned) = tokio::join!(
-        api::msgactions::rc_metadata(&client, &channel),
-        api::msgactions::pinned_ids(&client, &channel),
-    );
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
     let pinned = pinned.unwrap_or_default();
     api::messages::apply_following(&mut timeline, &follow);
@@ -10990,21 +10998,11 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
         m.pinned = pinned.contains(&m.id);
         m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
-    for img in timeline.iter_mut().flat_map(|m| m.images.iter_mut()) {
-        match cached_image(&client, img).await {
-            Ok(path) => img.local_path = format!("file://{}", path.display()),
-            Err(e) => tracing::warn!("image download failed: {}", short_error(&e)),
-        }
-    }
-    for m in timeline.iter_mut() {
-        localize_banner(&client, m).await;
-        localize_videos(&client, m).await;
-        localize_recap(&client, m).await;
-        localize_custom_emoji(&client, m).await;
-        localize_emoticons(m).await;
-        localize_edit_images(m);
-        localize_file_previews(&client, m).await;
-    }
+    // Several messages at a time, as a chat's load does.
+    futures::stream::iter(timeline.iter_mut())
+        .for_each_concurrent(LOCALIZE_AT_ONCE, |m| localize_message(&client, m))
+        .await;
+    keep_on_disk(&client, generation, thread, &timeline);
     server_timelines()
         .lock()
         .unwrap()
@@ -11013,9 +11011,55 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A post's thread as the channel's loaded messages already have it: the
+/// post and the replies that came with the channel's page, shown while the
+/// thread loads (TASK-0495). None when the post isn't loaded.
+fn loaded_thread(
+    channel: &[api::messages::MessageView],
+    root: &str,
+) -> Option<Vec<api::messages::MessageView>> {
+    let thread: Vec<_> = channel
+        .iter()
+        .filter(|m| m.id == root || m.root_id == root)
+        .cloned()
+        .map(|mut m| {
+            m.first_unread = false;
+            m
+        })
+        .collect();
+    thread.iter().any(|m| m.id == root).then_some(thread)
+}
+
 #[cfg(test)]
 mod kept_timelines_tests {
     use super::*;
+
+    #[test]
+    fn loaded_thread_is_the_post_and_its_loaded_replies() {
+        let m = |id: &str, root: &str| api::messages::MessageView {
+            id: id.into(),
+            root_id: root.into(),
+            first_unread: id == "3",
+            ..Default::default()
+        };
+        let channel = vec![
+            m("1", "1"),
+            m("2", "1"),
+            m("3", "1"),
+            m("4", "4"),
+            m("5", "4"),
+        ];
+        let t = loaded_thread(&channel, "1").unwrap();
+        assert_eq!(
+            t.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["1", "2", "3"]
+        );
+        // (The channel's "Last read" line isn't the thread's.)
+        assert!(t.iter().all(|m| !m.first_unread));
+        // A post that isn't loaded (only replies to it are): nothing.
+        assert!(loaded_thread(&channel[1..], "1").is_none());
+        assert!(loaded_thread(&channel, "9").is_none());
+    }
 
     #[test]
     fn lru_touch_keeps_the_most_recent() {
@@ -11156,6 +11200,8 @@ async fn load_messages(
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
     use crate::open_timing::{Watch, mark, timed};
     use futures::StreamExt;
+    // (A load that began before a sign-out keeps nothing on disk after it.)
+    let generation = crate::timeline_cache::generation();
     let client = timed("load: client", TeamsClient::new()).await?;
     // One round of requests, made together (TASK-0457): the newest page,
     // the conversation (its facts and your read position), its read
@@ -11277,6 +11323,7 @@ async fn load_messages(
         .unwrap()
         .insert(chat_id.clone(), timeline.clone());
     keep_timeline(&chat_id);
+    keep_on_disk(&client, generation, &chat_id, &timeline);
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);
@@ -11285,6 +11332,26 @@ async fn load_messages(
 
 /// How many messages fetch their pictures (and the rest they show) at once.
 const LOCALIZE_AT_ONCE: usize = 8;
+
+/// Keep a conversation's timeline on disk (`timeline_cache`), written off
+/// the async workers; not once the timelines were cleared since
+/// `generation` (a sign-out while it loaded).
+fn keep_on_disk(
+    client: &TeamsClient,
+    generation: u64,
+    key: &str,
+    timeline: &[api::messages::MessageView],
+) {
+    let owner = client.self_mri().unwrap_or_default();
+    let key = key.to_string();
+    let newest = timeline[timeline
+        .len()
+        .saturating_sub(crate::timeline_cache::KEEP_MESSAGES)..]
+        .to_vec();
+    tokio::task::spawn_blocking(move || {
+        crate::timeline_cache::save(generation, &key, &owner, &newest)
+    });
+}
 
 /// A message's pictures, clip posters, recap thumbnails, custom emoji,
 /// emoticons and file previews from the cache (fetched into it first).
@@ -15435,6 +15502,8 @@ impl qobject::Backend {
         // The kept OneDrive and channel Files listings go with the account,
         // on disk too, on every way out below (TASK-0511).
         forget_kept_listings_everywhere();
+        // So do the timelines kept on disk (TASK-0493).
+        crate::timeline_cache::clear();
         // Other accounts stay signed in, as Teams: this account's window
         // closes (an added account's profile is removed once it has; the
         // first account's web storage goes at its next start).
@@ -24780,6 +24849,25 @@ impl qobject::Backend {
             .unwrap()
             .get(&chat_id.to_string())
             .cloned();
+        // Not visited since start: the timeline kept on disk from the
+        // last time (TASK-0493/0494), kept for the redraws until the
+        // fresh one lands.
+        let kept = kept.or_else(|| {
+            let watch = Watch::start();
+            let owner = self.rust().my_mri.clone().unwrap_or_default();
+            let t = crate::timeline_cache::load(&chat_id.to_string(), &owner)?;
+            mark(
+                "select: timeline read from disk",
+                watch.ms(),
+                t.len() as i64,
+            );
+            server_timelines()
+                .lock()
+                .unwrap()
+                .entry(chat_id.to_string())
+                .or_insert_with(|| t.clone());
+            Some(t)
+        });
         let shown = kept
             .map(|mut t| {
                 for m in t.iter_mut() {
@@ -24801,11 +24889,12 @@ impl qobject::Backend {
         self.as_mut().set_chat_read_to(QString::default());
         self.as_mut().load_chat_members();
         self.as_mut().load_chat_meeting();
-        self.as_mut().load_scheduled();
+        self.as_mut().set_scheduled_json(QString::from("[]"));
+        self.as_mut().rust_mut().scheduled_after_load = true;
         if chat_id.to_string().ends_with("@thread.tacv2") {
             self.as_mut().check_channel_layout(chat_id.to_string());
         }
-        mark("select: members, meeting, scheduled asked", watch.ms(), 0);
+        mark("select: members and meeting asked", watch.ms(), 0);
     }
 
     /// A channel's layout as the chat service has it, when the teams list
@@ -25460,48 +25549,15 @@ impl qobject::Backend {
             return;
         }
         let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let oid = client.object_id().unwrap_or_default();
-                let tenant = client.tenant_id().unwrap_or_default();
-                let mut page = api::search::search(
-                    &client,
-                    &tab,
-                    &keywords,
-                    &filters,
-                    from,
-                    &api::find::local_timezone(),
-                    &oid,
-                    &tenant,
-                )
-                .await?;
-                // Images: the pictures, cached as the chat caches them.
-                for h in page
-                    .images
-                    .hits
-                    .iter_mut()
-                    .filter(|h| !h.image_ams.is_empty())
-                {
-                    let img = api::messages::InlineImage {
-                        id: h.image_id.clone(),
-                        url: h.image_ams.clone(),
-                        width: 0,
-                        height: 0,
-                        local_path: String::new(),
-                    };
-                    if let Ok(path) = cached_image(&client, &img).await {
-                        h.image_url = format!("file://{}", path.display());
-                    }
-                }
-                anyhow::Ok(page)
-            }
-            .await;
+        // The page shown (`result`): the service's rows at once, then
+        // again with whole messages and pictures (TASK-0496).
+        let show = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+                         result: anyhow::Result<api::search::Page>| {
+            let (key, mut shown) = (key.clone(), shown.clone());
             let _ = qt.queue(move |mut this| {
                 if this.rust().search_page_key != key {
                     return;
                 }
-                let mut shown = shown;
                 shown["loading"] = false.into();
                 match result {
                     Ok(page) => {
@@ -25527,6 +25583,46 @@ impl qobject::Backend {
                 this.as_mut()
                     .set_search_page_json(QString::from(shown.to_string().as_str()));
             });
+        };
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let oid = client.object_id().unwrap_or_default();
+                let tenant = client.tenant_id().unwrap_or_default();
+                let mut page = api::search::search(
+                    &tab,
+                    &keywords,
+                    &filters,
+                    from,
+                    &api::find::local_timezone(),
+                    &oid,
+                    &tenant,
+                )
+                .await?;
+                show(&qt, Ok(page.clone()));
+                api::search::fill(&client, &mut page).await;
+                // Images: the pictures, cached as the chat caches them.
+                for h in page
+                    .images
+                    .hits
+                    .iter_mut()
+                    .filter(|h| !h.image_ams.is_empty())
+                {
+                    let img = api::messages::InlineImage {
+                        id: h.image_id.clone(),
+                        url: h.image_ams.clone(),
+                        width: 0,
+                        height: 0,
+                        local_path: String::new(),
+                    };
+                    if let Ok(path) = cached_image(&client, &img).await {
+                        h.image_url = format!("file://{}", path.display());
+                    }
+                }
+                anyhow::Ok(page)
+            }
+            .await;
+            show(&qt, result);
         });
     }
 
@@ -26082,6 +26178,27 @@ impl qobject::Backend {
             self.as_mut().rust_mut().thread_windows.push(thread.clone());
             // (Your scheduled replies wait at its end, TASK-0424.)
             self.as_mut().load_window_scheduled();
+        }
+        // Not loaded yet: the replies the channel's page brought (fresh
+        // from this visit), else the thread as it was kept on disk, show
+        // at once while it loads (TASK-0495).
+        if !server_timelines().lock().unwrap().contains_key(&thread) {
+            let from_channel = server_timelines()
+                .lock()
+                .unwrap()
+                .get(&channel)
+                .and_then(|t| loaded_thread(t, &root));
+            let seed = from_channel.or_else(|| {
+                let owner = self.rust().my_mri.clone().unwrap_or_default();
+                crate::timeline_cache::load(&thread, &owner)
+            });
+            if let Some(t) = seed {
+                server_timelines()
+                    .lock()
+                    .unwrap()
+                    .entry(thread.clone())
+                    .or_insert(t);
+            }
         }
         self.as_mut().refresh_thread_windows();
         self.as_mut().reload_thread_window(thread);
@@ -28187,6 +28304,9 @@ impl qobject::Backend {
                 }
                 if again {
                     this.as_mut().reload_messages();
+                }
+                if std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load) {
+                    this.as_mut().load_scheduled();
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {

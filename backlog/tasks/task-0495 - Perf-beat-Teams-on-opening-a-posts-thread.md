@@ -1,9 +1,11 @@
 ---
 id: TASK-0495
 title: 'Perf: beat Teams on opening a post''s thread'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
+updated_date: '2026-12-03T19:44:00Z'
 labels:
   - perf
 dependencies: []
@@ -19,5 +21,40 @@ Suspected cause: the thread view (PostThread -> backend open_thread_window) fetc
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 open_thread median below the faster Teams client's on the same day's scoreboard
+- [x] #1 open_thread median below the faster Teams client's on the same day's scoreboard
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-measure on current main (linuxlt OST + Teams web, testpc1 Teams desktop), 5 runs each, load recorded
+2. Profile the critical path (ost_net/ost_perf request waterfall, qmlprofiler)
+3. Fix what still loses; A/B interleaved against main on linuxlt
+4. Behaviour harnesses (open-perf, keyed, post view, search) before/after
+5. docs/perf/benchmarks.md
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-measured on main 1beddc40: open_thread 1.44 s (load 1.1-2.2), against Teams desktop 394 ms and Teams web 449 ms.
+- Cause: the post view waited for load_thread, which made three rounds: the replies, then rc metadata and pins, then pictures one at a time. The 13 replies had already come with the channel page.
+- Fix:
+  - open_thread_window seeds the thread from the channel's loaded post and replies (else from the thread kept on disk) and loads it again behind them;
+  - load_thread makes one round and localizes 8 messages at a time;
+  - threads are kept on disk too.
+- After: 339 ms (A/B, load 1.1-2.6); 732 ms at load 2.3-8.6, against main's 1.28 s. Under load most of the open is PostThread's own QML creation (about 280 ms unloaded).
+- --post-view-test gave the same results before and after.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+open_thread takes 339 ms (median of 5 cold launches on linuxlt, A/B with main's 1.44 s). Teams desktop took 394 ms and Teams web 449 ms the same day.
+
+Changes:
+- A post's thread shows the replies already loaded with the channel (or kept on disk) at once.
+- The thread loads in one request round.
+
+Left: PostThread creates its compose box and menus eagerly (about 280 ms of QML); under heavy load that is most of the open.
+<!-- SECTION:FINAL_SUMMARY:END -->

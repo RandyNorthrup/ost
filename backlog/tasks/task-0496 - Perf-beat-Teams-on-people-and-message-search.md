@@ -1,9 +1,11 @@
 ---
 id: TASK-0496
 title: 'Perf: beat Teams on people and message search'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
+updated_date: '2026-12-03T19:45:00Z'
 labels:
   - perf
 dependencies: []
@@ -19,6 +21,42 @@ Suspected cause: the first search of a session opens two new TCP+TLS connections
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 search_people and search_messages medians below the faster Teams client's on the same day's scoreboard
-- [ ] #2 The first search of a session opens no new connection and mints no token on the keypress path
+- [x] #1 search_people and search_messages medians below the faster Teams client's on the same day's scoreboard
+- [x] #2 The first search of a session opens no new connection and mints no token on the keypress path
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-measure on current main (linuxlt OST + Teams web, testpc1 Teams desktop), 5 runs each, load recorded
+2. Profile the critical path (ost_net/ost_perf request waterfall, qmlprofiler)
+3. Fix what still loses; A/B interleaved against main on linuxlt
+4. Behaviour harnesses (open-perf, keyed, post view, search) before/after
+5. docs/perf/benchmarks.md
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-measured on main 1beddc40: search_people 511 ms and search_messages 753 ms (load 1.1-2.2), against Teams desktop 529/583 ms and Teams web 472/740 ms.
+- The connection and the Substrate token were already warm before the first keypress (the focused box's zero-query suggestions). The keypress path opened no connection and minted no token (ost_net: opened=0, token reused). The Yammer token is minted after the results show.
+- People: the time was the 150 ms debounce plus the suggestions request. Fix: matching top people show at once (TitleBar.interimGroups), and the service's groups replace them.
+- Messages: a second round (each hit's whole message read from its conversation) ran before anything showed. Fix:
+  - api::search::search returns the service's rows, which show at once;
+  - search::fill then reads the whole messages and the page updates;
+  - openSearch asks for the search before switching views.
+  Suggestions and search requests are now timed (ost_net).
+- After: search_people 51 ms (A/B, load 1.1-2.6); search_messages 567 ms, against main's 651 ms at load 2.3-8.6.
+- --search-test and --search-steps gave the same results before and after.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+search_people takes 51 ms and search_messages 567 ms (medians of 5 cold launches on linuxlt, A/B with main's 511/651 ms). Teams desktop took 529/583 ms and Teams web 472/740 ms the same day. The message search margin over Teams desktop is small: the Substrate query itself takes about 470-670 ms, and Teams sends the same request.
+
+Changes:
+- Matching top people show while the suggestions load.
+- Message search shows the service's rows before reading whole messages.
+- The search request starts before the view switch.
+<!-- SECTION:FINAL_SUMMARY:END -->

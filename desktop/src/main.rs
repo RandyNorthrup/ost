@@ -31,6 +31,7 @@ mod room_host;
 mod room_remote;
 mod settings_search;
 mod teams_link;
+mod timeline_cache;
 mod tray;
 mod video_effects;
 mod video_item;

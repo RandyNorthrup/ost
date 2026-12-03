@@ -1630,7 +1630,6 @@ pub fn people_only(items: Vec<serde_json::Value>, max: usize) -> Vec<serde_json:
 /// Search `tab` as Teams' results page does.
 #[allow(clippy::too_many_arguments)]
 pub async fn search(
-    client: &super::client::TeamsClient,
     tab: &str,
     keywords: &str,
     f: &Filters,
@@ -1653,10 +1652,15 @@ pub async fn search(
         let reply = find::search_raw(&body, &anchor).await?;
         read_reply(&mut page, &reply, tab == "images");
     }
-    // Rows show whole messages (the service cuts its summaries short).
+    Ok(page)
+}
+
+/// Rows show whole messages (the service cuts its summaries short): each
+/// message and picture result read from its conversation. The page can be
+/// shown before (TASK-0496: the service's rows show at once).
+pub async fn fill(client: &super::client::TeamsClient, page: &mut Page) {
     fill_by_thread(client, &mut page.messages).await;
     fill_by_thread(client, &mut page.images).await;
-    Ok(page)
 }
 
 /// Read each result's message from its own conversation (results span

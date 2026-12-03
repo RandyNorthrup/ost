@@ -2601,8 +2601,11 @@ Rectangle {
     // update inserts, removes and changes only the rows that changed, so
     // the other messages' delegates (heavy) stay as they are. A new chat
     // starts the model afresh.
+    // (A posts channel shows ChannelPosts instead: the list, hidden, makes
+    // no rows or delegates for it, TASK-0494.)
     readonly property var listRows: {
         const t = root.perfOn ? Date.now() : 0
+        if (root.postsLayout) return []
         const out = root.annotate((root.threadsLayout ? root.threadStarters(root.messages) : root.messages).concat(root.scheduledItems))
         if (root.perfOn) backend.perfMark("qml: annotate", Date.now() - t, out.length)
         return out

@@ -136,6 +136,7 @@ readable only by you; the exceptions are listed after the table.
 | `~/.config/ost/` | `desktop.json` (OST's settings), `ddv.json` (Diagnostic Data Viewer). |
 | `~/.config/autostart/ost-desktop.desktop` | Only while **Auto-start OST** is on. |
 | `~/.local/state/ost/` | The log (`ost-desktop.log`), unsent drafts and messages (`drafts.json`, `outbox.json`), your answers to chat requests (`chat-requests.json`), and the list of files you downloaded with OST (`downloads.json`, the last 200). |
+| `~/.cache/ost/timelines[-<profile>]/` | The newest 100 messages of the last 64 chats, channels and post threads you opened (`<hash>.json`, readable only by you), so they show at once the next time while they load again, as Teams keeps messages in its own store. Only the account that wrote them and the same OST build read them. Deleted when you sign out or remove the account. |
 | `~/.cache/ost/` | Message images, profile pictures, card pictures, video clips, recordings, file thumbnails and previews, copies of files you opened in a desktop app, meeting attachments you previewed, emoji, Teams' translated strings and feature settings, call backgrounds, downloaded models, and feedback reports. Nothing is deleted automatically. Safe to delete; OST fetches what it needs again. |
 | `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds you added. |
 | `~/.local/share/ost/hfp-calls/` | Only after the Bluetooth headset setup: what it changed, for `--uninstall`. |

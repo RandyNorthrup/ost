@@ -4714,8 +4714,10 @@ Window {
         if (m) { tab = m[1].toLowerCase().replace(" ", ""); q = q.replace(m[0], "") }
         q = q.trim()
         if (!q && !filters) return
-        rail.current = "search"
+        // (The search is asked first: the views' work for the switch then
+        // overlaps the request, TASK-0496.)
         searchView.search(q, tab, filters)
+        rail.current = "search"
     }
     function chatsJsonList() { return chatStore.list }
     SearchView {

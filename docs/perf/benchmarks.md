@@ -138,7 +138,7 @@ Not measured, or measured differently:
 | PR / task | Changes | Rows |
 |---|---|---|
 | #171 TASK-0455 chat list speed (merged after this baseline) | names and presence batching, one chat-list parse, no wait on the sign-in renewal | `startup_*`, `chatlist_scroll_*`, `ram_*` |
-| #182 TASK-0457 conversation open speed (open) | one request round per open | `open_chat_*`, `open_channel`, `open_thread`, `scrollback_*`, `send_delivered` |
+| #182 TASK-0457 conversation open speed (merged) | one request round per open | `open_chat_*`, `open_channel`, `open_thread` and the searches: rerun below. `scrollback_*`, `send_delivered`: not yet |
 | TASK-0470 OneDrive speed (in progress) | OneDrive loading | `onedrive_root`, `onedrive_folder300` |
 | #173 TASK-0468 caching and downloads (open) | follows Graph's nextLink | `onedrive_folder300`: OST lists only the first 200 of the 300 items today |
 | #176 TASK-0467 Trouter lifecycle (open) | the push channel | `receive_latency` |
@@ -146,12 +146,43 @@ Not measured, or measured differently:
 
 Rerun with `tools/perf/README.md`'s commands once they merge.
 
+### Rerun: opening conversations and search (2026-12-03 afternoon, TASK-0493 to TASK-0496)
+
+The six interaction rows OST lost, measured again on main after #171, #182, #187 and #189, then with the fixes of TASK-0493 to TASK-0496.
+
+| Metric | OST before | OST after | Teams desktop | Teams web | Winner |
+|---|---|---|---|---|---|
+| `open_chat_1to1` | 690 ms (978 ms) | **203 ms** (216 ms) | 626 ms (704 ms) | 462 ms (581 ms) | OST, −259 ms (−56%) |
+| `open_chat_group` | 757 ms (875 ms) | **165 ms** (192 ms) | 551 ms (822 ms) | 444 ms (558 ms) | OST, −279 ms (−63%) |
+| `open_channel` | 1.07 s (1.51 s) | **234 ms** (279 ms) | 368 ms (668 ms) | 395 ms (478 ms) | OST, −134 ms (−36%) |
+| `open_thread` | 1.44 s (2.08 s) | **339 ms** (410 ms) | 394 ms (416 ms) | 449 ms (667 ms) | OST, −55 ms (−14%) |
+| `search_people` | 511 ms (602 ms) | **51 ms** (69 ms) | 529 ms (717 ms) | 472 ms (713 ms) | OST, −421 ms (−89%) |
+| `search_messages` | 651 ms (723 ms) ‡ | **567 ms** (738 ms) ‡ | 583 ms (731 ms) | 740 ms (1.21 s) | OST, −16 ms (−3%) ‡ |
+
+How it was measured:
+- Each cell is the median of 5 runs, then the p90 (the slowest run).
+- **OST before** is main `1beddc40` (release + `test-harness`), **OST after** is this branch. Each OST run is a cold launch (page cache dropped) on linuxlt as ost-test1 (`spatest`), with `--perf-suite=chats,channel,thread,search`.
+- Before and after ran in alternation, one launch each, so both saw the same load. linuxlt's 1-minute load was 1.1–2.6 for the opens (batch `ab1`).
+- The after build had one unmeasured launch first. It filled the new timeline cache, as any earlier session of a returning user does. Teams' own caches were warm too.
+- **Teams desktop:** testpc1, Windows 11, 5 runs per metric at 18–24% CPU, 09:57–10:07 UTC.
+- **Teams web:** Chrome on linuxlt, 5 runs per metric at load 1.0–2.3, 11:05 UTC. It was 0.44–1.2 s at load 2–8 and 0.8–2.3 s at load 11–17 the same day.
+- **‡ `search_messages`:** these are batch `ab2`, at load 2.3–8.6, because the search request now starts before the view switch, and batch `ab1` was built without that change. In `ab1` (load 1.1–2.6) the branch took 688 ms against main's 753 ms. The search itself is one Substrate query, the same one Teams sends, so about 500 ms of it is the service. The margin over Teams desktop is within the noise between machines.
+- With the load at 2.3–8.6 (`ab2`), the after build took 266 ms, 318 ms, 510 ms, 732 ms and 122 ms for the other rows. Main took 811 ms, 825 ms, 1.05 s, 1.28 s and 576 ms.
+- Raw runs, each with its load: `docs/perf/results/2026-12-03-opens/`.
+
+The behaviour harnesses gave the same results before and after:
+- `--open-perf` with `--open-perf-keyed --open-perf-own`: delegates kept, the reaction shown and the scrolled view kept, your message sent, edited and deleted, and the "Last read" line in view.
+- `--post-view-test`: the post view and its pop-out.
+- `--search-test=ost te`: the same suggestions. Only the service's order of two files differed.
+- `--search-steps=focus|type:perf|enter|esc`: the same states.
+
 ## Where OST wins
 
 - **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
 - **Send to delivered.** OST takes 623 ms, against Teams desktop's 1.07 s and Teams web's 2.66 s. OST shows the message as delivered once the POST returns its server id. Teams waits for its own pipeline to confirm.
 - **Calendar week.** OST takes 171 ms, against Teams web's 258 ms and Teams desktop's 370 ms. OST preloads the week at sign-in, so switching to Calendar only draws it. Teams' Calendar is outlook.office.com in an iframe.
 - **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
+- **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in about 0.2 s, against 0.44–0.63 s for Teams. A channel opens in 0.23 s, against 0.37–0.40 s. A post's thread opens in 0.34 s, against 0.39–0.45 s. People suggestions show in 51 ms, against 0.47–0.53 s. See the rerun above.
 - **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 174 MB installed, without the distribution's Qt. Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage (277 MB) is about the size of Teams' download.
 
 ## Where OST loses and why
@@ -174,28 +205,26 @@ Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on �
 - After 20 chats OST is at 2.56 GB, against Teams desktop's 1.14 GB.
 - Idle CPU is a small loss: 2.3% against 1.4%.
 
-### 3. Opening a chat: 1.4 s (1:1) and 1.8 s (group), against Teams web's 0.53 s and 0.64 s (TASK-0493)
+### 3–6. Opening a chat, a channel and a post's thread; people and message search (TASK-0493 to TASK-0496): now won
 
-- Each open makes several requests on its critical path: `users/ME/drafts` (380–640 ms), the newest page of 200 messages (`…/messages`, 210 ms–1 s), `threads/…`, `consumptionhorizons` and `rcmetadata` (a 404).
-- OST's first page holds 200 messages (`api::messages::PAGE_SIZE`). Teams starts from a short page.
-- In the loaded runs, parsing and building 200 messages added roughly another second after the last response.
-- #182 (TASK-0457, open) makes one request round per open, and these rows need a rerun after it.
+The baseline lost these rows by 0.4–2.7 s. #182, #187 and #189 brought them to 0.48–1.4 s. TASK-0493 to TASK-0496 then won them all; the rerun above has the numbers. What was still slow on main, from `RUST_LOG=ost_net=debug,ost_perf=debug` and `qmlprofiler` (`OST_QML_DEBUG=1`):
 
-### 4. Opening a channel: 3.0 s, against 0.34 s (TASK-0494)
-
-- Run 2's window holds `graph …/teams/…` (0.6–1.6 s), `users/ME/drafts` (0.4–1.1 s), the channel's messages (0.4–0.8 s) and `threads/…`. They summed to 2.6–6.3 s of request time over 10–16 requests per open.
-- The posts layout then builds every post with its replies.
-
-### 5. Opening a post's thread: 2.5 s, against 0.39 s (TASK-0495)
-
-- The thread view (`PostThread` → `open_thread_window`) fetches the conversation's messages again: two `…/messages` and two `drafts` requests per open, 16 requests in all.
-- The 13 replies were already loaded with the channel page.
-
-### 6. People search: 0.85 s, against 0.46 s; message search 0.77 s, against 0.66 s (TASK-0496)
-
-- The first search of a session opens two new TCP+TLS connections (1.2 s each) and mints the substrate.office.com and Yammer tokens on the keypress path.
-- Teams has these warm before the first keypress.
-- Later searches reuse the connections, which is why the p90 (2.2 s) is far above the median.
+- **Every first open of a session waited for the service.** The benchmark opens each conversation once per launch. #182 shows a conversation's messages from its last visit at once, but only within one session. So each open still waited for the newest page (`…/messages`, 380–780 ms, sometimes behind 429s on `threads/…`), and for its event names (about 100 ms in the group chat).
+  - **Fix:** each conversation's newest 100 messages are kept on disk (`timeline_cache.rs`), and a first open shows them at once while the page loads again, as Teams shows what it keeps in IndexedDB.
+  - The files are per account and profile, owner-only and atomic. They hold at most 64 conversations and are deleted on every sign-out path. A file is only read by the account and the exact build that wrote it.
+- **A posts channel built the chat layout's rows too.** Conversation's hidden `ListView` ran `annotate()` and made 18 message delegates for every posts channel, about 180 ms. The Threads pane worked out thread starters for every chat and channel (about 50 ms). Neither is made now outside its own layout.
+- **A post's thread fetched its replies again before showing them.** It made the request rounds one after another: replies, then saved marks and pins, then pictures one at a time.
+  - **Fix:** the post and its replies that came with the channel's page (or the thread kept on disk) show at once.
+  - The thread loads in one round, with pictures 8 at a time.
+- **Drafts on the critical path.** The open chat's scheduled messages (`users/ME/drafts`, 330–390 ms) are now asked for once its messages are in.
+- **People search waited for the service.** It needed the 150 ms debounce plus the suggestions request.
+  - **Fix:** your top people whose name or address starts with the typed words show at once, as Teams' local people store answers first. The service's groups replace them.
+- **Message search had a second request round.** After the Substrate query, every result's whole message was read from its conversation (6 at a time) before anything showed.
+  - **Fix:** the service's rows show at once, then again with whole messages.
+  - The query also starts before the view switches to the results page.
+- **What was already fine:**
+  - The connection and the Substrate token were warm before Enter: the focused box's zero-query suggestions use the same host and token.
+  - The first page size made no difference once the kept messages show first, so `PAGE_SIZE` stays 200 (scroll-back needs no request for most chats).
 
 ### 7. Starting a 1:1 call (echo bot): 15 s, against Teams desktop's 6 s (TASK-0497)
 

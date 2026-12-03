@@ -7,6 +7,8 @@
 
 use anyhow::{Context, Result};
 
+use crate::net::TimedSend;
+
 const SEARCH_URL: &str = "https://substrate.office.com/searchservice/api/v2/query";
 const SCOPE: &str = "https://substrate.office.com/.default";
 /// Teams asks for 25 at a time.
@@ -594,7 +596,11 @@ pub async fn post_query(
             .header("x-anchormailbox", anchor)
             .header("x-routingparameter-sessionkey", anchor);
     }
-    let resp = req.json(body).send().await.context("Search request")?;
+    let resp = req
+        .json(body)
+        .send_timed()
+        .await
+        .context("Search request")?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     anyhow::ensure!(

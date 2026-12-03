@@ -1,9 +1,11 @@
 ---
 id: TASK-0493
 title: 'Perf: beat Teams on opening a chat (1:1 and group)'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
+updated_date: '2026-12-03T19:44:00Z'
 labels:
   - perf
 dependencies: []
@@ -20,5 +22,41 @@ Suspected cause (ost_net log, tools/perf/explain.py): each open has users/ME/dra
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 open_chat_1to1 and open_chat_group medians below the faster Teams client's on the same day's scoreboard
+- [x] #1 open_chat_1to1 and open_chat_group medians below the faster Teams client's on the same day's scoreboard
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-measure on current main (linuxlt OST + Teams web, testpc1 Teams desktop), 5 runs each, load recorded
+2. Profile the critical path (ost_net/ost_perf request waterfall, qmlprofiler)
+3. Fix what still loses; A/B interleaved against main on linuxlt
+4. Behaviour harnesses (open-perf, keyed, post view, search) before/after
+5. docs/perf/benchmarks.md
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-measured on main 1beddc40 (after #171, #182, #187, #189): 1:1 690 ms, group 757 ms (linuxlt, load 1.1-2.2), against Teams web 462/444 ms (linuxlt, load 1-2.3) and Teams desktop 626/551 ms (testpc1).
+- Cause left: every first open of a session waits for the newest page (380-780 ms, 429s on threads/ requests, about 100 ms of event names). #182 keeps timelines only within a session.
+- Fix: timeline_cache.rs keeps each conversation's newest 100 messages on disk:
+  - per profile, owner-only and atomic, 64 conversations at most;
+  - read only by the same owner and the exact build that wrote them;
+  - cleared on every sign-out path, and a write started before a clear is refused.
+  select_chat shows them at once and loads the page again. The scheduled messages (drafts) are asked for once the messages are in.
+- After (A/B interleaved with main, load 1.1-2.6): 1:1 203 ms, group 165 ms. Loaded (2.3-8.6): 266/318 ms, against main's 811/825 ms.
+- Harness checks gave the same results before and after: --open-perf with keyed and own (delegates kept, view kept, send/edit/delete, Last read line).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+open_chat_1to1 takes 203 ms and open_chat_group 165 ms (medians of 5 cold launches on linuxlt, A/B with main). Teams web took 462/444 ms and Teams desktop 626/551 ms the same day; main took 690/757 ms.
+
+Changes:
+- Conversation timelines are kept on disk and shown on the first open of a session while the page loads again (desktop/src/timeline_cache.rs, select_chat).
+- The scheduled-messages fetch is off the open's critical path.
+
+Numbers and method: docs/perf/benchmarks.md; raw runs: docs/perf/results/2026-12-03-opens/.
+<!-- SECTION:FINAL_SUMMARY:END -->
