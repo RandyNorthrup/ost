@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T18:23:00Z'
+updated_date: '2026-12-03T19:21:00Z'
 labels:
   - perf
 dependencies: []
@@ -26,3 +26,12 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 - [ ] #2 ram_20chats_mb median below Teams desktop's
 - [ ] #3 idle_cpu_pct median at or below Teams desktop's
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-measure idle RAM, RAM after 20 chats and idle CPU (5 runs) for main and Teams desktop.
+2. Break RAM down per process and by heap (smaps, heaptrack); idle CPU with perf and qmlprofiler.
+3. Fix: lazy views (fewer QML objects), idle polling (account hub, harness pauses).
+4. Re-measure; update docs/perf/benchmarks.md.
+<!-- SECTION:PLAN:END -->

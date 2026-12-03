@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:06:00Z'
-updated_date: '2026-12-03T18:23:00Z'
+updated_date: '2026-12-03T19:21:00Z'
 labels:
   - perf
 dependencies: []
@@ -29,3 +29,13 @@ Built so far: TASK-0455 (#171) chat-list loading; TASK-0484 (in progress on task
 - [ ] #3 startup_*_interactive medians below Teams desktop's
 - [ ] #4 Harness-only timers and test objects aren't instantiated in release builds
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-measure startup cold/warm (tools/perf, 5 runs) for main and Teams desktop on testpc1.
+2. Profile (qmlprofiler, perf) and cut Main.qml creation: lazy views (TASK-0505), no harness timers in benchmark runs, sign-in web view only when signed out.
+3. Show the chat list kept from the last run at once (chat-list.json), as Teams shows its cached list.
+4. Check compiled QML (qmlcachegen/AOT) is used.
+5. Re-measure; update docs/perf/benchmarks.md.
+<!-- SECTION:PLAN:END -->
