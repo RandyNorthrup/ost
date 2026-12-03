@@ -2610,9 +2610,9 @@ Rectangle {
     // The model in step with the rows now (before using an index of them).
     function rowsNow() { if (rowsDirty) syncRows() }
     ListModel { id: rowModel }
-    // Each row's message by its key, changed in place (never reassigned
-    // but on a fresh start) so delegates read it without depending on it.
-    property var rowStore: ({})
+    // Each row's message by its key, changed in place (never reassigned)
+    // so delegates read it without depending on it.
+    readonly property var rowStore: ({})
     property var rowKeys: []
     property var rowJson: []
     property string rowsChat: ""
@@ -2638,9 +2638,9 @@ Rectangle {
         let changed = 0, added = 0, ownAdded = false
         if (fresh) {
             rowModel.clear()
-            const store = {}
+            const store = root.rowStore
+            for (const k of Object.keys(store)) delete store[k]
             keys.forEach((k, i) => store[k] = next[i])
-            root.rowStore = store
             rowModel.append(keys.map(k => ({ rowKey: k, rowRev: 0 })))
             added = keys.length
         } else {
