@@ -112,6 +112,9 @@ pub async fn graph_gets(client: &TeamsClient, paths: &[String]) -> Vec<Option<Va
 pub struct Kept {
     cap: usize,
     entries: std::collections::VecDeque<(String, String, Instant)>,
+    /// Bumped by every [`Kept::clear`]: a load started before a change
+    /// keeps nothing ([`Kept::put_since`]).
+    epoch: u64,
 }
 
 /// A kept listing younger than this is shown without asking again (a
@@ -127,6 +130,22 @@ impl Kept {
         Self {
             cap,
             entries: std::collections::VecDeque::new(),
+            epoch: 0,
+        }
+    }
+
+    /// Where the kept listings stand: take it when a load starts, and hand
+    /// it to [`Kept::put_since`] when the load is done.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// [`Kept::put`], unless the listings were forgotten since `epoch`
+    /// (a change happened while the load ran, so its answer may be from
+    /// before it).
+    pub fn put_since(&mut self, epoch: u64, key: &str, text: &str) {
+        if epoch == self.epoch {
+            self.put(key, text);
         }
     }
 
@@ -161,6 +180,7 @@ impl Kept {
     /// Forget them all (after a change, which other places may show).
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.epoch += 1;
     }
 
     pub fn len(&self) -> usize {
@@ -282,6 +302,14 @@ mod tests {
         assert_eq!(text(&mut k, "a"), None);
         k.put("big", &"x".repeat(KEPT_MAX_BYTES + 1));
         assert_eq!(text(&mut k, "big"), None, "too large to keep");
+        // A load started before a change keeps nothing.
+        let before = k.epoch();
+        k.clear();
+        k.put_since(before, "stale", "S");
+        assert_eq!(text(&mut k, "stale"), None);
+        let now = k.epoch();
+        k.put_since(now, "fresh", "F");
+        assert_eq!(text(&mut k, "fresh").as_deref(), Some("F"));
     }
 
     #[test]

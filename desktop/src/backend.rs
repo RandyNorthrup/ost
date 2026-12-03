@@ -33912,7 +33912,10 @@ impl qobject::Backend {
         // load runs leaves that older answer out too.)
         static GENERATION: AtomicU64 = AtomicU64::new(0);
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-        let kept = channel_files_kept().lock().unwrap().get(&key);
+        let (kept, epoch) = {
+            let mut k = channel_files_kept().lock().unwrap();
+            (k.get(&key), k.epoch())
+        };
         let fresh = kept
             .as_ref()
             .is_some_and(|(_, age)| *age < api::drive_speed::KEPT_FRESH);
@@ -33973,7 +33976,10 @@ impl qobject::Backend {
                 Ok(v) => {
                     let text = v.to_string();
                     if GENERATION.load(Ordering::SeqCst) == generation {
-                        channel_files_kept().lock().unwrap().put(&key, &text);
+                        channel_files_kept()
+                            .lock()
+                            .unwrap()
+                            .put_since(epoch, &key, &text);
                     }
                     text
                 }
@@ -34306,6 +34312,7 @@ impl qobject::Backend {
         if RUNNING.swap(true, Ordering::SeqCst) {
             return;
         }
+        let epoch = drive_kept().lock().unwrap().epoch();
         runtime().spawn(async move {
             let started = std::time::Instant::now();
             if let Ok(v) = drive_place("folder", &drive_id, &item_id, &no_filters).await {
@@ -34314,7 +34321,10 @@ impl qobject::Backend {
                     started,
                     v["items"].as_array().map_or(0, Vec::len),
                 );
-                drive_kept().lock().unwrap().put(&key, &v.to_string());
+                drive_kept()
+                    .lock()
+                    .unwrap()
+                    .put_since(epoch, &key, &v.to_string());
             }
             RUNNING.store(false, Ordering::SeqCst);
         });
@@ -34365,6 +34375,7 @@ impl qobject::Backend {
                 return;
             }
         }
+        let epoch = drive_kept().lock().unwrap().epoch();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let started = std::time::Instant::now();
@@ -34394,7 +34405,7 @@ impl qobject::Backend {
             let text = match result {
                 Ok(v) => {
                     let text = v.to_string();
-                    drive_kept().lock().unwrap().put(&key, &text);
+                    drive_kept().lock().unwrap().put_since(epoch, &key, &text);
                     text
                 }
                 Err(e) => {
