@@ -4,9 +4,10 @@
 //! show which device is in use when none was chosen (Teams marks the
 //! system default).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use pipewire as pw;
 use pw::metadata::Metadata;
@@ -16,6 +17,49 @@ use pw::types::ObjectType;
 /// default (or isn't running).
 pub fn default_endpoints() -> (Option<String>, Option<String>) {
     query().unwrap_or((None, None))
+}
+
+/// How long a query of PipeWire's graph may take; a stuck or dying
+/// daemon gives up then, as if PipeWire weren't running.
+pub(crate) const QUERY_LIMIT: Duration = Duration::from_secs(3);
+
+/// Run `mainloop` until a callback quits it, at most `limit`, or until
+/// the core reports an error (the daemon went away, or refused us).
+/// Whether it ended by a callback's quit: `false` means the answer is
+/// incomplete.
+pub(crate) fn run_bounded(
+    mainloop: &pw::main_loop::MainLoopRc,
+    core: &pw::core::CoreRc,
+    limit: Duration,
+) -> bool {
+    let ok = Rc::new(Cell::new(true));
+    let _errors = core
+        .add_listener_local()
+        .error({
+            let (mainloop, ok) = (mainloop.clone(), ok.clone());
+            move |id, _seq, res, message| {
+                if id == pw::core::PW_ID_CORE {
+                    tracing::debug!(res, msg = message, "PipeWire query failed");
+                    ok.set(false);
+                    mainloop.quit();
+                }
+            }
+        })
+        .register();
+    let timer = mainloop.loop_().add_timer({
+        let (mainloop, ok) = (mainloop.clone(), ok.clone());
+        move |_| {
+            tracing::debug!("PipeWire query timed out");
+            ok.set(false);
+            mainloop.quit();
+        }
+    });
+    if timer.update_timer(Some(limit), None).into_result().is_err() {
+        // Without its timer the loop could wait forever: don't run it.
+        return false;
+    }
+    mainloop.run();
+    ok.get()
 }
 
 fn query() -> Option<(Option<String>, Option<String>)> {
@@ -117,7 +161,9 @@ fn query() -> Option<(Option<String>, Option<String>)> {
         })
         .register();
 
-    mainloop.run();
+    if !run_bounded(&mainloop, &core, QUERY_LIMIT) {
+        return None;
+    }
     let names = names.borrow();
     let d = defaults.borrow();
     let describe = |n: &Option<String>| n.as_ref().and_then(|n| names.get(n).cloned());
@@ -254,7 +300,9 @@ fn query_cards() -> Option<(Vec<Endpoint>, Vec<Card>)> {
             }
         })
         .register();
-    mainloop.run();
+    if !run_bounded(&mainloop, &core, QUERY_LIMIT) {
+        return None;
+    }
     let e = endpoints.borrow().clone();
     let c = cards.borrow().clone();
     Some((e, c))
@@ -271,6 +319,27 @@ fn node_name_of(value: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// A loop nothing quits ends on its timer, reported as incomplete
+    /// (checked where a PipeWire daemon runs; elsewhere connecting fails
+    /// first, as `query` does).
+    #[test]
+    fn a_query_nobody_answers_ends_on_its_timer() {
+        use super::*;
+        pw::init();
+        let Ok(mainloop) = pw::main_loop::MainLoopRc::new(None) else {
+            return;
+        };
+        let Ok(context) = pw::context::ContextRc::new(&mainloop, None) else {
+            return;
+        };
+        let Ok(core) = context.connect_rc(None) else {
+            return;
+        };
+        let started = std::time::Instant::now();
+        assert!(!run_bounded(&mainloop, &core, Duration::from_millis(100)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
     #[test]
     fn cards_with_a_mic_and_a_speaker_are_devices() {
         use super::{Card, Endpoint};

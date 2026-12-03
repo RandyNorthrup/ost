@@ -42,6 +42,11 @@ fn state() -> &'static (Mutex<State>, Condvar) {
 /// The avatar is the camera (Teams' avatar mode with an avatar chosen) or
 /// not.
 pub fn set_active(on: bool) {
+    if on {
+        // The lip-sync thread starts here, not on the audio callback.
+        let _ = feeder();
+    }
+    ACTIVE.store(on, std::sync::atomic::Ordering::Relaxed);
     let (m, cv) = state();
     let mut s = m.lock().unwrap();
     s.active = on;
@@ -235,10 +240,56 @@ pub fn set_muted(on: bool) {
     }
 }
 
+/// Whether an avatar is the camera, for the audio callback (no lock).
+static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Microphone chunks waiting for the lip-sync thread (each 10-20 ms of
+/// sound); more are dropped rather than wait.
+const FEED_QUEUE: usize = 16;
+
+type Chunk = (Vec<i16>, u32);
+
+/// The lip-sync thread's queue (`None` if the thread couldn't start).
+fn feeder() -> Option<&'static std::sync::mpsc::SyncSender<Chunk>> {
+    static F: OnceLock<Option<std::sync::mpsc::SyncSender<Chunk>>> = OnceLock::new();
+    F.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Chunk>(FEED_QUEUE);
+        std::thread::Builder::new()
+            .name("ost-lipsync".into())
+            .spawn(move || {
+                while let Ok((samples, rate)) = rx.recv() {
+                    run_lipsync(&samples, rate);
+                }
+            })
+            .ok()
+            .map(|_| tx)
+    })
+    .as_ref()
+}
+
+/// Queue a chunk without waiting: whether it was taken (a full queue, or
+/// a stopped thread, drops it).
+fn offer(queue: &std::sync::mpsc::SyncSender<Chunk>, samples: &[i16], rate: u32) -> bool {
+    queue.try_send((samples.to_vec(), rate)).is_ok()
+}
+
 /// The microphone's processed samples (mono, at `rate` Hz) while a call
-/// captures it: run the model each 1/30 s while an avatar is on.
+/// captures it, from the audio callback: handed to the lip-sync thread,
+/// which runs the model each 1/30 s while an avatar is on. Nothing here
+/// waits or runs the model (the callback is real-time).
 pub fn feed(samples: &[i16], rate: u32) {
-    if !active() || rate == 0 {
+    if rate == 0 || samples.is_empty() || !ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if let Some(queue) = feeder() {
+        offer(queue, samples, rate);
+    }
+}
+
+/// The lip-sync thread's work on one chunk: resample to 16 kHz and run
+/// the viseme model over each full window.
+fn run_lipsync(samples: &[i16], rate: u32) {
+    if !active() || rate == 0 || samples.is_empty() {
         return;
     }
     let mut l = lipsync().lock().unwrap();
@@ -304,6 +355,22 @@ mod tests {
         assert!(next_request(r.seq, Duration::from_millis(10)).unwrap().seq > r.seq);
         set_active(false);
         assert!(tick(4, 2).is_none());
+    }
+
+    #[test]
+    fn the_audio_side_never_waits_for_lip_sync() {
+        // Nobody takes from this queue: the callback's offers return at
+        // once, the overflow dropped.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Chunk>(FEED_QUEUE);
+        let started = Instant::now();
+        let taken = (0..FEED_QUEUE * 4)
+            .filter(|_| offer(&tx, &[1, 2, 3], 48_000))
+            .count();
+        assert_eq!(taken, FEED_QUEUE);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // A stopped thread drops chunks too.
+        drop(rx);
+        assert!(!offer(&tx, &[1], 48_000));
     }
 
     #[test]

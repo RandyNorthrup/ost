@@ -253,6 +253,10 @@ pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     }
 }
 
+/// The sample rates a voice profile's WAV may have.
+const WAV_MIN_RATE: u32 = 8_000;
+const WAV_MAX_RATE: u32 = 384_000;
+
 /// A WAV's samples as mono f32 in −1..1 and its rate (PCM 16-bit, or 32-bit
 /// float; channels mixed down).
 pub fn read_wav(wav: &[u8]) -> anyhow::Result<(Vec<f32>, u32)> {
@@ -281,6 +285,12 @@ pub fn read_wav(wav: &[u8]) -> anyhow::Result<(Vec<f32>, u32)> {
         } else if id == b"data" {
             let (tag, channels, rate, bits) =
                 fmt.ok_or_else(|| anyhow::anyhow!("WAV data before its format"))?;
+            // A rate of 0 would make the resampler step 0 (it never moves
+            // on); an absurd one, a filter of millions of taps.
+            anyhow::ensure!(
+                (WAV_MIN_RATE..=WAV_MAX_RATE).contains(&rate),
+                "unsupported WAV sample rate {rate}"
+            );
             let data = &wav[body..body + size];
             let samples: Vec<f32> = match (tag, bits) {
                 (1, 16) => data
@@ -779,6 +789,36 @@ impl Isolator {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    /// A 16-bit mono PCM WAV of `samples` at `rate`.
+    fn wav_at(rate: u32, samples: usize) -> Vec<u8> {
+        let data = samples * 2;
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data as u32).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        w.extend_from_slice(&1u16.to_le_bytes()); // mono
+        w.extend_from_slice(&rate.to_le_bytes());
+        w.extend_from_slice(&(rate * 2).to_le_bytes());
+        w.extend_from_slice(&2u16.to_le_bytes());
+        w.extend_from_slice(&16u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(data as u32).to_le_bytes());
+        w.resize(w.len() + data, 0);
+        w
+    }
+
+    #[test]
+    fn wavs_with_an_impossible_rate_are_refused() {
+        for rate in [0, 1, 7_999, 384_001, u32::MAX / 2] {
+            assert!(read_wav(&wav_at(rate, 100)).is_err(), "{rate}");
+            assert!(profile_embedding(&wav_at(rate, 100)).is_err(), "{rate}");
+        }
+        let (pcm, rate) = read_wav(&wav_at(48_000, 100)).unwrap();
+        assert_eq!((pcm.len(), rate), (100, 48_000));
+    }
 
     const PROFILE_WAV: &[u8] = include_bytes!("../testdata/a_profile.wav");
     const AB_WAV: &[u8] = include_bytes!("../testdata/ab_alternating.wav");

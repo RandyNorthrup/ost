@@ -127,6 +127,18 @@ pub struct IceCandidate {
 }
 
 impl IceCandidate {
+    /// The candidate's address and port: IPv4 or IPv6 (`SocketAddr::new`,
+    /// as "addr:port" text is no address for IPv6); `None` for a name.
+    pub fn socket_addr(&self) -> Option<SocketAddr> {
+        let ip: std::net::IpAddr = self
+            .address
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse()
+            .ok()?;
+        Some(SocketAddr::new(ip, self.port))
+    }
+
     /// Format this candidate as an SDP `a=candidate:` line (without the `a=` prefix).
     pub fn to_sdp_line(&self) -> String {
         let transport_str = match self.transport {
@@ -283,7 +295,7 @@ pub fn select_remote_candidate(candidates: &[IceCandidate]) -> Option<SocketAddr
     udp_rtp.sort_by_key(|c| std::cmp::Reverse(c.priority));
 
     for candidate in udp_rtp {
-        if let Ok(addr) = format!("{}:{}", candidate.address, candidate.port).parse() {
+        if let Some(addr) = candidate.socket_addr() {
             return Some(addr);
         }
     }
@@ -578,9 +590,9 @@ pub fn verify_message_integrity(data: &[u8], key: &[u8]) -> bool {
 
             let mut mac = HmacSha1::new_from_slice(key).expect("HMAC key length is valid");
             mac.update(&check_buf);
-            let computed = mac.finalize().into_bytes();
-
-            return &computed[..20] == received_hmac;
+            // Compared in constant time (a timing leak would let a guesser
+            // learn the HMAC byte by byte).
+            return mac.verify_slice(received_hmac).is_ok();
         }
 
         pos = attr_start + ((attr_len + 3) & !3);
@@ -819,14 +831,90 @@ fn compute_priority(ctype: CandidateType, local_preference: u16, component: u8) 
 // ICE connectivity checks
 // ---------------------------------------------------------------------------
 
+/// The transaction IDs of our recent ICE checks: a Binding response only
+/// counts when it answers one of them (and carries the peer's
+/// MESSAGE-INTEGRITY), so a spoofed response can't name a path.
+#[derive(Clone, Default)]
+pub struct PendingChecks(Arc<std::sync::Mutex<std::collections::VecDeque<[u8; 12]>>>);
+
+/// Most checks remembered (the initial checks send about 2 per candidate
+/// a second for 15 s).
+pub const MAX_PENDING_CHECKS: usize = 512;
+
+impl PendingChecks {
+    pub fn sent(&self, txn: [u8; 12]) {
+        let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        q.push_back(txn);
+        while q.len() > MAX_PENDING_CHECKS {
+            q.pop_front();
+        }
+    }
+
+    /// Whether `data` is a Binding success response to one of our checks,
+    /// signed with the peer's password (taking that check off the list).
+    pub fn answered(&self, data: &[u8], remote_pwd: &str) -> bool {
+        if !is_stun_response(data) {
+            return false;
+        }
+        let Some(txn) = get_transaction_id(data) else {
+            return false;
+        };
+        let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(at) = q.iter().position(|t| *t == txn) else {
+            return false;
+        };
+        if !verify_message_integrity(data, remote_pwd.as_bytes()) {
+            return false;
+        }
+        q.remove(at);
+        true
+    }
+}
+
+/// Whether `data` is an ICE check we answer: a Binding request signed with
+/// our password (MESSAGE-INTEGRITY, RFC 8445 7.3; one without it, or with
+/// a wrong one, gets no answer and names no path).
+pub fn is_signed_check(data: &[u8], local_pwd: &str) -> bool {
+    is_stun_request(data) && verify_message_integrity(data, local_pwd.as_bytes())
+}
+
+/// Answer the peer's check in `data` (from `from`) if it is signed with
+/// our password; whether it was.
+pub async fn answer_check(
+    socket: &UdpSocket,
+    data: &[u8],
+    from: SocketAddr,
+    local_pwd: &str,
+) -> bool {
+    if !is_signed_check(data, local_pwd) {
+        return false;
+    }
+    let Some(txn) = get_transaction_id(data) else {
+        return false;
+    };
+    let response = build_binding_response(&txn, from, Some(local_pwd.as_bytes()));
+    if let Err(e) = socket.send_to(&response, from).await {
+        tracing::debug!("Failed to send STUN response to {}: {}", from, e);
+    }
+    true
+}
+
 /// Perform a single STUN connectivity check against a remote candidate.
 ///
-/// Sends a STUN Binding Request with USERNAME, MESSAGE-INTEGRITY, and FINGERPRINT.
-/// Returns the XOR-MAPPED-ADDRESS from the response (our address as seen by the peer).
+/// Sends a STUN Binding Request with USERNAME, MESSAGE-INTEGRITY, and
+/// FINGERPRINT. Returns the XOR-MAPPED-ADDRESS from the response (our
+/// address as seen by the peer).
+///
+/// This is the socket's only reader while it runs: a response counts when
+/// it answers one of this check's transaction IDs and is signed with the
+/// peer's password, and the peer's own checks (signed with `local_pwd`)
+/// are answered here, so no second reader takes the responses away.
+#[allow(clippy::too_many_arguments)]
 pub async fn check_candidate(
     socket: &UdpSocket,
     candidate_addr: SocketAddr,
     local_ufrag: &str,
+    local_pwd: &str,
     remote_ufrag: &str,
     remote_pwd: &str,
     local_priority: u32,
@@ -838,6 +926,7 @@ pub async fn check_candidate(
         let b = id.as_bytes();
         u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
     };
+    let pending = PendingChecks::default();
 
     for attempt in 0..CHECK_MAX_RETRIES {
         let txn_id = generate_transaction_id();
@@ -849,6 +938,7 @@ pub async fn check_candidate(
             controlling,
             tie_breaker,
         );
+        pending.sent(txn_id);
 
         socket
             .send_to(&request, candidate_addr)
@@ -865,8 +955,8 @@ pub async fn check_candidate(
             txn_id[3]
         );
 
-        // Wait for response on the socket
-        let mut buf = [0u8; 512];
+        // One reader: our answers and the peer's checks both come here.
+        let mut buf = [0u8; 1500];
         let deadline = tokio::time::Instant::now() + CHECK_TIMEOUT;
 
         loop {
@@ -876,12 +966,17 @@ pub async fn check_candidate(
             }
 
             match tokio::time::timeout(remaining, socket.recv_from(&mut buf)).await {
-                Ok(Ok((len, _))) => {
+                Ok(Ok((len, from))) => {
                     let data = &buf[..len];
-
-                    if is_stun_response(data)
-                        && let Some(resp_txn) = get_transaction_id(data)
-                        && resp_txn == txn_id
+                    if is_stun_request(data) {
+                        if answer_check(socket, data, from, local_pwd).await {
+                            tracing::debug!("Answered the peer's ICE check from {}", from);
+                        }
+                        continue;
+                    }
+                    // An answer to any of this candidate's attempts (a late
+                    // one to an earlier attempt still proves the path).
+                    if pending.answered(data, remote_pwd)
                         && let Some(mapped) = parse_binding_response(data)
                     {
                         tracing::debug!(
@@ -891,9 +986,6 @@ pub async fn check_candidate(
                         );
                         return Ok(mapped);
                     }
-
-                    // Could be a STUN request from peer (they check us too) — ignore for now,
-                    // the IceAgent handles those separately.
                 }
                 Ok(Err(e)) => {
                     tracing::debug!("recv error during ICE check: {}", e);
@@ -955,8 +1047,9 @@ impl IceAgent {
 
     /// Run connectivity checks against remote candidates in priority order.
     ///
-    /// Returns the first candidate that responds successfully. Also starts
-    /// responding to incoming STUN requests from the peer in the background.
+    /// Returns the first candidate that responds successfully. The peer's
+    /// own checks are answered meanwhile by the same reader
+    /// ([`check_candidate`]).
     pub async fn check_connectivity(
         &self,
         socket: Arc<UdpSocket>,
@@ -980,33 +1073,21 @@ impl IceAgent {
             self.remote_creds.ufrag
         );
 
-        // Start a background task to respond to incoming STUN requests
-        let responder_socket = socket.clone();
-        let local_pwd = self.local_creds.pwd.clone();
-        let local_ufrag = self.local_creds.ufrag.clone();
-        let remote_ufrag = self.remote_creds.ufrag.clone();
-        let responder_handle = tokio::spawn(async move {
-            stun_responder_loop(responder_socket, &local_pwd, &local_ufrag, &remote_ufrag).await;
-        });
-
         // Try each candidate
         let local_priority = compute_priority(CandidateType::Host, 1, 1);
         let mut last_error = None;
 
         for candidate in &candidates {
-            let addr_str = format!("{}:{}", candidate.address, candidate.port);
-            let candidate_addr: SocketAddr = match addr_str.parse() {
-                Ok(a) => a,
-                Err(e) => {
-                    tracing::debug!("Skipping unparseable candidate {}: {}", addr_str, e);
-                    continue;
-                }
+            let Some(candidate_addr) = candidate.socket_addr() else {
+                tracing::debug!("Skipping unparseable candidate {}", candidate.address);
+                continue;
             };
 
             match check_candidate(
                 &socket,
                 candidate_addr,
                 &self.local_creds.ufrag,
+                &self.local_creds.pwd,
                 &self.remote_creds.ufrag,
                 &self.remote_creds.pwd,
                 local_priority,
@@ -1015,7 +1096,6 @@ impl IceAgent {
             .await
             {
                 Ok(mapped) => {
-                    responder_handle.abort();
                     return Ok(IceCheckResult {
                         remote_addr: candidate_addr,
                         mapped_addr: mapped,
@@ -1028,7 +1108,6 @@ impl IceAgent {
             }
         }
 
-        responder_handle.abort();
         bail!(
             "All ICE connectivity checks failed. Last error: {}",
             last_error
@@ -1038,7 +1117,8 @@ impl IceAgent {
     }
 
     /// Handle a single incoming STUN binding request and send a response.
-    /// Returns the source address if it was a valid STUN request.
+    /// Returns the source address if it was a check signed with our
+    /// password (an unsigned or wrongly signed one gets no answer).
     pub async fn handle_stun_request(
         &self,
         socket: &UdpSocket,
@@ -1048,60 +1128,12 @@ impl IceAgent {
         if !is_stun_request(data) {
             return None;
         }
-
-        let txn_id = get_transaction_id(data)?;
-
-        // Verify MESSAGE-INTEGRITY using our local password
-        if !verify_message_integrity(data, self.local_creds.pwd.as_bytes()) {
+        if !answer_check(socket, data, from, &self.local_creds.pwd).await {
             tracing::debug!("STUN request from {} failed MESSAGE-INTEGRITY check", from);
-            // Still respond — some implementations don't include MESSAGE-INTEGRITY initially
+            return None;
         }
-
-        // Build and send response
-        let response = build_binding_response(&txn_id, from, Some(self.local_creds.pwd.as_bytes()));
-
-        if let Err(e) = socket.send_to(&response, from).await {
-            tracing::debug!("Failed to send STUN response to {}: {}", from, e);
-        } else {
-            tracing::debug!("Sent STUN binding response to {} (mapped: {})", from, from);
-        }
-
+        tracing::debug!("Sent STUN binding response to {}", from);
         Some(from)
-    }
-}
-
-/// Background loop that listens for and responds to incoming STUN binding requests.
-///
-/// This is necessary because the remote peer performs its own connectivity checks
-/// and expects us to respond. Note: this shares the socket with the main recv loop,
-/// so in practice the recv loop in media.rs should dispatch STUN requests here.
-/// This function is a standalone fallback for the ICE check phase before media starts.
-async fn stun_responder_loop(
-    socket: Arc<UdpSocket>,
-    local_pwd: &str,
-    _local_ufrag: &str,
-    _remote_ufrag: &str,
-) {
-    let mut buf = [0u8; 512];
-    loop {
-        match socket.recv_from(&mut buf).await {
-            Ok((len, from)) => {
-                let data = &buf[..len];
-                if is_stun_request(data)
-                    && let Some(txn_id) = get_transaction_id(data)
-                {
-                    let response =
-                        build_binding_response(&txn_id, from, Some(local_pwd.as_bytes()));
-                    let _ = socket.send_to(&response, from).await;
-                    tracing::debug!("Responded to STUN request from {}", from);
-                }
-                // Ignore non-STUN packets (they'll be consumed by check_candidate)
-            }
-            Err(e) => {
-                tracing::debug!("STUN responder recv error: {}", e);
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        }
     }
 }
 
@@ -1349,5 +1381,174 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
         // Host should have highest priority
         assert!(host > srflx);
         assert!(srflx > relay);
+    }
+
+    fn random_pwd() -> String {
+        uuid::Uuid::new_v4().simple().to_string()
+    }
+
+    #[test]
+    fn only_signed_answers_to_our_checks_name_a_path() {
+        let pending = PendingChecks::default();
+        let pwd = &random_pwd();
+        let guess = random_pwd();
+        let addr: SocketAddr = "192.0.2.7:5000".parse().unwrap();
+        let ours = generate_transaction_id();
+        pending.sent(ours);
+
+        // A spoofer doesn't know our transaction ID ...
+        let other = generate_transaction_id();
+        assert!(!pending.answered(
+            &build_binding_response(&other, addr, Some(pwd.as_bytes())),
+            pwd
+        ));
+        // ... nor the peer's password (or leaves MESSAGE-INTEGRITY out).
+        assert!(!pending.answered(
+            &build_binding_response(&ours, addr, Some(guess.as_bytes())),
+            pwd
+        ));
+        assert!(!pending.answered(&build_binding_response(&ours, addr, None), pwd));
+        // A request with our ID isn't an answer.
+        let req = build_ice_binding_request(&ours, "a:b", pwd.as_bytes(), 1, true, 2);
+        assert!(!pending.answered(&req, pwd));
+
+        // The peer's answer counts, once.
+        let real = build_binding_response(&ours, addr, Some(pwd.as_bytes()));
+        assert!(pending.answered(&real, pwd));
+        assert!(!pending.answered(&real, pwd));
+
+        // Only the most recent checks are remembered.
+        let first = generate_transaction_id();
+        pending.sent(first);
+        for _ in 0..MAX_PENDING_CHECKS {
+            pending.sent(generate_transaction_id());
+        }
+        assert!(!pending.answered(
+            &build_binding_response(&first, addr, Some(pwd.as_bytes())),
+            pwd
+        ));
+    }
+
+    #[test]
+    fn only_checks_signed_with_our_password_are_answered() {
+        let ours = random_pwd();
+        let txn = generate_transaction_id();
+        let signed = build_ice_binding_request(&txn, "us:peer", ours.as_bytes(), 1, true, 2);
+        assert!(is_signed_check(&signed, &ours));
+        // Right username, wrong password: a guess at our ufrag isn't enough.
+        let forged =
+            build_ice_binding_request(&txn, "us:peer", random_pwd().as_bytes(), 1, true, 2);
+        assert!(check_is_from(&forged, "peer"));
+        assert!(!is_signed_check(&forged, &ours));
+        // No MESSAGE-INTEGRITY at all.
+        assert!(!is_signed_check(&build_stun_binding_request(&txn), &ours));
+        // A response isn't a check.
+        let addr: SocketAddr = "192.0.2.7:5000".parse().unwrap();
+        assert!(!is_signed_check(
+            &build_binding_response(&txn, addr, Some(ours.as_bytes())),
+            &ours
+        ));
+    }
+
+    #[test]
+    fn message_integrity_rejects_a_tag_off_by_one_bit_anywhere() {
+        let key = random_pwd();
+        let txn = generate_transaction_id();
+        let req = build_ice_binding_request(&txn, "a:b", key.as_bytes(), 1, true, 2);
+        assert!(verify_message_integrity(&req, key.as_bytes()));
+        // MESSAGE-INTEGRITY's value: 20 bytes before FINGERPRINT (8 bytes).
+        let mi = req.len() - 8 - 20;
+        for i in 0..20 {
+            let mut bad = req.clone();
+            bad[mi + i] ^= 1;
+            assert!(!verify_message_integrity(&bad, key.as_bytes()), "byte {i}");
+        }
+    }
+
+    #[test]
+    fn ipv6_candidates_have_an_address() {
+        let c =
+            parse_candidate("a=candidate:1 1 UDP 2130706431 2001:db8::7 3478 typ host").unwrap();
+        assert_eq!(c.socket_addr(), Some("[2001:db8::7]:3478".parse().unwrap()));
+        let v4 = parse_candidate("a=candidate:1 1 UDP 2130706431 10.0.0.1 21730 typ host").unwrap();
+        assert_eq!(v4.socket_addr(), Some("10.0.0.1:21730".parse().unwrap()));
+        assert_eq!(
+            select_remote_candidate(&[c.clone()]),
+            Some("[2001:db8::7]:3478".parse().unwrap())
+        );
+        let named = IceCandidate {
+            address: "host.invalid".into(),
+            ..c
+        };
+        assert_eq!(named.socket_addr(), None);
+    }
+
+    /// The agent reads its socket alone: the peer's check is answered and
+    /// the peer's answer to ours completes the check, with no second
+    /// reader taking either; a forged answer is ignored.
+    #[tokio::test]
+    async fn one_reader_answers_the_peer_and_takes_its_answer() {
+        let ours = IceCredentials {
+            ufrag: "us".into(),
+            pwd: random_pwd(),
+        };
+        let theirs = IceCredentials {
+            ufrag: "them".into(),
+            pwd: random_pwd(),
+        };
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let our_addr = socket.local_addr().unwrap();
+        let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let peer_addr = peer.local_addr().unwrap();
+        let candidate = parse_candidate(&format!(
+            "a=candidate:1 1 UDP 2130706431 127.0.0.1 {} typ host",
+            peer_addr.port()
+        ))
+        .unwrap();
+
+        let (their_pwd, our_pwd) = (theirs.pwd.clone(), ours.pwd.clone());
+        let peer_task = tokio::spawn(async move {
+            let mut buf = [0u8; 1500];
+            // Our first check arrives.
+            let (n, from) = peer.recv_from(&mut buf).await.unwrap();
+            assert!(is_signed_check(&buf[..n], &their_pwd));
+            let txn = get_transaction_id(&buf[..n]).unwrap();
+            // The peer checks us too, and sends a forged answer first.
+            let check = build_ice_binding_request(
+                &generate_transaction_id(),
+                "us:them",
+                our_pwd.as_bytes(),
+                1,
+                true,
+                3,
+            );
+            peer.send_to(&check, from).await.unwrap();
+            let forged = build_binding_response(&txn, from, Some(b"not the password"));
+            peer.send_to(&forged, from).await.unwrap();
+            // Our answer to its check comes back signed with our password.
+            let mut answered = false;
+            while !answered {
+                let (n, _) = peer.recv_from(&mut buf).await.unwrap();
+                if is_stun_response(&buf[..n]) {
+                    assert!(verify_message_integrity(&buf[..n], our_pwd.as_bytes()));
+                    answered = true;
+                }
+            }
+            // Then the real answer to our check.
+            let real = build_binding_response(&txn, from, Some(their_pwd.as_bytes()));
+            peer.send_to(&real, from).await.unwrap();
+        });
+
+        let agent = IceAgent::new(ours, theirs, false);
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            agent.check_connectivity(socket, &[candidate]),
+        )
+        .await
+        .expect("the check finished")
+        .expect("the check succeeded");
+        assert_eq!(result.remote_addr, peer_addr);
+        assert_eq!(result.mapped_addr, our_addr);
+        peer_task.await.unwrap();
     }
 }
