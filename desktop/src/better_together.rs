@@ -6,8 +6,9 @@
 //!   is heard nearby over Bluetooth. A phone's own claim to be wired is not
 //!   taken as proof: the message comes through the service, not a cable.
 //! - Its `pair` is taken when it carries the salt last heard from it (never
-//!   0, the salt before any beacon was heard), or once it's heard nearby; then Teams asks the user (Connect / Cancel, 50 s)
-//!   and on Connect keeps it as Connected and answers `{accepted, salt}`.
+//!   0, the salt before any beacon was heard), or once it's heard nearby;
+//!   then Teams asks the user (Connect / Cancel, 50 s) and on Connect keeps
+//!   it as Connected and answers `{accepted, salt}`.
 //! - A connected phone gets a `keepalive` every 30 s while it's near; two
 //!   misses (or not heard) disconnect it (`lock`), and hearing it again
 //!   reconnects it (`keepalive`, `unlock`).
