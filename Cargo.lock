@@ -3198,7 +3198,7 @@ dependencies = [
 
 [[package]]
 name = "ost-desktop"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "cxx",
@@ -4625,7 +4625,7 @@ dependencies = [
 
 [[package]]
 name = "teams-cli"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "aes",
  "anyhow",

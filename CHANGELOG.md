@@ -7,13 +7,101 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-02
+
+### Security
+
+- Privacy: the video clip recorder could record from the system's default
+  microphone instead of the one you chose, and it opened a microphone even
+  with the mic turned off (it was only muted). It now opens only the
+  microphone you chose (in the recorder, else `OST_MIC_DEVICE`, else
+  Settings > Devices) and nothing at all when the mic is off. If the chosen
+  microphone is missing, the clip records silence instead of falling back
+  to another device. The recorder's Mic menu lists the microphones from
+  Settings > Devices and checks the one actually recording (TASK-0425).
+
+### Added
+
+- Licences and notices in every package: `THIRD-PARTY-NOTICES.md` (OST
+  desktop) and `THIRD-PARTY-NOTICES-teams-cli.md` now carry every
+  dependency's full licence text and copyright lines, the Loop host's npm
+  packages, the background-effects model and the assets. The AppImage
+  family (AppImage, tarball, AUR `ost-bin`) adds `BUNDLED-LIBRARIES.md` for
+  the Qt, FFmpeg and other libraries it bundles, with their sources, the
+  LGPL notice and how to replace a library; the Flatpak adds the LGPL-3.0
+  and GPL-3.0 texts. The .deb, .rpm, Flatpak, AppImage, tarball and AUR
+  packages all install LICENSE and the notices, and the release workflow
+  checks each package for them before publishing. The README names the
+  project's contributors (TASK-0438).
+- A channel reply's compose has Teams' Loop components and its + menu's
+  Schedule message, Set delivery options (Standard or Important), Record
+  video clip and Meet Now, in the posts list, the post view, thread windows
+  and a Threads channel's thread. A scheduled reply waits at the end of its
+  thread with "Sending on …", Edit and Delete, also in the post view,
+  thread windows and the channel window. An Important reply shows
+  IMPORTANT and the red "!" (TASK-0420, TASK-0424).
+- Record video clip in the channel window's new post box and reply boxes.
+  Closing the window discards a recording under way and any clip not yet
+  posted (TASK-0434).
+- The posts list and the post view show a reply's Loop component and video
+  clip cards, and a post's and a reply's file cards, with Teams' preview
+  area (TASK-0421, TASK-0424, TASK-0433).
+- Undo on your own deleted post or reply in a channel's posts and its post
+  view, for a day after you delete it, as Teams offers it (TASK-0418).
+- @ in a channel lists the team's channels (General first, then the
+  others) after its people, also in a Threads channel's thread, then Teams'
+  automatic Team Owners tag and the team's bots, including those Teams
+  offers that aren't installed yet (TASK-0416, TASK-0422, TASK-0426).
+- Picking a bot in @ opens its command menu, as in Teams. Typing filters
+  the commands, and the menu stays open when you delete the mention
+  (TASK-0427, TASK-0444, TASK-0445).
+- @ in chats lists the chat's bots. A 1:1 chat offers Copilot and Add agent
+  for a bare @, and a group chat lists Everyone whatever you type
+  (TASK-0437, TASK-0440).
+- @ in the status note lists Teams' suggested people for a bare @ and
+  searches from the first letter, as Teams does (TASK-0439).
+
+### Changed
+
+- Mentions go out as Teams sends them: a picked person, team, channel or
+  tag is one mention in Teams' read-only form, with nothing after it. A
+  space you type after a pick is the only space, and Backspace removes a
+  mention a word at a time (TASK-0428, TASK-0435, TASK-0446, TASK-0449).
+- The @ list opens and closes by Teams' rule: an @ at the start of a word
+  within the last four words opens it, and it follows your typing with no
+  length limit, in the compose box and the status note (TASK-0430,
+  TASK-0437).
+- @ in a chat finds only the chat's members, as Teams, and leaves out Share
+  and Add agent where Teams does (chats with a personal-account or SMS
+  member, external chats) (TASK-0441).
+- Dates read as in Teams: a message less than seven whole days old shows
+  its weekday ("Wednesday 8:34 AM"), older ones the date, with the year as
+  M/d/yy before this year. Call rows in the post view show their day
+  ("Yesterday 9:23 AM Meeting started"). Day dividers, search results, Find
+  in chat and Activity follow Teams' own format for each place (TASK-0450,
+  TASK-0451).
+- The channel window and the post window use Teams' wide layout from 720 px
+  wide: cards at most 910 px wide and centred, names and times on one line
+  (TASK-0423). File cards are 242 px wide in a window under 1024 px, 320
+  from 1024 px.
+- The post view lists the "Meeting started" rows of a reply's Meet Now
+  where they came, as Teams (TASK-0431).
+- Cancelling a scheduled channel reply leaves Teams' "This message has been
+  deleted." row in its thread, and the scheduled row has Teams' lines above
+  and below it (TASK-0442, TASK-0448).
+
 ### Fixed
 
 - A file from this device sent in a channel (a post, a reply, a Threads
   channel or the channel's window) now goes to the channel's folder in the
   team's SharePoint library, as Teams sends it, instead of the sender's
-  OneDrive. The posts list and the post view now show a post's and a
-  reply's file cards (TASK-0421).
+  OneDrive (TASK-0421).
+- Ending a reply's Meet Now now leaves Teams' "Meeting ended" row in the
+  post's thread.
+- When the sandbox that runs OneDrive's agent code stops unexpectedly, the
+  error says how it stopped (TASK-0419).
+- No more binding-loop warnings from the post view, Settings and the chat
+  list at start-up (TASK-0432, TASK-0443).
 
 ## [0.4.1] - 2026-12-01
 
