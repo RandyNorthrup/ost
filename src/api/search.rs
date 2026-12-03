@@ -196,6 +196,36 @@ fn people_note(f: &Filters, tenant: &str) -> Option<serde_json::Value> {
     })
 }
 
+/// Replaces each placeholder in every string value of `v`, in one pass per
+/// string, so a value that itself contains a placeholder (a search for
+/// `{TZ}`) is copied as is rather than substituted again.
+fn fill_placeholders(v: &mut serde_json::Value, subs: &[(&str, &str)]) {
+    match v {
+        serde_json::Value::String(s) if s.contains('{') => {
+            let mut out = String::with_capacity(s.len());
+            let mut rest = s.as_str();
+            'scan: while let Some(i) = rest.find('{') {
+                out.push_str(&rest[..i]);
+                rest = &rest[i..];
+                for (key, val) in subs {
+                    if let Some(after) = rest.strip_prefix(key) {
+                        out.push_str(val);
+                        rest = after;
+                        continue 'scan;
+                    }
+                }
+                out.push('{');
+                rest = &rest[1..];
+            }
+            out.push_str(rest);
+            *s = out;
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|x| fill_placeholders(x, subs)),
+        serde_json::Value::Object(o) => o.values_mut().for_each(|x| fill_placeholders(x, subs)),
+        _ => {}
+    }
+}
+
 /// The request bodies for `tab` (Images sends two: messages and files).
 #[allow(clippy::too_many_arguments)]
 pub fn bodies(
@@ -212,18 +242,23 @@ pub fn bodies(
     } else {
         vec![tab]
     };
-    let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
     let mut out = Vec::new();
     for name in names {
         let Some(t) = template(name) else { continue };
-        // Placeholders sit inside JSON strings: fill them escaped.
-        let text = t
-            .replace("{QUERY}", quoted(keywords).trim_matches('"'))
-            .replace("{TZ}", quoted(timezone).trim_matches('"'))
-            .replace("{WINTZ}", windows_zone(timezone));
-        let Ok(mut body) = serde_json::from_str::<serde_json::Value>(&text) else {
+        // Parse Teams' template first, then fill the placeholders inside its
+        // string values: the keywords never pass through JSON text, so a
+        // quote, backslash or `{TZ}` in them stays what the user typed.
+        let Ok(mut body) = serde_json::from_str::<serde_json::Value>(t) else {
             continue;
         };
+        fill_placeholders(
+            &mut body,
+            &[
+                ("{QUERY}", keywords),
+                ("{TZ}", timezone),
+                ("{WINTZ}", windows_zone(timezone)),
+            ],
+        );
         body["cvid"] = uuid::Uuid::new_v4().to_string().into();
         body["logicalId"] = uuid::Uuid::new_v4().to_string().into();
         let all_tab = tab == "all";
@@ -1832,6 +1867,72 @@ mod tests {
                 .is_empty()
         );
         assert!(COMMUNITY_SEARCH.contains("query CommunitySearchTeams($query: String!)"));
+    }
+
+    /// Every string in `v` (to find where the keywords landed).
+    fn strings(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) => out.push(s.clone()),
+            serde_json::Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+            serde_json::Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn keywords_with_quotes_backslashes_and_placeholders_survive() {
+        // H2: a query ending in `"` used to leave a dangling backslash in the
+        // template text, so every tab's body failed to parse (0 results).
+        for q in [
+            r#""quarterly report""#,
+            r#"say "hi" there"#,
+            r"C:\temp\",
+            r"trailing\\",
+            "{TZ} and {QUERY} and {WINTZ}",
+        ] {
+            for tab in TABS {
+                let b = bodies(
+                    tab,
+                    q,
+                    &Filters::default(),
+                    0,
+                    "America/Los_Angeles",
+                    "o",
+                    "t",
+                );
+                assert!(!b.is_empty(), "{tab} {q}");
+                let mut all = Vec::new();
+                b.iter().for_each(|x| strings(x, &mut all));
+                assert!(all.iter().any(|s| s == q), "{tab}: {q} not sent as is");
+            }
+        }
+        // The time zone still fills its own placeholder.
+        let m = bodies(
+            "messages",
+            "{TZ}",
+            &Filters::default(),
+            0,
+            "Europe/Oslo",
+            "",
+            "",
+        );
+        let mut all = Vec::new();
+        strings(&m[0], &mut all);
+        assert!(all.iter().any(|s| s == "Europe/Oslo"));
+        assert!(all.iter().any(|s| s == "{TZ}"));
+    }
+
+    #[test]
+    fn fill_placeholders_is_one_pass() {
+        let mut v = serde_json::json!({"a": ["x {QUERY} y {TZ}", "{", "{Q", 3], "b": "{WINTZ}"});
+        fill_placeholders(
+            &mut v,
+            &[("{QUERY}", "{TZ}\\\""), ("{TZ}", "UTC"), ("{WINTZ}", "W")],
+        );
+        assert_eq!(
+            v,
+            serde_json::json!({"a": ["x {TZ}\\\" y UTC", "{", "{Q", 3], "b": "W"})
+        );
     }
 
     #[test]

@@ -1594,67 +1594,95 @@ pub fn with_general_channel_setting(settings: &str, value: u8) -> Result<String>
     Ok(v.to_string())
 }
 
+/// Where one JSON value that starts at `at` ends (serde_json reads it, so
+/// commas and braces inside strings are skipped correctly).
+fn json_value_end(s: &str, at: usize) -> Option<usize> {
+    let mut it =
+        serde_json::Deserializer::from_str(s.get(at..)?).into_iter::<serde::de::IgnoredAny>();
+    it.next()?.ok()?;
+    Some(at + it.byte_offset())
+}
+
+fn skip_ws(s: &str, mut at: usize) -> usize {
+    while s
+        .as_bytes()
+        .get(at)
+        .is_some_and(|b| b.is_ascii_whitespace())
+    {
+        at += 1;
+    }
+    at
+}
+
+/// A JSON object member: its key and its value's byte span.
+type Member = (String, usize, usize);
+
+/// The members of the JSON object whose `{` is at `open`, and where the
+/// object's `}` is.
+fn json_members(s: &str, open: usize) -> Option<(Vec<Member>, usize)> {
+    if s.as_bytes().get(open) != Some(&b'{') {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut at = skip_ws(s, open + 1);
+    if s.as_bytes().get(at) == Some(&b'}') {
+        return Some((out, at));
+    }
+    loop {
+        let key_end = json_value_end(s, at)?;
+        let key: String = serde_json::from_str(&s[at..key_end]).ok()?;
+        at = skip_ws(s, key_end);
+        if s.as_bytes().get(at) != Some(&b':') {
+            return None;
+        }
+        let vstart = skip_ws(s, at + 1);
+        let vend = json_value_end(s, vstart)?;
+        out.push((key, vstart, vend));
+        at = skip_ws(s, vend);
+        match s.as_bytes().get(at) {
+            Some(b',') => at = skip_ws(s, at + 1),
+            Some(b'}') => return Some((out, at)),
+            _ => return None,
+        }
+    }
+}
+
 /// The settings with one key of `userSettings` or `guestSettings` set to a
 /// JSON value, everything else (order included) as it was. A missing key is
-/// added to its section.
+/// added to its section, a missing section to the settings.
 pub fn with_space_setting(
     settings: &str,
     section: &str,
     key: &str,
     value: &serde_json::Value,
 ) -> Result<String> {
-    let head = format!("\"{section}\":{{");
-    if let Some(start) = settings.find(&head) {
-        let body_start = start + head.len();
-        // The section's end: its matching brace.
-        let mut depth = 1;
-        let mut end = body_start;
-        for (i, c) in settings[body_start..].char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = body_start + i;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let body = &settings[body_start..end];
-        let k = format!("\"{key}\":");
-        if let Some(at) = body.find(&k) {
-            let vstart = body_start + at + k.len();
-            let rest = &settings[vstart..end];
-            let vlen = rest.find([',', '}']).unwrap_or(rest.len());
-            return Ok(format!(
-                "{}{}{}",
-                &settings[..vstart],
-                value,
-                &settings[vstart + vlen..]
-            ));
-        }
-        let sep = if body.trim().is_empty() { "" } else { "," };
-        return Ok(format!(
-            "{}{sep}\"{key}\":{value}{}",
-            &settings[..end],
-            &settings[end..]
-        ));
+    if settings.trim().is_empty() {
+        return Ok(serde_json::json!({ section: { key: value } }).to_string());
     }
-    let mut v: serde_json::Value = if settings.trim().is_empty() {
-        serde_json::json!({})
-    } else {
-        serde_json::from_str(settings).context("spaceAdminSettings")?
+    serde_json::from_str::<serde::de::IgnoredAny>(settings).context("spaceAdminSettings")?;
+    let open = skip_ws(settings, 0);
+    let (root, root_close) = json_members(settings, open).context("spaceAdminSettings")?;
+    let splice =
+        |at: usize, to: usize, text: &str| format!("{}{text}{}", &settings[..at], &settings[to..]);
+    let Some(&(_, sstart, _)) = root.iter().find(|(k, ..)| k == section) else {
+        let sep = if root.is_empty() { "" } else { "," };
+        let add = format!(
+            "{sep}{}:{}",
+            serde_json::json!(section),
+            serde_json::json!({ key: value })
+        );
+        return Ok(splice(root_close, root_close, &add));
     };
-    v.as_object_mut()
-        .context("spaceAdminSettings")?
-        .entry(section)
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .context(section.to_string())?
-        .insert(key.into(), value.clone());
-    Ok(v.to_string())
+    let (members, close) = json_members(settings, sstart).context(section.to_string())?;
+    if let Some(&(_, vstart, vend)) = members.iter().find(|(k, ..)| k == key) {
+        return Ok(splice(vstart, vend, &value.to_string()));
+    }
+    let sep = if members.is_empty() { "" } else { "," };
+    Ok(splice(
+        close,
+        close,
+        &format!("{sep}{}:{value}", serde_json::json!(key)),
+    ))
 }
 
 /// Change team settings (Manage team ▸ Settings): `changes` is
@@ -3641,6 +3669,31 @@ mod tests {
         let t =
             with_space_setting(&t, "userSettings", "giphyRating", &serde_json::json!(0)).unwrap();
         assert!(t.contains(r#""createTab":true,"giphyRating":0}"#));
+        // M9g: strings holding `,`, `}` or a section's name don't confuse
+        // it, and nested values are replaced whole.
+        let s = r#"{"userSettings":{"note":"a,b}\"c","tags":{"x":[1,{"y":"}"}]},"giphyRating":2},"other":"\"guestSettings\":{"}"#;
+        let t = with_space_setting(s, "userSettings", "tags", &serde_json::json!(false)).unwrap();
+        assert_eq!(
+            t,
+            r#"{"userSettings":{"note":"a,b}\"c","tags":false,"giphyRating":2},"other":"\"guestSettings\":{"}"#
+        );
+        let t = with_space_setting(&t, "userSettings", "giphyRating", &serde_json::json!("s,}"))
+            .unwrap();
+        assert!(t.contains(r#""giphyRating":"s,}"}"#), "{t}");
+        let t = with_space_setting(&t, "guestSettings", "createTopic", &serde_json::json!(true))
+            .unwrap();
+        assert!(
+            t.ends_with(r#","guestSettings":{"createTopic":true}}"#),
+            "{t}"
+        );
+        serde_json::from_str::<serde_json::Value>(&t).unwrap();
+        let t = with_space_setting("", "userSettings", "a", &serde_json::json!(1)).unwrap();
+        assert_eq!(t, r#"{"userSettings":{"a":1}}"#);
+        let t = with_space_setting("{ }", "userSettings", "a", &serde_json::json!(1)).unwrap();
+        assert_eq!(t, r#"{ "userSettings":{"a":1}}"#);
+        assert!(
+            with_space_setting(r#"{"a":"#, "userSettings", "a", &serde_json::json!(1)).is_err()
+        );
         // Teams' Edit team details body (captured 2026-11-09).
         assert_eq!(
             edit_team_body(
