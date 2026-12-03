@@ -1275,7 +1275,7 @@ Window {
         onOpenSettings: window.launchSettings("notifications")
         onAcceptCall: video => backend.acceptCall(video)
         onDeclineCall: backend.declineCall()
-        onAcceptWaitingCall: video => backend.acceptWaitingCall(video)
+        onAcceptWaitingCall: video => window.acceptWaitingCall(video)
         onDeclineWaitingCall: backend.declineWaitingCall()
         // Ignore: stop ringing here; the call isn't declined.
         onIgnoreCall: backend.setRinger(false)
@@ -1341,6 +1341,13 @@ Window {
     // Call waiting (TASK-0502): a second call rings over the call with the
     // same toast; Accept holds the call, Decline ends only the second.
     readonly property var waitingCall: backend.callWaitingJson ? JSON.parse(backend.callWaitingJson) : null
+    // The window turns to the second call: the first call's chat pane and
+    // private chats close (their composer would write to the first chat).
+    function acceptWaitingCall(video) {
+        callWindow.side = ""
+        callWindow.closeAllPrivateTabs()
+        backend.acceptWaitingCall(video)
+    }
     onWaitingCallChanged: {
         if (waitingCall) banners.add({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true })
         else banners.dismiss("waiting")
@@ -2125,7 +2132,7 @@ Window {
     function rcRun(cmd, arg) {
         if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; backend.openChatWith(arg, "") }
         else if (cmd === "accept") backend.acceptCall(false)
-        else if (cmd === "acceptwaiting") backend.acceptWaitingCall(arg === "video")
+        else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
         else if (cmd === "declinewaiting") backend.declineWaitingCall()
         else if (cmd === "hangup") backend.hangUp()
         else if (cmd === "hold") backend.toggleHold()
