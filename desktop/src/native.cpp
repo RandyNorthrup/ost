@@ -578,6 +578,16 @@ extern "C" void ost_dev_qml_dir(void *engine, const char *dir)
     static_cast<QQmlEngine *>(engine)->addUrlInterceptor(new QmlDirInterceptor(QString::fromUtf8(dir)));
 }
 
+// Development (test-harness builds, OST_QML_DEBUG=1): Qt's QML debugging
+// services, so qmlprofiler can record where start-up and a chat switch
+// spend the GUI thread (TASK-0484): `qmlprofiler -o out.qtd ost-desktop …`
+// passes -qmljsdebugger itself. Called before the engine is made.
+#include <QtQml/qqmldebug.h>
+extern "C" void ost_enable_qml_debugging()
+{
+    QQmlDebuggingEnabler::enableDebugging(true);
+}
+
 // FluentIcon's pictures ("image://fluent/<name>?c=<colour>&s=<from>,<to>;…"):
 // a bundled single-colour Fluent SVG with its #212121 (or currentColor)
 // swapped for the wanted colour, then any other colour swaps (a folder's

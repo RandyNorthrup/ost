@@ -38,6 +38,10 @@ unsafe extern "C" {
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
+    /// Development: Qt's QML debugging services for qmlprofiler
+    /// (src/native.cpp).
+    #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+    fn ost_enable_qml_debugging();
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
     /// Qt's and QML's messages to [`ost_qt_message`] (src/native.cpp).
@@ -466,6 +470,13 @@ fn main() {
     }
     // Teams' App language: its text, direction and culture, before any QML.
     backend::install_app_language();
+    // OST_QML_DEBUG=1 (development, test-harness builds only): QML
+    // debugging services for qmlprofiler, before the engine is made.
+    #[cfg(feature = "test-harness")]
+    if std::env::var("OST_QML_DEBUG").is_ok_and(|v| v == "1") {
+        // SAFETY: a plain Qt call with no arguments, before any engine.
+        unsafe { ost_enable_qml_debugging() };
+    }
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
