@@ -48,8 +48,15 @@ asan)
   export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}"
   export QT_QPA_PLATFORM=offscreen
   set -x
-  cargo "+$toolchain" test -Zbuild-std --target "$host" --locked --features audio,video --lib
-  cargo "+$toolchain" test -Zbuild-std --target "$host" --locked -p ost-desktop --bins
+  # The SVG renderer's time bound (2 s, a guard against exponential
+  # <use> expansion) doesn't hold at ASan's speed; plain CI keeps it.
+  cargo "+$toolchain" test -Zbuild-std --target "$host" --locked --features audio,video --lib -- \
+    --skip svg::tests::many_uses_of_a_big_shape_stay_bounded
+  # Copilot's code sandbox (ka_sandbox) is left out: its child caps its
+  # data size and forbids most system calls, so ASan's shadow memory and
+  # runtime can't start in it (the child aborts). It has no C++ of its own.
+  cargo "+$toolchain" test -Zbuild-std --target "$host" --locked -p ost-desktop --bins -- \
+    --skip ka_sandbox::
   ;;
 miri)
   # Isolation off only for the clock: a few of these tests read the time.
