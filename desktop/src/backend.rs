@@ -13692,10 +13692,8 @@ async fn app_host_allowed(app: &str) -> bool {
     if !policy.app_allowed(app, true) {
         return false;
     }
-    static CORE: std::sync::Mutex<std::collections::BTreeMap<String, bool>> =
-        std::sync::Mutex::new(std::collections::BTreeMap::new());
     let id = app.to_lowercase();
-    if let Some(core) = CORE.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+    if let Some(core) = CORE_APPS.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
         return *core;
     }
     let Ok(client) = TeamsClient::new().await else {
@@ -13714,10 +13712,39 @@ async fn app_host_allowed(app: &str) -> bool {
                 .and_then(|d| d["isCoreApp"].as_bool())
         })
         .unwrap_or(false);
-    CORE.lock()
+    CORE_APPS
+        .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(id, core);
     core
+}
+
+/// Which apps are Teams' core apps, as their definitions said
+/// (`app_host_allowed` asks).
+static CORE_APPS: std::sync::Mutex<std::collections::BTreeMap<String, bool>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Whether `app` is known to be one of Teams' core apps.
+fn known_core_app(app: &str) -> bool {
+    CORE_APPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&app.to_lowercase())
+        .copied()
+        .unwrap_or(false)
+}
+
+/// Whether the organization's policy leaves an embedded app's device
+/// permission `kind` to its saved setting: not for an app it blocks, and
+/// no camera or microphone ("media") while it limits cameras or
+/// microphones by name, since Chromium's own capture can't be held to
+/// those names.
+fn web_permission_allowed_by_policy(app: &str, kind: &str) -> bool {
+    let policy = teams_cli::policy::current();
+    if !policy.app_allowed(app, false) && !(policy.app_allowed(app, true) && known_core_app(app)) {
+        return false;
+    }
+    !(kind == "media" && (policy.allowed_cameras.is_some() || policy.allowed_microphones.is_some()))
 }
 
 /// A conversation's tabs without the app tabs whose app the organization's
@@ -30277,6 +30304,9 @@ impl qobject::Backend {
 
     pub fn app_permission(mut self: Pin<&mut Self>, app_id: &QString, kind: &QString) -> bool {
         let (app, kind) = (app_id.to_string().to_lowercase(), kind.to_string());
+        if !web_permission_allowed_by_policy(&app, &kind) {
+            return false;
+        }
         let saved = self.as_mut().saved_app_permissions();
         saved
             .pointer(&format!("/{app}/{kind}"))
@@ -30292,7 +30322,10 @@ impl qobject::Backend {
     ) -> QString {
         let app = app_id.to_string();
         let k = kind.to_string();
-        if app.is_empty() || !["media", "geolocation", "notifications"].contains(&k.as_str()) {
+        if app.is_empty()
+            || !["media", "geolocation", "notifications"].contains(&k.as_str())
+            || !web_permission_allowed_by_policy(&app, &k)
+        {
             return QString::from("deny");
         }
         let decide = |facts: &api::app_host::AppFacts| {
