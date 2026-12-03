@@ -3,9 +3,11 @@ id: TASK-0474
 title: >-
   VFX processor: monotonic background cache id and fit_cover size check (review
   M8 d, g)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-03T07:22:00Z'
+updated_date: '2026-12-03T11:36:00Z'
 labels:
   - vfx
   - review
