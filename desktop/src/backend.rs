@@ -13762,10 +13762,7 @@ fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_
             };
             if src.starts_with(api::messages::BLOCKED_GIF_SRC) && url.starts_with("https://") {
                 let (src, url) = (src.to_string(), url.to_string());
-                html = html.replace(
-                    &format!("\"{src}\""),
-                    &format!("\"{}\"", url.replace('&', "&amp;")),
-                );
+                html = with_img_src(&html, &src, &url.replace('&', "&amp;"));
                 m["src"] = json!(url);
             }
         }
@@ -13779,12 +13776,30 @@ fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_
             continue;
         }
         let stand_in = format!("{}{i}", api::messages::BLOCKED_GIF_SRC);
-        html = html
-            .replace(&src, &stand_in)
-            .replace(&src.replace('&', "&amp;"), &stand_in);
+        html = with_img_src(&html, &src, &stand_in);
+        html = with_img_src(&html, &src.replace('&', "&amp;"), &stand_in);
         m["src"] = json!(stand_in);
     }
     (html, media)
+}
+
+/// `html` with `from` replaced by `to` only as an `<img>`'s `src` value
+/// (the same text elsewhere, a link or the message's words, stays).
+fn with_img_src(html: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<img") {
+        let end = rest[i..].find('>').map_or(rest.len(), |e| i + e + 1);
+        out.push_str(&rest[..i]);
+        let tag = &rest[i..end];
+        out.push_str(
+            &tag.replace(&format!("src=\"{from}\""), &format!("src=\"{to}\""))
+                .replace(&format!("src='{from}'"), &format!("src='{to}'")),
+        );
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A conversation's tabs without the app tabs whose app the organization's
@@ -16865,8 +16880,11 @@ impl qobject::Backend {
         static CACHE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
         static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static FAILED: AppLoadBackoff = AppLoadBackoff::new();
-        // Avatars aren't on any plan of Teams for personal use.
-        if teams_cli::calling::consumer::is_personal() {
+        // Avatars aren't on any plan of Teams for personal use; nor are
+        // they there while the organization's policy blocks the app.
+        if teams_cli::calling::consumer::is_personal()
+            || !teams_cli::policy::current().app_allowed(crate::avatars::AVATARS_APP, false)
+        {
             return QString::from("{}");
         }
         if let Some(json) = CACHE.lock().unwrap().clone() {
@@ -30798,8 +30816,8 @@ impl qobject::Backend {
             // the app lists.
             if !app_host_allowed(&app).await {
                 tracing::info!(app, "app blocked by your organization");
-                let answer =
-                    json!({ "error": tr("This app is blocked by your organization.") }).to_string();
+                let answer = json!({ "error": tr("This app is blocked by your organization."), "blocked": true })
+                    .to_string();
                 let _ = qt.queue(move |mut this| {
                     this.as_mut()
                         .app_host_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
@@ -40075,6 +40093,18 @@ mod settings_cache_tests {
         let none = teams_cli::policy::Policy::default();
         assert_eq!(policy_refusal(&none, true, None), None);
         assert_eq!(policy_refusal(&none, false, Some("x")), None);
+    }
+
+    #[test]
+    fn draft_gif_masking_touches_only_image_sources() {
+        let url = "https://media.giphy.com/media/x/giphy.gif?a=1&b=2";
+        let esc = url.replace('&', "&amp;");
+        let html =
+            format!(r#"<p>see {esc} <a href="{esc}">{esc}</a><img src="{esc}" width="10"></p>"#);
+        let masked = with_img_src(&html, &esc, "ost-blocked-gif:0");
+        assert!(masked.contains(r#"<img src="ost-blocked-gif:0" width="10">"#));
+        assert_eq!(masked.matches(esc.as_str()).count(), 3, "{masked}");
+        assert_eq!(with_img_src(&masked, "ost-blocked-gif:0", &esc), html);
     }
 
     #[test]
