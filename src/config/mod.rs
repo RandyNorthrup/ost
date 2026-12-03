@@ -697,6 +697,17 @@ impl Config {
         let drop_keyring_copy = no_keyring && on_disk_in_keyring(path);
         if no_keyring {
             to_file(&mut on_disk, secrets);
+        } else if !secrets.any() {
+            // Signed out: no keyring entry (or sealed file) is written, and
+            // one this profile had goes, so a signed-out profile names no
+            // keyring and its loads never ask for one (TASK-0471). The
+            // keyring is only opened when the config names it.
+            if (self.tokens_in_keyring || on_disk_in_keyring(path))
+                && let Some(Err(e)) = store().map(|s| s.delete())
+            {
+                tracing::warn!("Could not remove the sign-in from the keyring: {e}");
+            }
+            memory_set(account, None);
         } else {
             match store().map(|s| s.set(&secrets.to_json())) {
                 Some(Ok(())) => {
@@ -1865,5 +1876,34 @@ mod storage_tests {
         assert!(memory_get(&account).is_none());
         let back = Config::load_from(&path, Some(&broken), false, &account).unwrap();
         assert!(back.refresh_token.is_none());
+    }
+
+    /// TASK-0471 (review H3.3): saving a signed-out config removes the
+    /// keyring entry instead of writing an empty one, and the file no
+    /// longer names the keyring, so the next load doesn't ask it.
+    #[test]
+    fn a_save_without_tokens_deletes_the_keyring_entry() {
+        let (path, account, store, _) = kept_profile("empty");
+        assert!(store.value.borrow().is_some());
+        let mut c = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(c.tokens_in_keyring);
+        c.forget_account();
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(store.value.borrow().is_none(), "an entry was left");
+        assert!(!on_disk(&path).contains("tokens_in_keyring"));
+        let reads = store.gets.get();
+        let back = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(back.refresh_token.is_none() && !back.tokens_in_keyring);
+        assert_eq!(store.gets.get(), reads, "the keyring was asked");
+        // Saving again (settings only) doesn't create one either.
+        back.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(store.value.borrow().is_none());
+        // Nor does a profile that never signed in (Settings saved first).
+        let fresh = dir("fresh");
+        let other = FakeStore::new(true);
+        Config::default()
+            .save_to(&fresh, Some(&other), false, &account)
+            .unwrap();
+        assert!(other.value.borrow().is_none());
     }
 }

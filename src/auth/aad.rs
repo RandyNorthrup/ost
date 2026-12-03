@@ -20,6 +20,9 @@ const MAX_ERROR_DESCRIPTION: usize = 300;
 const SLOW_DOWN_STEP_SECS: u64 = 5;
 /// Polling interval when the device code response omits one (RFC 8628 §3.2).
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 5;
+/// The longest polling interval taken from the server (its `interval`
+/// plus every `slow_down`): a larger one would outlast the code.
+const MAX_POLL_INTERVAL_SECS: u64 = 60;
 
 /// Tokens returned by the token endpoint.
 #[derive(Deserialize)]
@@ -175,9 +178,9 @@ impl AadClient {
 
     /// Poll until the user completes sign-in, the code expires, or sign-in fails.
     pub async fn poll_device_token(&self, code: &DeviceCode) -> Result<TokenSet> {
-        let mut interval = code.interval.unwrap_or(DEFAULT_POLL_INTERVAL_SECS).max(1);
-        let lifetime = Duration::from_secs(code.expires_in.unwrap_or(900));
-        let deadline = Instant::now() + lifetime;
+        let mut interval = poll_interval(code.interval.unwrap_or(DEFAULT_POLL_INTERVAL_SECS));
+        // (clamped and checked: the lifetime comes from the network)
+        let deadline = super::tokens::deadline(Instant::now(), code.expires_in.unwrap_or(900));
         loop {
             tokio::time::sleep(Duration::from_secs(interval)).await;
             if Instant::now() >= deadline {
@@ -197,7 +200,9 @@ impl AadClient {
             match poll_result(response).await? {
                 Ok(tokens) => return Ok(tokens),
                 Err(PollOutcome::Pending) => {}
-                Err(PollOutcome::SlowDown) => interval += SLOW_DOWN_STEP_SECS,
+                Err(PollOutcome::SlowDown) => {
+                    interval = poll_interval(interval.saturating_add(SLOW_DOWN_STEP_SECS))
+                }
             }
         }
     }
@@ -337,10 +342,30 @@ fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option
     })
 }
 
+/// A device-code polling interval from the server, kept between one
+/// second and [`MAX_POLL_INTERVAL_SECS`].
+fn poll_interval(secs: u64) -> u64 {
+    secs.clamp(1, MAX_POLL_INTERVAL_SECS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use reqwest::StatusCode;
+
+    /// M6: the server's interval and lifetime can't overflow the polling
+    /// arithmetic.
+    #[test]
+    fn huge_poll_interval_and_lifetime_are_clamped() {
+        assert_eq!(poll_interval(0), 1);
+        assert_eq!(poll_interval(5), 5);
+        assert_eq!(
+            poll_interval(u64::MAX.saturating_add(SLOW_DOWN_STEP_SECS)),
+            MAX_POLL_INTERVAL_SECS
+        );
+        let now = Instant::now();
+        assert!(super::super::tokens::deadline(now, u64::MAX) > now);
+    }
 
     #[test]
     fn token_set_accepts_numeric_and_string_lifetimes() {

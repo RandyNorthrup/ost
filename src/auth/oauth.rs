@@ -1,6 +1,8 @@
 //! Sign-in (device code, or Teams on the web's browser sign-in) and the
 //! Skype token exchange.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use anyhow::{Context, Result};
 
 use super::aad::{AadClient, DeviceCode, TokenSet};
@@ -80,6 +82,14 @@ pub fn forget_minted() {
     BROKERED.clear();
 }
 
+/// Forget everything kept from the stored sign-in: minted tokens, the
+/// broker's embedded-app tokens and Loop's.
+fn forget_session_tokens() {
+    super::broker::clear();
+    forget_minted();
+    crate::api::loop_page::clear();
+}
+
 /// Who a minted token is for: the profile, how it signed in (the client
 /// the refresh token belongs to) and the account.
 fn identity_key(config: &Config) -> String {
@@ -114,13 +124,43 @@ async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u
         .get_refresh_token()
         .context("Not signed in (no refresh token)")?;
     let key = format!("{}\n{scope}", identity_key(&config));
+    let personal = super::is_personal_flow(config.auth_flow.as_deref());
     MINTED
         .get(&key, force, || async {
-            let client = stored_client(&config);
             let full_scope = format!("{scope} offline_access");
+            if personal {
+                return mint_rotating(&full_scope, scope).await;
+            }
+            let client = stored_client(&config);
             acquire_token(&client, &rt, &full_scope, scope).await
         })
         .await
+}
+
+/// A personal account's token for another audience. Its refresh token
+/// rotates with each use, so the mint runs in turn with the refreshes
+/// ([`REFRESHING`]) from the refresh token stored now, and the new refresh
+/// token is saved (review H3.1: it was dropped), unless the account signed
+/// out meanwhile.
+async fn mint_rotating(full_scope: &str, what: &str) -> Result<(String, Option<u64>)> {
+    let _one = REFRESHING.lock().await;
+    let started = SESSION.current();
+    let mut config = Config::load()?;
+    let client = stored_client(&config);
+    let t = crate::net::timed(
+        &format!("token minted for {what}"),
+        mint_personal(&client, &mut config, full_scope),
+    )
+    .await
+    .with_context(|| format!("Failed to acquire {what} token"))?;
+    if t.refresh_token.is_some() {
+        match SESSION.commit(started, || config.save()) {
+            Ok(true) => {}
+            Ok(false) => anyhow::bail!("Signed out while the {what} token was minted"),
+            Err(e) => tracing::warn!("Couldn't keep the rotated refresh token: {e:#}"),
+        }
+    }
+    Ok((t.access_token, t.expires_in))
 }
 
 /// Store the primary (Skype-audience) AAD tokens.
@@ -131,10 +171,115 @@ fn store_primary(config: &mut Config, tokens: &TokenSet) {
     }
 }
 
-/// One token refresh at a time in this process: a personal account's
-/// refresh token rotates with each use, and two refreshes racing would
-/// each keep a different one.
-static REFRESHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// One token refresh or sign-in at a time in this process: a personal
+/// account's refresh token rotates with each use, and two refreshes racing
+/// would each keep a different one.
+static REFRESHING: Refreshes = Refreshes::new();
+
+/// The refresh lock, and a count of the refreshes it has run, so callers
+/// that find a token refused at once share one refresh (review H3.2: each
+/// ran a full one, one after the other).
+struct Refreshes {
+    lock: tokio::sync::Mutex<()>,
+    done: AtomicU64,
+}
+
+impl Refreshes {
+    const fn new() -> Self {
+        Self {
+            lock: tokio::sync::Mutex::const_new(()),
+            done: AtomicU64::new(0),
+        }
+    }
+
+    async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+
+    /// Count a refresh that renewed the stored tokens.
+    fn renewed(&self) {
+        self.done.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Run `refresh` with the lock held, unless a refresh finished while
+    /// this caller waited for the lock: its tokens are this caller's too.
+    /// A refresh that gives `Ok(true)` counts.
+    async fn coalesced<F, Fut>(&self, refresh: F) -> Result<bool>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<bool>>,
+    {
+        let seen = self.done.load(Ordering::SeqCst);
+        let _one = self.lock().await;
+        if self.done.load(Ordering::SeqCst) != seen {
+            tracing::debug!("token refresh shared with the one that just finished");
+            return Ok(true);
+        }
+        let renewed = refresh().await;
+        if matches!(renewed, Ok(true)) {
+            self.renewed();
+        }
+        renewed
+    }
+}
+
+/// The stored sign-in's session: a number that each sign-out and new
+/// sign-in moves on, under a lock that is also held while a refresh saves
+/// its tokens. A refresh (or a mint that rotates the refresh token) saves
+/// only when the session is still the one it started in, so one that
+/// finishes after Sign Out doesn't sign the account back in (review H3.3).
+/// A plain lock, not [`REFRESHING`]: sign-out runs on the GUI thread and
+/// mustn't wait for a refresh's network requests.
+struct Session(std::sync::Mutex<u64>);
+
+impl Session {
+    const fn new() -> Self {
+        Self(std::sync::Mutex::new(0))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, u64> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The session now. Read before the config a refresh starts from.
+    fn current(&self) -> u64 {
+        *self.lock()
+    }
+
+    /// Run `save` if the session is still `started`; `Ok(false)` without
+    /// running it when the account signed out or signed in again since.
+    fn commit(&self, started: u64, save: impl FnOnce() -> Result<()>) -> Result<bool> {
+        let session = self.lock();
+        if *session != started {
+            tracing::info!("signed out during a token refresh: its tokens aren't kept");
+            return Ok(false);
+        }
+        save()?;
+        Ok(true)
+    }
+
+    /// Start a new session (sign-out, a new sign-in) and run `f` before
+    /// any refresh of the old one can save.
+    fn renew<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        let mut session = self.lock();
+        *session = session.wrapping_add(1);
+        f()
+    }
+
+    /// [`Session::renew`] only while the session is still `started` (a
+    /// refresh that found the sign-in ended); `Ok(false)` otherwise.
+    fn renew_if(&self, started: u64, f: impl FnOnce() -> Result<()>) -> Result<bool> {
+        let mut session = self.lock();
+        if *session != started {
+            return Ok(false);
+        }
+        *session = session.wrapping_add(1);
+        f()?;
+        Ok(true)
+    }
+}
+
+static SESSION: Session = Session::new();
 
 /// Which of a personal account's tokens to renew.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,9 +329,12 @@ pub fn needs_refresh(config: &Config) -> bool {
 /// 8-hour Skype token from the consumer authz, the middle tier's token,
 /// Graph's); a work account refreshes them all ([`refresh`]). Waits for a
 /// refresh already running in this process and then only renews what is
-/// still lapsed. `Ok(false)` when there is no refresh token.
+/// still lapsed, under the same lock (review H3.2: a work account's
+/// dropped it first, so each waiting caller refreshed again). `Ok(false)`
+/// when there is no refresh token, or the account signed out meanwhile.
 pub async fn refresh_expired() -> Result<bool> {
-    let one = REFRESHING.lock().await;
+    let _one = REFRESHING.lock().await;
+    let started = SESSION.current();
     let mut config = Config::load()?;
     if config.get_refresh_token().is_none() {
         return Ok(false);
@@ -194,37 +342,86 @@ pub async fn refresh_expired() -> Result<bool> {
     if !needs_refresh(&config) {
         return Ok(true);
     }
-    if !super::is_personal_flow(config.auth_flow.as_deref()) {
-        drop(one);
-        return refresh().await;
+    let renewed = renew_locked(&mut config, started, Renew::Expired).await?;
+    if renewed {
+        REFRESHING.renewed();
     }
-    let client = stored_client(&config);
-    // (a middle tier or Graph token that couldn't be had is logged; the
-    // services that need it say so)
-    personal_tokens(&client, &mut config, Renew::Expired).await?;
-    config.save()?;
-    Ok(true)
+    Ok(renewed)
 }
 
 /// Refresh the AAD access token using a stored refresh_token, then
 /// re-exchange for a Skype token. Returns Ok(true) if refresh succeeded.
+/// Callers asking at once (each found a token refused) share one refresh:
+/// one that finished while a caller waited is that caller's too.
+/// `Ok(false)` when there is no refresh token, or the account signed out
+/// meanwhile.
 pub async fn refresh() -> Result<bool> {
-    let _one = REFRESHING.lock().await;
-    let mut config = Config::load()?;
-    let refresh_token_str = match config.get_refresh_token() {
-        Some(rt) => rt,
-        None => return Ok(false),
+    REFRESHING
+        .coalesced(|| async {
+            let started = SESSION.current();
+            let mut config = Config::load()?;
+            if config.get_refresh_token().is_none() {
+                return Ok(false);
+            }
+            renew_locked(&mut config, started, Renew::All).await
+        })
+        .await
+}
+
+/// Renew the stored sign-in's tokens ([`REFRESHING`] held) and save them
+/// if the session is still `started`.
+///
+/// - A refresh token Azure AD refuses (the session ended:
+///   [`super::spa::needs_renewal`]) signs the profile out, as Teams asks to
+///   sign in again then, instead of every caller retrying a dead token
+///   (review H3.1).
+/// - Any other failure still saves a personal account's rotated refresh
+///   token (the one used is spent), and the tokens renewed before it.
+async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result<bool> {
+    let before = config.get_refresh_token();
+    let client = stored_client(config);
+    let result = if super::is_personal_flow(config.auth_flow.as_deref()) {
+        if renew == Renew::All {
+            tracing::info!("Refreshing the personal account's tokens...");
+        }
+        // (a middle tier or Graph token that couldn't be had is logged; the
+        // services that need it say so)
+        personal_tokens(&client, config, renew).await.map(|_| ())
+    } else {
+        work_tokens(&client, config).await
     };
-
-    let client = stored_client(&config);
-
-    if super::is_personal_flow(config.auth_flow.as_deref()) {
-        tracing::info!("Refreshing the personal account's tokens...");
-        personal_tokens(&client, &mut config, Renew::All).await?;
-        config.save()?;
-        tracing::info!("Token refresh complete");
-        return Ok(true);
+    match result {
+        Ok(()) => {
+            let saved = SESSION.commit(started, || config.save())?;
+            if saved {
+                tracing::info!("Token refresh complete");
+            }
+            Ok(saved)
+        }
+        Err(e) if super::spa::needs_renewal(&e) => {
+            if SESSION.renew_if(started, clear_stored_sign_in)? {
+                tracing::warn!("The sign-in ended (its refresh token was refused): signed out");
+            }
+            Err(e)
+        }
+        Err(e) => {
+            if config.get_refresh_token() != before
+                && let Err(se) = SESSION.commit(started, || config.save())
+            {
+                tracing::warn!("Couldn't keep the rotated refresh token: {se:#}");
+            }
+            Err(e)
+        }
     }
+}
+
+/// A work account's tokens from its refresh token: the primary (Skype
+/// audience) token, which must succeed, then the Skype token, Graph, IC3
+/// and the recorder's, each logged when it can't be had.
+async fn work_tokens(client: &AadClient, config: &mut Config) -> Result<()> {
+    let refresh_token_str = config
+        .get_refresh_token()
+        .context("Not signed in (no refresh token)")?;
 
     tracing::info!("Refreshing AAD token...");
 
@@ -232,7 +429,7 @@ pub async fn refresh() -> Result<bool> {
         .refresh(&refresh_token_str, SKYPE_SCOPE)
         .await
         .context("Failed to refresh AAD token")?;
-    store_primary(&mut config, &tokens);
+    store_primary(config, &tokens);
 
     // Exchange for Skype token
     match exchange_skype_token(&tokens.access_token, false).await {
@@ -254,7 +451,7 @@ pub async fn refresh() -> Result<bool> {
     // Acquire Graph API token (separate audience)
     let rt_for_graph = config.get_refresh_token().unwrap_or_default();
     if !rt_for_graph.is_empty() {
-        match acquire_graph_token(&client, &rt_for_graph).await {
+        match acquire_graph_token(client, &rt_for_graph).await {
             Ok((graph_tok, expires_in)) => {
                 config.set_graph_token(graph_tok, expires_in);
                 tracing::info!("Graph token acquired");
@@ -268,7 +465,7 @@ pub async fn refresh() -> Result<bool> {
     // Acquire IC3 token (for Trouter WebSocket auth)
     let rt_for_ic3 = config.get_refresh_token().unwrap_or_default();
     if !rt_for_ic3.is_empty() {
-        match acquire_ic3_token(&client, &rt_for_ic3).await {
+        match acquire_ic3_token(client, &rt_for_ic3).await {
             Ok((ic3_tok, expires_in)) => {
                 config.set_ic3_token(ic3_tok, expires_in);
                 tracing::info!("IC3 token acquired");
@@ -282,7 +479,7 @@ pub async fn refresh() -> Result<bool> {
     // Acquire recorder service token (for call recording)
     let rt_for_recorder = config.get_refresh_token().unwrap_or_default();
     if !rt_for_recorder.is_empty() {
-        match acquire_recorder_token(&client, &rt_for_recorder).await {
+        match acquire_recorder_token(client, &rt_for_recorder).await {
             Ok((rec_tok, expires_in)) => {
                 config.set_recorder_token(rec_tok, expires_in);
                 tracing::info!("Recorder token acquired");
@@ -292,10 +489,7 @@ pub async fn refresh() -> Result<bool> {
             }
         }
     }
-
-    config.save()?;
-    tracing::info!("Token refresh complete");
-    Ok(true)
+    Ok(())
 }
 
 /// Why `teams-cli login` won't start this device-code sign-in for this
@@ -681,14 +875,13 @@ async fn store_personal_sign_in(
     // A refresh running meanwhile (it loaded the earlier session) must not
     // save over the new sign-in.
     let _one = REFRESHING.lock().await;
-    // Tokens minted from the earlier sign-in go.
-    forget_minted();
     let identity = tokens
         .id_token
         .as_deref()
         .and_then(crate::identity::AccountIdentity::from_personal_id_token)
         .context("The sign-in didn't name a personal Microsoft account")?;
     let mut config = Config::load()?;
+    drop_earlier_sign_in(&mut config);
     config.auth_flow = Some(flow.to_string());
     config.set_refresh_token(
         tokens
@@ -696,15 +889,33 @@ async fn store_personal_sign_in(
             .context("The sign-in gave no refresh token")?,
     );
     config.set_identity(identity);
-    // A new sign-in: none of an earlier sign-in's tokens are kept.
+    let missing = personal_tokens(client, &mut config, Renew::All).await?;
+    commit_sign_in(&config)?;
+    Ok(missing)
+}
+
+/// A new sign-in: none of an earlier sign-in's tokens are kept (review
+/// H3.4: a work sign-in whose Skype, Graph, IC3 or recorder token couldn't
+/// be had kept the earlier account's), nor what came with them.
+fn drop_earlier_sign_in(config: &mut Config) {
+    config.refresh_token = None;
     config.skype_token = None;
     config.access_token = None;
     config.graph_token = None;
     config.ic3_token = None;
     config.recorder_token = None;
-    let missing = personal_tokens(client, &mut config, Renew::All).await?;
-    config.save()?;
-    Ok(missing)
+    config.region_gtms = None;
+    config.license_details = None;
+}
+
+/// Save a new sign-in as a new session (a refresh or mint of the earlier
+/// one saves nothing after it), then forget every token kept from the
+/// earlier one: minted, the broker's embedded-app tokens (another
+/// account's, review H3.4) and Loop's.
+fn commit_sign_in(config: &Config) -> Result<()> {
+    let saved = SESSION.renew(|| config.save());
+    forget_session_tokens();
+    saved
 }
 
 /// A token for `scope` from a personal account's refresh token, keeping
@@ -801,13 +1012,16 @@ async fn store_sign_in(
     flow: Option<&str>,
 ) -> Result<Vec<&'static str>> {
     // A refresh running meanwhile (it loaded the earlier session, such as
-    // the start's chat-list load beside a silent renewal) must not save
-    // over the new sign-in.
+    // the start's chat-list load beside a silent renewal, TASK-0455) must
+    // not save over the new sign-in (review H3.4). One queued behind this
+    // sign-in reads the new session and config once it has the lock; one
+    // that read the session before saves nothing after it (SESSION).
+    // (Minted tokens are forgotten once the sign-in is saved:
+    // commit_sign_in.)
     let _one = REFRESHING.lock().await;
-    // Tokens minted from the earlier sign-in go.
-    forget_minted();
     // Single load-mutate-save, so a partial failure never leaves half a login.
     let mut config = Config::load()?;
+    drop_earlier_sign_in(&mut config);
     config.auth_flow = flow.map(str::to_string);
     store_primary(&mut config, tokens);
     let mut missing = Vec::new();
@@ -854,7 +1068,7 @@ async fn store_sign_in(
         missing.extend(["Graph", "IC3", "Recorder"]);
     }
 
-    config.save()?;
+    commit_sign_in(&config)?;
     Ok(missing)
 }
 
@@ -865,24 +1079,26 @@ pub fn has_credentials() -> bool {
         .unwrap_or(false)
 }
 
-/// Forget all stored credentials.
+/// Forget all stored credentials. A new session: a refresh or mint still
+/// running saves nothing after this (review H3.3).
 pub fn sign_out() -> Result<()> {
-    super::broker::clear();
-    forget_minted();
-    crate::api::loop_page::clear();
-    let mut config = Config::load()?;
-    config.clear_tokens();
-    config.save()
+    SESSION.renew(clear_stored_sign_in)
+}
+
+/// Remove the stored sign-in's tokens (the keyring entry goes with them),
+/// then forget every token kept from it, also when the save failed.
+fn clear_stored_sign_in() -> Result<()> {
+    let cleared = Config::load().and_then(|mut config| {
+        config.clear_tokens();
+        config.save()
+    });
+    forget_session_tokens();
+    cleared
 }
 
 /// Clear stored credentials
 pub async fn logout() -> Result<()> {
-    super::broker::clear();
-    forget_minted();
-    crate::api::loop_page::clear();
-    let mut config = Config::load()?;
-    config.clear_tokens();
-    config.save()?;
+    sign_out()?;
     println!("Logged out.");
     Ok(())
 }
@@ -989,6 +1205,149 @@ pub async fn status() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod serialization_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    /// Review H3.2: callers that find a token refused at once share one
+    /// refresh instead of each running one after the other.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn callers_at_once_share_one_refresh() {
+        let refreshes = Arc::new(Refreshes::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let run = |refreshes: Arc<Refreshes>, calls: Arc<AtomicUsize>, ok: bool| async move {
+            refreshes
+                .coalesced(|| async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(ok)
+                })
+                .await
+        };
+        let tasks: Vec<_> = (0..8)
+            .map(|_| tokio::spawn(run(refreshes.clone(), calls.clone(), true)))
+            .collect();
+        for t in tasks {
+            assert!(t.await.unwrap().unwrap());
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "each caller refreshed");
+        // A caller after that refresh finished refreshes again (its token
+        // may be the one that refresh gave).
+        assert!(run(refreshes.clone(), calls.clone(), true).await.unwrap());
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        // A refresh that renewed nothing (signed out, no refresh token)
+        // isn't shared: the next waiter runs its own.
+        let tasks: Vec<_> = (0..2)
+            .map(|_| tokio::spawn(run(refreshes.clone(), calls.clone(), false)))
+            .collect();
+        for t in tasks {
+            assert!(!t.await.unwrap().unwrap());
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+    }
+
+    /// Review H3.3: a refresh that finishes after Sign Out saves nothing,
+    /// so the account stays signed out; one started after it saves.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refresh_finishing_after_sign_out_saves_nothing() {
+        let session = Arc::new(Session::new());
+        let saved = Arc::new(AtomicUsize::new(0));
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        let refresh = {
+            let (session, saved) = (session.clone(), saved.clone());
+            tokio::spawn(async move {
+                let started = session.current();
+                // (the network requests)
+                wait.await.unwrap();
+                session.commit(started, || {
+                    saved.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // Sign Out while the refresh is under way.
+        let mut cleared = false;
+        session
+            .renew(|| {
+                cleared = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(cleared);
+        go.send(()).unwrap();
+        assert!(!refresh.await.unwrap().unwrap(), "the refresh saved");
+        assert_eq!(saved.load(Ordering::SeqCst), 0);
+        // The next sign-in's refresh saves.
+        let started = session.current();
+        assert!(
+            session
+                .commit(started, || {
+                    saved.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+                .unwrap()
+        );
+        assert_eq!(saved.load(Ordering::SeqCst), 1);
+    }
+
+    /// A refresh that finds the sign-in ended signs out only the session it
+    /// started in: not a new sign-in made meanwhile.
+    #[test]
+    fn an_ended_sign_in_signs_out_only_its_own_session() {
+        let session = Session::new();
+        let started = session.current();
+        let mut signed_out = 0;
+        assert!(
+            session
+                .renew_if(started, || {
+                    signed_out += 1;
+                    Ok(())
+                })
+                .unwrap()
+        );
+        // A second refresh of that session, after a new sign-in.
+        session.renew(|| Ok(())).unwrap();
+        assert!(
+            !session
+                .renew_if(started, || {
+                    signed_out += 1;
+                    Ok(())
+                })
+                .unwrap()
+        );
+        assert_eq!(signed_out, 1);
+    }
+
+    /// Review H3.4: a new sign-in keeps none of the earlier one's tokens.
+    #[test]
+    fn a_new_sign_in_drops_the_earlier_tokens() {
+        let t = || Some(crate::auth::StoredToken::new("t".into(), Some(3600)));
+        let mut c = Config {
+            refresh_token: Some("r".into()),
+            access_token: t(),
+            skype_token: t(),
+            graph_token: t(),
+            ic3_token: t(),
+            recorder_token: t(),
+            region_gtms: Some("{}".into()),
+            license_details: Some("{}".into()),
+            auth_flow: Some(crate::auth::TEAMS_WEB_FLOW.into()),
+            ..Default::default()
+        };
+        drop_earlier_sign_in(&mut c);
+        assert!(c.refresh_token.is_none() && c.access_token.is_none());
+        assert!(c.skype_token.is_none() && c.graph_token.is_none());
+        assert!(c.ic3_token.is_none() && c.recorder_token.is_none());
+        assert!(c.region_gtms.is_none() && c.license_details.is_none());
+        // (how the profile signs in is the new sign-in's to set)
+        assert!(c.auth_flow.is_some());
+    }
 }
 
 #[cfg(test)]
