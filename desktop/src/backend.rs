@@ -26229,17 +26229,18 @@ impl qobject::Backend {
                     // Every team's tags: the @ picker offers them, and a
                     // mention of a tag you are in mentions you (as Teams'
                     // currentUserTagIds).
-                    // (A few teams at once, not one after another.)
-                    use futures::StreamExt;
-                    let client = &client;
-                    let read: Vec<_> =
-                        futures::stream::iter(teams.iter().filter(|t| !t.thread_id.is_empty()))
-                            .map(|t| async move {
-                                (t, api::teams::team_tags(client, &t.thread_id).await)
-                            })
-                            .buffer_unordered(4)
-                            .collect()
-                            .await;
+                    // (Four teams at once, not one after another.)
+                    let tagged: Vec<_> = teams.iter().filter(|t| !t.thread_id.is_empty()).collect();
+                    let mut read = Vec::new();
+                    for group in tagged.chunks(4) {
+                        let tags = futures::future::join_all(
+                            group
+                                .iter()
+                                .map(|t| api::teams::team_tags(&client, &t.thread_id)),
+                        )
+                        .await;
+                        read.extend(group.iter().copied().zip(tags));
+                    }
                     let mut all = serde_json::Map::new();
                     for (t, tags) in read {
                         match tags {
