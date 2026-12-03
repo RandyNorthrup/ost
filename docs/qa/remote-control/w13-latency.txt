@@ -1,0 +1,12 @@
+W13: one-way input latency, from the controller PC (testpc1) to the injected event on the
+Windows sharer (testpc2, RC PROBE's low-level hook), through Microsoft's media relay.
+Clock offset testpc2 - testpc1 measured over the LAN with an NTP-style exchange (best of 50,
+round trip under 1 ms): 1144-1156 ms, measured before and after each run.
+Each run: 10 clicks on a blank part of the probe and 10 Shift taps, 450 ms apart.
+'click' runs from the driver's move to the probe's button-down (the driver waits 60 ms between
+the move and the press, so about 60 ms of it is the driver's own wait).
+
+OST controller (07:33 UTC, offset 1144.5 ms) click: n=10 min 103 median 159 max 174 ms
+OST controller (07:33 UTC, offset 1144.5 ms) key: n=10 min 21 median 52 max 77 ms
+Teams controller (07:44 UTC, offset 1156 ms) click: n=10 min 132 median 164 max 188 ms
+Teams controller (07:44 UTC, offset 1156 ms) key: n=10 min 47 median 54 max 194 ms

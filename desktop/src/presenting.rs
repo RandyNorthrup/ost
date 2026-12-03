@@ -83,10 +83,27 @@ fn start_injector(kind: teams_cli::calling::screencast::Source) {
                 let mut slot = injector().lock().unwrap_or_else(|e| e.into_inner());
                 if slot.as_ref().is_some_and(|(i, _)| *i == id) {
                     *slot = None;
+                    drop(slot);
+                    // The desktop refused (the portal was denied or
+                    // closed): the controller can't move anything, so end
+                    // their control rather than leave them "in control".
+                    CONTROL_GRANTED.store(false, std::sync::atomic::Ordering::SeqCst);
+                    command(ControlCommand::Terminate);
                 }
                 return;
             }
         };
+        // What came while the desktop asked isn't played late.
+        let mut stale = 0usize;
+        while rx.try_recv().is_ok() {
+            stale += 1;
+        }
+        if stale > 0 {
+            tracing::info!(
+                stale,
+                "remote control: input before the desktop allowed it dropped"
+            );
+        }
         while let Some(bytes) = rx.recv().await {
             if let Err(e) = inj.inject(&bytes).await {
                 tracing::debug!("remote control input: {}", short_error(&e));
@@ -117,6 +134,22 @@ pub fn control_input(bytes: Vec<u8>) {
     {
         let _ = tx.send(bytes);
     }
+}
+
+/// The keys we hold down on the presenter's screen (virtual-key codes),
+/// let go of when the picture loses the focus.
+fn held_keys<T>(f: impl FnOnce(&mut Vec<u8>) -> T) -> T {
+    static HELD: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    f(&mut HELD.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// What to let go of on blur: Teams' four (Ctrl, Shift, Alt, Win), then
+/// anything else still held.
+fn release_on_blur(held: &[u8]) -> Vec<u8> {
+    const TEAMS_SYNC: [u8; 4] = [0x11, 0x10, 0x12, 0x5b];
+    let mut out = TEAMS_SYNC.to_vec();
+    out.extend(held.iter().copied().filter(|k| !TEAMS_SYNC.contains(k)));
+    out
 }
 
 /// The screen being shared, as the call window's Screen reports it:
@@ -453,8 +486,33 @@ impl qobject::Backend {
         else {
             return;
         };
+        held_keys(|held| {
+            if up {
+                held.retain(|k| *k != code);
+            } else if !held.contains(&code) {
+                held.push(code);
+            }
+        });
         let e = teams_cli::calling::screen_control::KeyEvent { code, up, repeat };
         command(ControlCommand::Input(e.encode()));
+    }
+
+    /// The picture lost the keyboard focus while in control: let go of
+    /// what we hold on the presenter's screen, as Teams' capturer does on
+    /// blur (Ctrl, Shift, Alt and Win up), and of any other key still down.
+    pub fn control_release_keys(self: Pin<&mut Self>) {
+        let held = held_keys(std::mem::take);
+        if self.rust().presenting.control.state != "controlling" {
+            return;
+        }
+        for code in release_on_blur(&held) {
+            let e = teams_cli::calling::screen_control::KeyEvent {
+                code,
+                up: true,
+                repeat: false,
+            };
+            command(ControlCommand::Input(e.encode()));
+        }
     }
 
     /// Where a receiver draws a presenter's mode: Teams' compositor
@@ -529,7 +587,9 @@ impl qobject::Backend {
                     let controller = who(src(&body["controller"]));
                     let was = c.state.clone();
                     if body["controller"].is_null() {
-                        // Ours: we control the presenter's screen, or not.
+                        // Ours: we control the presenter's screen, or not
+                        // (their side lets go of what we held).
+                        held_keys(Vec::clear);
                         c.state = if in_control { "controlling" } else { "none" }.into();
                         let n = if in_control {
                             "given"
@@ -540,7 +600,12 @@ impl qobject::Backend {
                         } else {
                             "stopped"
                         };
-                        notice = Some((n.into(), String::new()));
+                        // Our own Stop control already said so.
+                        if was != "controlling" && !in_control {
+                            notice = None;
+                        } else {
+                            notice = Some((n.into(), String::new()));
+                        }
                     } else {
                         set_control_granted(in_control);
                         // Handing control from one viewer to another ends
@@ -625,6 +690,17 @@ impl qobject::Backend {
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
+
+    /// Losing the focus lets go of Teams' four modifiers and of any key
+    /// still held, once each.
+    #[test]
+    fn blur_releases_modifiers_and_held_keys() {
+        assert_eq!(release_on_blur(&[]), vec![0x11, 0x10, 0x12, 0x5b]);
+        assert_eq!(
+            release_on_blur(&[0x10, b'A', 0x25]),
+            vec![0x11, 0x10, 0x12, 0x5b, b'A', 0x25]
+        );
+    }
 
     /// Input is played only while control is granted; take back ends the
     /// injector's session (which lets go of held keys) and later input,

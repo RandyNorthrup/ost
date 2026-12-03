@@ -1,0 +1,215 @@
+2026-12-03T06:46:43.481777Z ost_desktop::backend: screen control: data sources presenter_data=[426] presenter_share_data=Some(426) my_data=[213]
+2026-12-03T06:46:43.482476Z ost_desktop::backend::presenting: screen control: watching viewing=Some(426)
+2026-12-03T06:46:43.521849Z teams_cli::calling::meeting_media: screen control sent to=426 action=0 reason=0
+2026-12-03T06:46:45.591662Z teams_cli::calling::meeting_media: screen control received source=426 action=9 reason=0
+2026-12-03T06:46:45.592257Z teams_cli::calling::meeting_media: screen control sent to=426 action=11 reason=0
+2026-12-03T06:46:45.592520Z teams_cli::calling::meeting_media: screen control body={"capable":true,"deniedBySharer":false,"type":"capable"}
+2026-12-03T06:48:35.865161Z teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T06:49:06.206856Z teams_cli::calling::meeting_media: screen control sent to=426 action=2 reason=2
+2026-12-03T06:49:06.207364Z teams_cli::calling::meeting_media: screen control body={"reason":2,"type":"failed"}
+2026-12-03T06:49:46.473930Z teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T06:50:16.703811Z teams_cli::calling::meeting_media: screen control sent to=426 action=2 reason=2
+2026-12-03T06:50:16.705147Z teams_cli::calling::meeting_media: screen control body={"reason":2,"type":"failed"}
+2026-12-03T06:54:27.783256Z teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T06:54:58.202567Z teams_cli::calling::meeting_media: screen control sent to=426 action=2 reason=2
+2026-12-03T06:54:58.203341Z teams_cli::calling::meeting_media: screen control body={"reason":2,"type":"failed"}
+2026-12-03T06:56:51.262251Z teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T06:56:52.798749Z teams_cli::calling::meeting_media: screen control received source=426 action=3 reason=0
+2026-12-03T06:56:52.799102Z teams_cli::calling::meeting_media: screen control sent to=426 action=5 reason=0
+2026-12-03T06:56:52.799345Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T06:56:52.804809Z ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T06:56:52.838776Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=1 from=Some(213) bytes=[1, 0, 247, 193, 35, 123, 0]
+2026-12-03T06:57:34.614757Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2 from=Some(213)
+2026-12-03T06:57:34.615684Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=3 from=Some(213)
+2026-12-03T06:57:34.616013Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=4 from=Some(213)
+2026-12-03T06:57:34.616313Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=5 from=Some(213)
+2026-12-03T06:57:59.053677Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=50 from=Some(213)
+2026-12-03T06:58:00.807947Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=100 from=Some(213)
+2026-12-03T06:58:03.526034Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=150 from=Some(213)
+2026-12-03T06:58:11.010383Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=200 from=Some(213) bytes=[1, 0, 191, 111, 128, 110, 0]
+2026-12-03T06:58:18.499417Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=250 from=Some(213)
+2026-12-03T06:58:19.774191Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=300 from=Some(213)
+2026-12-03T07:02:03.174616Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=350 from=Some(213)
+2026-12-03T07:02:04.631700Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=400 from=Some(213)
+2026-12-03T07:02:06.328364Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=450 from=Some(213)
+2026-12-03T07:02:12.691570Z teams_cli::calling::meeting_media: screen control received source=426 action=8 reason=5
+2026-12-03T07:02:12.693036Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T07:02:12.695751Z teams_cli::calling::meeting_media: screen control sent to=426 action=5 reason=0
+2026-12-03T07:02:12.697351Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T07:02:50.790853Z teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T07:02:52.648567Z teams_cli::calling::meeting_media: screen control received source=426 action=3 reason=0
+2026-12-03T07:02:52.649191Z teams_cli::calling::meeting_media: screen control sent to=426 action=5 reason=0
+2026-12-03T07:02:52.649535Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T07:02:52.650494Z ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T07:02:56.681314Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=500 from=Some(213)
+2026-12-03T07:02:58.260764Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=550 from=Some(213)
+2026-12-03T07:02:59.738948Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=600 from=Some(213)
+2026-12-03T07:03:01.210515Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=650 from=Some(213)
+2026-12-03T07:03:02.690045Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=700 from=Some(213)
+2026-12-03T07:03:04.131946Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=750 from=Some(213)
+2026-12-03T07:03:05.571598Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=800 from=Some(213)
+2026-12-03T07:03:07.046693Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=850 from=Some(213)
+2026-12-03T07:03:45.373612Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=900 from=Some(213)
+2026-12-03T07:03:46.712938Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=950 from=Some(213)
+2026-12-03T07:03:48.249416Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1000 from=Some(213)
+2026-12-03T07:03:49.630820Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1050 from=Some(213)
+2026-12-03T07:03:51.023121Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1100 from=Some(213)
+2026-12-03T07:03:52.464292Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1150 from=Some(213)
+2026-12-03T07:03:53.943163Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1200 from=Some(213)
+2026-12-03T07:03:55.451474Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1250 from=Some(213)
+2026-12-03T07:03:56.903985Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1300 from=Some(213)
+2026-12-03T07:03:58.356806Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1350 from=Some(213)
+2026-12-03T07:06:53.973789Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1400 from=Some(213)
+2026-12-03T07:06:55.224532Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1450 from=Some(213)
+2026-12-03T07:06:56.499410Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1500 from=Some(213)
+2026-12-03T07:06:57.748892Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1550 from=Some(213)
+2026-12-03T07:06:59.006787Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1600 from=Some(213)
+2026-12-03T07:07:00.249380Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1650 from=Some(213)
+2026-12-03T07:07:02.270926Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1700 from=Some(213)
+2026-12-03T07:07:02.749127Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1750 from=Some(213)
+2026-12-03T07:07:03.999720Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1800 from=Some(213)
+2026-12-03T07:07:05.249031Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1850 from=Some(213)
+2026-12-03T07:07:06.499186Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1900 from=Some(213)
+2026-12-03T07:07:43.374192Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=1950 from=Some(213)
+2026-12-03T07:07:44.624601Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2000 from=Some(213)
+2026-12-03T07:07:45.999595Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2050 from=Some(213)
+2026-12-03T07:07:47.250041Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2100 from=Some(213)
+2026-12-03T07:07:48.624632Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2150 from=Some(213)
+2026-12-03T07:07:50.053986Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2200 from=Some(213)
+2026-12-03T07:07:51.552258Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2250 from=Some(213)
+2026-12-03T07:07:53.111258Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2300 from=Some(213)
+2026-12-03T07:07:54.574551Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2350 from=Some(213)
+2026-12-03T07:07:56.027710Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2400 from=Some(213)
+2026-12-03T07:09:56.729208Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2450 from=Some(213)
+2026-12-03T07:09:58.155163Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2500 from=Some(213)
+2026-12-03T07:09:59.674768Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2550 from=Some(213)
+2026-12-03T07:10:01.107668Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2600 from=Some(213)
+2026-12-03T07:10:02.165308Z teams_cli::calling::meeting_media: screen control received source=426 action=8 reason=5
+2026-12-03T07:10:02.165824Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T07:10:02.166568Z teams_cli::calling::meeting_media: screen control sent to=426 action=5 reason=0
+2026-12-03T07:10:02.170120Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T07:29:32.201603Z ost_desktop::backend: screen control: data sources presenter_data=[426] presenter_share_data=Some(426) my_data=[852]
+2026-12-03T07:29:32.202178Z ost_desktop::backend::presenting: screen control: watching viewing=Some(426)
+2026-12-03T07:29:32.403330Z  WARN teams_cli::calling::meeting_media: screen control before the data channel is up: dropped
+2026-12-03T07:29:34.567567Z teams_cli::calling::meeting_media: screen control sent to=426 action=0 reason=0
+2026-12-03T07:29:34.687344Z teams_cli::calling::meeting_media: screen control received source=426 action=9 reason=0
+2026-12-03T07:29:34.687750Z teams_cli::calling::meeting_media: screen control sent to=426 action=11 reason=0
+2026-12-03T07:29:34.687929Z teams_cli::calling::meeting_media: screen control body={"capable":true,"deniedBySharer":false,"type":"capable"}
+2026-12-03T07:30:11.838095Z teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T07:30:12.949238Z teams_cli::calling::meeting_media: screen control received source=426 action=3 reason=0
+2026-12-03T07:30:12.949553Z teams_cli::calling::meeting_media: screen control sent to=426 action=5 reason=0
+2026-12-03T07:30:12.949753Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T07:30:12.950436Z ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T07:30:12.951461Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=1 from=Some(852) bytes=[1, 0, 247, 193, 35, 123, 0]
+2026-12-03T07:30:39.331103Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=2 from=Some(852) bytes=[1, 0, 253, 4, 37, 18, 0]
+2026-12-03T07:30:39.425268Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=3 from=Some(852) bytes=[1, 34, 253, 4, 37, 18, 0]
+2026-12-03T07:30:39.564168Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=4 from=Some(852) bytes=[1, 2, 253, 4, 37, 18, 0]
+2026-12-03T07:30:40.029907Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=5 from=Some(852) bytes=[1, 0, 2, 251, 37, 18, 0]
+2026-12-03T07:30:47.222947Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=50 from=Some(852) bytes=[1, 0, 73, 107, 142, 108, 0]
+2026-12-03T07:30:54.673060Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=100 from=Some(852)
+2026-12-03T07:30:56.253699Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=150 from=Some(852)
+2026-12-03T07:31:00.972558Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=200 from=Some(852)
+2026-12-03T07:31:03.692285Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=250 from=Some(852)
+2026-12-03T07:32:14.809842Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=300 from=Some(852) bytes=[1, 34, 253, 4, 139, 248, 0]
+2026-12-03T07:32:25.715883Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=350 from=Some(852)
+2026-12-03T07:32:27.683226Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=400 from=Some(852)
+2026-12-03T07:32:29.183001Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=450 from=Some(852)
+2026-12-03T07:32:35.109832Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=500 from=Some(852)
+2026-12-03T07:32:36.360371Z teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=550 from=Some(852)
+2026-12-03T07:33:16.611811Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=600 from=Some(852) bytes=[1, 0, 146, 86, 142, 108, 0]
+2026-12-03T07:36:09.352852Z teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=650 from=Some(852) bytes=[1, 0, 33, 125, 233, 200, 0]
+2026-12-03T07:36:44.273684Z teams_cli::calling::meeting_media: screen control sent to=426 action=8 reason=6
+2026-12-03T07:36:44.274106Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":6,"type":"changed"}
+2026-12-03T07:36:44.291968Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-03T07:36:44.421749Z teams_cli::calling::meeting_media: screen control received source=426 action=5 reason=0
+2026-12-03T07:39:59.925820Z ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T07:39:59.926031Z teams_cli::calling::meeting_media: screen control body={"capable":false,"deniedBySharer":false,"type":"capable"}
+2026-12-03T07:40:19.215459Z ost_desktop::backend: screen control: data sources presenter_data=[1065] presenter_share_data=Some(1065) my_data=[852]
+2026-12-03T07:40:19.217974Z ost_desktop::backend::presenting: screen control: watching viewing=Some(1065)
+2026-12-03T07:40:19.292999Z teams_cli::calling::meeting_media: screen control sent to=1065 action=0 reason=0
+2026-12-03T07:40:19.730866Z teams_cli::calling::meeting_media: screen control received source=1065 action=9 reason=0
+2026-12-03T07:40:19.731257Z teams_cli::calling::meeting_media: screen control sent to=1065 action=11 reason=0
+2026-12-03T07:40:19.731426Z teams_cli::calling::meeting_media: screen control body={"capable":true,"deniedBySharer":false,"type":"capable"}
+2026-12-03T07:43:15.802072Z ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T07:43:16.299348Z teams_cli::calling::meeting_media: screen control body={"capable":false,"deniedBySharer":false,"type":"capable"}
+2026-12-03T07:43:56.701140Z ost_desktop::backend: screen control: data sources presenter_data=[1065] presenter_share_data=Some(1065) my_data=[852]
+2026-12-03T07:43:56.701526Z ost_desktop::backend::presenting: screen control: watching viewing=Some(1065)
+2026-12-03T07:43:56.701954Z teams_cli::calling::meeting_media: screen control sent to=1065 action=0 reason=0
+2026-12-03T07:43:58.023426Z teams_cli::calling::meeting_media: screen control received source=1065 action=9 reason=0
+2026-12-03T07:43:58.023897Z teams_cli::calling::meeting_media: screen control sent to=1065 action=11 reason=0
+2026-12-03T07:43:58.024172Z teams_cli::calling::meeting_media: screen control body={"capable":true,"deniedBySharer":false,"type":"capable"}
+2026-12-03T07:55:43.385871Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T07:55:43.386488Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T07:55:43.386791Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T07:55:43.392590Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T07:56:14.638665Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=700 from=Some(852)
+2026-12-03T07:56:15.912897Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=750 from=Some(852)
+2026-12-03T07:56:17.191414Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=800 from=Some(852)
+2026-12-03T07:56:18.435279Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=850 from=Some(852)
+2026-12-03T07:56:19.684799Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=900 from=Some(852)
+2026-12-03T07:56:20.935581Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=950 from=Some(852)
+2026-12-03T07:56:22.185492Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=1000 from=Some(852)
+2026-12-03T07:56:23.435900Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=1050 from=Some(852)
+2026-12-03T07:56:24.687121Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=1100 from=Some(852)
+2026-12-03T07:56:25.605930Z teams_cli::calling::meeting_media: screen control received source=1065 action=8 reason=5
+2026-12-03T07:56:25.606397Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T07:56:25.607018Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T07:56:25.608116Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T08:00:08.808075Z teams_cli::calling::meeting_media: screen control sent to=1065 action=1 reason=0
+2026-12-03T08:00:10.425633Z teams_cli::calling::meeting_media: screen control received source=1065 action=3 reason=0
+2026-12-03T08:00:10.426046Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:00:10.426312Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:00:10.427877Z ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T08:01:54.749196Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=1150 from=Some(852)
+2026-12-03T08:03:22.080784Z ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T08:03:22.114773Z teams_cli::calling::meeting_media: screen control sent to=1065 action=7 reason=6
+2026-12-03T08:03:22.115035Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":6,"type":"changed"}
+2026-12-03T08:03:22.121430Z teams_cli::calling::meeting_media: screen control body={"capable":false,"deniedBySharer":false,"type":"capable"}
+2026-12-03T08:03:22.842060Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-03T08:05:10.182671Z ost_desktop::backend: screen control: data sources presenter_data=[1065] presenter_share_data=Some(1065) my_data=[852]
+2026-12-03T08:05:10.183196Z ost_desktop::backend::presenting: screen control: watching viewing=Some(1065)
+2026-12-03T08:05:10.613530Z teams_cli::calling::meeting_media: screen control sent to=1065 action=0 reason=0
+2026-12-03T08:05:11.499819Z teams_cli::calling::meeting_media: screen control received source=1065 action=9 reason=0
+2026-12-03T08:05:11.500479Z teams_cli::calling::meeting_media: screen control sent to=1065 action=11 reason=0
+2026-12-03T08:05:11.500763Z teams_cli::calling::meeting_media: screen control body={"capable":true,"deniedBySharer":false,"type":"capable"}
+2026-12-03T08:06:09.204744Z teams_cli::calling::meeting_media: screen control sent to=1065 action=1 reason=0
+2026-12-03T08:06:39.567982Z teams_cli::calling::meeting_media: screen control sent to=1065 action=2 reason=2
+2026-12-03T08:06:39.568414Z teams_cli::calling::meeting_media: screen control body={"reason":2,"type":"failed"}
+2026-12-03T08:06:46.305316Z teams_cli::calling::meeting_media: screen control sent to=1065 action=1 reason=0
+2026-12-03T08:07:16.567546Z teams_cli::calling::meeting_media: screen control sent to=1065 action=2 reason=2
+2026-12-03T08:07:16.567951Z teams_cli::calling::meeting_media: screen control body={"reason":2,"type":"failed"}
+2026-12-03T08:09:53.481439Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T08:09:53.481807Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:09:53.481997Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:09:53.482785Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T08:10:38.919596Z teams_cli::calling::meeting_media: control input sent to=1065 inputs_sent=1200 from=Some(852) bytes=[1, 0, 136, 2, 153, 250, 0]
+2026-12-03T08:12:33.277761Z teams_cli::calling::meeting_media: screen control received source=1065 action=8 reason=5
+2026-12-03T08:12:33.278067Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T08:12:33.278576Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:12:33.279058Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T08:15:34.779760Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T08:15:34.780128Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:15:34.780327Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:15:34.804808Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T08:15:56.381389Z teams_cli::calling::meeting_media: control key sent to=1065 inputs_sent=1250 from=Some(852)
+2026-12-03T08:16:51.460148Z teams_cli::calling::meeting_media: screen control received source=1065 action=8 reason=5
+2026-12-03T08:16:51.460530Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T08:16:51.460942Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:16:51.464951Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T08:19:37.859279Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T08:19:37.859592Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:19:37.859769Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:19:37.860437Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T08:21:24.017049Z teams_cli::calling::meeting_media: screen control received source=1065 action=8 reason=5
+2026-12-03T08:21:24.017907Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T08:21:24.018815Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:21:24.019518Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T08:25:31.052330Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T08:25:31.053370Z teams_cli::calling::meeting_media: screen control sent to=1065 action=5 reason=0
+2026-12-03T08:25:31.053720Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:25:31.079848Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T08:27:48.085390Z ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T08:27:48.085556Z teams_cli::calling::meeting_media: screen control sent to=1065 action=7 reason=6
+2026-12-03T08:27:48.085802Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":6,"type":"changed"}
+2026-12-03T08:27:48.086337Z teams_cli::calling::meeting_media: screen control body={"capable":false,"deniedBySharer":false,"type":"capable"}
+2026-12-03T08:27:52.014618Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6

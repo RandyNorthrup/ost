@@ -1,0 +1,4 @@
+2026-12-03T05:07:03.276799Z teams_cli::calling::webrtc_audio: ICE connected peer=10.10.11.205:50006
+2026-12-03T05:07:13.288388Z teams_cli::calling::outgoing: WebRTC audio failed: DTLS handshake timed out
+2026-12-03T05:07:13.303947Z ost_desktop::backend: outgoing call connected has_audio=false can_dtmf=false can_video=false can_share=false camera=false e2ee=false
+2026-12-03T05:08:18.492207Z ost_desktop::backend: hang up failed: No way to end this call

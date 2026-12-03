@@ -252,6 +252,10 @@ where
                 re_register_deadline = Box::pin(time::sleep(re_register));
             }
             _ = &mut session_deadline => {
+                if defer_rotation() {
+                    session_deadline = Box::pin(time::sleep(ROTATION_RETRY));
+                    continue;
+                }
                 break DisconnectReason::Error(anyhow::anyhow!("Session max age reached"));
             }
             _ = shutdown() => break DisconnectReason::Shutdown,
@@ -546,6 +550,10 @@ where
                 re_register_deadline = Box::pin(time::sleep(re_register_interval));
             }
             _ = &mut session_deadline => {
+                if defer_rotation() {
+                    session_deadline = Box::pin(time::sleep(ROTATION_RETRY));
+                    continue;
+                }
                 tracing::info!("Session max age reached (1h), forcing reconnect for fresh session");
                 break DisconnectReason::Error(anyhow::anyhow!("Session max age reached"));
             }
@@ -753,6 +761,25 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
 /// `ost/screenControl/`, `ost/transcript/`…). The desktop dispatches on
 /// these paths, so a push from the network must never carry one.
 const INTERNAL_PATH_PREFIX: &str = "ost/";
+
+/// How long the hourly session rotation waits while a call is on.
+const ROTATION_RETRY: Duration = Duration::from_secs(300);
+
+/// Whether the hourly session rotation waits: a call's events (its roster,
+/// screen sharing, control, the lobby) are pushed to the Trouter address
+/// the call was set up with, and a new session has a new one, so rotating
+/// mid-call would cut the call off from its own updates until it ends.
+fn defer_rotation() -> bool {
+    let in_call = rotation_waits_for(crate::api::presence::changes().borrow().call);
+    if in_call {
+        tracing::info!("Trouter session rotation deferred: a call is on");
+    }
+    in_call
+}
+
+fn rotation_waits_for(call: crate::api::presence::CallState) -> bool {
+    call != crate::api::presence::CallState::NotInCall
+}
 
 /// A pushed call event that would pass for one of OST's own: its
 /// `callAgentPath` (top level, as `data_frame_call` builds it or a `5:`
@@ -1389,5 +1416,20 @@ mod data_frame_tests {
         assert_eq!(super::chat_event_json(&gp(&cp(ev))).as_deref(), Some(ev));
         assert!(super::chat_event_json(&gp(&gp(&gp(ev)))).is_none());
         assert!(super::chat_event_json(&cp(&cp(&cp(ev)))).is_none());
+    }
+}
+
+#[cfg(test)]
+mod rotation_tests {
+    use super::rotation_waits_for;
+    use crate::api::presence::CallState;
+
+    /// The hourly rotation waits during a call (its pushes go to this
+    /// session's address) and goes ahead otherwise.
+    #[test]
+    fn session_rotation_waits_for_a_call() {
+        assert!(rotation_waits_for(CallState::InCall));
+        assert!(rotation_waits_for(CallState::Presenting));
+        assert!(!rotation_waits_for(CallState::NotInCall));
     }
 }

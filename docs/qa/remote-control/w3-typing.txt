@@ -1,0 +1,498 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W3: the same script typed through OST and through Teams desktop.
+
+## OST controller: typed = "OST 469 typing: Hello World 123 !@# ()[];',./\\n"
+07:32:26.155 MOUSE LDOWN 419,288 injected
+07:32:26.184 HELD [0x01]
+07:32:26.257 MOUSE LUP 419,288 injected
+07:32:26.308 HELD []
+07:32:26.742 KEY DOWN vk=0xA2 scan=0x1D injected
+07:32:26.744 HELD [0xA2]
+07:32:26.789 KEY DOWN vk=0x24 scan=0x47 injected ext
+07:32:26.803 SCROLL firstchar=0 line=0
+07:32:26.804 HELD [0x24 0xA2]
+07:32:26.895 KEY UP vk=0x24 scan=0x47 injected ext
+07:32:26.921 KEY UP vk=0xA2 scan=0x1D injected
+07:32:26.925 HELD []
+07:32:27.348 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:27.364 HELD [0xA0]
+07:32:27.371 KEY DOWN vk=0x4F scan=0x18 injected
+07:32:27.372 CHAR U+004F 'O'
+07:32:27.397 KEY UP vk=0x4F scan=0x18 injected
+07:32:27.420 KEY UP vk=0xA0 scan=0x2A injected
+07:32:27.426 HELD []
+07:32:27.442 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:27.468 KEY DOWN vk=0x53 scan=0x1F injected
+07:32:27.469 CHAR U+0053 'S'
+07:32:27.487 HELD [0x53 0xA0]
+07:32:27.489 KEY UP vk=0x53 scan=0x1F injected
+07:32:27.506 KEY UP vk=0xA0 scan=0x2A injected
+07:32:27.533 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:27.549 KEY DOWN vk=0x54 scan=0x14 injected
+07:32:27.550 CHAR U+0054 'T'
+07:32:27.558 HELD [0x54 0xA0]
+07:32:27.576 KEY UP vk=0x54 scan=0x14 injected
+07:32:27.598 KEY UP vk=0xA0 scan=0x2A injected
+07:32:27.613 HELD []
+07:32:27.619 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:27.622 CHAR U+0020 ' '
+07:32:27.641 KEY UP vk=0x20 scan=0x39 injected
+07:32:27.663 KEY DOWN vk=0x34 scan=0x05 injected
+07:32:27.664 CHAR U+0034 '4'
+07:32:27.677 HELD [0x34]
+07:32:27.679 KEY UP vk=0x34 scan=0x05 injected
+07:32:27.740 HELD []
+07:32:27.745 KEY DOWN vk=0x36 scan=0x07 injected
+07:32:27.746 CHAR U+0036 '6'
+07:32:27.771 KEY UP vk=0x36 scan=0x07 injected
+07:32:27.817 KEY DOWN vk=0x39 scan=0x0A injected
+07:32:27.817 CHAR U+0039 '9'
+07:32:27.839 KEY UP vk=0x39 scan=0x0A injected
+07:32:27.905 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:27.907 CHAR U+0020 ' '
+07:32:27.925 HELD [0x20]
+07:32:27.931 KEY UP vk=0x20 scan=0x39 injected
+07:32:27.969 KEY DOWN vk=0x54 scan=0x14 injected
+07:32:27.970 CHAR U+0074 't'
+07:32:27.988 HELD [0x54]
+07:32:28.005 KEY UP vk=0x54 scan=0x14 injected
+07:32:28.050 HELD []
+07:32:28.052 KEY DOWN vk=0x59 scan=0x15 injected
+07:32:28.054 CHAR U+0079 'y'
+07:32:28.089 KEY UP vk=0x59 scan=0x15 injected
+07:32:28.139 KEY DOWN vk=0x50 scan=0x19 injected
+07:32:28.140 CHAR U+0070 'p'
+07:32:28.161 KEY UP vk=0x50 scan=0x19 injected
+07:32:28.210 KEY DOWN vk=0x49 scan=0x17 injected
+07:32:28.211 CHAR U+0069 'i'
+07:32:28.238 KEY UP vk=0x49 scan=0x17 injected
+07:32:28.280 KEY DOWN vk=0x4E scan=0x31 injected
+07:32:28.281 CHAR U+006E 'n'
+07:32:28.301 HELD [0x4E]
+07:32:28.324 KEY UP vk=0x4E scan=0x31 injected
+07:32:28.364 HELD []
+07:32:28.373 KEY DOWN vk=0x47 scan=0x22 injected
+07:32:28.374 CHAR U+0067 'g'
+07:32:28.417 KEY UP vk=0x47 scan=0x22 injected
+07:32:28.445 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:28.461 KEY DOWN vk=0xBA scan=0x27 injected
+07:32:28.462 CHAR U+003A ':'
+07:32:28.488 KEY UP vk=0xBA scan=0x27 injected
+07:32:28.491 HELD [0xA0]
+07:32:28.509 KEY UP vk=0xA0 scan=0x2A injected
+07:32:28.559 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:28.561 CHAR U+0020 ' '
+07:32:28.570 HELD [0x20]
+07:32:28.575 KEY UP vk=0x20 scan=0x39 injected
+07:32:28.626 HELD []
+07:32:28.640 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:28.661 KEY DOWN vk=0x48 scan=0x23 injected
+07:32:28.662 CHAR U+0048 'H'
+07:32:28.682 KEY UP vk=0x48 scan=0x23 injected
+07:32:28.687 HELD [0xA0]
+07:32:28.700 KEY UP vk=0xA0 scan=0x2A injected
+07:32:28.728 KEY DOWN vk=0x45 scan=0x12 injected
+07:32:28.729 CHAR U+0065 'e'
+07:32:28.750 KEY UP vk=0x45 scan=0x12 injected
+07:32:28.753 HELD []
+07:32:28.794 KEY DOWN vk=0x4C scan=0x26 injected
+07:32:28.795 CHAR U+006C 'l'
+07:32:28.804 HELD [0x4C]
+07:32:28.816 KEY UP vk=0x4C scan=0x26 injected
+07:32:28.860 KEY DOWN vk=0x4C scan=0x26 injected
+07:32:28.861 CHAR U+006C 'l'
+07:32:28.887 KEY UP vk=0x4C scan=0x26 injected
+07:32:28.934 HELD []
+07:32:28.952 KEY DOWN vk=0x4F scan=0x18 injected
+07:32:28.953 CHAR U+006F 'o'
+07:32:28.973 KEY UP vk=0x4F scan=0x18 injected
+07:32:29.020 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:29.023 CHAR U+0020 ' '
+07:32:29.060 HELD [0x20]
+07:32:29.060 KEY UP vk=0x20 scan=0x39 injected
+07:32:29.081 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:29.102 KEY DOWN vk=0x57 scan=0x11 injected
+07:32:29.103 CHAR U+0057 'W'
+07:32:29.121 HELD [0x57 0xA0]
+07:32:29.151 KEY UP vk=0x57 scan=0x11 injected
+07:32:29.173 KEY UP vk=0xA0 scan=0x2A injected
+07:32:29.178 HELD []
+07:32:29.194 KEY DOWN vk=0x4F scan=0x18 injected
+07:32:29.198 CHAR U+006F 'o'
+07:32:29.237 KEY UP vk=0x4F scan=0x18 injected
+07:32:29.280 KEY DOWN vk=0x52 scan=0x13 injected
+07:32:29.281 CHAR U+0072 'r'
+07:32:29.300 KEY UP vk=0x52 scan=0x13 injected
+07:32:29.349 KEY DOWN vk=0x4C scan=0x26 injected
+07:32:29.351 CHAR U+006C 'l'
+07:32:29.368 HELD [0x4C]
+07:32:29.371 KEY UP vk=0x4C scan=0x26 injected
+07:32:29.431 HELD []
+07:32:29.446 KEY DOWN vk=0x44 scan=0x20 injected
+07:32:29.447 CHAR U+0064 'd'
+07:32:29.457 KEY UP vk=0x44 scan=0x20 injected
+07:32:29.501 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:29.502 CHAR U+0020 ' '
+07:32:29.545 KEY UP vk=0x20 scan=0x39 injected
+07:32:29.582 KEY DOWN vk=0x31 scan=0x02 injected
+07:32:29.584 CHAR U+0031 '1'
+07:32:29.619 HELD [0x31]
+07:32:29.624 KEY UP vk=0x31 scan=0x02 injected
+07:32:29.671 KEY DOWN vk=0x32 scan=0x03 injected
+07:32:29.673 CHAR U+0032 '2'
+07:32:29.682 HELD [0x32]
+07:32:29.694 KEY UP vk=0x32 scan=0x03 injected
+07:32:29.741 KEY DOWN vk=0x33 scan=0x04 injected
+07:32:29.742 CHAR U+0033 '3'
+07:32:29.749 HELD [0x33]
+07:32:29.784 KEY UP vk=0x33 scan=0x04 injected
+07:32:29.804 HELD []
+07:32:29.832 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:29.835 CHAR U+0020 ' '
+07:32:29.859 KEY UP vk=0x20 scan=0x39 injected
+07:32:29.900 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:29.916 KEY DOWN vk=0x31 scan=0x02 injected
+07:32:29.917 CHAR U+0021 '!'
+07:32:29.924 HELD [0x31 0xA0]
+07:32:29.942 KEY UP vk=0x31 scan=0x02 injected
+07:32:29.959 KEY UP vk=0xA0 scan=0x2A injected
+07:32:29.982 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:29.994 HELD [0xA0]
+07:32:30.003 KEY DOWN vk=0x32 scan=0x03 injected
+07:32:30.004 CHAR U+0040 '@'
+07:32:30.025 KEY UP vk=0x32 scan=0x03 injected
+07:32:30.040 KEY UP vk=0xA0 scan=0x2A injected
+07:32:30.057 HELD []
+07:32:30.063 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:30.084 KEY DOWN vk=0x33 scan=0x04 injected
+07:32:30.087 CHAR U+0023 '#'
+07:32:30.106 KEY UP vk=0x33 scan=0x04 injected
+07:32:30.119 HELD [0xA0]
+07:32:30.128 KEY UP vk=0xA0 scan=0x2A injected
+07:32:30.149 KEY DOWN vk=0x20 scan=0x39 injected
+07:32:30.151 CHAR U+0020 ' '
+07:32:30.165 KEY UP vk=0x20 scan=0x39 injected
+07:32:30.181 HELD []
+07:32:30.215 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:30.235 KEY DOWN vk=0x39 scan=0x0A injected
+07:32:30.236 CHAR U+0028 '('
+07:32:30.242 HELD [0x39 0xA0]
+07:32:30.256 KEY UP vk=0x39 scan=0x0A injected
+07:32:30.283 KEY UP vk=0xA0 scan=0x2A injected
+07:32:30.305 HELD []
+07:32:30.307 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:30.321 KEY DOWN vk=0x30 scan=0x0B injected
+07:32:30.322 CHAR U+0029 ')'
+07:32:30.346 KEY UP vk=0x30 scan=0x0B injected
+07:32:30.368 HELD [0xA0]
+07:32:30.373 KEY UP vk=0xA0 scan=0x2A injected
+07:32:30.390 KEY DOWN vk=0xDB scan=0x1A injected
+07:32:30.391 CHAR U+005B '['
+07:32:30.416 KEY UP vk=0xDB scan=0x1A injected
+07:32:30.431 HELD []
+07:32:30.438 KEY DOWN vk=0xDD scan=0x1B injected
+07:32:30.439 CHAR U+005D ']'
+07:32:30.475 KEY UP vk=0xDD scan=0x1B injected
+07:32:30.525 KEY DOWN vk=0xBA scan=0x27 injected
+07:32:30.526 CHAR U+003B ';'
+07:32:30.546 KEY UP vk=0xBA scan=0x27 injected
+07:32:30.616 KEY DOWN vk=0xDE scan=0x28 injected
+07:32:30.619 CHAR U+0027 '''
+07:32:30.628 HELD [0xDE]
+07:32:30.643 KEY UP vk=0xDE scan=0x28 injected
+07:32:30.678 HELD []
+07:32:30.691 KEY DOWN vk=0xBC scan=0x33 injected
+07:32:30.692 CHAR U+002C ','
+07:32:30.712 KEY UP vk=0xBC scan=0x33 injected
+07:32:30.756 KEY DOWN vk=0xBE scan=0x34 injected
+07:32:30.757 CHAR U+002E '.'
+07:32:30.794 KEY UP vk=0xBE scan=0x34 injected
+07:32:30.822 KEY DOWN vk=0xBF scan=0x35 injected
+07:32:30.823 CHAR U+002F '/'
+07:32:30.843 KEY UP vk=0xBF scan=0x35 injected
+07:32:31.175 KEY DOWN vk=0x0D scan=0x1C injected
+07:32:31.176 CHAR U+000D '^'
+07:32:31.183 HELD [0x0D]
+07:32:31.224 KEY UP vk=0x0D scan=0x1C injected
+07:32:31.249 HELD []
+07:32:31.737 KEY DOWN vk=0xA0 scan=0x2A injected
+07:32:31.740 HELD [0xA0]
+07:32:31.759 KEY DOWN vk=0x24 scan=0x47 injected ext
+07:32:31.805 HELD [0x24 0xA0]
+07:32:31.854 KEY UP vk=0x24 scan=0x47 injected ext
+07:32:31.866 HELD [0xA0]
+07:32:31.870 KEY UP vk=0xA0 scan=0x2A injected
+07:32:31.929 HELD []
+
+## Teams controller: typed = "OST 469 typing: Hello World 123 !@# ()[];',./\\n\x03"
+07:45:38.682 SEL start=398 len=463 'ota kappa lambda mu nu xi omicron pi rho sigma tau upsilon p...'
+07:45:38.693 MOUSE LDOWN 421,288 injected
+07:45:38.798 MOUSE LUP 421,288 injected
+07:45:38.813 HELD []
+07:45:39.271 KEY DOWN vk=0xA2 scan=0x1D injected
+07:45:39.282 HELD [0xA2]
+07:45:39.287 KEY DOWN vk=0x24 scan=0x47 injected ext
+07:45:39.314 HELD [0x24 0xA2]
+07:45:39.399 KEY UP vk=0x24 scan=0x47 injected ext
+07:45:39.402 HELD [0xA2]
+07:45:39.443 KEY UP vk=0xA2 scan=0x1D injected
+07:45:39.469 HELD []
+07:45:39.829 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:39.845 HELD [0xA0]
+07:45:39.849 KEY DOWN vk=0x4F scan=0x18 injected
+07:45:39.856 CHAR U+004F 'O'
+07:45:39.865 KEY UP vk=0x4F scan=0x18 injected
+07:45:39.886 KEY UP vk=0xA0 scan=0x2A injected
+07:45:39.907 HELD []
+07:45:39.912 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:39.924 KEY DOWN vk=0x53 scan=0x1F injected
+07:45:39.926 CHAR U+0053 'S'
+07:45:39.939 HELD [0x53 0xA0]
+07:45:39.948 KEY UP vk=0x53 scan=0x1F injected
+07:45:39.970 HELD [0xA0]
+07:45:39.988 KEY UP vk=0xA0 scan=0x2A injected
+07:45:40.001 HELD []
+07:45:40.010 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:40.030 KEY DOWN vk=0x54 scan=0x14 injected
+07:45:40.032 CHAR U+0054 'T'
+07:45:40.047 HELD [0x54 0xA0]
+07:45:40.071 KEY UP vk=0x54 scan=0x14 injected
+07:45:40.095 HELD [0xA0]
+07:45:40.100 KEY UP vk=0xA0 scan=0x2A injected
+07:45:40.122 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:40.125 CHAR U+0020 ' '
+07:45:40.139 HELD [0x20]
+07:45:40.146 KEY UP vk=0x20 scan=0x39 injected
+07:45:40.152 HELD []
+07:45:40.168 KEY DOWN vk=0x34 scan=0x05 injected
+07:45:40.171 CHAR U+0034 '4'
+07:45:40.185 HELD [0x34]
+07:45:40.192 KEY UP vk=0x34 scan=0x05 injected
+07:45:40.219 HELD []
+07:45:40.230 KEY DOWN vk=0x36 scan=0x07 injected
+07:45:40.232 CHAR U+0036 '6'
+07:45:40.247 HELD [0x36]
+07:45:40.249 KEY UP vk=0x36 scan=0x07 injected
+07:45:40.280 HELD []
+07:45:40.287 KEY DOWN vk=0x39 scan=0x0A injected
+07:45:40.290 CHAR U+0039 '9'
+07:45:40.311 HELD [0x39]
+07:45:40.336 KEY UP vk=0x39 scan=0x0A injected
+07:45:40.341 HELD []
+07:45:40.380 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:40.382 CHAR U+0020 ' '
+07:45:40.401 KEY UP vk=0x20 scan=0x39 injected
+07:45:40.445 KEY DOWN vk=0x54 scan=0x14 injected
+07:45:40.447 CHAR U+0074 't'
+07:45:40.465 HELD [0x54]
+07:45:40.502 KEY UP vk=0x54 scan=0x14 injected
+07:45:40.528 HELD []
+07:45:40.533 KEY DOWN vk=0x59 scan=0x15 injected
+07:45:40.536 CHAR U+0079 'y'
+07:45:40.559 HELD [0x59]
+07:45:40.576 KEY UP vk=0x59 scan=0x15 injected
+07:45:40.592 HELD []
+07:45:40.627 KEY DOWN vk=0x50 scan=0x19 injected
+07:45:40.630 CHAR U+0070 'p'
+07:45:40.648 KEY UP vk=0x50 scan=0x19 injected
+07:45:40.701 KEY DOWN vk=0x49 scan=0x17 injected
+07:45:40.702 CHAR U+0069 'i'
+07:45:40.717 HELD [0x49]
+07:45:40.719 KEY UP vk=0x49 scan=0x17 injected
+07:45:40.749 HELD []
+07:45:40.758 KEY DOWN vk=0x4E scan=0x31 injected
+07:45:40.767 CHAR U+006E 'n'
+07:45:40.781 HELD [0x4E]
+07:45:40.804 KEY UP vk=0x4E scan=0x31 injected
+07:45:40.810 HELD []
+07:45:40.844 KEY DOWN vk=0x47 scan=0x22 injected
+07:45:40.848 CHAR U+0067 'g'
+07:45:40.862 KEY UP vk=0x47 scan=0x22 injected
+07:45:40.931 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:40.935 HELD [0xA0]
+07:45:40.952 KEY DOWN vk=0xBA scan=0x27 injected
+07:45:40.955 CHAR U+003A ':'
+07:45:40.970 HELD [0xA0 0xBA]
+07:45:40.976 KEY UP vk=0xBA scan=0x27 injected
+07:45:40.994 KEY UP vk=0xA0 scan=0x2A injected
+07:45:40.996 HELD []
+07:45:41.020 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:41.022 CHAR U+0020 ' '
+07:45:41.043 HELD [0x20]
+07:45:41.044 KEY UP vk=0x20 scan=0x39 injected
+07:45:41.060 HELD []
+07:45:41.081 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:41.091 HELD [0xA0]
+07:45:41.102 KEY DOWN vk=0x48 scan=0x23 injected
+07:45:41.115 CHAR U+0048 'H'
+07:45:41.124 KEY UP vk=0x48 scan=0x23 injected
+07:45:41.152 KEY UP vk=0xA0 scan=0x2A injected
+07:45:41.166 KEY DOWN vk=0x45 scan=0x12 injected
+07:45:41.170 CHAR U+0065 'e'
+07:45:41.191 KEY UP vk=0x45 scan=0x12 injected
+07:45:41.196 HELD []
+07:45:41.230 KEY DOWN vk=0x4C scan=0x26 injected
+07:45:41.235 CHAR U+006C 'l'
+07:45:41.254 HELD [0x4C]
+07:45:41.270 KEY UP vk=0x4C scan=0x26 injected
+07:45:41.278 HELD []
+07:45:41.319 KEY DOWN vk=0x4C scan=0x26 injected
+07:45:41.322 CHAR U+006C 'l'
+07:45:41.341 HELD [0x4C]
+07:45:41.347 KEY UP vk=0x4C scan=0x26 injected
+07:45:41.350 HELD []
+07:45:41.387 KEY DOWN vk=0x4F scan=0x18 injected
+07:45:41.390 CHAR U+006F 'o'
+07:45:41.403 HELD [0x4F]
+07:45:41.418 KEY UP vk=0x4F scan=0x18 injected
+07:45:41.448 HELD []
+07:45:41.482 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:41.484 CHAR U+0020 ' '
+07:45:41.510 HELD [0x20]
+07:45:41.511 KEY UP vk=0x20 scan=0x39 injected
+07:45:41.542 HELD []
+07:45:41.547 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:41.563 KEY DOWN vk=0x57 scan=0x11 injected
+07:45:41.565 CHAR U+0057 'W'
+07:45:41.579 KEY UP vk=0x57 scan=0x11 injected
+07:45:41.582 HELD [0xA0]
+07:45:41.606 KEY UP vk=0xA0 scan=0x2A injected
+07:45:41.612 HELD []
+07:45:41.624 KEY DOWN vk=0x4F scan=0x18 injected
+07:45:41.627 CHAR U+006F 'o'
+07:45:41.641 HELD [0x4F]
+07:45:41.649 KEY UP vk=0x4F scan=0x18 injected
+07:45:41.682 HELD []
+07:45:41.699 KEY DOWN vk=0x52 scan=0x13 injected
+07:45:41.702 CHAR U+0072 'r'
+07:45:41.721 HELD [0x52]
+07:45:41.801 KEY UP vk=0x52 scan=0x13 injected
+07:45:41.807 HELD []
+07:45:41.823 KEY DOWN vk=0x4C scan=0x26 injected
+07:45:41.825 CHAR U+006C 'l'
+07:45:41.851 KEY UP vk=0x4C scan=0x26 injected
+07:45:41.869 KEY DOWN vk=0x44 scan=0x20 injected
+07:45:41.871 CHAR U+0064 'd'
+07:45:41.886 HELD [0x44]
+07:45:41.891 KEY UP vk=0x44 scan=0x20 injected
+07:45:41.932 HELD []
+07:45:41.933 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:41.934 CHAR U+0020 ' '
+07:45:41.964 HELD [0x20]
+07:45:41.976 KEY UP vk=0x20 scan=0x39 injected
+07:45:41.979 HELD []
+07:45:42.012 KEY DOWN vk=0x31 scan=0x02 injected
+07:45:42.014 CHAR U+0031 '1'
+07:45:42.029 HELD [0x31]
+07:45:42.056 KEY UP vk=0x31 scan=0x02 injected
+07:45:42.086 HELD []
+07:45:42.094 KEY DOWN vk=0x32 scan=0x03 injected
+07:45:42.096 CHAR U+0032 '2'
+07:45:42.109 HELD [0x32]
+07:45:42.124 KEY UP vk=0x32 scan=0x03 injected
+07:45:42.149 HELD []
+07:45:42.186 KEY DOWN vk=0x33 scan=0x04 injected
+07:45:42.190 CHAR U+0033 '3'
+07:45:42.205 HELD [0x33]
+07:45:42.205 KEY UP vk=0x33 scan=0x04 injected
+07:45:42.244 HELD []
+07:45:42.255 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:42.258 CHAR U+0020 ' '
+07:45:42.278 HELD [0x20]
+07:45:42.278 KEY UP vk=0x20 scan=0x39 injected
+07:45:42.306 HELD []
+07:45:42.334 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:42.338 HELD [0xA0]
+07:45:42.356 KEY DOWN vk=0x31 scan=0x02 injected
+07:45:42.360 CHAR U+0021 '!'
+07:45:42.372 HELD [0x31 0xA0]
+07:45:42.381 KEY UP vk=0x31 scan=0x02 injected
+07:45:42.387 HELD [0xA0]
+07:45:42.398 KEY UP vk=0xA0 scan=0x2A injected
+07:45:42.420 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:42.444 KEY DOWN vk=0x32 scan=0x03 injected
+07:45:42.445 CHAR U+0040 '@'
+07:45:42.459 HELD [0x32 0xA0]
+07:45:42.468 KEY UP vk=0x32 scan=0x03 injected
+07:45:42.491 HELD [0xA0]
+07:45:42.492 KEY UP vk=0xA0 scan=0x2A injected
+07:45:42.512 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:42.530 KEY DOWN vk=0x33 scan=0x04 injected
+07:45:42.532 CHAR U+0023 '#'
+07:45:42.548 HELD [0x33 0xA0]
+07:45:42.555 KEY UP vk=0x33 scan=0x04 injected
+07:45:42.576 KEY UP vk=0xA0 scan=0x2A injected
+07:45:42.582 HELD []
+07:45:42.619 KEY DOWN vk=0x20 scan=0x39 injected
+07:45:42.623 CHAR U+0020 ' '
+07:45:42.636 KEY UP vk=0x20 scan=0x39 injected
+07:45:42.662 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:42.667 HELD [0xA0]
+07:45:42.693 KEY DOWN vk=0x39 scan=0x0A injected
+07:45:42.695 CHAR U+0028 '('
+07:45:42.705 KEY UP vk=0x39 scan=0x0A injected
+07:45:42.727 KEY UP vk=0xA0 scan=0x2A injected
+07:45:42.732 HELD []
+07:45:42.770 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:42.797 KEY DOWN vk=0x30 scan=0x0B injected
+07:45:42.800 CHAR U+0029 ')'
+07:45:42.811 KEY UP vk=0x30 scan=0x0B injected
+07:45:42.815 HELD [0xA0]
+07:45:42.834 KEY UP vk=0xA0 scan=0x2A injected
+07:45:42.854 KEY DOWN vk=0xDB scan=0x1A injected
+07:45:42.857 CHAR U+005B '['
+07:45:42.869 HELD [0xDB]
+07:45:42.876 KEY UP vk=0xDB scan=0x1A injected
+07:45:42.892 HELD []
+07:45:42.925 KEY DOWN vk=0xDD scan=0x1B injected
+07:45:42.927 CHAR U+005D ']'
+07:45:42.955 HELD [0xDD]
+07:45:42.971 KEY UP vk=0xDD scan=0x1B injected
+07:45:42.985 HELD []
+07:45:43.004 KEY DOWN vk=0xBA scan=0x27 injected
+07:45:43.009 CHAR U+003B ';'
+07:45:43.022 HELD [0xBA]
+07:45:43.028 KEY UP vk=0xBA scan=0x27 injected
+07:45:43.047 HELD []
+07:45:43.070 KEY DOWN vk=0xDE scan=0x28 injected
+07:45:43.071 CHAR U+0027 '''
+07:45:43.084 HELD [0xDE]
+07:45:43.118 KEY UP vk=0xDE scan=0x28 injected
+07:45:43.142 HELD []
+07:45:43.159 KEY DOWN vk=0xBC scan=0x33 injected
+07:45:43.162 CHAR U+002C ','
+07:45:43.174 HELD [0xBC]
+07:45:43.185 KEY UP vk=0xBC scan=0x33 injected
+07:45:43.204 HELD []
+07:45:43.222 KEY DOWN vk=0xBE scan=0x34 injected
+07:45:43.223 CHAR U+002E '.'
+07:45:43.238 HELD [0xBE]
+07:45:43.282 KEY UP vk=0xBE scan=0x34 injected
+07:45:43.298 HELD []
+07:45:43.316 KEY DOWN vk=0xBF scan=0x35 injected
+07:45:43.321 CHAR U+002F '/'
+07:45:43.339 HELD [0xBF]
+07:45:43.347 KEY UP vk=0xBF scan=0x35 injected
+07:45:43.361 HELD []
+07:45:43.678 KEY DOWN vk=0x0D scan=0x1C injected
+07:45:43.681 CHAR U+000D '^'
+07:45:43.699 HELD [0x0D]
+07:45:43.722 KEY UP vk=0x0D scan=0x1C injected
+07:45:43.729 HELD []
+07:45:44.215 KEY DOWN vk=0xA0 scan=0x2A injected
+07:45:44.237 KEY DOWN vk=0x24 scan=0x47 injected ext
+07:45:44.244 HELD [0x24 0xA0]
+07:45:44.353 KEY UP vk=0x24 scan=0x47 injected ext
+07:45:44.357 HELD [0xA0]
+07:45:44.364 KEY UP vk=0xA0 scan=0x2A injected
+07:45:44.396 HELD []
+07:45:44.809 KEY DOWN vk=0xA2 scan=0x1D injected
+07:45:44.826 HELD [0xA2]
+07:45:44.826 KEY DOWN vk=0x43 scan=0x2E injected
+07:45:44.829 CHAR U+0003 '^'
+07:45:44.858 HELD [0x43 0xA2]
+07:45:44.916 KEY UP vk=0x43 scan=0x2E injected
+07:45:44.921 HELD [0xA2]
+07:45:44.936 KEY UP vk=0xA2 scan=0x1D injected
+07:45:44.952 HELD []

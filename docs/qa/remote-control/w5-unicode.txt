@@ -1,0 +1,28 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W5: the controller's PC types é ü € ß as Unicode input (no keys).
+
+## Teams controller: VK_PACKET (0xE7) with no character, typed = '<NUL><NUL><NUL><NUL>'
+08:18:29.714 KEY DOWN vk=0xE7 scan=0x00 injected
+08:18:29.716 CHAR U+0000 '^'
+08:18:29.733 HELD [0xE7]
+08:18:29.737 KEY UP vk=0xE7 scan=0x00 injected
+08:18:29.757 KEY DOWN vk=0xE7 scan=0x00 injected
+08:18:29.759 CHAR U+0000 '^'
+08:18:29.779 KEY UP vk=0xE7 scan=0x00 injected
+08:18:29.794 HELD []
+08:18:29.800 KEY DOWN vk=0xE7 scan=0x00 injected
+08:18:29.801 CHAR U+0000 '^'
+08:18:29.824 HELD [0xE7]
+08:18:29.826 KEY UP vk=0xE7 scan=0x00 injected
+08:18:29.847 KEY DOWN vk=0xE7 scan=0x00 injected
+08:18:29.848 CHAR U+0000 '^'
+08:18:29.869 KEY UP vk=0xE7 scan=0x00 injected
+08:18:29.886 HELD []
+
+## OST controller: the click arrives, nothing for the characters
+08:19:50.964 MOUSE LDOWN 2498,268 injected
+08:19:50.976 ACTIVATED
+08:19:51.006 HELD [0x01]
+08:19:51.094 MOUSE LUP 2498,268 injected
+08:19:51.124 HELD []

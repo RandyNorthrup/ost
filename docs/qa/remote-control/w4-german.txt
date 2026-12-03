@@ -1,0 +1,124 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W4: the sharer's probe on the German layout; the controllers type `zy;['- Hello` on US keyboards.
+
+## OST controller: typed = 'zyüßä- Hello'
+08:21:03.639 KEY DOWN vk=0x5A scan=0x2C injected
+08:21:03.641 CHAR U+007A 'z'
+08:21:03.657 HELD [0x5A]
+08:21:03.687 KEY UP vk=0x5A scan=0x2C injected
+08:21:03.690 HELD []
+08:21:03.733 KEY DOWN vk=0x59 scan=0x15 injected
+08:21:03.735 CHAR U+0079 'y'
+08:21:03.747 HELD [0x59]
+08:21:03.760 KEY UP vk=0x59 scan=0x15 injected
+08:21:03.763 HELD []
+08:21:03.798 KEY DOWN vk=0xBA scan=0x27 injected
+08:21:03.800 CHAR U+00FC 'ü'
+08:21:03.830 HELD [0xBA]
+08:21:03.842 KEY UP vk=0xBA scan=0x27 injected
+08:21:03.847 HELD []
+08:21:03.892 KEY DOWN vk=0xDB scan=0x1A injected
+08:21:03.894 CHAR U+00DF 'ß'
+08:21:03.914 HELD [0xDB]
+08:21:03.915 KEY UP vk=0xDB scan=0x1A injected
+08:21:03.954 HELD []
+08:21:03.975 KEY DOWN vk=0xDE scan=0x28 injected
+08:21:03.977 CHAR U+00E4 'ä'
+08:21:03.997 HELD [0xDE]
+08:21:03.997 KEY UP vk=0xDE scan=0x28 injected
+08:21:04.016 HELD []
+08:21:04.049 KEY DOWN vk=0xBD scan=0x0C injected
+08:21:04.050 CHAR U+002D '-'
+08:21:04.079 HELD [0xBD]
+08:21:04.092 KEY UP vk=0xBD scan=0x0C injected
+08:21:04.108 HELD []
+08:21:04.120 KEY DOWN vk=0x20 scan=0x39 injected
+08:21:04.121 CHAR U+0020 ' '
+08:21:04.134 HELD [0x20]
+08:21:04.142 KEY UP vk=0x20 scan=0x39 injected
+08:21:04.171 HELD []
+08:21:04.214 KEY DOWN vk=0xA0 scan=0x2A injected
+08:21:04.231 KEY DOWN vk=0x48 scan=0x23 injected
+08:21:04.234 CHAR U+0048 'H'
+08:21:04.251 HELD [0x48 0xA0]
+08:21:04.261 KEY UP vk=0x48 scan=0x23 injected
+08:21:04.266 HELD [0xA0]
+08:21:04.285 KEY UP vk=0xA0 scan=0x2A injected
+08:21:04.289 HELD []
+08:21:04.301 KEY DOWN vk=0x45 scan=0x12 injected
+08:21:04.303 CHAR U+0065 'e'
+08:21:04.323 KEY UP vk=0x45 scan=0x12 injected
+08:21:04.390 KEY DOWN vk=0x4C scan=0x26 injected
+08:21:04.391 CHAR U+006C 'l'
+08:21:04.403 HELD [0x4C]
+08:21:04.427 KEY UP vk=0x4C scan=0x26 injected
+08:21:04.452 HELD []
+08:21:04.456 KEY DOWN vk=0x4C scan=0x26 injected
+08:21:04.458 CHAR U+006C 'l'
+08:21:04.473 HELD [0x4C]
+08:21:04.480 KEY UP vk=0x4C scan=0x26 injected
+08:21:04.516 HELD []
+08:21:04.545 KEY DOWN vk=0x4F scan=0x18 injected
+08:21:04.548 CHAR U+006F 'o'
+08:21:04.565 HELD [0x4F]
+08:21:04.567 KEY UP vk=0x4F scan=0x18 injected
+08:21:04.579 HELD []
+
+## Teams controller: typed = 'zyüßä- Hello'
+08:24:06.666 KEY DOWN vk=0x5A scan=0x2C injected
+08:24:06.675 CHAR U+007A 'z'
+08:24:06.694 HELD [0x5A]
+08:24:06.709 KEY UP vk=0x5A scan=0x2C injected
+08:24:06.733 HELD []
+08:24:06.738 KEY DOWN vk=0x59 scan=0x15 injected
+08:24:06.739 CHAR U+0079 'y'
+08:24:06.765 HELD [0x59]
+08:24:06.781 KEY UP vk=0x59 scan=0x15 injected
+08:24:06.795 HELD []
+08:24:06.818 KEY DOWN vk=0xBA scan=0x27 injected
+08:24:06.820 CHAR U+00FC 'ü'
+08:24:06.837 HELD [0xBA]
+08:24:06.846 KEY UP vk=0xBA scan=0x27 injected
+08:24:06.849 HELD []
+08:24:06.901 KEY DOWN vk=0xDB scan=0x1A injected
+08:24:06.903 CHAR U+00DF 'ß'
+08:24:06.919 HELD [0xDB]
+08:24:06.936 KEY UP vk=0xDB scan=0x1A injected
+08:24:06.952 HELD []
+08:24:06.979 KEY DOWN vk=0xDE scan=0x28 injected
+08:24:06.987 CHAR U+00E4 'ä'
+08:24:06.997 KEY UP vk=0xDE scan=0x28 injected
+08:24:07.067 KEY DOWN vk=0xBD scan=0x0C injected
+08:24:07.069 CHAR U+002D '-'
+08:24:07.079 HELD [0xBD]
+08:24:07.092 KEY UP vk=0xBD scan=0x0C injected
+08:24:07.104 HELD []
+08:24:07.135 KEY DOWN vk=0x20 scan=0x39 injected
+08:24:07.137 CHAR U+0020 ' '
+08:24:07.166 HELD [0x20]
+08:24:07.174 KEY UP vk=0x20 scan=0x39 injected
+08:24:07.198 HELD []
+08:24:07.230 KEY DOWN vk=0xA0 scan=0x2A injected
+08:24:07.246 KEY DOWN vk=0x48 scan=0x23 injected
+08:24:07.249 CHAR U+0048 'H'
+08:24:07.266 HELD [0x48 0xA0]
+08:24:07.272 KEY UP vk=0x48 scan=0x23 injected
+08:24:07.286 KEY UP vk=0xA0 scan=0x2A injected
+08:24:07.290 HELD []
+08:24:07.309 KEY DOWN vk=0x45 scan=0x12 injected
+08:24:07.311 CHAR U+0065 'e'
+08:24:07.325 HELD [0x45]
+08:24:07.329 KEY UP vk=0x45 scan=0x12 injected
+08:24:07.354 HELD []
+08:24:07.374 KEY DOWN vk=0x4C scan=0x26 injected
+08:24:07.376 CHAR U+006C 'l'
+08:24:07.389 HELD [0x4C]
+08:24:07.415 KEY UP vk=0x4C scan=0x26 injected
+08:24:07.418 HELD []
+08:24:07.456 KEY DOWN vk=0x4C scan=0x26 injected
+08:24:07.458 CHAR U+006C 'l'
+08:24:07.477 KEY UP vk=0x4C scan=0x26 injected
+08:24:07.549 KEY DOWN vk=0x4F scan=0x18 injected
+08:24:07.550 CHAR U+006F 'o'
+08:24:07.569 KEY UP vk=0x4F scan=0x18 injected

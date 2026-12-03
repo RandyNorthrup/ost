@@ -2325,6 +2325,9 @@ pub mod qobject {
         /// In control: our key (Qt key, native scan code).
         #[qinvokable]
         fn control_key(self: Pin<&mut Backend>, key: i32, scan_code: u32, up: bool, repeat: bool);
+        /// In control, the picture lost the focus: let go of held keys.
+        #[qinvokable]
+        fn control_release_keys(self: Pin<&mut Backend>);
         /// A presenter's mode laid out on a stage (Teams' compositor).
         #[qinvokable]
         fn presenter_layout(

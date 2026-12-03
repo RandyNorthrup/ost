@@ -294,9 +294,16 @@ pub mod keys {
         (0x01..=0xfeu8).find(|vk| evdev_from_vk(*vk) == Some(code))
     }
 
-    /// A Qt key event as a virtual-key code: by the key's position (the
-    /// native scan code is evdev + 8 on Linux), else by Qt's key.
+    /// A Qt key event as a virtual-key code, as a Windows viewer's
+    /// `keyCode` would be: a letter key by the letter the layout puts on
+    /// it (Windows' VK_A…VK_Z follow the layout: QWERTZ's Z key is VK_Z),
+    /// any other key by its position (the native scan code is evdev + 8
+    /// on Linux; digits and punctuation keep their positions' codes as
+    /// Windows' do), else by Qt's key.
     pub fn vk_from_qt(key: i32, native_scan_code: u32) -> Option<u8> {
+        if (0x41..=0x5a).contains(&key) {
+            return Some(key as u8);
+        }
         if native_scan_code > 8
             && let Some(vk) = vk_from_evdev(native_scan_code as i32 - 8)
         {
@@ -353,6 +360,59 @@ pub mod keys {
             0x28 => 0x39,
             0x29 => 0x30,
             _ => return None,
+        })
+    }
+}
+
+/// The sharer's side of input (the RemoteDesktop injector,
+/// `remote_input`): kept here, without the portal, so it's tested
+/// everywhere.
+pub mod inject {
+    /// Where a controller's 0…65535 position lands on a stream of `size`
+    /// (logical pixels): the picture's far edge is its last pixel.
+    pub fn position(x: u16, y: u16, size: (f64, f64)) -> (f64, f64) {
+        let at = |v: u16, len: f64| (v as f64 / 65535.0 * len).min((len - 1.0).max(0.0));
+        (at(x, size.0), at(y, size.1))
+    }
+
+    /// Whether a key event goes to the desktop: a press of a key already
+    /// held is the controller's own key repeat, which the desktop does by
+    /// itself for a held key (Wayland repeats in the app); passing it on
+    /// would type the key twice as often.
+    pub fn forward_key(held: &[i32], code: i32, up: bool) -> bool {
+        up || !held.contains(&code)
+    }
+
+    /// How a controller's wheel notch is played on this desktop.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Scroll {
+        /// The portal's discrete steps (positive: down).
+        Discrete(i32),
+        /// The portal's smooth scroll, `dy` as the desktop takes it.
+        Smooth(f64),
+    }
+
+    /// KDE's portal (Plasma 6.6, measured on linuxlt 2026-12-03 against
+    /// a real wheel): a discrete step scrolls a fraction of a line (three
+    /// notches moved one line where a real wheel moves twelve), and a
+    /// smooth scroll goes down for a negative `dy`, 15 units scrolling six
+    /// lines where a wheel click scrolls four: a click is 10 units down.
+    pub const KDE_WHEEL_CLICK: f64 = -10.0;
+
+    /// The controller's wheel (`±120` a notch, up positive) for this
+    /// desktop (`XDG_CURRENT_DESKTOP`): on KDE a notch is a smooth scroll
+    /// of a wheel click's size; elsewhere (GNOME and others) discrete
+    /// steps.
+    pub fn scroll(wheel: i8, desktop: &str) -> Option<Scroll> {
+        let steps = -(wheel as i32) / 120;
+        if steps == 0 {
+            return None;
+        }
+        let kde = desktop.split(':').any(|d| d.eq_ignore_ascii_case("KDE"));
+        Some(if kde {
+            Scroll::Smooth(steps as f64 * KDE_WHEEL_CLICK)
+        } else {
+            Scroll::Discrete(steps)
         })
     }
 }
@@ -604,10 +664,11 @@ impl Session {
         out
     }
 
-    /// Sharer: Take back. Viewer: Stop control.
+    /// Sharer: Take back (also before the controller's Ack, as when our
+    /// desktop refuses to let them in). Viewer: Stop control.
     pub fn terminate(&mut self, now: Instant) -> Vec<Out> {
         match (self.role, self.state) {
-            (Role::Sharer, State::RemoteControlling) => {
+            (Role::Sharer, State::RemoteControlling | State::WaitingForControlAck) => {
                 let Some(c) = self.controller else {
                     return Vec::new();
                 };
@@ -699,6 +760,12 @@ impl Session {
                     });
                 }
                 State::LocalControlling => {
+                    // Tell the sharer too (no Ack awaited: we're gone),
+                    // or it would keep showing us in control.
+                    out.push(Out::Send {
+                        to: s,
+                        message: Message::new(action::TERMINATE_NO_ACK, reason::VIEWER_TERMINATED),
+                    });
                     out.push(Out::ControlChanged {
                         in_control: false,
                         controller: None,
@@ -1058,6 +1125,64 @@ impl Session {
         }
         out
     }
+
+    /// The data channel closed (the network dropped, the call moved):
+    /// nothing more can be said to anyone, so whatever was in progress
+    /// ends here (Teams' DataChannelError). The sharer stops taking input
+    /// and lets go of held keys; the viewer's Take control goes back.
+    pub fn channel_lost(&mut self) -> Vec<Out> {
+        let mut out = Vec::new();
+        match self.role {
+            Role::Sharer => {
+                if let Some((from, _)) = self.request.take() {
+                    out.push(Out::RequestWithdrawn { from });
+                }
+                if let Some(c) = self.controller.filter(|_| {
+                    matches!(
+                        self.state,
+                        State::RemoteControlling | State::WaitingForControlAck
+                    )
+                }) {
+                    out.push(Out::ControlChanged {
+                        in_control: false,
+                        controller: Some(c),
+                        reason: reason::DATA_CHANNEL_ERROR,
+                    });
+                }
+                self.reset();
+                if !self.viewers.is_empty() {
+                    self.viewers.clear();
+                    out.push(Out::Controllable(Vec::new()));
+                }
+            }
+            Role::Viewer => {
+                match self.state {
+                    State::RequestSent => out.push(Out::RequestFailed {
+                        reason: reason::DATA_CHANNEL_ERROR,
+                    }),
+                    State::LocalControlling => out.push(Out::ControlChanged {
+                        in_control: false,
+                        controller: None,
+                        reason: reason::DATA_CHANNEL_ERROR,
+                    }),
+                    _ => {}
+                }
+                if self.capable {
+                    out.push(Out::Capable {
+                        capable: false,
+                        denied_by_sharer: false,
+                    });
+                }
+                self.reset();
+                self.role = Role::None;
+                self.sharer = None;
+                self.handshake = None;
+                self.capable = false;
+            }
+            Role::None => {}
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -1160,6 +1285,64 @@ mod tests {
         assert_eq!(vk_from_qt(0x41, 0), Some(b'A'));
         assert_eq!(vk_from_qt(0x0100_0004, 0), Some(0x0d));
         assert_eq!(vk_from_qt(0x21, 0), Some(b'1'), "Shift+1 is the 1 key");
+    }
+
+    /// Every key the injector knows maps back to a virtual key that maps
+    /// to the same evdev code, and no two evdev codes share a key.
+    #[test]
+    fn the_key_tables_round_trip() {
+        use keys::*;
+        let mut seen = std::collections::HashMap::new();
+        for vk in 0x01..=0xfeu8 {
+            if let Some(code) = evdev_from_vk(vk) {
+                let back = vk_from_evdev(code).expect("maps back");
+                assert_eq!(evdev_from_vk(back), Some(code), "vk {vk:#x}");
+                seen.entry(code).or_insert(vk);
+            }
+        }
+        // Letters, digits, F1–F12, the editing and arrow keys, modifiers,
+        // the numeric keypad and the US punctuation keys.
+        assert!(
+            seen.len() >= 26 + 10 + 12 + 14 + 8 + 15 + 11,
+            "{}",
+            seen.len()
+        );
+        for vk in (b'A'..=b'Z').chain(b'0'..=b'9').chain(0x70..=0x7b) {
+            assert!(evdev_from_vk(vk).is_some(), "vk {vk:#x}");
+        }
+    }
+
+    /// A viewer's keys come out as Windows' keyCode: letters by the
+    /// layout's letter (QWERTZ, AZERTY), the rest by position.
+    #[test]
+    fn viewer_keys_follow_the_layout_like_windows() {
+        use keys::vk_from_qt;
+        // QWERTZ: the key at QWERTY's Y types Z; Windows sends VK_Z.
+        assert_eq!(vk_from_qt(0x5a, 21 + 8), Some(b'Z'));
+        // AZERTY: the key at QWERTY's Q types A; VK_A.
+        assert_eq!(vk_from_qt(0x41, 16 + 8), Some(b'A'));
+        // AZERTY's top row: & on the 1 key is VK_1, by position.
+        assert_eq!(vk_from_qt(0x26, 2 + 8), Some(b'1'));
+        // Cyrillic letters have no VK of their own: the key's position.
+        assert_eq!(vk_from_qt(0x0444, 30 + 8), Some(b'A'));
+        // Ctrl+C and Shift+A are still the letter.
+        assert_eq!(vk_from_qt(0x43, 46 + 8), Some(b'C'));
+        // Modifiers, Enter, arrows, F5, Meta (Win), keypad by position.
+        for (scan, vk) in [
+            (42, 0x10),
+            (29, 0x11),
+            (56, 0x12),
+            (28, 0x0d),
+            (105, 0x25),
+            (63, 0x74),
+            (125, 0x5b),
+            (79, 0x61),
+        ] {
+            assert_eq!(vk_from_qt(0, scan + 8), Some(vk), "scan {scan}");
+        }
+        // Non-ASCII typed by a layout (é on its own key) goes as its key.
+        assert_eq!(vk_from_qt(0xe9, 3 + 8), Some(b'2'));
+        assert_eq!(vk_from_qt(0xe9, 0), None, "no key, no position");
     }
 
     #[test]
@@ -1316,6 +1499,231 @@ mod tests {
         assert_eq!(sharer.controller(), None);
     }
 
+    /// Viewer A and viewer B both watch; the sharer gives A control, then
+    /// B: A is told it's over (TerminateNoAck) before B is given it, and
+    /// only the one in control moves the screen.
+    #[test]
+    fn handing_control_from_one_viewer_to_another() {
+        let now = Instant::now();
+        let (mut sharer, mut a, mut b) = (Session::new(), Session::new(), Session::new());
+        sharer.start_sharing(true);
+        for (v, id) in [(&mut a, 20), (&mut b, 21)] {
+            let hello = v.start_viewing(10, now);
+            let back = deliver(&hello, id, 10, &mut sharer, now);
+            deliver(&back, 10, id, v, now);
+        }
+        let ack = deliver(&sharer.give(20, now), 10, 20, &mut a, now);
+        deliver(&ack, 20, 10, &mut sharer, now);
+        assert!(sharer.takes_input_from(20));
+
+        let hand = sharer.give(21, now);
+        let changed: Vec<_> = hand
+            .iter()
+            .filter(|o| matches!(o, Out::ControlChanged { .. }))
+            .collect();
+        assert_eq!(
+            changed,
+            vec![&Out::ControlChanged {
+                in_control: false,
+                controller: Some(20),
+                reason: reason::SHARER_TERMINATED
+            }]
+        );
+        assert_eq!(
+            sends(&hand),
+            vec![
+                (20, action::TERMINATE_NO_ACK, reason::SHARER_TERMINATED),
+                (21, action::GIVE_CONTROL, 0)
+            ]
+        );
+        assert!(
+            !sharer.takes_input_from(20) && !sharer.takes_input_from(21),
+            "nobody until B acks"
+        );
+        let at_a = deliver(&hand, 10, 20, &mut a, now);
+        assert!(at_a.contains(&Out::ControlChanged {
+            in_control: false,
+            controller: None,
+            reason: reason::SHARER_TERMINATED
+        }));
+        assert!(sends(&at_a).is_empty(), "no Ack for a TerminateNoAck");
+        let ack = deliver(&hand, 10, 21, &mut b, now);
+        let done = deliver(&ack, 21, 10, &mut sharer, now);
+        assert!(done.contains(&Out::ControlChanged {
+            in_control: true,
+            controller: Some(21),
+            reason: 0
+        }));
+        assert!(sharer.takes_input_from(21) && !sharer.takes_input_from(20));
+        // A's late Stop control changes nothing for B.
+        let late = Message::new(action::TERMINATE, reason::VIEWER_TERMINATED);
+        let out = sharer.receive(20, &late, now);
+        assert!(!out.iter().any(|o| matches!(o, Out::ControlChanged { .. })));
+        assert!(sharer.takes_input_from(21));
+    }
+
+    /// The sharer can end control before the controller's Ack arrives
+    /// (its desktop refused to let them in); the late Ack doesn't
+    /// restart it.
+    #[test]
+    fn take_back_before_the_ack() {
+        let now = Instant::now();
+        let (mut sharer, mut viewer) = (Session::new(), Session::new());
+        sharer.start_sharing(true);
+        viewer.start_viewing(10, now);
+        let give = sharer.give(20, now);
+        let end = sharer.terminate(now);
+        assert_eq!(
+            sends(&end),
+            vec![(20, action::TERMINATE, reason::SHARER_TERMINATED)]
+        );
+        assert!(end.contains(&Out::ControlChanged {
+            in_control: false,
+            controller: Some(20),
+            reason: reason::SHARER_TERMINATED
+        }));
+        // The viewer took the give, acked; then the terminate came.
+        let ack = deliver(&give, 10, 20, &mut viewer, now);
+        assert!(deliver(&ack, 20, 10, &mut sharer, now).is_empty());
+        assert_eq!(sharer.state(), State::None);
+        assert!(!sharer.takes_input_from(20));
+        let at_viewer = deliver(&end, 10, 20, &mut viewer, now);
+        assert_eq!(viewer.state(), State::None);
+        assert!(at_viewer.contains(&Out::ControlChanged {
+            in_control: false,
+            controller: None,
+            reason: reason::SHARER_TERMINATED
+        }));
+    }
+
+    /// A viewer that stops watching while in control says so; the sharer
+    /// stops taking its input at once.
+    #[test]
+    fn a_viewer_leaving_the_share_mid_control_tells_the_sharer() {
+        let now = Instant::now();
+        let (mut sharer, mut viewer) = (Session::new(), Session::new());
+        sharer.start_sharing(true);
+        viewer.start_viewing(10, now);
+        let ack = deliver(&sharer.give(20, now), 10, 20, &mut viewer, now);
+        deliver(&ack, 20, 10, &mut sharer, now);
+        let gone = viewer.stop_viewing();
+        assert_eq!(
+            sends(&gone),
+            vec![(10, action::TERMINATE_NO_ACK, reason::VIEWER_TERMINATED)]
+        );
+        let at_sharer = deliver(&gone, 20, 10, &mut sharer, now);
+        assert_eq!(
+            at_sharer,
+            vec![Out::ControlChanged {
+                in_control: false,
+                controller: Some(20),
+                reason: reason::VIEWER_TERMINATED
+            }]
+        );
+        assert!(!sharer.takes_input_from(20));
+    }
+
+    /// The sharer stops sharing mid-control: its controller is out, and a
+    /// pending request is refused.
+    #[test]
+    fn sharing_stops_mid_control() {
+        let now = Instant::now();
+        let (mut sharer, mut a, mut b) = (Session::new(), Session::new(), Session::new());
+        sharer.start_sharing(true);
+        a.start_viewing(10, now);
+        b.start_viewing(10, now);
+        let ack = deliver(&sharer.give(20, now), 10, 20, &mut a, now);
+        deliver(&ack, 20, 10, &mut sharer, now);
+        deliver(&b.request(now), 21, 10, &mut sharer, now);
+        let out = sharer.stop_sharing();
+        assert!(out.contains(&Out::ControlChanged {
+            in_control: false,
+            controller: Some(20),
+            reason: reason::SHARER_TERMINATED
+        }));
+        assert_eq!(
+            sends(&out),
+            vec![(21, action::REJECT_REQUEST, reason::SHARER_TERMINATED)]
+        );
+        assert_eq!(sharer.role(), Role::None);
+        assert!(!sharer.takes_input_from(20));
+        // B's request fails; A finds out when the share leaves its roster.
+        assert!(
+            deliver(&out, 10, 21, &mut b, now).contains(&Out::RequestFailed {
+                reason: reason::SHARER_TERMINATED
+            })
+        );
+        assert!(a.left(&[10]).contains(&Out::ControlChanged {
+            in_control: false,
+            controller: None,
+            reason: reason::VIEWER_TERMINATED
+        }));
+    }
+
+    /// The data channel closing mid-control ends it on both sides (the
+    /// sharer's injector stops; the viewer's Take control goes back).
+    #[test]
+    fn the_data_channel_closing_ends_control() {
+        let now = Instant::now();
+        let (mut sharer, mut viewer) = (Session::new(), Session::new());
+        sharer.start_sharing(true);
+        let hello = viewer.start_viewing(10, now);
+        let back = deliver(&hello, 20, 10, &mut sharer, now);
+        deliver(&back, 10, 20, &mut viewer, now);
+        let ack = deliver(&sharer.give(20, now), 10, 20, &mut viewer, now);
+        deliver(&ack, 20, 10, &mut sharer, now);
+        let s = sharer.channel_lost();
+        assert!(s.contains(&Out::ControlChanged {
+            in_control: false,
+            controller: Some(20),
+            reason: reason::DATA_CHANNEL_ERROR
+        }));
+        assert!(s.contains(&Out::Controllable(vec![])));
+        assert!(sends(&s).is_empty());
+        assert!(!sharer.takes_input_from(20));
+        let v = viewer.channel_lost();
+        assert!(v.contains(&Out::ControlChanged {
+            in_control: false,
+            controller: None,
+            reason: reason::DATA_CHANNEL_ERROR
+        }));
+        assert!(v.contains(&Out::Capable {
+            capable: false,
+            denied_by_sharer: false
+        }));
+        assert_eq!(viewer.controlled_sharer(), None);
+        // A request in flight fails.
+        let mut asking = Session::new();
+        asking.start_viewing(10, now);
+        asking.request(now);
+        assert_eq!(
+            asking.channel_lost(),
+            vec![Out::RequestFailed {
+                reason: reason::DATA_CHANNEL_ERROR
+            }]
+        );
+    }
+
+    /// Input is taken only from the controller, and only once it acked.
+    #[test]
+    fn input_only_from_the_acked_controller() {
+        let now = Instant::now();
+        let (mut sharer, mut viewer) = (Session::new(), Session::new());
+        sharer.start_sharing(true);
+        viewer.start_viewing(10, now);
+        let req = viewer.request(now);
+        deliver(&req, 20, 10, &mut sharer, now);
+        assert!(!sharer.takes_input_from(20), "asked, not given");
+        let acc = sharer.accept(now);
+        assert!(!sharer.takes_input_from(20), "accepted, not acked");
+        let ack = deliver(&acc, 10, 20, &mut viewer, now);
+        deliver(&ack, 20, 10, &mut sharer, now);
+        assert!(sharer.takes_input_from(20));
+        assert!(!sharer.takes_input_from(21), "another participant");
+        sharer.terminate(now);
+        assert!(!sharer.takes_input_from(20), "after take back");
+    }
+
     /// Only the sharer we watch can give us control or end it; another
     /// participant's GIVE_CONTROL or TERMINATE changes nothing.
     #[test]
@@ -1344,5 +1752,47 @@ mod tests {
         let accept = Message::new(action::ACCEPT_REQUEST, reason::NONE);
         assert!(asking.receive(30, &accept, now).is_empty());
         assert_eq!(asking.state(), State::RequestSent);
+    }
+
+    #[test]
+    fn positions_land_inside_the_stream() {
+        let size = (1920.0, 1080.0);
+        assert_eq!(inject::position(0, 0, size), (0.0, 0.0));
+        assert_eq!(inject::position(65535, 65535, size), (1919.0, 1079.0));
+        let (x, y) = inject::position(32768, 32768, size);
+        assert!((x - 960.0).abs() < 0.1 && (y - 540.0).abs() < 0.1);
+        // A scaled screen's stream is in logical pixels (2560x1440 at
+        // 150 %: 1707x960): the same fractions.
+        let (x, y) = inject::position(16384, 49151, (1707.0, 960.0));
+        assert!(
+            (x - 426.75).abs() < 0.1 && (y - 720.0).abs() < 0.1,
+            "{x} {y}"
+        );
+    }
+
+    #[test]
+    fn wheel_notches_scroll_like_a_wheel_click() {
+        use inject::{Scroll, WHEEL_CLICK_AXIS, scroll};
+        // Teams: +120 is a notch up; the portal scrolls down for positive.
+        assert_eq!(scroll(120, "GNOME"), Some(Scroll::Discrete(-1)));
+        assert_eq!(scroll(-120, "GNOME"), Some(Scroll::Discrete(1)));
+        assert_eq!(scroll(-120, "KDE"), Some(Scroll::Smooth(WHEEL_CLICK_AXIS)));
+        assert_eq!(
+            scroll(120, "ubuntu:KDE"),
+            Some(Scroll::Smooth(-WHEEL_CLICK_AXIS))
+        );
+        assert_eq!(scroll(0, "KDE"), None, "no notch, nothing played");
+    }
+
+    #[test]
+    fn a_held_keys_repeats_are_left_to_the_desktop() {
+        let held = vec![30];
+        assert!(inject::forward_key(&[], 30, false), "first press");
+        assert!(
+            !inject::forward_key(&held, 30, false),
+            "repeat of a held key"
+        );
+        assert!(inject::forward_key(&held, 30, true), "release");
+        assert!(inject::forward_key(&held, 31, false), "another key");
     }
 }

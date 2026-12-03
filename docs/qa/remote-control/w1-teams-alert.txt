@@ -1,0 +1,10 @@
+Teams desktop (testpc2, OST Test 2) request alert, read through UI Automation, 2026-12-03 06:5x UTC:
+WINDOW Secure Coast Network Solutions | ost-test2@scnetsolutions.com | Microsoft Teams 660,70,280,92
+Text  "Presenter mode"
+Text  "OST Test 3 is requesting control."
+Button "Deny"
+Button "Give control"
+
+While someone has control, Teams sharing toolbar (expanded): Turn camera on, Unmute mic, Take back (give-control-button), Share sound, Optimize, Layout, Annotate, More, Stop sharing, Pin toolbar.
+Give control popover: "Give control of your screen to" [OST Test 1] [OST Test 3 Organizer].
+Teams excludes its toolbar and alerts from screen capture (WDA), so these come from UI Automation, not screenshots.

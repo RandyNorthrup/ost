@@ -1,0 +1,66 @@
+RC PROBE (QML) on the OST sharer (linuxlt, KDE Plasma 6.6 Wayland, 1920x1080), sharer clock (UTC), logical pixels.
+
+## O1 targets, OST controller (100 %)
+09:03:07.355 TARGET TL button 1 at 19,18 centre 20,20 off -1,-2
+09:03:08.103 TARGET TR button 1 at 1899,18 centre 1900,20 off -1,-2
+09:03:08.901 TARGET C button 1 at 960,538 centre 960,540 off 0,-2
+09:03:09.746 TARGET BR button 1 at 1899,1060 centre 1900,1060 off -1,0
+09:03:10.539 TARGET BL button 1 at 19,1060 centre 20,1060 off -1,0
+
+## O1 double-click (selects 'gamma'), right-click, Esc, drag-select
+09:03:11.601 SELECTION len 5 'gamma'
+09:03:11.665 DOUBLECLICK
+09:03:11.666 SELECTION len 5 'gamma'
+09:03:12.877 RIGHTCLICK
+09:03:13.884 KEY DOWN key 0x1000000 scan 9 text '' mods 0x0 held [16777216]
+09:03:13.906 KEY UP key 0x1000000 scan 9 held []
+09:03:15.081 SELECTION len 18 'line 5 alpha beta '
+09:03:15.082 SELECTION len 18 'line 5 alpha beta '
+
+## O1 typing, OST controller: 'OST 469 on Linux: Hello Worl'
+
+## O1 held x for 2 s: 52 presses (the sharer's own key repeat; the controller's repeats aren't replayed)
+09:03:32.873 KEY UP key 0x58 scan 53 held []
+
+## O1 take back (09:06:13.9) while the controller holds Shift+K; then local typing on the sharer is lowercase with no K repeat (the injector let go of both)
+09:06:01.035 KEY DOWN key 0x1000020 scan 50 text '' mods 0x2000000 held [16777248]
+09:06:01.073 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 held [75 16777248]
+09:06:01.685 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.685 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.727 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.728 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.767 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.767 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.807 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.807 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.848 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.848 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.887 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.887 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.926 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.927 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:01.966 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:01.967 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:06:13.536 KEY UP key 0x4b scan 45 repeat held [75 16777248]
+09:06:13.537 KEY DOWN key 0x4b scan 45 text 'K' mods 0x2000000 repeat held [75 16777248]
+09:07:10.396 PRESS button 1 at 700,600
+09:07:10.434 RELEASE button 1 at 700,600
+09:07:11.471 KEY DOWN key 0x41 scan 38 text 'a' mods 0x0 held [65 75 16777248]
+09:07:11.529 KEY UP key 0x41 scan 38 held [75 16777248]
+09:07:11.618 KEY DOWN key 0x42 scan 56 text 'b' mods 0x0 held [66 75 16777248]
+09:07:11.668 KEY UP key 0x42 scan 56 held [75 16777248]
+
+## O2 Teams controller: targets
+09:11:02.978 TARGET TL button 1 at 21,20 centre 20,20 off 1,0
+09:11:03.211 TARGET TR button 1 at 1897,20 centre 1900,20 off -3,0
+09:11:03.748 TARGET C button 1 at 959,540 centre 960,540 off -1,0
+09:11:04.101 TARGET BR button 1 at 1897,1057 centre 1900,1060 off -3,-3
+09:11:04.890 TARGET BL button 1 at 21,1057 centre 20,1060 off 1,-3
+## O2 Teams controller typing: '\x01Teams on OST: Hello 123 !@#'
+
+## O5 targets on the 150 % screen (logical 1280x720)
+09:16:14.507 TARGET TL button 1 at 20,18 centre 20,20 off 0,-2
+09:16:15.284 TARGET TR button 1 at 1260,18 centre 1260,20 off 0,-2
+09:16:16.097 TARGET C button 1 at 640,358 centre 640,360 off 0,-2
+09:16:16.916 TARGET BR button 1 at 1260,699 centre 1260,700 off 0,-1
+09:16:17.735 TARGET BL button 1 at 20,699 centre 20,700 off 0,-1

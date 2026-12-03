@@ -1,0 +1,19 @@
+2026-12-03T07:55:43.385871Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T07:55:43.386791Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T07:55:43.392590Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T07:56:25.606397Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T07:56:25.608116Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T08:00:10.425633Z teams_cli::calling::meeting_media: screen control received source=1065 action=3 reason=0
+2026-12-03T08:00:10.426312Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:00:10.427877Z ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T08:03:22.080784Z ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T08:03:22.114773Z teams_cli::calling::meeting_media: screen control sent to=1065 action=7 reason=6
+2026-12-03T08:03:22.115035Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":6,"type":"changed"}
+2026-12-03T08:03:22.842060Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-03T08:25:31.052330Z teams_cli::calling::meeting_media: screen control received source=1065 action=6 reason=0
+2026-12-03T08:25:31.053720Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T08:25:31.079848Z ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T08:27:48.085390Z ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T08:27:48.085556Z teams_cli::calling::meeting_media: screen control sent to=1065 action=7 reason=6
+2026-12-03T08:27:48.085802Z teams_cli::calling::meeting_media: screen control body={"controller":null,"inControl":false,"reason":6,"type":"changed"}
+2026-12-03T08:27:52.014618Z ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6

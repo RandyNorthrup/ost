@@ -1,0 +1,45 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W7: clicks aimed at the centres of the five targets.
+
+## Window share, OST controller
+07:32:13.211 TARGET TL Left at 68,90 centre 68,91 off 0,-1
+07:32:13.922 TARGET TR Left at 1111,90 centre 1112,91 off -1,-1
+07:32:14.622 TARGET C Left at 589,411 centre 590,411 off -1,0
+07:32:15.303 TARGET BR Left at 1111,732 centre 1112,732 off -1,0
+07:32:16.003 TARGET BL Left at 68,732 centre 68,732 off 0,0
+
+## Window share, Teams controller
+07:23:35.214 TARGET TL Left at 68,90 centre 68,91 off 0,-1
+07:23:35.443 TARGET TR Left at 1110,90 centre 1112,91 off -2,-1
+07:23:36.113 TARGET C Left at 589,411 centre 590,411 off -1,0
+07:23:36.789 TARGET BR Left at 1110,733 centre 1112,732 off -2,1
+07:23:37.470 TARGET BL Left at 68,733 centre 68,732 off 0,1
+
+## Full screen DISPLAY4 (x 1600..3519), OST controller at 100 %
+08:10:37.391 TARGET TL Left at 1619,18 centre 1620,20 off -1,-2
+08:10:37.842 TARGET TR Left at 3499,18 centre 3500,20 off -1,-2
+08:10:38.623 TARGET C Left at 2558,537 centre 2560,540 off -2,-3
+08:10:39.452 TARGET BR Left at 3499,1057 centre 3500,1060 off -1,-3
+08:10:40.292 TARGET BL Left at 1619,1057 centre 1620,1060 off -1,-3
+
+## ... at 125 %
+08:11:18.801 TARGET TL Left at 1619,18 centre 1620,20 off -1,-2
+08:11:19.581 TARGET TR Left at 3499,18 centre 3500,20 off -1,-2
+08:11:20.399 TARGET C Left at 2558,537 centre 2560,540 off -2,-3
+08:11:21.219 TARGET BR Left at 3499,1057 centre 3500,1060 off -1,-3
+08:11:21.981 TARGET BL Left at 1619,1057 centre 1620,1060 off -1,-3
+
+## ... at 150 %
+08:11:51.021 TARGET TL Left at 1619,18 centre 1620,20 off -1,-2
+08:11:51.800 TARGET TR Left at 3499,18 centre 3500,20 off -1,-2
+08:11:52.599 TARGET C Left at 2558,537 centre 2560,540 off -2,-3
+08:11:53.459 TARGET BR Left at 3499,1057 centre 3500,1060 off -1,-3
+08:11:54.252 TARGET BL Left at 1619,1057 centre 1620,1060 off -1,-3
+
+## Full screen DISPLAY4 at 150 %, Teams controller
+08:13:23.380 TARGET TL Left at 1621,20 centre 1620,20 off 1,0
+08:13:24.133 TARGET TR Left at 3496,20 centre 3500,20 off -4,0
+08:13:24.902 TARGET C Left at 2559,537 centre 2560,540 off -1,-3
+08:13:25.714 TARGET BR Left at 3496,1054 centre 3500,1060 off -4,-6
+08:13:26.491 TARGET BL Left at 1621,1054 centre 1620,1060 off 1,-6
