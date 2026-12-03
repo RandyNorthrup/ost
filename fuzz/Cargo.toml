@@ -30,6 +30,7 @@ libfuzzer-sys = "0.4"
 teams-cli = { path = "..", features = ["fuzzing"] }
 serde_json = "1"
 base64 = "0.23"
+getrandom = "0.4"
 flate2 = { version = "1", features = ["zlib-rs"], default-features = false }
 
 [lib]
