@@ -470,6 +470,10 @@ fn main() {
     }
     // Teams' App language: its text, direction and culture, before any QML.
     backend::install_app_language();
+    // The chat list's requests start now, while the window is made.
+    if !args.iter().any(|a| a == "--room") {
+        backend::prefetch_overview();
+    }
     // OST_QML_DEBUG=1 (development, test-harness builds only): QML
     // debugging services for qmlprofiler, before the engine is made.
     #[cfg(feature = "test-harness")]
