@@ -767,6 +767,10 @@ struct KeptNames {
 
 /// How old a kept profile may be and still name a chat at start.
 const KEPT_PROFILES_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+/// When each profile loaded from disk was read (seconds since the epoch),
+/// until it is read again: saving keeps that time, not the start's.
+static KEPT_PROFILE_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
 
 fn kept_names_path() -> Option<std::path::PathBuf> {
     crate::config::Config::config_dir()
@@ -798,9 +802,14 @@ fn load_kept_names(path: &std::path::Path, me: &str) {
     {
         let mut cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
         let cache = cache.get_or_insert_with(Default::default);
+        let mut read_at = KEPT_PROFILE_READ.lock().unwrap_or_else(|e| e.into_inner());
+        let read_at = read_at.get_or_insert_with(Default::default);
         for (mri, (read, p)) in kept.people {
-            if now.saturating_sub(read) <= KEPT_PROFILES_MAX_AGE.as_secs() {
-                cache.entry(mri).or_insert((at, p));
+            if now.saturating_sub(read) <= KEPT_PROFILES_MAX_AGE.as_secs()
+                && !cache.contains_key(&mri)
+            {
+                read_at.insert(mri.clone(), read);
+                cache.insert(mri, (at, p));
             }
         }
     }
@@ -829,10 +838,15 @@ fn save_kept_names(path: &std::path::Path, me: &str, chats: &[(String, String)])
     let now = unix_now();
     {
         let profiles = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+        let read_at = KEPT_PROFILE_READ.lock().unwrap_or_else(|e| e.into_inner());
         for mri in kept.chats.values().flat_map(|(_, m)| m) {
             let mri = mri.to_ascii_lowercase();
             if let Some((at, p)) = profiles.as_ref().and_then(|c| c.get(&mri)) {
-                let read = now.saturating_sub(at.elapsed().as_secs());
+                // (A profile from disk keeps its own read time.)
+                let read = read_at
+                    .as_ref()
+                    .and_then(|r| r.get(&mri).copied())
+                    .unwrap_or_else(|| now.saturating_sub(at.elapsed().as_secs()));
                 kept.people.insert(mri, (read, p.clone()));
             }
         }
@@ -913,6 +927,13 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) -> bool {
                         given: s("givenName"),
                         surname: s("surname"),
                     };
+                    if let Some(r) = KEPT_PROFILE_READ
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .as_mut()
+                    {
+                        r.remove(&mri);
+                    }
                     cache.insert(mri, (std::time::Instant::now(), person));
                 }
                 // (People it doesn't know, such as deleted accounts, aren't
@@ -3241,6 +3262,17 @@ mod name_cache_tests {
         assert_eq!(known_person_name(who).as_deref(), Some("Kept Person"));
         // (Its roster version comes back too: a changed roster reads again.)
         assert_eq!(TITLE_MEMBERS.lock().unwrap().as_ref().unwrap()[chat].0, "7");
+        // A profile from disk keeps its own read time when saved again (a
+        // six-day-old one isn't made fresh by the save).
+        let old_read = unix_now() - 6 * 24 * 3600;
+        let mut kept: KeptNames = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        kept.people.get_mut(who).unwrap().0 = old_read;
+        std::fs::write(&path, serde_json::to_vec(&kept).unwrap()).unwrap();
+        TITLE_PROFILES.lock().unwrap().as_mut().unwrap().remove(who);
+        load_kept_names(&path, me);
+        save_kept_names(&path, me, &[(chat.to_string(), "7".to_string())]);
+        let again: KeptNames = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(again.people[who].0, old_read);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

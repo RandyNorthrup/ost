@@ -650,8 +650,12 @@ Item {
                 const open = w.kBackend.currentChatId
                 perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
                     perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
-                    perf.steps = perf.arg("--perf-suite", "chats,channel").split(",").filter(s => s.length > 0)
-                    perf.next()
+                    // (The steps pick their chats from the service's list, not
+                    // the one kept from the last run: once signed in.)
+                    perf.waitFor(() => w.kBackend.signedIn, 120000, () => {
+                        perf.steps = perf.arg("--perf-suite", "chats,channel").split(",").filter(s => s.length > 0)
+                        perf.next()
+                    })
                 })
             })
         }

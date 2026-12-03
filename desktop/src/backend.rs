@@ -10438,9 +10438,7 @@ static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mu
 /// overview loads (TASK-0491). The file names whose list it is (your MRI):
 /// another account's isn't shown.
 fn kept_chat_list_path() -> Option<std::path::PathBuf> {
-    teams_cli::config::Config::config_dir()
-        .ok()
-        .map(|d| d.join("chat-list.json"))
+    teams_cli::config::kept_chat_list_path()
 }
 
 /// This profile's own MRI (lowercase), from its config.
@@ -15752,11 +15750,8 @@ impl qobject::Backend {
         forget_kept_listings_everywhere();
         // So do the timelines kept on disk (TASK-0493).
         crate::timeline_cache::clear();
-        // (The group chats' kept names go with the account.)
-        teams_cli::api::forget_kept_names();
-        if let Some(path) = kept_chat_list_path() {
-            let _ = std::fs::remove_file(path);
-        }
+        // (The kept chat list and group chats' names went with the sign-in:
+        // teams_cli::auth::sign_out.)
         // Other accounts stay signed in, as Teams: this account's window
         // closes (an added account's profile is removed once it has; the
         // first account's web storage goes at its next start).

@@ -1114,6 +1114,13 @@ fn clear_stored_sign_in() -> Result<()> {
         config.save()
     });
     forget_session_tokens();
+    // What the desktop keeps of the account for its next start (the chat
+    // list and group chats' names) goes with the sign-in, from the CLI's
+    // logout too.
+    crate::api::chat::forget_kept_names();
+    if let Some(path) = crate::config::kept_chat_list_path() {
+        let _ = std::fs::remove_file(path);
+    }
     cleared
 }
 
