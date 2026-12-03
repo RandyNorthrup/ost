@@ -563,6 +563,8 @@ async function main() {
   }
   if (cmd === 'testcall') { // start the echo-bot test call and return once connected
     const { pc, t1 } = await startTestCall(c); pc.close();
+    // (A call that never connected: no call to sample, so the wrappers stop.)
+    if (!t1) { c.close(); throw new Error('testcall: the call never connected'); }
     console.log('connected=' + t1); c.close(); return;
   }
   if (cmd === 'hangup') { await hangupAll(); await neutral(c).catch(() => {}); c.close(); return; }

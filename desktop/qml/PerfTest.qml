@@ -52,7 +52,8 @@ import QtQuick
 //   chats20   open 20 chats 1.5 s apart, then chats20_done (RAM sampling)
 //   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
 //             later idle_end (RAM and CPU sampling)
-// --perf-startup: only qml_ready and first_frame, then quit (CI guard; no
+// --perf-startup: only qml_ready and first_frame (or "first_frame timeout"
+// at --perf-startup-deadline), then quit (CI guard; no
 // sign-in needed). Quits at the end unless --perf-stay. Nothing is changed
 // except by send (deleted again) and seed300/unseed300.
 Item {
@@ -248,9 +249,14 @@ Item {
             if (passes >= 10) {
                 const f = frameLog
                 frameLog = null
-                log("chatlist_scroll_p50", quantile(f, 0.5), "frames", f.length, "px", Math.round(bottom - top))
-                log("chatlist_scroll_p90", quantile(f, 0.9))
-                log("chatlist_scroll_jank", f.length ? Math.round(1000 * f.filter(x => x > 25).length / f.length) / 10 : -1)
+                // No frames (an unexposed window): nothing was measured.
+                if (f.length < 2) {
+                    log("chatlist_scroll_p50 noframes")
+                } else {
+                    log("chatlist_scroll_p50", quantile(f, 0.5), "frames", f.length, "px", Math.round(bottom - top))
+                    log("chatlist_scroll_p90", quantile(f, 0.9))
+                    log("chatlist_scroll_jank", Math.round(1000 * f.filter(x => x > 25).length / f.length) / 10)
+                }
                 fl.contentY = top
                 done()
                 return
@@ -466,14 +472,26 @@ Item {
                 if (!f) { od.newFolderForTest("OST perf 300"); waitFor(() => driveItems().some(i => i.name === "OST perf 300"), 30000, make); return }
                 od.openFolder(f.name, f.drive_id, f.id)
                 waitFor(() => !be.driveBusy, 30000, () => {
-                    let n = 1
+                    // One at a time: each create (drive_busy until the
+                    // folder's reload, or its error in the status text)
+                    // finishes before the next, and failures are counted.
+                    let n = 1, made = 0, failed = 0
                     const one = () => {
                         const have = driveItems().map(i => i.name)
                         while (n <= 300 && have.indexOf("perf-" + ("00" + n).slice(-3)) >= 0) n++
-                        if (n > 300) { log("seed300_done", driveItems().length); done(); return }
+                        if (n > 300) {
+                            log(failed ? "seed300_failed" : "seed300_done", "made", made, "failed", failed)
+                            done()
+                            return
+                        }
+                        const status = be.statusText
                         od.newFolderForTest("perf-" + ("00" + n).slice(-3))
                         n++
-                        later(400, one)
+                        waitFor(() => be.driveBusy, 2000, () => waitFor(() => !be.driveBusy, 60000, ok => {
+                            if (ok && be.statusText === status) made++
+                            else failed++
+                            later(200, one)
+                        }))
                     }
                     one()
                 })
@@ -582,19 +600,26 @@ Item {
             perf.afterFrame(() => {
                 perf.log("chatlist", perf.since(), "chats", w.kChatList.chats.length)
                 const open = w.kBackend.currentChatId
-                perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, () => {
-                    perf.log("interactive", perf.since(), "open_at_start", open ? 1 : 0)
+                perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
+                    perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
                     perf.steps = perf.arg("--perf-suite", "chats,channel").split(",").filter(s => s.length > 0)
                     perf.next()
                 })
             })
         }
     }
-    // --perf-startup (the CI guard): the first frame, else 60 s, then quit.
+    // --perf-startup (the CI guard): quit once the first frame is in, or
+    // at --perf-startup-deadline ms after t0 (default 180000, past the
+    // guard's limits) with "first_frame timeout", which fails the guard.
     Timer {
         interval: 50; repeat: true
         running: !!perf.win && perf.has("--perf-startup")
-        onTriggered: if (perf.firstFrame >= 0 || perf.since() > 60000) { perf.log("done"); Qt.quit() }
+        onTriggered: {
+            if (perf.firstFrame < 0 && perf.since() <= Number(perf.arg("--perf-startup-deadline", "180000"))) return
+            if (perf.firstFrame < 0) perf.log("first_frame timeout")
+            perf.log("done")
+            Qt.quit()
+        }
     }
 
     function finish() {

@@ -101,12 +101,21 @@ Set-Content -Path '$t0file' -Value `$t0
   'sample' {
     $tree = Get-TeamsTree
     if ($tree.Count -eq 0) { 'no teams'; break }
-    $cpu0 = (Get-Process -Id $tree -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum
+    # CPU per process: a process seen at both ends counts its difference, one
+    # started during the window its whole time; one that exited is left out
+    # (its CPU inside the window can't be told apart from before it).
+    $c0 = @{}
+    foreach ($p in (Get-Process -Id $tree -ErrorAction SilentlyContinue)) { $c0[$p.Id] = $p.TotalProcessorTime.TotalMilliseconds }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $Seconds
     $tree2 = Get-TeamsTree
     $procs = Get-Process -Id $tree2 -ErrorAction SilentlyContinue
-    $cpu1 = ($procs | Where-Object { $tree -contains $_.Id } | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum
+    $cpu0 = 0; $cpu1 = 0
+    foreach ($p in $procs) {
+      $now = $p.TotalProcessorTime.TotalMilliseconds
+      if ($c0.ContainsKey($p.Id)) { $cpu0 += $c0[$p.Id] }
+      $cpu1 += $now
+    }
     $el = $sw.Elapsed.TotalMilliseconds
     # private working set: Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate (bytes)
     $ws = 0

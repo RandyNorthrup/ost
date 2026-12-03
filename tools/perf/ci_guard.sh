@@ -41,17 +41,19 @@ for i in 1 2 3; do
     cat "$T/run$i.log"
     exit 1
   fi
+  # (No first frame by --perf-startup-deadline: "first_frame timeout".)
+  if [ -z "$f" ]; then
+    echo "::error::no first frame within the deadline (run $i); its output:"
+    cat "$T/run$i.log"
+    exit 1
+  fi
   qml="$qml $q"
-  [ -n "$f" ] && frame="$frame $f"
+  frame="$frame $f"
 done
 median() { printf '%s\n' $1 | sort -n | awk '{a[NR]=$1} END {if (NR) print a[int((NR+1)/2)]}'; }
 mq=$(median "$qml")
 echo "median qml_ready: $mq ms (limit $qml_limit ms)"
 [ "$mq" -le "$qml_limit" ] || { echo "::error::startup regression: Main.qml took $mq ms (limit $qml_limit ms)"; exit 1; }
-if [ -n "$frame" ]; then
-  mf=$(median "$frame")
-  echo "median first_frame: $mf ms (limit $frame_limit ms)"
-  [ "$mf" -le "$frame_limit" ] || { echo "::error::startup regression: the first frame took $mf ms (limit $frame_limit ms)"; exit 1; }
-else
-  echo "no first_frame (the offscreen platform presented no frame); only qml_ready is checked"
-fi
+mf=$(median "$frame")
+echo "median first_frame: $mf ms (limit $frame_limit ms)"
+[ "$mf" -le "$frame_limit" ] || { echo "::error::startup regression: the first frame took $mf ms (limit $frame_limit ms)"; exit 1; }
