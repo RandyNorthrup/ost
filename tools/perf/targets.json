@@ -1,0 +1,13 @@
+{
+  "chat_1to1": "OST Test 2",
+  "group_chat": "OST group test",
+  "channel": "OST Test Team/OST test channel",
+  "meeting": "<join link of a meeting ost-test1 organizes, titled OST perf meeting>",
+  "search_people": "ost te",
+  "search_messages": "perf",
+  "_notes": {
+    "meeting": "Schedule 'OST perf meeting' as ost-test1 (no invitees) for the day of the run, put its join link here (not in git), and delete it afterwards (--perf-suite=unmeeting).",
+    "group_chat": "members ost-test1 and OST Test 2 (plus the Workflows bot's posts); the busiest group chat with only test accounts. receive_latency pings go here.",
+    "channel": "team 'OST Test Team', classic post layout; the post with 'Open 11 replies from OST Test 3 and you' is the thread used for open_thread"
+  }
+}

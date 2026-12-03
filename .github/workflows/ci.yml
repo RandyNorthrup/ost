@@ -223,6 +223,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build ost-desktop and teams-cli
         run: cargo build --locked -p ost-desktop -p teams-cli --features "$TEST_FEATURES"
+      # A startup several times slower than before fails here (generous
+      # limits, not noise; docs/perf/benchmarks.md).
+      - name: Startup performance guard
+        run: sh tools/perf/ci_guard.sh target/debug/ost-desktop
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)

@@ -1,0 +1,56 @@
+# Benchmarks: OST against Teams
+
+These scripts rerun the measurements behind `docs/perf/benchmarks.md`. The metric definitions are there. The shared test data (chats, channel, meeting, search words) is in `targets.json`.
+
+## OST
+
+You need a test-harness build: `cargo build -p ost-desktop --features test-harness`, plus `cargo build --bin teams-cli` for the receive pings. Run it on linuxlt, signed in as ost-test1:
+
+```sh
+T=tools/perf/targets.json
+chats="$(jq -r '.chat_1to1 + "|" + .group_chat' $T | tr ' ' '~')"
+chan="$(jq -r .channel $T | tr ' ' '~')"
+meet="$(jq -r .meeting $T)"
+# Startup, the opens, search, calendar, OneDrive, calls: 5 cold launches.
+tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 5 --mode cold \
+  --suite scroll,chats,older,teams,channel,thread,search,calendar,onedrive,call,join \
+  -- --perf-chats="$chats" --perf-channel="$chan" --perf-meeting="$meet"
+# Warm starts.
+tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 5 --mode warm --suite chats -- --perf-chats="$chats"
+# Send to delivered (5 per launch), and RAM after 20 chats.
+tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite send,chats20 -- --perf-chats="$chats"
+# Idle RAM and CPU (10 minutes).
+tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite idle --timeout 1000
+```
+
+**Receive latency.** Start the receiving side first, with `--suite receive --perf-receive-chat=<group chat>`. Then send the pings as OST Test 2 on the same machine:
+
+```sh
+OST_PROFILE=test2 tools/perf/ping.sh target/debug/teams-cli '<chat id>' 6 15
+```
+
+The receive step logs the chat's id (`receive_chat`) and, at the end, the ids of the pings it saw (`receive_ids`). Delete the pings as OST Test 2 with `--delete-test-messages=<ids>`.
+
+**OneDrive data.** The 300-item folder is set up once with `--suite seed300` and removed with `--suite unseed300`, which deletes it and empties it from the recycle bin.
+
+**Rules.** The runner checks the 1-minute load average and drops the page cache for cold runs (`sudo -n`). Hold the build-box lock while you measure on a build box. Use `flock -n ~/.local/share/ost-remaining/wslbuild.linuxlt.lock` on the coordinating laptop, and only while measuring, so no build starts on linuxlt in the middle.
+
+## Teams desktop and Teams web
+
+`teams_cdp.mjs` drives Teams over the DevTools protocol:
+- Teams desktop on testpc1 through WebView2's debugging port (`teams_desktop.ps1`, which sets the port only while measuring);
+- Teams web in a Chrome of its own on linuxlt (`teams_web.sh`).
+
+Their headers explain how to run them.
+
+## Scoreboard
+
+```sh
+tools/perf/summarize.py ost.jsonl teams.jsonl > table.md
+```
+
+This prints the median and p90 per client, the winner and OST's gap to the faster Teams client. Paste the table into `docs/perf/benchmarks.md`, along with the environment and the load of each batch.
+
+## CI guard
+
+`ci_guard.sh` runs in CI's "Build and test" job (`.github/workflows/ci.yml`). It starts the harness build headless three times with `--perf-test --perf-startup`, and fails when the median time to Main.qml created (`qml_ready`) or to the first frame is over a generous limit: 60 s and 65 s, about 2.5 times what CI measured on 2026-12-03 (23.3 s and 24.2 s). Override the limits with `PERF_GUARD_QML_READY_MS` and `PERF_GUARD_FIRST_FRAME_MS`.

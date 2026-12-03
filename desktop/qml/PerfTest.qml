@@ -1,117 +1,667 @@
 import QtQuick
 
-// --perf-test (TASK-0458): times what loading feels like, from a cold
-// start. --perf-t0=<epoch ms> is when the launch began (else when this
-// loaded). Logs PERF lines:
-//   PERF chatlist <ms since t0> chats <n>       the chat list first shown
+// --perf-test (TASK-0458, TASK-0476): times what using OST feels like, for
+// the benchmarks in docs/perf/benchmarks.md (tools/perf/ runs it).
+// --perf-t0=<epoch ms> is when the launch began (else when this loaded).
+// Each measurement waits for its content and then for one presented frame
+// (frameSwapped). Logs PERF lines on stderr:
+//   PERF qml_ready <ms since t0>                 Main.qml created (no sign-in needed)
+//   PERF first_frame <ms since t0>               the first frame presented
+//   PERF chatlist <ms since t0> chats <n>        the chat list first shown
+//   PERF interactive <ms since t0>               … and the chat open at start shows its messages
 //   PERF chat <i> "<name>" open <ms> since_t0 <ms>   a chat's messages shown
 //   PERF channel "<team>/<channel>" open <ms> since_t0 <ms>
+//   PERF <metric> <value> [details]              the --perf-suite steps below
 //   PERF done
-// The chats are --perf-chats=<name>|<name>|… (~ for spaces; default the
-// first three in the list other than the one open at start), the channel
-// --perf-channel=<team>/<channel> (default the first team's first channel).
-// Opens are 1.5 s apart, so one's follow-up requests don't slow the next.
-// Quits at the end unless --perf-stay. Nothing is sent or changed.
+// --perf-suite=<step,step…> picks the steps (default "chats,channel", the
+// TASK-0458 set). Steps:
+//   chats     open --perf-chats=<name>|<name>|… (~ for spaces; default the
+//             first three in the list other than the one open at start)
+//   channel   open --perf-channel=<team>/<channel> (default the first
+//             team's first channel)
+//   scroll    the chat list scrolled top to bottom and back, 5 times, at 4000 px/s:
+//             chatlist_scroll_p50 / _p90 (frame interval ms), _jank (% of
+//             frames over 25 ms)
+//   older     in the first --perf-chats chat, scroll to the top until the
+//             200th message behind the newest is loaded and shown:
+//             scrollback_200 (scrollback_all: the oldest of a shorter chat)
+//   send      --perf-send-runs (5) messages "OST perf <nonce>" to the first
+//             --perf-chats chat: send_delivered (sent to the server's id);
+//             each is deleted again
+//   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>:
+//             receive_latency for each "OST perf ping <epoch ms>" that
+//             arrives (tools/perf/ping.sh sends them)
+//   teams     the Teams app (separate chats and channels): switch_teams
+//   thread    in the --perf-channel channel, the post with most replies:
+//             open_thread
+//   search    --perf-search ("ost te") typed in the search box:
+//             search_people (people suggestions shown); then
+//             --perf-search-messages ("perf") and Enter: search_messages
+//             (the results page's first hits)
+//   calendar  calendar_week
+//   onedrive  My files: onedrive_root; the "OST perf 300" folder's
+//             first page shown: onedrive_folder300
+//   seed300 / unseed300   make / delete (and purge) the "OST perf 300"
+//             folder with 300 folders in it
+//   unmeeting delete this week's "OST perf meeting" (the join step's
+//             meeting) from the calendar
+//   join      --perf-meeting=<join url>: pre-join, then Join now to
+//             connected: join_meeting; leaves after 5 s
+//   call      Teams' echo-bot test call: call_connect; call_cpu_start /
+//             call_cpu_end mark 15 s of the call for CPU sampling
+//   chats20   open 20 chats 1.5 s apart, then chats20_done (RAM sampling)
+//   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
+//             later idle_end (RAM and CPU sampling)
+// --perf-startup: only qml_ready and first_frame (or "first_frame timeout"
+// at --perf-startup-deadline), then quit (CI guard; no
+// sign-in needed). Quits at the end unless --perf-stay. Nothing is changed
+// except by send (deleted again) and seed300/unseed300.
 Item {
     id: perf
     property var win
     visible: false
 
-    function arg(name) {
+    function arg(name, dflt) {
         const a = Qt.application.arguments.find(x => x.startsWith(name + "="))
-        return a ? a.slice(name.length + 1).replace(/~/g, " ") : ""
+        return a ? a.slice(name.length + 1).replace(/~/g, " ") : (dflt === undefined ? "" : dflt)
     }
+    function has(flag) { return Qt.application.arguments.indexOf(flag) >= 0 }
     readonly property real t0: Number(arg("--perf-t0")) || Date.now()
     function since() { return Math.round(Date.now() - t0) }
     function log(...a) { console.warn("PERF", ...a) }
 
-    property int phase: 0      // 0 chat list, 1 chats, 2 channel, 3 done
-    property var targets: []
-    property int index: 0
-    property real openedAt: 0
-    property string openId: ""
-    property real nextAt: 0
-    property int sinceOpen: 0
-
-    function pickChats() {
-        const chats = win.kChatList.chats
-        const want = arg("--perf-chats").split("|").filter(s => s.length > 0)
-        if (want.length > 0)
-            return want.map(n => chats.find(c => c.name === n) || chats.find(c => (c.name || "").indexOf(n) >= 0)).filter(c => !!c)
-        const open = win.kBackend.currentChatId
-        return chats.filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
+    // ---- Waiting: conditions polled every 10 ms, then one frame ----
+    property var waits: []
+    property var frameWaits: []
+    function waitFor(cond, timeoutMs, cb) {
+        waits = waits.concat([{ cond: cond, until: Date.now() + timeoutMs, cb: cb }])
     }
+    function afterFrame(cb) {
+        frameWaits = frameWaits.concat([cb])
+        if (win) win.requestUpdate()
+        frameFallback.restart()
+    }
+    // A window that isn't exposed (another desktop, minimized) presents no
+    // frame: the waits go on after 250 ms rather than never.
+    Timer {
+        id: frameFallback
+        interval: 250
+        onTriggered: {
+            const cbs = perf.frameWaits
+            perf.frameWaits = []
+            if (cbs.length) perf.log("noframe", cbs.length)
+            for (const cb of cbs) cb(false)
+        }
+    }
+    // cond, then a presented frame: cb(ms since start, true), or (…, false)
+    // on a timeout or when no frame was presented (an unexposed window:
+    // nothing was measured, and the steps log no number).
+    function timed(start, cond, timeoutMs, cb) {
+        waitFor(cond, timeoutMs, ok => {
+            if (!ok) { cb(Math.round(Date.now() - start), false); return }
+            afterFrame(presented => cb(Math.round(Date.now() - start), presented))
+        })
+    }
+    function later(ms, cb) { waitFor(() => false, ms, () => cb()) }
+    Timer {
+        interval: 10; repeat: true; running: perf.waits.length > 0
+        onTriggered: {
+            const now = Date.now(), keep = [], fire = []
+            for (const w of perf.waits) {
+                let ok = false
+                try { ok = !!w.cond() } catch (e) {}
+                if (ok) fire.push([w, true])
+                else if (now > w.until) fire.push([w, false])
+                else keep.push(w)
+            }
+            perf.waits = keep
+            for (const f of fire) f[0].cb(f[1])
+        }
+    }
+    property real lastFrame: 0
+    property var frameLog: null
+    Connections {
+        target: perf.win
+        function onFrameSwapped() {
+            const now = Date.now()
+            if (perf.frameLog && perf.lastFrame > 0) perf.frameLog.push(now - perf.lastFrame)
+            perf.lastFrame = now
+            if (perf.firstFrame < 0) { perf.firstFrame = perf.since(); perf.log("first_frame", perf.firstFrame) }
+            if (perf.frameWaits.length) {
+                const cbs = perf.frameWaits
+                perf.frameWaits = []
+                for (const cb of cbs) cb(true)
+            }
+        }
+    }
+    property int firstFrame: -1
 
+    // ---- Helpers ----
+    readonly property var be: win ? win.kBackend : null
+    function messages() { try { return JSON.parse(be.messagesJson || "[]") } catch (e) { return [] } }
+    function chats() { return win.kChatList.chats }
+    function findChat(n) {
+        const cs = chats()
+        return cs.find(c => c.name === n) || cs.find(c => (c.name || "").indexOf(n) >= 0) || null
+    }
+    function wantedChats() {
+        return arg("--perf-chats").split("|").filter(s => s.length > 0)
+    }
+    function pickChats() {
+        const want = wantedChats()
+        // (Named chats keep their places: a missing one is null, so chat i
+        // is always the i-th --perf-chats name.)
+        if (want.length > 0) return want.map(findChat)
+        const open = be.currentChatId
+        return chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
+    }
     function pickChannel() {
         let teams = []
-        try { teams = JSON.parse(win.kBackend.teamsJson || "[]") } catch (e) {}
+        try { teams = JSON.parse(be.teamsJson || "[]") } catch (e) {}
         const spec = arg("--perf-channel").split("/")
         const team = spec.length === 2 ? teams.find(t => t.name === spec[0]) : teams.find(t => (t.channels || []).length > 0)
         if (!team) return null
         const ch = spec.length === 2 ? (team.channels || []).find(c => c.name === spec[1]) : team.channels[0]
         return ch ? { id: ch.id, name: team.name + "/" + ch.name } : null
     }
-
-    function open(id, name) {
-        openId = id
-        openedAt = Date.now()
-        win.kBackend.selectChat(id, name)
+    function shownFor(id) { return () => be.currentChatId === id && (be.messagesJson || "[]").length > 2 }
+    // Open a chat or channel: cb(ms, ok) once its messages are shown.
+    function openTimed(id, name, cb) {
+        if (win.kRail.current !== "chat") win.kRail.pickNow("chat")
+        const start = Date.now()
+        be.selectChat(id, name)
+        timed(start, shownFor(id), 60000, cb)
+    }
+    // Leave the open chat, so the next open isn't a no-op.
+    function neutral(cb) {
+        if (win.kRail.current !== "chat") win.kRail.pickNow("chat")
+        later(1500, cb)
+    }
+    // The flickables under an item (depth first).
+    function flickables(item, out) {
+        for (const c of item.children) {
+            if (c.contentHeight !== undefined && c.flick !== undefined && c.visible) out.push(c)
+            flickables(c, out)
+        }
+        return out
+    }
+    function quantile(xs, q) {
+        if (!xs.length) return -1
+        const s = xs.slice().sort((a, b) => a - b)
+        return s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))]
     }
 
-    // Shown: the open chat's messages arrived (the list is "[]" from
-    // selectChat until they do).
-    function shown() {
-        return win.kBackend.currentChatId === openId && (win.kBackend.messagesJson || "[]").length > 2
+    // ---- Steps ----
+    property var steps: []
+    property int stepIndex: 0
+    function next() {
+        if (stepIndex >= steps.length) { finish(); return }
+        const s = steps[stepIndex++]
+        const f = perf["step_" + s]
+        if (!f) { log("unknown_step", s); next(); return }
+        neutral(() => f(() => perf.next()))
     }
 
-    Timer {
-        interval: 20; repeat: true
-        running: !!perf.win && perf.phase < 3
-        onTriggered: {
-            const w = perf.win
-            if (perf.phase === 0) {
-                if (!w.kBackend.signedIn || w.kChatList.chats.length === 0) return
-                perf.log("chatlist", perf.since(), "chats", w.kChatList.chats.length)
-                perf.targets = perf.pickChats()
-                perf.log("chats", JSON.stringify(perf.targets.map(c => c.name)))
-                perf.phase = 1
-                perf.nextAt = Date.now()
+    function step_chats(done) {
+        const targets = pickChats()
+        log("chats", JSON.stringify(targets.map(c => c ? c.name : null)), JSON.stringify(targets.map(c => c ? c.id : null)))
+        let i = 0
+        const one = () => {
+            if (i >= targets.length) { done(); return }
+            const c = targets[i]
+            if (!c) { log("chat", i, "missing"); i++; one(); return }
+            // A chat open already is first left for another one.
+            if (be.currentChatId === c.id) {
+                const other = chats().find(x => targets.indexOf(x) < 0 && !x.id.startsWith("48:"))
+                if (other) { be.selectChat(other.id, other.name); later(3000, one); return }
+            }
+            openTimed(c.id, c.name, (ms, ok) => {
+                log("chat", i, JSON.stringify(c.name), ok ? "open" : "timeout", ms, "since_t0", since())
+                i++
+                later(1500, one)
+            })
+        }
+        one()
+    }
+
+    function step_channel(done) {
+        waitFor(() => !!pickChannel(), 30000, ok => {
+            const ch = pickChannel()
+            if (!ch) { log("channel none"); done(); return }
+            openTimed(ch.id, ch.name, (ms, ok2) => {
+                log("channel", JSON.stringify(ch.name), ok2 ? "open" : "timeout", ms, "since_t0", since())
+                done()
+            })
+        })
+    }
+
+    function step_scroll(done) {
+        const fl = flickables(win.kChatList, []).sort((a, b) => b.contentHeight - a.contentHeight)[0]
+        if (!fl || fl.contentHeight <= fl.height) { log("chatlist_scroll none"); done(); return }
+        const top = fl.originY, bottom = fl.originY + fl.contentHeight - fl.height
+        const speed = 4.0  // px per ms
+        let dir = 1, passes = 0, last = Date.now()
+        fl.contentY = top
+        frameLog = []
+        lastFrame = 0
+        const tick = () => {
+            const now = Date.now(), dt = now - last
+            last = now
+            let y = fl.contentY + dir * speed * dt
+            if (y >= bottom) { y = bottom; dir = -1; passes++ }
+            else if (y <= top) { y = top; dir = 1; passes++ }
+            fl.contentY = y
+            if (passes >= 10) {
+                const f = frameLog
+                frameLog = null
+                // No frames (an unexposed window): nothing was measured.
+                if (f.length < 2) {
+                    log("chatlist_scroll_p50 noframes")
+                } else {
+                    log("chatlist_scroll_p50", quantile(f, 0.5), "frames", f.length, "px", Math.round(bottom - top))
+                    log("chatlist_scroll_p90", quantile(f, 0.9))
+                    log("chatlist_scroll_jank", Math.round(1000 * f.filter(x => x > 25).length / f.length) / 10)
+                }
+                fl.contentY = top
+                done()
                 return
             }
-            if (perf.openId === "") {
-                if (Date.now() < perf.nextAt) return
-                if (perf.phase === 1 && perf.index < perf.targets.length) {
-                    const c = perf.targets[perf.index]
-                    perf.open(c.id, c.name)
-                } else if (perf.phase === 1) {
-                    perf.phase = 2
-                } else if (perf.phase === 2) {
-                    const ch = perf.pickChannel()
-                    if (!ch) {
-                        if (Date.now() - perf.nextAt > 30000) { perf.log("channel none"); perf.finish() }
+            afterFrame(tick)
+        }
+        afterFrame(tick)
+    }
+
+    function step_older(done) {
+        const c = pickChats()[0]
+        if (!c) { log("scrollback_200 none"); done(); return }
+        openTimed(c.id, c.name, (openMs, opened) => {
+            // A chat whose messages never loaded has nothing to scroll back.
+            if (!opened) { log("scrollback_200 timeout", "open failed"); done(); return }
+            later(1500, () => {
+                const lists = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                    .sort((a, b) => b.count - a.count)
+                const list = lists[0]
+                if (!list) { log("scrollback_200 nolist"); done(); return }
+                const n0 = messages().length
+                const start = Date.now()
+                const push = () => list.positionViewAtEnd()
+                push()
+                const poll = () => {
+                    const n = messages().length
+                    // The 200th message behind the newest loaded, and the
+                    // view at the top (OST's first page may hold them all).
+                    if (n > 200 || (!be.messagesHasOlder && !be.messagesLoadingOlder)) {
+                        afterFrame(presented => {
+                            // A chat with 200 or fewer messages: the time to
+                            // its oldest one (Teams' side: scrollback_all).
+                            log(n > 200 ? "scrollback_200" : "scrollback_all", presented ? Math.round(Date.now() - start) : "noframe", "at_open", n0, "loaded", n - n0, "has_older", be.messagesHasOlder)
+                            done()
+                        })
                         return
                     }
-                    perf.targets = [ch]
-                    perf.open(ch.id, ch.name)
+                    if (Date.now() - start > 120000) { log("scrollback_200 timeout", "at_open", n0, "loaded", n - n0); done(); return }
+                    if (!be.messagesLoadingOlder) push()
+                    later(30, poll)
                 }
+                later(30, poll)
+            })
+        })
+    }
+
+    function step_send(done) {
+        const c = pickChats()[0]
+        if (!c) { log("send_delivered none"); done(); return }
+        const runs = Number(arg("--perf-send-runs", "5"))
+        let i = 0
+        // Every test message is deleted, a late one (the outbox retries a
+        // send for minutes) once it arrives: up to 5 minutes after the runs.
+        let pending = []
+        const sentOf = nonce => messages().find(m => (m.text || "").indexOf(nonce) >= 0 && m.mine && !m.send_state && /^\d+$/.test(m.id))
+        const sweep = () => {
+            pending = pending.filter(nonce => {
+                const m = sentOf(nonce)
+                if (m) be.deleteMessage(m.id)
+                return !m
+            })
+        }
+        const cleanup = () => {
+            const until = Date.now() + 300000
+            const poll = () => {
+                sweep()
+                if (!pending.length) { done(); return }
+                if (Date.now() > until) { log("send_cleanup_left", pending.length, "nonces", pending.join(",")); done(); return }
+                later(2000, poll)
+            }
+            poll()
+        }
+        openTimed(c.id, c.name, () => {
+            const one = () => {
+                if (i >= runs) { cleanup(); return }
+                const nonce = Math.random().toString(36).slice(2, 10)
+                const text = "OST perf " + nonce
+                pending.push(nonce)
+                const start = Date.now()
+                be.sendMessage(text)
+                timed(start, () => !!sentOf(nonce), 30000, (ms, ok) => {
+                    log("send_delivered", ok ? ms : "timeout", "run", i)
+                    later(2000, () => {
+                        sweep()
+                        i++
+                        later(3000, one)
+                    })
+                })
+            }
+            later(1500, one)
+        })
+    }
+
+    function step_receive(done) {
+        const c = findChat(arg("--perf-receive-chat", "OST group test"))
+        if (!c) { log("receive_latency nochat"); done(); return }
+        const seen = {}
+        const secs = Number(arg("--perf-receive-secs", "120"))
+        openTimed(c.id, c.name, () => {
+            log("receive_chat", JSON.stringify(c.id))
+            const end = Date.now() + secs * 1000
+            const poll = () => {
+                for (const m of messages()) {
+                    const g = /OST perf ping (\d{13})/.exec(m.text || "")
+                    if (g && !seen[m.id] && !m.mine) {
+                        seen[m.id] = true
+                        const sentAt = Number(g[1])
+                        // In the model (an occluded window presents no frame
+                        // to wait for; a shown one adds at most one).
+                        log("receive_latency", Math.round(Date.now() - sentAt), "id", m.id)
+                    }
+                }
+                if (Date.now() > end) { log("receive_ids", Object.keys(seen).join(",")); done(); return }
+                later(10, poll)
+            }
+            // The pings already there aren't measured.
+            for (const m of messages()) seen[m.id] = true
+            poll()
+        })
+    }
+
+    function step_teams(done) {
+        if (!win.kRail.split) { log("switch_teams na unified"); done(); return }
+        const start = Date.now()
+        win.kRail.pickNow("teams")
+        timed(start, () => win.collabPane === "teams" && (be.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
+            log("switch_teams", ok ? ms : "timeout")
+            win.kRail.pickNow("chat")
+            done()
+        })
+    }
+
+    function step_thread(done) {
+        const ch = pickChannel()
+        if (!ch) { log("open_thread none"); done(); return }
+        openTimed(ch.id, ch.name, () => {
+            later(1500, () => {
+                const ms = messages(), counts = {}
+                for (const m of ms) if (m.root_id && m.root_id !== m.id) counts[m.root_id] = (counts[m.root_id] || 0) + 1
+                const root = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]
+                if (!root) { log("open_thread noreplies"); done(); return }
+                const has = () => {
+                    let all = {}
+                    try { all = JSON.parse(be.threadWindowsJson || "{}") } catch (e) {}
+                    const k = Object.keys(all).find(k => k.endsWith("messageid=" + root))
+                    return k && all[k].length > 1
+                }
+                const start = Date.now()
+                win.kConversation.openPostView(root)
+                timed(start, has, 30000, (t, ok) => {
+                    log("open_thread", ok ? t : "timeout", "replies", counts[root])
+                    win.kConversation.postViewRoot = ""
+                    done()
+                })
+            })
+        })
+    }
+
+    function step_search(done) {
+        const tb = win.kTitleBar
+        const q = arg("--perf-search", "ost te")
+        tb.searchStepForTest("esc")
+        tb.searchStepForTest("focus")
+        later(1500, () => {
+            const people = () => {
+                const s = JSON.parse(tb.searchStateForTest())
+                return s.text === q && s.groups.some(g => g[2].some(r => /person|people|contact/.test(r)))
+            }
+            const start = Date.now()
+            tb.searchStepForTest("type:" + q)
+            timed(start, people, 30000, (ms, ok) => {
+                log("search_people", ok ? ms : "timeout")
+                const before = be.searchPageJson
+                const hits = () => {
+                    if (be.searchPageJson === before) return false
+                    return /"hits":\s*\[\s*\{/.test(be.searchPageJson)
+                }
+                tb.searchStepForTest("esc")
+                tb.searchStepForTest("focus")
+                tb.searchStepForTest("type:" + arg("--perf-search-messages", "perf"))
+                const s2 = Date.now()
+                tb.searchStepForTest("enter")
+                timed(s2, hits, 30000, (ms2, ok2) => {
+                    log("search_messages", ok2 ? ms2 : "timeout")
+                    tb.searchStepForTest("esc")
+                    win.kRail.pickNow("chat")
+                    done()
+                })
+            })
+        })
+    }
+
+    function step_calendar(done) {
+        // The week's events, loaded now or (preloaded) already there.
+        const preloaded = (be.calendarJson || "").length > 2
+        const start = Date.now()
+        win.kRail.pickNow("calendar")
+        timed(start, () => win.kCalendar.visible && (be.calendarJson || "").length > 2, 30000, (ms, ok) => {
+            log("calendar_week", ok ? ms : "timeout", "preloaded", preloaded ? 1 : 0)
+            win.kRail.pickNow("chat")
+            done()
+        })
+    }
+
+    function driveItems() { return (win.kOneDrive.driveData || {}).items || [] }
+    function step_onedrive(done) {
+        const od = win.kOneDrive
+        const start = Date.now()
+        win.kRail.pickNow("onedrive")
+        od.open("myfiles")
+        timed(start, () => !be.driveBusy && driveItems().length > 0, 30000, (ms, ok) => {
+            log("onedrive_root", ok ? ms : "timeout", "items", driveItems().length)
+            const f = driveItems().find(i => i.name === "OST perf 300")
+            if (!f) { log("onedrive_folder300 nofolder"); win.kRail.pickNow("chat"); done(); return }
+            later(1500, () => {
+                const s2 = Date.now()
+                od.openFolder(f.name, f.drive_id, f.id)
+                // Its first screen (OST lists 200 a page, Teams fewer).
+                timed(s2, () => !be.driveBusy && driveItems().some(i => (i.name || "").startsWith("perf-")), 60000, (ms2, ok2) => {
+                    log("onedrive_folder300", ok2 ? ms2 : "timeout", "items", driveItems().length)
+                    win.kRail.pickNow("chat")
+                    done()
+                })
+            })
+        })
+    }
+
+    function step_seed300(done) {
+        const od = win.kOneDrive
+        win.kRail.pickNow("onedrive")
+        od.open("myfiles")
+        waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
+            const make = () => {
+                const f = driveItems().find(i => i.name === "OST perf 300")
+                if (!f) { od.newFolderForTest("OST perf 300"); waitFor(() => driveItems().some(i => i.name === "OST perf 300"), 30000, make); return }
+                od.openFolder(f.name, f.drive_id, f.id)
+                waitFor(() => !be.driveBusy, 30000, () => {
+                    // One at a time: each create (drive_busy until the
+                    // folder's reload, or its error in the status text)
+                    // finishes before the next, and failures are counted.
+                    let n = 1, made = 0, failed = 0
+                    const one = () => {
+                        const have = driveItems().map(i => i.name)
+                        while (n <= 300 && have.indexOf("perf-" + ("00" + n).slice(-3)) >= 0) n++
+                        if (n > 300) {
+                            log(failed ? "seed300_failed" : "seed300_done", "made", made, "failed", failed)
+                            done()
+                            return
+                        }
+                        const status = be.statusText
+                        od.newFolderForTest("perf-" + ("00" + n).slice(-3))
+                        n++
+                        waitFor(() => be.driveBusy, 2000, () => waitFor(() => !be.driveBusy, 60000, ok => {
+                            if (ok && be.statusText === status) made++
+                            else failed++
+                            later(200, one)
+                        }))
+                    }
+                    one()
+                })
+            }
+            make()
+        })
+    }
+
+    function step_unseed300(done) {
+        const od = win.kOneDrive
+        win.kRail.pickNow("onedrive")
+        od.open("myfiles")
+        waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
+            log("unseed300_deleted", od.deleteForTest("OST perf 300"))
+            later(5000, () => {
+                od.open("recycle")
+                waitFor(() => !be.driveBusy && !!(od.driveData || {}).deleted, 30000, () => {
+                    const ids = ((od.driveData || {}).deleted || []).filter(d => d.name === "OST perf 300").map(d => d.id)
+                    if (ids.length) od.purge(ids.join(","))
+                    log("unseed300_purged", ids.length)
+                    later(5000, () => { win.kRail.pickNow("chat"); done() })
+                })
+            })
+        })
+    }
+
+    // Delete the benchmark's meeting (subject --perf-meeting-subject, "OST
+    // perf meeting") from this week's calendar, once no run needs it.
+    function step_unmeeting(done) {
+        const subject = arg("--perf-meeting-subject", "OST perf meeting")
+        win.kRail.pickNow("calendar")
+        waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
+            let evs = []
+            try { evs = JSON.parse(be.calendarJson) } catch (e) {}
+            const mine = evs.filter(e => e.subject === subject)
+            for (const e of mine) be.deleteEvent(e.id)
+            log("unmeeting_deleted", mine.length)
+            later(5000, () => { win.kRail.pickNow("chat"); done() })
+        })
+    }
+
+    function endCall(done) {
+        if (be.callState !== "" && be.callState !== "ended") be.hangUp()
+        waitFor(() => be.callState === "" || be.callState === "ended", 30000, () => later(3000, done))
+    }
+
+    function step_join(done) {
+        const url = arg("--perf-meeting")
+        if (!url) { log("join_meeting nourl"); done(); return }
+        win.kPreJoin.openFor(url, "OST perf meeting", "", "")
+        // On the pre-join screen as a user would be (it preheats there).
+        later(8000, () => {
+            win.kPreJoin.cameraOn = false
+            const start = Date.now()
+            win.kPreJoin.joinNow()
+            timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
+                log("join_meeting", ok ? ms : "timeout", "state", be.callState)
+                later(5000, () => endCall(done))
+            })
+        })
+    }
+
+    function step_call(done) {
+        const start = Date.now()
+        be.makeTestCall()
+        timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
+            log("call_connect", ok ? ms : "timeout")
+            if (!ok) { endCall(done); return }
+            later(2000, () => {
+                log("call_cpu_start")
+                // (3 s for the runner to read the end counters before
+                // hanging up changes them.)
+                later(15000, () => { log("call_cpu_end"); later(3000, () => endCall(done)) })
+            })
+        })
+    }
+
+    function step_chats20(done) {
+        const open = be.currentChatId
+        const list = chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 20)
+        // RAM is sampled (chats20_done) only after 20 chats all showed their
+        // messages; otherwise chats20_incomplete, and no sample.
+        let i = 0, opened = 0
+        const one = () => {
+            if (i >= list.length) {
+                if (opened === 20) log("chats20_done", opened)
+                else log("chats20_incomplete", "opened", opened, "of", list.length)
+                later(5000, done)
                 return
             }
-            const took = Math.round(Date.now() - perf.openedAt)
-            if (perf.shown() || took > 60000) {
-                const what = perf.phase === 1 ? ["chat", perf.index, JSON.stringify(perf.targets[perf.index].name)]
-                                              : ["channel", JSON.stringify(perf.targets[0].name)]
-                perf.log(...what, perf.shown() ? "open" : "timeout", took, "since_t0", perf.since())
-                perf.openId = ""
-                perf.nextAt = Date.now() + 1500
-                if (perf.phase === 1) perf.index++
-                else perf.finish()
-            }
+            const c = list[i++]
+            openTimed(c.id, c.name, (ms, ok) => { if (ok) opened++; later(1500, one) })
+        }
+        one()
+    }
+
+    function step_idle(done) {
+        log("idle_start")
+        later(Number(arg("--perf-idle-secs", "600")) * 1000, () => {
+            log("idle_sample")
+            // (3 s for the runner to read the end counters before the app
+            // and its helpers quit.)
+            later(60000, () => { log("idle_end"); later(3000, done) })
+        })
+    }
+
+    // ---- Start: the chat list, then interactive, then the steps ----
+    Component.onCompleted: log("qml_ready", since())
+    property bool started: false
+    Timer {
+        interval: 20; repeat: true
+        running: !!perf.win && !perf.started && !perf.has("--perf-startup")
+        onTriggered: {
+            const w = perf.win
+            if (!w.kBackend.signedIn || w.kChatList.chats.length === 0) return
+            perf.started = true
+            perf.afterFrame(presented => {
+                perf.log("chatlist", presented ? perf.since() : "noframe", "chats", w.kChatList.chats.length)
+                const open = w.kBackend.currentChatId
+                perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
+                    perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
+                    perf.steps = perf.arg("--perf-suite", "chats,channel").split(",").filter(s => s.length > 0)
+                    perf.next()
+                })
+            })
+        }
+    }
+    // --perf-startup (the CI guard): quit once the first frame is in, or
+    // at --perf-startup-deadline ms after t0 (default 180000, past the
+    // guard's limits) with "first_frame timeout", which fails the guard.
+    Timer {
+        interval: 50; repeat: true
+        running: !!perf.win && perf.has("--perf-startup")
+        onTriggered: {
+            if (perf.firstFrame < 0 && perf.since() <= Number(perf.arg("--perf-startup-deadline", "180000"))) return
+            if (perf.firstFrame < 0) perf.log("first_frame timeout")
+            perf.log("done")
+            Qt.quit()
         }
     }
 
     function finish() {
-        phase = 3
         log("done")
-        if (Qt.application.arguments.indexOf("--perf-stay") < 0) Qt.quit()
+        if (!has("--perf-stay")) Qt.quit()
     }
 }
