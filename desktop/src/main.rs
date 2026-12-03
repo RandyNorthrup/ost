@@ -36,6 +36,12 @@ use tracing_subscriber::EnvFilter;
 unsafe extern "C" {
     /// QtWebEngineQuick::initialize() (src/webengine.cpp).
     fn ost_webengine_initialize();
+    /// Quitting, before the QML engine goes: pending deleteLater()s done,
+    /// the web views and profiles noted and stopped (src/webengine.cpp).
+    fn ost_quit_web_begin(engine: *mut core::ffi::c_void) -> core::ffi::c_int;
+    /// Quitting, after the QML engine went and before the application
+    /// goes: the views and profiles still there are deleted.
+    fn ost_quit_web_finish(left: *mut core::ffi::c_int, profiles: *mut core::ffi::c_int);
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
@@ -537,7 +543,24 @@ fn main() {
     }
     // Tear down our own Qt objects while the application still exists: the
     // QML engine (windows, Backend and its callbacks) first, then the app.
+    // Qt WebEngine runs Chromium's queued replies as the application goes,
+    // so no web view may outlive the engine (src/webengine.cpp, TASK-0510).
+    let views = match engine.as_mut() {
+        // SAFETY: on the GUI thread, after the event loop ended; the engine
+        // is alive, and only its pointer is passed.
+        Some(e) => unsafe {
+            ost_quit_web_begin(
+                e.get_unchecked_mut() as *mut QQmlApplicationEngine as *mut core::ffi::c_void
+            )
+        },
+        None => 0,
+    };
     drop(engine);
+    let (mut left, mut profiles) = (0, 0);
+    // SAFETY: on the GUI thread, the engine gone and the application still
+    // alive; the two pointers are to locals that outlive the call.
+    unsafe { ost_quit_web_finish(&mut left, &mut profiles) };
+    tracing::info!(views, left, profiles, "quit: web views closed");
     drop(app);
     // The first account signed out while others stay signed in: its web
     // storage goes now that Qt WebEngine has closed it (not at its next

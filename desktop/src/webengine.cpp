@@ -15,6 +15,103 @@ extern "C" void ost_webengine_initialize()
     QtWebEngineQuick::initialize();
 }
 
+#include <QtCore/QList>
+#include <QtCore/QSet>
+#include <QtGui/QGuiApplication>
+#include <QtQml/QQmlApplicationEngine>
+#include <QtWebEngineQuick/QQuickWebEngineProfile>
+
+// Quitting in order (TASK-0510). A WebEngineView's runJavaScript (and
+// printToPdf) callback calls qmlEngine(view)->toScriptValue(result). Qt
+// WebEngine runs the replies still queued in Chromium when the
+// application is destroyed (WebEngineContext::destroy flushes the UI
+// message loop from ~QCoreApplication), so a view still alive after the
+// QML engine has gone gets its reply with no engine: a null QJSEngine in
+// QJSEngine::create (segfault at 0x10 in libQt6Qml, seen on 1 in 3 to 1 in
+// 20 harness quits). OST's views poll pages with runJavaScript (the video
+// filter host every 250 ms, Loop, Copilot, web apps), so a reply is often
+// on its way when OST quits. The quit therefore:
+//  1. (before the engine goes) deletes what deleteLater() left pending
+//     when the event loop ended, while QML can still handle it, and notes
+//     every web view and web profile there is;
+//  2. (after the engine went) deletes the views that outlived it (no
+//     callback runs as a view goes: its replies go with its page), then
+//     the web profiles, and what that left to delete later;
+// so when the application goes, no view is left for a reply to reach.
+namespace {
+QList<QPointer<QObject>> quitViews;
+QList<QPointer<QObject>> quitProfiles;
+
+void noteWeb(QObject *o, QSet<QObject *> &seen)
+{
+    if (!o || seen.contains(o))
+        return;
+    seen.insert(o);
+    if (o->inherits("QQuickWebEngineView"))
+        quitViews.append(o);
+    else if (o->inherits("QQuickWebEngineProfile") && o != QQuickWebEngineProfile::defaultProfile())
+        quitProfiles.append(o);
+    for (QObject *c : o->children())
+        noteWeb(c, seen);
+    // Items shown in another item (a Loader's, a window's) are its child
+    // items, not always its QObject children.
+    if (auto *item = qobject_cast<QQuickItem *>(o))
+        for (QQuickItem *c : item->childItems())
+            noteWeb(c, seen);
+}
+} // namespace
+
+// Step 1, after the event loop has ended and before the QML engine is
+// destroyed. Returns how many web views there are.
+extern "C" int ost_quit_web_begin(void *engine)
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    quitViews.clear();
+    quitProfiles.clear();
+    QSet<QObject *> seen;
+    auto *e = static_cast<QQmlApplicationEngine *>(engine);
+    noteWeb(e, seen);
+    for (QObject *o : e->rootObjects())
+        noteWeb(o, seen);
+    for (QWindow *w : QGuiApplication::allWindows()) {
+        noteWeb(w, seen);
+        if (auto *qw = qobject_cast<QQuickWindow *>(w))
+            noteWeb(qw->contentItem(), seen);
+    }
+    // Nothing more loads (no new script, no new reply).
+    for (const QPointer<QObject> &v : std::as_const(quitViews))
+        if (v)
+            QMetaObject::invokeMethod(v.data(), "stop");
+    return int(quitViews.size());
+}
+
+// Step 2, after the QML engine is destroyed and before the application
+// is. `left` gets how many views had outlived the engine, `profiles` how
+// many web profiles were still there.
+extern "C" void ost_quit_web_finish(int *left, int *profiles)
+{
+    int views = 0;
+    for (const QPointer<QObject> &v : std::as_const(quitViews))
+        if (v) {
+            ++views;
+            delete v.data();
+        }
+    int kept = 0;
+    for (const QPointer<QObject> &p : std::as_const(quitProfiles))
+        if (p) {
+            ++kept;
+            delete p.data();
+        }
+    quitViews.clear();
+    quitProfiles.clear();
+    // Pages and adapters those deletions handed to deleteLater().
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (left)
+        *left = views;
+    if (profiles)
+        *profiles = kept;
+}
+
 // Type text into the window of `item` (a KeyTyper) as real key presses:
 // what has focus there (a web view) gets them as typing.
 extern "C" void ost_type_keys(void *item, const char *utf8)
