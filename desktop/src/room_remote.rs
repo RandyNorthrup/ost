@@ -5,9 +5,12 @@
 //! RemoteControllerCallState).
 //!
 //! - A session for the meeting the room is in is accepted (only while
-//!   it's in that meeting).
+//!   it's in that meeting), and lasts only while the room stays in that
+//!   meeting: when the call ends or the room is in another meeting, its
+//!   sessions are dropped and their commands refused.
 //! - `pair` is taken when it carries one of the room's recent beacon salts;
 //!   the answer names the room, what a remote may do and the room's state.
+//!   A session that sends a wrong salt [`MAX_BAD_SALTS`] times is dropped.
 //! - A paired remote's commands work the room's own controls: mic, camera,
 //!   captions, speaker volume (steps of 10; the lowest step mutes the
 //!   speaker), the stage layout and leaving the meeting.
@@ -49,8 +52,72 @@ struct RoomSession {
     url: String,
     /// The controller's chain id for the session.
     chain: String,
+    /// The meeting's chat the session was accepted for: it lasts only
+    /// while the room is in that meeting.
+    thread: String,
+    /// Wrong salts sent to `pair` so far.
+    bad_salts: u8,
 
     paired: bool,
+}
+
+/// Wrong pairing salts a session may send before it's dropped (a salt is
+/// 16 bits: guessing needs many tries).
+const MAX_BAD_SALTS: u8 = 3;
+
+impl RoomSession {
+    /// Count a wrong salt; true when the session has used up its tries.
+    fn bad_salt(&mut self) -> bool {
+        self.bad_salts = self.bad_salts.saturating_add(1);
+        self.bad_salts >= MAX_BAD_SALTS
+    }
+}
+
+/// Whether a session may still work the room: the room is in a call
+/// (`state` connected, or connecting again as on a rejoin) and it's the
+/// session's meeting (`thread`). Commands also need the call connected
+/// (`run_command`).
+fn in_meeting(s: &RoomSession, state: &str, thread: &str) -> bool {
+    matches!(state, "connected" | "connecting") && !s.thread.is_empty() && s.thread == thread
+}
+
+/// Drop the sessions that are no longer for the meeting the room is in;
+/// how many were dropped.
+fn keep_meeting_sessions(
+    sessions: &mut HashMap<String, RoomSession>,
+    state: &str,
+    thread: &str,
+) -> usize {
+    let before = sessions.len();
+    sessions.retain(|_, s| in_meeting(s, state, thread));
+    before - sessions.len()
+}
+
+/// The room's call: its state and its meeting's chat.
+async fn room_call() -> Option<(String, String)> {
+    on_qt(|this| {
+        (
+            this.call_state().to_string(),
+            this.call_thread_id().to_string(),
+        )
+    })
+    .await
+}
+
+/// Drop the sessions of a meeting the room has left.
+async fn prune_sessions() {
+    let Some((state, thread)) = room_call().await else {
+        return;
+    };
+    let mut r = room();
+    let dropped = keep_meeting_sessions(&mut r.sessions, &state, &thread);
+    if dropped > 0 {
+        tracing::info!(dropped, "room remote: sessions ended with their meeting");
+    }
+    if r.sessions.is_empty() {
+        r.told_state = None;
+        r.told_caps = None;
+    }
 }
 
 #[derive(Default)]
@@ -119,6 +186,10 @@ pub fn start(qt: Qt) {
     runtime().spawn(async {
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
+            if room().sessions.is_empty() {
+                continue;
+            }
+            prune_sessions().await;
             if room().sessions.values().any(|s| s.paired) {
                 tell_changes().await;
             }
@@ -171,17 +242,10 @@ async fn on_incoming_session(s: rr::IncomingSession) {
         tracing::info!("room remote: not a room, session ignored");
         return;
     }
-    let Some((state, thread)) = on_qt(|this| {
-        (
-            this.call_state().to_string(),
-            this.call_thread_id().to_string(),
-        )
-    })
-    .await
-    else {
+    let Some((state, thread)) = room_call().await else {
         return;
     };
-    if state != "connected" || thread != s.thread_id {
+    if state != "connected" || thread.is_empty() || thread != s.thread_id {
         tracing::info!(%state, same_meeting = (thread == s.thread_id), "room remote: not in that meeting, session ignored");
         return;
     }
@@ -211,6 +275,7 @@ async fn on_incoming_session(s: rr::IncomingSession) {
         RoomSession {
             controller: s.controller_endpoint.clone(),
             chain: s.chain_id.clone(),
+            thread: s.thread_id.clone(),
             ..Default::default()
         },
     );
@@ -304,6 +369,22 @@ async fn room_command(link: Option<String>, m: Message) {
         tracing::info!(command = %m.command, "room remote: command outside a session");
         return;
     };
+    // Only while the room is still in the session's meeting.
+    let Some((state, thread)) = room_call().await else {
+        return;
+    };
+    {
+        let mut r = room();
+        if !r
+            .sessions
+            .get(&id)
+            .is_some_and(|s| in_meeting(s, &state, &thread))
+        {
+            r.sessions.remove(&id);
+            tracing::info!(command = %m.command, "room remote: the session's meeting is over, command refused");
+            return;
+        }
+    }
     if let Some(s) = room().sessions.get_mut(&id)
         && !m.debug_content.chain_id.is_empty()
     {
@@ -349,12 +430,20 @@ async fn pair(id: &str, m: &Message) {
     let valid = crate::room_host::salt_valid((salt & 0xffff) as u32);
     tracing::info!(valid, "room remote: pairing");
     if !valid {
+        let spent = room().sessions.get_mut(id).is_some_and(|s| {
+            s.paired = false;
+            s.bad_salt()
+        });
         respond(
             id,
             m,
             Err(("INVALID_SALT", "Invalid salt received".to_string())),
         )
         .await;
+        if spent {
+            tracing::info!("room remote: too many wrong salts, session dropped");
+            room().sessions.remove(id);
+        }
         return;
     }
     let Some((state, caps, _)) = room_now().await else {
@@ -1040,5 +1129,57 @@ async fn controller_message(path: &str, body: serde_json::Value) {
             &chain,
         )
         .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(thread: &str) -> RoomSession {
+        RoomSession {
+            controller: "ctrl".into(),
+            thread: thread.into(),
+            paired: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn sessions_last_only_while_the_room_is_in_their_meeting() {
+        let s = session("19:meeting_a@thread.v2");
+        assert!(in_meeting(&s, "connected", "19:meeting_a@thread.v2"));
+        assert!(!in_meeting(&s, "connected", "19:meeting_b@thread.v2"));
+        assert!(in_meeting(&s, "connecting", "19:meeting_a@thread.v2"));
+        assert!(!in_meeting(&s, "idle", "19:meeting_a@thread.v2"));
+        assert!(!in_meeting(&s, "ended", "19:meeting_a@thread.v2"));
+        assert!(!in_meeting(&s, "parked", "19:meeting_a@thread.v2"));
+        assert!(!in_meeting(&s, "", ""));
+        // A session without a meeting never works the room.
+        assert!(!in_meeting(&session(""), "connected", ""));
+
+        let mut all: HashMap<String, RoomSession> = [
+            ("1".to_string(), session("19:meeting_a@thread.v2")),
+            ("2".to_string(), session("19:meeting_b@thread.v2")),
+        ]
+        .into();
+        assert_eq!(
+            keep_meeting_sessions(&mut all, "connected", "19:meeting_a@thread.v2"),
+            1
+        );
+        assert!(all.contains_key("1") && !all.contains_key("2"));
+        // The call ends: every session goes.
+        assert_eq!(keep_meeting_sessions(&mut all, "idle", ""), 1);
+        assert!(all.is_empty());
+    }
+
+    #[test]
+    fn a_session_is_dropped_after_too_many_wrong_salts() {
+        let mut s = session("19:meeting_a@thread.v2");
+        for _ in 1..MAX_BAD_SALTS {
+            assert!(!s.bad_salt());
+        }
+        assert!(s.bad_salt());
+        assert!(s.bad_salt());
     }
 }

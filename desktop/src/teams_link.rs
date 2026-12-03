@@ -120,6 +120,12 @@ pub fn parse(link: &str) -> Option<TeamsLink> {
                 (host, path.to_string())
             }
             None => {
+                // `msteams:/l/…`, `msteams:?…` or nothing: anything else
+                // (`msteams:.evil.com/x`, `msteams:@evil.com/x`) would be
+                // glued onto Teams' host.
+                if !(rest.is_empty() || rest.starts_with(['/', '?'])) {
+                    return None;
+                }
                 // The launcher's fqdn= names Teams' host when it isn't
                 // teams.microsoft.com (Teams free).
                 let host = query_param(query_of(rest), "fqdn")
@@ -234,13 +240,7 @@ fn route(host: &str, path_and_query: &str) -> TeamsLink {
         Some((p, q)) => (p, q.split('#').next().unwrap_or("")),
         None => (path_and_query.split('#').next().unwrap_or(""), ""),
     };
-    let https = |p: &str| {
-        if query.is_empty() {
-            format!("https://{host}{p}")
-        } else {
-            format!("https://{host}{p}?{query}")
-        }
-    };
+    let https = |p: &str| web_address(host, p, query);
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
     let unsupported = |kind: &str| TeamsLink::Unsupported {
         kind: kind.to_string(),
@@ -360,17 +360,21 @@ fn route(host: &str, path_and_query: &str) -> TeamsLink {
             }
         }
         ("l", "app" | "settings") => TeamsLink::InApp {
-            url: format!(
-                "https://teams.microsoft.com{path}{}",
-                if query.is_empty() {
-                    String::new()
-                } else {
-                    format!("?{query}")
-                }
-            ),
+            url: web_address(HOSTS[0], path, query),
         },
         ("l", kind) if !kind.is_empty() => unsupported(kind),
         _ => unsupported(""),
+    }
+}
+
+/// `https://host/path?query`, with a `/` between the host and the path
+/// whatever the path starts with, so the path can't add to the host.
+fn web_address(host: &str, path: &str, query: &str) -> String {
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    if query.is_empty() {
+        format!("https://{host}{slash}{path}")
+    } else {
+        format!("https://{host}{slash}{path}?{query}")
     }
 }
 
@@ -680,6 +684,66 @@ mod tests {
             )),
             None
         );
+    }
+
+    #[test]
+    fn an_msteams_link_without_slashes_cant_add_to_the_host() {
+        for link in [
+            "msteams:.evil.com/x",
+            "msteams:@evil.com/x",
+            "msteams:.evil.com",
+            "msteams:@evil.com",
+            "msteams::8443/l/chat/19:a@thread.v2/x",
+            "msteams:l/chat/19:a@thread.v2/x",
+            "web+msteams:.evil.com/x",
+            "web+msteams:@evil.com/x",
+        ] {
+            assert_eq!(parse(link), None, "{link}");
+        }
+        // What may follow the colon: nothing, a path or a query.
+        assert_eq!(parse("msteams:"), Some(TeamsLink::Open));
+        assert_eq!(parse("msteams:/"), Some(TeamsLink::Open));
+        assert_eq!(parse("msteams:?fqdn=teams.live.com"), Some(TeamsLink::Open));
+        assert!(matches!(
+            parse("msteams:/l/call/0/0"),
+            Some(TeamsLink::Unsupported { ref url, .. }) if url == "https://teams.microsoft.com/l/call/0/0"
+        ));
+    }
+
+    #[test]
+    fn web_addresses_always_put_a_slash_after_the_host() {
+        assert_eq!(
+            web_address("teams.microsoft.com", ".evil.com/x", ""),
+            "https://teams.microsoft.com/.evil.com/x"
+        );
+        assert_eq!(
+            web_address("teams.microsoft.com", "@evil.com/x", "a=b"),
+            "https://teams.microsoft.com/@evil.com/x?a=b"
+        );
+        assert_eq!(
+            web_address("teams.live.com", "/meet/1", ""),
+            "https://teams.live.com/meet/1"
+        );
+        assert_eq!(
+            web_address("teams.microsoft.com", "", ""),
+            "https://teams.microsoft.com/"
+        );
+        // Every address a link reports stays on Teams' host.
+        for link in [
+            "msteams:/l/unknown/x",
+            "msteams:/x/y",
+            "https://teams.microsoft.com/l/chat/<x>/y",
+            "https://teams.microsoft.com/l/app/x?y=z",
+        ] {
+            let url = match parse(link) {
+                Some(TeamsLink::Unsupported { url, .. } | TeamsLink::InApp { url }) => url,
+                other => panic!("{link}: {other:?}"),
+            };
+            assert!(
+                url.starts_with("https://teams.microsoft.com/"),
+                "{link} → {url}"
+            );
+        }
     }
 
     #[test]

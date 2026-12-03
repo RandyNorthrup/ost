@@ -153,6 +153,11 @@ impl BrowserSignIn {
             .filter(|p: &Vec<(String, String)>| !p.is_empty())
             .unwrap_or_else(|| parsed.query_pairs().into_owned().collect());
         let get = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        // The state first: an answer that isn't this sign-in's (a code or
+        // an error) is someone else's, and its text isn't shown.
+        if get("state").as_deref() != Some(self.state.as_str()) {
+            bail!("Sign-in answer doesn't match this sign-in");
+        }
         if let Some(err) = get("error") {
             let desc = get("error_description").unwrap_or_default();
             let first = desc
@@ -170,9 +175,6 @@ impl BrowserSignIn {
                     format!(": {first}")
                 }
             );
-        }
-        if get("state").as_deref() != Some(self.state.as_str()) {
-            bail!("Sign-in answer doesn't match this sign-in");
         }
         get("code").context("Sign-in returned no code")
     }
@@ -392,6 +394,18 @@ mod tests {
         );
         let e = s.code_from(&err).unwrap_err().to_string();
         assert!(e.contains("login_required") && e.contains("AADSTS50058"));
+        // An error without this sign-in's state is not this sign-in's:
+        // its text isn't shown.
+        for forged in [
+            format!("{REDIRECT_URI}#error=access_denied&error_description=Call+0900+now"),
+            format!(
+                "{REDIRECT_URI}#error=access_denied&error_description=Call+0900+now&state=other"
+            ),
+        ] {
+            let e = s.code_from(&forged).unwrap_err().to_string();
+            assert!(!e.contains("0900") && !e.contains("access_denied"), "{e}");
+            assert!(e.contains("doesn't match"), "{e}");
+        }
         assert!(!BrowserSignIn::is_redirect(
             "https://login.microsoftonline.com/common/login"
         ));

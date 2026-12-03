@@ -3,9 +3,10 @@
 //! listed on Settings ▸ Devices ▸ Manage devices.
 //!
 //! - A phone's `broadcast` is answered with this PC's name once the phone
-//!   is heard nearby over Bluetooth (or is wired).
-//! - Its `pair` is taken when it carries the salt last heard from it, or
-//!   once it's heard nearby; then Teams asks the user (Connect / Cancel, 50 s)
+//!   is heard nearby over Bluetooth. A phone's own claim to be wired is not
+//!   taken as proof: the message comes through the service, not a cable.
+//! - Its `pair` is taken when it carries the salt last heard from it (never
+//!   0, the salt before any beacon was heard), or once it's heard nearby; then Teams asks the user (Connect / Cancel, 50 s)
 //!   and on Connect keeps it as Connected and answers `{accepted, salt}`.
 //! - A connected phone gets a `keepalive` every 30 s while it's near; two
 //!   misses (or not heard) disconnect it (`lock`), and hearing it again
@@ -264,12 +265,18 @@ async fn respond(to: &Message, ok: bool, result: serde_json::Value) {
     }
 }
 
+/// Whether a command's salt shows the phone is near without a scan: it
+/// carries the salt last heard from the phone's beacon. 0 is what the
+/// desktop knows before it has heard one, so it proves nothing.
+fn salt_proves_near(details: &serde_json::Value, current: u16) -> bool {
+    current != 0 && bt::salt_matches(details, current)
+}
+
 /// Teams' checkProximity: hear the phone (the user's beacon matching its
-/// endpoint) within 15 s, and learn its salt. Wired phones are near.
-async fn check_proximity(id: &str, signature: Option<i64>, wired: bool) -> bool {
-    if wired {
-        return true;
-    }
+/// endpoint) within 15 s, and learn its salt. A phone that says it's wired
+/// is scanned for like any other: the claim is its own, carried over the
+/// service.
+async fn check_proximity(id: &str, signature: Option<i64>) -> bool {
     let oid = match TeamsClient::new().await.ok().and_then(|c| c.object_id()) {
         Some(o) => o.to_ascii_lowercase(),
         None => return false,
@@ -318,7 +325,6 @@ async fn on_command(m: Message) {
             .urls
             .insert(id.clone(), m.transport_details.url.clone());
     }
-    let wired = bt::connection_type(&details) == bt::CONNECTION_WIRED;
     let signature = details.get("endpointSignature").and_then(|v| v.as_i64());
     tracing::info!(command = %m.command, "Better Together: command");
     match m.name().as_str() {
@@ -333,7 +339,7 @@ async fn on_command(m: Message) {
             }
         }
         command::BROADCAST => {
-            if check_proximity(&id, signature, wired).await {
+            if check_proximity(&id, signature).await {
                 let mut r = response_salt();
                 r["deviceName"] = bt::os_name().into();
                 respond(&m, true, r).await;
@@ -343,7 +349,7 @@ async fn on_command(m: Message) {
                 respond(&m, false, r).await;
             }
         }
-        command::PAIR => on_pair(m, details, wired, signature).await,
+        command::PAIR => on_pair(m, details, signature).await,
         command::UNPAIR => {
             let known = forget(&id);
             let mut r = response_salt();
@@ -353,8 +359,7 @@ async fn on_command(m: Message) {
             respond(&m, known, r).await;
         }
         command::AUTOPAIR => {
-            if check_proximity(&id, signature, wired).await && set_status(&id, bt::STATUS_CONNECTED)
-            {
+            if check_proximity(&id, signature).await && set_status(&id, bt::STATUS_CONNECTED) {
                 state().misses.remove(&id);
                 respond(&m, true, response_salt()).await;
             } else {
@@ -418,12 +423,10 @@ async fn on_command(m: Message) {
 }
 
 /// Teams' pair command (V9e): proximity, then the user's answer.
-async fn on_pair(m: Message, details: serde_json::Value, wired: bool, signature: Option<i64>) {
+async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>) {
     let id = m.registration_id.clone();
     let current = state().salt;
-    let near = wired
-        || bt::salt_matches(&details, current)
-        || check_proximity(&id, signature, wired).await;
+    let near = salt_proves_near(&details, current) || check_proximity(&id, signature).await;
     if !near {
         let mut r = response_salt();
         r["errorCode"] = bt::ERROR_NOT_IN_PROXIMITY.into();
@@ -538,8 +541,7 @@ pub fn unpair(id: String) {
 async fn keep_alive_round() {
     let devices = state().devices.clone();
     for d in devices {
-        let wired = d.connection_type == bt::CONNECTION_WIRED;
-        let near = check_proximity(&d.end_point_id, d.endpoint_signature, wired).await;
+        let near = check_proximity(&d.end_point_id, d.endpoint_signature).await;
         let reply = if near {
             send(
                 &d.end_point_id,
@@ -601,5 +603,27 @@ async fn keep_alive_round() {
             tracing::info!("Better Together: reconnected");
             set_status(&d.end_point_id, bt::STATUS_CONNECTED);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_heard_salt_proves_a_phone_is_near() {
+        let with = |salt: u64| serde_json::json!({ "salt": [salt] });
+        assert!(salt_proves_near(&with(4242), 4242));
+        assert!(!salt_proves_near(&with(4241), 4242));
+        // Before any beacon the desktop's salt is 0: a phone sending 0
+        // proves nothing.
+        assert!(!salt_proves_near(&with(0), 0));
+        assert!(!salt_proves_near(&serde_json::json!({}), 0));
+        // Saying it's wired doesn't either.
+        let wired =
+            |salt: u64| serde_json::json!({ "salt": [salt], "capabilities": ["WIRED_CONNECTION"] });
+        assert_eq!(bt::connection_type(&wired(0)), bt::CONNECTION_WIRED);
+        assert!(!salt_proves_near(&wired(0), 0));
+        assert!(!salt_proves_near(&wired(7), 4242));
     }
 }

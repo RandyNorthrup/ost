@@ -9,8 +9,8 @@
 //! secrets too.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use aes::cipher::{KeyIvInit, StreamCipher};
 use base64::Engine as _;
@@ -46,10 +46,61 @@ pub(super) fn earlier_sign_in_note(service: &str, account: &str) -> String {
     )
 }
 
-/// The app's secret from the portal, asked for once a run.
+/// The wait after the first failed portal call; it doubles with each
+/// failure in a row, up to [`RETRY_MAX`].
+const RETRY_FIRST: Duration = Duration::from_secs(5);
+const RETRY_MAX: Duration = Duration::from_secs(300);
+
+/// When the portal may be asked again after failures in a row.
+#[derive(Debug, Default)]
+struct Retry {
+    failures: u32,
+    not_before: Option<Instant>,
+}
+
+impl Retry {
+    /// Whether the portal may be asked at `now`.
+    fn due(&self, now: Instant) -> bool {
+        self.not_before.is_none_or(|t| now >= t)
+    }
+
+    /// The portal gave nothing at `now`: wait longer before the next try.
+    fn failed(&mut self, now: Instant) {
+        let wait = RETRY_FIRST
+            .saturating_mul(1 << self.failures.min(16))
+            .min(RETRY_MAX);
+        self.failures = self.failures.saturating_add(1);
+        self.not_before = Some(now + wait);
+    }
+}
+
+/// The app's secret from the portal. Only a secret is kept for the run: a
+/// failed call (a timeout, a dismissed keyring unlock) is tried again
+/// later, after a wait that grows with each failure.
 fn app_secret() -> Option<&'static [u8]> {
-    static SECRET: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    SECRET.get_or_init(retrieve).as_deref()
+    static SECRET: OnceLock<Vec<u8>> = OnceLock::new();
+    static RETRY: Mutex<Retry> = Mutex::new(Retry {
+        failures: 0,
+        not_before: None,
+    });
+    if let Some(s) = SECRET.get() {
+        return Some(s);
+    }
+    // One caller asks at a time; the others wait for its answer.
+    let mut retry = RETRY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = SECRET.get() {
+        return Some(s);
+    }
+    if !retry.due(Instant::now()) {
+        return None;
+    }
+    match retrieve() {
+        Some(s) => Some(SECRET.get_or_init(|| s)),
+        None => {
+            retry.failed(Instant::now());
+            None
+        }
+    }
 }
 
 /// Ask the portal on a thread of its own (callers may be on a Tokio
@@ -247,6 +298,27 @@ mod tests {
         assert_eq!(s.get().unwrap(), None);
         s.delete().unwrap();
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_failed_portal_call_is_retried_after_a_growing_wait() {
+        let t0 = Instant::now();
+        let mut r = Retry::default();
+        assert!(r.due(t0));
+        r.failed(t0);
+        assert!(!r.due(t0));
+        assert!(!r.due(t0 + RETRY_FIRST - Duration::from_millis(1)));
+        assert!(r.due(t0 + RETRY_FIRST));
+        let t1 = t0 + RETRY_FIRST;
+        r.failed(t1);
+        assert!(!r.due(t1 + RETRY_FIRST));
+        assert!(r.due(t1 + RETRY_FIRST * 2));
+        // The wait stops growing at RETRY_MAX, however many failures.
+        for _ in 0..100 {
+            r.failed(t1);
+        }
+        assert!(!r.due(t1 + RETRY_MAX - Duration::from_millis(1)));
+        assert!(r.due(t1 + RETRY_MAX));
     }
 
     #[test]
