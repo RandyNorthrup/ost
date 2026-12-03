@@ -135,6 +135,7 @@ Each is fixed in this branch and covered by a test where it can be.
 | B10 | OST as the controller: losing the focus left keys held on the sharer | Teams' focus-loss release (Ctrl, Shift, Alt, Win up) plus any other held key | unit `blur_releases_modifiers_and_held_keys`; live W9 |
 | B11 | OST as the controller: OST's own shortcuts (Ctrl+Shift+M mute, Ctrl+Shift+H leave…) fired instead of reaching the sharer | while the picture has the keyboard, every key is the sharer's (Teams' stopPropagation) | live W6 |
 | B12 | OST as the controller: letters were sent by their US position, so a QWERTZ or AZERTY controller's Z or A came out as another letter on the sharer | a letter key goes as the letter the layout puts on it (Windows' keyCode), other keys by position | unit `viewer_keys_follow_the_layout_like_windows` |
+| B14 | Found in review (Codex): with B12 the Linux sharer still turned letter keys into QWERTY positions, so between two QWERTZ OST users a Z would type Y | the Linux sharer plays a letter as its keysym, so its own layout picks the key (other keys by position, as Windows' keyCodes for them are) | unit `letters_go_as_keysyms_for_the_sharers_layout`; not run live (see Known limits) |
 | B13 | After an hour in a call OST's Trouter session rotated, and the call's own events (roster, share, lobby, control) went to the old session's address: OST stopped seeing who joined, left or waited in the lobby | the hourly rotation waits while a call is on | unit `session_rotation_waits_for_a_call`; live W18 (the lobby showed again on a fresh session) |
 
 ## Known limits
@@ -147,6 +148,7 @@ Each is fixed in this branch and covered by a test where it can be.
 - **OST as the sharer controls the screen the RemoteDesktop dialog gives it**: on KDE that is the session's screen; with more than one monitor (or KDE's "virtual screen" share) the shared screen and the controlled one can differ. Only a screen can be controlled; a window share answers AvailableNack SharerControlDisabled (Wayland gives no window position).
 - **Teams shows no request alert while it shares a whole screen** (its Presenting status): give control from its toolbar there.
 - **1:1 calls**: not certified (TASK-0478: the call to Teams desktop on the LAN had no media).
+- **Letters as keysyms on the Linux sharer (B14)** came from the code review after the live runs; the O rows above ran with letters by position on a US layout. A live re-run needed linuxlt, which another agent was using for a camera test by then, so it wasn't repeated. The portal call (`NotifyKeyboardKeysym`) is the one KDE and GNOME document for this.
 - **A second call ringing out during a meeting** replaced the meeting window with "Call ended" (the meeting went on unseen): TASK-0481. It isn't remote control, but it takes the Take control button away until OST restarts.
 - **A Trouter reconnect forced by the network** (not the hourly rotation) during a call still moves the session to a new address; Teams desktop re-registers its call callbacks then, OST doesn't yet.
 

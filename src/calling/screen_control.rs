@@ -379,8 +379,32 @@ pub mod inject {
     /// held is the controller's own key repeat, which the desktop does by
     /// itself for a held key (Wayland repeats in the app); passing it on
     /// would type the key twice as often.
-    pub fn forward_key(held: &[i32], code: i32, up: bool) -> bool {
-        up || !held.contains(&code)
+    pub fn forward_key<T: PartialEq>(held: &[T], key: &T, up: bool) -> bool {
+        up || !held.contains(key)
+    }
+
+    /// A controller's key as the desktop's portal plays it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Key {
+        /// An evdev key code: the key at that position.
+        Code(i32),
+        /// An X keysym: the desktop finds the key that types it in the
+        /// sharer's own layout.
+        Sym(i32),
+    }
+
+    /// The portal key for a controller's virtual key. A letter goes as
+    /// its keysym: Windows' keyCode for a letter is the letter the
+    /// controller's layout puts on the key (QWERTZ's Z key is VK_Z, and so
+    /// is what OST's viewer sends), so the sharer's layout must pick the
+    /// key that types it; QWERTY positions would turn a QWERTZ Z into a Y.
+    /// Every other key goes by position, as Windows' keyCodes for them
+    /// are positions too.
+    pub fn key_for(vk: u8) -> Option<Key> {
+        match vk {
+            b'A'..=b'Z' => Some(Key::Sym(0x61 + (vk - b'A') as i32)),
+            _ => super::keys::evdev_from_vk(vk).map(Key::Code),
+        }
     }
 
     /// How a controller's wheel notch is played on this desktop.
@@ -1787,13 +1811,29 @@ mod tests {
 
     #[test]
     fn a_held_keys_repeats_are_left_to_the_desktop() {
-        let held = vec![30];
-        assert!(inject::forward_key(&[], 30, false), "first press");
+        use inject::{Key, forward_key};
+        let held = vec![Key::Code(30)];
+        assert!(forward_key(&[], &Key::Code(30), false), "first press");
         assert!(
-            !inject::forward_key(&held, 30, false),
+            !forward_key(&held, &Key::Code(30), false),
             "repeat of a held key"
         );
-        assert!(inject::forward_key(&held, 30, true), "release");
-        assert!(inject::forward_key(&held, 31, false), "another key");
+        assert!(forward_key(&held, &Key::Code(30), true), "release");
+        assert!(forward_key(&held, &Key::Code(31), false), "another key");
+        assert!(forward_key(&held, &Key::Sym(0x7a), false), "a letter");
+    }
+
+    /// Letters go as keysyms (the sharer's layout picks the key), the
+    /// rest by position.
+    #[test]
+    fn letters_go_as_keysyms_for_the_sharers_layout() {
+        use inject::{Key, key_for};
+        assert_eq!(key_for(b'A'), Some(Key::Sym(0x61)));
+        assert_eq!(key_for(b'Z'), Some(Key::Sym(0x7a)), "QWERTZ's Z stays a z");
+        assert_eq!(key_for(b'1'), Some(Key::Code(2)));
+        assert_eq!(key_for(0x10), Some(Key::Code(42)), "Shift");
+        assert_eq!(key_for(0x0d), Some(Key::Code(28)), "Enter");
+        assert_eq!(key_for(0xba), Some(Key::Code(39)), "the ; key, by position");
+        assert_eq!(key_for(0xe7), None, "VK_PACKET carries no key");
     }
 }

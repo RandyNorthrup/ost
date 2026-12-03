@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T04:26:00Z'
-updated_date: '2026-12-03T10:18:00Z'
+updated_date: '2026-12-03T10:25:00Z'
 labels:
   - calling
   - qa
@@ -79,6 +79,9 @@ Priority (coordinator, from Randy): the Windows Teams desktop sharer with an OST
 
 - Seen on the way, filed: TASK-0481 (a second call ringing out during the meeting replaced the meeting window with Call ended).
 - Cleanup: test meeting deleted; OST instances, probes, UIA agents and clock server stopped by pid; virtual mic unloaded; temporary firewall rules, the German keyboard and display scaling restored; nftables (testpc1 WSL) and qml-qt6 (linuxlt) removed; no files left in C:\Users\Technician\rc, ~/rc, ~/rc-ost.
+
+- Codex (PR #180, P2): the Linux sharer still played letter VKs at QWERTY positions, so with the layout-aware viewer two QWERTZ OST users would get Y for Z. Fixed: letters go to the portal as keysyms (NotifyKeyboardKeysym), so the sharer's layout picks the key; other keys by position. Unit-tested; not re-run live (linuxlt was then in use by another agent's camera test).
+- A linuxlt screenshot taken for that re-run caught another agent's Echo call self-view (a real camera); it was deleted at once and nothing from it was kept.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

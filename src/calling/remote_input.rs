@@ -13,8 +13,7 @@ use ashpd::desktop::remote_desktop::{
 };
 use ashpd::desktop::screencast::{Screencast, SelectSourcesOptions, SourceType};
 
-use super::screen_control::inject::{Scroll, forward_key, position, scroll};
-use super::screen_control::keys::evdev_from_vk;
+use super::screen_control::inject::{Key, Scroll, forward_key, key_for, position, scroll};
 use super::screen_control::{KeyEvent, MouseEvent, mouse};
 use super::screencast::Source;
 
@@ -27,7 +26,7 @@ pub struct Injector {
     size: (f64, f64),
     /// Buttons held down, released if control ends mid-drag.
     held: Vec<i32>,
-    keys: Vec<i32>,
+    keys: Vec<Key>,
     keys_injected: u64,
 }
 
@@ -171,12 +170,12 @@ impl Injector {
     }
 
     async fn key(&mut self, k: KeyEvent) -> Result<()> {
-        let Some(code) = evdev_from_vk(k.code) else {
+        let Some(key) = key_for(k.code) else {
             // Which key isn't logged (a controller may type a password).
             tracing::debug!("remote control: no key for a code");
             return Ok(());
         };
-        if !forward_key(&self.keys, code, k.up) {
+        if !forward_key(&self.keys, &key, k.up) {
             return Ok(());
         }
         let state = if k.up {
@@ -184,18 +183,32 @@ impl Injector {
         } else {
             KeyState::Pressed
         };
-        self.proxy
-            .notify_keyboard_keycode(&self.session, code, state, Default::default())
-            .await?;
+        self.play_key(key, state).await?;
         // How many went in (not which: a controller may type a password).
         self.keys_injected += 1;
         if self.keys_injected <= 40 || self.keys_injected.is_multiple_of(50) {
             tracing::info!(count = self.keys_injected, "remote control: key played");
         }
         if k.up {
-            self.keys.retain(|c| *c != code);
-        } else if !self.keys.contains(&code) {
-            self.keys.push(code);
+            self.keys.retain(|c| *c != key);
+        } else if !self.keys.contains(&key) {
+            self.keys.push(key);
+        }
+        Ok(())
+    }
+
+    async fn play_key(&self, key: Key, state: KeyState) -> Result<()> {
+        match key {
+            Key::Code(code) => {
+                self.proxy
+                    .notify_keyboard_keycode(&self.session, code, state, Default::default())
+                    .await?
+            }
+            Key::Sym(sym) => {
+                self.proxy
+                    .notify_keyboard_keysym(&self.session, sym, state, Default::default())
+                    .await?
+            }
         }
         Ok(())
     }
@@ -208,11 +221,8 @@ impl Injector {
                 .notify_pointer_button(&self.session, b, KeyState::Released, Default::default())
                 .await;
         }
-        for c in std::mem::take(&mut self.keys) {
-            let _ = self
-                .proxy
-                .notify_keyboard_keycode(&self.session, c, KeyState::Released, Default::default())
-                .await;
+        for k in std::mem::take(&mut self.keys) {
+            let _ = self.play_key(k, KeyState::Released).await;
         }
         let _ = self.session.close().await;
     }
