@@ -22776,16 +22776,22 @@ impl qobject::Backend {
         }
     }
 
-    /// Show the call as over; the UI fades it out from "ended".
-    fn end_call_ui(mut self: Pin<&mut Self>) {
-        teams_cli::calling::meeting_media::clear_control_role();
+    /// Invitations of the call shown are let go (it ended, or call
+    /// waiting switched calls): their pending UI, queue and escalation.
+    fn forget_invites(mut self: Pin<&mut Self>) {
         self.as_mut().set_call_invites_json(QString::default());
-        self.as_mut().set_call_group(false);
-        self.as_mut().rust_mut().call_title_from_chat = false;
         self.as_mut().rust_mut().escalating = false;
         self.as_mut().rust_mut().queued_invites.clear();
         // Invitations still on their way were for this call.
         CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Show the call as over; the UI fades it out from "ended".
+    fn end_call_ui(mut self: Pin<&mut Self>) {
+        teams_cli::calling::meeting_media::clear_control_role();
+        self.as_mut().forget_invites();
+        self.as_mut().set_call_group(false);
+        self.as_mut().rust_mut().call_title_from_chat = false;
         // A room ended (or was left): the main meeting's kept conversation
         // waits a little for the way back, then is left.
         leave_kept_main_later();
