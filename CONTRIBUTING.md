@@ -64,7 +64,11 @@ work account or other people's chats.
   the third-party notices with `just notices` (needs
   `cargo install --locked cargo-about@0.9.3`) and commit them; CI fails
   when they're out of date. A new asset needs its row in
-  `desktop/assets/NOTICE.md` first.
+  `desktop/assets/NOTICE.md` first. A new Fluent UI System Icon instead
+  goes in `desktop/assets/icons/fluent-sources.tsv` (release, upstream
+  file); `python3 desktop/fluent_icons.py --write` copies it from upstream
+  and `--check` (part of the notices check) fails on an icon with no
+  source.
 
 ## How features are matched to Teams
 
