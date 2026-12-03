@@ -567,9 +567,44 @@ mod tests {
         assert!(!card.contains("r.selectAction.url + "));
         assert!(!card.contains("<a href=\"$2\""));
         let connector = qml("ConnectorCard.qml");
-        assert!(connector.contains("htmlBlocks(cleanHtml(t))"));
-        assert!(connector.contains("backend.linkHref(url)"));
+        // (A connector's HTML goes through the engine's sanitizer, whose
+        // links are the gate's: see html_sanitizer_links_are_the_gates.)
+        assert!(connector.contains("htmlBlocks(backend.safeCardHtml(String(t)))"));
+        assert!(!connector.contains("cleanHtml"));
         assert!(qml("AppDetailsDialog.qml").contains("backend.linkHref(String(u))"));
+    }
+
+    /// The engine's HTML sanitizer keeps a link exactly when the gate
+    /// would open it.
+    #[test]
+    fn html_sanitizer_links_are_the_gates() {
+        for u in [
+            "https://example.com/",
+            "http://example.com",
+            "https://user@host.example/p?q#f",
+            "mailto:a@example.com",
+            "tel:+15551234567",
+            "HTTPS://EXAMPLE.COM/",
+            "https://",
+            "https:///x",
+            "https://exa mple.com/",
+            "mailto:",
+            "tel:",
+            "javascript:alert(1)",
+            "java\tscript:alert(1)",
+            "file:///etc/passwd",
+            "smb://h/s",
+            "msteams:/l/chat/x",
+            "//example.com/",
+            "#top",
+            "",
+        ] {
+            assert_eq!(
+                classify(u).is_some(),
+                teams_cli::html_safe::link_ok(u),
+                "{u:?}"
+            );
+        }
     }
 
     #[test]
