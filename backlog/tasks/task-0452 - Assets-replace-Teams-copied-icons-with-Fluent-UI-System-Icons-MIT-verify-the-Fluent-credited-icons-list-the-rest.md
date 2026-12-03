@@ -3,11 +3,11 @@ id: TASK-0452
 title: >-
   Assets: replace Teams-copied icons with Fluent UI System Icons (MIT), verify
   the Fluent-credited icons, list the rest
-status: In Progress
+status: Done
 assignee:
   - '@claude-fluent-icons'
 created_date: '2026-12-03T00:55:00Z'
-updated_date: '2026-12-03T01:51:00Z'
+updated_date: '2026-12-03T02:46:00Z'
 labels:
   - legal
   - assets
@@ -28,7 +28,7 @@ Built so far: desktop/assets/NOTICE.md lists the Microsoft-copied assets per row
 - [x] #2 Every Teams-copied icon with a matching Fluent glyph (same glyph, style and size) is replaced by the Fluent SVG; file names and QML references keep working
 - [x] #3 Icons with no matching Fluent glyph are kept and listed with a before/after or Teams comparison screenshot
 - [x] #4 The Fluent SVGs used are vendored with their MIT licence and the recorded version and commit
-- [ ] #5 NOTICE.md and the generated third-party notices record each asset's real source, and the CI notices check passes
+- [x] #5 NOTICE.md and the generated third-party notices record each asset's real source, and the CI notices check passes
 - [x] #6 Changed icons are rendered in OST at their real sizes, before and after, on a test PC
 - [x] #7 Illustrations, dialog pictures, stickers and captured data are listed (what, where used, MIT/CC0 equivalent or not) without changing them; sounds unchanged
 <!-- AC:END -->
@@ -60,3 +60,35 @@ Built so far: desktop/assets/NOTICE.md lists the Microsoft-copied assets per row
 - Notices: only the Bundled assets section changes (NOTICE.md table, each Fluent icon's source list, the Fluent UI licence), spliced in without cargo-about since nothing else changes; CI --check confirms. Also removed the blank line that split NOTICE.md's table.
 - Live check: harness builds of main (Actions run 47008907073) and this branch (run 47012690624) on testpc1 WSL, offscreen, with an OST_QML_DIR gallery drawing all 611 changed icons through OST's own FluentIcon (image://fluent provider) at real size on light and dark and at 3x: 7 pages each. Pixel diff of before/after shows only edge antialiasing (largest at 3x on image-edit-20, hand-multiple-16-filled, hand-wave-16, video-person-call-20); no icon missing ("icon failed" 0). Throwaway XDG dirs, BROWSER=/bin/true, silent mic; nothing signed in.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every OST icon now has a verified source (PR #160). The Teams-copied glyphs that Fluent UI System Icons (MIT) draws the same are replaced by Fluent's SVG. The rest are kept and listed.
+
+Changes:
+- desktop/assets/icons/fluent-sources.tsv gives the upstream release, file and change for each of the 1030 Fluent UI System Icons:
+  - 980 come from release 1.1.347 (tag commit 6c2c9075).
+  - 52 come from an earlier release, the drawing Teams still shows.
+  - 979 are byte for byte; 45 change only the size and viewBox, 6 only the fill colour.
+  - 611 icon files were rewritten to the upstream SVG.
+- desktop/fluent_icons.py:
+  - --check fails on an icon without a source. third_party_notices.py runs it, so CI does too.
+  - --verify and --write rebuild the icons from upstream.
+- Teams-copied icons (99): 45 replaced, 54 kept. The kept ones are 31 ft-*, 8 brand-* and 15 glyphs with no Fluent equivalent.
+- Icons credited to Fluent:
+  - Of the 30 named fmt-*, tile-check-* and eyedropper rows, 27 are now System icons.
+  - fmt-discard, fmt-rule, call-recording-ring and flyout-mic-off-16 are Fluent UI Northstar icons; icons/LICENSE-fluentui added.
+  - 957 of the ~970 generic ones are confirmed. 12 Teams/Microsoft glyphs and marks get their own NOTICE.md row.
+- NOTICE.md rows were rewritten. The notices' Bundled assets section lists every icon's source and the Fluent UI licence. CONTRIBUTING says how to add an icon.
+
+Verified:
+- Harness builds of main and of the branch ran on testpc1's WSL. An OST_QML_DIR gallery drew all 611 changed icons through FluentIcon, at real size and at 3x, light and dark, before and after.
+- Only edge antialiasing differs. Three icons are Fluent's redrawn source drawing of the same glyph: compass-northwest-20-filled, person-alert-24 and pill-20.
+- CI is green, including the notices check (run 47015030863). Codex is clean.
+
+For Randy:
+- icons/LICENSE-fluentui notes that Microsoft's Fluent UI assets licence covers fonts and icons referenced by Fluent UI React.
+- ft-* and brand-* stay under the Fluent CDN asset licence.
+- Illustrations, dialog pictures, stickers, captured data and sounds are unchanged. The report lists them.
+<!-- SECTION:FINAL_SUMMARY:END -->
