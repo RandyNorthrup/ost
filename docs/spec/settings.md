@@ -317,7 +317,7 @@ Everything below is in userPersonalSettings unless marked local.
   that finds them held while a headset is connected asks "Transfer audio device buttons to this app?" ("Buttons on your
   connected audio device, such as mute, answer, and hang up, will control this Teams app. Other Teams apps will no
   longer respond to these buttons.", Cancel / Transfer controls). OST does the same between OST instances (profiles),
-  with `$XDG_RUNTIME_DIR/ost-hid-control` naming the instance that has them.
+  with `$XDG_RUNTIME_DIR/ost/hid-control` (owner-only) naming the instance that has them.
 - What the buttons do is in docs/spec/call-and-meeting-window.md "Headset call controls".
 
 ## Devices ▸ Connected devices (measured 2026-11-15)

@@ -118,11 +118,15 @@ pub fn profile() -> Option<String> {
     std::env::var("OST_PROFILE")
         .ok()
         .map(|p| p.trim().to_string())
-        .filter(|p| {
-            !p.is_empty()
-                && p.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        })
+        .filter(|p| valid_profile_name(p))
+}
+
+/// A profile's name: letters, digits, `-` and `_` only (it names a folder
+/// and files, so never a path).
+fn valid_profile_name(p: &str) -> bool {
+    !p.is_empty()
+        && p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The keyring account the tokens live under ("teams-tokens", or
@@ -933,60 +937,24 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
 /// the config file (a save, or a load that moves them): runs of the same
 /// profile with and without `OST_NO_KEYRING` take turns, so neither removes
 /// the copy the other just made (TASK-0368). An advisory `flock` on
-/// `.config.toml.lock` next to the config, released when dropped; without
-/// one (an unsupported file system) the move goes ahead unlocked.
+/// `.config.toml.lock` next to the config (`private_fs::FileLock`: a wait
+/// cut short by a signal waits again), released when dropped; without one
+/// (an unsupported file system) the move goes ahead unlocked.
 struct ProfileLock {
-    _file: Option<fs::File>,
+    _lock: Option<crate::private_fs::FileLock>,
 }
 
 impl ProfileLock {
     fn take(config: &std::path::Path) -> Self {
-        let name = config
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.toml");
-        let path = config.with_file_name(format!(".{name}.lock"));
-        let mut opts = fs::OpenOptions::new();
-        opts.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
+        Self {
+            _lock: crate::private_fs::FileLock::exclusive(config),
         }
-        let file = match opts.open(&path) {
-            Ok(f) => f,
-            Err(e) => {
-                tracing::warn!("Could not lock the profile ({e})");
-                return Self { _file: None };
-            }
-        };
-        #[cfg(unix)]
-        {
-            use std::os::unix::io::AsRawFd;
-            // SAFETY: flock on a descriptor this function owns, open for
-            // the call; the lock goes with the file when it is dropped.
-            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-                tracing::warn!(
-                    "Could not lock the profile ({})",
-                    std::io::Error::last_os_error()
-                );
-                return Self { _file: None };
-            }
-        }
-        Self { _file: Some(file) }
     }
 }
 
-/// The config folder, owner-only (0700) when it is created.
+/// The config folder, made owner-only (0700).
 fn create_private_dir(dir: &std::path::Path) -> Result<()> {
-    let mut b = fs::DirBuilder::new();
-    b.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    b.create(dir).context("Failed to create config directory")
+    crate::private_fs::create_private_dir(dir).context("Failed to create config directory")
 }
 
 /// An account signed in on this device (Teams' "Accounts and orgs" list):
@@ -1049,6 +1017,13 @@ pub fn with_account(mut list: Vec<Account>, a: Account) -> Vec<Account> {
 /// changes); `None` removes it (signed out).
 pub fn record_account(a: Option<Account>) -> Result<()> {
     let me = profile().unwrap_or_default();
+    let path = accounts_path()?;
+    if let Some(dir) = path.parent() {
+        create_private_dir(dir)?;
+    }
+    // Each account's OST reads, changes and writes the one list: they take
+    // turns, so none drops another's change.
+    let _turn = crate::private_fs::FileLock::exclusive(&path);
     let list: Vec<Account> = accounts()
         .into_iter()
         .filter(|x| x.profile != me || a.is_some())
@@ -1057,10 +1032,6 @@ pub fn record_account(a: Option<Account>) -> Result<()> {
         Some(a) => with_account(list, Account { profile: me, ..a }),
         None => list,
     };
-    let path = accounts_path()?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
     write_private(&path, serde_json::to_string_pretty(&list)?.as_bytes())
 }
 
@@ -1086,8 +1057,14 @@ pub fn delete_profile_secrets() {
     memory_set(&keyring_account(), None);
 }
 
-/// A profile's config folder ("" is the first account's).
+/// A profile's config folder ("" is the first account's). A name that
+/// isn't a profile's (from an edited accounts.json: `..`, a path) is
+/// refused, so nothing outside the profiles folder is read or removed.
 pub fn profile_dir(profile: &str) -> Result<PathBuf> {
+    anyhow::ensure!(
+        profile.is_empty() || valid_profile_name(profile),
+        "Not a profile name"
+    );
     let base = ProjectDirs::from("com", "teams-cli", "teams-cli")
         .context("Could not determine config directory")?
         .config_dir()
@@ -1114,7 +1091,7 @@ pub fn write_hub_summary(json: &str) -> Result<()> {
         return Ok(());
     }
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        create_private_dir(dir)?;
     }
     write_private(&path, json.as_bytes())
 }
@@ -1154,11 +1131,13 @@ pub fn with_hub_pin(mut list: Vec<String>, upn: &str, on: bool) -> Vec<String> {
 
 /// Pin or unpin an account's org.
 pub fn set_hub_pin(upn: &str, on: bool) -> Result<()> {
-    let list = with_hub_pin(hub_pins(), upn, on);
     let path = hub_pins_path()?;
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        create_private_dir(dir)?;
     }
+    // (Every account's OST changes the one list: one at a time.)
+    let _turn = crate::private_fs::FileLock::exclusive(&path);
+    let list = with_hub_pin(hub_pins(), upn, on);
     write_private(&path, serde_json::to_string_pretty(&list)?.as_bytes())
 }
 
@@ -1905,5 +1884,14 @@ mod storage_tests {
             .save_to(&fresh, Some(&other), false, &account)
             .unwrap();
         assert!(other.value.borrow().is_none());
+    }
+
+    #[test]
+    fn profile_folders_are_only_named_by_profile_names() {
+        assert!(profile_dir("").is_ok());
+        assert!(profile_dir("test2").unwrap().ends_with("profiles/test2"));
+        for bad in ["..", "../x", "a/b", ".hidden", "x y", "/etc"] {
+            assert!(profile_dir(bad).is_err(), "{bad}");
+        }
     }
 }

@@ -1429,13 +1429,11 @@ pub async fn top_n_reply(account: &str) -> Result<serde_json::Value> {
                 updated_at: now,
                 reply: reply.clone(),
             };
-            if let Some(f) = top_n_file() {
-                if let Some(dir) = f.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                if let Ok(b) = serde_json::to_vec(&store) {
-                    let _ = std::fs::write(f, b);
-                }
+            // (Owner-only: the people you work with most.)
+            if let Some(f) = top_n_file()
+                && let Ok(b) = serde_json::to_vec(&store)
+            {
+                let _ = crate::private_fs::write_private(&f, &b);
             }
             *TOP_N.lock().unwrap_or_else(|e| e.into_inner()) = Some(store);
             tracing::info!(

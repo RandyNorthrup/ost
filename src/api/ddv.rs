@@ -83,11 +83,12 @@ pub fn state() -> DdvState {
 
 fn save(s: &DdvState) {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.clone());
-    if let Some(p) = state_path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(p, serde_json::to_vec(s).unwrap_or_default());
+    // (Owner-only: it holds the viewer's connection string.)
+    if let Some(p) = state_path()
+        && let Err(e) =
+            crate::private_fs::write_private(&p, &serde_json::to_vec(s).unwrap_or_default())
+    {
+        tracing::warn!("couldn't save the data viewer's state: {e}");
     }
 }
 

@@ -4887,10 +4887,10 @@ fn interpreter_prefs() -> (String, String, f32) {
 }
 
 fn save_interpreter_prefs(language: &str, voice: &str, balance: f32) {
-    let mut s = load_settings();
-    s.insert("aiInterpretationSettings".into(), json!({ "targetLanguage": language, "interpretedVoice": voice, "aiInterpretationMode": "SIMULTANEOUS" }));
-    s.insert("ai_interpretation_volume_rate".into(), json!(balance));
-    if let Err(e) = save_settings(&s) {
+    if let Err(e) = update_settings(|s| {
+        s.insert("aiInterpretationSettings".into(), json!({ "targetLanguage": language, "interpretedVoice": voice, "aiInterpretationMode": "SIMULTANEOUS" }));
+        s.insert("ai_interpretation_volume_rate".into(), json!(balance));
+    }) {
         tracing::warn!("interpreter settings: {}", short_error(&e));
     }
 }
@@ -7380,21 +7380,21 @@ fn premium_marks(user: &str) -> api::premium::EntryMarks {
 }
 
 fn save_premium_marks(user: &str, marks: &api::premium::EntryMarks) {
-    let mut map = load_settings();
-    let mut all = premium_marks_all(&map);
-    all.insert(
-        user.to_string(),
-        json!({
-            "trialEndDate": marks.trial_end,
-            "firstView": marks.first_view_pre,
-            "firstViewPostTrial": marks.first_view_post,
-        }),
-    );
-    map.insert(
-        PREMIUM_MARKS.into(),
-        serde_json::Value::String(serde_json::Value::Object(all).to_string()),
-    );
-    if let Err(e) = save_settings(&map) {
+    if let Err(e) = update_settings(|map| {
+        let mut all = premium_marks_all(map);
+        all.insert(
+            user.to_string(),
+            json!({
+                "trialEndDate": marks.trial_end,
+                "firstView": marks.first_view_pre,
+                "firstViewPostTrial": marks.first_view_post,
+            }),
+        );
+        map.insert(
+            PREMIUM_MARKS.into(),
+            serde_json::Value::String(serde_json::Value::Object(all).to_string()),
+        );
+    }) {
         tracing::warn!("saving settings failed: {}", short_error(&e));
     }
 }
@@ -8528,8 +8528,8 @@ const PROFILE_STATE_STEMS: [&str; 3] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM]
 fn answered_requests() -> &'static std::sync::Mutex<HashMap<String, String>> {
     static MAP: OnceLock<std::sync::Mutex<HashMap<String, String>>> = OnceLock::new();
     MAP.get_or_init(|| {
-        let read = std::fs::read(state_file(REQUESTS_STEM))
-            .ok()
+        let read = state_file(REQUESTS_STEM)
+            .and_then(|p| std::fs::read(p).ok())
             .and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok())
             .unwrap_or_default();
         std::sync::Mutex::new(read)
@@ -8542,12 +8542,12 @@ fn remember_request_answer(chat_id: &str, status: &str) {
         return;
     };
     m.insert(chat_id.to_string(), status.to_string());
-    let path = state_file(REQUESTS_STEM);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
+    let Some(path) = state_file(REQUESTS_STEM) else {
+        return;
+    };
+    // (Owner-only and atomic, under the map's lock: saves land in order.)
     if let Ok(b) = serde_json::to_vec(&*m)
-        && let Err(e) = std::fs::write(&path, b)
+        && let Err(e) = teams_cli::private_fs::write_private(&path, &b)
     {
         tracing::warn!("couldn't save {}: {e}", path.display());
     }
@@ -8566,24 +8566,26 @@ fn request_listed(chat_id: &str, request: bool) -> bool {
 /// (`OST_PROFILE`), as its log is. Accounts share chats (both sides of a
 /// 1:1 have the same id), so what one keeps per chat mustn't show in
 /// another's.
-fn state_file(stem: &str) -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))
-        })
-        .unwrap_or_else(std::env::temp_dir);
-    profile_state_path(&base, stem, teams_cli::config::profile().as_deref())
+/// None without a state folder (no HOME): nothing is kept rather than
+/// kept in the shared temp folder.
+fn state_file(stem: &str) -> Option<std::path::PathBuf> {
+    let dir = teams_cli::private_fs::state_dir()?;
+    Some(profile_state_path(
+        &dir,
+        stem,
+        teams_cli::config::profile().as_deref(),
+    ))
 }
 
+/// `dir` is OST's state folder (`private_fs::state_dir`).
 fn profile_state_path(
-    base: &std::path::Path,
+    dir: &std::path::Path,
     stem: &str,
     profile: Option<&str>,
 ) -> std::path::PathBuf {
     match profile {
-        Some(p) => base.join("ost").join(format!("{stem}-{p}.json")),
-        None => base.join("ost").join(format!("{stem}.json")),
+        Some(p) => dir.join(format!("{stem}-{p}.json")),
+        None => dir.join(format!("{stem}.json")),
     }
 }
 
@@ -8592,7 +8594,7 @@ fn profile_state_path(
 /// survive a restart.
 fn outbox() -> &'static std::sync::Arc<api::outbox::Outbox> {
     static OUTBOX: OnceLock<std::sync::Arc<api::outbox::Outbox>> = OnceLock::new();
-    OUTBOX.get_or_init(|| api::outbox::Outbox::open(Some(state_file(OUTBOX_STEM))))
+    OUTBOX.get_or_init(|| api::outbox::Outbox::open(state_file(OUTBOX_STEM)))
 }
 
 /// Each chat's last timeline from the service, so the messages being sent
@@ -9346,7 +9348,9 @@ pub fn remove_profile_if_requested() {
     // Its state files, by their exact names (another profile's name may
     // end in "-<this profile>").
     for stem in PROFILE_STATE_STEMS {
-        let _ = std::fs::remove_file(state_file(stem));
+        if let Some(f) = state_file(stem) {
+            let _ = std::fs::remove_file(f);
+        }
     }
 }
 
@@ -12290,7 +12294,7 @@ async fn cached_image(
 /// roams them to the chat service only where `enableRoamMessageDraft` is
 /// on (api::drafts).
 fn drafts_path() -> Option<std::path::PathBuf> {
-    Some(state_file(DRAFTS_STEM))
+    state_file(DRAFTS_STEM)
 }
 
 /// A chat's unsent draft, as Teams keeps it: with its formatting.
@@ -12454,16 +12458,8 @@ fn load_drafts() -> HashMap<String, Draft> {
 
 fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
     let path = drafts_path().ok_or_else(|| anyhow::anyhow!("No state directory"))?;
-    let dir = path.parent().expect("drafts file has a directory");
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    let tmp = path.with_extension("tmp");
-    write_private(&tmp, serde_json::to_string(drafts)?.as_bytes())?;
-    std::fs::rename(&tmp, &path)?;
+    teams_cli::private_fs::create_private_dir(path.parent().expect("drafts file has a directory"))?;
+    teams_cli::private_fs::write_private(&path, serde_json::to_string(drafts)?.as_bytes())?;
     Ok(())
 }
 
@@ -12537,34 +12533,39 @@ pub(crate) fn load_settings() -> serde_json::Map<String, serde_json::Value> {
     with_settings(|m| m.clone())
 }
 
-pub(crate) fn save_settings(
-    map: &serde_json::Map<String, serde_json::Value>,
+/// Change the settings (desktop.json): `f` runs on the current settings
+/// and its result is written. Writers on the GUI thread and on Tokio (the
+/// update check, Better Together) take turns, and so do other profiles'
+/// OSTs sharing the file (a lock next to it), so none loses another's
+/// change.
+pub(crate) fn update_settings(
+    f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
 ) -> anyhow::Result<()> {
     let path = settings_path().ok_or_else(|| anyhow::anyhow!("No config directory"))?;
-    save_settings_at(path, map)
+    update_settings_at(path, f)
 }
 
-/// `save_settings` to the settings file at `path`.
-fn save_settings_at(
+/// One settings change at a time in this process (`update_settings`).
+static SETTINGS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `update_settings` on the settings file at `path`.
+fn update_settings_at(
     path: std::path::PathBuf,
-    map: &serde_json::Map<String, serde_json::Value>,
+    f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
 ) -> anyhow::Result<()> {
+    let _turn = SETTINGS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = path.parent().expect("settings file has a directory");
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    let tmp = path.with_extension("tmp");
-    write_private(&tmp, serde_json::to_string_pretty(map)?.as_bytes())?;
-    std::fs::rename(&tmp, &path)?;
+    teams_cli::private_fs::create_private_dir(dir)?;
+    let _other_processes = teams_cli::private_fs::FileLock::exclusive(&path);
+    let mut map = settings_at(path.clone(), |m| m.clone());
+    f(&mut map);
+    teams_cli::private_fs::write_private(&path, serde_json::to_string_pretty(&map)?.as_bytes())?;
     // (Written through: the next read needs no file read.)
     let at = settings_stamp(&path);
     SETTINGS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(path, (at, map.clone()));
+        .insert(path, (at, map));
     Ok(())
 }
 
@@ -13157,16 +13158,10 @@ async fn fetch_photo(
     }
 }
 
-/// Write a file readable only by its owner.
+/// Write a file readable only by its owner (atomically; one written with
+/// the umask's mode before becomes owner-only).
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    std::io::Write::write_all(&mut opts.open(path)?, bytes)
+    teams_cli::private_fs::write_private(path, bytes)
 }
 
 /// A reply to a post's thread as it was sent: where it goes, the compose
@@ -26129,26 +26124,27 @@ impl qobject::Backend {
         date_format: &QString,
         time_format: &QString,
     ) {
-        let mut map = load_settings();
-        map.insert(
-            "regionalFollowOs".into(),
-            serde_json::Value::String(follow_os.to_string()),
-        );
-        if !follow_os {
+        let saved = update_settings(|map| {
             map.insert(
-                "appLanguage".into(),
-                serde_json::Value::String(app_language.to_string()),
+                "regionalFollowOs".into(),
+                serde_json::Value::String(follow_os.to_string()),
             );
-            map.insert(
-                "regionalDateFormat".into(),
-                serde_json::Value::String(date_format.to_string()),
-            );
-            map.insert(
-                "regionalTimeFormat".into(),
-                serde_json::Value::String(time_format.to_string()),
-            );
-        }
-        if let Err(e) = save_settings(&map) {
+            if !follow_os {
+                map.insert(
+                    "appLanguage".into(),
+                    serde_json::Value::String(app_language.to_string()),
+                );
+                map.insert(
+                    "regionalDateFormat".into(),
+                    serde_json::Value::String(date_format.to_string()),
+                );
+                map.insert(
+                    "regionalTimeFormat".into(),
+                    serde_json::Value::String(time_format.to_string()),
+                );
+            }
+        });
+        if let Err(e) = saved {
             tracing::warn!("saving settings failed: {}", short_error(&e));
             return;
         }
@@ -28380,9 +28376,9 @@ impl qobject::Backend {
     pub fn set_setting(mut self: Pin<&mut Self>, name: &QString, value: &QString) {
         let name = name.to_string();
         let value = value.to_string();
-        let mut map = load_settings();
-        map.insert(name.clone(), serde_json::Value::String(value.clone()));
-        if let Err(e) = save_settings(&map) {
+        if let Err(e) = update_settings(|map| {
+            map.insert(name.clone(), serde_json::Value::String(value.clone()));
+        }) {
             tracing::warn!("saving settings failed: {}", short_error(&e));
         }
         if name == "theme" {
@@ -36765,9 +36761,9 @@ impl qobject::Backend {
             let now = teams_cli::clock::now_ms();
             let v = match result {
                 Ok(release) => {
-                    let mut map = load_settings();
-                    map.insert("updateCheckedAt".into(), serde_json::Value::String(now.to_string()));
-                    let _ = save_settings(&map);
+                    let _ = update_settings(|map| {
+                        map.insert("updateCheckedAt".into(), serde_json::Value::String(now.to_string()));
+                    });
                     match release {
                         Some(r) if api::updates::is_newer(&r.version, env!("CARGO_PKG_VERSION")) => {
                             json!({ "state": "available", "checkedAt": now, "latest": r.version, "url": r.url, "previewAllowed": preview_allowed, "preview": preview })
@@ -38057,7 +38053,7 @@ mod draft_tests {
 
     #[test]
     fn each_account_keeps_its_own_outbox_and_drafts() {
-        let base = std::path::Path::new("/s");
+        let base = std::path::Path::new("/s/ost");
         assert_eq!(
             profile_state_path(base, "outbox", None),
             std::path::Path::new("/s/ost/outbox.json")
@@ -38294,9 +38290,10 @@ mod settings_cache_tests {
         let get = |k: &str| settings_at(path.clone(), |m| m.get(k).cloned());
         // No file yet: nothing.
         assert_eq!(get("theme"), None);
-        let mut map = serde_json::Map::new();
-        map.insert("theme".into(), json!("dark"));
-        save_settings_at(path.clone(), &map).unwrap();
+        update_settings_at(path.clone(), |m| {
+            m.insert("theme".into(), json!("dark"));
+        })
+        .unwrap();
         // Written through: the cache holds it as written.
         assert_eq!(get("theme"), Some(json!("dark")));
         {
@@ -38323,9 +38320,50 @@ mod settings_cache_tests {
         std::fs::write(&path, r#"{"theme":"light","zoom":"110"}"#).unwrap();
         assert_eq!(get("theme"), Some(json!("light")));
         assert_eq!(get("zoom"), Some(json!("110")));
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir(path.parent().unwrap());
-        let _ = std::fs::remove_dir(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The GUI thread and Tokio tasks (the update check, Better Together)
+    /// change settings at once: every change is kept, the file is whole
+    /// and owner-only in an owner-only folder.
+    #[test]
+    fn settings_changed_from_two_threads_keep_both_changes() {
+        let dir = std::env::temp_dir().join(format!(
+            "ost-settings-race-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let path = dir.join("ost").join("desktop.json");
+        let threads: Vec<_> = ["gui", "tokio"]
+            .into_iter()
+            .map(|who| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for i in 0..50 {
+                        update_settings_at(path.clone(), |m| {
+                            m.insert(format!("{who}{i}"), json!(i.to_string()));
+                        })
+                        .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let on_disk: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(on_disk.len(), 100);
+        assert_eq!(settings_at(path.clone(), |m| m.len()), 100);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

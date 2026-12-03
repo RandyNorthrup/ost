@@ -222,7 +222,9 @@ struct RestoreFile(std::path::PathBuf);
 
 impl RestoreFile {
     fn from_env() -> Option<Self> {
-        std::env::var_os("OST_SCREENCAST_RESTORE")
+        // (A test hook, as the other OST_ variables are: release builds
+        // don't take it.)
+        crate::dev_env("OST_SCREENCAST_RESTORE")
             .filter(|p| !p.is_empty())
             .map(|p| Self(p.into()))
     }
@@ -240,7 +242,7 @@ impl RestoreFile {
             "screen capture source kept for the next share"
         );
         if let Some(t) = token
-            && let Err(e) = std::fs::write(&self.0, t)
+            && let Err(e) = crate::private_fs::write_private(&self.0, t.as_bytes())
         {
             tracing::warn!("couldn't keep the screen capture restore token: {e}");
         }

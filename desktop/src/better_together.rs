@@ -85,9 +85,9 @@ fn changed() {
     bt::set_paired_ids(s.devices.iter().map(|d| d.end_point_id.clone()).collect());
     let stored = bt::store_devices(&s.devices);
     drop(s);
-    let mut map = crate::backend::load_settings();
-    map.insert(STORE_KEY.into(), serde_json::Value::String(stored));
-    if let Err(e) = crate::backend::save_settings(&map) {
+    if let Err(e) = crate::backend::update_settings(|map| {
+        map.insert(STORE_KEY.into(), serde_json::Value::String(stored));
+    }) {
         tracing::warn!("Better Together: saving the paired devices: {e:#}");
     }
     if let Some(qt) = QT.get() {

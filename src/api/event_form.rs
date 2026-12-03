@@ -1105,8 +1105,10 @@ pub async fn graphics_file(url: &str) -> Result<std::path::PathBuf> {
         .error_for_status()?
         .bytes()
         .await?;
-    let dir = std::env::temp_dir().join("ost-graphics");
-    tokio::fs::create_dir_all(&dir).await?;
+    // (In OST's own runtime folder, owner-only: not the shared temp one.)
+    let dir = crate::private_fs::runtime_dir()
+        .context("No runtime folder")?
+        .join("graphics");
     let name = url
         .rsplit('/')
         .next()
@@ -1123,7 +1125,8 @@ pub async fn graphics_file(url: &str) -> Result<std::path::PathBuf> {
             name
         }
     ));
-    tokio::fs::write(&file, &bytes).await?;
+    let f = file.clone();
+    tokio::task::spawn_blocking(move || crate::private_fs::write_private(&f, &bytes)).await??;
     Ok(file)
 }
 
