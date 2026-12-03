@@ -76,6 +76,31 @@ pub fn data_section(
     fingerprint: &str,
     ssrc: u32,
 ) -> String {
+    data_line(
+        port,
+        addr,
+        ufrag,
+        pwd,
+        fingerprint,
+        ssrc,
+        DATA_MID,
+        "actpass",
+    )
+}
+
+/// A data line with its own mid and DTLS role (`setup`): a meeting's
+/// (`data_section`) or the one a 1:1 call's re-offer asks for.
+#[allow(clippy::too_many_arguments)]
+pub fn data_line(
+    port: u16,
+    addr: &str,
+    ufrag: &str,
+    pwd: &str,
+    fingerprint: &str,
+    ssrc: u32,
+    mid: &str,
+    setup: &str,
+) -> String {
     let mut s = String::new();
     s.push_str(&format!("m=x-data {port} RTP/SAVP 127 126\r\n"));
     s.push_str(&format!("c=IN IP4 {addr}\r\n"));
@@ -87,8 +112,8 @@ pub fn data_section(
     s.push_str(&format!("a=ice-ufrag:{ufrag}\r\n"));
     s.push_str(&format!("a=ice-pwd:{pwd}\r\n"));
     s.push_str(&format!("a=fingerprint:{fingerprint}\r\n"));
-    s.push_str("a=setup:actpass\r\n");
-    s.push_str(&format!("a=mid:{DATA_MID}\r\n"));
+    s.push_str(&format!("a=setup:{setup}\r\n"));
+    s.push_str(&format!("a=mid:{mid}\r\n"));
     s.push_str("a=sendrecv\r\n");
     s.push_str("a=rtcp-mux\r\n");
     s.push_str("a=label:data\r\n");
@@ -279,7 +304,36 @@ impl MeetingVideo {
             ..Default::default()
         }));
         let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(run(sender, events, rx, state.clone(), on_layers));
+        let task = tokio::spawn(run(sender, events, rx, state.clone(), on_layers, None));
+        Self {
+            state,
+            commands,
+            task,
+        }
+    }
+
+    /// A 1:1 call's data channel (TASK-0503): Teams' clients run it between
+    /// themselves, with no media processor, so there is no `syn`/`ack`
+    /// and no heartbeat; we are `source_id` (our data line's SSRC) from
+    /// the start, and the other side `remote_id` (theirs). Teams sends as
+    /// UNKNOWN_SOURCE and so do we. Give / take control and real-time text
+    /// run on it as in a meeting.
+    pub fn start_peer(
+        sender: DataSender,
+        events: tokio::sync::mpsc::UnboundedReceiver<DataEvent>,
+        source_id: u32,
+        remote_id: u32,
+    ) -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(run(
+            sender,
+            events,
+            rx,
+            state.clone(),
+            Box::new(|_, _| {}),
+            Some((source_id, remote_id)),
+        ));
         Self {
             state,
             commands,
@@ -470,6 +524,23 @@ fn control_role() -> &'static Mutex<(Option<bool>, Option<u32>)> {
     R.get_or_init(|| Mutex::new((None, None)))
 }
 
+/// Give / take control's role while no data channel runs yet (a 1:1
+/// call's comes with Teams' re-offer): taken up once one opens.
+pub fn remember_control_role(c: &ControlCommand) {
+    apply_role(&mut lock(control_role()), c);
+}
+
+/// What a command says of our role: (sharing, and whether we can be
+/// controlled; the sharer we watch).
+fn apply_role(r: &mut (Option<bool>, Option<u32>), c: &ControlCommand) {
+    match c {
+        ControlCommand::Sharing { on: true, enabled } => r.0 = Some(*enabled),
+        ControlCommand::Sharing { on: false, .. } => r.0 = None,
+        ControlCommand::Viewing(v) => r.1 = *v,
+        _ => {}
+    }
+}
+
 /// The call ended: no role to take up in the next one.
 pub fn clear_control_role() {
     *lock(control_role()) = (None, None);
@@ -532,12 +603,14 @@ async fn run(
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     state: Arc<Mutex<State>>,
     on_layers: LayerHandler,
+    peer: Option<(u32, u32)>,
 ) {
     let mut session = Session::new();
     let mut tick = tokio::time::interval(HEARTBEAT);
     let mut control = super::screen_control::Session::new();
     let mut control_tick = tokio::time::interval(std::time::Duration::from_millis(500));
     let mut inputs_sent = 0u64;
+    let mut peer_logged = 0u32;
     let mut inputs_received = 0u64;
     let mut keys_received = 0u64;
     // What's in force on each receiving stream.
@@ -562,25 +635,40 @@ async fn run(
             ev = events.recv() => match ev {
                 Some(DataEvent::Open) => {
                     sent.clear();
-                    lock(&state).source_id = None;
-                    sender.send(session.syn());
+                    match peer {
+                        Some((id, theirs)) => {
+                            // A 1:1 call: up at once. Teams sends as
+                            // UNKNOWN_SOURCE (a 1:1 roster names no data
+                            // sources) and, as the sharer, takes input only
+                            // from the controller it knows by it: so do we.
+                            session.start_peer(UNKNOWN_SOURCE);
+                            lock(&state).source_id = Some(UNKNOWN_SOURCE);
+                            tracing::info!(ssrc = id, theirs, "1:1 data channel up");
+                            take_up_control_role(&mut control, &mut session, &sender);
+                        }
+                        None => {
+                            lock(&state).source_id = None;
+                            sender.send(session.syn());
+                        }
+                    }
                 }
                 Some(DataEvent::Message(m)) => {
+                    if peer.is_some() && peer_logged < 40 {
+                        // What a 1:1 peer sends (input bytes stay out).
+                        peer_logged += 1;
+                        let id = super::datapacket::data_id(&m);
+                        let head: String = if id == Some(super::mcp::CONTROL_INPUT_DATA_ID) {
+                            String::new()
+                        } else {
+                            m.iter().take(48).map(|b| format!("{b:02x}")).collect()
+                        };
+                        tracing::info!(data_id = ?id, len = m.len(), %head, "1:1 data channel message");
+                    }
                     for inc in session.receive(&m) {
                         match inc {
                             Incoming::Ack { id } => {
                                 tracing::info!(id, "MCP session up");
-                                let role = *lock(control_role());
-                                let now = std::time::Instant::now();
-                                let outs = match role {
-                                    (Some(enabled), _) if control.role() != super::screen_control::Role::Sharer => control.start_sharing(enabled),
-                                    (None, Some(s)) if control.role() == super::screen_control::Role::None => control.start_viewing(s, now),
-                                    _ => Vec::new(),
-                                };
-                                if !outs.is_empty() {
-                                    tracing::info!(?role, "screen control: role taken up on the new session");
-                                    control_out(&mut session, &sender, outs);
-                                }
+                                take_up_control_role(&mut control, &mut session, &sender);
                                 lock(&state).source_id = session.source_id();
                                 sent.clear();
                                 send_requests(&mut session, &mut sent);
@@ -645,11 +733,13 @@ async fn run(
                                 );
                             }
                             Incoming::ScreenControl { source, message } => {
+                                let source = peer_source(peer, source);
                                 tracing::info!(source, action = message.action, reason = message.terminated_reason, "screen control received");
                                 let outs = control.receive(source, &message, std::time::Instant::now());
                                 control_out(&mut session, &sender, outs);
                             }
                             Incoming::ControlInput { source, bytes } => {
+                                let source = peer_source(peer, source);
                                 inputs_received += 1;
                                 // Keys are counted, not logged (a controller may type a password).
                                 let key = is_key_input(&bytes);
@@ -765,7 +855,8 @@ async fn run(
                 None => return,
             },
             _ = tick.tick() => {
-                if session.is_up() {
+                // Heartbeats are for a processor; a 1:1 peer has none.
+                if peer.is_none() && session.is_up() {
                     sender.send(session.heartbeat());
                 }
             }
@@ -776,6 +867,44 @@ async fn run(
                 }
             }
         }
+    }
+}
+
+/// Teams' "no data source yet" (pluginless `Mg`): a 1:1 peer has none in
+/// the call's roster and sends from it.
+const UNKNOWN_SOURCE: u32 = 4_294_967_294;
+
+/// Who a 1:1 call's message is from: Teams sends as UNKNOWN_SOURCE (it
+/// knows ours from our data line but not its own), which is the other
+/// side, known to us by its data line's SSRC (`peer`: (ours, theirs)).
+fn peer_source(peer: Option<(u32, u32)>, source: u32) -> u32 {
+    match peer {
+        Some((_, theirs)) if source == UNKNOWN_SOURCE => theirs,
+        _ => source,
+    }
+}
+
+/// A new session is up: give / take control takes up the role the call
+/// window set (we share, or watch someone's screen).
+fn take_up_control_role(
+    control: &mut super::screen_control::Session,
+    session: &mut Session,
+    sender: &DataSender,
+) {
+    let role = *lock(control_role());
+    let now = std::time::Instant::now();
+    let outs = match role {
+        (Some(enabled), _) if control.role() != super::screen_control::Role::Sharer => {
+            control.start_sharing(enabled)
+        }
+        (None, Some(s)) if control.role() == super::screen_control::Role::None => {
+            control.start_viewing(s, now)
+        }
+        _ => Vec::new(),
+    };
+    if !outs.is_empty() {
+        tracing::info!(?role, "screen control: role taken up on the new session");
+        control_out(session, sender, outs);
     }
 }
 
@@ -795,6 +924,43 @@ fn logs_input_bytes(n: u64, key: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Teams desktop in a 1:1 call sends give / take control from
+    /// 0xFFFFFFFE (live, 2026-12-03): that's the other side.
+    #[test]
+    fn a_one_to_one_peer_sends_as_the_unknown_source() {
+        assert_eq!(peer_source(Some((7, 28922)), UNKNOWN_SOURCE), 28922);
+        assert_eq!(peer_source(Some((7, 28922)), 28922), 28922);
+        assert_eq!(peer_source(None, UNKNOWN_SOURCE), UNKNOWN_SOURCE);
+        assert_eq!(peer_source(None, 5), 5);
+    }
+
+    /// A 1:1 call's data channel comes with a re-offer, after we may
+    /// already share or watch: the role waits for it.
+    #[test]
+    fn the_role_waits_for_a_data_channel() {
+        let mut r = (None, None);
+        apply_role(
+            &mut r,
+            &ControlCommand::Sharing {
+                on: true,
+                enabled: true,
+            },
+        );
+        assert_eq!(r, (Some(true), None));
+        apply_role(&mut r, &ControlCommand::Viewing(Some(60926)));
+        apply_role(&mut r, &ControlCommand::Request);
+        assert_eq!(r, (Some(true), Some(60926)));
+        apply_role(
+            &mut r,
+            &ControlCommand::Sharing {
+                on: false,
+                enabled: false,
+            },
+        );
+        apply_role(&mut r, &ControlCommand::Viewing(None));
+        assert_eq!(r, (None, None));
+    }
 
     #[test]
     fn key_input_is_never_logged_with_its_bytes() {

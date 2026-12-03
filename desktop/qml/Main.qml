@@ -1275,6 +1275,8 @@ Window {
         onOpenSettings: window.launchSettings("notifications")
         onAcceptCall: video => backend.acceptCall(video)
         onDeclineCall: backend.declineCall()
+        onAcceptWaitingCall: video => backend.acceptWaitingCall(video)
+        onDeclineWaitingCall: backend.declineWaitingCall()
         // Ignore: stop ringing here; the call isn't declined.
         onIgnoreCall: backend.setRinger(false)
     }
@@ -1335,6 +1337,13 @@ Window {
         // (A Teams Rooms device rings on its home screen instead.)
         if (ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: backend.callPeer, senderMri: backend.callPeerId, video: backend.callVideoOffered, silent: true })
         else banners.dismiss("call")
+    }
+    // Call waiting (TASK-0502): a second call rings over the call with the
+    // same toast; Accept holds the call, Decline ends only the second.
+    readonly property var waitingCall: backend.callWaitingJson ? JSON.parse(backend.callWaitingJson) : null
+    onWaitingCallChanged: {
+        if (waitingCall) banners.add({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true })
+        else banners.dismiss("waiting")
     }
     // A video call is often known only after it starts ringing.
     Connections {
@@ -2103,6 +2112,53 @@ Window {
     }
     Timer { id: shareShot; interval: 3000; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-share.png"))) }
     property bool outStarted: false
+    // --rc-commands=<file> (live checks of calls and remote control, run
+    // with QML_XHR_ALLOW_FILE_READ=1): every second, run each new line
+    // "<n> <command> [arg]" of the file, n counting up: call <oid> | accept |
+    // acceptwaiting [video] | declinewaiting |
+    // hangup | hold | share screen|window | stopshare | request | release |
+    // acceptcontrol | deny | give <source> | takeback | shot <name>. Logs
+    // "RC" lines, and the call's give / take control state as it changes.
+    readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
+    property int rcDone: 0
+    property string rcLastState: ""
+    function rcRun(cmd, arg) {
+        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; backend.openChatWith(arg, "") }
+        else if (cmd === "accept") backend.acceptCall(false)
+        else if (cmd === "acceptwaiting") backend.acceptWaitingCall(arg === "video")
+        else if (cmd === "declinewaiting") backend.declineWaitingCall()
+        else if (cmd === "hangup") backend.hangUp()
+        else if (cmd === "hold") backend.toggleHold()
+        else if (cmd === "share") { callWindow.runControl("ShareButton"); callWindow.shareTrayForTest().share(arg || "screen") }
+        else if (cmd === "stopshare") { if (backend.callSharing) backend.toggleShare() }
+        else if (cmd === "request") callWindow.screenControl("request", "")
+        else if (cmd === "release") callWindow.screenControl("release", "")
+        else if (cmd === "acceptcontrol") callWindow.screenControl("accept", "")
+        else if (cmd === "deny") callWindow.screenControl("deny", "")
+        else if (cmd === "give") callWindow.screenControl("give", arg)
+        else if (cmd === "takeback") callWindow.screenControl("takeBack", "")
+        else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
+        else console.warn("RC unknown", cmd)
+    }
+    Timer {
+        running: window.rcCommands !== ""
+        interval: 1000; repeat: true
+        onTriggered: {
+            const state = backend.callState + " peer=" + backend.callPeer + " sharing=" + backend.callSharing + " held=" + backend.callHeld + " waiting=" + backend.callWaitingJson + " presenting=" + backend.callPresentingJson
+            if (state !== window.rcLastState) { window.rcLastState = state; console.warn("RC state", state) }
+            const x = new XMLHttpRequest()
+            x.open("GET", "file://" + window.rcCommands, false)
+            try { x.send() } catch (e) { return }
+            for (const line of String(x.responseText).split("\n")) {
+                const f = line.trim().split(/\s+/)
+                const n = parseInt(f[0])
+                if (!(n > window.rcDone)) continue
+                window.rcDone = n
+                console.warn("RC run", n, f[1], f.slice(2).join(" "))
+                window.rcRun(f[1], f.slice(2).join(" "))
+            }
+        }
+    }
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.
     readonly property bool cancelRing: Qt.application.arguments.indexOf("--cancel-ring") >= 0
 

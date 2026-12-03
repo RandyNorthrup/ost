@@ -476,6 +476,108 @@ pub fn reanswer(ours: &str, offer: &str, version: u64, setup: &str) -> String {
     head.replace("{BUNDLE}", &group) + &body
 }
 
+/// The data line a 1:1 call's re-offer asks for (Teams desktop's
+/// `m=x-data … 127 126` with `a=label:data` and `a=x-data-protocol: rtp
+/// sctp`, TASK-0503): its mid, and whether the offer bundles it. None when
+/// there is none, it's turned down, or it doesn't offer SCTP.
+pub fn offered_data_line(offer: &str) -> Option<(String, bool)> {
+    let bundle: Vec<&str> = offer
+        .lines()
+        .find_map(|l| l.trim_end().strip_prefix("a=group:BUNDLE"))
+        .map(|l| l.split_whitespace().collect())
+        .unwrap_or_default();
+    sections(offer).into_iter().find_map(|(mid, body)| {
+        let mid = mid?;
+        let mut f = body
+            .lines()
+            .next()?
+            .trim_start_matches("m=")
+            .split_whitespace();
+        if f.next()? != "x-data" || f.next()? == "0" {
+            return None;
+        }
+        let sctp = body.lines().any(|l| {
+            l.trim_end()
+                .strip_prefix("a=x-data-protocol:")
+                .is_some_and(|p| p.split_whitespace().any(|x| x.eq_ignore_ascii_case("sctp")))
+        });
+        let bundled = bundle.contains(&mid.as_str());
+        sctp.then_some((mid, bundled))
+    })
+}
+
+/// The other side's data source in a 1:1 call: the first SSRC of its data
+/// line's `a=x-ssrc-range` (Teams addresses give / take control to it).
+pub fn peer_data_source(offer: &str) -> Option<u32> {
+    sections(offer).into_iter().find_map(|(_, body)| {
+        let mut f = body
+            .lines()
+            .next()?
+            .trim_start_matches("m=")
+            .split_whitespace();
+        if f.next()? != "x-data" || f.next()? == "0" {
+            return None;
+        }
+        let range = body
+            .lines()
+            .find_map(|l| l.trim_end().strip_prefix("a=x-ssrc-range:"))?;
+        range.split('-').next()?.trim().parse().ok()
+    })
+}
+
+/// Our data line for a 1:1 call, bundled on the transport of our audio
+/// line in `ours` (its port, address, ICE credentials and fingerprint), as
+/// Teams answers it: SCTP (`a=x-data-protocol:sctp`, port 5000), our DTLS
+/// role, and our data source as its SSRC.
+pub fn p2p_data_section(ours: &str, mid: &str, setup: &str, ssrc: u32) -> Option<String> {
+    let audio = audio_section(ours)?;
+    let port: u16 = audio.split_whitespace().nth(1)?.parse().ok()?;
+    let attr = |name: &str| {
+        audio
+            .lines()
+            .find_map(|l| l.trim_end().strip_prefix(name).map(str::to_string))
+    };
+    Some(super::meeting_media::data_line(
+        port,
+        &attr("c=IN IP4 ")?,
+        &attr("a=ice-ufrag:")?,
+        &attr("a=ice-pwd:")?,
+        &attr("a=fingerprint:")?,
+        ssrc,
+        mid,
+        setup,
+    ))
+}
+
+/// `answer` with its turned-down data line `mid` replaced by `section`,
+/// listed in the BUNDLE group.
+pub fn with_data_line(answer: &str, mid: &str, section: &str) -> String {
+    let mut body = String::new();
+    let mut mids: Vec<String> = Vec::new();
+    for (m, text) in sections(answer) {
+        let ours = m.as_deref() == Some(mid) && text.starts_with("m=x-data ");
+        let text = if ours { section } else { text.as_str() };
+        if text.split_whitespace().nth(1) != Some("0")
+            && let Some(m) = m
+        {
+            mids.push(m);
+        }
+        body.push_str(text);
+    }
+    let head_end = answer.find("\nm=").map(|i| i + 1).unwrap_or(answer.len());
+    let head: String = answer[..head_end]
+        .split_inclusive('\n')
+        .map(|l| {
+            if l.starts_with("a=group:BUNDLE") {
+                format!("a=group:BUNDLE {}\r\n", mids.join(" "))
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    head + &body
+}
+
 /// The RFC 4733 event code of a dial-pad key.
 pub fn dtmf_event(key: char) -> Option<u8> {
     match key {
@@ -1611,6 +1713,21 @@ pub struct WebRtcAudioSession {
     _video_rx: Vec<Arc<super::webrtc_video::VideoReceiver>>,
     /// In a meeting: others' video and the control plane asking for it.
     meeting_video: Option<super::meeting_media::MeetingVideo>,
+    /// A 1:1 call's DTLS session, kept for the data channel a re-offer may
+    /// ask for (TASK-0503); taken when that channel starts.
+    p2p_dtls: std::sync::Mutex<Option<openssl::ssl::SslStream<DtlsIo>>>,
+    /// A 1:1 call's data channel (give / take control, real-time text),
+    /// once a re-offer asked for it and we took it.
+    peer_data: std::sync::Mutex<Option<super::meeting_media::MeetingVideo>>,
+    /// Our data line's SSRC: our data source in a 1:1 call.
+    data_ssrc: u32,
+    /// The data line we answered in a 1:1 call (its mid and our section),
+    /// answered the same in later re-offers.
+    data_answer: std::sync::Mutex<Option<(String, String)>>,
+    /// A 1:1 call: the other side's data source (its data line's SSRC),
+    /// and whose share give / take control watches now.
+    peer_source: std::sync::Mutex<Option<u32>>,
+    peer_watching: std::sync::Mutex<Option<u32>>,
     /// A meeting's requests for what we send (see [`Self::control_video`]).
     #[cfg(feature = "video")]
     video_control: Option<Arc<VideoControl>>,
@@ -1778,6 +1895,7 @@ impl WebRtcAudioSession {
         }
         g.1 += 1;
         let sdp = reanswer(&g.0, offer, g.1, self.dtls_role);
+        let sdp = self.take_data_line(&g.0, offer, sdp);
         // Our mids for what the processor's re-offer says of our lines.
         let mapped = self
             .mid_map
@@ -1805,7 +1923,117 @@ impl WebRtcAudioSession {
         if let Some(v) = &self.meeting_video {
             v.update_slots(slots, share);
         }
+        if !self.meeting {
+            self.watch_peer_share(offer);
+        }
         Ok(sdp)
+    }
+
+    /// A 1:1 call: whom give / take control watches. The call's roster
+    /// names no data sources here (no media processor), so it comes from
+    /// the re-offer: the other side presents when its sharing line sends,
+    /// and its data source is its data line's SSRC.
+    fn watch_peer_share(&self, offer: &str) {
+        if let Some(s) = peer_data_source(offer) {
+            let mut known = self.peer_source.lock().unwrap_or_else(|e| e.into_inner());
+            if *known != Some(s) {
+                *known = Some(s);
+                // The call window names them by it (Give control, requests).
+                crate::event_hub::publish(
+                    crate::event_hub::EventKind::Call,
+                    serde_json::json!({
+                        "callAgentPath": "ost/screenControl/",
+                        "body": {"type": "peer", "source": s},
+                    })
+                    .to_string(),
+                );
+            }
+        }
+        let want = offer_shares(offer)
+            .then(|| *self.peer_source.lock().unwrap_or_else(|e| e.into_inner()))
+            .flatten();
+        let mut watching = self.peer_watching.lock().unwrap_or_else(|e| e.into_inner());
+        if *watching != want
+            && self.screen_control(super::meeting_media::ControlCommand::Viewing(want))
+        {
+            tracing::info!(source = ?want, "1:1 call: screen control watches the other side's share");
+            *watching = want;
+        }
+    }
+
+    /// A 1:1 call's re-offer asks for a data line (Teams desktop's, right
+    /// after the call connects and with each share): answer it with ours on
+    /// the call's transport, and start the data channel in our DTLS session
+    /// the first time (TASK-0503). Give / take control runs on it; without
+    /// it Teams turns Give control off and offers no Request control.
+    fn take_data_line(&self, ours: &str, offer: &str, answer: String) -> String {
+        if self.meeting {
+            return answer;
+        }
+        let Some((mid, bundled)) = offered_data_line(offer) else {
+            return answer;
+        };
+        if !bundled {
+            // Teams lists it in BUNDLE with us (live, 2026-12-03); a line
+            // of its own would need a transport of its own.
+            tracing::info!(%mid, "1:1 data line offered outside BUNDLE: turned down");
+            return answer;
+        }
+        let mut data = self.peer_data.lock().unwrap_or_else(|e| e.into_inner());
+        if data.is_some() {
+            // Answered before: the same line again.
+            return match &*self.data_answer.lock().unwrap_or_else(|e| e.into_inner()) {
+                Some((m, section)) if *m == mid => with_data_line(&answer, &mid, section),
+                _ => answer,
+            };
+        }
+        // In the call's own DTLS session.
+        let Some(section) = p2p_data_section(ours, &mid, self.dtls_role, self.data_ssrc) else {
+            return answer;
+        };
+        let Some(mut dtls) = self
+            .p2p_dtls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        else {
+            tracing::info!("1:1 data line offered, but the DTLS session is gone: turned down");
+            return answer;
+        };
+        dtls.get_mut().wait = super::datachannel::RECV_WAIT;
+        // RFC 8832: the DTLS client's channels are even, the server's odd.
+        let stream = if self.dtls_role == "active" { 0 } else { 1 };
+        let (tx, events) = super::datachannel::open(dtls, super::meeting_media::DATA_LABEL, stream);
+        // The other side's data source: its data line's SSRC.
+        let remote = peer_data_source(offer).unwrap_or(u32::MAX - 1);
+        tracing::info!(
+            %mid,
+            stream,
+            source = self.data_ssrc,
+            remote,
+            "1:1 call: taking the data line, opening the data channel"
+        );
+        *data = Some(super::meeting_media::MeetingVideo::start_peer(
+            tx,
+            events,
+            self.data_ssrc,
+            remote,
+        ));
+        *self.data_answer.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((mid.clone(), section.clone()));
+        with_data_line(&answer, &mid, &section)
+    }
+
+    /// The data channel's control plane: a meeting's, or a 1:1 call's.
+    fn with_data<R>(&self, f: impl FnOnce(&super::meeting_media::MeetingVideo) -> R) -> Option<R> {
+        if let Some(v) = &self.meeting_video {
+            return Some(f(v));
+        }
+        self.peer_data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(f)
     }
 
     /// In a meeting: show these video sources (roster `main-video`
@@ -1841,10 +2069,7 @@ impl WebRtcAudioSession {
 
     /// In a meeting: send what we typed for real-time text since the last.
     pub fn send_real_time_text(&self, text: &str) -> bool {
-        self.meeting_video
-            .as_ref()
-            .map(|v| v.send_real_time_text(text))
-            .is_some()
+        self.with_data(|v| v.send_real_time_text(text)).is_some()
     }
 
     /// In a meeting: whether we are signing (Sign language mode).
@@ -1857,15 +2082,18 @@ impl WebRtcAudioSession {
 
     /// Our data source id in a meeting, once the processor named it.
     pub fn data_source_id(&self) -> Option<u32> {
+        // (A 1:1 call's channel sends as Teams' unknown source, as the
+        // other side does: no id of our own to tell ours by.)
         self.meeting_video.as_ref().and_then(|v| v.source_id())
     }
 
-    /// In a meeting: give / take control of a shared screen.
+    /// Give / take control of a shared screen (a meeting's data channel or
+    /// a 1:1 call's).
     pub fn screen_control(&self, c: super::meeting_media::ControlCommand) -> bool {
-        self.meeting_video
-            .as_ref()
-            .map(|v| v.screen_control(c))
-            .is_some()
+        // No channel yet (a 1:1 call's comes with a re-offer): whether we
+        // share or watch is taken up once it opens.
+        super::meeting_media::remember_control_role(&c);
+        self.with_data(|v| v.screen_control(c)).is_some()
     }
 
     /// The content type our re-offers carry: the one the call's offers
@@ -2605,6 +2833,7 @@ impl WebRtcAudioSession {
             });
             handler
         });
+        let mut p2p_dtls = None;
         let meeting_video = match offer.data_stream {
             Some(stream_id) if local.meeting => {
                 let mut dtls = dtls;
@@ -2635,7 +2864,14 @@ impl WebRtcAudioSession {
                     on_layers,
                 ))
             }
-            _ => None,
+            _ => {
+                // A 1:1 call: Teams asks for its data line in a re-offer
+                // once the call is up; its channel runs in this session.
+                if !local.meeting {
+                    p2p_dtls = Some(dtls);
+                }
+                None
+            }
         };
 
         let muted = Arc::new(AtomicBool::new(false));
@@ -2794,6 +3030,12 @@ impl WebRtcAudioSession {
             #[cfg(feature = "video")]
             _video_rx: video_rx.into_iter().map(|v| v.rx).collect(),
             meeting_video,
+            p2p_dtls: std::sync::Mutex::new(p2p_dtls),
+            peer_data: std::sync::Mutex::new(None),
+            data_ssrc: local.ssrc.wrapping_add(1),
+            data_answer: std::sync::Mutex::new(None),
+            peer_source: std::sync::Mutex::new(None),
+            peer_watching: std::sync::Mutex::new(None),
             #[cfg(feature = "video")]
             video_control,
             #[cfg(feature = "video")]
@@ -4298,6 +4540,71 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert!(a.contains("a=setup:active") && !a.contains("actpass"));
         assert!(a.contains("m=x-data 0 RTP/SAVP 127\r\nc=IN IP4 0.0.0.0\r\na=mid:4\r\na=inactive"));
         assert!(a.contains("a=group:BUNDLE 0\r\n") && !a.contains("BUNDLE 0 4"));
+    }
+
+    /// Teams desktop's re-offer in a 1:1 call asks for its data line
+    /// (TASK-0503): we answer it with ours on the call's transport, bundled
+    /// as offered, SCTP, our DTLS role and our data source as its SSRC.
+    #[test]
+    fn a_one_to_one_reoffers_data_line_is_answered_with_ours() {
+        let ours = "v=0\r\no=- 5 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 1 2\r\n\
+m=audio 43044 RTP/SAVP 111 101\r\nc=IN IP4 10.10.11.110\r\n\
+a=candidate:1 1 UDP 2130706431 10.10.11.110 43044 typ host\r\n\
+a=ice-ufrag:OSTu\r\na=ice-pwd:OSTpwd\r\na=fingerprint:sha-256 AB:CD\r\n\
+a=setup:active\r\na=mid:1\r\na=sendrecv\r\na=rtcp-mux\r\na=label:main-audio\r\n\
+m=video 43044 RTP/SAVP 102\r\na=setup:active\r\na=mid:2\r\na=recvonly\r\n";
+        let reoffer = "v=0\r\no=- 1 3 IN IP4 127.0.0.1\r\na=group:BUNDLE 1 2 3\r\n\
+m=audio 3480 RTP/SAVP 111 0 101\r\na=mid:1\r\na=label:main-audio\r\n\
+m=video 3480 RTP/SAVP 102\r\na=mid:2\r\na=label:applicationsharing-video\r\na=sendonly\r\n\
+m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: rtp sctp\r\n";
+        assert_eq!(offered_data_line(reoffer), Some(("3".into(), true)));
+        let rejected = reanswer(ours, reoffer, 3, "active");
+        assert!(rejected.contains("m=x-data 0 "));
+        let section = p2p_data_section(ours, "3", "active", 77).unwrap();
+        let a = with_data_line(&rejected, "3", &section);
+        assert_eq!(a.matches("\nm=").count(), 3, "{a}");
+        assert!(a.contains("a=group:BUNDLE 1 2 3\r\n"), "{a}");
+        for line in [
+            "m=x-data 43044 RTP/SAVP 127 126\r\n",
+            "c=IN IP4 10.10.11.110\r\n",
+            "a=x-data-protocol:sctp\r\n",
+            "a=x-ssrc-range:77-77\r\n",
+            "a=ice-ufrag:OSTu\r\n",
+            "a=fingerprint:sha-256 AB:CD\r\n",
+            "a=setup:active\r\na=mid:3\r\na=sendrecv\r\n",
+            "a=label:data\r\n",
+            "a=sctp-port:5000\r\n",
+        ] {
+            assert!(a.contains(line), "{line:?} in {a}");
+        }
+        assert!(!a.contains("m=x-data 0 "));
+        // Bundled: one transport, no candidates of its own.
+        assert_eq!(a.matches("a=candidate:").count(), 1);
+
+        // Outside BUNDLE (as two Teams desktops run it) it's noticed.
+        let unbundled = reoffer.replace("BUNDLE 1 2 3", "BUNDLE 1 2");
+        assert_eq!(offered_data_line(&unbundled), Some(("3".into(), false)));
+
+        // Their data source: their data line's first SSRC (live: Teams
+        // desktop's `a=x-ssrc-range:60926-61025`).
+        let theirs = reoffer.replace(
+            "a=label:data\r\n",
+            "a=label:data\r\na=x-ssrc-range:60926-61025\r\n",
+        );
+        assert_eq!(peer_data_source(&theirs), Some(60926));
+        assert_eq!(peer_data_source(reoffer), None);
+        assert_eq!(
+            peer_data_source(&theirs.replace("x-data 3481", "x-data 0")),
+            None
+        );
+
+        // Turned down or RTP only: nothing to take.
+        assert_eq!(
+            offered_data_line(&reoffer.replace("x-data 3481", "x-data 0")),
+            None
+        );
+        assert_eq!(offered_data_line(&reoffer.replace("rtp sctp", "rtp")), None);
+        assert_eq!(offered_data_line(ours), None);
     }
 
     #[test]
