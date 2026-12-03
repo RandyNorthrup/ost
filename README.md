@@ -124,7 +124,10 @@ Questions and bug reports go to
 Settings and more ▸ Feedback opens a pre-filled issue that you review and
 submit yourself. OST has no telemetry and sends nothing to the project; see
 [PRIVACY.md](PRIVACY.md). Report security problems privately as described
-in [SECURITY.md](SECURITY.md).
+in [SECURITY.md](SECURITY.md). Organizations deploying OST can start with
+the [threat model](docs/security/threat-model.md),
+[data flows](docs/security/data-flows.md) and
+[hardening guide](docs/security/hardening.md).
 
 ## Development
 

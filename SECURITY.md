@@ -2,9 +2,31 @@
 
 ## Supported versions
 
-Security fixes go into the latest release only. Update to the newest
+| Version | Supported |
+| --- | --- |
+| 0.4.2 (the newest release) | Yes |
+| 0.4.1 and older | No |
+
+Security fixes go into the newest release only; older releases aren't
+patched. Update to the newest
 [release](https://github.com/RandyNorthrup/ost/releases/latest) before you
-report a problem; anything older is not patched.
+report a problem, and check that it still happens there.
+
+## Security documents
+
+- [Threat model](docs/security/threat-model.md): OST's trust boundaries,
+  threats, mitigations (cited in the code) and the risks that remain,
+  including the confirmed issues still being fixed.
+- [Data flows](docs/security/data-flows.md): what personal data OST keeps
+  on the device (where, with which file permissions, for how long) and what
+  it sends where.
+- [Hardening guide](docs/security/hardening.md): recommended settings for
+  organizations deploying OST.
+- [PRIVACY.md](PRIVACY.md): the same facts for users.
+
+OST is an independent open-source client, not a Microsoft product. It
+holds no security certification and hasn't had a paid third-party audit;
+Microsoft's certifications cover Microsoft's services, not OST.
 
 ## Reporting a vulnerability
 
@@ -18,9 +40,24 @@ discussion. Use GitHub's private vulnerability reporting:
    `ost-desktop --version`), your distribution, the steps to reproduce it, and
    what an attacker could do with it.
 
-Only the maintainers can see the report. We reply in the report, work on a
-fix there, and publish a security advisory with the release that fixes it.
-You're credited unless you'd rather not be.
+Only the maintainers can see the report. What happens next:
+
+1. **Acknowledgement and triage.** We reply in the report, confirm whether
+   we can reproduce it, and rate it by its impact on users (who can trigger
+   it, what they gain, and what has to be true first), the same way as the
+   ratings in the [threat model](docs/security/threat-model.md).
+2. **Fix.** We work on the fix privately in the advisory (GitHub lets us
+   use a temporary private fork for it), and ask you to check it if you
+   can.
+3. **Release and disclosure.** The fix ships in a new release. The advisory
+   is published with it, with a CVE requested through GitHub when the
+   issue warrants one, and the release notes' Security section names it.
+   Please keep the details private until then; tell us if you plan to
+   publish on a date of your own.
+
+You're credited unless you'd rather not be. OST is maintained by a small
+team, so there's no guaranteed response time. If you hear nothing in the
+report for two weeks, it's fine to add a comment there.
 
 Please don't put sign-in tokens, passwords, or other people's messages and
 data in a report. If a log is needed, remove personal details first (OST's
@@ -31,9 +68,14 @@ logs don't hold tokens, but check anyway).
 - **Tokens go only where they belong.** A request carries a Teams, Skype,
   IC3 or Graph token only when its address is HTTPS and its host is one of
   the Microsoft services that token is for (an exact allowlist matched on
-  whole host labels); redirects off those services aren't followed. Card
-  and preview pictures from other sites load without any credentials, and
-  never over plain HTTP.
+  whole host labels); the main API client doesn't follow redirects off
+  those services. Card and preview pictures from other sites load without
+  any credentials. A few call-related requests (the meeting recorder's
+  command address, some call-controller links, Trouter's session request)
+  and a QML rich-text hole that loads pictures named in message text don't
+  follow these rules yet; the
+  [threat model](docs/security/threat-model.md#tb1-microsoft-services-over-tls)
+  lists them and the fixes in progress.
 - **Token storage.** Tokens live in the system keyring (Secret Service).
   Without one OST keeps them in memory only; a file (0600, written
   atomically) is used only if you opt in (Settings ▸ Accounts and orgs ▸
@@ -43,7 +85,8 @@ logs don't hold tokens, but check anyway).
   only to a hosted app's own pages (its declared valid domains) and only as
   its App permissions allow; any other origin is refused. Values OST puts
   into the pages it builds are serialized so they can't break out of their
-  script. Each profile has its own web storage, and signing out clears it.
+  script. Each profile has its own web storage, and signing out of the
+  desktop app clears it (`teams-cli logout` doesn't yet).
 - **Logs and feedback.** Tokens, cookies and signed-address parameters are
   removed from every log line before it is written. Report a problem opens
   the issue form with only your text; logs are saved to a file you review
@@ -51,7 +94,11 @@ logs don't hold tokens, but check anyway).
 - **No test hooks in releases.** The desktop test harness (launch flags,
   scripted steps, JavaScript injection) is compiled only with the
   `test-harness` cargo feature, which release packages don't enable; a
-  release build refuses those flags, and CI checks it.
+  release build refuses those flags, and CI checks it. Qt's own
+  `QTWEBENGINE_REMOTE_DEBUGGING` and `QTWEBENGINE_CHROMIUM_FLAGS` variables
+  still work in release builds; the
+  [hardening guide](docs/security/hardening.md#environment-variables) lists
+  the variables a managed session shouldn't set.
 
 ## Verifying a download
 
@@ -76,12 +123,32 @@ gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost \
 
 `sha256sum -c SHA256SUMS --ignore-missing` in the download folder checks the
 files against the checksums; on its own that only shows they weren't
-damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first.
+damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first:
+
+```sh
+gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
+  --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.4.2 --deny-self-hosted-runners
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+For machines without network access to GitHub's attestation API, download
+the attestation once with `gh attestation download <file> -R
+RandyNorthrup/ost` (it saves a `<digest>.jsonl` bundle) and pass that file
+to `gh attestation verify` with `--bundle`. Organizations that mirror
+releases internally should verify each file before publishing it (see the
+[hardening guide](docs/security/hardening.md#updates)).
+
+The packages themselves aren't GPG-signed, and there is no signed apt, dnf
+or Flatpak repository yet; the attestation is the signature to check.
 Releases before 0.3.0 have checksums only.
 
 The AUR packages are updated from the same release files: `ost-bin` checks
 the AppImage against the SHA-256 recorded when the release was published,
-and `ost` builds the tagged source.
+and `ost` builds the tagged source. The update script computes that
+checksum from its own download; it doesn't yet compare it with the attested
+`SHA256SUMS` (see the threat model, TB8), so verify the AppImage yourself
+if that matters to you.
 
 ## How the releases are built
 
@@ -112,10 +179,13 @@ tokens live, which hosts it talks to, what the log keeps and masks, the
 Flatpak's permissions, and the optional system changes of the Bluetooth
 headset call setup.
 
-- **Sign-out** deletes the account's tokens and its web profile (cookies,
-  local storage, IndexedDB, cache and service workers of the sign-in page
-  and every embedded Microsoft 365 app); other signed-in accounts keep
-  theirs, since each account has its own web profile.
+- **Sign-out** in the desktop app deletes the account's tokens and its web
+  profile (cookies, local storage, IndexedDB, cache and service workers of
+  the sign-in page and every embedded Microsoft 365 app); other signed-in
+  accounts keep theirs, since each account has its own web profile.
+  `teams-cli logout` deletes the tokens but not yet the web profile. Caches,
+  drafts and the log stay until you delete them
+  ([data flows](docs/security/data-flows.md#retention-and-deletion)).
 - **Release builds have no test hooks.** The desktop test harness (launch
   flags that drive the app, take screenshots or run JavaScript, and the
   engine's traffic-dump variables) is compiled only with the `test-harness`
@@ -127,9 +197,11 @@ headset call setup.
   addresses, phone numbers or message text either: JSON fields are
   redacted by name (any `…token`, `…secret`, `…password`, `Authorization`,
   `sig`…), and patterns catch the rest (headers, JWTs, refresh tokens,
-  signed addresses, meeting passcodes, sharing links).
+  signed addresses, meeting passcodes, sharing links). One exception is
+  being removed: Trouter's session id is logged at the `info` level.
 - **The Flatpak** has no access to the Secret Service, your home folder
-  (except Downloads) or devices other than the GPU; the sign-in is sealed
+  (except Downloads) or devices other than the GPU and sound (cameras come
+  through the camera portal); the sign-in is sealed
   with a secret from the Secret portal.
 - **The Bluetooth headset call setup** (`install-hfp-calls.sh`) is never
   run by a package or by OST. It lists every system change first, asks
