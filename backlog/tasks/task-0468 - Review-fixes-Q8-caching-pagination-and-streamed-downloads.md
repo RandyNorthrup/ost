@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q8'
 created_date: '2026-12-03T04:19:00Z'
-updated_date: '2026-12-03T04:45:00Z'
+updated_date: '2026-12-03T08:15:00Z'
 labels:
   - review
   - perf
@@ -25,14 +25,14 @@ Built so far: personal_files picker already follows Graph nextLink (up to 10 pag
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A failed or partial fetch of the chat list's older slices is not cached; the next load retries
-- [ ] #2 Emoticon, custom emoji, card image and category icon pictures that fail to download are retried later instead of staying blank
-- [ ] #3 Work-location detection retries a network change whose processing failed, with a back-off
-- [ ] #4 OneDrive folder, Recordings and recycle bin lists follow @odata.nextLink past the first page
-- [ ] #5 Downloads (OneDrive, attachments, zips, meeting recordings, personal videos, previews, Open in app) stream to disk without holding the body in memory
-- [ ] #6 Thumbnails and site logos are served from the disk cache when present and fresh
-- [ ] #7 A background sweeper trims OST's disk cache to a size cap, evicting least recently used files first
-- [ ] #8 Unit tests cover nextLink paging, failures not cached, sweeper LRU order and a streamed large body
+- [x] #1 A failed or partial fetch of the chat list's older slices is not cached; the next load retries
+- [x] #2 Emoticon, custom emoji, card image and category icon pictures that fail to download are retried later instead of staying blank
+- [x] #3 Work-location detection retries a network change whose processing failed, with a back-off
+- [x] #4 OneDrive folder, Recordings and recycle bin lists follow @odata.nextLink past the first page
+- [x] #5 Downloads (OneDrive, attachments, zips, meeting recordings, personal videos, previews, Open in app) stream to disk without holding the body in memory
+- [x] #6 Thumbnails and site logos are served from the disk cache when present and fresh
+- [x] #7 A background sweeper trims OST's disk cache to a size cap, evicting least recently used files first
+- [x] #8 Unit tests cover nextLink paging, failures not cached, sweeper LRU order and a streamed large body
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -57,4 +57,6 @@ Built so far: personal_files picker already follows Graph nextLink (up to 10 pag
   - personal_files::upload reads the whole file and clones it for image previews (perf C-9 upload side): uploads belong to the OneDrive performance agent.
   - work_location D-Bus connection reuse (perf B8): Q18. Here only the retry of a failed change (M5d).
   - "35 global caches without sign-out reset" (M5 tail): verified false for sign-out (sign-out restarts OST).
+
+- testpc1 (-j 6): lib clippy -D warnings clean; 91 touched lib tests pass (15 new in disk_cache/paging_tests); desktop clippy --features test-harness --all-targets clean; work_location tests pass.
 <!-- SECTION:NOTES:END -->
