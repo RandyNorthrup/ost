@@ -15,7 +15,7 @@ pub mod tokens;
 pub use oauth::{
     PendingSignIn, begin_personal_sign_in, begin_sign_in, brokered_token, brokered_tokens,
     browser_session, browser_sign_in, finish_browser_sign_in, finish_sign_in, has_credentials,
-    login, logout, personal_session, sign_out, status,
+    login, logout, personal_session, save_in_session, session, sign_out, status,
 };
 pub use tokens::{StoredToken, TokenStore};
 

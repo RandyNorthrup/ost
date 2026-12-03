@@ -1100,6 +1100,26 @@ pub fn has_credentials() -> bool {
         .unwrap_or(false)
 }
 
+/// The sign-in session now. Work that keeps account data on disk (the
+/// desktop's kept chat list and chat names) takes it when it starts and
+/// saves through [`save_in_session`].
+pub fn session() -> u64 {
+    SESSION.current()
+}
+
+/// Run `save` only while the sign-in session is still `started`, holding
+/// it, so a sign-out can't clear the account's files in between and work
+/// begun before it can't write them back; false (not run) when the account
+/// signed out or in again since.
+pub fn save_in_session(started: u64, save: impl FnOnce()) -> bool {
+    let session = SESSION.lock();
+    if *session != started {
+        return false;
+    }
+    save();
+    true
+}
+
 /// Forget all stored credentials. A new session: a refresh or mint still
 /// running saves nothing after this (review H3.3).
 pub fn sign_out() -> Result<()> {

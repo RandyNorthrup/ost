@@ -1173,6 +1173,8 @@ async fn generated_titles(
     me: &str,
 ) -> std::collections::HashMap<String, String> {
     let kept = kept_names_path();
+    // (What this read is saved only if the account is still signed in.)
+    let session = crate::auth::session();
     static KEPT_LOADED: std::sync::Once = std::sync::Once::new();
     if let Some(path) = &kept {
         KEPT_LOADED.call_once(|| load_kept_names(path, me));
@@ -1234,7 +1236,7 @@ async fn generated_titles(
     if (read_members || read_profiles)
         && let Some(path) = &kept
     {
-        save_kept_names(path, me, chats);
+        crate::auth::save_in_session(session, || save_kept_names(path, me, chats));
     }
     let locale = crate::i18n::locale();
     let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
