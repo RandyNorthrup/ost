@@ -3,11 +3,11 @@ id: TASK-0454
 title: >-
   Calling: harden remote media input (SDP blob inflate, SRTP replay and
   rollover, TWCC, STUN responses)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:47:00Z'
-updated_date: '2026-12-03T02:03:00Z'
+updated_date: '2026-12-03T06:41:00Z'
 labels:
   - calling
   - security
@@ -57,4 +57,28 @@ Built so far: none of this (checked rg and git log).
 - cargo test --lib --features video,audio,screencast on testpc2 (calling::srtp, sdp_compress, twcc, webrtc_audio, ice, sdp): 76 passed.
 - Constant-time compare uses digest's Mac::verify_truncated_left (no new dependency).
 - Not live-checked (no live calls in this batch). Assumes Teams signs Binding responses with MESSAGE-INTEGRITY (RFC 8445); if not, the peer's own checks still name the path.
+
+- Codex P2 (evicted streams lose counters) fixed; CodeQL hard-coded-key alerts on test literals fixed by generating test keys at run time; rebased on main after #163, preview uses crate::text::truncate_utf8. testpc2: 55 affected tests pass.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Hardened OST against hostile media input from the network (review rows C1, C2, H10). PR #161.
+
+Changes:
+- sdp_compress: raw_inflate fails when an iteration makes no progress (an empty or truncated offer blob from a caller used to spin a core forever), starts at 4 KiB and caps output at 256 KiB. The not-SDP log preview uses crate::text::truncate_utf8.
+- srtp:
+  - A 64-entry replay window on the 48-bit SRTP and 31-bit SRTCP index, checked before the MAC and updated only after authentication.
+  - The ROC estimate follows RFC 3711 Appendix A, so late packets from before a wrap decrypt, and only the full index moves the state forward.
+  - Tags are compared in constant time (Mac::verify_truncated_left).
+  - Only AES_CM_128_HMAC_SHA1_80 crypto lines are accepted.
+  - Inbound, a 65th SSRC evicts the least recently used one. The evicted stream's highest indices are kept (up to 1024 streams), so a returning SSRC keeps its ROC and its old packets stay replays.
+  - Outbound streams are never evicted, because a restarted one would reuse the keystream.
+- twcc: arrivals are recorded only after SRTP authentication and from the ICE-selected peer. A jump of more than 4096 forward restarts the report, one more than 4096 back is dropped, and the map is capped at 8192.
+- ICE: a Binding response names a path only when it answers one of our checks' transaction IDs (the last 512) and its MESSAGE-INTEGRITY verifies with the peer's ice-pwd.
+
+Tests: unit tests for each fix (empty, truncated and oversized blobs; the preview; a wrap with late packets; the Appendix A table; SRTP and SRTCP replay; the 65th SSRC across a wrap, plus an evicted stream returning; outbound never evicted; suite refusal; whole-tag checks; TWCC bounds; a spoofed STUN response). cargo test on testpc2: 55 passed (calling::srtp, sdp_compress, twcc, webrtc_audio). CI Build and test and Clippy passed at 79c47977.
+
+Not live-checked (no live calls in this batch). This assumes Teams signs its Binding responses (RFC 8445). If it didn't, the peer's own checks would still name the path.
+<!-- SECTION:FINAL_SUMMARY:END -->
