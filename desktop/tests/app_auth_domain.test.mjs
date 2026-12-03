@@ -72,3 +72,12 @@ test("message origins are checked the same way", () => {
     assert.equal(okDomain("https://192.168.1.1", ["*.contoso.com"]), false);
     assert.equal(okDomain("null", ["*.contoso.com"]), false);
 });
+
+test("a message origin passes a path-qualified domain on host and port alone", () => {
+    // The page at contoso.com/app/signin posts from https://contoso.com.
+    assert.equal(okDomain("https://contoso.com", ["contoso.com/app"]), false);
+    assert.equal(okDomain("https://contoso.com", ["contoso.com/app"], true), true);
+    assert.equal(okDomain("https://contoso.com:8443", ["contoso.com/app"], true), false);
+    assert.equal(okDomain("https://evil.com", ["contoso.com/app"], true), false);
+    assert.equal(okDomain("https://192.168.1.1", ["*.contoso.com/app"], true), false);
+});

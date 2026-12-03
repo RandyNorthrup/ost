@@ -72,7 +72,7 @@ Window {
         + " let origin = '', initialized = false;"
         + " window.addEventListener('message', ev => {"
         + "  if (!auth || ev.source !== auth) return;"
-        + "  if (!origin) { if (!okDomain(ev.origin, domains)) return; origin = ev.origin } else if (ev.origin !== origin) return;"
+        + "  if (!origin) { if (!okDomain(ev.origin, domains, true)) return; origin = ev.origin } else if (ev.origin !== origin) return;"
         + "  const d = ev.data || {}; if (typeof d !== 'object') return;"
         + "  const reply = args => { if (d.id !== undefined) auth.postMessage({ id: d.id, args: args, origin: origin }, origin) };"
         + "  switch (d.func) {"
