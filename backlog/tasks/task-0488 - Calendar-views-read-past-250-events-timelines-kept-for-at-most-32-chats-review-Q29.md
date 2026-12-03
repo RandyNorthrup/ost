@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q3'
 created_date: '2026-12-03T11:42:00Z'
-updated_date: '2026-12-03T11:42:00Z'
+updated_date: '2026-12-03T12:32:00Z'
 labels: []
 dependencies: []
 ---
@@ -20,9 +20,9 @@ Review Q29 (perf H-3 and overall M5g): calendarView requests asked $top=250 and 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Calendar week/month views and other calendars' views follow @odata.nextLink (same Graph host only) past 250 events
-- [ ] #2 Timelines and older pages are kept for at most 32 recently loaded chats; the least recently loaded are dropped and reload when opened
-- [ ] #3 Unit tests for paging past 250 and the LRU cap; calendar week view checked live on linuxlt
+- [x] #1 Calendar week/month views and other calendars' views follow @odata.nextLink (same Graph host only) past 250 events
+- [x] #2 Timelines and older pages are kept for at most 32 recently loaded chats; the least recently loaded are dropped and reload when opened
+- [x] #3 Unit tests for paging past 250 and the LRU cap; calendar week view checked live on linuxlt
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -32,3 +32,12 @@ Review Q29 (perf H-3 and overall M5g): calendarView requests asked $top=250 and 
 2. backend.rs: LRU of 32 loaded chats over server_timelines/older_pages
 3. Unit tests; live week view check on linuxlt
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- calendar_view and calendar_view_of go through calendar_view_get: the first page, then each @odata.nextLink back to Graph v1.0 (drive::all_pages, up to 20 pages = 5,000 events), with the ImmutableId Prefer header on every page. drive::GRAPH_V1 is now pub(crate).
+- backend.rs: keep_timeline(key) after each insert into server_timelines (load_messages and load_thread); an LRU of 32 keys drops the least recently loaded chats' server_timelines and older_pages entries. #182's cached-first view is kept for the 32 most recent chats.
+- Tests: calendar_view_reads_past_its_first_250_events (512 events over 3 pages; a foreign nextLink not followed), kept_timelines_tests (lru_touch order; loading past the cap drops the oldest chat's timeline and older pages; a re-opened chat stays).
+- Live (linuxlt, OST Test 3): --cal-test --cal-view=week shows the week of Nov 29 - Dec 5 with its events (Weekly team sync, Release go/no-go, Design review) through the paged path. The test account has fewer than 250 events per view, so the second page is covered by the unit test only.
+<!-- SECTION:NOTES:END -->
