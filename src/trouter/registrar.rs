@@ -127,9 +127,33 @@ pub async fn register_all(
     .await
 }
 
+/// Where a registration (and its Skype token) may go: a Teams service
+/// address, or a host under Microsoft's own `.microsoft` top-level domain
+/// (a work account's negotiate names
+/// `communications.svc.cloud.microsoft`, checked live 2026-12-03), over
+/// https with no credentials in the address.
 fn ensure_registrar(registrar_url: &str) -> Result<()> {
-    crate::auth::token_hosts::ensure(registrar_url, crate::auth::token_hosts::Audience::Teams)
-        .context("Trouter registrar")
+    use crate::auth::token_hosts::{Audience, allowed, ensure};
+    if allowed(registrar_url, Audience::Teams) || under_microsoft_tld(registrar_url) {
+        return Ok(());
+    }
+    ensure(registrar_url, Audience::Teams).context("Trouter registrar")
+}
+
+fn under_microsoft_tld(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    match u.host() {
+        Some(url::Host::Domain(d)) => {
+            let d = d.to_ascii_lowercase();
+            d.ends_with(".microsoft") && !d.starts_with('.')
+        }
+        _ => false,
+    }
 }
 
 /// [`register_all`]'s registrations, posted in order; the first failure
@@ -593,5 +617,22 @@ pub(crate) mod tests {
             ensure_registrar("https://teams.microsoft.com/registrar/prod/V2/registrations").is_ok()
         );
         assert!(ensure_registrar("https://prod.registrar.skype.com/v2/registrations").is_ok());
+        // A work account's registrar, as the negotiate names it.
+        assert!(
+            ensure_registrar(
+                "https://communications.svc.cloud.microsoft/registrar/prod/V2/registrations"
+            )
+            .is_ok()
+        );
+        for bad in [
+            "http://communications.svc.cloud.microsoft/registrar/prod/V2/registrations",
+            "https://user:pw@communications.svc.cloud.microsoft/registrar",
+            "https://communications.svc.cloud.microsoft.evil.example/registrar",
+            "https://evilmicrosoft/registrar",
+            "https://registrar.example.com/v2/registrations",
+            "https://10.0.0.1/v2/registrations",
+        ] {
+            assert!(ensure_registrar(bad).is_err(), "{bad}");
+        }
     }
 }
