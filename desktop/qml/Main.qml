@@ -531,6 +531,12 @@ Window {
         source: "KeysTest.qml"
         onLoaded: item.win = window
     }
+    // --perf-test (TASK-0458): load timings, PERF lines.
+    Loader {
+        active: backend.testHarness() && Qt.application.arguments.indexOf("--perf-test") >= 0
+        source: "PerfTest.qml"
+        onLoaded: item.win = window
+    }
     property alias kCallWindow: callWindow
     property alias kTitleBar: titleBar
     property alias kCalendar: calendarView

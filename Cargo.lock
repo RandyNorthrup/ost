@@ -4674,6 +4674,8 @@ dependencies = [
  "tokio-test",
  "tokio-tungstenite",
  "toml",
+ "tower-layer",
+ "tower-service",
  "tracing",
  "tracing-subscriber",
  "unicode-width 0.2.3",

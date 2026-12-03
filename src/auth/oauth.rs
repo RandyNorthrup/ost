@@ -36,10 +36,12 @@ async fn acquire_token(
     scope: &str,
     what: &str,
 ) -> Result<(String, Option<u64>)> {
-    let tokens = client
-        .refresh(refresh_token_str, scope)
-        .await
-        .with_context(|| format!("Failed to acquire {what} token"))?;
+    let tokens = crate::net::timed(
+        &format!("token minted for {what}"),
+        client.refresh(refresh_token_str, scope),
+    )
+    .await
+    .with_context(|| format!("Failed to acquire {what} token"))?;
     Ok((tokens.access_token, tokens.expires_in))
 }
 
@@ -456,8 +458,9 @@ pub async fn brokered_tokens(
     } else {
         format!("{scope} openid profile offline_access")
     };
-    let tokens = client
-        .broker_refresh(
+    let tokens = crate::net::timed(
+        &format!("brokered token minted for {scope}"),
+        client.broker_refresh(
             app_client_id,
             &rt,
             &full_scope,
@@ -465,8 +468,9 @@ pub async fn brokered_tokens(
             super::spa::REDIRECT_URI,
             &super::spa::app_redirect_uri(app_origin),
             claims,
-        )
-        .await?;
+        ),
+    )
+    .await?;
     Ok(tokens)
 }
 

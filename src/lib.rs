@@ -14,6 +14,7 @@ pub mod help;
 pub mod i18n;
 pub mod identity;
 pub mod models;
+pub mod net;
 pub mod redact;
 pub mod svg;
 pub mod text;

@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::auth::TokenStore;
 use crate::auth::token_hosts::{self, Audience};
 use crate::config::Config;
+use crate::net::TimedSend;
 
 const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 /// Teams web's User-Agent on Linux. AMS reads the platform from its
@@ -100,6 +101,7 @@ impl TeamsClient {
     /// token on its own expiry (a personal account's lasts 8 hours, less
     /// than its other tokens; see [`crate::auth::oauth::refresh_expired`]).
     pub async fn new() -> Result<Self> {
+        let started = std::time::Instant::now();
         let mut config = Config::load()?;
 
         if crate::auth::oauth::needs_refresh(&config) {
@@ -122,10 +124,13 @@ impl TeamsClient {
             }
         }
 
-        Ok(Self {
-            http: token_hosts::http_client(),
-            config,
-        })
+        let http = token_hosts::http_client();
+        tracing::debug!(
+            target: crate::net::TARGET,
+            ms = started.elapsed().as_millis() as u64,
+            "TeamsClient::new"
+        );
+        Ok(Self { http, config })
     }
 
     fn graph_token(&self) -> Result<String> {
@@ -180,7 +185,7 @@ impl TeamsClient {
             .http
             .get(&url)
             .bearer_auth(&token)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph GET {} failed", url))?;
 
@@ -203,7 +208,7 @@ impl TeamsClient {
             req = req.header(*k, *v);
         }
         let resp = req
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph GET {} failed", url))?;
         check_response(resp, &url).await
@@ -218,7 +223,7 @@ impl TeamsClient {
             .http
             .get(&url)
             .bearer_auth(&token)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph GET {} failed", url))?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
@@ -242,7 +247,7 @@ impl TeamsClient {
             .post(&url)
             .bearer_auth(&token)
             .json(body)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph POST {} failed", url))?;
 
@@ -265,7 +270,7 @@ impl TeamsClient {
         }
         .bearer_auth(&token);
         let resp = req
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph beta {} failed", url))?;
         check_response(resp, &url).await
@@ -287,7 +292,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(body)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph {} failed", url))?;
         check_response(resp, &url).await
@@ -307,7 +312,7 @@ impl TeamsClient {
             .patch(&url)
             .bearer_auth(&token)
             .json(body)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph beta {} failed", url))?;
         check_response(resp, &url).await
@@ -327,7 +332,7 @@ impl TeamsClient {
             .patch(&url)
             .bearer_auth(&token)
             .json(body)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph PATCH {} failed", url))?;
         check_response(resp, &url).await
@@ -353,7 +358,7 @@ impl TeamsClient {
             req = req.header(*k, *v);
         }
         let resp = req
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph change {} failed", url))?;
         check_response(resp, &url).await
@@ -368,7 +373,7 @@ impl TeamsClient {
             .http
             .delete(&url)
             .bearer_auth(&token)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph DELETE {} failed", url))?;
         check_response(resp, &url).await
@@ -390,7 +395,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .header("Content-Type", content_type)
             .body(bytes)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Graph PUT {} failed", url))?;
         check_response(resp, &url).await
@@ -406,7 +411,7 @@ impl TeamsClient {
             .http
             .get(url)
             .header("X-SkypeToken", &token)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Teams GET {} failed", url))?;
 
@@ -428,7 +433,7 @@ impl TeamsClient {
             .post(url)
             .header("X-SkypeToken", &token)
             .json(body)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Teams POST {} failed", url))?;
 
@@ -526,7 +531,7 @@ impl TeamsClient {
             .get(url)
             .bearer_auth(&token)
             .header("x-ms-client-version", "1416/1.0.0.2024050301")
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("CSA GET {} failed", url))?;
 
@@ -553,7 +558,7 @@ impl TeamsClient {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
-        req.send()
+        req.send_timed()
             .await
             .with_context(|| format!("CSA POST {} failed", url))
     }
@@ -570,7 +575,7 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token));
         let resp = self
             .chat_product(resp)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Chat GET {} failed", url))?;
 
@@ -594,7 +599,7 @@ impl TeamsClient {
             .json(body);
         let resp = self
             .chat_product(resp)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Chat POST {} failed", url))?;
 
@@ -615,7 +620,7 @@ impl TeamsClient {
             .body(body.to_string());
         let resp = self
             .chat_product(resp)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Chat POST {} failed", url))?;
         check_response(resp, url).await
@@ -642,7 +647,7 @@ impl TeamsClient {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
-        req.send()
+        req.send_timed()
             .await
             .with_context(|| format!("Chat POST {} failed", url))
     }
@@ -655,7 +660,7 @@ impl TeamsClient {
             .http
             .get(url)
             .header("Authorization", format!("skype_token {}", token))
-            .send()
+            .send_timed()
             .await
             .context("Media GET failed")?;
         let resp = check_response(resp, url).await?;
@@ -733,7 +738,7 @@ impl TeamsClient {
         }
         let created = req
             .json(&body)
-            .send()
+            .send_timed()
             .await
             .context("Media create failed")?;
         let created = check_response(created, &base).await?;
@@ -754,7 +759,7 @@ impl TeamsClient {
             .header(reqwest::header::USER_AGENT, UA)
             .header("Content-Type", "application/octet-stream")
             .body(bytes)
-            .send()
+            .send_timed()
             .await
             .context("Media upload failed")?;
         check_response(put, &base).await?;
@@ -790,7 +795,7 @@ impl TeamsClient {
                 "permissions": { conv: ["read"] },
                 "sharingMode": "Unknown",
             }))
-            .send()
+            .send_timed()
             .await
             .context("Media create failed")?;
         let created = check_response(created, &base).await?;
@@ -816,7 +821,7 @@ impl TeamsClient {
                 .header(reqwest::header::USER_AGENT, UA)
                 .header("Content-Type", "application/octet-stream")
                 .body(bytes)
-                .send()
+                .send_timed()
                 .await
                 .context("Media upload failed")?;
             check_response(put, &base).await?;
@@ -844,7 +849,7 @@ impl TeamsClient {
             .iter()
             .fold(req, |r, (k, v)| r.header(*k, *v))
             .json(body)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
@@ -867,7 +872,7 @@ impl TeamsClient {
             .json(body);
         let resp = self
             .chat_product(resp)
-            .send()
+            .send_timed()
             .await
             .with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
