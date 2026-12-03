@@ -151,8 +151,9 @@ Item {
     // (when the launch began; else when this loaded): OPENPERF startup
     // lines for Main.qml made (qml_ready), the first frame, the chat list
     // shown (signed in, rows there, a frame drawn), and interactive: the
-    // chat open at start (or, with none, the first listed one picked as
-    // soon as the list shows, as a click would) with its messages on
+    // chat open at start (or, with none, the first listed id, else the
+    // first chat other than your notes, picked as soon as the list shows,
+    // as a click would) with its messages on
     // screen. Then "busy": the longest the GUI thread was stuck between the
     // first frame and interactive, and "quiet": when it last was (a gap of
     // over 100 ms between ticks of a 16 ms timer) before 3 s with none.
@@ -200,7 +201,8 @@ Item {
                 root.sChat = w.kBackend.currentChatId || ""
                 root.sOpenAtStart = root.sChat !== ""
                 if (!root.sChat) {
-                    root.sChat = root.ids.length ? root.ids[0] : w.kChatList.chats[0].id
+                    const first = w.kChatList.chats.find(c => c.id !== "48:notes") || w.kChatList.chats[0]
+                    root.sChat = root.ids.length ? root.ids[0] : first.id
                     w.kRail.current = "chat"
                     w.kChatList.chatSelected(root.sChat, "")
                 }

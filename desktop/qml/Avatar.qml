@@ -157,10 +157,13 @@ Rectangle {
     onPhotoChanged: pic.drawn = false
     // Painted at twice the avatar's size and scaled down, so the picture
     // (often Teams' small initials image) stays sharp on scaled screens
-    // where a canvas the avatar's size would be stretched and blurred.
+    // where a canvas the avatar's size would be stretched and blurred. At a
+    // device pixel ratio of 2 or more the canvas is already made at the
+    // screen's ratio: no oversampling there (it was 4x the pixels again;
+    // TASK-0484).
     Canvas {
         id: pic
-        readonly property real oversample: 2
+        readonly property real oversample: Screen.devicePixelRatio >= 2 ? 1 : 2
         x: root.hcInset; y: root.hcInset
         width: (root.width - 2 * root.hcInset) * oversample; height: (root.height - 2 * root.hcInset) * oversample
         scale: 1 / oversample

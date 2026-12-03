@@ -1476,17 +1476,24 @@ Window {
                 color: theme.textStrong
             }
         }
-        Conversation {
+        // (Made the first time the pane opens; TASK-0484.)
+        Loader {
             anchors { top: lpBanner.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-            pane: true; popout: true
-            readOnly: true
-            noAvatars: true
-            chatId: backend.callLobbyThread
-            chatName: qsTr("Lobby")
-            isGroup: true
-            messages: win.lobbyMessages
-            paneTitle: ""
-            hideHeader: true
+            property bool made: false
+            readonly property bool wanted: win.lobbyPaneW > 0
+            onWantedChanged: if (wanted) made = true
+            active: made || wanted
+            sourceComponent: Conversation {
+                pane: true; popout: true
+                readOnly: true
+                noAvatars: true
+                chatId: backend.callLobbyThread
+                chatName: qsTr("Lobby")
+                isGroup: true
+                messages: win.lobbyMessages
+                paneTitle: ""
+                hideHeader: true
+            }
         }
     }
     // Teams' pre-join footer: "Need help?" (12 px, underlined, its

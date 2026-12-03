@@ -373,7 +373,7 @@ Window {
     }
     function postsForTest() { return posts }
     function composeForTest() { return compose }
-    function clipRecorderForTest() { return clips.recorder }
+    function clipRecorderForTest() { return clips.makeRecorder() }
     function channelMenuForTest() { return channelMenu }
     function grabForTest(path) { contentItem.grabToImage(r => r.saveToFile(path)) }
 }

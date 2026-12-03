@@ -4572,7 +4572,7 @@ pub struct BackendRust {
     /// The newest message id in the open chat.
     newest_message_id: Option<(String, String)>,
     /// The last message id we marked read, per chat.
-    marked_read: std::collections::HashMap<String, String>,
+    marked_read: ReadMarks,
     /// Our own MRI, to tell our messages apart in pushes.
     my_mri: Option<String>,
     /// Availability by MRI for the other members of 1:1 chats.
@@ -8160,6 +8160,53 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     Ok((me.display_name, list))
 }
 
+/// The newest message each chat was last marked read up to, so a reload
+/// of the open chat doesn't send the same mark again. Opening a chat
+/// forgets its mark (`reopened`): Teams marks a chat read whenever it's
+/// opened, including after Mark as unread (TASK-0485), while the same
+/// chat's reloads, and the window coming back to the front, leave a Mark
+/// as unread standing.
+#[derive(Default)]
+pub(crate) struct ReadMarks(HashMap<String, String>);
+
+impl ReadMarks {
+    /// Whether `chat` should be marked read up to `newest` (and, if so,
+    /// remembered as marked).
+    pub(crate) fn take(&mut self, chat: &str, newest: &str) -> bool {
+        if self.0.get(chat).is_some_and(|m| m == newest) {
+            return false;
+        }
+        self.0.insert(chat.to_string(), newest.to_string());
+        true
+    }
+
+    /// `chat` was opened: its next load marks it read again.
+    pub(crate) fn reopened(&mut self, chat: &str) {
+        self.0.remove(chat);
+    }
+}
+
+#[cfg(test)]
+mod read_marks_tests {
+    use super::ReadMarks;
+
+    #[test]
+    fn a_reopen_marks_read_again_after_mark_as_unread() {
+        let mut m = ReadMarks::default();
+        assert!(m.take("19:a@thread.v2", "100"));
+        // Reloads of the open chat (and the window refocused) after Mark
+        // as unread: no second mark, the chat stays unread.
+        assert!(!m.take("19:a@thread.v2", "100"));
+        // Opened again: marked read again, up to the same message.
+        m.reopened("19:a@thread.v2");
+        assert!(m.take("19:a@thread.v2", "100"));
+        assert!(!m.take("19:a@thread.v2", "100"));
+        // A newer message is marked without a reopen; other chats apart.
+        assert!(m.take("19:a@thread.v2", "101"));
+        assert!(m.take("19:b@thread.v2", "100"));
+    }
+}
+
 /// The chats shown unread (messages pushed since the user last opened
 /// them), with a change count per chat. Every push naming a chat and every
 /// local mark (opening it, Mark as read or unread) moves its count on, so a
@@ -9424,21 +9471,19 @@ pub fn install_app_language() -> &'static str {
     };
     // OST's one translator (QML, backend and engine): Teams' wording from
     // the catalogue, else OST's English.
-    let installed = catalogue.as_ref().and_then(|p| {
-        match std::fs::read_to_string(p)
-            .map_err(anyhow::Error::from)
-            .and_then(|t| teams_cli::i18n::install(Some(&t), wanted))
-        {
-            Ok(()) => Some(()),
-            Err(e) => {
-                tracing::warn!(
-                    "app language {wanted}: its catalogue didn't load ({}); showing English",
-                    short_error(&e)
-                );
-                None
-            }
-        }
-    });
+    let installed =
+        catalogue.as_ref().and_then(
+            |t| match teams_cli::i18n::install(Some(t.as_str()), wanted) {
+                Ok(()) => Some(()),
+                Err(e) => {
+                    tracing::warn!(
+                        "app language {wanted}: its catalogue didn't load ({}); showing English",
+                        short_error(&e)
+                    );
+                    None
+                }
+            },
+        );
     let strings = if installed.is_some() { wanted } else { "en-us" };
     if installed.is_none() {
         let _ = teams_cli::i18n::install(None, "en-us");
@@ -9494,10 +9539,13 @@ pub unsafe extern "C" fn ost_i18n_lookup(
 /// Where Teams' string resources are (desktop/i18n/teams_resources.json).
 const APP_LANGUAGE_RESOURCES: &str = include_str!("../i18n/teams_resources.json");
 
-/// The cached catalogue for `locale`, built now from Teams' resources if
-/// there is none for this Teams build and these strings; None (logged)
-/// when it can't be had.
-fn app_language_catalogue(locale: &str) -> Option<std::path::PathBuf> {
+/// The catalogue for `locale` (its text). A cached one for this Teams build
+/// and these strings is used as is. One cached for an older build (or
+/// older strings) is used too, so start-up doesn't wait on the network,
+/// and rebuilt in the background for the next start (TASK-0484). With
+/// none cached it's built now from Teams' resources. None (logged) when it
+/// can't be had.
+fn app_language_catalogue(locale: &str) -> Option<String> {
     use teams_cli::api::teams_strings as ts;
     let res: ts::Resources = match serde_json::from_str(APP_LANGUAGE_RESOURCES) {
         Ok(r) => r,
@@ -9508,17 +9556,37 @@ fn app_language_catalogue(locale: &str) -> Option<std::path::PathBuf> {
     };
     let fp = ts::fingerprint(teams_cli::i18n::IDS);
     let path = cache_base().join("i18n").join(format!("{locale}.json"));
-    let current = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .is_some_and(|v| {
-            v["ids"] == fp.as_str()
-                && v["teamsVersion"] == res.teams_version.as_str()
-                && v["strings"].is_object()
-        });
-    if current {
-        return Some(path);
+    let kept = std::fs::read_to_string(&path).ok().and_then(|t| {
+        let v = serde_json::from_str::<serde_json::Value>(&t).ok()?;
+        v["strings"].is_object().then(|| {
+            let current =
+                v["ids"] == fp.as_str() && v["teamsVersion"] == res.teams_version.as_str();
+            (t, current)
+        })
+    });
+    match kept {
+        Some((text, true)) => Some(text),
+        Some((text, false)) => {
+            let locale = locale.to_string();
+            std::thread::spawn(move || {
+                let _ = build_app_language_catalogue(&locale, &res, &fp, &path);
+            });
+            Some(text)
+        }
+        None => build_app_language_catalogue(locale, &res, &fp, &path)
+            .and_then(|c| serde_json::to_string(&c).ok()),
     }
+}
+
+/// Builds `locale`'s catalogue from Teams' resources (network) and caches
+/// it at `path`.
+fn build_app_language_catalogue(
+    locale: &str,
+    res: &teams_cli::api::teams_strings::Resources,
+    fp: &str,
+    path: &std::path::Path,
+) -> Option<serde_json::Value> {
+    use teams_cli::api::teams_strings as ts;
     let ids: Vec<ts::IdRow> = match serde_json::from_str(teams_cli::i18n::IDS) {
         Ok(i) => i,
         Err(e) => {
@@ -9544,7 +9612,7 @@ fn app_language_catalogue(locale: &str) -> Option<std::path::PathBuf> {
                     .build()?;
                 tokio::time::timeout(
                     std::time::Duration::from_secs(45),
-                    ts::fetch(&client, &res, &ids, &fp, locale),
+                    ts::fetch(&client, res, &ids, fp, locale),
                 )
                 .await
                 .map_err(|_| anyhow::anyhow!("timed out"))?
@@ -9565,7 +9633,7 @@ fn app_language_catalogue(locale: &str) -> Option<std::path::PathBuf> {
         std::fs::create_dir_all(path.parent().expect("cache dir"))?;
         let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
         std::fs::write(&tmp, serde_json::to_vec(&cat)?)?;
-        std::fs::rename(&tmp, &path)
+        std::fs::rename(&tmp, path)
     };
     if let Err(e) = write() {
         tracing::warn!("app language {locale}: caching its catalogue failed: {e}");
@@ -9576,7 +9644,7 @@ fn app_language_catalogue(locale: &str) -> Option<std::path::PathBuf> {
         cat["strings"].as_object().map_or(0, |m| m.len()),
         started.elapsed().as_millis()
     );
-    Some(path)
+    Some(cat)
 }
 
 /// OST's text from Rust in the app language (as qsTr in QML): Teams' own
@@ -23039,6 +23107,11 @@ impl qobject::Backend {
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
         read_at_open().lock().unwrap().remove(&chat_id.to_string());
+        // Opening a chat marks it read again, even after Mark as unread.
+        self.as_mut()
+            .rust_mut()
+            .marked_read
+            .reopened(&chat_id.to_string());
         if !chat_id.is_empty() {
             self.as_mut().start_messages_load(chat_id.to_string());
         }
@@ -26609,13 +26682,9 @@ impl qobject::Backend {
         if chat_id.is_empty() || !self.rust().window_active {
             return;
         }
-        if self.rust().marked_read.get(&chat_id) == Some(&last.0) {
+        if !self.as_mut().rust_mut().marked_read.take(&chat_id, &last.0) {
             return;
         }
-        self.as_mut()
-            .rust_mut()
-            .marked_read
-            .insert(chat_id.clone(), last.0.clone());
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;

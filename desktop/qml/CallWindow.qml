@@ -3852,8 +3852,16 @@ Window {
     }
 
     // Side pane: the chat with them, or the people in the call.
-    property alias chatPane: chatPane
-    property alias privatePaneForTest: privatePane
+    // The meeting chat's panes, made the first time each shows (a
+    // Conversation is thousands of objects, and the chat pane followed
+    // every chat switch in the main window even with no call; TASK-0484).
+    readonly property var chatPane: chatPaneLoader.item
+    readonly property var privatePane: privatePaneLoader.item
+    readonly property var lobbyPane: lobbyPaneLoader.item
+    readonly property var privatePaneForTest: privatePane
+    /// The main window's open chat's messages and kind, for the chat pane.
+    property var chatPaneMessages: []
+    property bool chatPaneIsGroup: false
     function chatOptionsForTest() { return chatOptions }
     property alias meetingNotesPaneForTest: meetingNotesPane
     Rectangle {
@@ -3867,83 +3875,126 @@ Window {
         width: win.contentItem.width < 947 ? 320 : win.contentItem.width < 1440 ? 360 : win.contentItem.width < 1680 ? 420 : win.contentItem.width < 1920 ? 480 : 600
         color: win.side === "people" || win.side === "info" || win.side === "audio" || win.side === "transcript" || win.side === "captionStyles" || win.side === "accessibility" || win.side === "callHealth" || win.side === "rooms" || win.side === "video" || win.side === "notes" ? theme.pane : theme.surface
         clip: true
-        Conversation {
-            id: chatPane
-            visible: win.side === "chat" && (win.chatTab === "everyone" || (!win.lobbyTabShown && !win.privateTab))
+        Loader {
+            id: chatPaneLoader
+            readonly property bool wanted: win.side === "chat" && (win.chatTab === "everyone" || (!win.lobbyTabShown && !win.privateTab))
+            property bool made: false
+            onWantedChanged: if (wanted) made = true
+            visible: wanted
+            active: made || wanted
             anchors.fill: parent; anchors.margins: 1
-            pane: true
-            // (Teams' meeting chat pane has Loop components.)
-            paneLoop: true
-            paneTitle: win.meetingChat ? qsTr("Meeting chat") : qsTr("Chat")
-            paneTitleSize: win.meetingChat ? 18 : 16
-            paneTitleX: win.meetingChat ? 20 : 16
-            paneCloseRight: win.meetingChat ? 48.5 : 44
-            paneActions: win.chatPaneActions
-            paneActionsOn: win.chatPaneActionsOn
-            onPaneAction: (key, button) => win.chatPaneAction(key, button)
-            paneTabs: win.chatTabs.length > 1 ? win.chatTabs : []
-            paneTab: win.chatTab
-            onPaneTabPicked: key => win.chatTab = key
-            onClosePane: win.side = ""
+            sourceComponent: Component {
+                Conversation {
+                    id: chatPane
+                    anchors.fill: parent
+                    // The main window's open chat (its messages and kind from Main).
+                    chatName: backend.currentChatName
+                    chatId: backend.currentChatId
+                    myName: backend.userName
+                    messages: win.chatPaneMessages
+                    busy: backend.busy
+                    typingText: backend.typingText
+                    typingAvatar: backend.typingAvatar
+                    typingAvatarId: backend.typingAvatarId
+                    isGroup: win.chatPaneIsGroup
+                    onSend: text => backend.sendMessage(text)
+                    onTyping: backend.userTyping()
+                    onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                    pane: true
+                    // (Teams' meeting chat pane has Loop components.)
+                    paneLoop: true
+                    paneTitle: win.meetingChat ? qsTr("Meeting chat") : qsTr("Chat")
+                    paneTitleSize: win.meetingChat ? 18 : 16
+                    paneTitleX: win.meetingChat ? 20 : 16
+                    paneCloseRight: win.meetingChat ? 48.5 : 44
+                    paneActions: win.chatPaneActions
+                    paneActionsOn: win.chatPaneActionsOn
+                    onPaneAction: (key, button) => win.chatPaneAction(key, button)
+                    paneTabs: win.chatTabs.length > 1 ? win.chatTabs : []
+                    paneTab: win.chatTab
+                    onPaneTabPicked: key => win.chatTab = key
+                    onClosePane: win.side = ""
+                }
+            }
         }
         // A private chat tab (Teams' in-meeting private chat): the chat with
         // the people picked, live as a chat window's.
-        Conversation {
-            id: privatePane
-            visible: win.side === "chat" && !!win.privateTab
+        Loader {
+            id: privatePaneLoader
+            readonly property bool wanted: win.side === "chat" && !!win.privateTab
+            property bool made: false
+            onWantedChanged: if (wanted) made = true
+            visible: wanted
+            active: made || wanted
             anchors.fill: parent; anchors.margins: 1
-            pane: true; popout: true
-            chatId: win.privateTab ? win.privateTab.threadId : ""
-            chatName: win.privateTab ? win.privateTab.title : ""
-            myName: backend.userName
-            isGroup: !!win.privateTab && win.privateTab.members.length > 1
-            messages: { backend.threadWindowsJson; return win.privateTab ? win.privateTabMessages(win.privateTab.threadId) : [] }
-            paneTitle: qsTr("Meeting chat"); paneTitleSize: 18; paneTitleX: 20; paneCloseRight: 48.5
-            paneActions: win.chatPaneActions
-            paneActionsOn: win.chatPaneActionsOn
-            onPaneAction: (key, button) => win.chatPaneAction(key, button)
-            paneTabs: win.chatTabs
-            paneTab: win.chatTab
-            onPaneTabPicked: key => win.chatTab = key
-            onClosePane: win.side = ""
-            onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-            onEditMessage: (id, text) => backend.editMessage(id, text)
-            onDeleteMessage: id => backend.deleteMessage(id)
+            sourceComponent: Component {
+                Conversation {
+                    id: privatePane
+                    anchors.fill: parent
+                    pane: true; popout: true
+                    chatId: win.privateTab ? win.privateTab.threadId : ""
+                    chatName: win.privateTab ? win.privateTab.title : ""
+                    myName: backend.userName
+                    isGroup: !!win.privateTab && win.privateTab.members.length > 1
+                    messages: { backend.threadWindowsJson; return win.privateTab ? win.privateTabMessages(win.privateTab.threadId) : [] }
+                    paneTitle: qsTr("Meeting chat"); paneTitleSize: 18; paneTitleX: 20; paneCloseRight: 48.5
+                    paneActions: win.chatPaneActions
+                    paneActionsOn: win.chatPaneActionsOn
+                    onPaneAction: (key, button) => win.chatPaneAction(key, button)
+                    paneTabs: win.chatTabs
+                    paneTab: win.chatTab
+                    onPaneTabPicked: key => win.chatTab = key
+                    onClosePane: win.side = ""
+                    onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                    onEditMessage: (id, text) => backend.editMessage(id, text)
+                    onDeleteMessage: id => backend.deleteMessage(id)
+                }
+            }
         }
         // Teams' Lobby tab: the meeting's lobby chat thread, live as a chat
         // window's, sent to through the chat window path.
-        Conversation {
-            id: lobbyPane
-            visible: win.side === "chat" && win.lobbyTabShown && win.chatTab === "lobby"
+        Loader {
+            id: lobbyPaneLoader
+            readonly property bool wanted: win.side === "chat" && win.lobbyTabShown && win.chatTab === "lobby"
+            property bool made: false
+            onWantedChanged: if (wanted) made = true
+            visible: wanted
+            active: made || wanted
             anchors.fill: parent; anchors.margins: 1
-            pane: true; popout: true
-            chatId: backend.callLobbyThread
-            chatName: qsTr("Lobby")
-            myName: backend.userName
-            isGroup: true
-            messages: win.lobbyMessages
-            paneTitle: win.meetingChat ? qsTr("Meeting chat") : qsTr("Chat")
-            paneTitleSize: win.meetingChat ? 18 : 16
-            paneTitleX: win.meetingChat ? 20 : 16
-            paneCloseRight: win.meetingChat ? 48.5 : 44
-            paneActions: win.chatPaneActions
-            paneActionsOn: win.chatPaneActionsOn
-            onPaneAction: (key, button) => win.chatPaneAction(key, button)
-            paneTabs: win.chatTabs
-            paneTab: win.chatTab
-            onPaneTabPicked: key => win.chatTab = key
-            onClosePane: win.side = ""
-            emptyTitle: qsTr("Messages you send to people waiting in the lobby will show up here.")
-            // Teams' banners: the awareness note while someone waits, else
-            // the compose is off with "Chat will be available…".
-            composeTextOnly: true
-            composeDisabled: win.lobby.length === 0
-            composeNoteMuted: win.lobby.length === 0
-            composeNote: win.lobby.length === 0 ? qsTr("Chat will be available when someone is waiting in the lobby.")
-                : qsTr("Messages you send are only visible to people currently in the lobby. They can view messages but not reply.")
-            onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-            onEditMessage: (id, text) => backend.editMessage(id, text)
-            onDeleteMessage: id => backend.deleteMessage(id)
+            sourceComponent: Component {
+                Conversation {
+                    id: lobbyPane
+                    anchors.fill: parent
+                    pane: true; popout: true
+                    chatId: backend.callLobbyThread
+                    chatName: qsTr("Lobby")
+                    myName: backend.userName
+                    isGroup: true
+                    messages: win.lobbyMessages
+                    paneTitle: win.meetingChat ? qsTr("Meeting chat") : qsTr("Chat")
+                    paneTitleSize: win.meetingChat ? 18 : 16
+                    paneTitleX: win.meetingChat ? 20 : 16
+                    paneCloseRight: win.meetingChat ? 48.5 : 44
+                    paneActions: win.chatPaneActions
+                    paneActionsOn: win.chatPaneActionsOn
+                    onPaneAction: (key, button) => win.chatPaneAction(key, button)
+                    paneTabs: win.chatTabs
+                    paneTab: win.chatTab
+                    onPaneTabPicked: key => win.chatTab = key
+                    onClosePane: win.side = ""
+                    emptyTitle: qsTr("Messages you send to people waiting in the lobby will show up here.")
+                    // Teams' banners: the awareness note while someone waits, else
+                    // the compose is off with "Chat will be available…".
+                    composeTextOnly: true
+                    composeDisabled: win.lobby.length === 0
+                    composeNoteMuted: win.lobby.length === 0
+                    composeNote: win.lobby.length === 0 ? qsTr("Chat will be available when someone is waiting in the lobby.")
+                        : qsTr("Messages you send are only visible to people currently in the lobby. They can view messages but not reply.")
+                    onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                    onEditMessage: (id, text) => backend.editMessage(id, text)
+                    onDeleteMessage: id => backend.deleteMessage(id)
+                }
+            }
         }
         VideoEffectsPane {
             id: videoEffectsPane

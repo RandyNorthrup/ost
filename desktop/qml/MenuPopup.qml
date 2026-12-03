@@ -148,6 +148,20 @@ Popup {
     /// as read options).
     property real submenuMinWidth: -1
     implicitWidth: fabric ? fabricWidth : Math.min(290, Math.max(widest.value, minRowWidth)) + 2 * padding
+    // The rows are made the first time the menu opens (TASK-0484): the
+    // app has ~1,400 menus and making all their rows, icons and tooltips
+    // took most of start-up. Until then the menu's height comes from its
+    // items (as the rows would be), so a host can place it before it
+    // opens. Rows whose height depends on their text (wrapped labels)
+    // and menus with a header are made at once.
+    property bool built: false
+    readonly property bool rowsMade: built || wrapLabels || !!header
+    function rowHeightOf(m, labelHeight) {
+        return m.separator ? separatorHeight : m.zoom ? 27.33 : m.outlined ? 33.33 : rowHeight > 0 && !m.heading ? rowHeight : m.toggle || fabric ? 36
+            : wrapLabels && labelHeight !== undefined ? Math.max(32, labelHeight + 12) : 32
+    }
+    contentHeight: rowsMade ? contentItem.implicitHeight
+        : (items || []).reduce((h, m, i) => h + rowHeightOf(m) + (i > 0 ? rowSpacing : 0), 0)
     /// The pointer is over the menu (for menus that open on hover).
     readonly property bool hovered: surfaceHover.hovered
     background: FluentSurface { depth: 16; radius: 4; color: root.darkCallout ? theme.hc("#1B1A19", "#000000") : theme.menu; HoverHandler { id: surfaceHover } }
@@ -228,7 +242,7 @@ Popup {
         }
         return s
     }
-    function rowAt(i) { return rowsRepeater.itemAt(i) }
+    function rowAt(i) { built = true; return rowsRepeater.itemAt(i) }
     // Whether the item is inside this menu itself, or in it or its open
     // submenu.
     function ownsDirectly(item) {
@@ -403,6 +417,7 @@ Popup {
         currentPart = s.length ? s[0].part : ""
     }
     onAboutToShow: {
+        built = true
         measureRev++
         toFirstStop()
         focusRing = false
@@ -535,6 +550,7 @@ Popup {
     /// Open at the point (x, y) of `item` (a right-click).
     function openAt(item, x, y) { openBy(item, x, y, 0, 0) }
     function openBy(item, x, y, w, h) {
+        built = true
         const ov = overlayOf(item)
         if (!ov) { anchorBox = null; open(); return }
         const p = item.mapToItem(ov, x, y)
@@ -664,7 +680,7 @@ Popup {
         }
         Repeater {
             id: rowsRepeater
-            model: root.items
+            model: root.rowsMade ? root.items : []
             Item {
                 id: row
                 required property var modelData
@@ -684,8 +700,7 @@ Popup {
                 width: root.width - 2 * root.padding
                 // A divider takes 1 px plus 4 above and below (the column's
                 // 2 px gaps count towards those).
-                height: modelData.separator ? root.separatorHeight : modelData.zoom ? 27.33 : modelData.outlined ? 33.33 : root.rowHeight > 0 && !modelData.heading ? root.rowHeight : modelData.toggle || root.fabric ? 36
-                    : root.wrapLabels ? Math.max(32, rowLabel.implicitHeight + 12) : 32
+                height: root.rowHeightOf(modelData, root.wrapLabels ? rowLabel.implicitHeight : undefined)
                 readonly property bool wrapped: height > 32 && root.wrapLabels
                 Rectangle {
                     visible: !!row.modelData.separator

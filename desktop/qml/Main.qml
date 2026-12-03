@@ -3336,18 +3336,9 @@ Window {
             const oid = backend.callPeerId.replace(/^8:orgid:/, "")
             if (oid) backend.openChatWith(oid, backend.callPeer)
         }
-        chatPane.chatName: backend.currentChatName
-        chatPane.chatId: backend.currentChatId
-        chatPane.myName: backend.userName
-        chatPane.messages: conversation.messages
-        chatPane.busy: backend.busy
-        chatPane.typingText: backend.typingText
-        chatPane.typingAvatar: backend.typingAvatar
-        chatPane.typingAvatarId: backend.typingAvatarId
-        chatPane.isGroup: window.chatIsGroup(backend.currentChatId)
-        chatPane.onSend: text => backend.sendMessage(text)
-        chatPane.onTyping: backend.userTyping()
-        chatPane.onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+        // Its chat pane: the open chat (made once the pane first shows).
+        chatPaneMessages: conversation.messages
+        chatPaneIsGroup: window.chatIsGroup(backend.currentChatId)
     }
     // Ring while a call is incoming.
     Connections {
@@ -21235,7 +21226,11 @@ Window {
         // The shared profile exists once everything is complete (WebApp).
         property bool ready: false
         Component.onCompleted: { profile = webAppsProfile.instance(); ready = true }
-        url: ready && backend.renewPage ? backend.renewPage : "about:blank"
+        // Nothing loads (no renderer) until a renewal; about:blank after one
+        // (TASK-0484).
+        property bool used: false
+        url: ready && backend.renewPage ? backend.renewPage : used ? "about:blank" : ""
+        onUrlChanged: if (url.toString() !== "") used = true
         onNavigationRequested: req => {
             const u = req.url.toString()
             if (backend.signInNavigated(u, true)) req.reject()
@@ -22124,6 +22119,30 @@ Window {
     }
     Connections { target: rail; function onBarAppsChanged() { window.syncHosted() } }
     Timer { running: true; interval: 0; onTriggered: window.syncHosted() }
+    // Hosted web apps (the app bar's, a community's page, Copilot) each keep
+    // a web page and its renderer (~50-150 MB) while hidden, so that going
+    // back is instant; only the most recently used few are kept, and none
+    // unused for 10 minutes (TASK-0484; Teams likewise reloads an app that
+    // isn't cached). The one shown is never unloaded.
+    readonly property int webAppsKept: 2
+    readonly property int webAppIdleMs: 10 * 60 * 1000
+    function webAppLoaders() {
+        const all = [communityPage, copilotView]
+        for (let i = 0; i < hostedApps.count; i++) { const l = hostedApps.itemAt(i); if (l) all.push(l) }
+        return all
+    }
+    function webAppVisibility(l) {
+        l.usedAt = Date.now()
+        if (!l.visible) return
+        l.opened = true
+        trimWebApps(false)
+    }
+    function trimWebApps(idle) {
+        const now = Date.now()
+        const hidden = webAppLoaders().filter(l => l.opened && !l.visible).sort((a, b) => b.usedAt - a.usedAt)
+        hidden.forEach((l, i) => { if (i >= window.webAppsKept || (idle && now - l.usedAt > window.webAppIdleMs)) l.opened = false })
+    }
+    Timer { interval: 60000; repeat: true; running: true; onTriggered: window.trimWebApps(true) }
     Repeater {
         id: hostedApps
         model: hostedModel
@@ -22131,8 +22150,9 @@ Window {
             required property string json
             readonly property var modelData: JSON.parse(json)
             property bool opened: false
+            property double usedAt: 0
             visible: rail.current === modelData.key
-            onVisibleChanged: if (visible) opened = true
+            onVisibleChanged: window.webAppVisibility(this)
             active: opened
             anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
             sourceComponent: modelData.appId ? personalAppComp : webAppComp
@@ -22713,8 +22733,9 @@ Window {
         property var community: null
         readonly property string url: community && community.community_id ? "https://engage.cloud.microsoft/teams-branded-exp/groups/" + community.community_id + "/all" : ""
         property bool opened: false
+        property double usedAt: 0
         visible: rail.current === "chat" && !!chatList.communityOpen && !!community
-        onVisibleChanged: if (visible) opened = true
+        onVisibleChanged: window.webAppVisibility(this)
         active: opened && url.length > 0
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
         // (Another community: the same host, pointed at its page as `home`
@@ -22749,8 +22770,9 @@ Window {
     Loader {
         id: copilotView
         property bool opened: false
+        property double usedAt: 0
         visible: rail.current === "chat" && chatList.copilotOpen
-        onVisibleChanged: if (visible) opened = true
+        onVisibleChanged: window.webAppVisibility(this)
         active: opened
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
         sourceComponent: WebApp {
@@ -22904,37 +22926,51 @@ Window {
     // TASK-0265): under the post view's header, the thread as a chat
     // (Teams' message pane: 32 in, no "{N} replies" line) with the "Send
     // to: thread only" compose 32 in; Copilot's pane stays at the right.
-    Conversation {
-        id: followedChat
-        readonly property string threadKey: followedPost.chatThread && followedPost.rootId ? followedPost.channelId + ";messageid=" + followedPost.rootId : ""
-        visible: followedPost.visible && followedPost.chatThread
+    // (Made the first time it shows: a Conversation is thousands of
+    // objects, too many to make at start-up for a view seldom used;
+    // TASK-0484.)
+    readonly property var followedChat: followedChatLoader.item
+    Loader {
+        id: followedChatLoader
+        readonly property bool wanted: followedPost.visible && followedPost.chatThread
+        property bool made: false
+        onWantedChanged: if (wanted) made = true
+        visible: wanted
+        active: made || wanted
         x: followedPost.x; y: followedPost.y + 61
         width: visible ? followedPost.viewW : 0; height: followedPost.height - 61
-        pane: true
-        threadPane: true
-        hideHeader: true
-        paneComposeGut: 32
-        threadRepliesDivider: false
-        composeSendToInline: true
-        paneTitle: ""
-        chatName: followedPost.headerTitle
-        chatId: threadKey
-        threadRoot: followedPost.rootId
-        threadChannel: followedPost.channelId
-        isGroup: true
-        teamId: followedPost.teamId; teamName: followedPost.teamName
-        myName: backend.userName
-        messages: visible ? followedPost.thread : []
-        onSuggestedAction: (m, a) => conversation.suggestedAction(m, a)
-        onAgentMeeting: (op, m, e, c) => conversation.agentMeeting(op, m, e, c)
-        onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteMessage: id => backend.deleteMessage(id)
-        onEditMessage: (id, text) => backend.editMessage(id, text)
-        onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
-        // Ask Copilot: the post view's Copilot pane beside it.
-        askCopilotHere: followedPost.copilotAvailable && visible
-        onAskCopilotElsewhere: m => followedPost.askCopilot(m)
+        sourceComponent: Component {
+            Conversation {
+                id: followedChat
+                readonly property string threadKey: followedPost.chatThread && followedPost.rootId ? followedPost.channelId + ";messageid=" + followedPost.rootId : ""
+                anchors.fill: parent
+                pane: true
+                threadPane: true
+                hideHeader: true
+                paneComposeGut: 32
+                threadRepliesDivider: false
+                composeSendToInline: true
+                paneTitle: ""
+                chatName: followedPost.headerTitle
+                chatId: threadKey
+                threadRoot: followedPost.rootId
+                threadChannel: followedPost.channelId
+                isGroup: true
+                teamId: followedPost.teamId; teamName: followedPost.teamName
+                myName: backend.userName
+                messages: visible ? followedPost.thread : []
+                onSuggestedAction: (m, a) => conversation.suggestedAction(m, a)
+                onAgentMeeting: (op, m, e, c) => conversation.agentMeeting(op, m, e, c)
+                onOpenImageViewer: (l, i, m) => conversation.openImageViewer(l, i, m)
+                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                onDeleteMessage: id => backend.deleteMessage(id)
+                onEditMessage: (id, text) => backend.editMessage(id, text)
+                onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
+                // Ask Copilot: the post view's Copilot pane beside it.
+                askCopilotHere: followedPost.copilotAvailable && visible
+                onAskCopilotElsewhere: m => followedPost.askCopilot(m)
+            }
+        }
     }
     Component { id: followedWindowComponent; ThreadWindow {} }
     // Activity's channel item (a reply, mention or reaction in a channel):
@@ -23021,85 +23057,97 @@ Window {
             w.show()
         }
         onAgentStoreRequested: id => agentStore.show(id, true)
-        onShowInChat: (id, terms) => { activityChat.findMark = { id: id, terms: terms }; activityChat.jumpToMessage(id) }
+        onShowInChat: (id, terms) => { if (!activityChat) return; activityChat.findMark = { id: id, terms: terms }; activityChat.jumpToMessage(id) }
     }
-    Conversation {
-        id: activityChat
-        readonly property string threadKey: activityPostView.chatThread && activityPostView.rootId ? activityPostView.channelId + ";messageid=" + activityPostView.rootId : ""
-        // (Under the post view's Find in post results and a full-width
-        // Copilot, which belong to the post view: hidden while they show.)
-        visible: activityPostView.visible && activityPostView.chatThread
-            && !(activityPostView.finding && !activityPostView.viewingFound) && !activityPostView.copilotCovers
-        ownRoster: true
+    // (Made the first time a Threads channel's thread shows here; see
+    // followedChat.)
+    readonly property var activityChat: activityChatLoader.item
+    Loader {
+        id: activityChatLoader
+        readonly property bool wanted: activityPostView.visible && activityPostView.chatThread
+        property bool made: false
+        onWantedChanged: if (wanted) made = true
+        visible: wanted && !(activityPostView.finding && !activityPostView.viewingFound) && !activityPostView.copilotCovers
+        active: made || wanted
         x: activityPostView.x; y: activityPostView.y + 61
         width: visible ? activityPostView.viewW : 0; height: activityPostView.height - 61
-        pane: true
-        threadPane: true
-        hideHeader: true
-        paneComposeGut: 32
-        threadRepliesDivider: false
-        composeSendToInline: true
-        paneTitle: ""
-        chatName: activityPostView.headerTitle
-        chatId: threadKey
-        threadRoot: activityPostView.rootId
-        threadChannel: activityPostView.channelId
-        isGroup: true
-        teamId: activityPostView.teamId; teamName: activityPostView.teamName
-        myName: backend.userName
-        messages: visible ? activityPostView.thread : []
-        // ("Last read" where the thread was read to when it opened.)
-        threadLastReadAfter: activityPostView.lastReadBefore !== "" ? activityPostView.readAtOpen : 0
-        // A bot's suggested action acts on this thread, not on whatever
-        // chat the main conversation has open.
-        onSuggestedAction: (m, action0) => {
-            const channel = activityPostView.channelId, root = activityPostView.rootId
-            const action = Object.assign({}, action0, { mentions: (action0.mentions || []).map(x => Object.assign({}, x, { appId: x.appId || (x.mri === m.sender_mri ? (m.sender_app || "") : "") })) })
-            const ctx = app => JSON.stringify({ thread_id: channel, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: app, message_type: "Text" })
-            if (action.kind === "openUrl") { backend.openExternal(action.url); return }
-            if (action.kind === "invoke") { backend.suggestedInvoke(m.id, ctx(""), action.name, action.value); return }
-            if (action.kind === "odsl") {
-                backend.suggestedInvoke(m.id, ctx(m.sender_app || ""), "odsl/statementExecuted",
-                    JSON.stringify({ statement: action.statement, statementIndex: action.statementIndex, suggestedActionIndex: action.suggestedActionIndex, result: action.result }))
-                return
+        sourceComponent: Component {
+            Conversation {
+                id: activityChat
+                readonly property string threadKey: activityPostView.chatThread && activityPostView.rootId ? activityPostView.channelId + ";messageid=" + activityPostView.rootId : ""
+                // (Under the post view's Find in post results and a full-width
+                // Copilot, which belong to the post view: hidden while they show.)
+                ownRoster: true
+                anchors.fill: parent
+                pane: true
+                threadPane: true
+                hideHeader: true
+                paneComposeGut: 32
+                threadRepliesDivider: false
+                composeSendToInline: true
+                paneTitle: ""
+                chatName: activityPostView.headerTitle
+                chatId: threadKey
+                threadRoot: activityPostView.rootId
+                threadChannel: activityPostView.channelId
+                isGroup: true
+                teamId: activityPostView.teamId; teamName: activityPostView.teamName
+                myName: backend.userName
+                messages: visible ? activityPostView.thread : []
+                // ("Last read" where the thread was read to when it opened.)
+                threadLastReadAfter: activityPostView.lastReadBefore !== "" ? activityPostView.readAtOpen : 0
+                // A bot's suggested action acts on this thread, not on whatever
+                // chat the main conversation has open.
+                onSuggestedAction: (m, action0) => {
+                    const channel = activityPostView.channelId, root = activityPostView.rootId
+                    const action = Object.assign({}, action0, { mentions: (action0.mentions || []).map(x => Object.assign({}, x, { appId: x.appId || (x.mri === m.sender_mri ? (m.sender_app || "") : "") })) })
+                    const ctx = app => JSON.stringify({ thread_id: channel, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: app, message_type: "Text" })
+                    if (action.kind === "openUrl") { backend.openExternal(action.url); return }
+                    if (action.kind === "invoke") { backend.suggestedInvoke(m.id, ctx(""), action.name, action.value); return }
+                    if (action.kind === "odsl") {
+                        backend.suggestedInvoke(m.id, ctx(m.sender_app || ""), "odsl/statementExecuted",
+                            JSON.stringify({ statement: action.statement, statementIndex: action.statementIndex, suggestedActionIndex: action.suggestedActionIndex, result: action.result }))
+                        return
+                    }
+                    if (action.kind === "imBack") {
+                        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                        const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
+                        backend.sendThreadReply(channel, root, '<p><a href="' + target + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                        return
+                    }
+                    if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
+                    activityChat.applySuggestion(action)
+                }
+                onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(activityPostView.channelId, op, m, e, c)
+                onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
+                onOpenFileRequested: f => fileViewer.show(f)
+                // A card's imBack (Hero / List / Adaptive): a reply in this thread.
+                onSend: text => backend.sendThreadReply(activityPostView.channelId, activityPostView.rootId, "<p>" + String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>", "[]", "", false)
+                // Add agent: the store for the thread's channel.
+                onOpenAgentStore: (id, isChannel) => agentStore.show(activityPostView.channelId, true)
+                // Another item's thread: nothing attached for one thread goes to
+                // another (the draft text is kept per thread already).
+                onChatIdChanged: clearAttachments()
+                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                onDeleteMessage: id => backend.deleteMessage(id)
+                onEditMessage: (id, text) => backend.editMessage(id, text)
+                onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
+                askCopilotHere: activityPostView.copilotAvailable && visible
+                onAskCopilotElsewhere: m => activityPostView.askCopilot(m)
+                // The item's message (a reply in the thread) brought into view once
+                // the thread's messages are there.
+                readonly property string seekTarget: activityPostView.pick && activityPostView.pick.threaded && activityPostView.pick.messageId !== activityPostView.rootId ? activityPostView.pick.messageId : ""
+                property string seekDone: ""
+                onSeekTargetChanged: { seekDone = ""; Qt.callLater(seekPick) }
+                onMessagesChanged: Qt.callLater(seekPick)
+                function seekPick() {
+                    if (!seekTarget || seekDone === seekTarget || !visible) return
+                    if (!messages.some(m => m.id === seekTarget)) return
+                    seekDone = seekTarget
+                    jumpToMessage(seekTarget)
+                    console.info("POSTVIEW thread deeplink", seekTarget)
+                }
             }
-            if (action.kind === "imBack") {
-                const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                backend.sendThreadReply(channel, root, '<p><a href="' + target + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
-                return
-            }
-            if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
-            activityChat.applySuggestion(action)
-        }
-        onAgentMeeting: (op, m, e, c) => window.agentMeetingIn(activityPostView.channelId, op, m, e, c)
-        onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
-        onOpenFileRequested: f => fileViewer.show(f)
-        // A card's imBack (Hero / List / Adaptive): a reply in this thread.
-        onSend: text => backend.sendThreadReply(activityPostView.channelId, activityPostView.rootId, "<p>" + String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>", "[]", "", false)
-        // Add agent: the store for the thread's channel.
-        onOpenAgentStore: (id, isChannel) => agentStore.show(activityPostView.channelId, true)
-        // Another item's thread: nothing attached for one thread goes to
-        // another (the draft text is kept per thread already).
-        onChatIdChanged: clearAttachments()
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteMessage: id => backend.deleteMessage(id)
-        onEditMessage: (id, text) => backend.editMessage(id, text)
-        onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
-        askCopilotHere: activityPostView.copilotAvailable && visible
-        onAskCopilotElsewhere: m => activityPostView.askCopilot(m)
-        // The item's message (a reply in the thread) brought into view once
-        // the thread's messages are there.
-        readonly property string seekTarget: activityPostView.pick && activityPostView.pick.threaded && activityPostView.pick.messageId !== activityPostView.rootId ? activityPostView.pick.messageId : ""
-        property string seekDone: ""
-        onSeekTargetChanged: { seekDone = ""; Qt.callLater(seekPick) }
-        onMessagesChanged: Qt.callLater(seekPick)
-        function seekPick() {
-            if (!seekTarget || seekDone === seekTarget || !visible) return
-            if (!messages.some(m => m.id === seekTarget)) return
-            seekDone = seekTarget
-            jumpToMessage(seekTarget)
-            console.info("POSTVIEW thread deeplink", seekTarget)
         }
     }
     // Quick views ▸ Discover: Teams' suggested channel posts.

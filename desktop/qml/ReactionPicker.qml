@@ -23,7 +23,7 @@ Popup {
     function tonesForTest(id) { panel.tonesForTest(id) }
     contentItem: EmojiPanel {
         id: panel
-        active: root.opened
+        active: root.visible
         messageId: root.messageId
         mine: root.mine
         customizing: root.customizing

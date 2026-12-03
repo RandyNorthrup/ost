@@ -52,30 +52,43 @@ Rectangle {
         else backend.openChatWindow(thread)
     }
     Component.onDestruction: release()
-    onMessagesChanged: if (!marked && messages.length && hit) { marked = true; Qt.callLater(() => conv.showFound(hit.id, terms, "")) }
+    onMessagesChanged: if (!marked && messages.length && hit) { marked = true; Qt.callLater(() => { if (conv) conv.showFound(hit.id, terms, "") }) }
 
     Rectangle { z: 3; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
-    Conversation {
-        id: conv
+    // (Made the first time a result is previewed: a Conversation is
+    // thousands of objects; TASK-0484.)
+    readonly property var conv: convLoader.item
+    Loader {
+        id: convLoader
+        readonly property bool wanted: !!pane.key
+        property bool made: false
+        onWantedChanged: if (wanted) made = true
+        active: made || wanted
         anchors.fill: parent
         anchors.leftMargin: 0.67
-        pane: true
-        popout: !pane.channel
-        threadPane: pane.channel
-        paneTitle: ""
-        chatName: pane.channel ? (pane.place ? pane.place.channel.name : "") : pane.chatName
-        chatId: pane.channel ? pane.key : pane.thread
-        threadRoot: pane.rootId
-        threadChannel: pane.channel ? pane.thread : ""
-        isGroup: pane.channel || pane.thread.endsWith("@thread.v2")
-        teamId: pane.place ? pane.place.team.id : ""; teamName: pane.place ? pane.place.team.name : ""
-        myName: backend.userName
-        messages: pane.messages
-        onClosePane: pane.closed()
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteMessage: id => backend.deleteMessage(id)
-        onEditMessage: (id, text) => backend.editMessage(id, text)
+        sourceComponent: Component {
+            Conversation {
+                id: conv
+                anchors.fill: parent
+                pane: true
+                popout: !pane.channel
+                threadPane: pane.channel
+                paneTitle: ""
+                chatName: pane.channel ? (pane.place ? pane.place.channel.name : "") : pane.chatName
+                chatId: pane.channel ? pane.key : pane.thread
+                threadRoot: pane.rootId
+                threadChannel: pane.channel ? pane.thread : ""
+                isGroup: pane.channel || pane.thread.endsWith("@thread.v2")
+                teamId: pane.place ? pane.place.team.id : ""; teamName: pane.place ? pane.place.team.name : ""
+                myName: backend.userName
+                messages: pane.messages
+                onClosePane: pane.closed()
+                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                onDeleteMessage: id => backend.deleteMessage(id)
+                onEditMessage: (id, text) => backend.editMessage(id, text)
+            }
+        }
     }
 
     // The header (over the conversation's own).

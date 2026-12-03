@@ -3181,6 +3181,20 @@ Item {
     // mention token in BrandForeground1, then a space.
     property int mentionAt: -1
     property string mentionQuery: ""
+    /// The query the directory was last searched for (until the picker
+    /// goes).
+    property string mentionAsked: ""
+    onMentionAtChanged: if (mentionAt < 0) mentionAsked = ""
+    Timer {
+        id: mentionSearch
+        interval: 150
+        onTriggered: {
+            const q = root.mentionQuery.trim()
+            if (root.mentionAt < 0 || q.length < 2 || q === root.mentionAsked) return
+            root.mentionAsked = q
+            backend.searchPeople(q)
+        }
+    }
     // Teams 26304's rule for the @ query (AtMentionsExtension and the
     // compose Autocomplete, read from its bundles and checked on winpc,
     // TASK-0430; mention_query.mjs, shared with the status-note editor):
@@ -3226,12 +3240,16 @@ Item {
             if (mentionPicker.opened) mentionPicker.close()
         }
         const found = MentionQuery.find(before, mentionPicker.opened ? mentionAt : -1)
-        if (!found) { mentionAt = -1; mentionHiddenByOff = false; if (mentionPicker.opened) mentionPicker.close(); return }
+        if (!found) { mentionAt = -1; mentionHiddenByOff = false; mentionAsked = ""; mentionSearch.stop(); if (mentionPicker.opened) mentionPicker.close(); return }
         const at = found.at, q = found.query
         if (!found.following && !MentionQuery.pastAddPeopleLimit("@" + q)) mentionOff = false
+        const changed = at !== mentionAt || q !== mentionQuery
         mentionAt = at; mentionQuery = q
-        if (q.trim().length >= 2 && root.mentionDirectory) backend.searchPeople(q.trim())
-        if (root.mentionRoster || root.mentionChat) rosterAsk.restart()
+        // The directory is searched once per query, after a pause in the
+        // typing (a key moves the caret too: both used to search, twice
+        // per key; TASK-0484).
+        if (q.trim().length >= 2 && root.mentionDirectory && q.trim() !== mentionAsked) mentionSearch.restart()
+        if ((root.mentionRoster || root.mentionChat) && (changed || !rosterAsk.running)) rosterAsk.restart()
         showMentionRows()
         mentionPicker.current = 0
     }

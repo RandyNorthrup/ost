@@ -21,36 +21,39 @@ Item {
     width: 16; height: 16
     opacity: 0.01
 
-    // The host goes in once a filter is first used (that starts OST's
-    // frame socket).
+    // The view, its host and OST's frame socket only once a filter is
+    // first used: until then no page, no renderer and no polling
+    // (TASK-0484).
     property bool hostAdded: false
+    readonly property var web: viewLoader.item
     onRunningChanged: {
         ready = false
         backend.setVideoFilterActive(false)
-        if (running && !hostAdded) {
-            hostAdded = true
-            const script = WebEngine.script()
-            script.name = "ost-teamsjs-host"
-            script.sourceCode = "window.ostSocket = " + JSON.stringify(backend.videoFilterSocket()) + ";\n" + host.shim
-            script.injectionPoint = WebEngineScript.DocumentCreation
-            script.worldId = WebEngineScript.MainWorld
-            script.runsOnSubFrames = false
-            web.userScripts.insert(script)
-            // Its frames come from OST: it never needs a camera device
-            // (src/media_gate.js; this view isn't in OST's web profile).
-            const gate = WebEngine.script()
-            gate.name = "ost-media-gate"
-            gate.sourceCode = backend.mediaGateScript()
-            gate.injectionPoint = WebEngineScript.DocumentCreation
-            gate.worldId = WebEngineScript.MainWorld
-            gate.runsOnSubFrames = true
-            web.userScripts.insert(gate)
-        }
+        if (running && !hostAdded) hostAdded = true
+        else if (web) web.url = running ? appUrl : "about:blank"
+    }
+    function addHost(web) {
+        const script = WebEngine.script()
+        script.name = "ost-teamsjs-host"
+        script.sourceCode = "window.ostSocket = " + JSON.stringify(backend.videoFilterSocket()) + ";\n" + host.shim
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.MainWorld
+        script.runsOnSubFrames = false
+        web.userScripts.insert(script)
+        // Its frames come from OST: it never needs a camera device
+        // (src/media_gate.js; this view isn't in OST's web profile).
+        const gate = WebEngine.script()
+        gate.name = "ost-media-gate"
+        gate.sourceCode = backend.mediaGateScript()
+        gate.injectionPoint = WebEngineScript.DocumentCreation
+        gate.worldId = WebEngineScript.MainWorld
+        gate.runsOnSubFrames = true
+        web.userScripts.insert(gate)
         web.url = running ? appUrl : "about:blank"
     }
     /// Test hook: log what the next `n` frames look like after the app.
-    function probe(n) { web.runJavaScript("window.ostProbe = " + n) }
-    onEffectIdChanged: if (ready && effectId.length > 0) web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(effectId) + ")")
+    function probe(n) { if (web) web.runJavaScript("window.ostProbe = " + n) }
+    onEffectIdChanged: if (ready && web && effectId.length > 0) web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(effectId) + ")")
 
     // The TeamsJS host, before the app's scripts run.
     // (A string: compiled QML keeps no function source to send.)
@@ -131,16 +134,20 @@ Item {
         }
     })()`
 
-    WebEngineView {
-        id: web
+    Loader {
+        id: viewLoader
         anchors.fill: parent
-        url: "about:blank"
-        settings.webGLEnabled: true
-        settings.localContentCanAccessRemoteUrls: false
-        onJavaScriptConsoleMessage: (level, message, line, source) => {
-            if (message.startsWith("OSTVFX") || level === WebEngineView.ErrorMessageLevel) console.warn("filter app:", message)
+        active: host.hostAdded
+        onLoaded: host.addHost(item)
+        sourceComponent: WebEngineView {
+            settings.webGLEnabled: true
+            settings.localContentCanAccessRemoteUrls: false
+            onJavaScriptConsoleMessage: (level, message, line, source) => {
+                if (message.startsWith("OSTVFX") || level === WebEngineView.ErrorMessageLevel) console.warn("filter app:", message)
+            }
+            // Only the app's page is polled (not about:blank once it's off).
+            onLoadingChanged: req => { if (req.status === WebEngineView.LoadSucceededStatus && host.running) check.restart() }
         }
-        onLoadingChanged: req => { if (req.status === WebEngineView.LoadSucceededStatus) check.restart() }
     }
     // Once the app has asked for frames: choose the filter and open the
     // camera path to it.
@@ -148,11 +155,11 @@ Item {
         id: check
         interval: 250; repeat: true
         property int tries: 0
-        onTriggered: web.runJavaScript("window.ostReady === true", ok => {
+        onTriggered: if (!host.web || !host.running) stop(); else host.web.runJavaScript("window.ostReady === true", ok => {
             if (ok) {
                 stop()
                 host.ready = true
-                web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(host.effectId) + ")")
+                host.web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(host.effectId) + ")")
                 backend.setVideoFilterActive(true)
             } else if (++tries > 120) { stop(); console.warn("filter app: never asked for frames") }
         })

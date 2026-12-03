@@ -66,6 +66,8 @@ Item {
         return m
     }
     readonly property var recent: {
+        // (Nothing is made until the host opens: TASK-0484.)
+        if (!root.active) return []
         const ids = backend.recentReactionsJson ? JSON.parse(backend.recentReactionsJson) : []
         return ids.map(id => root.byId[id] || { id: id, description: backend.emoticonName(id), diverse: false })
     }
@@ -82,6 +84,7 @@ Item {
             }
             return [{ id: "search", title: "", emoticons: hits }]
         }
+        if (!root.active) return []
         const all = [{ id: "recent", title: qsTr("Recent"), emoticons: recent }].concat(catalog)
         // Teams' "Your org's emoji" tab (customEmoji), headed "Custom": the
         // add button first, then the org's emoji, newest first.

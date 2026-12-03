@@ -119,7 +119,8 @@ Popup {
             spacing: 8
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            model: root.query ? [{ name: qsTr("Results"), items: root.shown }]
+            // (Made while the picker shows: TASK-0484.)
+            model: !root.visible ? [] : root.query ? [{ name: qsTr("Results"), items: root.shown }]
                 : (root.recent.length ? [{ name: qsTr("Recent"), items: root.recent.map(e => [e, ""]) }] : []).concat(root.categories)
             delegate: Column {
                 required property var modelData

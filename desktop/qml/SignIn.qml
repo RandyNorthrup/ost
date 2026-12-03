@@ -58,7 +58,11 @@ Rectangle {
             if (!message.startsWith(tag) || !url.toString().startsWith("https://login.microsoftonline.com/")) return
             backend.signInAddressRefused(message.slice(tag.length))
         }
-        url: ready && root.page ? root.page : "about:blank"
+        // Nothing loads (no renderer) until there is a page; about:blank once
+        // one has been (TASK-0484).
+        property bool used: false
+        url: ready && root.page ? root.page : used ? "about:blank" : ""
+        onUrlChanged: if (url.toString() !== "") used = true
         settings.javascriptCanOpenWindows: false
         onNavigationRequested: req => {
             // Only the page itself answers the sign-in: a frame inside it

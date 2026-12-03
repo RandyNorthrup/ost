@@ -39,8 +39,9 @@ Popup {
             const token = JSON.parse(json).token || "anonymous"
             root.state_ = "loading"
             root.pendingToken = token
+            root.made = true
             root.open()
-            web.loadHtml("<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><title>Immersive Reader</title></head><body style=\"margin:0\"></body></html>",
+            root.web.loadHtml("<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><title>Immersive Reader</title></head><body style=\"margin:0\"></body></html>",
                          "https://teams.cloud.microsoft/")
         }
     }
@@ -66,31 +67,41 @@ Popup {
             + " box.appendChild(f); document.body.appendChild(box);"
             + " const st = document.createElement('style'); st.innerText = 'body{height:100%;overflow:hidden;}'; document.head.appendChild(st); })()"
     }
-    onClosed: { web.loadHtml("", "about:blank"); state_ = ""; pendingToken = "" }
-    contentItem: WebEngineView {
-        id: web
-        Component.onCompleted: profile = webAppsProfile.instance()
-        onLoadingChanged: r => {
-            if (r.status !== WebEngineView.LoadSucceededStatus || !root.pendingToken) return
-            const t = root.pendingToken
-            root.pendingToken = ""
-            web.runJavaScript(root.launchScript(t, root.chunks), WebEngineScript.ApplicationWorld)
+    onClosed: { if (web) web.loadHtml("", "about:blank"); state_ = ""; pendingToken = "" }
+    // The view is made the first time the reader opens (TASK-0484: one per
+    // conversation's message host was made at start-up).
+    property bool made: false
+    readonly property var web: viewLoader.item
+    contentItem: Loader {
+        id: viewLoader
+        active: root.made
+        sourceComponent: Component {
+            WebEngineView {
+                id: web
+                Component.onCompleted: profile = webAppsProfile.instance()
+                onLoadingChanged: r => {
+                    if (r.status !== WebEngineView.LoadSucceededStatus || !root.pendingToken) return
+                    const t = root.pendingToken
+                    root.pendingToken = ""
+                    web.runJavaScript(root.launchScript(t, root.chunks), WebEngineScript.ApplicationWorld)
+                }
+                // Only the host page loads in the view itself; its frames (the
+                // reader's) may load https pages only (and empty about: documents).
+                onNavigationRequested: req => {
+                    const u = req.url.toString()
+                    if (!req.isMainFrame) { if (!/^https:\/\//.test(u) && !/^about:(blank|srcdoc)$/.test(u)) req.reject(); return }
+                    if (root.pendingToken || /^(about:|data:)/.test(u)) return
+                    req.reject()
+                    if (/^https:\/\//.test(req.url.toString())) backend.openExternal(String(req.url))
+                }
+                onTitleChanged: {
+                    if (title === "ost-ir-exit") root.close()
+                    else if (title === "ost-ir-launched") root.state_ = "launched"
+                    else if (title === "ost-ir-failed") root.state_ = "failed"
+                }
+                // The reader's own links open in the browser, as elsewhere.
+                onNewWindowRequested: req => backend.openExternal(String(req.requestedUrl))
+            }
         }
-        // Only the host page loads in the view itself; its frames (the
-        // reader's) may load https pages only (and empty about: documents).
-        onNavigationRequested: req => {
-            const u = req.url.toString()
-            if (!req.isMainFrame) { if (!/^https:\/\//.test(u) && !/^about:(blank|srcdoc)$/.test(u)) req.reject(); return }
-            if (root.pendingToken || /^(about:|data:)/.test(u)) return
-            req.reject()
-            if (/^https:\/\//.test(req.url.toString())) backend.openExternal(String(req.url))
-        }
-        onTitleChanged: {
-            if (title === "ost-ir-exit") root.close()
-            else if (title === "ost-ir-launched") root.state_ = "launched"
-            else if (title === "ost-ir-failed") root.state_ = "failed"
-        }
-        // The reader's own links open in the browser, as elsewhere.
-        onNewWindowRequested: req => backend.openExternal(String(req.requestedUrl))
     }
 }
