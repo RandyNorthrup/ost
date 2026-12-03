@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-hoverbar'
 created_date: '2026-12-03T07:59:00Z'
-updated_date: '2026-12-03T07:59:00Z'
+updated_date: '2026-12-03T08:27:00Z'
 labels:
   - desktop
   - messaging
@@ -30,3 +30,12 @@ Randy: hovering a short incoming message bubble opened the reactions/actions hov
 - [ ] #4 Reaction picker and ··· menu opened from the bar stay inside the window
 - [ ] #5 A test covers the clamp math; live before/after screenshot on linuxlt
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure Teams desktop: short/long incoming and own messages, full and half-screen window
+2. One helper (qml/hover_bar.js barX) for every HoverBar x: Conversation (chats, threads, pop-outs, meeting chat), ChannelPosts, PostThread, DiscoverView
+3. Node test of the math (desktop/tests/hover_bar.test.mjs)
+4. Live before/after on linuxlt (test3, short incoming "ok")
+<!-- SECTION:PLAN:END -->
