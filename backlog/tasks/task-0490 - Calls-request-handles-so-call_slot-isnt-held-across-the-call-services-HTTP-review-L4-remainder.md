@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-03T11:56:00Z'
+updated_date: '2026-12-03T16:20:00Z'
 labels:
   - perf
   - calling
@@ -27,3 +28,9 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
 - [ ] #3 No call_slot() scope in desktop awaits the network; a scan of lock scopes shows only local awaits
 - [ ] #4 Live: a lobby poll or share start on a slow network doesn't delay roster or renegotiation handling
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-03: TASK-0478/0480/0481 merged (197c890b), so outgoing.rs/incoming.rs are free to change now. TASK-0489 moved cancel_placing out of CallSlot (CallSlot::busy reads cancel_placing()).
+<!-- SECTION:NOTES:END -->
