@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q5'
 created_date: '2026-12-03T04:18:00Z'
-updated_date: '2026-12-03T04:18:00Z'
+updated_date: '2026-12-03T04:35:00Z'
 labels:
   - trouter
   - review-fix
@@ -42,3 +42,17 @@ Built so far: PR #167 added the 16 MiB gunzip cap, chat_event_json depth limit, 
 - [ ] #8 Every connect_async call has a timeout
 - [ ] #9 Unit tests cover single parse, the read-liveness deadline on a silent socket, and registrar error propagation
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-check H11.1-H11.5 and C-10 on current main (H11.4 already landed in PR #167).
+2. Registrar: one register_endpoint used at connect (error ends the session) and for TTL refresh; timer only when TTL < session age.
+3. PublishedEndpoints guard: publish call/Better Together endpoints after registration, withdraw on session end (compare-and-clear).
+4. is_none_or token refresh; strict 6:::<id> ack match.
+5. DataFrame parsed once in TrouterSocket::recv (id, url, decoded body, body JSON); handlers take it. event_hub::ChatPush parses a chat push once for start_push.
+6. recv_live: 90 s read-liveness deadline (frames, pings), also on the handshake.
+7. connect_with_timeout (20 s) for every connect_async site.
+8. Coordinator add-on: token_hosts check on the socket.io session URL and registrar URL; refuse non-https/wss Trouter sockets.
+9. Unit tests; build/test on testpc; live check on testpc with test3.
+<!-- SECTION:PLAN:END -->
