@@ -13651,6 +13651,31 @@ fn web_permission_allowed_by_policy(app: &str, kind: &str) -> bool {
     !(kind == "media" && (policy.allowed_cameras.is_some() || policy.allowed_microphones.is_some()))
 }
 
+/// A draft's compose HTML and its pictures with each GIF shown as the
+/// editor's stand-in (no network) while the organization's policy turns
+/// optional connected experiences off; the GIF's `url`, what's sent,
+/// stays.
+fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_json::Value>) {
+    let (mut html, mut media) = (html.to_string(), media.to_vec());
+    if teams_cli::policy::current().connected_experiences_allowed() {
+        return (html, media);
+    }
+    for (i, m) in media.iter_mut().enumerate() {
+        let Some(src) = m["src"].as_str().map(str::to_string) else {
+            continue;
+        };
+        if m["kind"].as_str() != Some("gif") || !src.starts_with("https://") {
+            continue;
+        }
+        let stand_in = format!("{}{i}", api::messages::BLOCKED_GIF_SRC);
+        html = html
+            .replace(&src, &stand_in)
+            .replace(&src.replace('&', "&amp;"), &stand_in);
+        m["src"] = json!(stand_in);
+    }
+    (html, media)
+}
+
 /// A conversation's tabs without the app tabs whose app the organization's
 /// policy blocks (Posts, Files, Pages and websites aren't apps).
 fn allowed_tabs(mut tabs: Vec<api::tabs::Tab>) -> Vec<api::tabs::Tab> {
@@ -29291,9 +29316,13 @@ impl qobject::Backend {
             .drafts_mut()
             .get(&id)
             .map(|d| {
+                // (A GIF in a draft isn't loaded from Giphy while the
+                // organization's policy turns connected experiences off.)
+                let (html, media) = without_giphy(&d.html, &d.media);
+                let (edit_html, edit_media) = without_giphy(&d.edit_html, &d.edit_media);
                 json!({
-                    "text": d.text, "html": d.html, "media": d.media,
-                    "editHtml": d.edit_html, "editMedia": d.edit_media,
+                    "text": d.text, "html": html, "media": media,
+                    "editHtml": edit_html, "editMedia": edit_media,
                     "conflict": d.conflict.as_ref().map(|c| json!({
                         "text": c.text, "editHtml": c.edit_html, "editMedia": c.edit_media, "time": c.time,
                     })),
@@ -33606,7 +33635,15 @@ impl qobject::Backend {
                             retry_throttled(|| api::store_content::mention_bots(&client, &thread)).await?
                         };
                         let mut out = Vec::new();
-                        for mut b in bots {
+                        // Bots whose app the organization's policy blocks,
+                        // and Copilot's chat agents while it turns Copilot
+                        // off, aren't offered.
+                        let policy = teams_cli::policy::current();
+                        let copilot_agents = api::store_content::chat_agent_copilot_ids();
+                        let is_copilot = |b: &api::store_content::MentionBot| {
+                            copilot_agents.iter().any(|c| c.eq_ignore_ascii_case(&b.app_id) || c.eq_ignore_ascii_case(&b.bot_id))
+                        };
+                        for mut b in bots.into_iter().filter(|b| policy.app_allowed(&b.app_id, false) && (policy.copilot_allowed() || !is_copilot(b))) {
                             if b.icon.starts_with("https://")
                                 && let Ok(path) = public_image_file(&client, &b.icon).await
                             {
