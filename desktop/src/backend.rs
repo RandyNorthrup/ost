@@ -3619,6 +3619,12 @@ pub mod qobject {
         #[qinvokable]
         fn safe_card_html(self: &Backend, html: &QString) -> QString;
 
+        /// Whether a link preview's picture is one Teams shows (its URL
+        /// proxy and media hosts: url_preview::thumbnail_allowed); any
+        /// other gets the link placeholder and isn't fetched.
+        #[qinvokable]
+        fn preview_picture_allowed(self: &Backend, url: &QString) -> bool;
+
         /// Open a local file or folder OST saved itself (a download, a
         /// printed page, feedback details), as a path or a file:// URL, in
         /// the desktop's app for it. True when it exists and was opened.
@@ -34371,6 +34377,10 @@ impl qobject::Backend {
 
     pub fn link_href(&self, url: &QString) -> QString {
         QString::from(crate::link_gate::link_href(&url.to_string()).as_str())
+    }
+
+    pub fn preview_picture_allowed(&self, url: &QString) -> bool {
+        api::url_preview::thumbnail_allowed(&url.to_string())
     }
 
     pub fn safe_card_html(&self, html: &QString) -> QString {

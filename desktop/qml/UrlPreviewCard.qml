@@ -32,9 +32,13 @@ Item {
     readonly property string description: preview ? String(preview.description || "") : ""
     readonly property string url: preview ? String(preview.url || "") : ""
     readonly property string host: { const m = url.match(/^[a-z]+:\/\/([^\/?#:]+)/i); return m ? m[1] : "" }
-    // Teams shows only pictures from its URL proxy and media hosts (the
-    // engine keeps only those: url_preview::thumbnail_allowed).
-    readonly property string thumbnail: preview ? String(preview.thumbnail || "") : ""
+    // Teams shows only pictures from its URL proxy and media hosts (every
+    // preview that reaches this card: received, unfurled in compose, an
+    // app's collapsed card), checked by the engine's parsed-URL rule.
+    readonly property string thumbnail: {
+        const t = preview ? String(preview.thumbnail || "") : ""
+        return t && backend.previewPictureAllowed(t) ? t : ""
+    }
 
     RectangularShadow { anchors.fill: surface; radius: 6; blur: 2; color: Qt.rgba(0, 0, 0, 0.12) }
     RectangularShadow { anchors.fill: surface; radius: 6; offset.y: 1; blur: 2; color: Qt.rgba(0, 0, 0, 0.14) }
