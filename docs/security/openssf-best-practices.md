@@ -175,10 +175,15 @@ These need the repository owner and can't be changed from a pull request.
    merge gate already asks for it).
 5. **Immutable releases** (Settings ▸ General ▸ Releases ▸ Enable release
    immutability): a published release's files and tag can't be changed.
-   Scorecard's Signed-Releases check looks for it. The release workflow's
-   source backfill (`-f source_for_tag=...`) attaches files to existing
-   releases, so run any outstanding backfills (Q26) before turning it on,
-   or backfill into a new release.
+   Scorecard's Signed-Releases check looks for it. The release workflow
+   already creates a new release as a draft, attaches every file and only
+   then publishes it, as immutable releases need. Two things stop working
+   on a published release once it's on, so do them first or not at all:
+   the bundled-source backfill (`-f source_for_tag=...`, which attaches to
+   an existing release; run the outstanding Q26 backfills before turning
+   it on) and redoing a tag's release with `-f dry_run=false`. A release
+   drafted by hand before its tag is pushed still works: the workflow
+   attaches the files to the draft, and publishing it is the last step.
 6. **Tag protection** (Settings ▸ Rules ▸ Rulesets ▸ a tag ruleset for
    `v*`): restrict creation, update and deletion of release tags to the
    maintainer, since a pushed tag starts a release.
