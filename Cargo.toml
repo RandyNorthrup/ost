@@ -103,6 +103,8 @@ ashpd = { version = "0.14", default-features = false, features = ["tokio", "scre
 # v0_3_53 as cpal asks for it (camera_pw.rs uses its TARGET_OBJECT), so the
 # video feature builds without audio too.
 pipewire = { version = "0.10", optional = true, features = ["v0_3_53"] }
+# The HTML tokenizer of the one sanitizer for HTML from outside (src/html_safe.rs).
+html5ever = "0.40"
 
 [features]
 default = []

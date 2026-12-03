@@ -414,25 +414,10 @@ fn find_div_with_class(html: &str, class: &str) -> Option<usize> {
     None
 }
 
-/// Text with the tags taken out and the common entities read (the DOM's
-/// textContent).
+/// Text with the tags taken out and the entities read (the DOM's
+/// textContent; `crate::html_safe::text_content`).
 pub fn text_content(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut in_tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            c if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out.replace("&nbsp;", "\u{a0}")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
+    crate::html_safe::text_content(html)
 }
 
 /// What "Copy join info" copies, as (HTML, plain text).
@@ -477,50 +462,17 @@ pub fn copy_join_info(body: &str, join_url: &str) -> (String, String) {
     (html, join_url.to_string())
 }
 
-/// Remove `<name …>…</name>` elements (and their content).
-fn strip_elements(html: &str, name: &str) -> String {
-    let mut s = html.to_string();
-    loop {
-        let lower = s.to_ascii_lowercase();
-        let Some(p) = lower.find(&format!("<{name}")) else {
-            break;
-        };
-        let close = format!("</{name}>");
-        let end = lower[p..]
-            .find(&close)
-            .map(|e| p + e + close.len())
-            .unwrap_or(s.len());
-        s.replace_range(p..end, "");
-    }
-    s
-}
-
-/// The event body as the pane shows it: the document's body, without
-/// styles, scripts, comments or pictures, with line breaks as spaces
-/// (Teams' meeting body rendering).
+/// The event body as the pane shows it: through the one sanitizer for
+/// HTML from outside (`crate::html_safe`: no head, styles, scripts,
+/// comments, event handlers or pictures from elsewhere; Teams keeps only
+/// images it can load from its own media service, and the calendar's
+/// inline ones aren't), with line breaks as spaces (Teams' meeting body
+/// rendering).
 pub fn body_for_display(body: &str) -> String {
-    let lower = body.to_ascii_lowercase();
-    let inner = match lower.find("<body") {
-        Some(p) => element_inner(body, p, "body")
-            .map(|(i, _)| i)
-            .unwrap_or(body),
-        None => body,
-    };
-    let mut s = strip_elements(inner, "style");
-    s = strip_elements(&s, "script");
-    while let Some(p) = s.find("<!--") {
-        let end = s[p..].find("-->").map(|e| p + e + 3).unwrap_or(s.len());
-        s.replace_range(p..end, "");
-    }
-    // Pictures: Teams keeps only images it can load from its own media
-    // service; the calendar's inline ones aren't, so none stay.
-    loop {
-        let lower = s.to_ascii_lowercase();
-        let Some(p) = lower.find("<img") else { break };
-        let end = lower[p..].find('>').map(|e| p + e + 1).unwrap_or(s.len());
-        s.replace_range(p..end, "");
-    }
-    glue_link_text(&pt_to_px(&drop_font_sizes(&s.replace(['\r', '\n'], " "))))
+    let safe = crate::html_safe::sanitize(body);
+    glue_link_text(&pt_to_px(&drop_font_sizes(
+        &safe.replace(['\r', '\n'], " "),
+    )))
 }
 
 /// Links' text wraps as Chrome wraps a URL: only after "-" and "?" (and
@@ -794,7 +746,30 @@ mod tests {
         let body = "<html><head><style>.a{}</style></head><body><!-- c --><font size=\"2\"><span style=\"font-size:11pt;\">Hi<br>\r\nthere<img src=\"cid:1\"></span></font></body></html>";
         assert_eq!(
             body_for_display(body),
-            "<font><span style=\"font-size:15px;\">Hi<br>  there</span></font>"
+            "<font><span style=\"font-size:15px\">Hi<br> there</span></font>"
+        );
+        // H-04: a comment splitting `style` made a live style block, and
+        // attributes were never stripped.
+        let crafted = "<st<!--x-->yle>p{background:url(https://e.example/s)}</style>\
+                       <table background=\"https://e.example/t\"><tr><td style=\"background-image:url(file:///etc/x)\" onclick=\"x\">a</td></tr></table>\
+                       <img src=\"https://e.example/i\"><a href=\"javascript:alert(1)\">j</a><svg><image href=\"https://e.example/v\"/></svg>";
+        let shown = body_for_display(crafted);
+        for bad in [
+            "url(file",
+            "background-image",
+            "background=",
+            "onclick",
+            "<img",
+            "javascript",
+            "<svg",
+            "<style",
+            "e.example/v",
+        ] {
+            assert!(!shown.contains(bad), "{bad} in {shown}");
+        }
+        assert!(
+            shown.contains("<table><tr><td>a</td></tr></table>"),
+            "{shown}"
         );
         assert_eq!(
             glue_link_text("Join: <a href=\"https://x/1\">h/1-a?b&amp;c</a> c/d"),

@@ -1,0 +1,43 @@
+---
+id: TASK-0508
+title: >-
+  Security: one Rust HTML sanitizer for every remote HTML field; ids
+  percent-encoded in API paths (review Q11)
+status: In Progress
+assignee:
+  - '@claude'
+created_date: '2026-12-03T14:25:00Z'
+updated_date: '2026-12-03T14:25:00Z'
+labels:
+  - security
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 leftover. Remote HTML (calendar bodies, event descriptions and email templates, meeting info, presence notes, Copilot output, app link and connector cards) reached Qt rich text through ad-hoc or QML regex cleaners with known bypasses (ConnectorCard's single-pass regex, body_for_display's comment split, attributes never stripped), so a remote sender could make OST load remote or file:// images on view. strip_html kept style/script bodies. Ids went into chat-service URL paths unencoded outside messages.rs.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 One html5ever-based allowlist sanitizer in Rust renders every remote HTML field: no remote images, no file:, no javascript:/data: except raster data images, no event handlers, no style url()/hiding tricks
+- [ ] #2 The QML and denylist cleaners it replaces are gone (ConnectorCard cleanHtml, PersonalEventPage head strip, body_for_display's string strippers) and the 11 PENDING rich-text allowlist entries are cleared
+- [ ] #3 strip_html is parser-based and drops style/script bodies; compose_blocks filters a code block's lang
+- [ ] #4 url_preview keeps only Teams' proxy thumbnails (thumbnail_allowed is used) and the QML regex is gone
+- [ ] #5 Every id put into an API URL path is percent-encoded with one shared helper
+- [ ] #6 Unit tests for each bypass (comment split, on* handlers, javascript:, remote images, file:, SVG); fuzz target updated and run 10 minutes
+- [ ] #7 Live check on linuxlt: an event with a crafted description renders formatted with no network fetch
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. html5ever tokenizer-based allowlist sanitizer src/html_safe.rs (sanitize, text, policies)
+2. Route calendar/events/meeting_info/presence/copilot/cards through it; strip_html parser-based
+3. QML: backend.safeHtml for AppLinkCard/ConnectorCard; drop QML cleaners; update allowlist
+4. url_preview thumbnail_allowed; compose_blocks lang filter
+5. Percent-encode ids (shared api::path_segment)
+6. Tests, fuzz 10 min, live check on linuxlt, PR
+<!-- SECTION:PLAN:END -->

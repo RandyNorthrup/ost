@@ -32,11 +32,9 @@ Item {
     readonly property string description: preview ? String(preview.description || "") : ""
     readonly property string url: preview ? String(preview.url || "") : ""
     readonly property string host: { const m = url.match(/^[a-z]+:\/\/([^\/?#:]+)/i); return m ? m[1] : "" }
-    // Teams shows only pictures from its URL proxy and media hosts.
-    readonly property string thumbnail: {
-        const t = preview ? String(preview.thumbnail || "") : ""
-        return /^https:\/\/([^\/]*\.)?(asm\.skype\.com|asyncgw\.teams\.microsoft\.com|urlp\.sfbassets\.com)\//i.test(t) ? t : ""
-    }
+    // Teams shows only pictures from its URL proxy and media hosts (the
+    // engine keeps only those: url_preview::thumbnail_allowed).
+    readonly property string thumbnail: preview ? String(preview.thumbnail || "") : ""
 
     RectangularShadow { anchors.fill: surface; radius: 6; blur: 2; color: Qt.rgba(0, 0, 0, 0.12) }
     RectangularShadow { anchors.fill: surface; radius: 6; offset.y: 1; blur: 2; color: Qt.rgba(0, 0, 0, 0.14) }

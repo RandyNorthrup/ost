@@ -5,9 +5,8 @@
 // editing one makes the lint ask for a fresh look (run
 // `node desktop/tests/qml_text_format.mjs` for the new id).
 //
-// Entries marked PENDING still render raw HTML from elsewhere and are kept
-// only until the Rust sanitizer covers them (security review H-04); don't
-// add new ones.
+// HTML from outside goes through the engine's one sanitizer (src/html_safe.rs,
+// security review H-04) before it reaches a rich-text binding.
 export const RICH_TEXT_ALLOW = [
   // ActivityView.qml
   { file: "ActivityView.qml", id: "9856607831", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(it.modelData.title) : it.modelData.title
@@ -32,9 +31,9 @@ export const RICH_TEXT_ALLOW = [
   { file: "AppDetailsDialog.qml", id: "2d786b99ce", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(true)
   { file: "AppDetailsDialog.qml", id: "23b169e991", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(false)
   // AppLinkCard.qml
-  { file: "AppLinkCard.qml", id: "75fb49d261", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04)" }, // "<style>a { text-decoration: none; color: " + theme.brandForeground1 +
-  { file: "AppLinkCard.qml", id: "68b988b1c3", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04)" }, // body.content.subtitle || ""
-  { file: "AppLinkCard.qml", id: "fbea363cfc", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04)" }, // body.content.text || ""
+  { file: "AppLinkCard.qml", id: "ef11cc30b8", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // text: "<style>a { text-decoration: none; color: " + theme.brandForegro
+  { file: "AppLinkCard.qml", id: "ca3d5fa206", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.subtitle || "")
+  { file: "AppLinkCard.qml", id: "9d493fac43", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.text || "")
   { file: "AppLinkCard.qml", id: "5fd29d6106", why: "every outside string in it is escaped in QML first" }, // card.appCard ? "<style>a { text-decoration: none; color: " + theme.bra
   // AppPermissionsDialog.qml
   { file: "AppPermissionsDialog.qml", id: "eac6ef2ca2", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + theme.brandForeground1 + "; text-decoration: no
@@ -82,8 +81,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "ComposeBox.qml", id: "4c0ddd2602", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name
   { file: "ComposeBox.qml", id: "4233a12bb2", why: "your own roamed draft: edit_html from the engine's sanitizer, else its text escaped" }, // root.conflictDraft ? theme.messageHtml(String(root.conflictDraft.editH
   // ConnectorCard.qml
-  { file: "ConnectorCard.qml", id: "d39a1aef77", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04); ConnectorCard's QML cleanHtml can be bypassed" }, // parent.modelData.para ? theme.linkCss(linkColor) + parent.modelData.pa
-  { file: "ConnectorCard.qml", id: "17581d698c", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04); ConnectorCard's QML cleanHtml can be bypassed" }, // theme.linkCss(linkColor) + parent.modelData
+  { file: "ConnectorCard.qml", id: "d39a1aef77", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? theme.linkCss(linkColor) + parent.modelData.pa
+  { file: "ConnectorCard.qml", id: "17581d698c", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // theme.linkCss(linkColor) + parent.modelData
   // ContentCameraDialog.qml
   { file: "ContentCameraDialog.qml", id: "ba13beca6c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>
   // Conversation.qml
@@ -95,7 +94,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "Conversation.qml", id: "eb56c6c278", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // msg.modelData.deleted ? qsTr("This message has been deleted.") : bubbl
   { file: "Conversation.qml", id: "7c12677435", why: "every outside string in it is escaped in QML first" }, // theme.linkCss(theme.brandForeground1, true) + externalBanner.text.repl
   // CopilotPopover.qml
-  { file: "CopilotPopover.qml", id: "d7fb88c983", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04) (Copilot's rewrite of your own draft)" }, // !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please
+  { file: "CopilotPopover.qml", id: "d7fb88c983", why: "Copilot's answer sanitized by the engine (compose_copilot -> html_safe::sanitize) before it reaches QML" }, // !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please
   // DetailsPane.qml
   { file: "DetailsPane.qml", id: "b5e7d8ad78", why: "Rust item_details escapes the comment and activity text and the names in it" }, // ccard.c.text
   { file: "DetailsPane.qml", id: "d6271fac7d", why: "Rust item_details escapes the comment and activity text and the names in it" }, // parent.modelData.text
@@ -110,10 +109,10 @@ export const RICH_TEXT_ALLOW = [
   // EventsView.qml
   { file: "EventsView.qml", id: "b3e10e33e2", why: "every outside string in it is escaped in QML first" }, // qc.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + (qc.required ? 
   { file: "EventsView.qml", id: "c90600151c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
-  { file: "EventsView.qml", id: "847bf1e7ca", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04)" }, // eventPage.ev.description ? theme.linkCss(theme.link) + eventPage.ev.de
+  { file: "EventsView.qml", id: "847bf1e7ca", why: "event description sanitized by the engine (events.rs safe_html -> html_safe::sanitize)" }, // eventPage.ev.description ? theme.linkCss(theme.link) + eventPage.ev.de
   { file: "EventsView.qml", id: "e5a2ab99a4", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { const b = s => "<b>" + s + "</b> " switch (hlBar.k) { case "generati
-  { file: "EventsView.qml", id: "c010cf575b", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04) (your org's own email template)" }, // emailEditor.sample(emailEditor.t ? emailEditor.t.body : "")
-  { file: "EventsView.qml", id: "a926355c1e", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04) (your org's own email template)" }, // emailEditor.t ? (emailEditor.t.footer || "") : ""
+  { file: "EventsView.qml", id: "c010cf575b", why: "email template body sanitized by the engine (events.rs safe_templates); sample() escapes the names it adds" }, // emailEditor.sample(emailEditor.t ? emailEditor.t.body : "")
+  { file: "EventsView.qml", id: "a926355c1e", why: "email template footer sanitized by the engine (events.rs safe_templates)" }, // emailEditor.t ? (emailEditor.t.footer || "") : ""
   // FeedbackWindow.qml
   { file: "FeedbackWindow.qml", id: "c6200adfe6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (win.compliment ? qsTr("What did you like?") : qsTr("What did you disl
   { file: "FeedbackWindow.qml", id: "edf093f0a3", why: "every outside string in it is escaped in QML first" }, // (backend.userMail ? qsTr("Signed in as %1.").arg(theme.esc(backend.use
@@ -148,7 +147,7 @@ export const RICH_TEXT_ALLOW = [
   // MeetingFileShareDialog.qml
   { file: "MeetingFileShareDialog.qml", id: "83d62f6a78", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + theme.brandForeground1 + "; }</style>" + qsTr("
   // MeetingInfoPane.qml
-  { file: "MeetingInfoPane.qml", id: "84d6c6b3ae", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04); meeting_info::body_for_display has gaps" }, // root.info ? "<html><head><style>a { color: " + theme.brandLink + "; te
+  { file: "MeetingInfoPane.qml", id: "84d6c6b3ae", why: "meeting body from meeting_info::body_for_display (html_safe::sanitize)" }, // root.info ? "<html><head><style>a { color: " + theme.brandLink + "; te
   // MeetingRecapsView.qml
   { file: "MeetingRecapsView.qml", id: "9176ea3263", why: "every outside string in it is escaped in QML first" }, // chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mention
   // MentionsView.qml
@@ -179,7 +178,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "PeopleView.qml", id: "ed267167be", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.boldedPrefix(so.modelData.detail || "", pickInput.text)
   { file: "PeopleView.qml", id: "e2dd290666", why: "every outside string in it is escaped in QML first" }, // qsTr("Do you want to delete the contact %1?").arg("<b>" + String(delet
   // PersonalEventPage.qml
-  { file: "PersonalEventPage.qml", id: "9ad2021051", why: "PENDING: raw HTML from elsewhere, to go through the Rust sanitizer (security review H-04); ownDetails() only strips html/head/body" }, // root.ownDetails(root.detail.body_html)
+  { file: "PersonalEventPage.qml", id: "9ad2021051", why: "event body sanitized by the engine (calendar.rs body_html -> html_safe::sanitize)" }, // root.ownDetails(root.detail.body_html)
   // PostThread.qml
   { file: "PostThread.qml", id: "c37de079e6", why: "every outside string in it is escaped in QML first" }, // win.postSubject ? theme.markTerms(win.postSubject.replace(/&/g, "&amp;
   { file: "PostThread.qml", id: "4738be4990", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco

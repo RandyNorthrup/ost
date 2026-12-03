@@ -160,7 +160,17 @@ fn parse(html: &str, lists: &mut u32) -> Vec<ComposeBlock> {
                         c.split_whitespace()
                             .find_map(|w| w.strip_prefix("language-").map(str::to_string))
                     })
-                    .filter(|l| !l.is_empty())
+                    // Teams' language names (cpp, csharp, objective-c, ...);
+                    // anything else is plain text, as the editor's
+                    // codeLanguage() reads it (M-06).
+                    .filter(|l| {
+                        !l.is_empty()
+                            && l.len() <= 32
+                            && l.chars().all(|c| {
+                                c.is_ascii_alphanumeric()
+                                    || matches!(c, '+' | '#' | '.' | '_' | '-')
+                            })
+                    })
                     .unwrap_or_else(|| "plaintext".into());
                 let code = inner
                     .trim_start_matches("<code>")
@@ -362,6 +372,24 @@ mod tests {
         assert_eq!(
             (b[0].kind, b[0].lang.as_str(), b[0].text.as_str()),
             ("code", "plaintext", "x")
+        );
+        // M-06: a class that isn't a language name stays out of the block
+        // (the editor writes it into `class="language-…"` and JSON).
+        for class in [
+            "language-x\" onclick=\"y",
+            "language-a\"}]",
+            "language-a%b",
+            "language-é",
+        ] {
+            let html = format!(
+                "<pre class=\"{}\"><code>x</code></pre>",
+                class.replace('"', "&quot;")
+            );
+            assert_eq!(compose_blocks(&html)[0].lang, "plaintext", "{class}");
+        }
+        assert_eq!(
+            compose_blocks("<pre class=\"language-objective-c\"><code>x</code></pre>")[0].lang,
+            "objective-c"
         );
     }
 

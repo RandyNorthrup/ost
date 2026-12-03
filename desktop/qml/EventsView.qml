@@ -3578,8 +3578,10 @@ Rectangle {
             const org = ((root.peopleData || {}).organizerList || [])[0] || {}
             const when = ev.start ? new Date(Date.parse(ev.start)).toLocaleString(Qt.locale(), "dddd, MMMM d, yyyy h:mm AP") + " - " + new Date(Date.parse(ev.end)).toLocaleTimeString(Qt.locale(), "h:mm AP") : ""
             const tenant = ((t && t.footer) || "").replace(/<[^>]*>/g, " ").trim().split(/ This event| This /)[0]
-            const v = { eventName: ev.title || "", dateTime: when, eventDateTimeRange: when, eventDescription: (ev.description || "").replace(/<[^>]*>/g, ""),
-                        eventOrganizerName: org.name || "", eventOrganization: tenant, eventOrganizationName: tenant, firstName: qsTr("Attendee First Name"), lastName: qsTr("Attendee Last Name"), eventInviteCard: "" }
+            // (The description and footer come sanitized from the engine, so
+            // their text without tags is escaped text; names are escaped.)
+            const v = { eventName: theme.esc(ev.title || ""), dateTime: when, eventDateTimeRange: when, eventDescription: (ev.description || "").replace(/<[^>]*>/g, ""),
+                        eventOrganizerName: theme.esc(org.name || ""), eventOrganization: tenant, eventOrganizationName: tenant, firstName: qsTr("Attendee First Name"), lastName: qsTr("Attendee Last Name"), eventInviteCard: "" }
             return (html || "").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (m, k) => "<span style=\"background-color:#FDF6E3;\">" + (v[k] !== undefined ? v[k] : k) + "</span>")
         }
         function openFor(id, kind, asPreview) {

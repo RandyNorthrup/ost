@@ -1042,11 +1042,46 @@ pub async fn overview(client: &TeamsClient, id: &str) -> Result<Value> {
                                                  "roles": v.get("roles").cloned().unwrap_or_default() }] }), &ams)
         .pop();
     Ok(
-        json!({ "card": card, "description": v.pointer("/event/description").cloned().unwrap_or_default(),
+        json!({ "card": card, "description": safe_html(v.pointer("/event/description")),
                "access": v.pointer("/event/access/accessType").cloned().unwrap_or_default(),
                "inviteOnly": v.pointer("/event/access/inviteOnly").cloned().unwrap_or_default(),
                "registration": v.pointer("/event/access/isRegistrationEnabled").cloned().unwrap_or_default() }),
     )
+}
+
+/// An event's HTML (its description, an email template's body or footer)
+/// as the events pages show it in rich text and load it into the editor:
+/// through the one sanitizer for HTML from outside (`crate::html_safe`).
+fn safe_html(v: Option<&Value>) -> Value {
+    match v {
+        Some(Value::String(h)) => Value::String(crate::html_safe::sanitize(h)),
+        Some(other) => other.clone(),
+        None => Value::Null,
+    }
+}
+
+/// An email template (or each of a list's) with its body and footer
+/// sanitized (`safe_html`); the editor saves only what it shows.
+fn safe_templates(mut v: Value) -> Value {
+    fn one(t: &mut Value) {
+        for k in ["body", "footer"] {
+            if let Some(h) = t.get(k) {
+                let h = safe_html(Some(h));
+                t[k] = h;
+            }
+        }
+    }
+    match &mut v {
+        Value::Array(list) => list.iter_mut().for_each(one),
+        Value::Object(o) if o.get("value").is_some_and(Value::is_array) => {
+            if let Some(Value::Array(list)) = o.get_mut("value") {
+                list.iter_mut().for_each(one);
+            }
+        }
+        t @ Value::Object(_) => one(t),
+        _ => {}
+    }
+    v
 }
 
 fn urlencoding(s: &str) -> String {
@@ -1364,7 +1399,7 @@ pub async fn event_form(client: &TeamsClient, id: &str) -> Result<Value> {
     Ok(json!({
         "id": e.get("id").cloned().unwrap_or_default(),
         "title": e.get("title").cloned().unwrap_or_default(),
-        "description": e.get("description").cloned().unwrap_or_default(),
+        "description": safe_html(e.get("description")),
         "type": e.get("type").cloned().unwrap_or_default(),
         "state": e.get("state").cloned().unwrap_or_default(),
         "start": e.pointer("/eventTime/startTime").cloned().unwrap_or_default(),
@@ -1879,6 +1914,7 @@ pub async fn email_templates(client: &TeamsClient, id: &str) -> Result<Value> {
         false,
     )
     .await
+    .map(safe_templates)
 }
 
 fn template_path(id: &str) -> Result<String> {
@@ -1905,6 +1941,7 @@ pub async fn email_template(client: &TeamsClient, id: &str, template: &str) -> R
         false,
     )
     .await
+    .map(safe_templates)
 }
 
 /// Only the fields Teams' email editor saves: `subject`, `body`,
@@ -2359,6 +2396,26 @@ mod tests {
         );
         assert_eq!(rows[1]["name"], "AI Producer");
         assert_eq!(rows[1]["added"], false);
+    }
+
+    #[test]
+    fn event_html_is_sanitized_for_display() {
+        let crafted = "<p style=\"color:#C4314B\">Hi <b>all</b><img src=\"https://e.example/p\" alt=\"\">\
+                       <a href=\"javascript:x\">j</a></p><script>x</script>";
+        assert_eq!(
+            safe_html(Some(&json!(crafted))),
+            json!("<p style=\"color:#C4314B\">Hi <b>all</b>j</p>")
+        );
+        assert_eq!(safe_html(None), Value::Null);
+        let t = safe_templates(
+            json!({ "subject": "S", "body": crafted, "footer": "<p onclick=\"x\">f</p>" }),
+        );
+        assert_eq!(t["body"], "<p style=\"color:#C4314B\">Hi <b>all</b>j</p>");
+        assert_eq!(t["footer"], "<p>f</p>");
+        assert_eq!(t["subject"], "S");
+        let list =
+            safe_templates(json!({ "value": [{ "body": "<img src=\"file:///x\" alt=\"a\">" }] }));
+        assert_eq!(list["value"][0]["body"], "a");
     }
 
     #[test]
