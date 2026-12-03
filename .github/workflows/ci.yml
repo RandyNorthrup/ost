@@ -36,7 +36,8 @@ jobs:
   # required checks as passing; the coordinator's merge gate also requires the
   # PR's last code commit to have passed. Pushes to main, new PRs and
   # force-pushes (rebases) always run everything. The third-party notices'
-  # Markdown counts as code (the audit job checks it against Cargo.lock).
+  # Markdown counts as code (the audit job checks it against Cargo.lock), and
+  # so do the Help articles in docs/help (build.rs compiles them in).
   changes:
     name: Changed files
     runs-on: ubuntu-latest
@@ -63,7 +64,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$ACTION" = synchronize ] \
              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$AFTER" \
              && ! git diff --no-renames --name-only "$BEFORE" "$AFTER" \
-                  | sed -E 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
+                  | sed -E -e 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
+                         -e 's#^docs/help/.*#help:&+code#' \
                   | grep -qvE '^(backlog|docs)/|\.md$'; then
             # Only skip when the previous head's required checks finished and succeeded (a run
             # still going, failed or cancelled by this push's concurrency group runs everything).
@@ -155,6 +157,17 @@ jobs:
           persist-credentials: false
       - run: node --version
       - run: node --test desktop/tests/*.test.mjs
+      # docs/desktop.md's apt line is what a contributor builds with: it
+      # must name every package debian/control's Build-Depends does.
+      - name: docs/desktop.md lists debian/control's build dependencies
+        run: |
+          words=$(mktemp)
+          tr -s ' \\`\n' '\n' < docs/desktop.md | sort -u > "$words"
+          missing=$(sed -n '/^Build-Depends:/,/^[A-Z][A-Za-z-]*:/p' desktop/packaging/debian/control \
+            | sed '1s/^Build-Depends://; $d' | tr ',' '\n' | sed 's/(.*)//; s/[[:space:]]//g' \
+            | grep -v '^debhelper-compat' | grep . \
+            | while read -r p; do grep -qxF -- "$p" "$words" || echo "$p"; done)
+          [ -z "$missing" ] || { echo "::error::docs/desktop.md's apt line misses:" $missing; exit 1; }
 
   clippy:
     name: Clippy
@@ -177,6 +190,14 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # The desktop test harness (a dev/CI-only feature) is linted too.
       - run: cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings
+      # The engine's features on their own (the builds above turn them all
+      # on together): each must compile without the others.
+      - name: Engine feature combinations compile
+        run: |
+          for f in "" audio video screencast video,screencast; do
+            echo "== teams-cli --features '$f'"
+            cargo check --locked -p teams-cli --lib --bins --features "$f"
+          done
 
   build-test:
     name: Build and test
@@ -185,6 +206,12 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
+    # One feature set for the build and the tests below, so each package
+    # (and every dependency) is compiled once rather than once per step:
+    # ost-desktop with the test harness, as development builds, and teams-cli
+    # with the features ost-desktop turns on anyway.
+    env:
+      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,19 +221,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build ost-desktop (with the test harness, as development builds)
-        run: cargo build --locked -p ost-desktop --features test-harness
-      - name: Build teams-cli
-        run: cargo build --locked --bin teams-cli --features audio
+      - name: Build ost-desktop and teams-cli
+        run: cargo build --locked -p ost-desktop -p teams-cli --features "$TEST_FEATURES"
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           out=$(target/debug/teams-cli --version)
           [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
-      - name: Engine tests
-        run: cargo test --locked --features audio,video --lib
-      - name: Desktop tests
-        run: cargo test --locked -p ost-desktop
+      - name: Engine, desktop and video effects tests
+        run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins
 
   # Release packages build without the test-harness feature: such a build
   # must refuse the harness's launch flags (and the positional capture
@@ -221,6 +244,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install build dependencies
         run: sh desktop/packaging/build-deb.sh --deps-only
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

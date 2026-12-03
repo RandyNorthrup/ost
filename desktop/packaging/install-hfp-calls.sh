@@ -32,7 +32,10 @@
 #                                       it added removed, and ModemManager
 #                                       enabled and started again if it was
 #
-# What it changed is kept in ~/.local/share/ost/hfp-calls/ for --uninstall.
+# What it changed is kept for --uninstall: the user's own file and choices in
+# ~/.local/share/ost/hfp-calls/, the system policy it replaced in
+# /var/lib/ost-hfp-calls/ (root's, so only root can change what --uninstall
+# puts back under /etc).
 # PipeWire with contrib/pipewire's patch is the other way (no system changes,
 # a rebuilt PipeWire).
 set -eu
@@ -42,6 +45,8 @@ wp_dir="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d"
 wp_conf="$wp_dir/ost-hfp-calls.conf"
 policy=/etc/dbus-1/system.d/ost-hfp-calls.conf
 state="${XDG_DATA_HOME:-$HOME/.local/share}/ost/hfp-calls"
+# The system policy this replaced: root's, as the policy itself is.
+root_state=/var/lib/ost-hfp-calls
 # The state file of this script's earlier versions (ModemManager disabled).
 legacy_state="${XDG_DATA_HOME:-$HOME/.local/share}/ost/hfp-calls-disabled-modemmanager"
 # Both installed files carry this in their header comment.
@@ -95,17 +100,24 @@ if [ "$mode" = uninstall ]; then
   if [ -f "$state/created-dirs" ]; then
     echo "  - remove the folders it created, if they're empty: $(tr '\n' ' ' < "$state/created-dirs")"
   fi
-  if [ -f "$state/dbus-policy.orig" ]; then
+  if [ -f "$root_state/dbus-policy.orig" ]; then
     echo "  - restore the earlier $policy (sudo)"
   elif ours "$policy"; then
     echo "  - remove $policy (sudo)"
   fi
+  # An earlier version of this script kept the replaced policy in your own
+  # folder, where anything running as you could change it: it isn't put
+  # back as root, only shown.
+  user_backup=0
+  if [ -f "$state/dbus-policy.orig" ] && [ ! -f "$root_state/dbus-policy.orig" ]; then
+    user_backup=1
+    echo "  - leave $state/dbus-policy.orig for you to check and put back yourself"
+  fi
   mm_enable=0; mm_start=0
   if [ -f "$state/modemmanager" ]; then
-    # shellcheck disable=SC1091
-    . "$state/modemmanager"
-    [ "${was_enabled:-}" = enabled ] && mm_enable=1
-    [ "${was_active:-}" = active ] && mm_start=1
+    # Read, never run: the two values this script wrote.
+    [ "$(sed -n 's/^was_enabled=//p' "$state/modemmanager" | head -n 1)" = enabled ] && mm_enable=1
+    [ "$(sed -n 's/^was_active=//p' "$state/modemmanager" | head -n 1)" = active ] && mm_start=1
   elif [ -e "$legacy_state" ]; then
     mm_enable=1; mm_start=1
   fi
@@ -123,17 +135,25 @@ if [ "$mode" = uninstall ]; then
     # Deepest first; a folder that has anything else in it stays.
     sort -r "$state/created-dirs" | while IFS= read -r d; do rmdir "$d" 2>/dev/null || true; done
   fi
-  if [ -f "$state/dbus-policy.orig" ]; then
-    sudo install -m644 -o root -g root "$state/dbus-policy.orig" "$policy"
+  if [ -f "$root_state/dbus-policy.orig" ]; then
+    sudo install -m644 -o root -g root "$root_state/dbus-policy.orig" "$policy"
+    sudo rm -rf "$root_state"
   elif ours "$policy"; then
     sudo rm -f "$policy"
   fi
   [ "$mm_enable" = 1 ] && sudo systemctl enable ModemManager
   [ "$mm_start" = 1 ] && sudo systemctl start ModemManager
   restart_wireplumber
-  rm -rf "$state"
+  if [ "$user_backup" = 1 ]; then
+    find "$state" -mindepth 1 ! -name dbus-policy.orig -exec rm -rf {} + 2>/dev/null || true
+    echo "Removed OST's headset call setup. Your earlier $policy is in"
+    echo "$state/dbus-policy.orig: check it, then put it back with"
+    echo "  sudo install -m644 -o root -g root '$state/dbus-policy.orig' $policy"
+  else
+    rm -rf "$state"
+    echo "Removed OST's headset call setup; everything it changed is back as it was."
+  fi
   rm -f "$legacy_state"
-  echo "Removed OST's headset call setup; everything it changed is back as it was."
   exit 0
 fi
 
@@ -193,8 +213,9 @@ if [ -e "$wp_conf" ] && ! ours "$wp_conf" && [ ! -e "$state/wireplumber.conf.ori
   cp -p "$wp_conf" "$state/wireplumber.conf.orig"
 fi
 install -m644 "$tmp/wireplumber.conf" "$wp_conf"
-if [ -e "$policy" ] && ! ours "$policy" && [ ! -e "$state/dbus-policy.orig" ]; then
-  cp -p "$policy" "$state/dbus-policy.orig"
+if [ -e "$policy" ] && ! ours "$policy" && [ ! -e "$root_state/dbus-policy.orig" ]; then
+  sudo install -d -m755 -o root -g root "$root_state"
+  sudo install -m644 -o root -g root "$policy" "$root_state/dbus-policy.orig"
 fi
 sudo install -m644 -o root -g root "$tmp/dbus-policy.conf" "$policy"
 echo "Installed $wp_conf and $policy."

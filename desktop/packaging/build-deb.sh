@@ -50,7 +50,17 @@ fi
 B="$W/ost-$UV"
 rm -rf "$B"
 mkdir -p "$B"
-(cd "$SRC" && tar --exclude=./target --exclude=./.git --exclude=./.claude -cf - .) | tar -xf - -C "$B"
+# The work folder ($W) is often inside the checkout (CI and the release
+# workflow use ./out): leave it out, or tar would read the copy it is
+# writing (as build-rpm.sh does). The archive goes through a file outside
+# the tree so a failing tar fails the build (sh has no pipefail).
+skip_w=./target
+case "$W" in "$SRC"/*) skip_w="./${W#"$SRC"/}" ;; esac
+tmp=$(mktemp -d)
+(cd "$SRC" && tar --exclude=./target --exclude=./.git --exclude=./.claude \
+  --exclude="$skip_w" -cf "$tmp/src.tar" .)
+tar -xf "$tmp/src.tar" -C "$B"
+rm -f "$tmp/src.tar" && rmdir "$tmp"
 cp -r "$SRC/desktop/packaging/debian" "$B/debian"
 when=${SOURCE_DATE_EPOCH:-$(git -C "$SRC" log -1 --format=%ct 2>/dev/null || date +%s)}
 cat > "$B/debian/changelog" <<EOF

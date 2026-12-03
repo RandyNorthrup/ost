@@ -3,15 +3,21 @@
 # them. Run as root in an archlinux container once the release has its
 # AppImage (the release workflow's aur job):
 #
-#   AUR_SSH_KEY=<private key> sh desktop/packaging/update-aur.sh <version>
+#   AUR_SSH_KEY=<private key> SHA256SUMS=<file> sh desktop/packaging/update-aur.sh <version>
 #
 # For each desktop/packaging/aur/<pkg>/PKGBUILD: pkgver=<version>, pkgrel=1,
 # fresh sums (updpkgsums) and .SRCINFO, pushed to aur.archlinux.org/<pkg>.git
-# (the first push creates the package).
+# (the first push creates the package). SHA256SUMS is the release's own
+# (the workflow checks its build-provenance attestation first): a release
+# file a PKGBUILD downloads (ost-bin's AppImage) must have the sum it lists,
+# so what goes to the AUR is what was built and attested. (ost builds from
+# GitHub's archive of the tag, which no release file covers.)
 set -eu
 V=$1
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 : "${AUR_SSH_KEY:?the AUR push key}"
+: "${SHA256SUMS:?the SHA256SUMS file of the release}"
+SUMS=$(cd "$(dirname "$SHA256SUMS")" && pwd)/$(basename "$SHA256SUMS")
 
 pacman -Syu --noconfirm --needed base-devel pacman-contrib git openssh >/dev/null
 id builder >/dev/null 2>&1 || useradd -m builder
@@ -19,14 +25,31 @@ H=/home/builder
 install -d -m 700 -o builder "$H/.ssh"
 printf '%s\n' "$AUR_SSH_KEY" > "$H/.ssh/aur"
 chmod 600 "$H/.ssh/aur"
-ssh-keyscan -t ed25519 aur.archlinux.org > "$H/.ssh/known_hosts" 2>/dev/null
+# AUR's host key, as https://wiki.archlinux.org/title/AUR_submission_guidelines
+# lists it (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4), not one
+# fetched at push time: a changed key fails the push.
+echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$H/.ssh/known_hosts"
 cat > "$H/.ssh/config" <<'EOF'
 Host aur.archlinux.org
   User aur
   IdentityFile ~/.ssh/aur
   IdentitiesOnly yes
+  StrictHostKeyChecking yes
 EOF
 chown -R builder "$H/.ssh"
+
+# Every release file a .SRCINFO downloads (source = <name>::<url>) has the
+# sha256sum SHA256SUMS lists for it.
+check_release_sums() {
+  awk '$1 ~ /^source(_[a-z0-9_]+)?$/ { n[$1]++; split($3, a, "::"); src[$1, n[$1]] = a[1] }
+       $1 ~ /^sha256sums(_[a-z0-9_]+)?$/ { k = $1; sub(/^sha256sums/, "source", k); m[k]++; print src[k, m[k]], $3 }' "$1" |
+  while read -r name sum; do
+    want=$(awk -v f="$name" '$2 == f || $2 == "*" f { print $1 }' "$SUMS")
+    if [ -z "$want" ]; then echo "$name: not a release file (not in SHA256SUMS)"; continue; fi
+    [ "$sum" = "$want" ] || { echo "$name: sha256 $sum, but the release's SHA256SUMS has $want" >&2; return 1; }
+    echo "$name: matches the release's SHA256SUMS"
+  done
+}
 
 for dir in "$SRC"/desktop/packaging/aur/*/; do
   pkg=$(basename "$dir")
@@ -37,6 +60,7 @@ for dir in "$SRC"/desktop/packaging/aur/*/; do
   find "$dir" -maxdepth 1 -type f -exec cp {} "$W/" \;
   chown -R builder "$W"
   su builder -c "cd '$W' && sed -i 's/^pkgver=.*/pkgver=$V/; s/^pkgrel=.*/pkgrel=1/' PKGBUILD && updpkgsums && makepkg --printsrcinfo > .SRCINFO"
+  check_release_sums "$W/.SRCINFO"
   if su builder -c "cd '$W' && git add -A && git diff --cached --quiet"; then
     echo "$pkg: already at $V"
     continue

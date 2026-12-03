@@ -20,6 +20,13 @@
 # (cat them together). Fails, writing nothing, if any source package can't
 # be fetched or checked: the release must not go out without it.
 #
+# It also holds the source of the AppImage runtime (the start of the
+# AppImage file, build-appimage.sh's RUNTIME_URL), which statically links
+# libfuse (LGPL-2.1) and squashfuse: AppImage's type2-runtime at the commit
+# its release was built from, and the libfuse and squashfuse releases that
+# build compiles in, in appimage-type2-runtime_<release>/, each checked
+# against its pinned SHA-256.
+#
 # Needs curl, jq, tar, split and sha256sum, and apt-get with deb-src
 # entries for the first way (without them, everything comes from Launchpad).
 set -eu
@@ -93,6 +100,32 @@ while read -r src ver; do
   echo "$src|$ver|$via|$(cd "$d" && find . -type f | sed 's|^[.]/||' | sort | tr '\n' ' ')" >> "$S/.fetched"
 done < "$S/.pairs"
 rm -f "$S/.pairs"
+
+# The AppImage runtime's source. Bump these with build-appimage.sh's
+# RUNTIME_URL: the commit is the release tag's, and libfuse's and
+# squashfuse's versions and SHA-256 are the ones the runtime's
+# scripts/common/install-dependencies.sh pins at that commit.
+RT=20251108
+RT_COMMIT=dd6cebedcbddde9c82f89b011e8e1d40b6e43868
+if ! grep -q "type2-runtime/releases/download/$RT/" "$(dirname "$0")/build-appimage.sh"; then
+  echo "error: build-appimage.sh's AppImage runtime isn't $RT: update its source here" >&2
+  exit 1
+fi
+rd="$S/appimage-type2-runtime_$RT"
+mkdir -p "$rd"
+while read -r sum name url; do
+  if curl -fsSL --retry 3 -o "$rd/$name" "$url" && printf '%s  %s\n' "$sum" "$rd/$name" | sha256sum -c --quiet -; then
+    echo "AppImage runtime $RT: $name"
+  else
+    echo "error: no checked $name for the AppImage runtime ($url)" >&2
+    failed="$failed $name"
+  fi
+done <<EOF
+f5fec23be76e50e2445ed2d018bac49b367490fc483c62c4637e99ec705d27ba type2-runtime-$RT_COMMIT.tar.gz https://github.com/AppImage/type2-runtime/archive/$RT_COMMIT.tar.gz
+70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0 fuse-3.15.0.tar.xz https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz
+db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3 squashfuse-0.5.2.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
+EOF
+
 if [ -n "$failed" ]; then
   echo "::error::no source for:$failed (the release must not go out without it)" >&2
   exit 1
@@ -124,6 +157,27 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   sort "$S/.fetched" | while IFS='|' read -r src ver via files; do
     echo "| $src | $ver | $via | $(echo "$files" | sed 's/ $//; s/ /, /g') |"
   done
+  echo
+  echo "## The AppImage runtime"
+  echo
+  echo "appimage-type2-runtime_$RT/ holds the source of the program at the"
+  echo "start of the AppImage file, AppImage's type2-runtime release $RT,"
+  echo "which statically links libfuse (LGPL-2.1) and squashfuse (BSD-2-Clause):"
+  echo
+  echo "- type2-runtime-$RT_COMMIT.tar.gz: the runtime at the commit its"
+  echo "  release tag names (https://github.com/AppImage/type2-runtime), with its"
+  echo "  build scripts (scripts/) and its patch to libfuse (patches/libfuse);"
+  echo "- fuse-3.15.0.tar.xz: libfuse 3.15.0 as released"
+  echo "  (https://github.com/libfuse/libfuse), which those scripts patch and"
+  echo "  build as a static library;"
+  echo "- squashfuse-0.5.2.tar.gz: squashfuse 0.5.2"
+  echo "  (https://github.com/vasi/squashfuse)."
+  echo
+  echo "The runtime's scripts/docker/ builds it, as its release was built, in"
+  echo "Alpine Linux 3.21 with Alpine's static musl, zlib, zstd and mimalloc"
+  echo "(MIT, zlib and BSD licences). Every file was checked against a pinned"
+  echo "SHA-256 (libfuse's and squashfuse's are the ones the runtime's own"
+  echo "scripts check)."
 } > "$S/README.md"
 rm -f "$S/.fetched"
 

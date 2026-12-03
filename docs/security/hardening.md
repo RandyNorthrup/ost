@@ -59,14 +59,10 @@ desktops. It names the real settings, keys and variables, as of OST 0.4.2
 | Updates | Re-install the bundle from the release page | Your package management |
 
 **Recommendation:** use the Flatpak unless you need headset call buttons or
-the Bluetooth headset call setup. Optionally take away the KWin grant. It
-only keeps OST's annotation window out of screen shares on KDE Plasma, and
-it is the one grant that lets a compromised sandbox reach outside it
-(threat model, TB7):
-
-```sh
-flatpak override --system --no-talk-name=org.kde.KWin io.github.RandyNorthrup.ost
-```
+the Bluetooth headset call setup. The Flatpak has no KWin grant (its
+scripting interface would let a compromised sandbox run code outside it),
+so on KDE Plasma it doesn't keep OST's annotation window out of screen
+shares; the native packages do.
 
 On machines with no Teams Rooms or Better Together use, you can also take
 away the Bluetooth grant (`flatpak override --system

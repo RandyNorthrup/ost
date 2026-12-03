@@ -171,25 +171,33 @@ with screenshots, and lists what OST knowingly does differently from Teams.
 ## Build
 
 Requirements: Rust (stable), Qt 6.9 or newer (developed on 6.11) with
-Qt Quick, Qt Quick Controls, Qt Multimedia (video clips in messages) and
-Qt WebEngine (embedded apps), FFmpeg's libraries (editing recorded clips,
-playing video backgrounds), a C++ compiler and CMake (for CXX-Qt),
-the ALSA development files (calls), NASM (openh264, video), and the
-PipeWire development files plus clang (screen sharing; at run time an
-xdg-desktop-portal backend for your desktop), OpenSSL, the WebRTC audio
-processing library (`webrtc-audio-processing-1`, for echo cancellation and
-noise suppression in calls) and pkg-config.
+Qt Quick, Qt Quick Controls, Qt Multimedia (video clips in messages),
+Qt WebEngine and Qt WebChannel (embedded apps), Qt PDF and Qt SVG, the Qt
+shader tools, FFmpeg's libraries (editing recorded clips, playing video
+backgrounds), a C++ compiler, clang, lld (the link: GNU ld drops some of
+the Qt and FFmpeg objects) and CMake (for CXX-Qt), the ALSA development
+files (calls), NASM (openh264, video), Opus, the PipeWire development files
+(screen sharing; at run time an xdg-desktop-portal backend for your
+desktop), D-Bus, OpenSSL, the WebRTC audio processing library
+(`webrtc-audio-processing-1`, for echo cancellation and noise suppression
+in calls) and pkg-config.
 
 ```bash
-# Arch
-sudo pacman -S qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-shadertools ffmpeg alsa-lib cmake nasm \
-  pipewire clang xdg-desktop-portal openssl webrtc-audio-processing-1 pkgconf
-# Debian / Ubuntu
-sudo apt install qt6-base-dev qt6-declarative-dev qml6-module-qtquick-controls \
-  qml6-module-qtquick-window qml6-module-qtquick-shapes qml6-module-qtquick-effects qml6-module-qtquick-dialogs libqt6svg6 qml6-module-qtmultimedia qt6-webengine-dev qml6-module-qtwebengine qt6-shader-baker \
-  libavfilter-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
-  libasound2-dev cmake nasm libpipewire-0.3-dev clang xdg-desktop-portal \
-  libssl-dev libwebrtc-audio-processing-dev pkg-config
+# Arch (the AUR PKGBUILD's depends and makedepends)
+sudo pacman -S qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-webchannel qt6-wayland \
+  qt6-imageformats qt6-shadertools ffmpeg alsa-lib opus dbus cmake nasm clang lld pkgconf \
+  pipewire xdg-desktop-portal openssl webrtc-audio-processing-1
+# Debian / Ubuntu (the Build-Depends in desktop/packaging/debian/control;
+# as root, `sh desktop/packaging/build-deb.sh --deps-only` installs them)
+sudo apt install cargo rustc clang lld cmake nasm pkgconf \
+  qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
+  qt6-multimedia-dev qt6-webengine-dev qt6-pdf-dev qt6-svg-dev qt6-shader-baker \
+  qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-effects \
+  qml6-module-qtquick-shapes qml6-module-qtquick-window qml6-module-qtmultimedia \
+  qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-pdf \
+  libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
+  libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
+  libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal
 
 cargo build --release -p ost-desktop
 ```

@@ -55,9 +55,10 @@ check: fmt-check lint
 
 # --- Test ---
 
-# Run unit tests
+# Run unit tests (the engine's, and the video effects crate's, as CI does)
 test:
     cargo test
+    cargo test --locked -p ost-vfx
 
 # Run e2e tests (requires valid login session)
 e2e: build

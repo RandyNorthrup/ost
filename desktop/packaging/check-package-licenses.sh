@@ -100,6 +100,17 @@ for f in "$DIR"/*; do
         grep -qxF "$n/$sv/$sv.dsc" "$T/src.list" || { echo "::error::$n.tar has no $sv/$sv.dsc"; fail=1; }
       done
       [ "$nsrc" -gt 0 ] || { echo "::error::$b's BUNDLED-LIBRARIES.md lists no source packages"; fail=1; }
+      # The AppImage runtime's (libfuse, LGPL-2.1, is linked into it).
+      for rf in fuse-3.15.0.tar.xz squashfuse-0.5.2.tar.gz; do
+        grep -q "^$n/appimage-type2-runtime_[0-9]*/$rf\$" "$T/src.list" \
+          || { echo "::error::$n.tar has no AppImage runtime source $rf"; fail=1; }
+      done
+      grep -q "^$n/appimage-type2-runtime_[0-9]*/type2-runtime-[0-9a-f]*\.tar\.gz\$" "$T/src.list" \
+        || { echo "::error::$n.tar has no AppImage type2-runtime source"; fail=1; }
+      grep -q '^| AppImage type2-runtime | ' "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md" \
+        || { echo "::error::$b's BUNDLED-LIBRARIES.md doesn't list the AppImage runtime"; fail=1; }
+      [ -s "$r/usr/share/common-licenses/LGPL-2.1" ] \
+        || { echo "::error::$b has no usr/share/common-licenses/LGPL-2.1 (the runtime's libfuse)"; fail=1; }
       echo "  $nsrc source packages; their .dsc files checked in $n.tar"
       # Qt is linked as shared libraries, not compiled in.
       if readelf -d "$r/usr/bin/ost-desktop" | grep -q 'NEEDED.*libQt6Core\.so\.6'; then

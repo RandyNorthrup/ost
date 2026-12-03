@@ -76,6 +76,24 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
       install -Dm644 "$(readlink -f "$c")" "$A/usr/share/doc/$p/copyright"
     fi
   done < "$pkgs.names"
+  # The AppImage runtime (build-appimage.sh's RUNTIME_URL; its source is in
+  # the same archive: fetch-bundled-sources.sh). Its rows start with a
+  # capital: they aren't Ubuntu packages (check-package-licenses.sh).
+  echo
+  echo "## The AppImage runtime"
+  echo
+  echo "The start of the AppImage file is AppImage's type2-runtime, a static"
+  echo "program that mounts the rest. It compiles these in; the source of the"
+  echo "first three, at these exact versions, is in the same source archive"
+  echo "(appimage-type2-runtime_20251108/), and the LGPL's text is in"
+  echo "usr/share/common-licenses/LGPL-2.1."
+  echo
+  echo "| Component | Version | Licence | Upstream |"
+  echo "|---|---|---|---|"
+  echo "| AppImage type2-runtime | 20251108 (commit dd6cebedcbddde9c82f89b011e8e1d40b6e43868) | MIT | https://github.com/AppImage/type2-runtime |"
+  echo "| FUSE (libfuse) | 3.15.0, with type2-runtime's patch | LGPL-2.1 | https://github.com/libfuse/libfuse |"
+  echo "| Squashfuse | 0.5.2 | BSD-2-Clause | https://github.com/vasi/squashfuse |"
+  echo "| Alpine Linux 3.21's musl, zlib, zstd and mimalloc | as Alpine 3.21 built them | MIT, zlib, BSD-3-Clause, MIT | https://pkgs.alpinelinux.org |"
   if grep -q '^- ' "$pkgs"; then
     echo
     echo "Files no Ubuntu package lists under that name (generated while the"
@@ -85,6 +103,8 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
   fi
 } > "$OUT"
 if [ "$copyright" = 1 ]; then
+  # The AppImage runtime's libfuse (above).
+  install -Dm644 /usr/share/common-licenses/LGPL-2.1 "$A/usr/share/common-licenses/LGPL-2.1"
   grep -ho '/usr/share/common-licenses/[A-Za-z0-9.+_-]*' "$A"/usr/share/doc/*/copyright | sed 's/[.]$//' | sort -u | while read -r l; do
     if [ -f "$l" ]; then install -Dm644 "$l" "$A$l"; fi
   done

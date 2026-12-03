@@ -180,9 +180,10 @@ pub async fn add_recorder_bot(
         "Recorder bot response (first 2000): {}",
         crate::text::truncate_utf8(&body, 2000)
     );
-    // Dump full response for protocol analysis
-    if let Ok(()) = std::fs::write("/tmp/add_recorder_response.json", &body) {
-        tracing::info!("Full add-recorder response saved to /tmp/add_recorder_response.json");
+    // Dump full response for protocol analysis (developer builds with
+    // OST_CALL_DUMPS only: crate::private_files).
+    if let Some(p) = crate::private_files::dev_dump("add_recorder_response.json", body.as_bytes()) {
+        tracing::info!("Full add-recorder response saved to {}", p.display());
     }
     Ok(body)
 }
@@ -608,7 +609,10 @@ async fn wait_for_recorder_info(
                             {
                                 tracing::info!("Found recorder-related Trouter frame");
                                 // Save full payload for analysis
-                                std::fs::write("/tmp/recorder_trouter_payload.json", &payload_str).ok();
+                                crate::private_files::dev_dump(
+                                    "recorder_trouter_payload.json",
+                                    payload_str.as_bytes(),
+                                );
                                 if let Some(result) = extract_recorder_from_payload(&payload) {
                                     return Some(result);
                                 }
@@ -616,8 +620,16 @@ async fn wait_for_recorder_info(
                                 // Save every payload for offline analysis
                                 static FRAME_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
                                 let n = FRAME_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                std::fs::write(format!("/tmp/recorder_frame_{}.json", n), &payload_str).ok();
-                                tracing::info!("Parsed frame {} - no recorder match, saved to /tmp/recorder_frame_{}.json", n, n);
+                                if let Some(p) = crate::private_files::dev_dump(
+                                    &format!("recorder_frame_{n}.json"),
+                                    payload_str.as_bytes(),
+                                ) {
+                                    tracing::info!(
+                                        "Parsed frame {} - no recorder match, saved to {}",
+                                        n,
+                                        p.display()
+                                    );
+                                }
                             }
                         }
                     }
