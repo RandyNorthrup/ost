@@ -3,11 +3,11 @@ id: TASK-0470
 title: >-
   OneDrive and SharePoint performance: listings, thumbnails, pickers, uploads
   and previews as fast as Teams
-status: In Progress
+status: Done
 assignee:
   - '@claude-onedrive-perf'
 created_date: '2026-12-03T04:26:00Z'
-updated_date: '2026-12-03T13:35:00Z'
+updated_date: '2026-12-03T14:15:00Z'
 labels:
   - perf
   - onedrive
