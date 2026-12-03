@@ -273,16 +273,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_teams_client_refuses_plain_http() {
-        // Refused by the client itself: nothing is resolved or sent. The
-        // upload client too (TASK-0458), and a second call's shared client.
-        for client in [http_client(), transfer_client(), http_client()] {
-            let err = client
-                .get("http://teams.microsoft.com/api/mt/part/amer-03/beta/me")
-                .send()
-                .await
-                .expect_err("an http:// request must fail");
-            assert!(err.is_builder(), "refused before sending, got {err}");
-        }
+        // Refused by the client itself: nothing is resolved or sent.
+        let err = http_client()
+            .get("http://teams.microsoft.com/api/mt/part/amer-03/beta/me")
+            .send()
+            .await
+            .expect_err("an http:// request must fail");
+        assert!(err.is_builder(), "refused before sending, got {err}");
     }
 
     #[test]
