@@ -450,6 +450,22 @@ Rectangle {
         return null
     }
 
+    // Typed words the service hasn't answered yet: your top people whose
+    // name or address the words start (Teams' local people store answers
+    // first; the service's groups replace them), TASK-0496.
+    readonly property var interimGroups: {
+        if (suggestMode !== "plain") return null
+        const q = searchWords.toLowerCase().replace(/\s+/g, " ").trim()
+        if (!q) return null
+        const words = q.split(" ")
+        const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
+        const fits = t => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const store = gotoPeople.length ? gotoPeople : topPeople
+        const hits = store.filter(p => fits(p.plain_name || p.name) || fits(p.mail || p.upn))
+            .slice(0, 3).map(p => Object.assign({}, p, { kind: "person" }))
+        return hits.length ? [{ id: "TOPHITS", title: "", items: hits }] : null
+    }
+
     // Go-to mode (Ctrl+G, the tip): Teams' local go-to list (its
     // search-suggestions resolver, Teams 26304): your top people that match
     // (two), then your conversations — group and meeting chats, channels
@@ -592,6 +608,7 @@ Rectangle {
         key: root.suggestKey
         pillList: root.suggestMode === "plain" && !root.pcsPerson ? [] : root.pillList
         local: root.localGroups
+        interim: root.interimGroups
         // (Teams' Messages pill with only an in: place shows no Press Enter.)
         enterShown: !!root.searchWords || root.box.active.some(k => k.kw === "from" || (k.kw === "in" && root.searchScope !== "messages") || k.kw === "filetype")
         reply: root.reply

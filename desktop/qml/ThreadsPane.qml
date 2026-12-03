@@ -25,9 +25,10 @@ Rectangle {
     property string myName: ""
     /// The channel's conversation (its threads and time stamps).
     property Item host: null
-    /// Threads with replies, newest reply first.
+    /// Threads with replies, newest reply first (only a Threads channel
+    /// has them: a chat or posts channel opens without working them out).
     readonly property var threads: {
-        if (!host) return []
+        if (!host || !host.threadsLayout) return []
         return host.threadStarters(host.messages).filter(t => t.thread_replies > 0)
             .sort((a, b) => (b.thread_last || "").localeCompare(a.thread_last || ""))
     }

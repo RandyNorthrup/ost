@@ -51,6 +51,9 @@ FluentSurface {
     property var pillList: []
     /// Groups worked out here (the file types, go-to's own list), or null.
     property var local: null
+    /// Shown until the service answers what's typed (your top people that
+    /// match), or null.
+    property var interim: null
     /// The service's answer: {query, groups: [{id, title, items}]}.
     property var reply: ({})
     /// The chat list, for chats the service names only by thread.
@@ -86,8 +89,9 @@ FluentSurface {
     // waits for the new one).
     readonly property var groups: {
         const r = root.reply || {}
-        if (!root.local && String(r.query || "").trim() !== root.key.trim()) return []
-        const gs = (root.local || r.groups || []).map(g => ({ id: g.id, title: g.title, items: g.items.slice() }))
+        const stale = !root.local && String(r.query || "").trim() !== root.key.trim()
+        if (stale && !root.interim) return []
+        const gs = (root.local || (stale ? root.interim : r.groups) || []).map(g => ({ id: g.id, title: g.title, items: g.items.slice() }))
         if (root.mode === "plain" && root.copilot && root.typed && root.query.trim().split(/\s+/).length > 1) {
             const ask = { kind: "copilot", title: root.query.trim() }
             const top = gs.find(g => g.id === "TOPHITS")
