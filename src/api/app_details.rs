@@ -1851,7 +1851,7 @@ pub async fn share(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
         client.chat_service_url(),
-        conversation
+        super::path_segment(conversation)
     );
     client.chat_post(&url, &body).await?;
     Ok(())

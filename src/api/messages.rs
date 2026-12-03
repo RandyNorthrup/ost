@@ -1943,8 +1943,8 @@ pub async fn read_message(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     let m: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
@@ -4854,8 +4854,8 @@ pub async fn set_reaction(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=emotions",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -4955,8 +4955,8 @@ pub async fn edit_message_html(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let now = std::time::SystemTime::now()
@@ -5161,7 +5161,7 @@ async fn save_post_edit(
         cross_post_request(
             client,
             reqwest::Method::PUT,
-            &format!("users/me/crossposts/{}", encode_component(cross_id)),
+            &format!("users/me/crossposts/{}", super::path_segment(cross_id)),
             &serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
                                  "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false }),
         )
@@ -5180,7 +5180,7 @@ async fn save_post_edit(
         cross_post_request(
             client,
             reqwest::Method::POST,
-            &format!("{}/channels/{}/posts/{}/crosspost", encode_component(&x.team_id), encode_component(chat_id), message_id),
+            &format!("{}/channels/{}/posts/{}/crosspost", super::path_segment(&x.team_id), super::path_segment(chat_id), super::path_segment(message_id)),
             &serde_json::json!({ "message": m, "parentChannelId": chat_id, "channelIds": others, "messageId": message_id, "amsStorageLocations": {} }),
         )
         .await?;
@@ -5190,19 +5190,6 @@ async fn save_post_edit(
         .chat_request(reqwest::Method::PUT, url, &body)
         .await?;
     Ok(())
-}
-
-/// encodeURIComponent.
-fn encode_component(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// The `<video itemtype="…/AMSVideo">…</video>` elements of `html`, in
@@ -5406,8 +5393,8 @@ pub async fn edit_message_with(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let now = std::time::SystemTime::now()
@@ -5434,8 +5421,8 @@ pub async fn edit_message(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let (quote, _) = split_quote(original["content"].as_str().unwrap_or_default());
@@ -5457,8 +5444,8 @@ pub async fn delete_message(client: &TeamsClient, chat_id: &str, message_id: &st
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}?behavior=softDelete",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     client
         .chat_request(reqwest::Method::DELETE, &url, &serde_json::json!({}))
@@ -5472,8 +5459,8 @@ pub async fn undelete_message(client: &TeamsClient, chat_id: &str, message_id: &
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=deletetime",
         client.chat_service_url(),
-        encode_component(chat_id),
-        encode_component(message_id)
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
     );
     client
         .chat_request(
@@ -5505,7 +5492,7 @@ pub async fn mark_read(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=consumptionhorizon",
         client.chat_service_url(),
-        encode_component(chat_id)
+        super::path_segment(chat_id)
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -5528,7 +5515,7 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
-        encode_component(chat_id)
+        super::path_segment(chat_id)
     );
     let text = client
         .chat_get(&url)
@@ -5721,7 +5708,7 @@ pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Op
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        encode_component(thread_id)
+        super::path_segment(thread_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -5739,7 +5726,7 @@ pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<C
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        encode_component(chat_id)
+        super::path_segment(chat_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -5763,7 +5750,7 @@ pub async fn conversation_state(
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        encode_component(chat_id)
+        super::path_segment(chat_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -5829,7 +5816,7 @@ async fn latest_message(client: &TeamsClient, chat_id: &str) -> Result<(String, 
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        encode_component(chat_id)
+        super::path_segment(chat_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -9548,7 +9535,10 @@ mod review_m9_tests {
     #[test]
     fn ids_in_paths_are_encoded() {
         // M9c: chat, thread and message ids go into URL paths encoded.
-        assert_eq!(encode_component("19:a@thread.v2"), "19%3Aa%40thread.v2");
-        assert_eq!(encode_component("1/2?x#y"), "1%2F2%3Fx%23y");
+        assert_eq!(
+            crate::api::path_segment("19:a@thread.v2"),
+            "19%3Aa%40thread.v2"
+        );
+        assert_eq!(crate::api::path_segment("1/2?x#y"), "1%2F2%3Fx%23y");
     }
 }

@@ -1532,12 +1532,21 @@ pub async fn add_app(
     }
     if let Some(target) = conversation {
         let (url, channel) = match target {
-            AddTarget::Chat(chat) => (format!("{base}/beta/chats/{chat}/apps/entitlements"), None),
+            AddTarget::Chat(chat) => (
+                format!(
+                    "{base}/beta/chats/{}/apps/entitlements",
+                    super::path_segment(chat)
+                ),
+                None,
+            ),
             AddTarget::Channel {
                 channel,
                 team_thread,
             } => (
-                format!("{base}/beta/teams/{team_thread}/apps/entitlements"),
+                format!(
+                    "{base}/beta/teams/{}/apps/entitlements",
+                    super::path_segment(team_thread)
+                ),
                 Some(channel),
             ),
         };
@@ -1569,7 +1578,9 @@ pub async fn remove_from_chat(client: &TeamsClient, thread_id: &str, app_id: &st
     client
         .http()
         .delete(format!(
-            "{base}/beta/chats/{thread_id}/apps/entitlements/{app_id}"
+            "{base}/beta/chats/{}/apps/entitlements/{}",
+            super::path_segment(thread_id),
+            super::path_segment(app_id)
         ))
         .bearer_auth(token)
         .send()
@@ -1589,7 +1600,8 @@ pub async fn chat_apps(client: &TeamsClient, thread_id: &str) -> Result<Vec<(Str
     let v: serde_json::Value = client
         .http()
         .get(format!(
-            "{base}/beta/chats/{thread_id}/apps/chatentitlements"
+            "{base}/beta/chats/{}/apps/chatentitlements",
+            super::path_segment(thread_id)
         ))
         .bearer_auth(token)
         .send()
@@ -1611,7 +1623,10 @@ pub async fn channel_apps(client: &TeamsClient, thread_id: &str) -> Result<Vec<(
     let token = super::directory::middle_tier_token().await?;
     let v: serde_json::Value = client
         .http()
-        .get(format!("{base}/beta/teams/{thread_id}/apps/definitions"))
+        .get(format!(
+            "{base}/beta/teams/{}/apps/definitions",
+            super::path_segment(thread_id)
+        ))
         .bearer_auth(token)
         .send()
         .await?
@@ -2182,7 +2197,9 @@ pub async fn remove_from_team(client: &TeamsClient, team_thread: &str, app_id: &
     client
         .http()
         .delete(format!(
-            "{base}/beta/teams/{team_thread}/apps/entitlements/{app_id}"
+            "{base}/beta/teams/{}/apps/entitlements/{}",
+            super::path_segment(team_thread),
+            super::path_segment(app_id)
         ))
         .bearer_auth(token)
         .send()
@@ -2255,7 +2272,10 @@ pub async fn create_outgoing_webhook(
     );
     client
         .http()
-        .post(format!("{base}/beta/teams/{team_thread}/apps/entitlements"))
+        .post(format!(
+            "{base}/beta/teams/{}/apps/entitlements",
+            super::path_segment(team_thread)
+        ))
         .bearer_auth(token)
         .header("x-client-ui-language", "en-us")
         .json(&def)

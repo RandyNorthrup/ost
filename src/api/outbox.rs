@@ -427,20 +427,6 @@ fn iso(ms: i64) -> String {
     crate::clock::iso_ms(crate::clock::from_ms(ms).unwrap_or_default())
 }
 
-/// JavaScript's encodeURIComponent, as Teams encodes the conversation in
-/// the URL.
-fn encode_uri_component(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// The POST body: the whole lie, as Teams sends it (§7).
 pub fn post_body(o: &Outgoing) -> serde_json::Value {
     let mut body = serde_json::json!({
@@ -663,7 +649,7 @@ pub async fn post(o: &Outgoing) -> PostResult {
         let url = format!(
             "{}/v1/users/ME/conversations/{}/messages",
             client.chat_service_url(),
-            encode_uri_component(&o.conversation_id)
+            super::path_segment(&o.conversation_id)
         );
         let reply = client
             .chat_post_unchecked(&url, &body, &[("x-ms-request-priority", "0")])
@@ -741,7 +727,7 @@ async fn delivered_copy(o: &Outgoing) -> Option<(String, i64)> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent&pageSize=50&startTime=1",
         client.chat_service_url(),
-        encode_uri_component(&o.conversation_id)
+        super::path_segment(&o.conversation_id)
     );
     let v: serde_json::Value = client.chat_get(&url).await.ok()?.json().await.ok()?;
     v.get("messages")?.as_array()?.iter().find_map(|m| {
@@ -1490,7 +1476,7 @@ mod tests {
         assert_eq!(b["properties"]["policyViolation"], serde_json::Value::Null);
         assert_eq!(b["crossPostChannels"], serde_json::json!([]));
         assert_eq!(
-            encode_uri_component("19:a@thread.v2;messageid=1"),
+            crate::api::path_segment("19:a@thread.v2;messageid=1"),
             "19%3Aa%40thread.v2%3Bmessageid%3D1"
         );
 

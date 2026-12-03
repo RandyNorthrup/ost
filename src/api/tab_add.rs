@@ -1563,7 +1563,10 @@ pub async fn conversation_apps(
     for _ in 0..50 {
         let mut rq = client
             .http()
-            .get(format!("{base}/beta/chats/{thread_id}/apps/definitionsv2"))
+            .get(format!(
+                "{base}/beta/chats/{}/apps/definitionsv2",
+                super::path_segment(thread_id)
+            ))
             .bearer_auth(&token);
         if let Some(c) = &cont {
             rq = rq.header("x-ms-continuation", c);

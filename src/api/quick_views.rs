@@ -260,8 +260,10 @@ pub async fn set_mention_read(
     }
     for (conv, id) in targets {
         let url = format!(
-            "{}/v1/users/ME/conversations/{conv}/messages/{id}/properties?name=isread",
-            client.chat_service_url()
+            "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=isread",
+            client.chat_service_url(),
+            super::path_segment(&conv),
+            super::path_segment(id)
         );
         client
             .chat_request(reqwest::Method::PUT, &url, &body)

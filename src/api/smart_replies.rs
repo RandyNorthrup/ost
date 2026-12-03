@@ -184,7 +184,7 @@ pub async fn for_chat(client: &TeamsClient, chat_id: &str) -> Result<Option<Sugg
     let url = format!(
         "{}/v1/users/ME/conversations/{}",
         client.chat_service_url(),
-        chat_id
+        super::path_segment(chat_id)
     );
     let v: Value = client.chat_get(&url).await?.json().await?;
     Ok(v.pointer("/properties/quickReplyAugmentation")

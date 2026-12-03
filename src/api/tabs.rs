@@ -414,17 +414,10 @@ pub fn copy_link_in(tab: &Tab, channel_id: &str, chat: bool, tenant_id: &str) ->
     (link, html)
 }
 
-/// JavaScript's encodeURIComponent (leaves `A-Z a-z 0-9 - _ . ! ~ * ' ( )`).
+/// JavaScript's encodeURIComponent (leaves `A-Z a-z 0-9 - _ . ! ~ * ' ( )`),
+/// for query values and deep links; the shared [`super::path_segment`].
 pub fn encode_uri_component(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    super::path_segment(s)
 }
 
 /// A channel thread id, checked before it reaches a URL path.
@@ -461,7 +454,10 @@ async fn pinned(client: &TeamsClient, channel_id: &str) -> Result<Vec<serde_json
     let (base, token) = middle_tier(client).await?;
     let v: serde_json::Value = client
         .http()
-        .get(format!("{base}/v1.0/channels/{channel_id}/tabs"))
+        .get(format!(
+            "{base}/v1.0/channels/{}/tabs",
+            super::path_segment(channel_id)
+        ))
         .bearer_auth(&token)
         .send()
         .await?
@@ -1114,7 +1110,10 @@ async fn patch_pinned(
     let (base, token) = middle_tier(client).await?;
     client
         .http()
-        .patch(format!("{base}/beta/channels/{channel_id}/tabs"))
+        .patch(format!(
+            "{base}/beta/channels/{}/tabs",
+            super::path_segment(channel_id)
+        ))
         .bearer_auth(&token)
         .json(&tabs)
         .send()

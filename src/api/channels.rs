@@ -390,7 +390,7 @@ pub async fn set_hidden(
         "{}/v1/threads/{}/members/{}",
         client.chat_service_url(),
         enc(channel),
-        me
+        super::path_segment(&me)
     );
     client
         .chat_request(
@@ -500,7 +500,10 @@ pub async fn create_channel(
     });
     let resp = client
         .http()
-        .post(format!("{base}/beta/teams/{team_thread}/channels"))
+        .post(format!(
+            "{base}/beta/teams/{}/channels",
+            super::path_segment(team_thread)
+        ))
         .bearer_auth(&token)
         .json(&body)
         .send()
@@ -544,7 +547,10 @@ pub async fn create_channel(
     if recommend {
         client
             .http()
-            .put(format!("{base}/beta/teams/{id}/setDefaultChannel"))
+            .put(format!(
+                "{base}/beta/teams/{}/setDefaultChannel",
+                super::path_segment(&id)
+            ))
             .bearer_auth(&token)
             .header(reqwest::header::CONTENT_LENGTH, "0")
             .send()
@@ -596,14 +602,20 @@ async fn create_private_channel(
     let session = uuid::Uuid::new_v4().to_string();
     let _ = client
         .http()
-        .post(format!("{base}/teams/{group_id}/channelsWarmup"))
+        .post(format!(
+            "{base}/teams/{}/channelsWarmup",
+            super::path_segment(group_id)
+        ))
         .bearer_auth(&token)
         .header(reqwest::header::CONTENT_LENGTH, "0")
         .send()
         .await;
     let resp = client
         .http()
-        .post(format!("{base}/teams/{group_id}/channels?forceSync=false"))
+        .post(format!(
+            "{base}/teams/{}/channels?forceSync=false",
+            super::path_segment(group_id)
+        ))
         .bearer_auth(&token)
         .json(&private_channel_body(
             team_thread,
@@ -753,7 +765,9 @@ pub async fn archive_channel(
 ) -> Result<()> {
     let (base, token) = provisioning(client).await?;
     let mut url = format!(
-        "{base}/teams/{group_id}/channels/{channel}/{}",
+        "{base}/teams/{}/channels/{}/{}",
+        super::path_segment(group_id),
+        super::path_segment(channel),
         if restore { "unarchive" } else { "archive" }
     );
     if !restore && read_only {
@@ -1267,7 +1281,8 @@ pub async fn delete_channel(
         client
             .http()
             .delete(format!(
-                "{base}/teams/{group_id}/channels/{}?forceSync=false",
+                "{base}/teams/{}/channels/{}?forceSync=false",
+                super::path_segment(group_id),
                 enc(&own)
             ))
             .bearer_auth(&token)
@@ -1297,7 +1312,10 @@ pub async fn delete_channel(
 /// `PUT` / `DELETE {mt}/beta/teams/{channel}/setDefaultChannel`.
 pub async fn recommend_channel(client: &TeamsClient, channel: &str, on: bool) -> Result<()> {
     let (base, token) = middle_tier(client).await?;
-    let url = format!("{base}/beta/teams/{channel}/setDefaultChannel");
+    let url = format!(
+        "{base}/beta/teams/{}/setDefaultChannel",
+        super::path_segment(channel)
+    );
     let req = if on {
         client
             .http()
@@ -1468,7 +1486,13 @@ async fn email_request(
     let (base, token) = middle_tier(client).await?;
     let mut req = client
         .http()
-        .request(method, format!("{base}/beta/channels/{channel}/email"))
+        .request(
+            method,
+            format!(
+                "{base}/beta/channels/{}/email",
+                super::path_segment(channel)
+            ),
+        )
         .bearer_auth(&token);
     if let Some(b) = body {
         req = req.json(&b);
@@ -1775,7 +1799,10 @@ pub async fn edit_team(
     let (base, token) = middle_tier(client).await?;
     client
         .http()
-        .patch(format!("{base}/beta/teams/{team_thread}"))
+        .patch(format!(
+            "{base}/beta/teams/{}",
+            super::path_segment(team_thread)
+        ))
         .bearer_auth(&token)
         .json(&edit_team_body(name, description, public))
         .send()
@@ -1826,7 +1853,8 @@ pub async fn set_team_picture(
     client
         .http()
         .post(format!(
-            "{base}/beta/teams/{group_id}/profilepicture?threadId={team_thread}"
+            "{base}/beta/teams/{}/profilepicture?threadId={team_thread}",
+            super::path_segment(group_id)
         ))
         .bearer_auth(&token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -1850,7 +1878,10 @@ pub async fn team_join_code(
         .http()
         .request(
             method.clone(),
-            format!("{base}/beta/teams/{team_thread}/joinCode"),
+            format!(
+                "{base}/beta/teams/{}/joinCode",
+                super::path_segment(team_thread)
+            ),
         )
         .bearer_auth(&token);
     if method != reqwest::Method::GET {
@@ -2723,12 +2754,15 @@ pub async fn analytics(
     let (base, token) = middle_tier(client).await?;
     let url = match channel {
         Some(c) => format!(
-            "{base}/beta/analytics/teams/{team_id}/channels/{c}/summary-timeseries?metric=all&timeperiod={}&includeTimeseries={}",
+            "{base}/beta/analytics/teams/{}/channels/{}/summary-timeseries?metric=all&timeperiod={}&includeTimeseries={}",
+            super::path_segment(team_id),
+            super::path_segment(c),
             analytics_period(period),
             enc("activeUsers,postMessages,replyMessages,reactions,mentions,meetingsOrganized")
         ),
         None => format!(
-            "{base}/beta/analytics/teams/{team_id}/summary-timeseries?metric=all&timeperiod={}&includeTimeseries={}",
+            "{base}/beta/analytics/teams/{}/summary-timeseries?metric=all&timeperiod={}&includeTimeseries={}",
+            super::path_segment(team_id),
             analytics_period(period),
             enc(
                 "activeUsers,postMessages,replyMessages,reactions,mentions,meetingsOrganized,guests"

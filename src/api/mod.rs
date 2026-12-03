@@ -138,6 +138,24 @@ pub use me::whoami_data;
 pub use presence::get_presence_data;
 pub use teams::{list_teams_data, tui_teams};
 
+/// JavaScript's `encodeURIComponent`, for one URL path segment taken from
+/// data (a conversation, thread, message, tab or app id). Keeps ASCII
+/// alphanumerics and `-_.!~*'()`, and writes every other byte of the UTF-8
+/// form as `%XX` (uppercase hex), so `/`, `?`, `#`, `:` and `@` can't change
+/// which resource a request hits. `.` is kept, so `..` stays `..`; callers
+/// put ids into a path, never a bare `..`.
+pub fn path_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// List recent chats (native Teams API)
 pub async fn list_chats(limit: usize) -> Result<()> {
     chat::list_chats(limit).await
@@ -171,4 +189,24 @@ pub async fn whoami() -> Result<()> {
 /// List joined teams and their channels
 pub async fn list_teams() -> Result<()> {
     teams::list_teams().await
+}
+
+#[cfg(test)]
+mod path_segment_tests {
+    use super::path_segment;
+
+    #[test]
+    fn encodes_like_encode_uri_component() {
+        assert_eq!(path_segment("19:abc@thread.v2"), "19%3Aabc%40thread.v2");
+        assert_eq!(path_segment("a/b?c#d"), "a%2Fb%3Fc%23d");
+        assert_eq!(path_segment("a b+c%"), "a%20b%2Bc%25");
+        assert_eq!(path_segment("-_.!~*'()"), "-_.!~*'()");
+        assert_eq!(path_segment("1700000000000"), "1700000000000");
+        // `.` is unreserved, so a bare `..` passes through unchanged.
+        assert_eq!(path_segment(".."), "..");
+        // Non-ASCII: each UTF-8 byte as %XX.
+        assert_eq!(path_segment("é"), "%C3%A9");
+        assert_eq!(path_segment("日"), "%E6%97%A5");
+        assert_eq!(path_segment(""), "");
+    }
 }

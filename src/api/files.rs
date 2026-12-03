@@ -524,7 +524,7 @@ pub async fn member_mris(client: &TeamsClient, chat_id: &str) -> Result<Vec<Stri
         let url = format!(
             "{}/v1/threads/{}?view=msnp24Equivalent",
             client.chat_service_url(),
-            chat_id
+            super::path_segment(chat_id)
         );
         let v: serde_json::Value = client
             .chat_get(&url)
@@ -637,7 +637,7 @@ pub async fn send_html_with_files_as(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
         client.chat_service_url(),
-        chat_id
+        super::path_segment(chat_id)
     );
     // Pictures' media store previews go in amsreferences (Teams free).
     let refs: Vec<String> = files

@@ -716,7 +716,7 @@ pub async fn unfurl_with(
     let endpoint = format!(
         "{}/v1/agents/28:{}/invoke",
         client.chat_service_url(),
-        app.bot_id
+        super::path_segment(&app.bot_id)
     );
     let mut body = query_body(&app, url, thread, &display, &token);
     if let Some(st) = state.filter(|s| !s.is_empty()) {

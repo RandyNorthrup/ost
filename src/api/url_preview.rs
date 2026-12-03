@@ -315,7 +315,7 @@ pub async fn remove_from_message(
         "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=links",
         client.chat_service_url(),
         encode(conversation),
-        message_id
+        super::path_segment(message_id)
     );
     client
         .chat_request(

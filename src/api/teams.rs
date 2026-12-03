@@ -119,7 +119,7 @@ pub async fn list_teams_data(client: &TeamsClient) -> Result<Vec<TeamInfo>> {
         let team_name = team.display_name.as_deref().unwrap_or(&team.id).to_string();
         tracing::debug!("Fetching channels for team: {} ({})", team_name, team.id);
 
-        let path = format!("/teams/{}/channels", team.id);
+        let path = format!("/teams/{}/channels", super::path_segment(&team.id));
         let channels = match client.graph_get(&path).await {
             Ok(resp) => {
                 let channels_resp: ChannelsResponse = resp
@@ -626,7 +626,8 @@ pub async fn team_tags(client: &TeamsClient, team_thread_id: &str) -> Result<Vec
     let v: serde_json::Value = client
         .http()
         .get(format!(
-            "https://teams.microsoft.com/api/csa/{region}/api/v1/teams/{team_thread_id}/tagCards?tagType=any"
+            "https://teams.microsoft.com/api/csa/{region}/api/v1/teams/{}/tagCards?tagType=any",
+            super::path_segment(team_thread_id)
         ))
         .bearer_auth(token)
         .send()
@@ -759,7 +760,10 @@ pub async fn tag_list(client: &TeamsClient, team_thread: &str) -> Result<TagList
     let v = csa_tag_request(
         client,
         reqwest::Method::GET,
-        &format!("v1/teams/{team_thread}/tagCards?tagType=any"),
+        &format!(
+            "v1/teams/{}/tagCards?tagType=any",
+            super::path_segment(team_thread)
+        ),
         None,
         None,
     )
@@ -767,7 +771,7 @@ pub async fn tag_list(client: &TeamsClient, team_thread: &str) -> Result<TagList
     let deleted = csa_tag_request(
         client,
         reqwest::Method::GET,
-        &format!("v1/teams/{team_thread}/deletedTags"),
+        &format!("v1/teams/{}/deletedTags", super::path_segment(team_thread)),
         None,
         None,
     )
@@ -805,7 +809,11 @@ pub async fn tag_members(
     let v = csa_tag_request(
         client,
         reqwest::Method::GET,
-        &format!("v1/teams/{team_thread}/tags/{tag}/members?pageSize=200"),
+        &format!(
+            "v1/teams/{}/tags/{}/members?pageSize=200",
+            super::path_segment(team_thread),
+            super::path_segment(tag)
+        ),
         None,
         None,
     )
@@ -829,7 +837,7 @@ pub async fn create_tag(
     csa_tag_request(
         client,
         reqwest::Method::POST,
-        &format!("v1/teams/{team_thread}/tags"),
+        &format!("v1/teams/{}/tags", super::path_segment(team_thread)),
         Some(create_tag_body(team_thread, name, description, members)),
         None,
     )
@@ -866,7 +874,11 @@ pub async fn update_tag(
     csa_tag_request(
         client,
         reqwest::Method::PATCH,
-        &format!("v2/teams/{team_thread}/tags/{tag}"),
+        &format!(
+            "v2/teams/{}/tags/{}",
+            super::path_segment(team_thread),
+            super::path_segment(tag)
+        ),
         Some(body),
         Some(version),
     )
@@ -886,7 +898,11 @@ pub async fn delete_tag(
         csa_tag_request(
             client,
             reqwest::Method::POST,
-            &format!("v1/teams/{team_thread}/tags/{tag}/restore"),
+            &format!(
+                "v1/teams/{}/tags/{}/restore",
+                super::path_segment(team_thread),
+                super::path_segment(tag)
+            ),
             None,
             None,
         )
@@ -895,7 +911,11 @@ pub async fn delete_tag(
         csa_tag_request(
             client,
             reqwest::Method::DELETE,
-            &format!("v1/teams/{team_thread}/tags/{tag}"),
+            &format!(
+                "v1/teams/{}/tags/{}",
+                super::path_segment(team_thread),
+                super::path_segment(tag)
+            ),
             None,
             None,
         )
@@ -918,7 +938,10 @@ pub async fn change_tag_members(
     csa_tag_request(
         client,
         reqwest::Method::POST,
-        &format!("v1/teams/{team_thread}/memberTags?tagType=team&action={action}"),
+        &format!(
+            "v1/teams/{}/memberTags?tagType=team&action={action}",
+            super::path_segment(team_thread)
+        ),
         Some(body),
         None,
     )
@@ -958,7 +981,10 @@ pub async fn member_tags(
     let v = csa_tag_request(
         client,
         reqwest::Method::POST,
-        &format!("v1/teams/{team_thread}/memberTags?tagType=any&action=get"),
+        &format!(
+            "v1/teams/{}/memberTags?tagType=any&action=get",
+            super::path_segment(team_thread)
+        ),
         Some(serde_json::json!({ "memberIds": mris })),
         None,
     )
@@ -1012,7 +1038,7 @@ pub async fn tag_settings(client: &TeamsClient, team_thread: &str) -> Result<Tag
     let v = csa_tag_request(
         client,
         reqwest::Method::GET,
-        &format!("v1/teams/{team_thread}/tagSettings"),
+        &format!("v1/teams/{}/tagSettings", super::path_segment(team_thread)),
         None,
         None,
     )
@@ -1030,7 +1056,7 @@ pub async fn set_tag_settings(
     csa_tag_request(
         client,
         reqwest::Method::PUT,
-        &format!("v1/teams/{team_thread}/tagSettings"),
+        &format!("v1/teams/{}/tagSettings", super::path_segment(team_thread)),
         Some(body),
         Some(s.version),
     )
