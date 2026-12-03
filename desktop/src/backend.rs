@@ -28379,6 +28379,10 @@ impl qobject::Backend {
         }) {
             tracing::warn!("saving settings failed: {}", short_error(&e));
         }
+        // (The settings as just written, from the cache; with the new
+        // value even if it couldn't be saved.)
+        let mut map = load_settings();
+        map.insert(name.clone(), serde_json::Value::String(value.clone()));
         if name == "theme" {
             self.as_mut().set_theme_mode(QString::from(value.as_str()));
         }
