@@ -160,7 +160,7 @@ model (TB1).
 | `api.github.com` | IP address and `User-Agent: ost/<version>` (`src/api/updates.rs:18-27`) | 20 seconds after start, then every 24 hours (`desktop/qml/Main.qml:2851-2856`) | No setting turns it off ([hardening.md](hardening.md#updates)) |
 | Any https host named by a card, connector card or bot | IP address and the request, with no cookies or tokens (`src/api/emoticons.rs:432-464`) | When a message with a card picture is shown | No |
 | Any http(s) host named in message markup (H-05, H-04) | IP address and request | When the message, banner or preview is shown | Being fixed (TASK-0459); see the threat model, TB2 |
-| `media*.giphy.com` | IP address; the GIF requested | When the GIF picker is open or a GIF shows | **Optional connected experiences** off |
+| `media*.giphy.com` | IP address; the GIF requested | When the GIF picker is open, or a received message shows a GIF (`desktop/qml/Conversation.qml:3588-3593`) | **Optional connected experiences** off empties the picker (`desktop/qml/FunPicker.qml:33-37`); GIFs in received messages still load (block `media*.giphy.com` at a proxy to stop them) |
 | `huggingface.co`, `github.com` | IP address; model download | First use of sign language detection or voice isolation | Don't use those features |
 | Third-party Teams app publishers' sites | Whatever the app's pages load; TeamsJS context (UPN, object id, tenant id) and brokered tokens for that app (threat model, TB3) | When the user opens the app | Organization app policies ([hardening.md](hardening.md#web-apps-and-tabs)) |
 | A Diagnostic Data Viewer address the user enters | Update-check and feedback events | 24 hours after the user turns it on (`src/api/ddv.rs:24,108-146`) | Off by default |

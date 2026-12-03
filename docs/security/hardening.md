@@ -171,8 +171,11 @@ For native packages:
   consent (see [Microsoft 365 side controls](#microsoft-365-side-controls)).
   OST doesn't block apps on the device.
 - **Optional connected experiences** (Settings ▸ Privacy; *account*,
-  `controllerConnectedServicesEnabled`, default on) turns off GIFs (Giphy)
-  and link previews. It doesn't turn off web apps or Copilot.
+  `controllerConnectedServicesEnabled`, default on) turns off GIF search
+  (Giphy) and link previews. GIFs in messages users receive still load
+  from Giphy (`desktop/qml/Conversation.qml:3588-3593`); to stop that
+  traffic, block `media*.giphy.com` at your proxy. The switch doesn't turn
+  off web apps or Copilot either.
 
 ## Copilot
 
