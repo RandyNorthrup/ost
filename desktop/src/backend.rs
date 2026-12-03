@@ -19503,6 +19503,11 @@ impl qobject::Backend {
             }
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().prejoin_picking = false;
+                // Another call started meanwhile: no join, and no flag
+                // left for a later one.
+                if !this.rust().call_state.is_empty() {
+                    return;
+                }
                 JOIN_AS_ATTENDEE.store(true, std::sync::atomic::Ordering::SeqCst);
                 this.as_mut().join_meeting(&j, &t);
             });
@@ -19615,7 +19620,11 @@ impl qobject::Backend {
             PrejoinPick::Fresh => {
                 // No preheat to promote (Add this device, which Teams
                 // doesn't preheat): a fresh join, held from its start when
-                // it's without the computer's audio.
+                // it's without the computer's audio. (Not when another
+                // call started meanwhile: the flag would outlive it.)
+                if !self.rust().call_state.is_empty() {
+                    return;
+                }
                 JOIN_WITHOUT_AUDIO.store(!with_audio, std::sync::atomic::Ordering::SeqCst);
                 self.join_meeting(join_url, title);
                 return;
