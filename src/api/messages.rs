@@ -4203,6 +4203,10 @@ fn without_pic_markers(html: &str) -> String {
     out
 }
 
+/// The editor's stand-in for a GIF it doesn't load (connected experiences
+/// off by the organization's policy), numbered as the message's pictures.
+pub const BLOCKED_GIF_SRC: &str = "ost-blocked-gif:";
+
 /// A received message as the edit box takes it (Teams keeps every
 /// emoticon, custom emoji, GIF, sticker and picture when you edit): the
 /// marked HTML with each one as an `<img>` the box shows, and what each is,
@@ -4266,6 +4270,12 @@ pub fn edit_form(
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
+            } else if kind == "gif" && !crate::policy::current().connected_experiences_allowed() {
+                // Giphy's picture isn't loaded while the organization's
+                // policy turns optional connected experiences off: the
+                // editor shows a stand-in (no network), and the GIF is
+                // kept as it was when the message is saved (`url`).
+                format!("{BLOCKED_GIF_SRC}{n}")
             } else {
                 url.clone()
             };
