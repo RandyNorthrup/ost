@@ -127,9 +127,10 @@ pub fn previewable_locally(name: &str) -> bool {
 /// A local path from QML: a `file://` URL (a FileDialog's choice, a
 /// dropped file), percent-decoded as the URL it is (`%20`, non-ASCII,
 /// `%23` for `#`), or a plain path as it is (review M3a). OST also builds
-/// some `file://` addresses by hand (`"file://" + path`, not encoded): an
-/// address that only makes sense that way (a `?` or `#` in it, or a file
-/// that exists only under the undecoded name) is taken as it is.
+/// some `file://` addresses by hand (`"file://" + path`, not encoded): one
+/// that can't be a file URL (a `?` or `#` in it) is taken as it is. Whether
+/// a file exists never changes the meaning: a Save As destination is
+/// decoded even when a file with the undecoded name is there.
 pub fn file_url_to_path(path_or_url: &str) -> PathBuf {
     let Some(rest) = path_or_url.strip_prefix("file://") else {
         return PathBuf::from(path_or_url);
@@ -138,10 +139,7 @@ pub fn file_url_to_path(path_or_url: &str) -> PathBuf {
         .ok()
         .filter(|u| u.query().is_none() && u.fragment().is_none())
         .and_then(|u| u.to_file_path().ok());
-    match decoded {
-        Some(p) if p.exists() || !Path::new(rest).exists() => p,
-        _ => PathBuf::from(rest),
-    }
+    decoded.unwrap_or_else(|| PathBuf::from(rest))
 }
 
 /// [`file_url_to_path`] as a string (lossy for a non-UTF-8 name).
@@ -403,13 +401,14 @@ mod tests {
             file_url_to_path("file:///tmp/ost-no-such?x.png"),
             PathBuf::from("/tmp/ost-no-such?x.png")
         );
-        // A file that exists only under its undecoded name.
+        // A Save As choice is decoded even when a file with the undecoded
+        // name exists (it is not the one chosen).
         let dir = std::env::temp_dir().join(format!("ost-file-url-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let literal = dir.join("100%41.txt");
+        let literal = dir.join("report%20final.pdf");
         std::fs::write(&literal, b"x").unwrap();
         let url = format!("file://{}", literal.display());
-        assert_eq!(file_url_to_path(&url), literal);
+        assert_eq!(file_url_to_path(&url), dir.join("report final.pdf"));
         // …and one whose encoded URL names it.
         let spaced = dir.join("a b.txt");
         std::fs::write(&spaced, b"x").unwrap();
