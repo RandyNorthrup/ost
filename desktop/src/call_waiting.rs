@@ -473,8 +473,15 @@ impl qobject::Backend {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
                 c.stop_share();
-                c.show_share(None);
-                let _ = c.show_videos(&[]);
+                // A meeting lets go of its videos and presentation (asked
+                // again from its roster on the way back). A 1:1 call on the
+                // mixer keeps its subscriptions (its roster isn't kept to
+                // ask again); while held its received video isn't shown
+                // anywhere (the media's hold drops it).
+                if ui.meeting {
+                    c.show_share(None);
+                    let _ = c.show_videos(&[]);
+                }
             }
             // Give / take control ends there: nobody of the first call
             // controls our screen (or is controlled by us) from now on.
