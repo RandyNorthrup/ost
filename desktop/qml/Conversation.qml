@@ -2619,6 +2619,7 @@ Rectangle {
         root.rowsDirty = false
         const next = root.listRows
         const t = root.perfOn ? Date.now() : 0
+        root.perfDelegates = 0
         // Keys: a message's id (a repeated one numbered, so keys stay unique).
         const seen = {}
         const keys = next.map(m => { const k = String(m.id); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? k + "#" + seen[k] : k })
@@ -2666,6 +2667,7 @@ Rectangle {
         else if (added > 0 && (wasAtNewest || ownAdded) && list.keepId === "") list.positionViewAtBeginning()
         if (root.perfOn) {
             backend.perfMark(fresh ? "qml: rows set afresh" : "qml: rows updated (changed)", Date.now() - t, fresh ? added : changed)
+            backend.perfMark("qml: delegates made for the rows", Date.now() - t, root.perfDelegates)
             root.perfDelegates = 0
             root.perfModelAt = Date.now()
         }
