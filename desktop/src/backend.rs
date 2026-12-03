@@ -3542,6 +3542,11 @@ pub mod qobject {
             item_id: &QString,
         );
 
+        /// OneDrive: list a folder ahead (the pointer rests on it), into
+        /// the kept listings drive_load shows at once (TASK-0470).
+        #[qinvokable]
+        fn drive_prefetch(self: Pin<&mut Backend>, drive_id: &QString, item_id: &QString);
+
         /// OneDrive Filter by: the folder's column filters ([{field,
         /// values, labels}], OneDrive's order of ticking); reloads it.
         #[qinvokable]
@@ -8091,12 +8096,283 @@ fn engine_workers() -> usize {
         .clamp(4, 8)
 }
 
+/// A OneDrive place's listing as the OneDrive view shows it: `view`
+/// ("recent", "shared", "shared_by_you", "libraries", "favorites",
+/// "media", "meetings", "recycle", "people", or "folder" with `drive_id`
+/// and `item_id`), with the folder's column `filters`.
+async fn drive_place(
+    view: &str,
+    drive_id: &str,
+    item_id: &str,
+    filters: &[api::list_rows::ColumnFilter],
+) -> anyhow::Result<serde_json::Value> {
+    let client = TeamsClient::new().await?;
+    // Which items are favorites (the menu's Add to / Remove
+    // from favorites), alongside the rest.
+    let favorites_wanted = !matches!(view, "libraries" | "recycle" | "people");
+    let (out, favorites) = futures::future::join(
+        async {
+            let mut out = json!({ "view": view, "drive_id": drive_id, "item_id": item_id });
+            // Teams' columns from SharePoint's rows (friendly Modified,
+            // Sharing, the "new" mark, Activity) for a folder.
+            let mut rows: std::collections::HashMap<String, api::list_rows::RowInfo> =
+                Default::default();
+            match view {
+                // Home: Opened, Owner and Activity from the recent
+                // files service.
+                // Home's For you cards (OneDrive's recommendations;
+                // without them Home still lists Recent), each person
+                // with their Teams id for the picture.
+                "recent" => {
+                    let now = teams_cli::clock::local_now();
+                    let (recent, cards) =
+                        tokio::join!(api::drive::recent(&client), api::recommended::load(&client));
+                    out["rows"] = json!(
+                        recent?
+                            .iter()
+                            .map(|(r, it)| api::recent_files::home_row(r, it, &now))
+                            .collect::<Vec<_>>()
+                    );
+                    let cards = cards.unwrap_or_else(|e| {
+                        tracing::warn!("For you: {}", short_error(&e));
+                        Vec::new()
+                    });
+                    let upns: Vec<String> = cards
+                        .iter()
+                        .map(|c| c.actor_upn.clone())
+                        .filter(|u| !u.is_empty())
+                        .collect();
+                    let ids = api::sharing::object_ids(&client, &upns).await;
+                    out["for_you"] = json!(
+                        cards
+                            .iter()
+                            .map(|c| {
+                                let mut v = json!(c);
+                                v["actor_id"] = json!(
+                                    ids.get(&c.actor_upn.to_ascii_lowercase())
+                                        .cloned()
+                                        .unwrap_or_default()
+                                );
+                                v["time_text"] = json!(
+                                    teams_cli::clock::parse_instant(&c.time)
+                                        .map(|t| api::recent_files::activity_day(
+                                            &teams_cli::clock::local(t),
+                                            &now
+                                        ))
+                                        .unwrap_or_default()
+                                );
+                                v["item"] = json!(api::drive::DriveItem {
+                                    id: c.item_id.clone(),
+                                    drive_id: c.drive_id.clone(),
+                                    name: c.file_name.clone(),
+                                    kind: c.kind.clone(),
+                                    web_url: c.url.clone(),
+                                    sp_site: c.site_url.clone(),
+                                    sp_list: c.list_id.clone(),
+                                    sp_item: c.unique_id.clone(),
+                                    ..Default::default()
+                                });
+                                v
+                            })
+                            .collect::<Vec<_>>()
+                    );
+                }
+                // Shared ▸ With you: Date shared, Shared by and
+                // Activity from the recent files service; the files you
+                // hid come along for its Hidden filter.
+                "shared" => {
+                    let now = teams_cli::clock::local_now();
+                    let (rows, hidden) = api::shared_files::with_you_and_hidden(&client).await?;
+                    out["rows"] = json!(
+                        rows.iter()
+                            .map(|(f, it)| api::shared_files::row(f, it, &now))
+                            .chain(hidden.iter().map(|(f, it)| {
+                                let mut v = api::shared_files::row(f, it, &now);
+                                v["hidden"] = json!(true);
+                                v
+                            }))
+                            .collect::<Vec<_>>()
+                    );
+                }
+                // Shared ▸ By you: Name and Modified by.
+                "shared_by_you" => {
+                    let now = teams_cli::clock::local_now();
+                    out["rows"] = json!(
+                        api::shared_files::by_you_rows(&client)
+                            .await?
+                            .iter()
+                            .map(|(r, it)| api::shared_files::by_you_row(r, it, &now))
+                            .collect::<Vec<_>>()
+                    );
+                }
+                "libraries" => out["libraries"] = json!(api::drive::libraries(&client).await?),
+                "favorites" => out["items"] = json!(api::drive::favorites(&client).await?),
+                "media" => out["items"] = json!(api::drive::media(&client).await?),
+                "meetings" => out["items"] = json!(api::drive::meetings(&client).await?),
+                "recycle" => out["deleted"] = json!(api::drive::recycle_bin(&client).await?),
+                // Browse files by People: each person's row files and
+                // page, worded as Shared's rows.
+                "people" => out["people"] = json!(api::drive::by_people(&client).await?),
+                _ => {
+                    // The folder itself (its SharePoint place; in a
+                    // subfolder also Teams' bar, which offers its Share,
+                    // Copy link, Download and Open in OneDrive when
+                    // nothing is selected) and its children at once,
+                    // then its shortcuts and SharePoint's rows at once
+                    // from that place (TASK-0470: six requests one
+                    // after another before).
+                    let folder_view = view == "folder";
+                    let (items, here) = futures::future::join(
+                        api::drive_speed::timed(
+                            "folder:children",
+                            |r: &anyhow::Result<Vec<api::drive::DriveItem>>| {
+                                r.as_ref().map_or(0, Vec::len)
+                            },
+                            api::drive::children(&client, &drive_id, &item_id),
+                        ),
+                        async {
+                            if !folder_view {
+                                return None;
+                            }
+                            Some(if item_id.is_empty() {
+                                api::drive::root(&client, &drive_id).await
+                            } else {
+                                api::drive::item(&client, &drive_id, &item_id).await
+                            })
+                        },
+                    )
+                    .await;
+                    let mut items = items?;
+                    let here = match here {
+                        Some(Ok(h)) => Some(h),
+                        // Filter by needs the folder's place.
+                        Some(Err(e)) if !filters.is_empty() => return Err(e),
+                        Some(Err(e)) => {
+                            tracing::warn!("OneDrive folder: {e:#}");
+                            None
+                        }
+                        None => None,
+                    };
+                    if let Some(h) = &here {
+                        let (site, list, path) = api::list_rows::place_of(h, item_id.is_empty());
+                        let me = client.user_principal_name().unwrap_or_default();
+                        let (found, got) = futures::future::join(
+                            // The shortcuts Add shortcut made (Graph's
+                            // children leave them out; Teams' list
+                            // shows them).
+                            api::drive_speed::timed(
+                                "folder:shortcuts",
+                                |r: &anyhow::Result<Vec<api::drive::DriveItem>>| {
+                                    r.as_ref().map_or(0, Vec::len)
+                                },
+                                api::list_rows::shortcuts(&site, &list, &path),
+                            ),
+                            api::drive_speed::timed(
+                                "folder:rows",
+                                |r: &anyhow::Result<
+                                    std::collections::HashMap<String, api::list_rows::RowInfo>,
+                                >| {
+                                    r.as_ref().map_or(0, |m| m.len())
+                                },
+                                api::list_rows::folder_filtered(&site, &list, &path, &me, &filters),
+                            ),
+                        )
+                        .await;
+                        match found {
+                            Ok(found) => {
+                                for it in found {
+                                    if !items.iter().any(|x| x.name == it.name) {
+                                        items.push(it);
+                                    }
+                                }
+                                items.sort_by(|a, b| {
+                                    b.is_folder.cmp(&a.is_folder).then_with(|| {
+                                        a.name.to_lowercase().cmp(&b.name.to_lowercase())
+                                    })
+                                });
+                            }
+                            Err(e) => tracing::warn!("OneDrive shortcuts: {e:#}"),
+                        }
+                        if filters.is_empty() {
+                            rows = got.unwrap_or_else(|e| {
+                                tracing::warn!("OneDrive rows: {e:#}");
+                                Default::default()
+                            });
+                        } else {
+                            // Filter by: only the rows SharePoint gives
+                            // back.
+                            rows = got?;
+                            items.retain(|it| rows.contains_key(&it.sp_item.to_ascii_lowercase()));
+                        }
+                    }
+                    out["items"] = json!(items);
+                    if !item_id.is_empty()
+                        && let Some(h) = here
+                    {
+                        out["here"] = json!(h);
+                    }
+                }
+            }
+            out["filters"] = json!(filters);
+            if let Some(items) = out.get("items").cloned() {
+                let now = teams_cli::clock::local_now();
+                let items: Vec<api::drive::DriveItem> =
+                    serde_json::from_value(items).unwrap_or_default();
+                out["items"] = json!(
+                    items
+                        .iter()
+                        .map(|it| api::list_rows::decorate(
+                            it,
+                            rows.get(&it.sp_item.to_ascii_lowercase()),
+                            &now
+                        ))
+                        .collect::<Vec<_>>()
+                );
+            }
+            // Home's rows come worded already.
+            if let Some(rows) = out.as_object_mut().and_then(|o| o.remove("rows")) {
+                out["items"] = rows;
+            }
+            anyhow::Ok(out)
+        },
+        async {
+            if !favorites_wanted {
+                return None;
+            }
+            Some(
+                api::drive_speed::timed(
+                    "load:favorite_ids",
+                    |r: &anyhow::Result<Vec<String>>| r.as_ref().map_or(0, Vec::len),
+                    api::drive::favorite_ids(&client),
+                )
+                .await,
+            )
+        },
+    )
+    .await;
+    let mut out = out?;
+    if out.get("items").is_some() {
+        out["favorite_ids"] = json!(
+            favorites
+                .and_then(|r| r.map_err(|e| tracing::warn!("Favorites: {e:#}")).ok())
+                .unwrap_or_default()
+        );
+    }
+    anyhow::Ok(out)
+}
+
 /// OneDrive's kept listings (TASK-0470): the last answer for each of the
 /// 40 places opened last, shown at once when you go back to one.
 fn drive_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
     static KEPT: std::sync::Mutex<api::drive_speed::Kept> =
         std::sync::Mutex::new(api::drive_speed::Kept::new(40));
     &KEPT
+}
+
+/// Forget every kept listing: something changed that they may show.
+fn forget_kept_listings() {
+    drive_kept().lock().unwrap().clear();
+    channel_files_kept().lock().unwrap().clear();
 }
 
 /// Channel files' kept listings (TASK-0470), as [`drive_kept`].
@@ -16510,11 +16786,12 @@ impl qobject::Backend {
                 })
             }
             .await;
-            api::drive_speed::timing(
-                &format!("share:{}", op.rsplit(':').next().unwrap_or_default()),
-                started,
-                usize::from(result.is_ok()),
-            );
+            let share_op = op.rsplit(':').next().unwrap_or_default();
+            api::drive_speed::timing(&format!("share:{share_op}"), started, usize::from(result.is_ok()));
+            // (Sharing shows in the lists' Sharing column.)
+            if !matches!(share_op, "info" | "people" | "recipients" | "access" | "frpeople") {
+                forget_kept_listings();
+            }
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
@@ -33634,7 +33911,11 @@ impl qobject::Backend {
         // H7c; channel_files_place).
         let key = json!([self.rust().my_mri, team, channel, drive, item]).to_string();
         self.as_mut().rust_mut().channel_files_place = key.clone();
-        let shown = channel_files_kept().lock().unwrap().get(&key);
+        let kept = channel_files_kept().lock().unwrap().get(&key);
+        let fresh = kept
+            .as_ref()
+            .is_some_and(|(_, age)| *age < api::drive_speed::KEPT_FRESH);
+        let shown = kept.map(|(text, _)| text);
         match &shown {
             Some(text) => {
                 // (The same text again wouldn't tell the tab: it starts
@@ -33646,6 +33927,10 @@ impl qobject::Backend {
                     .set_channel_files_json(QString::from(text.as_str()));
             }
             None => self.as_mut().set_channel_files_busy(true),
+        }
+        if fresh {
+            self.as_mut().set_channel_files_busy(false);
+            return;
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -33717,6 +34002,8 @@ impl qobject::Backend {
             item_id.to_string(),
             arg.to_string(),
         );
+        // (Kept listings may show what changes.)
+        channel_files_kept().lock().unwrap().clear();
         self.as_mut().set_channel_files_busy(true);
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -33991,6 +34278,40 @@ impl qobject::Backend {
         self.drive_load_from(view, drive_id, item_id, true);
     }
 
+    pub fn drive_prefetch(self: Pin<&mut Self>, drive_id: &QString, item_id: &QString) {
+        let (drive_id, item_id) = (drive_id.to_string(), item_id.to_string());
+        // (The key drive_load looks for: a folder opened starts without
+        // column filters.)
+        let no_filters: Vec<api::list_rows::ColumnFilter> = Vec::new();
+        let key = json!([self.rust().my_mri, "folder", drive_id, item_id, no_filters]).to_string();
+        if drive_kept()
+            .lock()
+            .unwrap()
+            .get(&key)
+            .is_some_and(|(_, age)| age < api::drive_speed::KEPT_FRESH)
+        {
+            return;
+        }
+        // One at a time: a pointer sweeping over rows lists none of them
+        // twice and doesn't crowd out what you open.
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        runtime().spawn(async move {
+            let started = std::time::Instant::now();
+            if let Ok(v) = drive_place("folder", &drive_id, &item_id, &no_filters).await {
+                api::drive_speed::timing(
+                    "prefetch:folder",
+                    started,
+                    v["items"].as_array().map_or(0, Vec::len),
+                );
+                drive_kept().lock().unwrap().put(&key, &v.to_string());
+            }
+            RUNNING.store(false, Ordering::SeqCst);
+        });
+    }
+
     /// [`drive_load`]; `kept`: show the place's kept listing at once while
     /// it loads again, as Teams' OneDrive does (not after a change, which
     /// must show the change).
@@ -34020,298 +34341,26 @@ impl qobject::Backend {
         // The listing kept for this place and its filters, shown at once
         // while it loads again (TASK-0470).
         let key = json!([self.rust().my_mri, view, drive_id, item_id, filters]).to_string();
-        let shown = if kept {
-            drive_kept().lock().unwrap().get(&key)
-        } else {
-            None
+        let (shown, age) = match kept
+            .then(|| drive_kept().lock().unwrap().get(&key))
+            .flatten()
+        {
+            Some((text, age)) => (Some(text), Some(age)),
+            None => (None, None),
         };
         if let Some(text) = &shown {
             self.as_mut().set_drive_busy(false);
             self.as_mut().set_drive_json(QString::from(text.as_str()));
+            // Kept a moment ago (prefetched on hover, or asked twice):
+            // nothing to ask again.
+            if age.is_some_and(|a| a < api::drive_speed::KEPT_FRESH) {
+                return;
+            }
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let started = std::time::Instant::now();
-            let result = async {
-                let client = TeamsClient::new().await?;
-                // Which items are favorites (the menu's Add to / Remove
-                // from favorites), alongside the rest.
-                let favorites_wanted = !matches!(view.as_str(), "libraries" | "recycle" | "people");
-                let (out, favorites) = futures::future::join(
-                    async {
-                        let mut out =
-                            json!({ "view": view, "drive_id": drive_id, "item_id": item_id });
-                        // Teams' columns from SharePoint's rows (friendly Modified,
-                        // Sharing, the "new" mark, Activity) for a folder.
-                        let mut rows: std::collections::HashMap<String, api::list_rows::RowInfo> =
-                            Default::default();
-                        match view.as_str() {
-                            // Home: Opened, Owner and Activity from the recent
-                            // files service.
-                            // Home's For you cards (OneDrive's recommendations;
-                            // without them Home still lists Recent), each person
-                            // with their Teams id for the picture.
-                            "recent" => {
-                                let now = teams_cli::clock::local_now();
-                                let (recent, cards) = tokio::join!(
-                                    api::drive::recent(&client),
-                                    api::recommended::load(&client)
-                                );
-                                out["rows"] = json!(
-                                    recent?
-                                        .iter()
-                                        .map(|(r, it)| api::recent_files::home_row(r, it, &now))
-                                        .collect::<Vec<_>>()
-                                );
-                                let cards = cards.unwrap_or_else(|e| {
-                                    tracing::warn!("For you: {}", short_error(&e));
-                                    Vec::new()
-                                });
-                                let upns: Vec<String> = cards
-                                    .iter()
-                                    .map(|c| c.actor_upn.clone())
-                                    .filter(|u| !u.is_empty())
-                                    .collect();
-                                let ids = api::sharing::object_ids(&client, &upns).await;
-                                out["for_you"] = json!(
-                                    cards
-                                        .iter()
-                                        .map(|c| {
-                                            let mut v = json!(c);
-                                            v["actor_id"] = json!(
-                                                ids.get(&c.actor_upn.to_ascii_lowercase())
-                                                    .cloned()
-                                                    .unwrap_or_default()
-                                            );
-                                            v["time_text"] = json!(
-                                                teams_cli::clock::parse_instant(&c.time)
-                                                    .map(|t| api::recent_files::activity_day(
-                                                        &teams_cli::clock::local(t),
-                                                        &now
-                                                    ))
-                                                    .unwrap_or_default()
-                                            );
-                                            v["item"] = json!(api::drive::DriveItem {
-                                                id: c.item_id.clone(),
-                                                drive_id: c.drive_id.clone(),
-                                                name: c.file_name.clone(),
-                                                kind: c.kind.clone(),
-                                                web_url: c.url.clone(),
-                                                sp_site: c.site_url.clone(),
-                                                sp_list: c.list_id.clone(),
-                                                sp_item: c.unique_id.clone(),
-                                                ..Default::default()
-                                            });
-                                            v
-                                        })
-                                        .collect::<Vec<_>>()
-                                );
-                            }
-                            // Shared ▸ With you: Date shared, Shared by and
-                            // Activity from the recent files service; the files you
-                            // hid come along for its Hidden filter.
-                            "shared" => {
-                                let now = teams_cli::clock::local_now();
-                                let (rows, hidden) =
-                                    api::shared_files::with_you_and_hidden(&client).await?;
-                                out["rows"] = json!(
-                                    rows.iter()
-                                        .map(|(f, it)| api::shared_files::row(f, it, &now))
-                                        .chain(hidden.iter().map(|(f, it)| {
-                                            let mut v = api::shared_files::row(f, it, &now);
-                                            v["hidden"] = json!(true);
-                                            v
-                                        }))
-                                        .collect::<Vec<_>>()
-                                );
-                            }
-                            // Shared ▸ By you: Name and Modified by.
-                            "shared_by_you" => {
-                                let now = teams_cli::clock::local_now();
-                                out["rows"] = json!(
-                                    api::shared_files::by_you_rows(&client)
-                                        .await?
-                                        .iter()
-                                        .map(|(r, it)| api::shared_files::by_you_row(r, it, &now))
-                                        .collect::<Vec<_>>()
-                                );
-                            }
-                            "libraries" => {
-                                out["libraries"] = json!(api::drive::libraries(&client).await?)
-                            }
-                            "favorites" => {
-                                out["items"] = json!(api::drive::favorites(&client).await?)
-                            }
-                            "media" => out["items"] = json!(api::drive::media(&client).await?),
-                            "meetings" => {
-                                out["items"] = json!(api::drive::meetings(&client).await?)
-                            }
-                            "recycle" => {
-                                out["deleted"] = json!(api::drive::recycle_bin(&client).await?)
-                            }
-                            // Browse files by People: each person's row files and
-                            // page, worded as Shared's rows.
-                            "people" => {
-                                out["people"] = json!(api::drive::by_people(&client).await?)
-                            }
-                            _ => {
-                                // The folder itself (its SharePoint place; in a
-                                // subfolder also Teams' bar, which offers its Share,
-                                // Copy link, Download and Open in OneDrive when
-                                // nothing is selected) and its children at once,
-                                // then its shortcuts and SharePoint's rows at once
-                                // from that place (TASK-0470: six requests one
-                                // after another before).
-                                let folder_view = view == "folder";
-                                let (items, here) = futures::future::join(
-                                    api::drive_speed::timed(
-                                        "folder:children",
-                                        |r: &anyhow::Result<Vec<api::drive::DriveItem>>| {
-                                            r.as_ref().map_or(0, Vec::len)
-                                        },
-                                        api::drive::children(&client, &drive_id, &item_id),
-                                    ),
-                                    async {
-                                        if !folder_view {
-                                            return None;
-                                        }
-                                        Some(if item_id.is_empty() {
-                                            api::drive::root(&client, &drive_id).await
-                                        } else {
-                                            api::drive::item(&client, &drive_id, &item_id).await
-                                        })
-                                    },
-                                )
-                                .await;
-                                let mut items = items?;
-                                let here = match here {
-                                    Some(Ok(h)) => Some(h),
-                                    // Filter by needs the folder's place.
-                                    Some(Err(e)) if !filters.is_empty() => return Err(e),
-                                    Some(Err(e)) => {
-                                        tracing::warn!("OneDrive folder: {e:#}");
-                                        None
-                                    }
-                                    None => None,
-                                };
-                                if let Some(h) = &here {
-                                    let (site, list, path) =
-                                        api::list_rows::place_of(h, item_id.is_empty());
-                                    let me = client.user_principal_name().unwrap_or_default();
-                                    let (found, got) = futures::future::join(
-                                        // The shortcuts Add shortcut made (Graph's
-                                        // children leave them out; Teams' list
-                                        // shows them).
-                                        api::drive_speed::timed(
-                                            "folder:shortcuts",
-                                            |r: &anyhow::Result<Vec<api::drive::DriveItem>>| {
-                                                r.as_ref().map_or(0, Vec::len)
-                                            },
-                                            api::list_rows::shortcuts(&site, &list, &path),
-                                        ),
-                                        api::drive_speed::timed(
-                                            "folder:rows",
-                                            |r: &anyhow::Result<
-                                                std::collections::HashMap<
-                                                    String,
-                                                    api::list_rows::RowInfo,
-                                                >,
-                                            >| {
-                                                r.as_ref().map_or(0, |m| m.len())
-                                            },
-                                            api::list_rows::folder_filtered(
-                                                &site, &list, &path, &me, &filters,
-                                            ),
-                                        ),
-                                    )
-                                    .await;
-                                    match found {
-                                        Ok(found) => {
-                                            for it in found {
-                                                if !items.iter().any(|x| x.name == it.name) {
-                                                    items.push(it);
-                                                }
-                                            }
-                                            items.sort_by(|a, b| {
-                                                b.is_folder.cmp(&a.is_folder).then_with(|| {
-                                                    a.name
-                                                        .to_lowercase()
-                                                        .cmp(&b.name.to_lowercase())
-                                                })
-                                            });
-                                        }
-                                        Err(e) => tracing::warn!("OneDrive shortcuts: {e:#}"),
-                                    }
-                                    if filters.is_empty() {
-                                        rows = got.unwrap_or_else(|e| {
-                                            tracing::warn!("OneDrive rows: {e:#}");
-                                            Default::default()
-                                        });
-                                    } else {
-                                        // Filter by: only the rows SharePoint gives
-                                        // back.
-                                        rows = got?;
-                                        items.retain(|it| {
-                                            rows.contains_key(&it.sp_item.to_ascii_lowercase())
-                                        });
-                                    }
-                                }
-                                out["items"] = json!(items);
-                                if !item_id.is_empty()
-                                    && let Some(h) = here
-                                {
-                                    out["here"] = json!(h);
-                                }
-                            }
-                        }
-                        out["filters"] = json!(filters);
-                        if let Some(items) = out.get("items").cloned() {
-                            let now = teams_cli::clock::local_now();
-                            let items: Vec<api::drive::DriveItem> =
-                                serde_json::from_value(items).unwrap_or_default();
-                            out["items"] = json!(
-                                items
-                                    .iter()
-                                    .map(|it| api::list_rows::decorate(
-                                        it,
-                                        rows.get(&it.sp_item.to_ascii_lowercase()),
-                                        &now
-                                    ))
-                                    .collect::<Vec<_>>()
-                            );
-                        }
-                        // Home's rows come worded already.
-                        if let Some(rows) = out.as_object_mut().and_then(|o| o.remove("rows")) {
-                            out["items"] = rows;
-                        }
-                        anyhow::Ok(out)
-                    },
-                    async {
-                        if !favorites_wanted {
-                            return None;
-                        }
-                        Some(
-                            api::drive_speed::timed(
-                                "load:favorite_ids",
-                                |r: &anyhow::Result<Vec<String>>| r.as_ref().map_or(0, Vec::len),
-                                api::drive::favorite_ids(&client),
-                            )
-                            .await,
-                        )
-                    },
-                )
-                .await;
-                let mut out = out?;
-                if out.get("items").is_some() {
-                    out["favorite_ids"] = json!(
-                        favorites
-                            .and_then(|r| r.map_err(|e| tracing::warn!("Favorites: {e:#}")).ok())
-                            .unwrap_or_default()
-                    );
-                }
-                anyhow::Ok(out)
-            }
-            .await;
+            let result = drive_place(&view, &drive_id, &item_id, &filters).await;
             let rows = result.as_ref().map_or(0, |v| {
                 ["items", "libraries", "deleted", "people"]
                     .iter()
@@ -34679,6 +34728,7 @@ impl qobject::Backend {
                 anyhow::Ok(names.join(", "))
             }
             .await;
+            drive_kept().lock().unwrap().clear();
             let _ = qt.queue(move |mut this| match result {
                 Ok(names) => {
                     // Teams' toast for an upload done ("Uploaded <name>").
@@ -34700,6 +34750,8 @@ impl qobject::Backend {
         F: FnOnce(TeamsClient) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
     {
+        // (Kept listings may show what changes.)
+        drive_kept().lock().unwrap().clear();
         self.as_mut().set_drive_busy(true);
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -35363,6 +35415,19 @@ impl qobject::Backend {
                     .map_or(0, Vec::len)
             });
             api::drive_speed::timing(&format!("action:{kind}"), started, rows);
+            // Whatever changes files drops the kept listings, so the list
+            // that reloads after it shows the change.
+            const READS: &[&str] = &[
+                "libraries", "quick_access", "open_app", "preview", "zip", "thumb", "versions",
+                "details", "detail", "comments", "folder_details", "playlists", "picker_place",
+                "attach_suggest", "attach_recent", "attach_place", "personal_files",
+                "personal_photos", "personal_photos_new", "personal_thumb", "personal_full",
+                "personal_picker", "card_item", "attach_prepare", "picker_search", "picker_people",
+                "location_picture", "folders",
+            ];
+            if !READS.contains(&kind.as_str()) {
+                forget_kept_listings();
+            }
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {

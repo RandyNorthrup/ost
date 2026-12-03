@@ -1258,7 +1258,8 @@ Item {
                             else if (modelData.is_folder) root.openFolder(modelData.name, modelData.drive_id, modelData.id)
                             else if (modelData.web_url) backend.openFile(modelData.web_url, modelData.name, JSON.stringify(modelData))
                         }
-                        HoverHandler { id: fh }
+                        HoverHandler { id: fh; onHoveredChanged: hovered ? rowDwell.restart() : rowDwell.stop() }
+                        Timer { id: rowDwell; interval: 250; onTriggered: root.prefetch(frow.modelData) }
                         // A click selects the row alone (Ctrl adds or removes
                         // it); a double click opens it.
                         TapHandler {
@@ -1347,6 +1348,13 @@ Item {
     // winpc 2026-11-26 (TASK-0304, TASK-0320). Coordinates are OneDrive's,
     // from the list card's left edge.
 
+    /// A folder the pointer rests on is listed ahead, so it opens at once
+    /// (TASK-0470).
+    function prefetch(f) {
+        if (!f || !f.is_folder || view !== "folder") return
+        if (f.remote_id) backend.drivePrefetch(f.remote_drive_id, f.remote_id)
+        else backend.drivePrefetch(f.drive_id, f.id)
+    }
     /// Opens a row or chip's file (a folder opens in the app).
     function openSharedFile(f) {
         if (!f) return
@@ -2412,7 +2420,8 @@ Item {
             text: tile.modelData.modified_text || ""
             font.family: theme.font; font.pixelSize: 14; color: root.ink
         }
-        HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: th; cursorShape: Qt.PointingHandCursor; onHoveredChanged: hovered ? tileDwell.restart() : tileDwell.stop() }
+        Timer { id: tileDwell; interval: 250; onTriggered: root.prefetch(tile.modelData) }
         TapHandler {
             onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
             onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) backend.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))

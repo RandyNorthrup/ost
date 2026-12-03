@@ -111,8 +111,12 @@ pub async fn graph_gets(client: &TeamsClient, paths: &[String]) -> Vec<Option<Va
 /// the files differ.
 pub struct Kept {
     cap: usize,
-    entries: std::collections::VecDeque<(String, String)>,
+    entries: std::collections::VecDeque<(String, String, Instant)>,
 }
+
+/// A kept listing younger than this is shown without asking again (a
+/// prefetch on hover, or the same place asked twice in a row).
+pub const KEPT_FRESH: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A listing larger than this isn't kept (a huge folder costs more to
 /// keep than to wait for).
@@ -126,13 +130,14 @@ impl Kept {
         }
     }
 
-    /// The listing kept for `key` (now the most recently used).
-    pub fn get(&mut self, key: &str) -> Option<String> {
-        let i = self.entries.iter().position(|(k, _)| k == key)?;
+    /// The listing kept for `key` (now the most recently used) and how
+    /// old it is.
+    pub fn get(&mut self, key: &str) -> Option<(String, std::time::Duration)> {
+        let i = self.entries.iter().position(|(k, _, _)| k == key)?;
         let e = self.entries.remove(i)?;
-        let text = e.1.clone();
+        let got = (e.1.clone(), e.2.elapsed());
         self.entries.push_back(e);
-        Some(text)
+        Some(got)
     }
 
     /// Keep `text` for `key`, dropping the least recently used beyond the
@@ -142,14 +147,20 @@ impl Kept {
         if text.len() > KEPT_MAX_BYTES || self.cap == 0 {
             return;
         }
-        self.entries.push_back((key.to_string(), text.to_string()));
+        self.entries
+            .push_back((key.to_string(), text.to_string(), Instant::now()));
         while self.entries.len() > self.cap {
             self.entries.pop_front();
         }
     }
 
     pub fn forget(&mut self, key: &str) {
-        self.entries.retain(|(k, _)| k != key);
+        self.entries.retain(|(k, _, _)| k != key);
+    }
+
+    /// Forget them all (after a change, which other places may show).
+    pub fn clear(&mut self) {
+        self.entries.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -254,21 +265,23 @@ mod tests {
     #[test]
     fn kept_listings_drop_the_least_recently_used() {
         let mut k = Kept::new(2);
+        let text = |k: &mut Kept, key: &str| k.get(key).map(|(t, _)| t);
         k.put("a", "A");
         k.put("b", "B");
-        assert_eq!(k.get("a").as_deref(), Some("A"));
+        assert_eq!(text(&mut k, "a").as_deref(), Some("A"));
         // "b" is now the least recently used.
         k.put("c", "C");
-        assert_eq!(k.get("b"), None);
-        assert_eq!(k.get("a").as_deref(), Some("A"));
-        assert_eq!(k.get("c").as_deref(), Some("C"));
+        assert_eq!(text(&mut k, "b"), None);
+        assert_eq!(text(&mut k, "a").as_deref(), Some("A"));
+        assert_eq!(text(&mut k, "c").as_deref(), Some("C"));
         k.put("a", "A2");
-        assert_eq!(k.get("a").as_deref(), Some("A2"));
+        assert_eq!(text(&mut k, "a").as_deref(), Some("A2"));
+        assert!(k.get("a").unwrap().1 < KEPT_FRESH, "just kept");
         assert_eq!(k.len(), 2);
         k.forget("a");
-        assert_eq!(k.get("a"), None);
+        assert_eq!(text(&mut k, "a"), None);
         k.put("big", &"x".repeat(KEPT_MAX_BYTES + 1));
-        assert_eq!(k.get("big"), None, "too large to keep");
+        assert_eq!(text(&mut k, "big"), None, "too large to keep");
     }
 
     #[test]
