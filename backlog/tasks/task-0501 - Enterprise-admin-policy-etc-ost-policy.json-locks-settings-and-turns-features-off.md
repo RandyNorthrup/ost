@@ -3,11 +3,11 @@ id: TASK-0501
 title: >-
   Enterprise admin policy: /etc/ost/policy.json locks settings and turns
   features off
-status: In Progress
+status: Done
 assignee:
   - '@claude-q27'
 created_date: '2026-12-03T12:38:00Z'
-updated_date: '2026-12-03T14:07:00Z'
+updated_date: '2026-12-03T14:50:00Z'
 labels:
   - security
   - enterprise
@@ -84,3 +84,51 @@ Built on origin/main 2dc59b7f. Nothing of this existed before (rg for policy.jso
 - Personal sign-in: a throwaway profile (own XDG dirs, OST_NO_KEYRING, profile q27pers) signed in as OST Personal 2 through Microsoft's page (email code to ost-test2): log "browser sign-in complete" then "sign-in refused by the organization's policy"; nothing loaded (no "overview loaded"), no tokens left in its config, and the sign-in screen says "Your organization doesn't allow personal accounts in this app. Sign in with your work or school account." OST Personal 1's code couldn't be sent by Microsoft ("We couldn't send the code"), so Personal 2 was used. Throwaway folders removed afterwards.
 - Fixed from the live check: the policy's download folder fell back to ~/Downloads when it didn't exist yet; it's made now. Managed rows under check boxes and radios line up with their labels.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST now has an enterprise admin policy. Administrators can lock settings and turn features off for every user of a machine. Before this, every setting was per user, and the update check, Better Together and Teams Rooms proximity had no off switch at all.
+
+What changed:
+- **Policy file:** `teams_cli::policy` (src/policy.rs) reads `/etc/ost/policy.json` once at start.
+  - The Flatpak reads `/app/etc/ost/policy.json`, through the new unmanaged extension point `io.github.RandyNorthrup.ost.Policy`, because Flatpak reserves `/etc`. Its fallback is `/run/host/etc/ost/policy.json`.
+  - The schema is versioned (1). Unknown and wrongly typed keys are ignored with a warning. Test builds only can point elsewhere with `OST_POLICY_FILE`.
+- **Settings precedence:** policy values override desktop.json at read time (`with_settings`).
+  - `update_settings` refuses changes to locked keys, and so do `set_setting` and `change_setting` (account settings: `controllerConnectedServicesEnabled`, the Copilot app switch).
+- **Features off:** these don't run at all:
+  - the update check (`api::updates::check`) and Better Together (not registered with Trouter);
+  - Teams Rooms proximity, the room remote and room audio;
+  - Copilot and AI features;
+  - GIFs and GIF search from Giphy, and link previews;
+  - feedback, call quality surveys and View Diagnostic Data.
+- **Apps:** allow and block lists by app ID apply to the app bar, tabs, adding apps and tabs, the app host (core apps exempt), link unfurling and card bot invokes.
+- **Devices:** cameras and microphones are restricted by name, in both listing and opening.
+- **Other locked settings:** the log level ceiling, Extended diagnostics, where files and links open, the download folder (created when missing; no fallback to another folder) and auto-start (applied at each start).
+- **Sign-in:** personal accounts and work accounts from tenants not on the list are signed out before anything loads, and the sign-in screen says why.
+- **Settings UI:** a locked control is disabled, with a lock and "Managed by your organization" under it. This follows Teams 26304's settings app and its locked meeting options.
+- **`ost-desktop --print-policy`** shows what's in force.
+- **Docs:** hardening.md has an "Admin policy" section with the schema, an example (`docs/security/policy.example.json`), the Flatpak placement and the limits. The threat model and CHANGELOG are updated.
+- **Roster:** only `28:` bots can now be hidden from People and the stage. Before, a person could hide by setting their own endpoint metadata.
+
+Research is in the notes:
+- **Recording consent:** OST has no explicit consent prompt and no "recording has started" notice, unlike Teams with `ExplicitRecordingConsent`. A follow-up task is needed.
+- **Roster self-hiding:** fixed (see above).
+
+Tests:
+- The teams-cli policy tests and the update-check no-network test (a counting proxy).
+- The roster self-hiding test.
+- Desktop settings tests: precedence, write rejection, account locks, and the tenant and personal-account refusal.
+- The `--print-policy` argument test.
+
+Live check on linuxlt (harness build):
+- Settings pages show the locked rows, and About says updates are managed.
+- No update request was made; the camera list was empty.
+- OST Personal 2's sign-in was refused.
+
+Not verified:
+- The Flatpak extension path in a real Flatpak build.
+- Better Together's registrar transport on the wire; this relies on the code path.
+
+PR #194.
+<!-- SECTION:FINAL_SUMMARY:END -->
