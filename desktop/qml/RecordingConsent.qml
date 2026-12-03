@@ -162,6 +162,20 @@ Item {
                     color: modelData.primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill)
                                              : (btnHover.hovered ? theme.menuHover : theme.surface)
                     border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
+                    function activate() { dlg.close(); if (btn.modelData.primary) dlg.confirmed(); else dlg.cancelled() }
+                    // Keyboard: Tab between No and Yes, Enter or Space
+                    // answers; the focused one shows Fluent's focus ring.
+                    activeFocusOnTab: true
+                    focus: modelData.primary
+                    Keys.onReturnPressed: activate()
+                    Keys.onEnterPressed: activate()
+                    Keys.onSpacePressed: activate()
+                    Rectangle {
+                        visible: btn.activeFocus
+                        anchors.fill: parent; anchors.margins: -2
+                        radius: 6; color: "transparent"
+                        border.width: 2; border.color: theme.text
+                    }
                     Text {
                         id: btnText
                         anchors.centerIn: parent
@@ -171,9 +185,11 @@ Item {
                         color: theme.onFill(btn, btn.modelData.primary ? theme.textOnBrand : theme.text)
                     }
                     HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { dlg.close(); if (btn.modelData.primary) dlg.confirmed(); else dlg.cancelled() } }
+                    TapHandler { onTapped: btn.activate() }
                     Accessible.role: Accessible.Button
                     Accessible.name: btn.modelData.name
+                    Accessible.focusable: true
+                    Accessible.onPressAction: btn.activate()
                 }
             }
         }
