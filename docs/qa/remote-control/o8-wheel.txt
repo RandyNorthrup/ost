@@ -1,0 +1,12 @@
+O8: wheel on the KDE Plasma 6.6 sharer (linuxlt), the probe's text view, 2026-12-03 (UTC).
+
+Baseline, a real wheel (uinput REL_WHEEL with hi-res 120): 3 clicks down scroll 12 lines; 6 clicks, 24 lines.
+Before the fix, OST played a notch as NotifyPointerAxisDiscrete(1): 3 notches from the controller moved 1 line.
+KDE's portal called directly (python, a fresh RemoteDesktop session), 3 events each:
+  NotifyPointerAxisDiscrete(+1)  -> about a third of a line each (1 line for 3)
+  NotifyPointerAxisDiscrete(-1)  -> 1 line up for 3
+  NotifyPointerAxis(dy=-15)      -> 18 lines down (top line 24 -> 42)
+  NotifyPointerAxis(dy=+15)      -> 18 lines up   (42 -> 24)
+  NotifyPointerAxis(dy=-10)      -> 12 lines down (23 -> 35), the same as 3 real wheel clicks
+Final build, end to end: the OST controller (testpc1, WSLg) sent 3 notches up; the sharer received
+  bytes=[1, 1, 194, 20, 192, 70, 120] three times (wheel +120) and the text scrolled 12 lines up (top line 35 -> 23).
