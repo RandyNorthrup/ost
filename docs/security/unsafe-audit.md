@@ -118,6 +118,11 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
   - clang compiles every C and C++ file the build compiles with `-fsanitize=address,undefined`. That includes the desktop's glue, cxx and cxx-qt's bridges, and `apm.cpp`.
   - `vptr` is left out because its runtime is not in rustc's ASan runtime.
   - Leak detection is off: Qt and the system libraries keep one-time allocations, and Miri covers the Rust side's leaks. Qt itself is not instrumented.
+  - Two kinds of test are skipped under ASan:
+    - **`ka_sandbox`:** the sandbox child caps its data size and forbids most system calls, so ASan's shadow memory and runtime can't start inside it, and it aborts.
+    - **SVG time bound:** the renderer's 2-second limit doesn't hold at ASan's speed.
+
+    Plain CI still runs both.
 - **`miri`:**
   - The engine's pure-Rust protocol and text modules: `calling::srtp`, `sdp_compress`, `twcc`, `rtp`, `rtcp`, `datapacket`, and `text`.
   - The desktop's `link_gate`.
