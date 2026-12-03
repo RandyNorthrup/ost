@@ -97,6 +97,7 @@ Item {
     // Escape with a modifier still runs its shortcut (Teams' Shift+Esc;
     // Ctrl+Esc here, which nothing else uses) and closes the menu.
     property int ctrlEscShortcuts: 0
+    property var heightBefore: [true, 0]
     Shortcut { sequence: "Ctrl+Esc"; onActivated: root.ctrlEscShortcuts++ }
 
     Timer {
@@ -104,8 +105,16 @@ Item {
         onTriggered: {
             const w = root.win, s = root.step++, sub = menu.subMenu
             const k = key => t.keyClick(key)
-            if (s === 0) { w.requestActivate(); opener.forceActiveFocus(); menu.open() }
+            if (s === 0) {
+                // TASK-0484: a menu's rows are made when it first opens;
+                // before that its height comes from its items, and it must
+                // be the height the rows then give it (hosts place a menu
+                // by its height before opening it).
+                root.heightBefore = [menu.rowsMade, menu.implicitHeight]
+                w.requestActivate(); opener.forceActiveFocus(); menu.open()
+            }
             else if (s === 1) {
+                root.check("rows made on first open, its height as estimated before", !root.heightBefore[0] && menu.rowsMade && Math.abs(root.heightBefore[1] - menu.implicitHeight) < 0.01)
                 root.check("opens with the focus on its first row, past the heading", menu.opened && root.at(menu, 1) && w.activeFocusItem && menu.owns(w.activeFocusItem))
                 root.check("no outline after a pointer open", !menu.focusRing)
                 k(Qt.Key_Down)
