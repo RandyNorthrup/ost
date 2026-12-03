@@ -5161,7 +5161,7 @@ async fn save_post_edit(
         cross_post_request(
             client,
             reqwest::Method::PUT,
-            &format!("users/me/crossposts/{}", encode_component(&cross_id)),
+            &format!("users/me/crossposts/{}", encode_component(cross_id)),
             &serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
                                  "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false }),
         )
