@@ -2660,6 +2660,7 @@ Rectangle {
         }
         list.rowsSynced()
     }
+    ListView {
         id: list
         visible: root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
         onCountChanged: root.land()
