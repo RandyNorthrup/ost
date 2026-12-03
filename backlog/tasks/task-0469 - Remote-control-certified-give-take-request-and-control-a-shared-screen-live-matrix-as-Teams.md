@@ -3,11 +3,11 @@ id: TASK-0469
 title: >-
   Remote control certified: give, take, request and control a shared screen,
   live matrix as Teams
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T04:26:00Z'
-updated_date: '2026-12-03T09:44:00Z'
+updated_date: '2026-12-03T10:18:00Z'
 labels:
   - calling
   - qa
@@ -28,11 +28,11 @@ This task writes the test matrix, runs every row live between test accounts in i
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A written test matrix (OST sharer with Teams and OST viewers, sharer offers first and hand-over, Teams sharer with OST controller, multi-screen and scaling, Wayland and X11 portal flow, call types, security rows, room remote) is in this task, each row with its result
-- [ ] #2 Every row was run live between test accounts in an isolated test desktop, with pass or fail and evidence (test-window screenshots or GIF plus logs); rows that could not run say why and are not marked passed
-- [ ] #3 Every bug found in the protocol, mapping, UI parity, state machine or cleanup is fixed
-- [ ] #4 Unit tests cover the key and mouse mapping and the control state machine, and a CI test drives request, give, input and take back through the media control plane against a local fake peer
-- [ ] #5 docs/qa/remote-control-certification.md has the matrix and results, environments with versions, evidence links, known limits and automated coverage
+- [x] #1 A written test matrix (OST sharer with Teams and OST viewers, sharer offers first and hand-over, Teams sharer with OST controller, multi-screen and scaling, Wayland and X11 portal flow, call types, security rows, room remote) is in this task, each row with its result
+- [x] #2 Every row was run live between test accounts in an isolated test desktop, with pass or fail and evidence (test-window screenshots or GIF plus logs); rows that could not run say why and are not marked passed
+- [x] #3 Every bug found in the protocol, mapping, UI parity, state machine or cleanup is fixed
+- [x] #4 Unit tests cover the key and mouse mapping and the control state machine, and a CI test drives request, give, input and take back through the media control plane against a local fake peer
+- [x] #5 docs/qa/remote-control-certification.md has the matrix and results, environments with versions, evidence links, known limits and automated coverage
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -76,4 +76,27 @@ Priority (coordinator, from Randy): the Windows Teams desktop sharer with an OST
 - O rows (OST Test 2 sharing linuxlt's KDE Plasma 6.6 Wayland screen, RC PROBE full screen): O1 request/give/approve, targets within 2 px, double-click, right-click, drag, typing, held key: pass; O1b Take control while Shift+K held: the injector let go of both (local typing after is lowercase, no repeat); O2 Teams controller (targets within 3 px, typing) and hand-over Teams -> OST (portal asks again): pass; O3 Deny ends control at once (fix), second grant asks again: pass; O4 share stopped, controller left, sharer frozen 20 s: pass; O5 150 %: pass (stream logical 1280x720, targets within 2 px); O5b multi-monitor and O6 X11 not runnable here; O8 wheel on KDE was 1/12 of a real wheel (fixed, see below).
 - KDE portal scroll measured with a direct D-Bus client: NotifyPointerAxisDiscrete(1) moves a fraction of a line; NotifyPointerAxis(dy=-15) x3 = 18 lines down, (dy=-10) x3 = 12 lines down = a real wheel's 3 clicks; positive dy scrolls up. OST now sends dy=-10 per notch on KDE.
 - Follow-up filed: TASK-0478 (1:1 call with Teams desktop on the LAN: DTLS timeout, no share, Leave fails).
+
+- Seen on the way, filed: TASK-0481 (a second call ringing out during the meeting replaced the meeting window with Call ended).
+- Cleanup: test meeting deleted; OST instances, probes, UIA agents and clock server stopped by pid; virtual mic unloaded; temporary firewall rules, the German keyboard and display scaling restored; nftables (testpc1 WSL) and qml-qt6 (linuxlt) removed; no files left in C:\Users\Technician\rc, ~/rc, ~/rc-ost.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Remote control is certified against Teams desktop: the full matrix ran live between test accounts, the bugs it found are fixed, and the report is docs/qa/remote-control-certification.md (evidence in docs/qa/remote-control/).
+
+Results:
+- Windows 11 Teams desktop sharing, OST controlling (primary): request/give/take back, give without a request, typing (US and a German sharer), shortcuts, corners and centre at 100/125/150 % and on a second monitor, double/right-click, drag, wheel, held keys, window and screen shares, Take back / Stop control, network drop on either side, share or meeting ending mid-control, hand-over, lobby: pass. Same scripts through Teams desktop as the controller: same results, same latency (click 159 vs 164 ms, key 52 vs 54 ms); OST is better on drag releases, sideways scroll and Unicode (no NULs).
+- OST sharing (KDE Plasma 6.6 Wayland): Teams and OST controllers, portal Deny and re-grant, take back with held keys (released), hand-over, share stop / leave / freeze mid-control, 150 %: pass.
+- Not runnable here: 1:1 call (TASK-0478), more than one monitor on the OST sharer, X11, Windows 10 (extra only); room remote N/A.
+
+Fixes:
+- Sharer: portal refusal ends control; input that came during the portal dialog isn't replayed; held-key repeats left to the desktop; positions clamped; KDE wheel notch = a real wheel click (was 1/12).
+- Viewer: one notch per wheel click (Teams), no sideways-as-vertical; release off the picture sent; focus loss releases held keys (Teams' sync); OST shortcuts don't fire while controlling; letters follow the layout like Windows' keyCode.
+- Both: data channel loss ends control; a viewer leaving mid-control tells the sharer; the hourly Trouter rotation waits during a call (it had cut the call off from its roster and lobby).
+
+Tests: screen_control state machine and mapping tests; a CI test driving request, give, input, forged messages and input, take back and channel loss through two media control planes and a fake media processor; desktop blur test; Trouter rotation test.
+
+Follow-ups: TASK-0478 (1:1 call media), TASK-0481 (second call during a meeting).
+<!-- SECTION:FINAL_SUMMARY:END -->

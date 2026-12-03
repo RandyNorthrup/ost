@@ -102,7 +102,7 @@ now fully available to tests; no other person's work was on it.
 | O5b | More than one monitor on the OST sharer | **Not run**: linuxlt has one monitor. KDE's "Share virtual screen" makes a screen inside a window, which the RemoteDesktop session doesn't target (see Known limits) | — |
 | O6 | X11 | **Not run**: no X11 session with a RemoteDesktop portal was available (linuxlt runs Plasma on Wayland; the test PCs' WSLg has no portal backend). OST's injector only uses the portal, so on X11 it works where the desktop's portal offers RemoteDesktop (GNOME and KDE do on X11) | — |
 | O7 | OST sharing a **window** | As designed: a window share answers AvailableNack SharerControlDisabled (no Take control for viewers), since Wayland gives no window position | spec |
-| O8 | Wheel on the KDE sharer | **Fixed (B3)**. Before: three notches from either controller scrolled one line (a real wheel: twelve). KDE's portal measured directly: `NotifyPointerAxis(dy = -10)` three times scrolls twelve lines down, exactly a real wheel's three clicks; `NotifyPointerAxisDiscrete` moves a fraction of a line. OST now plays a notch on KDE as `dy = -10` (`__O8__`) | o-probe.txt |
+| O8 | Wheel on the KDE sharer | **Fixed (B3)**. Before: three notches from either controller scrolled one line (a real wheel: twelve). KDE's portal measured directly: `NotifyPointerAxis(dy = -10)` three times scrolls twelve lines down, exactly a real wheel's three clicks; `NotifyPointerAxisDiscrete` moves a fraction of a line. OST now plays a notch on KDE as `dy = -10` (`inject::KDE_WHEEL_CLICK`). End to end on the final build: three notches up from the OST controller arrived as three wheel events and scrolled twelve lines, as three clicks of a real wheel do | o8-wheel.txt |
 
 ### S. Security
 
@@ -147,6 +147,7 @@ Each is fixed in this branch and covered by a test where it can be.
 - **OST as the sharer controls the screen the RemoteDesktop dialog gives it**: on KDE that is the session's screen; with more than one monitor (or KDE's "virtual screen" share) the shared screen and the controlled one can differ. Only a screen can be controlled; a window share answers AvailableNack SharerControlDisabled (Wayland gives no window position).
 - **Teams shows no request alert while it shares a whole screen** (its Presenting status): give control from its toolbar there.
 - **1:1 calls**: not certified (TASK-0478: the call to Teams desktop on the LAN had no media).
+- **A second call ringing out during a meeting** replaced the meeting window with "Call ended" (the meeting went on unseen): TASK-0481. It isn't remote control, but it takes the Take control button away until OST restarts.
 - **A Trouter reconnect forced by the network** (not the hourly rotation) during a call still moves the session to a new address; Teams desktop re-registers its call callbacks then, OST doesn't yet.
 
 ## Automated coverage

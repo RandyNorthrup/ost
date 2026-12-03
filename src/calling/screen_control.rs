@@ -1772,14 +1772,15 @@ mod tests {
 
     #[test]
     fn wheel_notches_scroll_like_a_wheel_click() {
-        use inject::{Scroll, WHEEL_CLICK_AXIS, scroll};
-        // Teams: +120 is a notch up; the portal scrolls down for positive.
+        use inject::{KDE_WHEEL_CLICK, Scroll, scroll};
+        // Teams: +120 is a notch up; discrete steps go down for positive.
         assert_eq!(scroll(120, "GNOME"), Some(Scroll::Discrete(-1)));
         assert_eq!(scroll(-120, "GNOME"), Some(Scroll::Discrete(1)));
-        assert_eq!(scroll(-120, "KDE"), Some(Scroll::Smooth(WHEEL_CLICK_AXIS)));
+        // KDE: a notch down is a wheel click's smooth scroll down.
+        assert_eq!(scroll(-120, "KDE"), Some(Scroll::Smooth(KDE_WHEEL_CLICK)));
         assert_eq!(
             scroll(120, "ubuntu:KDE"),
-            Some(Scroll::Smooth(-WHEEL_CLICK_AXIS))
+            Some(Scroll::Smooth(-KDE_WHEEL_CLICK))
         );
         assert_eq!(scroll(0, "KDE"), None, "no notch, nothing played");
     }
