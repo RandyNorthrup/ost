@@ -87,7 +87,8 @@ impl<T: Clone> TokenCache<T> {
             .map(|secs| Entry {
                 value: value.clone(),
                 // (from when it was asked for: it can't last longer)
-                until: asked + Duration::from_secs(secs),
+                // (clamped and checked: the lifetime comes from the network)
+                until: super::tokens::deadline(asked, secs),
             });
         Ok((value, lifetime))
     }
@@ -190,6 +191,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(t, "token-2");
+    }
+
+    /// M6: a lifetime from the network too large for an `Instant` is
+    /// clamped, not a panic.
+    #[tokio::test]
+    async fn a_huge_lifetime_is_kept_without_overflow() {
+        let cache = TokenCache::new();
+        let calls = AtomicUsize::new(0);
+        cache
+            .get("k", false, || minter(&calls, Some(u64::MAX)))
+            .await
+            .unwrap();
+        let (t, left) = cache
+            .get("k", false, || minter(&calls, Some(3600)))
+            .await
+            .unwrap();
+        assert_eq!(t, "token-1");
+        assert!(left.is_some_and(|l| l <= crate::auth::tokens::MAX_LIFETIME_SECS));
     }
 
     #[tokio::test]

@@ -356,7 +356,9 @@ launch (`unrecognized option`, exit status 2), takes only `--help`,
 `OST_CQF_ALWAYS`, `OST_VOICE_PROFILE_WAV` and the engine's traffic-dump
 variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`,
 `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
-which `test-harness` turns on). The harness's own QML is left out of it
+which `test-harness` turns on), and `OST_TEST_TOKEN_LIFETIME` (seconds:
+the longest any new token is taken to last, to see the tokens refresh
+across an expiry in a live check). The harness's own QML is left out of it
 altogether (`desktop/build.rs`): `HarnessScript.qml`, the only code that
 evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`), and the
 QtTest-driven checks (`KeysTest.qml` and the others). CI's "Release build

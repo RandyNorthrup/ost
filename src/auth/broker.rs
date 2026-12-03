@@ -243,6 +243,10 @@ struct Cached {
 
 static CACHE: Mutex<Option<HashMap<String, Cached>>> = Mutex::new(None);
 
+/// Bumped by [`clear`]: a token minted for the sign-in before isn't kept
+/// (TASK-0471).
+static CLEARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn cache_key(client_id: &str, origin: &str, scope: &str, claims: Option<&str>) -> String {
     format!(
         "{client_id}\n{origin}\n{scope}\n{}",
@@ -250,8 +254,9 @@ fn cache_key(client_id: &str, origin: &str, scope: &str, claims: Option<&str>) -
     )
 }
 
-/// Forget every brokered token (sign-out).
+/// Forget every brokered token (sign-out, a new sign-in).
 pub fn clear() {
+    CLEARED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Ok(mut c) = CACHE.lock() {
         *c = None;
     }
@@ -314,6 +319,7 @@ pub async fn execute(request: &str, origin: &str, trusted: bool, may_mint: bool)
                         .then(|| (e.access_token.clone(), e.id_token.clone(), left.as_secs()))
                 })
                 .flatten();
+            let generation = CLEARED.load(std::sync::atomic::Ordering::SeqCst);
             let (access, id, left) = match cached {
                 Some(t) => t,
                 None => match if force_refresh {
@@ -329,15 +335,23 @@ pub async fn execute(request: &str, origin: &str, trusted: bool, may_mint: bool)
                         .await
                 } {
                     Ok(t) => {
-                        let left = t.expires_in.unwrap_or(3600);
+                        // (clamped: the lifetime comes from the network)
+                        let left = t
+                            .expires_in
+                            .unwrap_or(3600)
+                            .min(super::tokens::MAX_LIFETIME_SECS);
                         let id = t.id_token.clone().unwrap_or_default();
-                        if let Ok(mut c) = CACHE.lock() {
+                        // Not kept when the sign-in it came from ended
+                        // meanwhile (sign-out, another account's sign-in).
+                        if let Ok(mut c) = CACHE.lock()
+                            && CLEARED.load(std::sync::atomic::Ordering::SeqCst) == generation
+                        {
                             c.get_or_insert_with(HashMap::new).insert(
                                 key,
                                 Cached {
                                     access_token: t.access_token.clone(),
                                     id_token: id.clone(),
-                                    until: Instant::now() + Duration::from_secs(left),
+                                    until: super::tokens::deadline(Instant::now(), left),
                                 },
                             );
                         }

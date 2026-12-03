@@ -22834,10 +22834,13 @@ impl qobject::Backend {
                         // A personal account's ended 24-hour session (its
                         // refresh token refused): Microsoft's sign-in page
                         // again, as Teams on the web for personal use asks.
-                        if teams_cli::auth::personal_session()
-                            && teams_cli::auth::spa::needs_renewal(&e)
+                        // A work account's too: the refused refresh signed
+                        // the profile out (TASK-0471).
+                        if teams_cli::auth::spa::needs_renewal(&e)
+                            && (teams_cli::auth::personal_session()
+                                || !teams_cli::auth::has_credentials())
                         {
-                            tracing::info!("personal account's session ended: signing in again");
+                            tracing::info!("the account's session ended: signing in again");
                             this.as_mut().set_has_credentials(false);
                             this.as_mut().begin_sign_in();
                             return;
