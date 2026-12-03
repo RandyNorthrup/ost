@@ -2673,6 +2673,9 @@ Rectangle {
             root.perfModelAt = Date.now()
         }
         list.rowsSynced()
+        // (A fresh load of a chat shown from its kept messages may change
+        // no row count: the open lands here once they are in.)
+        root.land()
     }
     ListView {
         id: list
