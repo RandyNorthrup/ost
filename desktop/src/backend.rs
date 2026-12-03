@@ -847,6 +847,9 @@ pub mod qobject {
         /// it took and a count (no content).
         #[qinvokable]
         fn perf_mark(self: &Backend, stage: &QString, took_ms: f64, count: i32);
+        /// A chat's row was clicked (the open's timing starts there).
+        #[qinvokable]
+        fn perf_click(self: &Backend);
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -13735,6 +13738,10 @@ impl qobject::Backend {
 
     pub fn perf_enabled(&self) -> bool {
         crate::open_timing::enabled()
+    }
+
+    pub fn perf_click(&self) {
+        crate::open_timing::click();
     }
 
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {

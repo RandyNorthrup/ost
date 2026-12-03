@@ -21,13 +21,35 @@ pub fn enabled() -> bool {
 
 /// A chat was picked: its open's clock starts.
 pub fn open_started() -> u64 {
+    // The open's clock starts at the click on its row when there was one
+    // just before (the chat list's handler runs first).
+    let clicked = CLICK
+        .lock()
+        .unwrap()
+        .take()
+        .filter(|t| t.elapsed().as_secs() < 5);
+    let start = clicked.unwrap_or_else(Instant::now);
     let mut open = OPEN.lock().unwrap();
     let n = open.map_or(1, |(n, _)| n + 1);
-    *open = Some((n, Instant::now()));
+    *open = Some((n, start));
     if enabled() {
-        tracing::debug!(target: TARGET, open = n, at_ms = 0.0, "open: chat picked");
+        tracing::debug!(
+            target: TARGET,
+            open = n,
+            at_ms = round(start.elapsed().as_secs_f64() * 1000.0),
+            clicked = clicked.is_some(),
+            "open: chat picked"
+        );
     }
     n
+}
+
+/// When a chat's row was last clicked (`click`).
+static CLICK: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// A chat's row was clicked: the open that follows is timed from here.
+pub fn click() {
+    *CLICK.lock().unwrap() = Some(Instant::now());
 }
 
 /// Milliseconds since the open in progress began.
