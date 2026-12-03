@@ -9,6 +9,20 @@
   sha256 = "1zn1lsafn62sz6azx6j735fh4vwwghj8cc9x91g5sx2nrg23ap9k";
 }) {}) }:
 
+let
+  # One Qt prefix with every module OST uses, so qmake (which CXX-Qt asks
+  # where Qt is) finds them all, as in a distribution's /usr.
+  qt = pkgs.qt6.env "ost-qt-${pkgs.qt6.qtbase.version}" (with pkgs.qt6; [
+    qtdeclarative
+    qtmultimedia
+    qtwebengine
+    qtwebchannel
+    qtsvg
+    qtwayland
+    qtimageformats
+    qtshadertools
+  ]);
+in
 pkgs.mkShell {
   name = "ost";
 
@@ -36,25 +50,17 @@ pkgs.mkShell {
     clang
     lld
     llvmPackages.libclang
-    qt6.qtshadertools
   ];
 
   buildInputs = with pkgs; [
-    # Qt 6 and the modules the desktop app uses
-    qt6.qtbase
-    qt6.qtdeclarative
-    qt6.qtmultimedia
-    qt6.qtwebengine
-    qt6.qtwebchannel
-    qt6.qtsvg
-    qt6.qtwayland
-    qt6.qtimageformats
+    # Qt 6 and the modules the desktop app uses (one prefix, above)
+    qt
 
     # Media and devices
     ffmpeg
     alsa-lib
     pipewire
-    opus
+    libopus
     webrtc-audio-processing_1
     dbus
     openssl
@@ -66,7 +72,7 @@ pkgs.mkShell {
   ];
 
   shellHook = ''
-    export QMAKE="${pkgs.qt6.qtbase}/bin/qmake"
+    export QMAKE="${qt}/bin/qmake"
     export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
     export BINDGEN_EXTRA_CLANG_ARGS="-I${pkgs.linuxHeaders}/include -I${pkgs.glibc.dev}/include"
   '';
