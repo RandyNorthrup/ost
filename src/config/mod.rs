@@ -1165,9 +1165,9 @@ pub fn web_wipe_marker() -> Option<PathBuf> {
 
 /// Leave the [`WEB_WIPE_MARKER`] in this config folder.
 pub fn write_web_wipe_marker_in(dir: &std::path::Path) -> std::io::Result<PathBuf> {
-    fs::create_dir_all(dir)?;
+    crate::private_fs::create_private_dir(dir)?;
     let marker = dir.join(WEB_WIPE_MARKER);
-    fs::write(&marker, b"")?;
+    crate::private_fs::write_private(&marker, b"")?;
     Ok(marker)
 }
 
