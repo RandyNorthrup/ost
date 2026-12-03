@@ -261,6 +261,9 @@ struct State {
     share: Option<i64>,
     /// Our data source id, once the processor named it.
     source_id: Option<u32>,
+    /// The call is on hold (call waiting): others' words (real-time text,
+    /// captions, sign language) aren't passed on to the call shown.
+    held: bool,
 }
 
 /// Others' video in a meeting: which source is in which slot, and the
@@ -423,6 +426,11 @@ impl MeetingVideo {
     /// Our data source id (whose real-time text is ours), once known.
     pub fn source_id(&self) -> Option<u32> {
         lock(&self.state).source_id
+    }
+
+    /// The call is held (or not): see [`State::held`].
+    pub fn set_held(&self, held: bool) {
+        lock(&self.state).held = held;
     }
 
     /// Receive this presenter's screen (their applicationsharing-video
@@ -702,6 +710,11 @@ async fn run(
                                     .store(total, std::sync::atomic::Ordering::Relaxed);
                             }
                             Incoming::Heartbeat => {}
+                            Incoming::Transcript(_) | Incoming::RealTimeText { .. } | Incoming::SignLanguage { .. }
+                                if lock(&state).held =>
+                            {
+                                tracing::debug!("a held call's words not passed on");
+                            }
                             Incoming::Transcript(v) => {
                                 tracing::debug!(payload = %v, "speech recognition");
                                 crate::event_hub::publish(
@@ -1080,6 +1093,7 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
             widths: [(2244, 450), (2031, 156)].into(),
             share: Some(17143),
             source_id: None,
+            held: false,
         };
         let r = requests(&st);
         let caps = |m: i64| (r[&m].source_id, r[&m].max_fs, r[&m].max_mbps, r[&m].max_fps);

@@ -268,6 +268,7 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     slot.waiting_restored_at = Some(std::time::Instant::now());
     // Invitations still on their way were for the second call.
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
+    let _ = qt.queue(|mut this| this.as_mut().forget_invites());
     let ui = held.ui;
     let _ = qt.queue(move |this| this.restore_held_call(ui));
     true
@@ -363,6 +364,7 @@ impl qobject::Backend {
             }
             // Invitations still on their way were for the first call.
             CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
+            let _ = qt.queue(|mut this| this.as_mut().forget_invites());
             let id = call.call_id();
             let (peer, peer_id, video) = (
                 call.caller_name(),

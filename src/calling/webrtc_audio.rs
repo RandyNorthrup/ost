@@ -1821,6 +1821,17 @@ impl WebRtcAudioSession {
     /// Put the call on hold (no audio either way) or resume it.
     pub fn set_held(&self, held: bool) {
         self.held.store(held, Ordering::Relaxed);
+        if let Some(v) = &self.meeting_video {
+            v.set_held(held);
+        }
+        if let Some(v) = self
+            .peer_data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            v.set_held(held);
+        }
     }
 
     pub fn is_held(&self) -> bool {
