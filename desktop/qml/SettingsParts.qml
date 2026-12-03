@@ -136,11 +136,13 @@ Item {
     component Managed: Item {
         id: mg
         property real trailingGap: 0
+        /// Under a check box or radio, in line with its label (28).
+        property real indent: 0
         width: parent ? parent.width : 0
         height: visible ? 24 : 0
-        FluentIcon { id: mgLock; y: 4; name: "lock-closed-16"; size: 16; color: theme.textSecondary }
+        FluentIcon { id: mgLock; x: mg.indent; y: 4; name: "lock-closed-16"; size: 16; color: theme.textSecondary }
         Text {
-            x: mgLock.width + 6; y: 4; width: mg.width - x
+            x: mgLock.x + mgLock.width + 6; y: 4; width: mg.width - x
             text: qsTr("Managed by your organization")
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
