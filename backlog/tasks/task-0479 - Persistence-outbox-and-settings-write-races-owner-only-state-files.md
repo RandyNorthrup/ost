@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q2'
 created_date: '2026-12-03T09:48:00Z'
-updated_date: '2026-12-03T10:02:00Z'
+updated_date: '2026-12-03T11:16:00Z'
 labels:
   - security
   - persistence
@@ -21,14 +21,14 @@ Review fixes (Q2): overall batch 4 (H6.1a outbox tmp race, H6.1b settings read-m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Concurrent outbox saves never leave a torn or stale outbox.json (persist mutex, unique temp file, fsync); a corrupt file is kept aside instead of being wiped
-- [ ] #2 Settings read-modify-write from the GUI thread and Tokio tasks is serialised (one mutex, plus a cross-process lock) on top of the desktop.json cache; no update is lost
-- [ ] #3 A message submitted while its conversation's queue is finishing is always sent (no lost wakeup)
-- [ ] #4 An expired or over-limit outbox entry ends in Error, so Retry works
-- [ ] #5 accounts.json and hub-pins.json read-modify-writes hold a cross-process lock; flock retries on EINTR
-- [ ] #6 Every state/config file OST writes is 0600 in a 0700 folder (outbox, ddv, downloads, chat-requests, topn-people, calling-endpoint-id, restore token); ~/.local/state/ost is 0700 at startup; no /tmp fallback without HOME
-- [ ] #7 OST_SCREENCAST_RESTORE is read through dev_env; event_form and HID control files live in a private runtime/state folder
-- [ ] #8 Unit tests cover concurrent outbox writes, two-thread settings writes, expired entry to Error, and 0600/0700 modes
+- [x] #1 Concurrent outbox saves never leave a torn or stale outbox.json (persist mutex, unique temp file, fsync); a corrupt file is kept aside instead of being wiped
+- [x] #2 Settings read-modify-write from the GUI thread and Tokio tasks is serialised (one mutex, plus a cross-process lock) on top of the desktop.json cache; no update is lost
+- [x] #3 A message submitted while its conversation's queue is finishing is always sent (no lost wakeup)
+- [x] #4 An expired or over-limit outbox entry ends in Error, so Retry works
+- [x] #5 accounts.json and hub-pins.json read-modify-writes hold a cross-process lock; flock retries on EINTR
+- [x] #6 Every state/config file OST writes is 0600 in a 0700 folder (outbox, ddv, downloads, chat-requests, topn-people, calling-endpoint-id, restore token); ~/.local/state/ost is 0700 at startup; no /tmp fallback without HOME
+- [x] #7 OST_SCREENCAST_RESTORE is read through dev_env; event_form and HID control files live in a private runtime/state folder
+- [x] #8 Unit tests cover concurrent outbox writes, two-thread settings writes, expired entry to Error, and 0600/0700 modes
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -51,4 +51,7 @@ Review fixes (Q2): overall batch 4 (H6.1a outbox tmp race, H6.1b settings read-m
 - Outbox: persist mutex around snapshot+write; unreadable file kept as outbox.json.bad; lost wakeup closed (empty check + leave running under the running lock); expired and >MAX entries -> Error.
 - Settings: update_settings(f) on top of the #171 cache (process mutex + .desktop.json.lock flock, write-through kept); every writer converted (set_setting, regional, interpreter, premium marks, update check, Better Together).
 - Audit: remaining default-mode writes are caches under ~/.cache/ost (now 0700 at start-up), user files in Downloads/autostart (intended), test-harness shots, and H-09 /tmp items (KWin script, call-test dumps) owned by the security batch 8 agent. EventsView branding crops moved from /tmp to the private capture cache.
+
+- Tests on testpc1/testpc2: cargo test --lib -- private_fs outbox config:: (46 passed); cargo test -p ost-desktop -- settings_cache draft_tests (9 passed).
+- H6.2 has no deterministic test (needs a network send); the fix is structural (one lock).
 <!-- SECTION:NOTES:END -->
