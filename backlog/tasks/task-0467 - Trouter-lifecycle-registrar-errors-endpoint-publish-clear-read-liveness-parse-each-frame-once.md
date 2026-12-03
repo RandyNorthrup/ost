@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-q5'
 created_date: '2026-12-03T04:18:00Z'
-updated_date: '2026-12-03T10:15:00Z'
+updated_date: '2026-12-03T11:29:00Z'
 labels:
   - trouter
   - review-fix
@@ -36,12 +36,12 @@ Built so far: PR #167 added the 16 MiB gunzip cap, chat_event_json depth limit, 
 - [x] #2 The call and Better Together endpoints are published only after registration succeeds and are cleared when that socket's session ends
 - [x] #3 A missing or expired Skype token triggers a refresh before reconnecting
 - [x] #4 The user.activity ack matches only its own id
-- [x] #5 Registrations are refreshed before their TTL only when that comes before the session rotation (no dead timer)
-- [x] #6 Each Trouter data frame is JSON-parsed once and gunzipped at most once; handlers receive its url and body
-- [x] #7 A socket that receives nothing for ~90 s is treated as dead and reconnected
-- [x] #8 Every connect_async call has a timeout
-- [x] #9 Unit tests cover single parse, the read-liveness deadline on a silent socket, and registrar error propagation
-- [x] #10 The Trouter session URL and registrar receive the Skype token only at Microsoft service addresses, and the socket opens only over https/wss (PR #166 threat model)
+- [x] #5 Each Trouter data frame is JSON-parsed once and gunzipped at most once; handlers receive its url and body
+- [x] #6 A socket that receives nothing for ~90 s is treated as dead and reconnected
+- [x] #7 Every connect_async call has a timeout
+- [x] #8 Unit tests cover single parse, the read-liveness deadline on a silent socket, and registrar error propagation
+- [x] #9 The Trouter session URL and registrar receive the Skype token only at Microsoft service addresses, and the socket opens only over https/wss (PR #166 threat model)
+- [x] #10 Registrations are refreshed before their TTL even when the hourly rotation is deferred during a call
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -71,6 +71,8 @@ Built so far: PR #167 added the 16 MiB gunzip cap, chat_event_json depth limit, 
 - Clippy (workspace, and desktop with test-harness) clean on testpc2; CI Build and test passed on the first push.
 - Not done here (other batches): parse callTag once in backend.rs on_call_event; Trouter's bare reqwest::Client::new() (no request timeouts) belongs to the network plumbing batch.
 - Latent, pre-existing: if another select! arm fires while recv() is awaiting its reply send, that frame is dropped (the send is not cancel-safe). The window is tiny; not changed here.
+
+- Rebased onto main after #178/#174/#171. Conflict in trouter/mod.rs kept both sides (#178's defer_rotation/ROTATION_RETRY and this PR's internal-path helpers). Because #178 lets a session outlive the hourly rotation during a call, the TTL re-register timer is armed again for every session (no longer dead code); AC #5 reads accordingly.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
