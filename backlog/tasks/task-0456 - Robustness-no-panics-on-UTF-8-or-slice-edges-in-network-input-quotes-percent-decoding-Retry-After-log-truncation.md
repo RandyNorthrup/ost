@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:48:00Z'
-updated_date: '2026-12-03T01:48:00Z'
+updated_date: '2026-12-03T02:08:00Z'
 labels:
   - robustness
   - security
@@ -50,3 +50,15 @@ Also audit other byte-index slices on network strings.
 7. Audit other slices; fix reachable ones, list the rest.
 8. Tests on a build box / ghbuild, PR, CI, Codex.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-checked every finding on main 6a611f67 (after v0.4.2): all still present.
+- H1a blast radius: view_of runs in read_timeline_page, which the desktop calls from runtime().spawn(load_messages) (reload_messages) and load_thread. The panic ends only that tokio task. Tokio swallows it (nobody awaits the JoinHandle), so the qt.queue callback that sets messages_json never runs: that chat or post never finishes loading and panics again on every open. The rest of the app keeps running (no panic hook or panic=abort in the desktop). The one Qt-thread caller is apply_roamed (your own roamed drafts); a panic there crosses the cxx-qt FFI boundary and aborts the app.
+- H1a input: `<blockquote>` + 10 x "é", unclosed: the body was sliced at len-13, mid-character.
+- H1c: a finite but huge Retry-After (1e15) also panicked later in chat_sync (`now + wait` overflows Instant), so retry_after caps any wait at a day.
+- floor_char_boundary: std (stable since 1.91; CI clippy runs 1.93).
+- Not touched (another agent owns the file): src/calling/sdp_compress.rs:57 `&sdp[..sdp.len().min(20)]`, the same H1d pattern.
+- Lib tests on testpc1: 1259 passed.
+<!-- SECTION:NOTES:END -->
