@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-b3'
 created_date: '2026-12-03T01:56:00Z'
-updated_date: '2026-12-03T01:56:00Z'
+updated_date: '2026-12-03T03:12:00Z'
 labels:
   - performance
   - calling
@@ -39,3 +39,25 @@ An external performance review (rows H-6, H-5, M-3 and C-8, batch B3) found:
 - [ ] #6 chime() and the ring are paced to real time so the whole chime plays
 - [ ] #7 Unit tests cover the queue cap and start drain, and the spatial fast path equal to the full path
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Confirm at runtime: a 1:1 OST call between OST Test 2 (caller) and OST Test 3 (callee), both on testpc1 under WSLg with their own virtual mics and null-sink speakers; chirps injected into each mic and timed on one clock against what the other side plays (miclat.py), with the origin/main binary and with the fix.
+2. MicQueue (src/calling/mic_queue.rs): drop the setup backlog at the first take, then cap the frames that wait at 3 (or one device period plus one), oldest first; use it in both send loops; log the start backlog and cuts.
+3. Data channel: one receive buffer for the SCTP loop.
+4. OST_VIDEO_META read once per call.
+5. Spatializer: centred fast path.
+6. Pace chime() and the ring with Pacer (moved to audio.rs).
+7. Unit tests; CI; Codex.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live check (2026-12-02/03): 1:1 OST call, OST Test 2 (caller, A) to OST Test 3 (callee, B), both on testpc1 WSLg, each with its own virtual mic (null sink plus remap-source, OST_MIC_DEVICE) and null-sink speaker (OST_SPEAKER_DEVICE). A script (miclat.py) put 200 ms chirps into each mic every 2.6 to 3.9 s and recorded, on one clock, both mic feeds and both speakers. Each chirp heard was paired with the chirp sent; only chirps sent during the call were counted. A calibration against PipeWire loopbacks of 100 and 300 ms read 25 to 55 and 356 to 386 ms. The source-output watcher saw no stream on a real input; the logs show the devices ost_b3a_mic, ost_b3b_mic, ost_b3a_spk and ost_b3b_spk.
+- Before (origin/main 6a611f67): run 1, A to B settled at 1412 ms (1527 at the start) and B to A at 1076 ms (1586 at the start). That is a full 50-frame queue plus the path, kept for the whole call. Run 2, A to B 215 ms median and B to A 332 ms (627 at the start). The backlog varies with how long ICE and DTLS take, and then stays.
+- After (this branch): A to B 128 ms median (128 to 178, 28 chirps), B to A 223 ms median (193 to 223, 28 chirps). The log at send start: callee "microphone backlog at send start (dropped) frames=38 ms=760", caller frames=9 ms=180. During the call the queue peak was 1 to 2 frames, with no cuts.
+- On testpc2 (load average 10 to 17, builds running): after build, start drops of 46 frames (920 ms) and 12 frames (240 ms); the first 10 chirps each way were 42 to 157 ms and 13 to 288 ms. After that the recorder overran under the load and the numbers are unusable. That run logged cuts of 1 to 3 frames on late ticks, so the queue now allows one more frame per missed tick (tokio's interval sends the missed ticks at once).
+- More before/after runs on testpc1 were not possible: another agent (h05) started profile test3 on testpc1, and later on testpc2, during this work, and two OSTs on one profile collide.
+<!-- SECTION:NOTES:END -->
