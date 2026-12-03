@@ -69,12 +69,7 @@ pub fn folder_path(web_url: &str) -> String {
                 .path_segments()
                 .into_iter()
                 .flatten()
-                .map(|seg| {
-                    url::form_urlencoded::parse(format!("x={}", seg.replace('+', "%2B")).as_bytes())
-                        .next()
-                        .map(|(_, v)| v.into_owned())
-                        .unwrap_or_default()
-                })
+                .map(crate::text::percent_decode)
                 .collect();
             format!(
                 "{}://{}/{}",

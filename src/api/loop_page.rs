@@ -319,7 +319,7 @@ pub async fn channel_page_target(client: &TeamsClient, channel_id: &str) -> Resu
             .unwrap_or_default(),
     )
     .context("The site's library")?;
-    let lib_path = percent_decode(lib_url.path());
+    let lib_path = crate::text::percent_decode(lib_url.path());
     anyhow::ensure!(!drive_id.is_empty(), "The site's library");
     let file_path = folder_in_library(&folder, &lib_path)
         .context("The channel's folder isn't in its site's library")?;
@@ -328,13 +328,6 @@ pub async fn channel_page_target(client: &TeamsClient, channel_id: &str) -> Resu
         drive_id,
         file_path,
     })
-}
-
-fn percent_decode(s: &str) -> String {
-    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes())
-        .next()
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_else(|| s.to_string())
 }
 
 /// Where Teams makes a Loop component from the compose box: in a chat,
@@ -1187,7 +1180,7 @@ mod tests {
         );
         assert_eq!(site_path_of("/Shared Documents"), None);
         assert_eq!(
-            percent_decode("/sites/OSTTestTeam/Shared%20Documents"),
+            crate::text::percent_decode("/sites/OSTTestTeam/Shared%20Documents"),
             "/sites/OSTTestTeam/Shared Documents"
         );
     }

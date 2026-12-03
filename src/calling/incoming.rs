@@ -551,9 +551,10 @@ pub fn reoffer_reply(json: &str) -> Option<Result<ReofferAnswer>> {
         .find_map(|p| body.pointer(p).and_then(|x| x.as_str()))
         .map(str::to_string)
         .unwrap_or_else(|| {
-            let mut s = body.to_string();
-            s.truncate(300);
-            format!("refused: {s}")
+            // Cut on a character (String::truncate panicked inside one,
+            // TASK-0456).
+            let s = body.to_string();
+            format!("refused: {}", crate::text::truncate_utf8(&s, 300))
         });
         Some(Err(anyhow::anyhow!("The other side {why}")))
     } else {

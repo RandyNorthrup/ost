@@ -115,7 +115,7 @@ pub fn local_path(path_or_url: &str, roots: &[PathBuf]) -> Option<PathBuf> {
     match path_or_url.strip_prefix("file://") {
         // OST builds some of these by hand ("file://" + path), so a path
         // that isn't percent-encoded is taken as it is.
-        Some(rest) => percent_decode(rest)
+        Some(rest) => teams_cli::text::percent_decode_strict(rest)
             .and_then(|p| found(&p))
             .or_else(|| found(rest)),
         None => found(path_or_url),
@@ -136,23 +136,6 @@ pub fn xdg_download_dir(user_dirs: &str, home: &Path) -> Option<PathBuf> {
         None => PathBuf::from(value),
     };
     path.is_absolute().then_some(path)
-}
-
-fn percent_decode(s: &str) -> Option<String> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = s.get(i + 1..i + 3)?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// The schemes this desktop would hand to some app (xdg-open's

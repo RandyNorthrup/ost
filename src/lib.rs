@@ -16,6 +16,7 @@ pub mod identity;
 pub mod models;
 pub mod redact;
 pub mod svg;
+pub mod text;
 pub mod trouter;
 pub mod tui;
 

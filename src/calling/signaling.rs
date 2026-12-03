@@ -225,7 +225,10 @@ pub async fn create_conversation(
     let body = resp.text().await.unwrap_or_default();
 
     tracing::info!("Phase 1 response: {} ({} bytes)", status, body.len());
-    tracing::debug!("Phase 1 response body: {}", &body[..body.len().min(2000)]);
+    tracing::debug!(
+        "Phase 1 response body: {}",
+        crate::text::truncate_utf8(&body, 2000)
+    );
     for (k, v) in headers.iter() {
         tracing::debug!(
             "Phase 1 header: {}: {}",
@@ -412,7 +415,10 @@ pub async fn join_conversation_with_sdp(
     let body = resp.text().await.unwrap_or_default();
 
     tracing::info!("Phase 2 response: {} ({} bytes)", status, body.len());
-    tracing::debug!("Phase 2 response body: {}", &body[..body.len().min(2000)]);
+    tracing::debug!(
+        "Phase 2 response body: {}",
+        crate::text::truncate_utf8(&body, 2000)
+    );
 
     if !status.is_success() {
         anyhow::bail!("Phase 2 join failed ({}): {}", status, body);
@@ -1448,10 +1454,10 @@ async fn join_conversation_with(
     if !status.is_success() {
         anyhow::bail!(
             "Joining the meeting's conversation failed ({status}): {}",
-            &body[..body.len().min(300)]
+            crate::text::truncate_utf8(&body, 300)
         );
     }
-    tracing::debug!(body = %&body[..body.len().min(4000)], "conversation-only join response");
+    tracing::debug!(body = %crate::text::truncate_utf8(&body, 4000), "conversation-only join response");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
     let controller = v
         .pointer("/conversationController")
@@ -1822,7 +1828,10 @@ async fn create_call_with(
     let body = resp.text().await.unwrap_or_default();
 
     tracing::info!("1:1 call response: {} ({} bytes)", status, body.len());
-    tracing::debug!("1:1 call response body: {}", &body[..body.len().min(2000)]);
+    tracing::debug!(
+        "1:1 call response body: {}",
+        crate::text::truncate_utf8(&body, 2000)
+    );
 
     if !status.is_success() {
         leave_joined_conversation().await;
@@ -2068,7 +2077,7 @@ pub async fn subscribe_conversation(
     if !status.is_success() {
         anyhow::bail!(
             "Subscribing to the call failed ({status}): {}",
-            &body[..body.len().min(300)]
+            crate::text::truncate_utf8(&body, 300)
         );
     }
     Ok(body)

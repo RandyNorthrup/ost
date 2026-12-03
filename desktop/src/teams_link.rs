@@ -189,26 +189,9 @@ fn query_of(p: &str) -> &str {
 fn query_param(query: &str, key: &str) -> Option<String> {
     query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
-        (k.eq_ignore_ascii_case(key)).then(|| percent_decode(&v.replace('+', " ")))?
+        (k.eq_ignore_ascii_case(key))
+            .then(|| teams_cli::text::percent_decode_strict(&v.replace('+', " ")))?
     })
-}
-
-/// Strict percent-decoding to UTF-8 (None on a broken escape).
-fn percent_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// A chat or channel id as Teams writes them: `19:…@thread.v2`,
@@ -264,7 +247,7 @@ fn route(host: &str, path_and_query: &str) -> TeamsLink {
         url: https(path),
     };
     let seg = |i: usize| segments.get(i).copied().unwrap_or("");
-    let decoded = |i: usize| percent_decode(seg(i)).unwrap_or_default();
+    let decoded = |i: usize| teams_cli::text::percent_decode_strict(seg(i)).unwrap_or_default();
     match (seg(0), seg(1)) {
         ("", "") => TeamsLink::Open,
         ("meet", code) => {
@@ -360,7 +343,7 @@ fn route(host: &str, path_and_query: &str) -> TeamsLink {
             let name = object_url
                 .rsplit('/')
                 .next()
-                .and_then(percent_decode)
+                .and_then(teams_cli::text::percent_decode_strict)
                 .unwrap_or_default();
             let file_type = query_param(query, "fileType")
                 .filter(|t| t.len() <= 16 && t.bytes().all(|b| b.is_ascii_alphanumeric()))

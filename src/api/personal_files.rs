@@ -256,19 +256,12 @@ pub fn object_url(item: &Value, encode: bool) -> String {
         .split('/')
         .filter(|s| !s.is_empty())
         .map(|s| {
-            let s = percent_decode(s);
+            let s = crate::text::percent_decode(s);
             if encode { seg(&s) } else { s }
         })
         .collect();
     parts.push(if encode { seg(name) } else { name.to_string() });
     format!("{site}/Documents/{}", parts.join("/"))
-}
-
-fn percent_decode(s: &str) -> String {
-    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes())
-        .next()
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_else(|| s.to_string())
 }
 
 /// The `properties.files` entry Teams free posts for a file uploaded to

@@ -236,6 +236,16 @@ pub struct Counts {
     not_authorized: u32,
 }
 
+/// A `Retry-After` header's seconds in milliseconds (a huge one
+/// overflowed `s * 1000`, TASK-0456).
+fn retry_after_ms(header: &str) -> Option<u64> {
+    header
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|s| s.saturating_mul(1000))
+}
+
 /// Whether the transport tries again after attempt `attempt` (0-based) got
 /// `status` (None: no reply), and after how long (worker 66704 `P`).
 pub fn transport_retry(
@@ -685,8 +695,7 @@ pub async fn post(o: &Outgoing) -> PostResult {
                     .headers()
                     .get("retry-after")
                     .and_then(|h| h.to_str().ok())
-                    .and_then(|s| s.trim().parse::<u64>().ok())
-                    .map(|s| s * 1000);
+                    .and_then(retry_after_ms);
                 (
                     Some(status),
                     retry_after,
@@ -1239,6 +1248,13 @@ mod tests {
             Some(Duration::from_millis(5000))
         );
         assert!(transport_retry(0, Some(429), &mut c, Some(400_000)).is_none());
+        // A Retry-After too large to count in milliseconds (TASK-0456).
+        assert_eq!(retry_after_ms(" 5 "), Some(5000));
+        assert_eq!(retry_after_ms("18446744073709551615"), Some(u64::MAX));
+        assert_eq!(retry_after_ms("18446744073709552"), Some(u64::MAX));
+        assert!(
+            transport_retry(0, Some(429), &mut c, retry_after_ms("18446744073709552")).is_none()
+        );
         let mut c = Counts::default();
         assert!(transport_retry(0, Some(401), &mut c, None).is_some());
         assert!(transport_retry(1, Some(401), &mut c, None).is_none());

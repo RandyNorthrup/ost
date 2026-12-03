@@ -1179,7 +1179,7 @@ pub async fn file_info(client: &TeamsClient, drive_id: &str, item_id: &str) -> R
         .unwrap_or_default();
     let path = url::Url::parse(&web)
         .ok()
-        .map(|u| percent_decode(u.path()))
+        .map(|u| crate::text::percent_decode(u.path()))
         .unwrap_or_default();
     // The file's expiration and your rights, as ODSP's v2.1 item gives them.
     let mut expiration = String::new();
@@ -1226,13 +1226,6 @@ pub async fn file_info(client: &TeamsClient, drive_id: &str, item_id: &str) -> R
         json!({ "webUrl": web, "site": site, "path": path, "name": item.get("name").cloned().unwrap_or(Value::Null),
                "expiration": expiration, "canEdit": can_edit }),
     )
-}
-
-fn percent_decode(s: &str) -> String {
-    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes())
-        .next()
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default()
 }
 
 /// Days left before the recording expires (rounded up), -1 for none.

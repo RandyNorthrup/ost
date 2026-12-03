@@ -293,7 +293,7 @@ pub async fn invite(
         let text = resp.text().await.unwrap_or_default();
         bail!(
             "Inviting the recorder failed ({status}): {}",
-            &text[..text.len().min(300)]
+            crate::text::truncate_utf8(&text, 300)
         );
     }
     tracing::info!(%status, "recorder invited");
@@ -329,7 +329,7 @@ pub async fn send(
     if !status.is_success() {
         bail!(
             "Recorder command failed ({status}): {}",
-            &text[..text.len().min(300)]
+            crate::text::truncate_utf8(&text, 300)
         );
     }
     tracing::info!(%status, reply = %text.chars().take(120).collect::<String>(), "recorder command sent");

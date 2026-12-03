@@ -451,30 +451,7 @@ fn raw_property(props: &serde_json::Value, tab_id: &str) -> Option<String> {
 /// keeps `encodeURIComponent(name)`, e.g. "OST%20Notebook") and shown
 /// decoded; a name that doesn't decode is shown as it is.
 pub fn display_name(stored: &str) -> String {
-    if !stored.contains('%') {
-        return stored.to_string();
-    }
-    let bytes = stored.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = stored
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            match hex {
-                Some(b) => {
-                    out.push(b);
-                    i += 3;
-                    continue;
-                }
-                None => return stored.to_string(),
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| stored.to_string())
+    crate::text::percent_decode_strict(stored).unwrap_or_else(|| stored.to_string())
 }
 
 /// The name Teams stores for a new or renamed tab (worker module 850195

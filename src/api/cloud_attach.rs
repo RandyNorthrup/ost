@@ -360,7 +360,7 @@ pub const FOLDER_COLORS: [(&str, &str); 16] = [
 pub fn site_and_path(web_url: &str) -> (String, String) {
     let host = host(web_url);
     let raw = web_url[host.len().min(web_url.len())..].to_string();
-    let path = percent_decode(&raw);
+    let path = crate::text::percent_decode(&raw);
     let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let site = match segs.as_slice() {
         [kind, name, ..] if ["personal", "sites", "teams"].contains(kind) => {
@@ -369,25 +369,6 @@ pub fn site_and_path(web_url: &str) -> (String, String) {
         _ => host.clone(),
     };
     (site, path)
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// OneDrive's Create a folder with its colour (the picker's dialog, OST TEST

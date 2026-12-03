@@ -1058,7 +1058,7 @@ impl OutgoingCall {
             let text = resp.text().await.unwrap_or_default();
             bail!(
                 "Merging calls failed ({status}): {}",
-                &text[..text.len().min(300)]
+                crate::text::truncate_utf8(&text, 300)
             );
         }
         tracing::info!(%status, "merge requested");
@@ -1292,7 +1292,7 @@ impl OutgoingCall {
             let text = resp.text().await.unwrap_or_default();
             bail!(
                 "Call me failed ({status}): {}",
-                &text[..text.len().min(300)]
+                crate::text::truncate_utf8(&text, 300)
             );
         }
         tracing::info!(%status, "call me back accepted");
@@ -1381,7 +1381,7 @@ impl OutgoingCall {
             let text = resp.text().await.unwrap_or_default();
             bail!(
                 "Adding the room failed ({status}): {}",
-                &text[..text.len().min(300)]
+                crate::text::truncate_utf8(&text, 300)
             );
         }
         tracing::info!(%status, "room invitation accepted by the conversation");
@@ -1449,7 +1449,7 @@ impl OutgoingCall {
             let text = resp.text().await.unwrap_or_default();
             bail!(
                 "Inviting into the call failed ({status}): {}",
-                &text[..text.len().min(300)]
+                crate::text::truncate_utf8(&text, 300)
             );
         }
         tracing::info!(%status, "invitation accepted by the conversation");
@@ -1524,7 +1524,7 @@ impl OutgoingCall {
         if !status.is_success() {
             bail!(
                 "content sharing {method} failed ({status}): {}",
-                &text[..text.len().min(300)]
+                crate::text::truncate_utf8(&text, 300)
             );
         }
         tracing::info!(%method, %status, "content sharing request");
@@ -4197,7 +4197,7 @@ impl MeetingLink {
         let pass = query
             .split('&')
             .find_map(|kv| kv.strip_prefix("p="))
-            .and_then(percent_decode)
+            .and_then(crate::text::percent_decode_strict)
             .unwrap_or_default();
         Some(Self::by_code_at(base, code, &pass))
     }
@@ -4238,8 +4238,8 @@ impl MeetingLink {
             .or_else(|| url.strip_prefix("https://teams.live.com/l/meetup-join/"))?;
         let path = rest.split(['?', '#']).next()?;
         let (thread, message) = path.split_once('/')?;
-        let thread = percent_decode(thread)?;
-        let message = percent_decode(message.trim_end_matches('/'))?;
+        let thread = crate::text::percent_decode_strict(thread)?;
+        let message = crate::text::percent_decode_strict(message.trim_end_matches('/'))?;
         // A scheduled meeting's chat (`@thread.v2`), or the channel a
         // channel meeting was started in (`@thread.tacv2`, the meeting
         // keyed by its post's message id).
@@ -4258,7 +4258,9 @@ impl MeetingLink {
         // context={"Tid":"…","Oid":"…"}, percent-encoded.
         let context = url
             .split_once("context=")
-            .and_then(|(_, c)| percent_decode(c.split('&').next().unwrap_or_default()))
+            .and_then(|(_, c)| {
+                crate::text::percent_decode_strict(c.split('&').next().unwrap_or_default())
+            })
             .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok());
         let guid = |k: &str| {
             context
@@ -4295,23 +4297,6 @@ impl MeetingLink {
             self.thread_id.replace(':', "%3A").replace('@', "%40")
         )
     }
-}
-
-fn percent_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// A new call's callback tag (`…/x<tag>/callAgent/…`): its events carry it

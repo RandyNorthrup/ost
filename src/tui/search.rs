@@ -344,6 +344,11 @@ fn render_search_bar(area: Rect, frame: &mut Frame, state: &SearchState) {
     } else {
         // Render query text with horizontal scrolling.
         let avail = w.saturating_sub(2); // margin
+        // No room for any of the query (a terminal 3 or 4 columns wide):
+        // the scroll below would start past the cursor (TASK-0456).
+        if avail == 0 {
+            return;
+        }
         let query_chars: Vec<char> = state.query.chars().collect();
         let query_len = query_chars.len();
 
@@ -500,4 +505,29 @@ fn render_result_row(area: Rect, buf: &mut Buffer, result: &SearchResult, select
     ]);
 
     Paragraph::new(line).render(area, buf);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn the_search_bar_draws_in_a_terminal_too_narrow_for_the_query() {
+        // Widths 3 and 4 left no column for the query and panicked
+        // (TASK-0456); every width up to 8 draws.
+        for width in 1..=8u16 {
+            for cursor_pos in [0, 1, 3] {
+                let state = SearchState {
+                    active: true,
+                    query: "abc".into(),
+                    cursor_pos,
+                    ..Default::default()
+                };
+                let mut term = Terminal::new(TestBackend::new(width, 3)).unwrap();
+                term.draw(|f| render_search_bar(f.area(), f, &state))
+                    .unwrap();
+            }
+        }
+    }
 }

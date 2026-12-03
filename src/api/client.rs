@@ -932,8 +932,18 @@ pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::t
         .trim()
         .parse()
         .ok()?;
-    (secs.is_finite() && secs > 0.0).then(|| std::time::Duration::from_secs_f64(secs))
+    // A value too large for a Duration (`1e20`, `inf`) panicked in
+    // `from_secs_f64`, and one that fits but runs past what an `Instant`
+    // can hold panicked where the wait is added to now (chat_sync): any
+    // wait is read as at most a day (TASK-0456).
+    (secs > 0.0).then(|| {
+        std::time::Duration::try_from_secs_f64(secs)
+            .map_or(RETRY_AFTER_CAP, |d| d.min(RETRY_AFTER_CAP))
+    })
 }
+
+/// The longest wait a `Retry-After` is read as.
+const RETRY_AFTER_CAP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// The longest `Retry-After` waited for before asking again; a longer one
 /// fails the request.
@@ -1039,6 +1049,28 @@ mod tests {
         // The chat service's throttle: no wait given.
         h.insert(reqwest::header::RETRY_AFTER, "0".parse().unwrap());
         assert_eq!(retry_after(&h), None);
+    }
+
+    #[test]
+    fn a_huge_retry_after_does_not_panic() {
+        // `Duration::from_secs_f64(1e20)` panicked (TASK-0456).
+        let day = Duration::from_secs(24 * 60 * 60);
+        let mut h = reqwest::header::HeaderMap::new();
+        for v in ["1e20", "inf", "18446744073709551615", "1e15"] {
+            h.insert(reqwest::header::RETRY_AFTER, v.parse().unwrap());
+            let wait = retry_after(&h).unwrap();
+            assert_eq!(wait, day, "{v}");
+            // A wait is added to now (chat_sync's retry time).
+            let _ = std::time::Instant::now() + wait;
+        }
+        for v in ["NaN", "-1e20", "-inf"] {
+            h.insert(reqwest::header::RETRY_AFTER, v.parse().unwrap());
+            assert_eq!(retry_after(&h), None, "{v}");
+        }
+        assert_eq!(
+            throttle_wait(&throttled(Some(day)), Duration::from_secs(2)),
+            None
+        );
     }
 
     #[tokio::test]

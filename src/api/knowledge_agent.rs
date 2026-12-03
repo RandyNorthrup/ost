@@ -124,7 +124,7 @@ impl Scope {
             .collect::<Vec<_>>()
             .join("/");
         let ok = host.starts_with("https://") && host.ends_with(".sharepoint.com");
-        let root = percent_decode(library_url.get(host.len()..).unwrap_or_default());
+        let root = crate::text::percent_decode(library_url.get(host.len()..).unwrap_or_default());
         let site = library_url
             .rsplit_once('/')
             .map(|(a, _)| a.to_string())
@@ -209,7 +209,7 @@ impl Scope {
                 return None;
             }
             let p = tail.split(['?', '#']).next().unwrap_or_default();
-            self.relative(&percent_decode(p))?
+            self.relative(&crate::text::percent_decode(p))?
         } else {
             self.relative(path)?
         };
@@ -238,7 +238,8 @@ fn drive_item_ids(url: &str) -> Option<(String, String)> {
         .strip_prefix("items/")
         .or_else(|| rest.strip_prefix("Items/"))?;
     let item = rest.split(['/', '?', '#']).next()?;
-    (!drive.is_empty() && !item.is_empty()).then(|| (percent_decode(drive), item.to_string()))
+    (!drive.is_empty() && !item.is_empty())
+        .then(|| (crate::text::percent_decode(drive), item.to_string()))
 }
 
 fn safe_id(id: &str) -> bool {
@@ -246,27 +247,6 @@ fn safe_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'!' || b == b'-' || b == b'_')
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Some(v) = s
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A library path for a Graph `root:{path}:` address, each segment encoded.
@@ -807,7 +787,7 @@ pub fn find_row(scope: &Scope, v: &Value, rank: Option<usize>) -> Option<Value> 
         .unwrap_or_default();
     let below = parent
         .split_once("root:")
-        .map(|(_, r)| percent_decode(r))
+        .map(|(_, r)| crate::text::percent_decode(r))
         .unwrap_or_default();
     let path = match parent
         .is_empty()
@@ -854,7 +834,7 @@ fn path_from_web_url(scope: &Scope, v: &Value) -> Option<String> {
     if !head.eq_ignore_ascii_case(&scope.host) || tail.contains('?') || tail.contains('#') {
         return None;
     }
-    let path = percent_decode(tail);
+    let path = crate::text::percent_decode(tail);
     scope.relative(&path)?;
     Some(path)
 }

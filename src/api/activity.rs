@@ -298,7 +298,7 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
     {
         tracing::info!(
             "activity: thread {} not read: {}",
-            &id[..id.len().min(24)],
+            crate::text::truncate_utf8(id, 24),
             e.chars().take(80).collect::<String>()
         );
         return facts;

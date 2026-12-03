@@ -73,7 +73,7 @@ fn library(v: &Value, pinned: bool) -> Option<QuickLibrary> {
     }
     let site_title = pick("containerTitle", "siteTitle");
     let title = s(v, "title");
-    let decoded = percent_decode(&list_url);
+    let decoded = crate::text::percent_decode(&list_url);
     let is_default = v["isDefaultDocumentLibrary"].as_bool().unwrap_or(false)
         || decoded.contains("Shared Documents");
     let mut site_url = pick("webUrl", "siteUrl");
@@ -112,13 +112,6 @@ fn library(v: &Value, pinned: bool) -> Option<QuickLibrary> {
         pinned,
         drive_id: String::new(),
     })
-}
-
-fn percent_decode(u: &str) -> String {
-    url::form_urlencoded::parse(format!("x={}", u.replace('+', "%2B")).as_bytes())
-        .next()
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default()
 }
 
 /// Quick access from the two replies: the pinned items in their `order`,
@@ -219,7 +212,7 @@ pub fn pin_body(l: &QuickLibrary, personal: &str) -> Value {
     );
     json!({ "pinnedItem": {
         "webId": l.web_id, "listId": l.list_id, "title": l.title,
-        "listUrl": percent_decode(&l.list_url), "siteUrl": l.site_url, "siteTitle": l.site_title,
+        "listUrl": crate::text::percent_decode(&l.list_url), "siteUrl": l.site_url, "siteTitle": l.site_title,
         "siteIconUrl": icon, "siteId": l.site_id, "isDefaultDocumentLibrary": l.is_default,
         "siteColor": l.color, "siteAcronym": l.acronym,
     }})

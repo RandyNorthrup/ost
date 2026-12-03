@@ -3819,8 +3819,9 @@ fn ews_recurrence(r: &serde_json::Value) -> Option<serde_json::Value> {
     let date = |k: &str| {
         r.pointer(&format!("/range/{k}"))
             .and_then(|d| d.as_str())
-            .filter(|d| d.len() >= 10)
-            .map(|d| d[..10].to_string())
+            // `get`: `d[..10]` panicked inside a multi-byte character.
+            .and_then(|d| d.get(..10))
+            .map(str::to_string)
     };
     let start = date("startDate")?;
     let range = match date("endDate") {
@@ -5111,6 +5112,14 @@ mod tests {
         );
         assert_eq!(d["RecurrencePattern"]["Interval"], 2);
         assert_eq!(d["RecurrenceRange"]["__type"], "NoEndRecurrence:#Exchange");
+        // A date with a character across its tenth byte (TASK-0456).
+        assert!(
+            super::ews_recurrence(&serde_json::json!({
+                "pattern": { "patternType": 1, "daily": { "interval": 2 } },
+                "range": { "startDate": "2026-11-2é" },
+            }))
+            .is_none()
+        );
         let m = rec(
             serde_json::json!({ "patternType": 3, "monthly": { "interval": 1, "dayOfMonth": 24 } }),
             Some("2027-03-01T00:00:00-08:00"),

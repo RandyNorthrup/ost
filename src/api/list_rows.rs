@@ -857,7 +857,11 @@ pub fn shortcut_items(reply: &Value, site: &str, list: &str) -> Vec<super::drive
                 .join("/")
                 .replace(":443", "");
             let web_url = match r["serverurl.progid"].as_str() {
-                Some(u) if u.len() > 1 && u[1..].starts_with("https://") => u[1..].to_string(),
+                // `get`: `u[1..]` panicked on a multi-byte first
+                // character (TASK-0456).
+                Some(u) if u.get(1..).is_some_and(|a| a.starts_with("https://")) => {
+                    u[1..].to_string()
+                }
                 _ => match r["FileRef"].as_str() {
                     Some(f) if !f.is_empty() && !host.is_empty() => format!("{host}{f}"),
                     _ => String::new(),
@@ -1049,6 +1053,18 @@ mod tests {
             it.web_url,
             "https://x-my.sharepoint.com/personal/a/Documents/OST Test Team - General"
         );
+        // A progid that starts with a multi-byte character (`u[1..]`
+        // panicked, TASK-0456); the usual one-character prefix still works.
+        let row = |progid: &str| {
+            let mut reply = reply.clone();
+            reply["ListData"]["Row"][1]["serverurl.progid"] = json!(progid);
+            shortcut_items(&reply, "https://x-my.sharepoint.com/personal/a/", "{0E}")
+        };
+        assert_eq!(
+            row("éhttps://x/é")[0].web_url,
+            "https://x-my.sharepoint.com/personal/a/Documents/OST Test Team - General"
+        );
+        assert_eq!(row("1https://x/f")[0].web_url, "https://x/f");
     }
 
     fn at(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> ZonedDateTime {
