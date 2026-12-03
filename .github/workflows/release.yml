@@ -6,7 +6,11 @@
 #   - .deb for Ubuntu 26.04, Ubuntu 26.10 and Debian testing (each release's
 #     own Qt: a .deb built for one doesn't install on another),
 #   - .rpm for Fedora and openSUSE Tumbleweed,
-#   - the Flatpak bundle (desktop/packaging/flatpak).
+#   - the Flatpak bundle (desktop/packaging/flatpak),
+#   - ost-<version>-bundled-libraries-source.tar: the complete corresponding
+#     source of every library the AppImage, the tarball and AUR ost-bin
+#     bundle (Ubuntu's source packages at the exact versions bundled; over
+#     2 GiB, in .partNN pieces). No release goes out without it.
 # Every released file, SHA256SUMS included, gets a GitHub build-provenance
 # attestation (Sigstore), which ties it to this workflow, the tag and its
 # commit:
@@ -19,6 +23,9 @@
 #   gh workflow run release.yml -R RandyNorthrup/ost --ref main
 # (on a branch it is always a dry run; on a tag, -f dry_run=false redoes
 # that tag's release).
+#
+# -f source_for_tag=<tag> builds only the bundled libraries' source for a
+# release that is already out (the backfill-* jobs at the end).
 #
 # Supply chain: actions are pinned to commit SHAs, the third-party container
 # image to its digest, and every tool the jobs download is pinned to an
@@ -39,12 +46,16 @@ on:
         description: "Build every package without attesting or publishing anything (always on for a branch)"
         type: boolean
         default: true
+      source_for_tag:
+        description: "Only build the bundled libraries' source for this existing release tag (attached with dry_run off, on main)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.source_for_tag || github.ref_name }}
 
 env:
   CARGO_TERM_COLOR: never
@@ -52,6 +63,7 @@ env:
 
 jobs:
   version:
+    if: github.event_name != 'workflow_dispatch' || inputs.source_for_tag == ''
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -138,6 +150,50 @@ jobs:
             out/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  bundled-sources:
+    # The complete corresponding source of every library the AppImage (and
+    # so the tarball and AUR ost-bin) bundles, released beside it as
+    # ost-<version>-bundled-libraries-source.tar: each Ubuntu source package
+    # at the exact version the AppImage's BUNDLED-LIBRARIES.md lists, checked
+    # against its .dsc (desktop/packaging/fetch-bundled-sources.sh). A
+    # library whose source can't be fetched fails the job, and with it the
+    # release.
+    needs: [version, ubuntu]
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      V: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ubuntu
+          path: built
+      - name: The AppImage's list of its bundled libraries
+        run: |
+          chmod 755 built/OST-"$V"-x86_64.AppImage
+          cd built && ./OST-"$V"-x86_64.AppImage --appimage-extract 'usr/share/doc/ost/*' >/dev/null
+          test -s squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md
+      - name: Fetch, check and pack their source
+        run: |
+          # apt's deb-src entries, so apt-get source fetches from the
+          # archive's signed indexes.
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          apt-get -o Acquire::Retries=3 update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s) \
+            sh desktop/packaging/fetch-bundled-sources.sh built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bundled-sources
+          path: out/ost-*-bundled-libraries-source.tar*
+          if-no-files-found: error
+          retention-days: 7
+          # Already compressed.
+          compression-level: 0
 
   deb:
     # .deb for Debian testing and Ubuntu 26.10, each in its own container
@@ -290,7 +346,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [version, ubuntu, deb, rpm, flatpak]
+    needs: [version, ubuntu, bundled-sources, deb, rpm, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -313,8 +369,8 @@ jobs:
           merge-multiple: true
       # Each package (.deb, .rpm, AppImage, tarball) carries LICENSE and the
       # third-party notices, and the AppImage its bundled libraries'
-      # copyright files; the log lists every package's licence files. The
-      # Flatpak is checked in its job.
+      # copyright files, with their source beside it; the log lists every
+      # package's licence files. The Flatpak is checked in its job.
       - name: Licence files in every package
         run: |
           sudo apt-get update -q
@@ -336,6 +392,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0
       - if: needs.version.outputs.dry_run != 'true'
         name: Build-provenance attestations
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -347,7 +404,7 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             gh release create "$GITHUB_REF_NAME" $pre --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS; every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads))."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS; every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)). The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar."
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
 
@@ -372,3 +429,221 @@ jobs:
       - if: steps.key.outputs.yes == 'true'
         name: Update and push the AUR packages
         run: sh desktop/packaging/update-aur.sh "$V"
+
+  # ---- The bundled libraries' source for a release that is already out
+  # (-f source_for_tag=<tag>; nothing else runs). It builds
+  # ost-<version>-bundled-libraries-source.tar for that tag as the
+  # bundled-sources job does and keeps it as the run's "bundled-sources"
+  # artifact; with -f dry_run=false, run on main, it also attaches it to the
+  # tag's release with its line in SHA256SUMS and attestations:
+  #   gh workflow run release.yml -R RandyNorthrup/ost --ref main -f source_for_tag=v0.4.1 [-f dry_run=false]
+  # The list of libraries is the release AppImage's own BUNDLED-LIBRARIES.md.
+  # Releases made before it existed (0.4.1 and older) have none, so it is
+  # rebuilt the way that AppImage was built: in the same ubuntu:26.04 image
+  # (its digest, from the release run's log), with apt reading the Ubuntu
+  # archive as it was then (snapshot.ubuntu.com at the moments the run
+  # installed its build dependencies and its .debs), the tag's build
+  # dependencies and released .debs installed, and the AppImage's files
+  # mapped to their packages (desktop/packaging/bundled-libraries.sh). Every
+  # bundled package must be at the version the run's log shows it
+  # installing (or the base image's, for one it didn't), or the job fails.
+  backfill-plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.source_for_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.p.outputs.version }}
+      rebuild: ${{ steps.p.outputs.rebuild }}
+      image: ${{ steps.p.outputs.image }}
+      deps_at: ${{ steps.p.outputs.deps_at }}
+      debs_at: ${{ steps.p.outputs.debs_at }}
+    env:
+      TAG: ${{ inputs.source_for_tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: p
+        name: The release, and how its AppImage was built
+        run: |
+          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::$TAG isn't a release tag"; exit 1 ;; esac
+          v=${TAG#v}
+          mkdir rel
+          gh release download "$TAG" -D rel -p "OST-$v-x86_64.AppImage" -p SHA256SUMS \
+            -p "ost-desktop_$v-1.ubuntu26.04_amd64.deb" -p "teams-cli_$v-1.ubuntu26.04_amd64.deb"
+          cd rel
+          for f in OST-"$v"-x86_64.AppImage ost-desktop_"$v"-1.ubuntu26.04_amd64.deb teams-cli_"$v"-1.ubuntu26.04_amd64.deb; do
+            grep " $f\$" SHA256SUMS | sha256sum -c - || { echo "::error::$f doesn't match the release's SHA256SUMS"; exit 1; }
+          done
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          chmod 755 OST-"$v"-x86_64.AppImage
+          ./OST-"$v"-x86_64.AppImage --appimage-extract 'usr/share/doc/ost/*' >/dev/null
+          if [ -s squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md ]; then
+            echo "$TAG's AppImage lists its bundled libraries" >> "$GITHUB_STEP_SUMMARY"
+            { echo "rebuild=false"; echo "image=ubuntu:26.04"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The release run for the tag, its ubuntu job (which built the
+          # AppImage) and that job's log.
+          run=$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=push&branch=$TAG&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_branch == env.TAG)][0].id // empty')
+          [ -n "$run" ] || { echo "::error::no successful release run for $TAG"; exit 1; }
+          gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name == "ubuntu")' > job.json
+          job=$(jq -r .id job.json)
+          deps_at=$(jq -r '.steps[] | select(.name == "Build dependencies") | .started_at' job.json)
+          debs_at=$(jq -r '.steps[] | select(.name | startswith("Install the .debs")) | .started_at' job.json)
+          [ -n "$job" ] && [ -n "$deps_at" ] && [ -n "$debs_at" ] || { echo "::error::run $run has no ubuntu job with its steps"; exit 1; }
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
+            | sed 's/\x1b\[[0-9;]*m//g' > build.log
+          digest=$(awk '/docker pull ubuntu:26.04/ { on = 1 } on && match($0, /Digest: sha256:[0-9a-f]{64}/) { print substr($0, RSTART + 8, RLENGTH - 8); exit }' build.log)
+          [ -n "$digest" ] || { echo "::error::run $run's log has no ubuntu:26.04 image digest"; exit 1; }
+          {
+            echo "rebuild=true"
+            echo "image=ubuntu@$digest"
+            echo "deps_at=$(echo "$deps_at" | tr -d ':-')"
+            echo "debs_at=$(echo "$debs_at" | tr -d ':-')"
+          } >> "$GITHUB_OUTPUT"
+          echo "$TAG: rebuilding the list from release run $run (ubuntu@$digest; build deps $deps_at, .debs $debs_at)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-input
+          path: |
+            rel/*.AppImage
+            rel/*.deb
+            rel/build.log
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  backfill-sources:
+    needs: backfill-plan
+    runs-on: ubuntu-latest
+    container: ${{ needs.backfill-plan.outputs.image }}
+    env:
+      TAG: ${{ inputs.source_for_tag }}
+      V: ${{ needs.backfill-plan.outputs.version }}
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ost
+      - if: needs.backfill-plan.outputs.rebuild == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_for_tag }}
+          path: tag
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-input
+          path: rel
+      - name: The AppImage's files
+        run: |
+          chmod 755 rel/OST-"$V"-x86_64.AppImage
+          cd rel && ./OST-"$V"-x86_64.AppImage --appimage-extract >/dev/null
+      - if: needs.backfill-plan.outputs.rebuild != 'true'
+        name: Its list of bundled libraries
+        run: |
+          cp rel/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md BUNDLED-LIBRARIES.md
+          apt-get -o Acquire::Retries=3 update -q
+          apt-get install -y -q --no-install-recommends ca-certificates curl jq
+      - if: needs.backfill-plan.outputs.rebuild == 'true'
+        name: Rebuild its list of bundled libraries as the release run built it
+        env:
+          DEPS_AT: ${{ needs.backfill-plan.outputs.deps_at }}
+          DEBS_AT: ${{ needs.backfill-plan.outputs.debs_at }}
+        run: |
+          # The base image's packages, before anything is installed.
+          dpkg-query -W -f='${Package} ${Version}\n' > base
+          # HTTPS for the snapshot service: ca-certificates (and OpenSSL,
+          # which the AppImage doesn't bundle) from today's archive.
+          apt-get -o Acquire::Retries=3 update -q
+          apt-get install -y -q --no-install-recommends ca-certificates
+          # snapshot <time>: apt reads the Ubuntu archive as it was then.
+          snapshot() {
+            sed -i "s|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/$1|; s/^Types: deb\$/Types: deb deb-src/" \
+              /etc/apt/sources.list.d/ubuntu.sources
+            apt-get -o Acquire::Retries=3 update -q
+          }
+          snapshot "$DEPS_AT"
+          # The tag's build dependencies and the release workflow's
+          # AppImage packages, as its "Build dependencies" step had them.
+          sh tag/desktop/packaging/build-deb.sh --deps-only
+          extra=$(awk '/--no-install-recommends liblayershellqtinterface-dev/ { on = 1 } on { print; if ($0 !~ /\\$/) exit }' \
+                    tag/.github/workflows/release.yml | sed 's/.*--no-install-recommends//; s/\\$//' | tr '\n' ' ')
+          [ -n "$extra" ] || { echo "::error::no AppImage package list in $TAG's release.yml"; exit 1; }
+          # shellcheck disable=SC2086
+          apt-get install -y -q --no-install-recommends $extra
+          # Its released .debs with their dependencies (the Qt modules and
+          # plugins the AppImage bundles), as test-deb-install.sh did.
+          snapshot "$DEBS_AT"
+          apt-get install -y -q "$PWD/rel/ost-desktop_$V-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$V-1.ubuntu26.04_amd64.deb"
+          sh ost/desktop/packaging/bundled-libraries.sh rel/squashfs-root "$V" BUNDLED-LIBRARIES.md
+          # Every bundled package is at the version the release run's log
+          # shows it installing, or, if the run didn't install it, at the
+          # base image's.
+          sed -n 's/.*Setting up \([a-z0-9][a-z0-9.+-]*\)\(:[a-z0-9]*\)\{0,1\} (\([^)]*\)).*/\1 \3/p' rel/build.log > installed
+          awk -F' [|] ' 'NF >= 5 && $1 ~ /^[|] [a-z0-9]/ { sub(/^[|] /, "", $1); print $1, $2 }' BUNDLED-LIBRARIES.md > bundled
+          awk 'FILENAME == "installed" { ran[$1] = $2; next }
+               FILENAME == "base" { img[$1] = $2; next }
+               ($1 in ran) { n++; if (ran[$1] != $2) { bad++; printf "::error::%s is %s here, %s in the release run\n", $1, $2, ran[$1] } ; next }
+               { b++; if (img[$1] != $2) { bad++; printf "::error::%s is %s here; the release run did not install it and the base image has %s\n", $1, $2, img[$1] } }
+               END { printf "%d bundled packages: %d as the release run installed them, %d as its base image had them\n", n + b, n, b; exit (bad > 0) }' \
+            installed base bundled
+          # What fetch-bundled-sources.sh needs, after the list is made.
+          apt-get install -y -q --no-install-recommends curl jq
+      - name: Fetch, check and pack their source
+        run: |
+          SOURCE_DATE_EPOCH=$(date +%s) sh ost/desktop/packaging/fetch-bundled-sources.sh BUNDLED-LIBRARIES.md "$V" out
+          cp BUNDLED-LIBRARIES.md out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bundled-sources
+          path: |
+            out/ost-*-bundled-libraries-source.tar*
+            out/BUNDLED-LIBRARIES.md
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  backfill-attach:
+    # Only from main's reviewed workflow, and only when asked to publish.
+    needs: [backfill-plan, backfill-sources]
+    if: inputs.dry_run == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ inputs.source_for_tag }}
+      V: ${{ needs.backfill-plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bundled-sources
+          path: dist
+      - name: SHA256SUMS with the archive
+        run: |
+          rm dist/BUNDLED-LIBRARIES.md
+          gh release download "$TAG" -D old -p SHA256SUMS
+          cd dist
+          # The release's other lines, then the archive's (replacing any
+          # earlier attachment's).
+          grep -v " ost-$V-bundled-libraries-source[.]tar" ../old/SHA256SUMS > SHA256SUMS || true
+          sha256sum -- ost-"$V"-bundled-libraries-source.tar* >> SHA256SUMS
+          cat SHA256SUMS
+      - name: Build-provenance attestations
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Attach to the release
+        run: |
+          gh release upload "$TAG" --clobber dist/*
+          note="The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions bundled) is ost-$V-bundled-libraries-source.tar."
+          body=$(gh release view "$TAG" --json body --jq .body)
+          case "$body" in *bundled-libraries-source*) ;; *) gh release edit "$TAG" --notes "$body $note" ;; esac
