@@ -16696,6 +16696,12 @@ impl qobject::Backend {
         static CACHE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
         static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static FAILED: AppLoadBackoff = AppLoadBackoff::new();
+        // The filters are an app (Custom Filters): none, and its page never
+        // loads (nor gets camera frames), while the organization's policy
+        // blocks it, saved filter choices included.
+        if !teams_cli::policy::current().app_allowed(crate::video_effects::FILTERS_APP, false) {
+            return QString::from("{}");
+        }
         if let Some(json) = CACHE.lock().unwrap().clone() {
             return QString::from(json.as_str());
         }
