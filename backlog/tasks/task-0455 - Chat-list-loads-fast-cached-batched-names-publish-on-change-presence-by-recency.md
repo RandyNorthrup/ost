@@ -3,11 +3,11 @@ id: TASK-0455
 title: >-
   Chat list loads fast: cached batched names, publish on change, presence by
   recency
-status: In Progress
+status: Done
 assignee:
   - '@claude-chatlist'
 created_date: '2026-12-03T01:48:00Z'
-updated_date: '2026-12-03T03:44:00Z'
+updated_date: '2026-12-03T08:26:00Z'
 labels:
   - performance
   - chat-list
@@ -30,7 +30,7 @@ Randy says loading takes forever. The chat list is slow at start and on every re
 - [x] #5 The presence poll sends batches of at most about 200 people concurrently, keeps the most recently asked-for people, and dedups case-insensitively in linear time
 - [x] #6 Settings are read from desktop.json once and kept in memory with write-through; the MtmaHub timer runs only while the hub is shown
 - [x] #7 Chat-list reload avoids deep copies of the conversation list; load_teams no longer round-trips teams_json; team tags are fetched concurrently
-- [ ] #8 Unit tests cover the name caches and the presence recency fix
+- [x] #8 Unit tests cover the name caches and the presence recency fix
 - [x] #9 Before and after timings on a test PC (cold start to chat list, a push-triggered reload, presence-poll CPU; three runs each) are recorded in the notes
 <!-- AC:END -->
 
@@ -69,4 +69,53 @@ Push-triggered reload (a Notes-to-self send), read time (s): before 2.5, 4.0, 3.
 Steady state, ost-test1 signed in and idle, three 2-minute windows starting 90 s after the chat list showed (the poll asks about 11 people: this tenant has few):
 - Process CPU per 2 min: before 5.9, 7.2, 10.7 s; after 6.3, 6.3, 6.6 s. That's 4.9-8.9 % of a core before and 5.2-5.5 % after. Most of it isn't the poll (timers, the web views), and load 2-12 from other agents' builds makes the windows noisy.
 - The poll's GUI-thread work: before 20-61 ms every minute (528, 1117 and 5879 ms when the box was swapping), always republishing the chat list; after 0 ms in the 5 of 8 polls where nothing changed, and 31-50 ms (294 ms once) when a badge or note did.
+
+After-runs on linuxlt (fc271e81 built there, ost-test1 = spatest, 406 conversations, load 9-12 from other agents' builds): reload read 2.2, 1.2, 1.0 s (and 0.8, 0.7 s on later pushes), of which 0.4-0.6 s after the pages; the overview started 4.5-11 s before the sign-in renewal landed. No linuxlt baseline: the baseline artifact had expired and linuxlt's build lock stayed busy, so the before/after comparison is the testpc1 one above.
+
+Codex (PR #171) found that a refresh of the earlier session could save over a browser sign-in's renewed tokens (store_sign_in didn't take REFRESHING). Fixed in src/auth/oauth.rs, the same lock store_personal_sign_in already took. CI is green and Codex is clean at fc271e81.
+
+Tests: api::chat::name_cache_tests (5), presence_watch::tests (3), backend::settings_cache_tests (1) and the updated backend::presence_watch_tests all pass on testpc2 and in CI.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The chat list shows sooner at start and reloads faster after pushes (PR #171).
+
+Changes:
+- Start: the chat list loads beside the browser sign-in's silent renewal, not after it. If that load fails on old tokens, it runs again once the renewal is in. store_sign_in now holds the refresh lock, so an older session's refresh can't overwrite the renewed tokens.
+- Names (api::chat::people_names):
+  - known names first;
+  - then short profiles, one request per 50, refreshed hourly;
+  - then Graph $batch, 20 per request, 4 at once;
+  - misses are cached: 10 min for unknown people, 60 s after a failed request.
+  - Used by the chat list, user_display_name, messages::person_name and name_events. This replaces one sequential Graph GET per 1:1 chat on every reload.
+- QML: a shared chatStore parses chatsJson once per change. Conversation.chatEntry and the chat-list views read from it.
+- Presence:
+  - requests of at most 200, sent at once;
+  - watched people kept by recency (PresenceWatch), not in BTreeMap name order;
+  - the poll list is deduplicated with a HashSet;
+  - the chat list is published only when a badge or note changed.
+- Other:
+  - no deep copies of the conversation list per reload;
+  - load_teams builds teams_json once;
+  - team tags are fetched four at a time;
+  - desktop.json is cached per path with write-through and read again when the file changes;
+  - the MtmaHub timer runs only while the hub is shown.
+- Timing logs: overview loaded, chat list shown/reloaded, presence poll applied.
+
+Before and after, measured on testpc1 as ost-test1 (405 chats). Load from other agents made wall times noisy, so runs 4-6 alternated before and after:
+- Cold start to chat list shown: median 71.9 s before, 39.3 s after. Interleaved pairs: 71.0 to 43.7, 77.6 to 39.3, 39.0 to 32.8.
+- First publish (QML parse): 470-1730 ms before, 101-331 ms after.
+- Push-triggered reload: median 3.5 s before, 1.7 s after. The part after the pages fell from 1.1-2.2 s to 0.3-0.5 s.
+- Presence poll GUI work: 20-61 ms every minute before; 0 ms when nothing changed after. Whole-process idle CPU: 5.9-10.7 s per 2 min before, 6.3-6.6 s after (noise).
+
+Tests:
+- name_cache_tests (5), presence_watch tests (3), settings_cache_tests (1), plus the updated presence test.
+- CI is green and Codex is clean at fc271e81.
+
+Not verified live:
+- 150 1:1 chats (the test tenant has few people);
+- a start with an expired refresh token;
+- the MtmaHub hub with other accounts signed in.
+<!-- SECTION:FINAL_SUMMARY:END -->
