@@ -3,11 +3,11 @@ id: TASK-0460
 title: >-
   Security: calling trust boundaries (recorder command URL, signaling links,
   remote control input, key logging, Trouter caps)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:55:00Z'
-updated_date: '2026-12-03T02:03:00Z'
+updated_date: '2026-12-03T02:58:00Z'
 labels:
   - security
   - calling
@@ -28,14 +28,14 @@ A security review (verified on 7b54ab60, re-checked on main 6a611f67) found that
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The recorder command URL is only taken from a 28: (bot) participant's endpoint and only when it is a Teams service address; recorder::send refuses any other address before attaching a token
-- [ ] #2 Signaling, hang-up and end links get X-Skypetoken / IC3 tokens only when they pass is_service_link
-- [ ] #3 Trouter frames from the network whose callAgentPath is one of OST's internal ost/ paths are dropped
-- [ ] #4 Remote-control input is injected only while control is granted; take-back or release stops the injector and lets go of held keys and buttons
-- [ ] #5 The viewer side accepts control protocol messages only from the sharer it views
-- [ ] #6 Remote-control key bytes are never logged, on either side; the Trouter session id is not logged at INFO
-- [ ] #7 Gunzipped Trouter payloads are capped in size and chat_event_json's cp/gp unwrapping is depth-limited
-- [ ] #8 Unit tests cover a roster participant offering a foreign commandUrl, an ost/ path frame from the network, input after take-back, and the logging condition
+- [x] #1 The recorder command URL is only taken from a 28: (bot) participant's endpoint and only when it is a Teams service address; recorder::send refuses any other address before attaching a token
+- [x] #2 Signaling, hang-up and end links get X-Skypetoken / IC3 tokens only when they pass is_service_link
+- [x] #3 Trouter frames from the network whose callAgentPath is one of OST's internal ost/ paths are dropped
+- [x] #4 Remote-control input is injected only while control is granted; take-back or release stops the injector and lets go of held keys and buttons
+- [x] #5 The viewer side accepts control protocol messages only from the sharer it views
+- [x] #6 Remote-control key bytes are never logged, on either side; the Trouter session id is not logged at INFO
+- [x] #7 Gunzipped Trouter payloads are capped in size and chat_event_json's cp/gp unwrapping is depth-limited
+- [x] #8 Unit tests cover a roster participant offering a foreign commandUrl, an ost/ path frame from the network, input after take-back, and the logging condition
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,4 +60,25 @@ A security review (verified on 7b54ab60, re-checked on main 6a611f67) found that
 - presenting.rs: CONTROL_GRANTED gates control_input; set by the control plane's "changed" for our screen, cleared (with stop_injector, whose Injector::stop releases held keys and buttons) on takeBack/release, on control ended and when sharing stops. The injector slot is numbered so a failed start clears only its own session. Trade-off: the portal now asks again on the next give after a take back (it used to stay open for the whole share).
 - screen_control.rs: a viewer ignores every message not from the sharer it watches; the sharer takes a terminate ack only from the controller.
 - meeting_media.rs: logs_input_bytes = !key && (n <= 5 || n % 50 == 0) on both sides; keys get a count-only line. remote_input.rs no longer logs the VK of an unmapped key. trouter session.rs/websocket.rs: the socket.io session id is no longer logged (websocket logs only the host).
+
+- Codex (PR #167, P2): handing control from one viewer to another emits ControlChanged(false) for the old controller (closing the injector) before ControlChanged(true) for the new one, so the new controller had no injector. Fixed: a "changed" that grants control starts the injector again (no-op while one runs).
+- Tests: cargo test --lib for recorder/signaling/trouter/screen_control/meeting_media/outgoing/incoming on the MacBook build box, 91 passed; workspace + desktop clippy -D warnings clean (Agent build run 47016199194). No live calls (per the brief).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed the calling trust-boundary gaps from the security review (H-03, H-02, M-07.2/H13.2, H13.3, M-06 Trouter part).
+
+Changes:
+- recorder.rs: the command URL comes only from the 28: recorder bot and only on a Teams service host; send() refuses any other address before attaching the recorder or Skype token.
+- signaling.rs / outgoing.rs: acceptance, mediaAnswer, acknowledgement, callLeg, leave and end links must pass is_service_link before a Skype/IC3 token goes to them.
+- trouter/mod.rs: pushed call events on OST's internal ost/ paths are dropped (top level, or named anywhere in the text, since the desktop matches the path as text); gunzip capped at 16 MiB; cp/gp unwrapping limited to 2 layers.
+- presenting.rs: remote-control input is injected only while control is granted; take back, release, control ended and sharing stopped end the injector session, releasing held keys; a new grant (handing control to another viewer) starts it again.
+- screen_control.rs: a viewer accepts control messages only from the sharer it watches; the sharer takes a terminate ack only from the controller.
+- meeting_media.rs / remote_input.rs: key bytes are never logged (one predicate for both directions); trouter session.rs/websocket.rs: the socket.io session id is no longer logged.
+
+Tests: unit tests for a participant offering a foreign commandUrl, send() refusing it, foreign call links, ost/ path frames through handle_frame, the gunzip cap and wrapping depth, input after take back, viewer spoofing, and the key logging predicate.
+
+Unverified live (no calls made): remote control end to end (the portal now asks again after a take back), captions/recording/Copilot against a real recorder.
+<!-- SECTION:FINAL_SUMMARY:END -->
