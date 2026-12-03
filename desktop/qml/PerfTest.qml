@@ -102,7 +102,11 @@ Item {
             afterFrame(presented => cb(Math.round(Date.now() - start), presented))
         })
     }
-    function later(ms, cb) { waitFor(() => false, ms, () => cb()) }
+    // A pause: a one-shot timer of its own, not the 10 ms poll above (which
+    // woke the app 100 times a second for the whole idle measurement and
+    // was most of the CPU it measured; TASK-0492).
+    Component { id: pauseTimer; Timer { property var cb; running: true; onTriggered: { const f = cb; destroy(); f() } } }
+    function later(ms, cb) { pauseTimer.createObject(perf, { interval: Math.max(1, ms), cb: cb }) }
     Timer {
         interval: 10; repeat: true; running: perf.waits.length > 0
         onTriggered: {
