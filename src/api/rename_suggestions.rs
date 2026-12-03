@@ -287,6 +287,11 @@ pub async fn suggest(
     ui_language: &str,
     partial: impl Fn(Vec<String>),
 ) -> anyhow::Result<Outcome> {
+    // Copilot: not while the organization's policy turns it off.
+    anyhow::ensure!(
+        crate::policy::current().copilot_allowed(),
+        "Copilot is turned off by your organization"
+    );
     let mut req = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
         "wss://augloop.svc.cloud.microsoft/",
     )?;
