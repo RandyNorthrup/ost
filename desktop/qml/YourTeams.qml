@@ -261,6 +261,7 @@ Rectangle {
         // under the header) and "We didn't find any matches" (18/25.7
         // semibold) 430.1 under it, both centred.
         Image {
+            asynchronous: true
             visible: page.rows.length === 0
             x: (parent.width - width) / 2; y: 140.2
             width: 245; height: 245

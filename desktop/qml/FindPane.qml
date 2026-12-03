@@ -791,6 +791,7 @@ Rectangle {
         visible: pane.idle || none
         x: 0.67; width: parent.width - 0.67; y: pane.listY; height: parent.height - y - feedbackBar.height
         Image {
+            asynchronous: true
             id: art
             anchors.horizontalCenter: parent.horizontalCenter; y: 12.3; width: 220; height: 220
             sourceSize: Qt.size(440, 440)

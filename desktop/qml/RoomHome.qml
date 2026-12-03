@@ -130,7 +130,7 @@ Rectangle {
                 anchors.centerIn: parent
                 width: 36; height: 36; radius: 6
                 color: "#FFFFFF"
-                Image { anchors.centerIn: parent; width: 28; height: 28; source: "../assets/logo.png"; sourceSize: Qt.size(56, 56) }
+                Image { asynchronous: true; anchors.centerIn: parent; width: 28; height: 28; source: "../assets/logo.png"; sourceSize: Qt.size(56, 56) }
             }
         }
         Text {

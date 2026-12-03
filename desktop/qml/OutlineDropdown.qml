@@ -41,6 +41,8 @@ Item {
         border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
     }
     function openList() {
+        // (The options are made the first time the list opens: TASK-0484.)
+        if (!list.built) { list.built = true; view.forceLayout() }
         root.opening()
         // Below when it fits, else above.
         const w = root.Window.window
@@ -70,6 +72,8 @@ Item {
     }
     Popup {
         id: list
+        property bool built: false
+        onAboutToShow: if (!built) { built = true; view.forceLayout() }
         // (takes the keyboard while open)
         focus: true
         y: root.height + 2; width: root.width
@@ -91,7 +95,7 @@ Item {
             Keys.onEnterPressed: pickCurrent()
             Keys.onSpacePressed: pickCurrent()
             function pickCurrent() { if (currentIndex >= 0 && !(root.options[currentIndex] || {}).disabled) { root.picked(currentIndex); list.close() } }
-            model: root.options
+            model: list.built ? root.options : []
             // Fluent's listbox: 2 px between options (measured on winpc
             // 2026-11-19: voicemail rules and shortcut profiles).
             spacing: 2

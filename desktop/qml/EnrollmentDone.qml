@@ -19,6 +19,7 @@ Item {
     readonly property string privacyUrl: "https://myaccount.microsoft.com/settingsandprivacy/privacy"
 
     Image {
+        asynchronous: true
         width: 600; height: 160
         source: "../assets/biometric/all_set_enrollment.svg"
         sourceSize: Qt.size(1200, 320)

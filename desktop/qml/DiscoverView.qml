@@ -357,6 +357,7 @@ Rectangle {
                 visible: root.ended && root.items.length > 0
                 width: parent.width; height: visible ? 54 + 118 + 12 + 20 : 0
                 Image {
+                    asynchronous: true
                     x: (parent.width - 150) / 2; y: 54
                     width: 150; height: 118
                     source: "../assets/illustrations/discover-caught-up.svg"

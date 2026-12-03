@@ -559,6 +559,7 @@ Rectangle {
         y: rows.height + (room - height) / 2
         spacing: 23.3
         Image {
+            asynchronous: true
             visible: note.art
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256

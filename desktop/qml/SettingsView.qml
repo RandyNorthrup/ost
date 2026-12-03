@@ -469,7 +469,7 @@ Rectangle {
         radius: 8; color: "transparent"
         border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         FluentIcon { visible: !!ac.icon; x: 18.7; y: (ac.height - 20) / 2; name: ac.icon; size: 20; color: theme.text }
-        Image { visible: !ac.icon; x: 18.7; y: (ac.height - 20) / 2; width: 20; height: 20; source: "../assets/logo.png"; sourceSize: Qt.size(40, 40); smooth: true }
+        Image { asynchronous: true; visible: !ac.icon; x: 18.7; y: (ac.height - 20) / 2; width: 20; height: 20; source: "../assets/logo.png"; sourceSize: Qt.size(40, 40); smooth: true }
         Text { x: 56.7; y: 20.7; textFormat: Text.PlainText; text: ac.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
         Column { id: acCol; x: 56.7; y: 40.7; width: ac.width - 113.4 }
         Accessible.role: Accessible.Grouping
@@ -655,6 +655,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             y: findBox.y + findBox.height + (parent.height - findBox.y - findBox.height - height) / 2
             Image {
+                asynchronous: true
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 200; height: 181
                 sourceSize: Qt.size(400, 362)
@@ -815,7 +816,7 @@ Rectangle {
                         Column {
                             required property var modelData
                             spacing: 4
-                            Image { width: 148; height: 88; source: "../assets/settings/new-chat-" + modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
+                            Image { asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
                             Text { width: 146.7; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         }
                     }

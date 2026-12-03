@@ -3450,6 +3450,9 @@ Item {
         readonly property var people: {
             // A picked bot's commands (TASK-0427).
             if (root.botMenu) return root.botCommandRows(root.botQuery)
+            // No @ query: no rows (they were made for every chat's roster on
+            // every chat switch, the picker closed; TASK-0484).
+            if (root.mentionAt < 0) return []
             const q = root.mentionQuery.trim().toLowerCase()
             // A chat's members as Teams' searchUsersByConversation finds
             // them: where a word of the name or address starts, at most 5
