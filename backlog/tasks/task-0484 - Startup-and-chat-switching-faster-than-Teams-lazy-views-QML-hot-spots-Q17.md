@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q17'
 created_date: '2026-12-03T11:34:00Z'
-updated_date: '2026-12-03T11:35:00Z'
+updated_date: '2026-12-03T12:36:00Z'
 labels:
   - perf
   - desktop
@@ -35,3 +35,13 @@ Built so far: TASK-0457 added the --open-perf harness and ost_perf timing lines,
 - [ ] #8 Avatar draws its photo without a 2x canvas on high-DPI screens
 - [ ] #9 Existing conversation and chat-list harness checks behave identically
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure: --open-perf-startup (qml_ready, first frame, chat list, first chat interactive) on linuxlt with test2, plus the --open-perf switch rounds; qmlprofiler (OST_QML_DEBUG) and perf for where the time goes.
+2. Start-up: make what is built eagerly but rarely shown lazy, guided by the creation profile (menus' rows, pickers, dialogs, secondary Conversations, web views, avatars' hidden parts).
+3. Switch: remove the work other views do on currentChatId (hidden lists rebuilt, chat panes following the main chat, per-call allocations).
+4. B7 hot spots: calendar dashes, VideoFilterHost, @mention, web-app LRU, Avatar canvas.
+5. Behaviour checks before/after; 5 alternating runs before/after for the numbers.
+<!-- SECTION:PLAN:END -->
