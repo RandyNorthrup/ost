@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T14:25:00Z'
-updated_date: '2026-12-03T14:49:00Z'
+updated_date: '2026-12-03T15:35:00Z'
 labels:
   - security
 dependencies: []
@@ -22,13 +22,13 @@ Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 l
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One html5ever-based allowlist sanitizer in Rust renders every remote HTML field: no remote images, no file:, no javascript:/data: except raster data images, no event handlers, no style url()/hiding tricks
-- [ ] #2 The QML and denylist cleaners it replaces are gone (ConnectorCard cleanHtml, PersonalEventPage head strip, body_for_display's string strippers) and the 11 PENDING rich-text allowlist entries are cleared
-- [ ] #3 strip_html is parser-based and drops style/script bodies; compose_blocks filters a code block's lang
-- [ ] #4 url_preview keeps only Teams' proxy thumbnails (thumbnail_allowed is used) and the QML regex is gone
-- [ ] #5 Every id put into an API URL path is percent-encoded with one shared helper
+- [x] #1 One html5ever-based allowlist sanitizer in Rust renders every remote HTML field: no remote images, no file:, no javascript:/data: except raster data images, no event handlers, no style url()/hiding tricks
+- [x] #2 The QML and denylist cleaners it replaces are gone (ConnectorCard cleanHtml, PersonalEventPage head strip, body_for_display's string strippers) and the 11 PENDING rich-text allowlist entries are cleared
+- [x] #3 strip_html is parser-based and drops style/script bodies; compose_blocks filters a code block's lang
+- [x] #4 url_preview keeps only Teams' proxy thumbnails (thumbnail_allowed is used) and the QML regex is gone
+- [x] #5 Every id put into an API URL path is percent-encoded with one shared helper
 - [ ] #6 Unit tests for each bypass (comment split, on* handlers, javascript:, remote images, file:, SVG); fuzz target updated and run 10 minutes
-- [ ] #7 Live check on linuxlt: an event with a crafted description renders formatted with no network fetch
+- [x] #7 Live check on linuxlt: an event with a crafted description renders formatted with no network fetch
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -51,4 +51,8 @@ Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 l
 - Not folded: messages.rs sanitize_core (rebuilds mentions, emoji, code blocks, pictures; output already only its own tags). Its attr() values now decode through the parser-based strip_html.
 - H-09 branding JPGs: already fixed on main (backend.capturePath, OST private cache). richtext.cpp codeLanguage and dup() null check: already on main (TASK-0472).
 - Ids in API paths: api::path_segment, replaces messages encode_component, msgactions enc, outbox encode_uri_component; tabs::encode_uri_component now calls it.
+
+- M-01.2 Rust side landed with TASK-0500 (Q12) while this was in flight; rebase kept theirs, this branch only removes the QML regex.
+- Live (linuxlt, OST Test 3): crafted Graph event opened in the event form. main build: 3 GETs to the 127.0.0.1:9617 listener (td-style, td-attr, img); this branch: 0, formatting (bold/italic/underline/#C4314B/16pt/link/list/table) as Teams. Event deleted.
+- Build note: a wslbuild rsync preserved mtimes older than an earlier artifact, so one binary carried stale lib code; touched sources and rebuilt.
 <!-- SECTION:NOTES:END -->
