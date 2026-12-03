@@ -1,0 +1,77 @@
+# 1:1 call, fixed build: OST Test 3 (OST, linuxlt) calls OST Test 2 (Teams desktop 26304, testpc2, Windows 11).
+# Teams shares its screen (Generic Non-PnP Monitor), then stops; OST shares Screen 1 (KDE portal: Laptop screen).
+2026-12-03T12:48:48.873079Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T12:48:49.202553Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T12:49:31.674422Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T12:49:31.833001Z  INFO teams_cli::calling::roster: screen sharer attributes mri=8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5 attributes={"sequenceNumber":2,"value":{"annotationWindowSize":{"fullHeight":900,"height":852,
+2026-12-03T12:49:32.573544Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=43913 pt=102 to="share"
+2026-12-03T12:49:32.984098Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+qml: CALL share shown true
+2026-12-03T12:51:54.448364Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+qml: CALL share shown false
+2026-12-03T12:53:07.403971Z  INFO teams_cli::calling::incoming: Re-offer: HTTP 202 Accepted
+2026-12-03T12:53:08.136441Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T12:53:10.133494Z  INFO teams_cli::calling::outgoing: screen sharer attributes sent size=Some((1920, 1080, 1080))
+2026-12-03T12:53:10.166763Z  INFO teams_cli::calling::roster: screen sharer attributes mri=8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34 attributes={"sequenceNumber":2,"value":{"annotationWindowSize":{"fullHeight":1080,"height":108
+qml: CALL leaving after 420 s; sharing true can share true
+2026-12-03T12:55:49.157855Z  INFO teams_cli::calling::outgoing: hung up the call leg tag=759511d64e1b status=202 Accepted
+
+# Teams' re-offers in that call (OST's dumps): every one carries a data line (m=x-data, rtp sctp) that OST turns down
+-- Teams offer sdp-reoffer-1796302129200.txt
+m=audio 3480 RTP/SAVP 111 0 101
+a=label:main-audio
+m=video 0 RTP/SAVP 34
+m=video 3480 RTP/SAVP 102
+a=label:applicationsharing-video
+a=inactive
+m=x-data 3481 RTP/SAVP 127 126
+a=label:data
+a=x-data-protocol: rtp sctp
+-- Teams offer sdp-reoffer-1796302171672.txt
+m=audio 3480 RTP/SAVP 111 0 101
+a=label:main-audio
+m=video 0 RTP/SAVP 34
+m=video 3480 RTP/SAVP 102
+a=label:applicationsharing-video
+a=sendonly
+m=x-data 0 RTP/SAVP 34
+-- Teams offer sdp-reoffer-1796302172981.txt
+m=audio 3480 RTP/SAVP 111 0 101
+a=label:main-audio
+m=video 0 RTP/SAVP 34
+m=video 3480 RTP/SAVP 102
+a=label:applicationsharing-video
+a=sendonly
+m=x-data 3481 RTP/SAVP 127 126
+a=label:data
+a=x-data-protocol: rtp sctp
+-- Teams offer sdp-reoffer-1796302314443.txt
+m=audio 3480 RTP/SAVP 111 0 101
+a=label:main-audio
+m=video 0 RTP/SAVP 34
+m=video 0 RTP/SAVP 102
+a=label:applicationsharing-video
+m=x-data 0 RTP/SAVP 34
+-- Teams offer sdp-reoffer-1796302388128.txt
+m=audio 3480 RTP/SAVP 111 0 101
+a=label:main-audio
+m=video 0 RTP/SAVP 34
+m=video 3480 RTP/SAVP 102
+a=label:applicationsharing-video
+a=recvonly
+m=x-data 0 RTP/SAVP 34
+-- OST answer sdp-reanswer-1796302129202.txt
+m=x-data 0 RTP/SAVP 127
+-- OST answer sdp-reanswer-1796302171674.txt
+m=x-data 0 RTP/SAVP 34
+-- OST answer sdp-reanswer-1796302172983.txt
+m=x-data 0 RTP/SAVP 127
+-- OST answer sdp-reanswer-1796302314448.txt
+m=x-data 0 RTP/SAVP 34
+-- OST answer sdp-reanswer-1796302388136.txt
+m=x-data 0 RTP/SAVP 34
+
+# Teams desktop's UI meanwhile (UI Automation on testpc2):
+#  Teams sharing: presenter toolbar 'Give control' IsEnabled=False (Turn camera on, Share sound, Annotate, Stop sharing enabled)
+#  Teams viewing OST's screen: 'Shared content view' with Zoom out / Zoom in only; no Request control
+#  Teams' own 1:1 offer when it calls OST: audio + main-video; the x-data line comes in its re-offers

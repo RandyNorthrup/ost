@@ -1,0 +1,64 @@
+# TASK-0478 reproduced on main (OST Test 3 under WSL on testpc1 calls OST Test 2 in Teams desktop on testpc2; Teams accepts 28 s after it rings)
+qml: CALL-STATE calling
+2026-12-03T11:52:18.291873Z  INFO teams_cli::calling::outgoing: call placed; waiting for the answer
+2026-12-03T11:52:20.224274Z  INFO teams_cli::calling::outgoing: early media answer; waiting for the acceptance
+2026-12-03T11:52:40.225932Z  INFO teams_cli::calling::outgoing: no acceptance after the early answer; taking it
+2026-12-03T11:52:40.226252Z  INFO teams_cli::calling::outgoing: callee answered in_lobby=false
+2026-12-03T11:52:40.441899Z  INFO teams_cli::calling::webrtc_audio: ICE: a path answered from=10.10.11.205:50003 their_check=false
+2026-12-03T11:52:40.635882Z  INFO teams_cli::calling::webrtc_audio: ICE: a path answered from=52.115.62.163:3480 their_check=false
+2026-12-03T11:52:41.043991Z  INFO teams_cli::calling::webrtc_audio: ICE connected peer=10.10.11.205:50003
+2026-12-03T11:52:41.045152Z  INFO teams_cli::calling::webrtc_audio: DTLS handshake starting client=true peer=10.10.11.205:50003
+2026-12-03T11:52:51.056251Z  WARN teams_cli::calling::outgoing: WebRTC audio failed: DTLS handshake timed out (as the client, 0 datagrams from the peer, 4 sent)
+2026-12-03T11:52:51.079655Z  INFO ost_desktop::backend: outgoing call connected has_audio=false can_dtmf=false can_video=false can_share=false camera=false e2ee=false
+qml: CALL-STATE connected
+qml: CALL-STATE ended
+2026-12-03T11:52:59.131263Z  WARN ost_desktop::backend: hang up failed: No way to end this call
+qml: CALL-STATE 
+
+# The same call accepted within 20 s on main: audio (linuxlt, then WSL)
+2026-12-03T11:45:51.875916Z  INFO teams_cli::calling::outgoing: early media answer; waiting for the acceptance
+2026-12-03T11:45:55.417990Z  INFO teams_cli::calling::outgoing: callee answered in_lobby=false
+2026-12-03T11:45:56.708037Z  INFO teams_cli::calling::webrtc_audio: ICE connected peer=10.10.11.205:50011
+2026-12-03T11:45:56.709782Z  INFO teams_cli::calling::webrtc_audio: DTLS handshake starting client=true peer=10.10.11.205:50011
+2026-12-03T11:45:56.736068Z  INFO teams_cli::calling::webrtc_audio: first DTLS datagram from the peer from=10.10.11.205:50011 len=751
+2026-12-03T11:45:56.790732Z  INFO teams_cli::calling::webrtc_audio: DTLS-SRTP established
+2026-12-03T11:45:56.836847Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T11:46:05.095282Z  INFO teams_cli::calling::outgoing: hung up the call leg tag=5e0a4dd930af status=202 Accepted
+2026-12-03T11:49:19.817636Z  INFO teams_cli::calling::outgoing: early media answer; waiting for the acceptance
+2026-12-03T11:49:20.000309Z  INFO teams_cli::calling::outgoing: callee answered in_lobby=false
+2026-12-03T11:49:20.907157Z  INFO teams_cli::calling::webrtc_audio: ICE: a path answered from=10.10.11.205:50007 their_check=false
+2026-12-03T11:49:20.997154Z  INFO teams_cli::calling::webrtc_audio: ICE: a path answered from=52.115.62.165:3480 their_check=true
+2026-12-03T11:49:21.508993Z  INFO teams_cli::calling::webrtc_audio: ICE connected peer=10.10.11.205:50007
+2026-12-03T11:49:21.510208Z  INFO teams_cli::calling::webrtc_audio: DTLS handshake starting client=true peer=10.10.11.205:50007
+2026-12-03T11:49:21.549447Z  INFO teams_cli::calling::webrtc_audio: first DTLS datagram from the peer from=10.10.11.205:50007 len=750
+2026-12-03T11:49:21.600942Z  INFO teams_cli::calling::webrtc_audio: DTLS-SRTP established
+2026-12-03T11:49:21.627989Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T11:49:29.868608Z  INFO teams_cli::calling::outgoing: hung up the call leg tag=127b7625afff status=202 Accepted
+
+# Fixed build, Teams accepts 28 s after it rings (linuxlt)
+qml: CALL-STATE calling
+2026-12-03T12:23:52.924575Z  INFO teams_cli::calling::outgoing: call placed; waiting for the answer
+2026-12-03T12:23:54.510062Z  INFO teams_cli::calling::outgoing: early media answer; waiting for the acceptance
+2026-12-03T12:24:23.025480Z  INFO teams_cli::calling::outgoing: callee answered in_lobby=false
+2026-12-03T12:24:24.500989Z  INFO teams_cli::calling::webrtc_audio: ICE connected peer=10.10.11.205:50000
+2026-12-03T12:24:24.503117Z  INFO teams_cli::calling::webrtc_audio: DTLS handshake starting client=true peer=10.10.11.205:50000
+2026-12-03T12:24:24.545948Z  INFO teams_cli::calling::webrtc_audio: first DTLS datagram from the peer from=10.10.11.205:50000 len=751
+2026-12-03T12:24:24.603076Z  INFO teams_cli::calling::webrtc_audio: DTLS-SRTP established
+2026-12-03T12:24:24.682015Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+qml: CALL-STATE connected
+qml: CALL-STATE ended
+2026-12-03T12:24:33.108815Z  INFO teams_cli::calling::outgoing: hung up the call leg tag=dbfc66244056 status=202 Accepted
+qml: CALL-STATE 
+
+# Fixed build, the same under WSL on testpc1
+qml: CALL-STATE calling
+2026-12-03T12:26:55.427538Z  INFO teams_cli::calling::outgoing: call placed; waiting for the answer
+2026-12-03T12:26:56.676115Z  INFO teams_cli::calling::outgoing: early media answer; waiting for the acceptance
+2026-12-03T12:27:28.226135Z  INFO teams_cli::calling::outgoing: callee answered in_lobby=false
+2026-12-03T12:27:29.491999Z  INFO teams_cli::calling::webrtc_audio: ICE connected peer=52.113.206.199:50178
+2026-12-03T12:27:29.709783Z  INFO teams_cli::calling::webrtc_audio: DTLS-SRTP established
+2026-12-03T12:27:29.724669Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=true can_video=true can_share=true camera=false e2ee=false
+qml: CALL-STATE connected
+qml: CALL-STATE ended
+2026-12-03T12:27:37.960914Z  INFO teams_cli::calling::outgoing: hung up the call leg tag=d459eaea1d41 status=202 Accepted
+qml: CALL-STATE 

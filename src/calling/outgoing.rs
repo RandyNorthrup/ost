@@ -2732,6 +2732,7 @@ impl OutgoingCall {
             |p| signaling::trouter_callback(&surl, &epid, p),
             &sdp,
             super::incoming::share_modalities(share, camera),
+            &m.offer_content_type(),
         )
         .await;
         if sent.is_err() {
@@ -2976,24 +2977,27 @@ impl OutgoingCall {
             }
             tracing::info!("callLeg end returned {}, trying end link", resp.status());
         }
-        let url = self
-            .end_url
-            .as_ref()
-            .filter(service)
-            .cloned()
-            .context("No way to end this call")?;
-        let resp = self
-            .http
-            .post(&url)
-            .header("X-Skypetoken", &self.skype_token)
-            .json(&serde_json::json!({}))
-            .send()
-            .await
-            .context("Call end failed to send")?;
-        if !resp.status().is_success() {
-            bail!("Call end failed: HTTP {}", resp.status());
+        if let Some(url) = self.end_url.as_ref().filter(service).cloned() {
+            let sent = self
+                .http
+                .post(&url)
+                .header("X-Skypetoken", &self.skype_token)
+                .json(&serde_json::json!({}))
+                .send()
+                .await;
+            match sent {
+                Ok(resp) if resp.status().is_success() => return Ok(()),
+                Ok(resp) => tracing::info!("call end returned {}, leaving instead", resp.status()),
+                Err(e) => tracing::info!("call end failed to send ({e}), leaving instead"),
+            }
         }
-        Ok(())
+        // Last: leave the call's conversation (Teams' withdraw), so a call
+        // whose answer brought no leg or end link still ends for both sides.
+        if self.leave_link.as_ref().filter(service).is_some() {
+            tracing::info!(tag = %self.call_tag, "ending the call by leaving its conversation");
+            return self.leave().await;
+        }
+        bail!("No way to end this call")
     }
 }
 
@@ -3682,10 +3686,6 @@ fn leave_link(create_response: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// How long an early (provisional) media answer waits for the callee's
-/// acceptance before it is taken as the answer.
-const EARLY_ANSWER_GRACE: std::time::Duration = std::time::Duration::from_secs(20);
-
 /// What the callee's answer told us.
 #[derive(Default)]
 struct Acceptance {
@@ -3720,6 +3720,26 @@ struct Acceptance {
     in_lobby: bool,
 }
 
+/// One answer while a placed call rings: an early (provisional) media
+/// answer is kept and the call goes on ringing, however long; the
+/// acceptance answers the call (with the early answer's SDP when it brought
+/// none of its own).
+fn answer_step(early: &mut Option<Acceptance>, a: Acceptance) -> Option<Acceptance> {
+    if a.provisional {
+        tracing::info!("early media answer; waiting for the acceptance");
+        early.get_or_insert(a);
+        return None;
+    }
+    let mut accepted = a;
+    if accepted.sdp.trim().is_empty()
+        && let Some(e) = early.take()
+    {
+        tracing::info!("the acceptance keeps the early answer's media");
+        accepted.sdp = e.sdp;
+    }
+    Some(accepted)
+}
+
 /// Read a callee answer, a rejection, or a call end from a call event.
 fn read_answer(json: &str) -> Option<std::result::Result<Acceptance, String>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
@@ -3745,7 +3765,10 @@ fn read_answer(json: &str) -> Option<std::result::Result<Acceptance, String>> {
     ]
     .iter()
     .find_map(|p| body.pointer(p))
-    .and_then(|b| b.as_str())?;
+    .and_then(|b| b.as_str())
+    // An acceptance after an early answer may leave the SDP out (the
+    // early answer's stands); it still carries the call's links.
+    .or_else(|| body.get("callAcceptance").map(|_| ""))?;
     let links = if body.get("callAcceptance").is_some() {
         body.pointer("/callAcceptance/links")
     } else {
@@ -5103,17 +5126,15 @@ async fn start_tagged(
         if let Some(a) = joined_streaming {
             return Ok(a);
         }
-        // An early mediaAnswer waits for the callAcceptance after it (its
-        // links); if none comes within EARLY_ANSWER_GRACE it is the answer.
+        // An early mediaAnswer (Teams desktop sends one as soon as it
+        // rings) is provisional: the call is answered only by the
+        // callAcceptance after it, which carries the call's links (callLeg,
+        // end, renegotiation). The callee still rings meanwhile and runs no
+        // DTLS until it accepts, so the call keeps ringing until then (or
+        // RING_TIMEOUT), as Teams' does (TASK-0478).
         let mut early: Option<Acceptance> = None;
         loop {
-            let ev = tokio::select! {
-                ev = events.recv() => ev,
-                _ = tokio::time::sleep(EARLY_ANSWER_GRACE), if early.is_some() => {
-                    tracing::info!("no acceptance after the early answer; taking it");
-                    return Ok(early.take().expect("early answer"));
-                }
-            };
+            let ev = events.recv().await;
             let ev = match ev {
                 Ok(ev) => ev,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -5136,12 +5157,13 @@ async fn start_tagged(
                 );
                 return Ok(a);
             }
+            tracing::debug!(payload = %ev.json, "placed call: event while waiting for the answer");
             match read_answer(&ev.json) {
-                Some(Ok(a)) if a.provisional => {
-                    tracing::info!("early media answer; waiting for the acceptance");
-                    early.get_or_insert(a);
+                Some(Ok(a)) => {
+                    if let Some(answered) = answer_step(&mut early, a) {
+                        return Ok(answered);
+                    }
                 }
-                Some(Ok(a)) => return Ok(a),
                 Some(Err(reason)) => match CallEnded::from_event(&ev.json) {
                     Some(end) => {
                         tracing::info!(code = end.code, sub_code = end.sub_code, phrase = %end.phrase, "the call ended before it was answered");
@@ -5995,6 +6017,37 @@ mod tests {
         assert!(!a.provisional);
         assert_eq!(a.replace.as_deref(), Some("https://r"));
         assert_eq!(a.answered_by.as_deref(), Some("OST Test 3"));
+    }
+
+    #[test]
+    fn an_early_answer_never_answers_the_call() {
+        // TASK-0478 (Teams desktop, 2026-12-03): a mediaAnswer 2 s after
+        // the call is placed while it still rings; the callAcceptance only
+        // when the user accepts (28 s later here). Taking the early answer
+        // after a grace period started DTLS against a peer that runs none
+        // before it accepts, and left the call without its leg and end
+        // links (no Share, Leave failed).
+        let early = r#"{"callAgentPath":"call/mediaAnswer/","body":{"mediaAnswer":{"mediaContent":{"blob":"v=0 early"},"links":{"mediaAcknowledgement":"https://m"}}}}"#;
+        let mut kept = None;
+        let a = read_answer(early).unwrap().unwrap();
+        assert!(answer_step(&mut kept, a).is_none(), "still ringing");
+        assert!(kept.is_some());
+        // The acceptance answers it, with its links.
+        let accepted = r#"{"callAgentPath":"call/acceptance/","body":{"callAcceptance":{"mediaContent":{"blob":"v=0 final"},"links":{"callLeg":"https://leg","end":"https://end","mediaRenegotiation":"https://reneg"}}}}"#;
+        let a = answer_step(&mut kept, read_answer(accepted).unwrap().unwrap()).unwrap();
+        assert_eq!(a.sdp, "v=0 final");
+        assert_eq!(a.call_leg.as_deref(), Some("https://leg"));
+        assert_eq!(a.end.as_deref(), Some("https://end"));
+        assert_eq!(a.renegotiation.as_deref(), Some("https://reneg"));
+        // An acceptance that leaves the SDP out keeps the early answer's.
+        let mut kept = None;
+        assert!(answer_step(&mut kept, read_answer(early).unwrap().unwrap()).is_none());
+        let bare = r#"{"callAgentPath":"call/acceptance/","body":{"callAcceptance":{"links":{"callLeg":"https://leg"}}}}"#;
+        let a = answer_step(&mut kept, read_answer(bare).unwrap().unwrap()).unwrap();
+        assert_eq!(a.sdp, "v=0 early");
+        assert_eq!(a.call_leg.as_deref(), Some("https://leg"));
+        // Other events aren't answers.
+        assert!(read_answer(r#"{"callAgentPath":"call/progress/","body":{}}"#).is_none());
     }
 
     #[test]
