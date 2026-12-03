@@ -432,6 +432,9 @@ impl qobject::Backend {
         self.as_mut().rust_mut().presenting_viewing = None;
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
+        // Captions and real-time text were the second call's (its words,
+        // and a composer that would go to the held call).
+        self.as_mut().reset_captions();
         self.as_mut().set_call_held_by_peer(false);
         self.as_mut().set_call_e2ee(false);
         self.as_mut().set_call_e2ee_numbers(QString::default());
