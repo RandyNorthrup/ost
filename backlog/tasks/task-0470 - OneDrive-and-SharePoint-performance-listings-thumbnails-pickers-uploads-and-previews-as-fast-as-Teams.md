@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-onedrive-perf'
 created_date: '2026-12-03T04:26:00Z'
-updated_date: '2026-12-03T12:57:00Z'
+updated_date: '2026-12-03T13:35:00Z'
 labels:
   - perf
   - onedrive
@@ -138,6 +138,12 @@ Teams desktop (testpc2): OneDrive app open 2466 (cold); My files 1367 cold, then
 - testpc1 and testpc2 WSL ran out of memory and were restarted by the coordinator mid-task; WSLg then crash-looped, so the timing runs moved to linuxlt (coordinator OK).
 - Coordinated with Q8 (TASK-0468): Q8 keeps the thumbs/sitelogos disk-cache read-back and drive paging; this task builds on both.
 - Rebased onto TASK-0458 (network plumbing): channel and OneDrive session uploads use its transfer client; its token cache removes the per-call token mint.
+
+#### After rebasing onto Q8 (TASK-0468) and TASK-0458
+- Thumbnails come from Q8's disk cache. Two runs of the rebased build on fresh test data: in the first, a thumbnail answer took a median 2128 ms (65 fetched); in the second, 0 ms (max 736, 49 answers).
+- Q8's paging lists the whole folder (304 rows, where it was 200).
+- `personal_files::upload_as` now streams a large file from disk too. Only a picture (for its preview) or a file of 4 MB or less is read whole.
+- Codex fixes: any change forgets every kept listing (Recycle bin or a parent visited within 10 s shows the change). Channel upload calls take the token from the token cache, so a long upload renews it.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
