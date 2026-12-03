@@ -387,6 +387,9 @@ fn main() {
     // An OST without an installed desktop entry (a tarball, an AppImage, a
     // build folder) writes its own, or the taskbar shows no unread badge.
     launcher_badge::register_desktop_entry();
+    // The cache's pictures, previews and videos are trimmed to a size cap
+    // now and then, least recently used first.
+    teams_cli::api::disk_cache::spawn_sweeper();
     if let Some(mut app) = app.as_mut() {
         app.as_mut().set_application_name(&QString::from("OST"));
         app.as_mut()

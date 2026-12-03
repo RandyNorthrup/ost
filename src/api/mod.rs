@@ -35,6 +35,7 @@ pub mod ddv;
 pub mod devices;
 pub mod directory;
 pub mod discover;
+pub mod disk_cache;
 pub mod downloads;
 pub mod drafts;
 pub mod drive;

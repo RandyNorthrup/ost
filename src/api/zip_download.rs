@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use super::drive::DriveItem;
-use super::files::save_unique;
+use super::files::save_unique_stream;
 
 /// OneDrive numbers its zips from 1 in each session ("OneDrive_1_…").
 static ZIPS: AtomicU32 = AtomicU32::new(0);
@@ -114,7 +114,7 @@ pub async fn download(items: &[DriveItem], dir: &Path, name: Option<&str>) -> Re
         ("notificationUrl", String::new()),
     ];
     let cs: String = url::form_urlencoded::byte_serialize(stack.as_bytes()).collect();
-    let resp = crate::auth::token_hosts::transfer_client()
+    let mut resp = crate::auth::token_hosts::transfer_client()
         .post(format!(
             "{}/transform/zip?cs={cs}",
             media.trim_end_matches('/')
@@ -128,8 +128,10 @@ pub async fn download(items: &[DriveItem], dir: &Path, name: Option<&str>) -> Re
     if !status.is_success() {
         bail!("The zip wasn't made ({status})");
     }
-    let bytes = resp.bytes().await.context("The zip")?;
-    save_unique(dir, &name, &bytes)
+    // (Streamed to the file: a folder's zip can be gigabytes.)
+    save_unique_stream(&mut resp, dir, &name)
+        .await
+        .context("The zip")
 }
 
 #[cfg(test)]

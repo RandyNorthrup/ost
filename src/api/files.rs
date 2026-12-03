@@ -657,8 +657,8 @@ fn rand_id() -> u64 {
 pub async fn download(client: &TeamsClient, file: &FileAttachment, dir: &Path) -> Result<PathBuf> {
     // A personal account's file: redeem its link, as Teams free does.
     if client.is_personal() && !file.share_url.is_empty() {
-        let bytes = super::personal_files::download_shared(client, &file.share_url).await?;
-        return save_unique(dir, &file.name, &bytes);
+        let mut resp = super::personal_files::download_shared(client, &file.share_url).await?;
+        return save_unique_stream(&mut resp, dir, &file.name).await;
     }
     let source = if file.object_url.is_empty() {
         &file.share_url
@@ -670,11 +670,10 @@ pub async fn download(client: &TeamsClient, file: &FileAttachment, dir: &Path) -
     }
     use base64::Engine;
     let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(source.as_bytes());
-    let resp = client
+    let mut resp = client
         .graph_get(&format!("/shares/u!{token}/driveItem/content"))
         .await?;
-    let bytes = resp.bytes().await.context("Download")?;
-    save_unique(dir, &file.name, &bytes)
+    save_unique_stream(&mut resp, dir, &file.name).await
 }
 
 /// A file's preview picture as Teams' search file cards fetch it (the
@@ -703,6 +702,35 @@ pub fn thumbnail_path(url: &str) -> String {
 /// Save `bytes` as `name` in `dir`, never outside it, adding " (n)" when
 /// the name is taken.
 pub fn save_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write;
+    let (mut file, target) = create_unique(dir, name)?;
+    if let Err(e) = file.write_all(bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(&target);
+        return Err(e.into());
+    }
+    // A download: Settings and more ▸ Downloads lists it.
+    super::downloads::record(&target);
+    Ok(target)
+}
+
+/// [`save_unique`] for a download: the body is streamed to the file a
+/// chunk at a time, never held whole in memory.
+pub async fn save_unique_stream(
+    src: &mut impl super::disk_cache::ChunkSource,
+    dir: &Path,
+    name: &str,
+) -> Result<PathBuf> {
+    let (file, target) = create_unique(dir, name)?;
+    super::disk_cache::stream_into(src, file, &target).await?;
+    super::downloads::record(&target);
+    Ok(target)
+}
+
+/// A new file for `name` in `dir`, never outside it, with " (n)" added when
+/// the name is taken (made at once, so two downloads of one name don't
+/// both take it).
+fn create_unique(dir: &Path, name: &str) -> Result<(std::fs::File, PathBuf)> {
     std::fs::create_dir_all(dir)?;
     // Never let a remote name escape the folder.
     let safe = Path::new(name)
@@ -723,14 +751,20 @@ pub fn save_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
     let mut n = 1;
-    while target.exists() {
-        target = dir.join(format!("{stem} ({n}){ext}"));
-        n += 1;
+    loop {
+        match std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(f) => return Ok((f, target)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => {
+                target = dir.join(format!("{stem} ({n}){ext}"));
+                n += 1;
+            }
+            Err(e) => return Err(e).with_context(|| format!("Cannot save {}", target.display())),
+        }
     }
-    std::fs::write(&target, bytes)?;
-    // A download: Settings and more ▸ Downloads lists it.
-    super::downloads::record(&target);
-    Ok(target)
 }
 
 #[cfg(test)]
