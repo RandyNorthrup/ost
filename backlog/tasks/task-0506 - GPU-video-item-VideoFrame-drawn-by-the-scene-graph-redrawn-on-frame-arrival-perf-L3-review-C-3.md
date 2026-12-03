@@ -3,11 +3,11 @@ id: TASK-0506
 title: >-
   GPU video item: VideoFrame drawn by the scene graph, redrawn on frame arrival
   (perf L3, review C-3)
-status: In Progress
+status: Done
 assignee:
   - '@q19-gpu-video'
 created_date: '2026-12-03T14:10:00Z'
-updated_date: '2026-12-03T16:44:00Z'
+updated_date: '2026-12-03T17:31:00Z'
 labels:
   - perf
   - video
@@ -86,3 +86,32 @@ The render-thread frame times were 9.0/32.4/31.1 ms before and 2.8/11.9/25.5 ms 
 - **Teams desktop on Windows 11 testpc1** (ost-test1) in the same meeting, showing OST Test 2's video full-stage: 9.2–9.9% of one core for ms-teams plus its WebView2 processes. That is different hardware (12 logical CPUs), and Teams is alone in the meeting at 37%.
 Follow-up: TASK-0512 (YUV planes + GPU colour conversion; needs the calling code's frame store).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+## Cause
+`VideoFrame` was a `QQuickPaintedItem`. For every frame it scaled, cropped and clipped the picture on the CPU with QPainter, through QImage's smooth scaling on Qt's thread pool, and the GUI thread waited during that sync. QML timers then polled each tile every 33 or 66 ms, which added up to 33 ms between a frame arriving and being drawn. #179 removed the per-paint copy; the CPU painting was still there.
+
+## Fix
+- **Scene-graph item.** `desktop/src/video_item.rs` now derives from `QQuickItem` and overrides `updatePaintNode`, implemented in the new `desktop/src/videonode.cpp`:
+  - Each new frame is uploaded as a texture.
+  - One shader pair (`desktop/shaders/video_frame.{vert,frag}`, baked by build.rs) draws it on the GPU: fill and crop, or fit with or without the #1F1F1F bars, antialiased rounded corners (`radius`), and straight alpha (a presenter's cut-out camera).
+  - Mirroring is still the QML `transform`.
+  - The vertex shader is also baked in its batchable variant (`qsb -b`). The item's own coordinates travel in a second attribute, because Qt's batch renderer can move positions into another item's space.
+- **Software renderer.** When there is no RHI backend, Qt Quick's own image and rectangle nodes draw the same picture, with square corners.
+- **Redraw on frame arrival.** `src/calling/frames.rs` gets a listener that runs on every publish and clear (a small, additive change). Each item watching that stream queues one `refresh()` on the GUI thread, at most one pending per item, and the queueing happens outside the list's lock. All the QML polling timers on `VideoFrame` are removed: MeetingTile, CallWindow (×5), PreJoin, VideoFlyout, VideoEffectsPane, AvatarPanel, FaceCaptureDialog, ContentCameraDialog and SettingsView.
+  - Hidden items skip redraws and draw the newest frame when they're shown again.
+  - Size and option changes update the node.
+- **Unchanged QML API:** `source`, `hasFrame`, `frameWidth`/`frameHeight`, `fit`, `radius`, `letterbox`, `refresh()`.
+- **Cleanup:** `ost_paint_rgba` in native.cpp is removed.
+
+## Tests
+- **`--video-item-test=<dir>`** (harness only, `qml/VideoItemTest.qml` + `desktop/src/video_item_test.rs`). It feeds synthetic frames and grabs the window at each step. It then checks 21 pixels:
+  - fill/crop, fit with and without bars, mirroring, rounded corner (RHI) and straight alpha;
+  - a second frame drawn with nothing polling for it;
+  - the stream cleared.
+- **CI:** a new "Video tiles draw their frames (offscreen)" step runs it with the software renderer, since the runners have no GPU. On linuxlt it passes on both the RHI (Wayland, GPU) and software paths.
+- **Unit tests:** `frames::listener_hears_new_frames_and_clears`, plus three in video_item_test.rs (frame halves, the corner check per renderer, stamp read-back).
+PR #197: CI green (VIDEOTEST PASS, 21 checks, in the offscreen software step); Codex clean. Numbers in the notes. Follow-up: TASK-0512.
+<!-- SECTION:FINAL_SUMMARY:END -->
