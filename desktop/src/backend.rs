@@ -4724,7 +4724,7 @@ impl CallSlot {
         self.ringing.is_some()
             || self.active.is_some()
             || self.outgoing.is_some()
-            || self.cancel_placing.is_some()
+            || cancel_placing().is_some()
             || self.consult.is_some()
             || self.moved_from.is_some()
             || self.held_main.is_some()
@@ -6582,6 +6582,10 @@ fn cancel_placing() -> std::sync::MutexGuard<'static, PlacingCancel> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// Tests that set the placing call's cancel run one at a time.
+#[cfg(test)]
+static CANCEL_PLACING_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Keep a placement's cancel; its number clears it when it finishes.
 fn set_cancel_placing(tx: tokio::sync::oneshot::Sender<()>) -> u64 {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -7113,8 +7117,15 @@ mod unanswered_while_busy_tests {
         assert!(!slot.busy());
         // Placing a call, or in a meeting (a placed call): busy.
         let (cancel, _rx) = tokio::sync::oneshot::channel();
-        slot.cancel_placing = Some(cancel);
-        assert!(slot.busy());
+        {
+            // (The placing call's cancel is process-wide: one test at a time.)
+            let _serial = CANCEL_PLACING_TESTS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let placing = set_cancel_placing(cancel);
+            assert!(slot.busy());
+            clear_cancel_placing(placing);
+        }
         slot.note_unanswered(Some("second".into()));
         slot.note_unanswered(Some("second".into()));
         assert_eq!(slot.unanswered_while_busy.len(), 1);
@@ -40184,6 +40195,9 @@ mod call_slot_tests {
     /// that of a call placed after it. (One test: the cancel is global.)
     #[test]
     fn cancel_placing_is_apart_from_the_slot() {
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         set_cancel_placing(tx);
         let rt = tokio::runtime::Builder::new_current_thread()
