@@ -207,7 +207,20 @@ fn install(v: serde_json::Value) {
 /// The user's licence details (Teams' authz `licenseDetails`): from the
 /// config, else from a fresh authz exchange (kept in the config). Teams
 /// has them from its start; ECS filters and the Store's doc depend on them.
+/// While the organization's policy turns Copilot off, they say there's no
+/// Copilot licence, so nothing that asks the licence offers Copilot.
 pub async fn license(client: &TeamsClient) -> Option<serde_json::Value> {
+    let mut l = license_as_issued(client).await?;
+    if !crate::policy::current().copilot_allowed()
+        && let Some(o) = l.as_object_mut()
+    {
+        o.insert("isCopilot".into(), serde_json::Value::Bool(false));
+    }
+    Some(l)
+}
+
+/// [`license`] as Microsoft issued it.
+async fn license_as_issued(client: &TeamsClient) -> Option<serde_json::Value> {
     if let Some(l) = client.license_details() {
         return Some(l);
     }
