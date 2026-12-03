@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "hover_bar.js" as HoverPlace
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -854,7 +855,7 @@ Item {
                         acts: postItem.m && postItem.m.mine
                             ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
                             : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
-                        x: card.width - 10 - width; y: 11; z: 5
+                        x: HoverPlace.barX(0, card.width - 10, width, card.width); y: 11; z: 5
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
@@ -1131,7 +1132,7 @@ Item {
                                 : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
                             // Flush with the card's end, 28 above the reply
                             // (its bottom 4 into it), as measured.
-                            x: rep.width - width; y: -28; z: 5
+                            x: HoverPlace.barX(0, rep.width, width, rep.width); y: -28; z: 5
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
