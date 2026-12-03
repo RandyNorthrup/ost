@@ -8701,13 +8701,19 @@ fn drive_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
     &KEPT
 }
 
-/// Forget every kept listing, in memory and on disk: something changed
-/// that they may show (or the account signed out).
+/// Forget every kept listing in memory: something changed that they may
+/// show. The ones on disk stay, as they are never taken as fresh: a place
+/// shown from disk is always asked again (TASK-0511).
 fn forget_kept_listings() {
     drive_kept().lock().unwrap().clear();
     channel_files_kept().lock().unwrap().clear();
     picker_kept().lock().unwrap().clear();
     share_info_kept().lock().unwrap().clear();
+}
+
+/// [`forget_kept_listings`], and the ones on disk too (sign-out).
+fn forget_kept_listings_everywhere() {
+    forget_kept_listings();
     if let Some(d) = listings_disk() {
         d.clear();
     }
@@ -8750,7 +8756,11 @@ fn kept_get(
     if let Some(hit) = mem.lock().unwrap().get(key) {
         return Some(hit);
     }
-    listings_disk()?.get(&format!("{kind}:{key}"))
+    // (Never fresh: whatever changed since the last session, the place
+    // is asked again.)
+    listings_disk()?
+        .get(&format!("{kind}:{key}"))
+        .map(|(text, _)| (text, std::time::Duration::MAX))
 }
 
 /// Keep a fresh listing in memory and on disk, unless the listings were
@@ -15086,7 +15096,7 @@ impl qobject::Backend {
         // reopens) go with the account, as do the kept OneDrive and
         // channel Files listings, on disk too (TASK-0511).
         server_timelines().lock().unwrap().clear();
-        forget_kept_listings();
+        forget_kept_listings_everywhere();
         older_pages().lock().unwrap().clear();
         read_at_open().lock().unwrap().clear();
         self.as_mut().set_current_chat_id(QString::default());
