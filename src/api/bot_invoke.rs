@@ -229,6 +229,11 @@ pub async fn invoke(
     value: Value,
     automatic: bool,
 ) -> Result<Value> {
+    // A card from an app the organization's policy blocks: its bot gets
+    // nothing (no refresh, no action, no token).
+    if !t.app_id.is_empty() && !crate::policy::current().app_allowed(&t.app_id, false) {
+        anyhow::bail!("This app is blocked by your organization");
+    }
     let token = crate::auth::oauth::access_token_for("https://api.spaces.skype.com/.default")
         .await
         .unwrap_or_default();

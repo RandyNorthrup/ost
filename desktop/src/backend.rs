@@ -13583,6 +13583,45 @@ fn with_policy_account_settings(
     }
 }
 
+/// Whether the organization's policy lets the app `app` use its host: apps
+/// on its lists by ID, Teams' core apps (definition `isCoreApp`, asked once
+/// per app and only when the lists would refuse it) whatever the lists say.
+async fn app_host_allowed(app: &str) -> bool {
+    let policy = teams_cli::policy::current();
+    if app.is_empty() || policy.app_allowed(app, false) {
+        return true;
+    }
+    if !policy.app_allowed(app, true) {
+        return false;
+    }
+    static CORE: std::sync::Mutex<std::collections::BTreeMap<String, bool>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let id = app.to_lowercase();
+    if let Some(core) = CORE.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        return *core;
+    }
+    let Ok(client) = TeamsClient::new().await else {
+        return false;
+    };
+    let core = api::app_details::definitions(&client, std::slice::from_ref(&id))
+        .await
+        .ok()
+        .and_then(|defs| {
+            defs.iter()
+                .find(|d| {
+                    d["id"]
+                        .as_str()
+                        .is_some_and(|i| i.eq_ignore_ascii_case(&id))
+                })
+                .and_then(|d| d["isCoreApp"].as_bool())
+        })
+        .unwrap_or(false);
+    CORE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, core);
+    core
+}
+
 /// A conversation's tabs without the app tabs whose app the organization's
 /// policy blocks (Posts, Files, Pages and websites aren't apps).
 fn allowed_tabs(mut tabs: Vec<api::tabs::Tab>) -> Vec<api::tabs::Tab> {
@@ -17100,7 +17139,11 @@ impl qobject::Backend {
         // A messageBack (a plain Action.Submit, msteams messageBack, or a
         // hero card's button): its displayText goes to the chat first, as
         // Teams' BotMessageBack (a Text message not fanned out to bots).
-        let message_back = api::bot_invoke::message_back(&action, &inputs);
+        // (Not for an app the organization's policy blocks: the invoke
+        // below is refused too.)
+        let blocked = !target.app_id.is_empty()
+            && !teams_cli::policy::current().app_allowed(&target.app_id, false);
+        let message_back = api::bot_invoke::message_back(&action, &inputs).filter(|_| !blocked);
         if let Some(text) = message_back.as_ref().and_then(|m| m.display_text.clone()) {
             let chat = target.thread_id.clone();
             let mut o = self.outgoing(
@@ -30524,19 +30567,21 @@ impl qobject::Backend {
         let thread =
             api::tab_add::meeting_post(&home).map_or_else(|| home.clone(), |(c, _)| c.to_string());
         let qt = self.qt_thread();
-        // An app the organization's policy blocks gets nothing from its
-        // host (no context, no tokens, no personal tab): it doesn't run.
-        if !app.is_empty() && !teams_cli::policy::current().app_allowed(&app, false) {
-            tracing::info!(app, "app blocked by your organization");
-            let answer =
-                json!({ "error": tr("This app is blocked by your organization.") }).to_string();
-            let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .app_host_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
-            });
-            return;
-        }
         runtime().spawn(async move {
+            // An app the organization's policy blocks gets nothing from its
+            // host (no context, no tokens, no personal tab): it doesn't run.
+            // Teams' own core apps (Calendar's forms…) aren't governed by
+            // the app lists.
+            if !app_host_allowed(&app).await {
+                tracing::info!(app, "app blocked by your organization");
+                let answer =
+                    json!({ "error": tr("This app is blocked by your organization.") }).to_string();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .app_host_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
+                });
+                return;
+            }
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
             let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
             let answer = match kind.as_str() {
