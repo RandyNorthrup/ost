@@ -330,6 +330,7 @@ ost-desktop '<link>'` opens it in another account's.
 | `OST_NO_KEYRING=1` | Don't use the system keyring: keep tokens in the config file (0600) instead (headless machines, CI). This is an explicit opt-in and weaker than the keyring; without it and without a keyring, tokens stay in memory only. A run of the same profile without the variable moves the file's tokens into the keyring; a run with it then reads them from there and puts them back in the file at its next save, so the profile stays signed in either way. |
 | `OST_DUMP_RTP=<file>` | Test-harness builds only: append every decrypted RTP packet of payload type `OST_DUMP_RTP_PT` (default 113, x-much2) to the file, length-prefixed (protocol research). `OST_OFFER_MUCH=1` offers x-much2 in meetings even with spatial audio off. |
 | `OST_TROUTER_DUMP_DIR=<dir>` | Test-harness builds only: write every push frame (and call SDP) there, owner-only. Frames contain message text and call links: for protocol work only. |
+| `OST_CALL_DUMPS=1` | Builds with teams-cli's `dev-hooks` feature only (the desktop's test-harness builds): `teams-cli call-test` and the recorder bot keep their raw data (received audio, the recorder's answers and push frames) in `$XDG_RUNTIME_DIR/ost`, owner-only. For protocol work only. |
 | `OST_VOICE_PROFILE_WAV=<file>` | Test-harness builds only: use that WAV as your voice profile's recording for Voice isolation instead of the Recognition service's (tests; e.g. `vfx/testdata/a_profile.wav`). Voice isolation's model is downloaded to `~/.cache/ost/models/` on first need and checked against its pinned SHA-256; until it's loaded, calls get standard noise suppression. |
 | `OST_MIC_DEVICE=<name>` / `OST_SPEAKER_DEVICE=<name>` | This instance's microphone / speaker, by the name Settings lists or a PipeWire node name (tests with several instances sharing one settings file: a remap-source fed with test speech, a null sink whose monitor records what the call plays). |
 | `OST_DUMP_MIC=<file>` | Test-harness builds only: write the processed microphone, as sent in calls (raw s16le mono), to that file (diagnostics). |
@@ -363,7 +364,7 @@ launch (`unrecognized option`, exit status 2), takes only `--help`,
 `--version`, `--room` and Qt's own options, ignores `OST_QML_DIR`,
 `OST_QML_DEBUG` (`1`: Qt's QML debugging services, so `qmlprofiler` can
 record where start-up and a chat switch spend the GUI thread), `OST_CQF_ALWAYS`, `OST_VOICE_PROFILE_WAV` and the engine's traffic-dump
-variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`,
+variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`, `OST_CALL_DUMPS`,
 `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
 which `test-harness` turns on), and `OST_TEST_TOKEN_LIFETIME` (seconds:
 the longest any new token is taken to last, to see the tokens refresh

@@ -76,7 +76,8 @@ For native packages:
 - The packages add no maintainer scripts, setuid binaries or udev rules.
 - Don't run `install-hfp-calls.sh` (the Bluetooth headset answer and
   hang-up setup) unless users need it. It changes the system D-Bus
-  policy, and its `--uninstall` has an open issue (C-02).
+  policy (its `--uninstall` puts back only a root-owned copy of what it
+  replaced, kept in `/var/lib/ost-hfp-calls`).
 
 ## Updates
 
