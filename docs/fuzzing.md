@@ -96,8 +96,8 @@ cargo +nightly fuzz fmt --features video <target> fuzz/artifacts/<target>/crash-
   `python3 fuzz/seeds_from_tests.py`. Run it again when tests gain
   fixtures.
 - `fuzz/seeds/<target>/builder-*` are packets from the builders the unit
-  tests use (STUN, RTP, RTCP, TWCC feedback, H.264, SRTP with the targets'
-  keys, generated SDP), written by
+  tests use (STUN, RTP, RTCP, TWCC feedback, H.264, SRTP packets as sent,
+  generated SDP), written by
   `cargo test --manifest-path fuzz/Cargo.toml --features video --test write_seeds -- --ignored`.
 - `fuzz/regressions/<target>/` holds the minimized input of every fixed
   finding. Every run starts from them, and

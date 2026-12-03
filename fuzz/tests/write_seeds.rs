@@ -1,7 +1,7 @@
 //! Writes the binary seeds (`fuzz/seeds/<target>/builder-*`) from the
 //! packet builders OST's own unit tests use as fixtures: STUN requests and
 //! responses, RTP with extensions, RTCP reports and TWCC feedback, H.264
-//! packetized as Teams sends it, SRTP made with known keys, generated SDP.
+//! packetized as Teams sends it, SRTP packets as sent, generated SDP.
 //! The text seeds come from the unit tests' literals
 //! (`fuzz/seeds_from_tests.py`). Run it after changing a builder:
 //!
@@ -38,12 +38,16 @@ fn with_mode(mode: u8, rest: &[u8]) -> Vec<u8> {
     out
 }
 
-fn keys(n: u8) -> srtp::SrtpKeyingMaterial {
-    srtp::SrtpKeyingMaterial {
-        master_key: [n; 16],
-        master_salt: [n.wrapping_add(1); 14],
+/// Keys made at random, as a call's are.
+fn keys() -> srtp::SrtpKeyingMaterial {
+    let mut m = srtp::SrtpKeyingMaterial {
+        master_key: [0; 16],
+        master_salt: [0; 14],
         tag: 1,
-    }
+    };
+    getrandom::fill(&mut m.master_key).expect("random key");
+    getrandom::fill(&mut m.master_salt).expect("random salt");
+    m
 }
 
 fn av_offer() -> String {
@@ -192,9 +196,10 @@ fn write_builder_seeds() {
     }
     write("twcc_recorder", "wrap", &recs);
 
-    // SRTP: packets protected with the targets' keys (mode 0, as received),
+    // SRTP: protected packets (mode 0, as received; the keys are random, as
+    // the target's are, so they exercise what comes before authentication),
     // and plain packets to protect and open again (mode 1).
-    let mut tx = srtp::SrtpStreams::new(&keys(1), &keys(7)).unwrap();
+    let mut tx = srtp::SrtpStreams::new(&keys(), &keys()).unwrap();
     let sealed: Vec<Vec<u8>> = [&plain, &twcc_rtp, &ext, &rtp_packets[1]]
         .into_iter()
         .map(|p| tx.protect(p).unwrap())

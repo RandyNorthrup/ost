@@ -103,12 +103,30 @@ pub fn sdp_parse(data: &[u8]) {
     }
 }
 
-fn srtp_keys(n: u8) -> calling::srtp::SrtpKeyingMaterial {
-    calling::srtp::SrtpKeyingMaterial {
-        master_key: [n; 16],
-        master_salt: [n.wrapping_add(1); 14],
-        tag: 1,
-    }
+/// Our keys and the peer's, made once per process at random (as a call
+/// does). Packets from the network fail authentication with any keys;
+/// what follows authentication is reached by the round-trip mode.
+fn srtp_keys() -> &'static (
+    calling::srtp::SrtpKeyingMaterial,
+    calling::srtp::SrtpKeyingMaterial,
+) {
+    static KEYS: std::sync::OnceLock<(
+        calling::srtp::SrtpKeyingMaterial,
+        calling::srtp::SrtpKeyingMaterial,
+    )> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        let one = || {
+            let mut m = calling::srtp::SrtpKeyingMaterial {
+                master_key: [0; 16],
+                master_salt: [0; 14],
+                tag: 1,
+            };
+            getrandom::fill(&mut m.master_key).expect("random key");
+            getrandom::fill(&mut m.master_salt).expect("random salt");
+            m
+        };
+        (one(), one())
+    })
 }
 
 /// SRTP and SRTCP from the peer. The first byte picks the mode:
@@ -122,7 +140,7 @@ pub fn srtp(data: &[u8]) {
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
-    let (a, b) = (srtp_keys(1), srtp_keys(7));
+    let (a, b) = srtp_keys();
     let mut rx = SrtpStreams::new(&b, &a).expect("keys");
     let rtcp = mode & 2 != 0;
     if mode & 1 == 0 {
@@ -141,8 +159,12 @@ pub fn srtp(data: &[u8]) {
     let mut tx = SrtpStreams::new(&a, &b).expect("keys");
     // Per SSRC, the newest RTP sequence number sent: a packet ahead of it
     // (by less than half the number space) is fresh and must open. One
-    // behind it, or a repeat, may rightly be refused as a replay.
+    // behind it, or a repeat, may rightly be refused as a replay. A packet
+    // exactly half the space ahead is ambiguous (RFC 3711's receiver takes
+    // it as ahead, our sender as behind), so after one the stream's later
+    // packets aren't held to opening.
     let mut newest: std::collections::HashMap<u32, u16> = Default::default();
+    let mut ambiguous: std::collections::HashSet<u32> = Default::default();
     for (i, p) in packets(rest).into_iter().enumerate() {
         let sealed = if rtcp {
             tx.protect_rtcp(p)
@@ -172,13 +194,18 @@ pub fn srtp(data: &[u8]) {
         let fresh = rtcp || {
             let ssrc = u32::from_be_bytes([p[8], p[9], p[10], p[11]]);
             let seq = u16::from_be_bytes([p[2], p[3]]);
-            let ahead = newest
-                .get(&ssrc)
-                .is_none_or(|&n| (1..0x8000).contains(&seq.wrapping_sub(n)));
+            let ahead = match newest.get(&ssrc) {
+                None => true,
+                Some(&n) if seq.wrapping_sub(n) == 0x8000 => {
+                    ambiguous.insert(ssrc);
+                    false
+                }
+                Some(&n) => (1..0x8000).contains(&seq.wrapping_sub(n)),
+            };
             if ahead {
                 newest.insert(ssrc, seq);
             }
-            ahead
+            ahead && !ambiguous.contains(&ssrc)
         };
         match opened {
             Ok(plain) => assert_eq!(plain, p, "SRTP round trip"),
