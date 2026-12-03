@@ -61,6 +61,12 @@ pub(super) struct Ui {
     processing: teams_cli::calling::roster::Processing,
     /// Where its 1:1 camera is shown from (`call_remote_frame`).
     remote_frame: QString,
+    /// The held meeting's recording consent, as it stands when it comes
+    /// back (its gate on mic, camera and sharing holds again).
+    recording_consent: (
+        teams_cli::calling::recording_consent::Details,
+        teams_cli::calling::recording_consent::Consent,
+    ),
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -218,6 +224,21 @@ fn held_owns(held: &Held, json: &str, delta: &[teams_cli::calling::roster::Parti
     }
 }
 
+/// A recording consent update while a call is held for a waiting one: the
+/// held meeting's (the call shown, a 1:1 call answered, has none). Whether
+/// it was applied there.
+pub(super) fn held_recording_consent(slot: &mut CallSlot, v: &serde_json::Value) -> bool {
+    let Some(held) = slot.waiting_held.as_mut() else {
+        return false;
+    };
+    if let Some(c) = held.outgoing.as_mut()
+        && c.apply_recording_consent(v)
+    {
+        tracing::info!("call waiting: the held meeting's recording consent changed");
+    }
+    true
+}
+
 /// A roster update's recorder state (recording, transcript) of the held
 /// call: applied to the held call, not to the call shown. Whether it was
 /// the held call's.
@@ -321,6 +342,11 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
     let _ = qt.queue(|mut this| this.as_mut().forget_invites());
     let mut ui = held.ui;
+    ui.recording_consent = slot
+        .outgoing
+        .as_ref()
+        .map(|c| c.recording_consent())
+        .unwrap_or_default();
     ui.processing = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
         (Some(c), _) => c.processing(),
         (None, Some(c)) => c.processing(),
@@ -355,6 +381,7 @@ impl qobject::Backend {
             peer_source: r.presenting.control.peer_source,
             processing: Default::default(),
             remote_frame: r.call_remote_frame.clone(),
+            recording_consent: Default::default(),
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -548,6 +575,9 @@ impl qobject::Backend {
         }
         self.as_mut().set_call_held(true);
         self.as_mut().set_call_state(QString::from("connected"));
+        // Its recording consent: while still needed, its mic, camera and
+        // sharing stay off (after the mute state above, so the gate wins).
+        self.as_mut().show_recording_consent(ui.recording_consent);
         self.as_mut().call_switched();
     }
 }
