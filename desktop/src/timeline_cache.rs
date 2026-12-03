@@ -119,9 +119,10 @@ pub fn generation() -> u64 {
 }
 
 /// Keep `timeline` as `key`'s last one (off the GUI thread: it writes),
-/// unless the timelines were cleared since `generation`.
+/// unless the timelines were cleared since `generation`. An empty one
+/// (history removed, its last message deleted) forgets the kept one.
 pub fn save(generation: u64, key: &str, owner: &str, timeline: &[MessageView]) {
-    if owner.is_empty() || timeline.is_empty() {
+    if owner.is_empty() {
         return;
     }
     let Some(dir) = dir() else { return };
@@ -137,6 +138,10 @@ fn save_at(dir: &Path, generation: u64, key: &str, owner: &str, timeline: &[Mess
 }
 
 fn save_in(dir: &Path, key: &str, owner: &str, timeline: &[MessageView]) {
+    if timeline.is_empty() {
+        let _ = std::fs::remove_file(dir.join(file_name(key)));
+        return;
+    }
     let Ok(bytes) = serde_json::to_vec(&stored(key, owner, timeline)) else {
         return;
     };
@@ -255,6 +260,16 @@ mod tests {
         assert!(load_in(&d, "k", "me").is_none());
         save_at(&d, generation(), "k", "me", &[msg("1")]);
         assert!(load_in(&d, "k", "me").is_some());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_empty_timeline_forgets_the_kept_one() {
+        let d = tmp();
+        save_in(&d, "k", "me", &[msg("1")]);
+        save_in(&d, "k", "me", &[]);
+        assert!(load_in(&d, "k", "me").is_none());
+        assert!(!d.join(file_name("k")).exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
