@@ -4162,6 +4162,12 @@ pub struct BackendRust {
     browser_sign_in: Option<teams_cli::auth::spa::BrowserSignIn>,
     /// The silent renewal waiting for its return address.
     renew_sign_in_pending: Option<teams_cli::auth::spa::BrowserSignIn>,
+    /// A silent renewal of the browser sign-in is under way (from
+    /// renew_sign_in until its tokens are stored or it failed).
+    renewing: bool,
+    /// The renewal finished while the start's load was still reading: if
+    /// that load fails (it read the tokens from before), it's done again.
+    reload_after_renewal: bool,
     room_mode: bool,
     /// Room mode: the call the room is in leaves by itself once nobody
     /// else is left (Teams Rooms' auto exit), and someone else was there.
@@ -13160,9 +13166,13 @@ impl qobject::Backend {
         }
         if stored && teams_cli::auth::browser_session().is_some() {
             // A browser sign-in's refresh token lasts 24 hours: renew it
-            // silently first (the renewal refreshes the app), work or
-            // personal (see renew_sign_in).
-            self.renew_sign_in();
+            // silently (work or personal, see renew_sign_in), and meanwhile
+            // load with the tokens stored, as the rest of the app already
+            // does: the chat list doesn't wait for the web view (half a
+            // minute on a slow machine). Should they have ended, the load
+            // is done again once the renewal is in.
+            self.as_mut().renew_sign_in();
+            self.refresh();
         } else if stored {
             self.refresh();
         } else {
@@ -13281,6 +13291,9 @@ impl qobject::Backend {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!("browser sign-in: {}", short_error(&e));
+                if silent {
+                    self.as_mut().rust_mut().renewing = false;
+                }
                 // A silent renewal that needs the user (no Microsoft session):
                 // back to the sign-in screen, as Teams on the web. A
                 // personal account keeps its refresh token until that ends
@@ -13297,12 +13310,20 @@ impl qobject::Backend {
                 return true;
             }
         };
-        self.as_mut().set_busy(true);
+        // (A silent renewal leaves busy to the load it may run beside.)
+        if !silent {
+            self.as_mut().set_busy(true);
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = teams_cli::auth::finish_browser_sign_in(&pending, &code).await;
             let _ = qt.queue(move |mut this| {
-                this.as_mut().set_busy(false);
+                if !silent {
+                    this.as_mut().set_busy(false);
+                }
+                if silent {
+                    this.as_mut().rust_mut().renewing = false;
+                }
                 match result {
                     Ok(missing) => {
                         if !missing.is_empty() {
@@ -13316,6 +13337,12 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_has_credentials(true);
+                        // The start's load still reading: it carries on (and
+                        // is done again should it fail on the old tokens).
+                        if silent && this.rust().busy {
+                            this.as_mut().rust_mut().reload_after_renewal = true;
+                            return;
+                        }
                         this.as_mut().refresh();
                     }
                     Err(e) => {
@@ -13415,6 +13442,7 @@ impl qobject::Backend {
         };
         let url = pending.url.clone();
         self.as_mut().rust_mut().renew_sign_in_pending = Some(pending);
+        self.as_mut().rust_mut().renewing = true;
         self.as_mut().set_renew_page(QString::from(url.as_str()));
     }
 
@@ -22679,6 +22707,7 @@ impl qobject::Backend {
                 this.as_mut().set_busy(false);
                 match result {
                     Ok((name, chats)) => {
+                        this.as_mut().rust_mut().reload_after_renewal = false;
                         this.as_mut().set_signed_in(true);
                         let personal = teams_cli::config::Config::load()
                             .ok()
@@ -22780,6 +22809,17 @@ impl qobject::Backend {
                         });
                     }
                     Err(e) => {
+                        // The browser sign-in's renewal is under way (its
+                        // tokens may be what this lacked): it loads again
+                        // once it's in; or it came in while this read.
+                        if this.rust().renewing {
+                            tracing::info!("overview waits for the sign-in renewal");
+                            return;
+                        }
+                        if std::mem::take(&mut this.as_mut().rust_mut().reload_after_renewal) {
+                            this.as_mut().refresh();
+                            return;
+                        }
                         this.as_mut().set_signed_in(false);
                         // A personal account's ended 24-hour session (its
                         // refresh token refused): Microsoft's sign-in page
