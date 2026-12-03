@@ -3014,6 +3014,14 @@ mod tests {
         let empty = r#"{"callAgentPath":"call/mediaAnswer/","body":{}}"#;
         assert!(reoffer_reply(empty).unwrap().is_err());
         assert!(reoffer_reply(r#"{"callAgentPath":"call/end/","body":{}}"#).is_none());
+        // A refusal with no phrase is quoted, cut at 300 bytes: an "é" across
+        // byte 300 made String::truncate panic (TASK-0456).
+        let long = format!(
+            r#"{{"callAgentPath":"call/rejection/","body":{{"x":"{}é"}}}}"#,
+            "a".repeat(293)
+        );
+        let e = reoffer_reply(&long).unwrap().unwrap_err().to_string();
+        assert!(e.ends_with(&"a".repeat(293)), "{e}");
         assert_eq!(
             share_modalities(true, false),
             serde_json::json!(["Audio", "ScreenSharer"])
