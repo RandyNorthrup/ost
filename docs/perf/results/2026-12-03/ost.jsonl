@@ -148,3 +148,4 @@
 {"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 0, "ms": 82835.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
 {"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 11394.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
 {"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 42.42, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "scrollback_all", "run": 0, "ms": 696.0, "mode": "cold", "load": 18.47, "ts": "2026-12-03T12:36:28+00:00", "detail": {"at_open": "55", "loaded": "0", "has_older": "false"}}
