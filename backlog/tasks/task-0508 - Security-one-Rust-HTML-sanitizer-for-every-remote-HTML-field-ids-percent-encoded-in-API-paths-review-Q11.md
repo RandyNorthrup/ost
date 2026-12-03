@@ -3,11 +3,11 @@ id: TASK-0508
 title: >-
   Security: one Rust HTML sanitizer for every remote HTML field; ids
   percent-encoded in API paths (review Q11)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T14:25:00Z'
-updated_date: '2026-12-03T15:39:00Z'
+updated_date: '2026-12-03T17:16:00Z'
 labels:
   - security
 dependencies: []
@@ -58,4 +58,29 @@ Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 l
 
 - Fuzz (linuxlt, 600 s each, new checker): html_sanitizer 20,468 runs, chat_message 1,047,877, adaptive_card 2,116,375; 0 findings.
 - PR #195.
+
+- Codex P2 (UrlPreviewCard): compose and app-card previews skipped thumbnail_allowed once the QML regex went; the card now asks backend.previewPictureAllowed (thumbnail_allowed) for every preview.
+- CI: notices regenerated for html5ever crates; link_gate test updated to the new ConnectorCard path, plus a test that html_safe::link_ok matches link_gate::classify.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Remote HTML now reaches Qt rich text only through one Rust allowlist sanitizer (src/html_safe.rs, html5ever 0.40 tokenizer), and ids in API URL paths are percent-encoded with one helper. PR #195.
+
+Changes:
+- html_safe::sanitize (RICH) and sanitize_card (CARD), plus text()/text_content(). Tags from an allowlist; attributes checked by value; links only http(s)/mailto/tel; pictures only raster data:; styles without url()/image/expression/escapes/negative or huge sizes; output escaped, balanced, depth-capped.
+- Used for calendar bodies (event page, meeting form), event descriptions and email templates, meeting_info::body_for_display/text_content, Copilot answers, status-note text (strip_html), and app link and connector cards (backend.safeCardHtml).
+- strip_html is parser-based and drops style/script bodies (C-03).
+- Deleted ConnectorCard cleanHtml, PersonalEventPage head strip, body_for_display string strippers, the char-loop strippers, and UrlPreviewCard regex (now backend.previewPictureAllowed). 11 PENDING allowlist entries resolved.
+- compose_blocks filters code-block lang. EventsView email preview escapes names.
+- api::path_segment replaces three private encodeURIComponent copies; ~100 unencoded id sites in 20 api files now encoded.
+- Not folded: messages.rs sanitize_core (behaviour would change). H-09 branding and richtext.cpp lang/dup were already fixed on main.
+
+Tests:
+- html_safe unit tests per bypass (comment split, on*, javascript: spellings, remote/file:/cid:/SVG pictures, svg/math/iframe/object, style tricks, caps, idempotence); field tests in chat, meeting_info, calendar, events, presence, compose_blocks, link_gate, api::path_segment.
+- Fuzz checker over html_safe output; 10 min each html_sanitizer/chat_message/adaptive_card on linuxlt, 0 findings.
+- Live (linuxlt, OST Test 3): crafted Graph event, main fetched 3 URLs, this branch 0 with Teams formatting intact.
+
+Not live-verified: connector cards (no test webhook), Teams Events pages (no licence), Copilot.
+<!-- SECTION:FINAL_SUMMARY:END -->
