@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T06:46:00Z'
-updated_date: '2026-12-03T09:32:00Z'
+updated_date: '2026-12-03T09:56:00Z'
 labels:
   - auth
   - review
@@ -65,6 +65,8 @@ Built so far: TASK-0458 (PR #165) added the expiry-aware single-flight token cac
 - Live (linuxlt, throwaway OST_PROFILE=q4auth with its own XDG_CONFIG_HOME, ost-test3, OST_TEST_TOKEN_LIFETIME=420): signed in (keyring entry, tokens_in_keyring = true); one refresh per shortened expiry (08:36:07, 08:38:10); teams-cli logout removed the entry (secret-tool lookup rc=1) and the file kept only auth_flow; a second save created no entry; signed in again via OST (entry back, refresh at 08:55:03); finally logged out and removed the profile's web data and folders.
 
 - Codex (2 P2, fixed in 9d357b6b): only a full renewal satisfies a waiting refresh(); a personal mint queued behind a sign-out or another account's sign-in is refused. Codex re-review clean at 9d357b6b.
+
+- Rebased onto #171 (TASK-0455): its store_sign_in REFRESHING lock matches H3.4. The sign-in's commit now also counts as a renewal (a refresh() queued behind it uses the new tokens). Test work_queued_behind_a_sign_in_keeps_to_the_new_session models the start's chat-list load beside the silent renewal.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
