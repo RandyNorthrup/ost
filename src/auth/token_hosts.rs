@@ -197,6 +197,25 @@ pub fn redirect_allowed(url: &str) -> bool {
         || MICROSOFT_DOMAINS.iter().any(|d| under(&host, d))
 }
 
+/// Loop's own sites, the only origins in a Loop component's view that get
+/// the clipboard (LoopPage.qml): the host page (teams.cloud.microsoft, as
+/// Teams hosts Loop), Loop itself and the Fluid CDN its code comes from.
+const LOOP_CLIPBOARD_HOSTS: &[&str] = &[
+    "teams.cloud.microsoft",
+    "loop.cloud.microsoft",
+    "loop.microsoft.com",
+    "res.cdn.office.net",
+];
+
+/// Whether a page of `origin` in a Loop component's view may use the
+/// clipboard: https on the default port, on one of
+/// [`LOOP_CLIPBOARD_HOSTS`] exactly (not every Microsoft host: a tenant's
+/// SharePoint pages and other frames inside Loop don't get it).
+pub fn loop_clipboard_allowed(origin: &str) -> bool {
+    https_host(origin).is_some_and(|h| LOOP_CLIPBOARD_HOSTS.contains(&h.as_str()))
+        && url::Url::parse(origin.trim()).is_ok_and(|u| u.port().is_none())
+}
+
 /// The redirect policy for HTTP clients whose requests carry tokens.
 /// reqwest drops `Authorization` and `Cookie` on a redirect to another
 /// host, but not Teams' own headers (`X-Skypetoken`, `Authentication`), so
@@ -528,5 +547,37 @@ mod tests {
         assert!(!redirect_allowed("https://microsoft.evil.example/x"));
         assert!(!redirect_allowed("https://evilmicrosoft.com/x"));
         assert!(!redirect_allowed("https://10.0.0.1/x"));
+    }
+
+    #[test]
+    fn only_loops_own_sites_get_the_clipboard() {
+        for ok in [
+            "https://teams.cloud.microsoft",
+            "https://teams.cloud.microsoft/",
+            "https://loop.cloud.microsoft",
+            "https://loop.microsoft.com",
+            "https://res.cdn.office.net",
+            "https://Loop.Cloud.Microsoft",
+        ] {
+            assert!(loop_clipboard_allowed(ok), "{ok}");
+        }
+        for bad in [
+            // Microsoft's, but not Loop's: a tenant's SharePoint, sign-in,
+            // Office pages.
+            "https://contoso.sharepoint.com",
+            "https://contoso-my.sharepoint.com",
+            "https://login.microsoftonline.com",
+            "https://www.office.com",
+            "https://x.teams.cloud.microsoft",
+            "https://teams.cloud.microsoft.evil.example",
+            "https://teams.cloud.microsoft:8443",
+            "http://teams.cloud.microsoft",
+            "https://user@teams.cloud.microsoft",
+            "https://evil.example",
+            "null",
+            "",
+        ] {
+            assert!(!loop_clipboard_allowed(bad), "{bad}");
+        }
     }
 }
