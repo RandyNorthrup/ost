@@ -54,7 +54,7 @@ pub fn decompress_sdp(blob: &str) -> Result<String> {
         Ok(sdp) if sdp.starts_with("v=") => Ok(sdp),
         Ok(sdp) => anyhow::bail!(
             "Decompressed data does not look like SDP (starts with {:?})",
-            &sdp[..sdp.len().min(20)]
+            sdp.chars().take(20).collect::<String>()
         ),
         Err(e) => Err(e).context("Failed to decompress SDP blob"),
     }
@@ -74,6 +74,14 @@ pub fn compress_sdp(sdp: &str) -> Result<Option<String>> {
     Ok(Some(encoded))
 }
 
+/// Most an SDP blob may inflate to. Real offers are a few KiB; deflate
+/// expands up to about 1000x, so a small blob from a caller must not be
+/// able to make us allocate without limit.
+const MAX_INFLATED: usize = 256 * 1024;
+
+/// The output buffer's first size (an empty blob still needs room).
+const MIN_INFLATE_BUFFER: usize = 4 * 1024;
+
 /// Raw inflate (windowBits=-15) with optional preset dictionary.
 fn raw_inflate(data: &[u8], dictionary: Option<&[u8]>) -> Result<String> {
     let mut decompress = Decompress::new(false); // false = raw deflate (no zlib header)
@@ -85,32 +93,39 @@ fn raw_inflate(data: &[u8], dictionary: Option<&[u8]>) -> Result<String> {
     }
 
     // Start with 4x expansion estimate, grow if needed
-    let mut output = vec![0u8; data.len() * 4];
-    let mut total_out = 0;
+    let mut output = vec![0u8; (data.len() * 4).clamp(MIN_INFLATE_BUFFER, MAX_INFLATED)];
 
     loop {
+        let (in_before, out_before) = (decompress.total_in(), decompress.total_out());
+        let input = data
+            .get(in_before as usize..)
+            .context("Raw inflate read past its input")?;
         let status = decompress
             .decompress(
-                &data[decompress.total_in() as usize..],
-                &mut output[total_out..],
+                input,
+                &mut output[out_before as usize..],
                 FlushDecompress::Finish,
             )
             .context("Raw inflate failed")?;
+        let total_out = decompress.total_out() as usize;
 
-        total_out = decompress.total_out() as usize;
-
-        match status {
-            Status::StreamEnd => break,
-            Status::Ok | Status::BufError => {
-                // Need more output space
-                if output.len() - total_out < 1024 {
-                    output.resize(output.len() * 2, 0);
-                }
+        if matches!(status, Status::StreamEnd) {
+            output.truncate(total_out);
+            break;
+        }
+        if total_out == output.len() {
+            // Out of output space: grow, up to the cap.
+            if output.len() >= MAX_INFLATED {
+                anyhow::bail!("Inflated SDP is larger than {MAX_INFLATED} bytes");
             }
+            output.resize((output.len() * 2).min(MAX_INFLATED), 0);
+        } else if decompress.total_in() == in_before && decompress.total_out() == out_before {
+            // Room to write, yet nothing read or written: the stream is
+            // empty or cut short, and asking again would loop forever.
+            anyhow::bail!("Truncated deflate stream");
         }
     }
 
-    output.truncate(total_out);
     String::from_utf8(output).context("Decompressed SDP is not valid UTF-8")
 }
 
@@ -288,6 +303,60 @@ mod tests {
     fn test_invalid_base64_returns_error() {
         let result = decompress_sdp("not-valid-base64!!!");
         assert!(result.is_err());
+    }
+
+    /// Runs `f` on a thread and fails if it hasn't returned in 5 s (the
+    /// inflate loop used to spin forever on these blobs).
+    fn finishes<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("inflate did not finish")
+    }
+
+    #[test]
+    fn empty_and_truncated_blobs_fail_instead_of_spinning() {
+        assert!(finishes(|| decompress_sdp("")).is_err());
+        assert!(finishes(|| raw_inflate(&[], None)).is_err());
+        assert!(finishes(|| raw_inflate(&[], Some(SDP_DICTIONARY))).is_err());
+
+        let sdp = "v=0\r\na=candidate:1 1 UDP 2130706431 10.0.0.1 5000 typ host\r\n".repeat(40);
+        let whole = raw_deflate(sdp.as_bytes(), Some(SDP_DICTIONARY)).unwrap();
+        for cut in [1, whole.len() / 2, whole.len() - 1] {
+            let blob = base64::engine::general_purpose::STANDARD.encode(&whole[..cut]);
+            assert!(
+                finishes(move || decompress_sdp(&blob)).is_err(),
+                "cut at {cut}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_oversized_blob_is_refused() {
+        // About 1 MiB of SDP-looking text deflates to a few KiB.
+        let big = format!("v=0\r\n{}", "a".repeat(1024 * 1024));
+        let blob = base64::engine::general_purpose::STANDARD
+            .encode(raw_deflate(big.as_bytes(), None).unwrap());
+        assert!(blob.len() < 8 * 1024);
+        let err = finishes(move || decompress_sdp(&blob)).unwrap_err();
+        assert!(format!("{err:#}").contains("larger than"), "{err:#}");
+        // Just under the cap still inflates.
+        let fits = format!("v=0\r\n{}", "a".repeat(MAX_INFLATED - 4096));
+        let blob = base64::engine::general_purpose::STANDARD
+            .encode(raw_deflate(fits.as_bytes(), None).unwrap());
+        assert_eq!(decompress_sdp(&blob).unwrap(), fits);
+    }
+
+    #[test]
+    fn the_not_sdp_preview_keeps_whole_characters() {
+        // Byte 20 falls inside the tenth "é".
+        let text = format!("a{}", "é".repeat(30));
+        let blob = base64::engine::general_purpose::STANDARD
+            .encode(raw_deflate(text.as_bytes(), None).unwrap());
+        let err = decompress_sdp(&blob).unwrap_err();
+        assert!(format!("{err}").contains("does not look like SDP"), "{err}");
     }
 
     #[test]
