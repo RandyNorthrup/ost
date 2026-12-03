@@ -331,7 +331,7 @@ Every crate compiled into ost-desktop:
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | https://github.com/Amanieu/parking_lot |
 | pastey | 0.2.3 | MIT OR Apache-2.0 | https://github.com/as1100k/pastey |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url/ |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
 | piper | 0.2.5 | MIT OR Apache-2.0 | https://github.com/smol-rs/piper |
 | pipewire | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
 | pipewire-sys | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
@@ -3671,7 +3671,7 @@ https://datatracker.ietf.org/ipr/1526/
 - ordered-stream 0.2.0 (by Daniel De Graaf, Zeeshan Ali Khan)
 - parking 2.2.1 (by Stjepan Glavina, The Rust Project Developers)
 - pastey 0.2.3 (by Aditya Kumar, David Tolnay)
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - piper 0.2.5 (by Stjepan Glavina, John Nunley)
 - polling 3.11.0 (by Stjepan Glavina, John Nunley)
 - proc-macro-crate 3.5.0 (by Bastian Köcher)
