@@ -335,7 +335,10 @@ extern "C" fn ost_clip_frames_take_audio(
 
 /// SAFETY (all three): called by src/clipframes.cpp on the GUI thread with
 /// the item passed to ost_clip_frames_start, which stays alive until it
-/// calls release (QML does so when the recorder goes).
+/// calls release (QML does so when the recorder goes). They come from the
+/// event loop (queued connections), never from inside a call this item made
+/// into C++, so no other `&mut` to the item is live; a recording released
+/// first takes its pending calls with it.
 unsafe fn item<'a>(helper: *mut core::ffi::c_void) -> Pin<&'a mut qobject::ClipFrames> {
     unsafe { Pin::new_unchecked(&mut *(helper as *mut qobject::ClipFrames)) }
 }

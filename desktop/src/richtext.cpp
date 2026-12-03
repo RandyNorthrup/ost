@@ -467,6 +467,24 @@ QTextDocument *documentOf(void *helper)
     return doc;
 }
 
+// A code block's language as it may go into the message and the JSON
+// handed to QML: Teams' names are letters, digits and + # . _ - (cpp,
+// csharp, objective-c, ...). Anything else (a draft or an imported
+// message's class="language-...") is plain text.
+QString codeLanguage(const QString &lang)
+{
+    if (lang.isEmpty() || lang.size() > 32)
+        return QStringLiteral("plaintext");
+    for (const QChar c : lang) {
+        const char16_t u = c.unicode();
+        const bool ok = (u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9')
+            || u == u'+' || u == u'#' || u == u'.' || u == u'_' || u == u'-';
+        if (!ok)
+            return QStringLiteral("plaintext");
+    }
+    return lang;
+}
+
 QString escaped(const QString &s)
 {
     return s.toHtmlEscaped();
@@ -476,6 +494,8 @@ char *dup(const QString &s)
 {
     const QByteArray b = s.toUtf8();
     char *out = static_cast<char *>(std::malloc(b.size() + 1));
+    if (!out)
+        return nullptr;
     std::memcpy(out, b.constData(), b.size() + 1);
     return out;
 }
@@ -686,17 +706,19 @@ QString documentHtml(QTextDocument *doc)
                 inQuote = false;
             }
             QStringList lines;
-            QString lang = bf.stringProperty(BlockLang);
+            const QString lang = codeLanguage(bf.stringProperty(BlockLang));
             for (; block.isValid() && block.blockFormat().boolProperty(CodeBlockP); block = block.next())
                 lines << escaped(block.text());
-            if (lang.isEmpty())
-                lang = QStringLiteral("plaintext");
             const QString id = QStringLiteral("codeBlockEditor-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
             out += QStringLiteral("<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"%1\">&nbsp;</p>"
                                   "<pre class=\"language-%2\" itemid=\"%1\"><code>%3</code></pre>")
                        .arg(id, lang, lines.join(QStringLiteral("\n")));
             if (!block.isValid())
                 break;
+            // The block after the code is taken on its own turn (a table
+            // there starts the table, not a paragraph of its first cell).
+            block = block.previous();
+            continue;
         }
         const bool q = block.blockFormat().boolProperty(QuoteBlock);
         if (q != inQuote) {
@@ -829,7 +851,7 @@ struct Importer {
                 bf.setProperty(QTextFormat::BlockTrailingHorizontalRulerWidth, QTextLength(QTextLength::PercentageLength, 100));
             } else if (kind == u"code") {
                 bf.setProperty(CodeBlockP, true);
-                bf.setProperty(BlockLang, b.value(QStringLiteral("lang")).toString());
+                bf.setProperty(BlockLang, codeLanguage(b.value(QStringLiteral("lang")).toString()));
                 mono.setFontFamilies({QString::fromLatin1(Mono)});
                 mono.setProperty(QTextFormat::FontPixelSize, 14);
             }
@@ -1166,7 +1188,7 @@ extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, 
         for (; blk.isValid() && blk.blockFormat().boolProperty(CodeBlockP); blk = blk.next()) {
             QTextBlockFormat bf = blk.blockFormat();
             if (op == u"lang") {
-                bf.setProperty(BlockLang, arg);
+                bf.setProperty(BlockLang, codeLanguage(arg));
                 bf.setProperty(CodeAuto, false);
             } else {
                 bf.setProperty(CodeAuto, arg == u"1");
@@ -1197,31 +1219,38 @@ extern "C" char *ost_rich_state(void *helper, int pos)
     const bool headingWeight = f.boolProperty(HeadingWeight);
     // In a table: the next and previous cells' starts (-1 past either end),
     // for Tab and Shift+Tab.
-    QString table = QStringLiteral("false"), next = QStringLiteral("-1"), prev = QStringLiteral("-1");
+    bool table = false;
+    int next = -1, prev = -1;
     if (QTextTable *t = c.currentTable()) {
         const QTextTableCell cell = t->cellAt(c);
         const int i = cell.row() * t->columns() + cell.column();
         const int n = t->rows() * t->columns();
-        table = QStringLiteral("true");
+        table = true;
         if (i + 1 < n)
-            next = QString::number(t->cellAt((i + 1) / t->columns(), (i + 1) % t->columns()).lastCursorPosition().position());
+            next = t->cellAt((i + 1) / t->columns(), (i + 1) % t->columns()).lastCursorPosition().position();
         if (i > 0)
-            prev = QString::number(t->cellAt((i - 1) / t->columns(), (i - 1) % t->columns()).lastCursorPosition().position());
+            prev = t->cellAt((i - 1) / t->columns(), (i - 1) % t->columns()).lastCursorPosition().position();
     }
-    return dup(QStringLiteral("{\"link\":%15,\"table\":%12,\"nextCell\":%13,\"prevCell\":%14,\"empty\":%11,\"bold\":%1,\"italic\":%2,\"underline\":%3,\"strike\":%4,\"code\":%5,\"heading\":%6,\"quote\":%7,\"codeBlock\":%8,\"lang\":\"%9\",\"list\":\"%10\"}")
-                   .arg(!headingWeight && f.fontWeight() >= QFont::DemiBold ? "true" : "false",
-                        f.fontItalic() ? "true" : "false",
-                        f.fontUnderline() && !f.isAnchor() ? "true" : "false",
-                        f.fontStrikeOut() ? "true" : "false",
-                        f.boolProperty(InlineCode) ? "true" : "false")
-                   .arg(blk.blockFormat().headingLevel())
-                   .arg(blk.blockFormat().boolProperty(QuoteBlock) ? "true" : "false",
-                        code ? "true" : "false",
-                        code ? blk.blockFormat().stringProperty(BlockLang) : QString(),
-                        list)
-                   .arg(blk.length() <= 1 ? "true" : "false")
-                   .arg(table, next, prev)
-                   .arg(f.isAnchor() ? "true" : "false"));
+    // Built as JSON (never pasted into a string): the language comes from
+    // the document, which an imported message fills.
+    QJsonObject o;
+    o.insert(QStringLiteral("link"), f.isAnchor());
+    o.insert(QStringLiteral("table"), table);
+    o.insert(QStringLiteral("nextCell"), next);
+    o.insert(QStringLiteral("prevCell"), prev);
+    o.insert(QStringLiteral("empty"), blk.length() <= 1);
+    o.insert(QStringLiteral("bold"), !headingWeight && f.fontWeight() >= QFont::DemiBold);
+    o.insert(QStringLiteral("italic"), f.fontItalic());
+    o.insert(QStringLiteral("underline"), f.fontUnderline() && !f.isAnchor());
+    o.insert(QStringLiteral("strike"), f.fontStrikeOut());
+    o.insert(QStringLiteral("code"), f.boolProperty(InlineCode));
+    o.insert(QStringLiteral("heading"), blk.blockFormat().headingLevel());
+    o.insert(QStringLiteral("quote"), blk.blockFormat().boolProperty(QuoteBlock));
+    o.insert(QStringLiteral("codeBlock"), code);
+    const QString lang = code ? blk.blockFormat().stringProperty(BlockLang) : QString();
+    o.insert(QStringLiteral("lang"), lang.isEmpty() ? lang : codeLanguage(lang));
+    o.insert(QStringLiteral("list"), list);
+    return dup(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
 // The document as clean HTML: p/h1-3/hr/blockquote/pre/ul/ol, b/i/u/s,
@@ -1242,7 +1271,7 @@ extern "C" char *ost_rich_regions(void *helper)
     QTextDocument *doc = documentOf(helper);
     if (!doc)
         return dup(QStringLiteral("[]"));
-    QStringList parts;
+    QJsonArray parts;
     for (QTextBlock b = doc->begin(); b.isValid();) {
         const QTextBlockFormat f = b.blockFormat();
         const bool q = f.boolProperty(QuoteBlock), code = f.boolProperty(CodeBlockP);
@@ -1273,10 +1302,16 @@ extern "C" char *ost_rich_regions(void *helper)
                 }
             }
         }
-        parts << QStringLiteral("{\"kind\":\"%1\",\"start\":%2,\"end\":%3,\"lang\":\"%4\",\"lines\":%5,\"auto\":%6}")
-                     .arg(q ? "quote" : "code").arg(start).arg(end).arg(lang).arg(lines).arg(autoLang ? "true" : "false");
+        QJsonObject o;
+        o.insert(QStringLiteral("kind"), q ? QStringLiteral("quote") : QStringLiteral("code"));
+        o.insert(QStringLiteral("start"), start);
+        o.insert(QStringLiteral("end"), end);
+        o.insert(QStringLiteral("lang"), code && !lang.isEmpty() ? codeLanguage(lang) : lang);
+        o.insert(QStringLiteral("lines"), lines);
+        o.insert(QStringLiteral("auto"), autoLang);
+        parts.append(o);
     }
-    return dup(QStringLiteral("[") + parts.join(QLatin1Char(',')) + QStringLiteral("]"));
+    return dup(QString::fromUtf8(QJsonDocument(parts).toJson(QJsonDocument::Compact)));
 }
 
 // Received messages' inline code. Teams draws `code` as an inline box
@@ -1458,10 +1493,10 @@ extern "C" char *ost_rich_line_ascents(void *helper, const char *positions_utf8)
 
 // Build a draft's blocks (compose_blocks JSON) into the empty box, with
 // mentions in `mention_color`.
-extern "C" void ost_rich_import(void *helper, const char *blocks_utf8, const char *mention_utf8)
+namespace {
+void importBlocks(QTextDocument *doc, const char *blocks_utf8, const char *mention_utf8)
 {
-    QTextDocument *doc = documentOf(helper);
-    if (!doc)
+    if (!doc || !blocks_utf8)
         return;
     const QJsonArray list = QJsonDocument::fromJson(QByteArray(blocks_utf8)).array();
     if (list.isEmpty())
@@ -1477,6 +1512,29 @@ extern "C" void ost_rich_import(void *helper, const char *blocks_utf8, const cha
     in.codeAuto();
     normalize(doc);
     cur.endEditBlock();
+}
+} // namespace
+
+extern "C" void ost_rich_import(void *helper, const char *blocks_utf8, const char *mention_utf8)
+{
+    importBlocks(documentOf(helper), blocks_utf8, mention_utf8);
+}
+
+// For src/rich_text.rs's tests: compose_blocks' JSON built into a document
+// of its own (as a draft coming back) and exported as the message's HTML
+// (as it is sent). Qt's GUI parts need an application: an offscreen one is
+// made for the test process when there is none.
+extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8)
+{
+    if (!QGuiApplication::instance()) {
+        static int argc = 3;
+        static char a0[] = "ost-test", a1[] = "-platform", a2[] = "offscreen";
+        static char *argv[] = {a0, a1, a2, nullptr};
+        new QGuiApplication(argc, argv);
+    }
+    QTextDocument doc;
+    importBlocks(&doc, blocks_utf8, "#6264a7");
+    return dup(documentHtml(&doc));
 }
 
 extern "C" void ost_rich_free(char *s)

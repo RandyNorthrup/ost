@@ -76,7 +76,8 @@ pub fn decode(b: &[u8]) -> Option<FromPage> {
             let height = u32::from_le_bytes(b.get(8..12)?.try_into().ok()?);
             let seq = u64::from_le_bytes(b.get(12..20)?.try_into().ok()?);
             let data = b.get(20..)?.to_vec();
-            (width > 0 && height > 0 && data.len() >= width as usize * height as usize * 3 / 2)
+            ost_vfx::yuv420_len(width, height)
+                .is_some_and(|n| data.len() >= n)
                 .then_some(FromPage::Drawn(ost_vfx::filter::Frame {
                     width,
                     height,
@@ -265,6 +266,16 @@ mod tests {
         }
         // Too little picture for its size.
         assert!(decode(&drawn[..30]).is_none());
+        // A size past 8K (65536 x 65536 wrapped to nothing in u32) or an
+        // empty one: refused, whatever follows.
+        for (w, h) in [(65536u32, 65536u32), (8193, 2), (0, 2)] {
+            let mut big = vec![1, 0, 0, 0];
+            big.extend_from_slice(&w.to_le_bytes());
+            big.extend_from_slice(&h.to_le_bytes());
+            big.extend_from_slice(&9u64.to_le_bytes());
+            big.extend_from_slice(&[7; 12]);
+            assert!(decode(&big).is_none(), "{w}x{h}");
+        }
         assert_eq!(
             decode(&[2, 0, 0, 0, 5, 6]),
             Some(FromPage::Model(vec![5, 6]))

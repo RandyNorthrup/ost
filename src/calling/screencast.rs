@@ -20,6 +20,22 @@ use super::camera::YuvFrame;
 pub const MAX_W: u32 = 1280;
 pub const MAX_H: u32 = 720;
 
+/// The shortest time between two captured frames that are converted: the
+/// sender takes at most 30 a second (Optimize for video; 10 otherwise),
+/// pacing to 0.8 of its interval, while a compositor may offer 60. Frames
+/// in between are let go before the conversion, not after it.
+const MIN_FRAME_GAP: std::time::Duration = std::time::Duration::from_millis(1000 / 30 * 8 / 10);
+
+/// Whether a frame captured `now` is converted and sent (and if so, it
+/// becomes the last one).
+fn take_frame(last: &mut Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    if last.is_some_and(|t| now.saturating_duration_since(t) < MIN_FRAME_GAP) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 /// What the desktop's picker offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -262,6 +278,8 @@ fn capture(
         layout: Option<Layout>,
         width: u32,
         height: u32,
+        /// When the last frame was converted.
+        last: Option<std::time::Instant>,
     }
     let ended = stop.clone();
     let _listener = stream
@@ -269,6 +287,7 @@ fn capture(
             layout: None,
             width: 0,
             height: 0,
+            last: None,
         })
         .state_changed(move |_, _, _, new| {
             if matches!(
@@ -308,6 +327,9 @@ fn capture(
                 return;
             };
             let Some(layout) = n.layout else { return };
+            if !take_frame(&mut n.last, std::time::Instant::now()) {
+                return;
+            }
             let datas = buffer.datas_mut();
             let Some(d) = datas.first_mut() else { return };
             let (offset, size, stride) = (
@@ -519,6 +541,21 @@ mod tests {
             .join()
             .unwrap();
         assert!(!none);
+    }
+
+    #[test]
+    fn frames_past_thirty_a_second_are_let_go_before_conversion() {
+        let t0 = std::time::Instant::now();
+        let mut last = None;
+        let ms = std::time::Duration::from_millis;
+        // A compositor offering 60 a second: every other frame is taken.
+        let taken: Vec<bool> = (0..8)
+            .map(|i| take_frame(&mut last, t0 + ms(1000 * i / 60)))
+            .collect();
+        assert_eq!(taken, [true, false, true, false, true, false, true, false]);
+        // At 30 a second (or slower), every frame is.
+        let mut last = None;
+        assert!((0..6).all(|i| take_frame(&mut last, t0 + ms(1000 * i / 30))));
     }
 
     #[test]

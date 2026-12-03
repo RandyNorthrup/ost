@@ -376,6 +376,58 @@ fn spelling_mark_centre(base: f64, dpr: f64) -> f64 {
 mod tests {
     use super::*;
 
+    unsafe extern "C" {
+        fn ost_rich_blocks_to_html(blocks_json: *const core::ffi::c_char)
+        -> *mut core::ffi::c_char;
+    }
+
+    /// compose_blocks' JSON through richtext.cpp's importer and exporter.
+    fn blocks_to_html(json: &str) -> String {
+        let c = CString::new(json).unwrap();
+        // SAFETY: a NUL-terminated string; the result is freed by `take`.
+        take(unsafe { ost_rich_blocks_to_html(c.as_ptr()) }).to_string()
+    }
+
+    #[test]
+    fn exported_code_blocks() {
+        // One test (one thread) for everything needing Qt's GUI parts.
+        // A code block right before a table: the table follows the code
+        // (its first cell isn't also sent as a paragraph).
+        let html = blocks_to_html(
+            r#"[{"kind":"code","lang":"rust","text":"let a = 1;"},
+                {"kind":"table","rows":[[[{"kind":"p","html":"FirstCell"}],[{"kind":"p","html":"SecondCell"}]]]}]"#,
+        );
+        assert!(html.contains(r#"<pre class="language-rust""#), "{html}");
+        assert_eq!(html.matches("FirstCell").count(), 1, "{html}");
+        assert_eq!(html.matches("SecondCell").count(), 1, "{html}");
+        let (pre, table) = (html.find("<pre").unwrap(), html.find("<table").unwrap());
+        assert!(pre < table, "{html}");
+        // A paragraph after a code block still follows it once.
+        let html = blocks_to_html(
+            r#"[{"kind":"code","lang":"cpp","text":"int a;"},{"kind":"p","html":"After"}]"#,
+        );
+        assert_eq!(html.matches("After").count(), 1, "{html}");
+        assert!(
+            html.find("</pre>").unwrap() < html.find("After").unwrap(),
+            "{html}"
+        );
+        // A language that isn't a language name (an imported message's
+        // class attribute) goes out as plain text, never into the markup.
+        let html =
+            blocks_to_html(r#"[{"kind":"code","lang":"x\" onmouseover=\"alert(1)","text":"a"}]"#);
+        assert!(html.contains(r#"class="language-plaintext""#), "{html}");
+        assert!(!html.contains("onmouseover"), "{html}");
+        for lang in ["csharp", "objective-c", "c++", "f#", "plaintext"] {
+            let html = blocks_to_html(&format!(
+                r#"[{{"kind":"code","lang":"{lang}","text":"a"}}]"#
+            ));
+            assert!(
+                html.contains(&format!(r#"class="language-{lang}""#)),
+                "{html}"
+            );
+        }
+    }
+
     #[test]
     fn spelling_mark_sits_below_the_baseline_as_chromium_draws_it() {
         // Outlook's body at 150 %: the baseline 15.33 below the line's

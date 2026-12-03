@@ -38,3 +38,31 @@ pub fn render(graph: &str, out: &str, width: u32, height: u32) -> anyhow::Result
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_renders_and_a_broken_one_fails_cleanly() {
+        let dir = std::env::temp_dir().join(format!("ost-clip-edit-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("clip.mp4");
+        let out = out.to_str().unwrap();
+        // A generated test pattern and tone (no camera, no microphone).
+        render(
+            "testsrc=size=64x64:rate=30:duration=0.3,format=yuv420p[v];\
+             sine=frequency=440:sample_rate=48000:duration=0.3,\
+             aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]",
+            out,
+            64,
+            64,
+        )
+        .unwrap();
+        assert!(std::fs::metadata(out).unwrap().len() > 0);
+        // No [a] output: an error with its reason, not a crash or a hang.
+        let e = render("testsrc=size=64x64:duration=0.1[v]", out, 64, 64).unwrap_err();
+        assert!(e.to_string().starts_with("Couldn't make the clip: "), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
