@@ -315,12 +315,21 @@ Item {
                 root.startHost()
             } else if (id === root.hostId + ":ctx") {
                 let ctx = {}
+                let blocked = false
                 try {
                     const r = JSON.parse(json)
                     ctx = r.context || {}
                     // Teams' allow list for deeply nested NAA, when known.
                     if (typeof r.deepNaa === "boolean") root.deepNaa = r.deepNaa
+                    // An app the organization's policy blocks: its page
+                    // isn't loaded at all.
+                    blocked = r.blocked === true
                 } catch (e) {}
+                if (blocked) {
+                    console.warn("APPHOST " + root.appName + " blocked by your organization")
+                    root.hostEvents = root.hostEvents.concat(["failure"])
+                    return
+                }
                 root.loadHostPage(ctx)
             } else if (id === root.hostId + ":board") {
                 // The meeting's board, with Teams' parameters (else the
