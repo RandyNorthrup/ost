@@ -98,7 +98,7 @@ Popup {
             id: obRow
             anchors.centerIn: parent; spacing: 8
             FluentIcon { visible: !!ob.icon; anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: theme.onFill(ob, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
         }
         HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
@@ -165,7 +165,7 @@ Popup {
                             width: tagName.x + tagName.implicitWidth + 24; height: 29; radius: 14.5
                             color: theme.pane
                             Avatar { x: 1; y: 0.5; size: 28; name: tag.modelData.name; photoId: tag.modelData.oid || ""; group: tag.modelData.kind === "chat" }
-                            Text { id: tagName; x: 37; anchors.verticalCenter: parent.verticalCenter; text: tag.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                            Text { id: tagName; x: 37; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tag.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                             FluentIcon {
                                 x: tagName.x + tagName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: theme.textStrong
                                 TapHandler { onTapped: { const p = root.picked.slice(); p.splice(tag.index, 1); root.picked = p; search.forceActiveFocus() } }
@@ -214,6 +214,7 @@ Popup {
                         }
                         Item { width: 1; height: 20 }
                         Text {
+                            textFormat: Text.PlainText
                             text: root.d ? root.d.name : ""
                             font.family: theme.font; font.pixelSize: 14; color: theme.brandLink
                             font.underline: true
@@ -266,7 +267,7 @@ Popup {
                         Column {
                             required property var modelData
                             width: 543
-                            Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; text: modelData.title; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+                            Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
                             Repeater {
                                 model: modelData.items
                                 Rectangle {
@@ -275,7 +276,7 @@ Popup {
                                     width: 543; height: 44; radius: 4
                                     color: sugHover.hovered ? theme.menuHover : "transparent"
                                     Avatar { x: 8; y: 6; size: 32; name: modelData.name; photoId: modelData.oid || ""; group: modelData.kind === "chat" }
-                                    Text { x: 49; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
+                                    Text { x: 49; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
                                     HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: root.pick(modelData) }
                                     Accessible.role: Accessible.ListItem; Accessible.name: modelData.name

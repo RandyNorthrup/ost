@@ -77,8 +77,8 @@ Popup {
                         Image { anchors.fill: parent; source: row.modelData.image || ""; fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(185, 112) }
                         Accessible.role: Accessible.Graphic; Accessible.name: (row.modelData.name || "") + "-image"
                     }
-                    Text { x: 112.4; width: 190; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: row.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text { x: 307.3; width: 72.7; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: root.money(row.modelData.price); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { x: 112.4; width: 190; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { x: 307.3; width: 72.7; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.money(row.modelData.price); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                     QuantityBox { x: 420; width: 83.5; anchors.verticalCenter: parent.verticalCenter; value: row.modelData.quantity; onPicked: v => root.setQuantity(row.modelData.id, v) }
                     Rectangle {
                         id: delBtn
@@ -89,7 +89,7 @@ Popup {
                         TapHandler { onTapped: root.removeItem(row.modelData.id) }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("delete button")
                     }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: root.money(row.modelData.price * row.modelData.quantity); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.money(row.modelData.price * row.modelData.quantity); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
                 }
             }
@@ -101,7 +101,7 @@ Popup {
             Row {
                 anchors.right: parent.right; spacing: 4
                 Text { height: 20; verticalAlignment: Text.AlignBottom; text: "US"; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                Text { height: 20; verticalAlignment: Text.AlignVCenter; text: root.money(root.subtotal); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+                Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.money(root.subtotal); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
             }
             Text { x: 392.9; y: 30; width: 261.8; horizontalAlignment: Text.AlignRight; text: qsTr("Shipping and taxes will be calculated at checkout."); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
         }
@@ -122,7 +122,7 @@ Popup {
         x: 32.7; y: 578.2; width: 654.7; height: 31.3
         Row {
             anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            Text { text: qsTr("Powered by %1.").arg("UnifiedCommunications.com"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { textFormat: Text.PlainText; text: qsTr("Powered by %1.").arg("UnifiedCommunications.com"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Text {
                 text: qsTr("Privacy"); font.family: theme.font; font.pixelSize: 12; color: theme.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

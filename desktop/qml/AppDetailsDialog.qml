@@ -107,7 +107,7 @@ Popup {
         // OST would open (issue #34).
         const link = u => u ? backend.linkHref(String(u)) : ""
         const p = link(root.d && root.d.privacy_url), t = link(root.d && root.d.terms_url)
-        return qsTr("By using %1, you agree to the <1>%2</1>, <2>%3</2>, and <3>%4</3>.").arg(root.name).arg(qsTr("privacy policy")).arg(qsTr("terms of use")).arg(qsTr("permissions"))
+        return qsTr("By using %1, you agree to the <1>%2</1>, <2>%3</2>, and <3>%4</3>.").arg(theme.esc(root.name)).arg(qsTr("privacy policy")).arg(qsTr("terms of use")).arg(qsTr("permissions"))
             .replace("<1>", p ? '<a href="' + p + '">' : "").replace("</1>", p ? "</a>" : "")
             .replace("<2>", t ? '<a href="' + t + '">' : "").replace("</2>", t ? "</a>" : "")
             .replace("<3>", permissionsLink ? '<a href="#permissions">' : "").replace("</3>", permissionsLink ? "</a>" : "")
@@ -142,7 +142,7 @@ Popup {
         width: obText.implicitWidth + 32; height: 31.33; radius: 4
         color: obHover.hovered ? theme.menuHover : theme.surface
         border.width: 0.67; border.color: obHover.hovered ? theme.strokeHover : theme.stroke
-        Text { id: obText; anchors.centerIn: parent; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
+        Text { id: obText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
         HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
         Accessible.role: Accessible.Button
@@ -205,17 +205,17 @@ Popup {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 10
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "star-20-filled"; size: 20; color: theme.brand }
-            Text { text: rs.r ? rs.r.average : ""; font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; color: theme.textStrong; height: 36; verticalAlignment: Text.AlignVCenter }
+            Text { textFormat: Text.PlainText; text: rs.r ? rs.r.average : ""; font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; color: theme.textStrong; height: 36; verticalAlignment: Text.AlignVCenter }
         }
-        Text { y: 40; anchors.horizontalCenter: parent.horizontalCenter; text: rs.r ? rs.r.count_text + " ratings" : ""; font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
-        Text { y: 56; anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("%1 installs in the last month").arg(root.d ? root.d.installs_text : "0"); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
+        Text { y: 40; anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: rs.r ? rs.r.count_text + " ratings" : ""; font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
+        Text { y: 56; anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: qsTr("%1 installs in the last month").arg(root.d ? root.d.installs_text : "0"); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
         Repeater {
             model: 5
             Item {
                 required property int index
                 y: 85 + index * 20; width: rs.width; height: 12
                 readonly property int n: rs.r ? rs.r.stars[index] : 0
-                Text { x: 0; text: 5 - parent.index; font.family: theme.font; font.pixelSize: 10; color: theme.textStrong; height: 12; verticalAlignment: Text.AlignVCenter }
+                Text { x: 0; textFormat: Text.PlainText; text: 5 - parent.index; font.family: theme.font; font.pixelSize: 10; color: theme.textStrong; height: 12; verticalAlignment: Text.AlignVCenter }
                 FluentIcon { x: 7; y: 1; size: 10; name: "star-12-filled"; color: theme.brand }
                 Rectangle {
                     x: 28; y: 2; width: rs.barWidth; height: 8; radius: 4; color: theme.brandTint
@@ -237,6 +237,7 @@ Popup {
         spacing: 0
         Text {
             width: parent.width
+            textFormat: Text.PlainText
             text: ri.review.title || (root.name + " review")
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
@@ -247,14 +248,15 @@ Popup {
             height: 16; spacing: 8
             StarRow { value: ri.review.rating }
             Rectangle { width: 1; height: 12; y: 2; color: theme.stroke }
-            Text { text: ri.review.author; height: 16; verticalAlignment: Text.AlignVCenter; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+            Text { textFormat: Text.PlainText; text: ri.review.author; height: 16; verticalAlignment: Text.AlignVCenter; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
             Rectangle { width: 1; height: 12; y: 2; color: theme.stroke }
-            Text { text: ri.review.when; height: 16; verticalAlignment: Text.AlignVCenter; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+            Text { textFormat: Text.PlainText; text: ri.review.when; height: 16; verticalAlignment: Text.AlignVCenter; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
         }
         Item { width: 1; height: 10 }
         Text {
             width: parent.width
             visible: text.length > 0
+            textFormat: Text.PlainText
             text: ri.review.content
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -265,7 +267,7 @@ Popup {
             width: parent.width
             topPadding: 8
             Text { text: qsTr("Developer Response"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
-            Text { width: parent.width; text: ri.review.developer_reply || ""; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { width: parent.width; textFormat: Text.PlainText; text: ri.review.developer_reply || ""; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         }
         Item { width: 1; height: ri.reportable ? 10 : 0 }
         Rectangle {
@@ -292,8 +294,8 @@ Popup {
         color: theme.surface
         IconButton { x: 14; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.back() }
         AppTile { x: 56; y: 20; width: 40; height: 40; src: root.d ? root.d.icon : "" }
-        Text { x: 106; y: 21; height: 22; verticalAlignment: Text.AlignVCenter; text: root.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-        Text { x: 106; y: 43; text: vh.subtitle; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+        Text { x: 106; y: 21; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 106; y: 43; textFormat: Text.PlainText; text: vh.subtitle; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
         IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
     }
@@ -303,11 +305,11 @@ Popup {
     component PoweredBy: Row {
         spacing: 0
         readonly property var parts: (/^([^]*)<0>([^]*)<\/0>([^]*)<1>([^]*)<\/1>([^]*)$/.exec(qsTr("Powered by <0>Microsoft AppSource</0> | <1>View Terms</1>")) || ["", "Powered by ", "Microsoft AppSource", " | ", "View Terms", ""]).slice(1)
-        Text { text: parent.parts[0]; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-        LinkText { text: parent.parts[1]; url: "https://appsource.microsoft.com/en-us/?exp=ubp8" }
-        Text { text: parent.parts[2]; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-        LinkText { text: parent.parts[3]; url: "https://learn.microsoft.com/en-us/legal/marketplace/marketplace-terms" }
-        Text { visible: text !== ""; text: parent.parts[4]; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+        Text { textFormat: Text.PlainText; text: parent.parts[0]; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+        LinkText { textFormat: Text.PlainText; text: parent.parts[1]; url: "https://appsource.microsoft.com/en-us/?exp=ubp8" }
+        Text { textFormat: Text.PlainText; text: parent.parts[2]; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+        LinkText { textFormat: Text.PlainText; text: parent.parts[3]; url: "https://learn.microsoft.com/en-us/legal/marketplace/marketplace-terms" }
+        Text { visible: text !== ""; textFormat: Text.PlainText; text: parent.parts[4]; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
     }
 
     contentItem: Item {
@@ -339,11 +341,12 @@ Popup {
                     AppTile { id: heroTile; x: page.heroX; y: root.history.length > 0 || root.addTo ? 24 : 29; width: 64; height: 64; src: root.d ? root.d.icon : "" }
                     Text {
                         x: page.heroX + 86; y: heroTile.y + 4; height: 29
+                        textFormat: Text.PlainText
                         text: root.name
                         font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
                         Accessible.role: Accessible.Heading; Accessible.name: text
                     }
-                    Text { x: page.heroX + 86; y: heroTile.y + 33; text: root.d ? root.d.developer : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    Text { x: page.heroX + 86; y: heroTile.y + 33; textFormat: Text.PlainText; text: root.d ? root.d.developer : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     Row {
                         visible: page.canAdd
                         x: page.heroX + 86; y: heroTile.y + 74
@@ -390,7 +393,7 @@ Popup {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         spacing: 4
                                         FluentIcon { visible: modelData.kind === "rating"; anchors.verticalCenter: parent.verticalCenter; name: "star-16"; size: 16; color: theme.textSecondary }
-                                        Text { text: modelData.value; height: 20; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
+                                        Text { textFormat: Text.PlainText; text: modelData.value; height: 20; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
                                     }
                                     Item { width: 1; height: 4 }
                                     Repeater {
@@ -399,6 +402,7 @@ Popup {
                                             required property string modelData
                                             width: 75; anchors.horizontalCenter: parent.horizontalCenter
                                             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                                            textFormat: Text.PlainText
                                             text: modelData; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.textSecondary
                                             lineHeight: 14; lineHeightMode: Text.FixedHeight
                                         }
@@ -416,6 +420,7 @@ Popup {
                         id: shortDesc
                         x: 56; y: heroRule.y + 100; width: 771; height: 36
                         verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: root.d ? root.d.short_description : ""
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                         Accessible.role: Accessible.Heading; Accessible.name: text
@@ -451,8 +456,8 @@ Popup {
                                     required property var modelData
                                     width: capList.width; height: 44
                                     FluentIcon { y: 2; name: modelData.icon; size: 20; color: theme.textStrong }
-                                    Text { x: 32; text: modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; height: 20 }
-                                    Text { x: 32; y: 24; width: parent.width - 32; text: modelData.description; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong; height: 20; elide: Text.ElideRight }
+                                    Text { x: 32; textFormat: Text.PlainText; text: modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; height: 20 }
+                                    Text { x: 32; y: 24; width: parent.width - 32; textFormat: Text.PlainText; text: modelData.description; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong; height: 20; elide: Text.ElideRight }
                                 }
                             }
                         }
@@ -517,7 +522,7 @@ Popup {
                                         id: hcFill3
                                         x: 20; y: 20; width: 336; height: 27; radius: 4
                                         color: phHover.hovered ? theme.menuHover : "transparent"
-                                        Text { x: 1; height: 24; verticalAlignment: Text.AlignVCenter; text: modelData.title; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.text) }
+                                        Text { x: 1; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.text) }
                                         FluentIcon { x: 315; y: 6; name: "chevron-right-16"; size: 14; color: theme.onFill(hcFill3, theme.textStrong) }
                                         HoverHandler { id: phHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.view = "permissions" }
@@ -533,7 +538,7 @@ Popup {
                                                 spacing: 4
                                                 FluentIcon { name: modelData.icon === "ost" ? "" : modelData.icon + "-20"; visible: modelData.icon !== "ost"; size: 20; color: theme.text }
                                                 Image { visible: modelData.icon === "ost"; source: "../assets/logo.png"; width: 20; height: 20; sourceSize: Qt.size(40, 40) }
-                                                Text { text: modelData.title; height: 20; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                                Text { textFormat: Text.PlainText; text: modelData.title; height: 20; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                             }
                                         }
                                     }
@@ -552,17 +557,17 @@ Popup {
                             y: 42; width: 244; spacing: 8
                             visible: !!root.d && !!root.d.developer && !!root.d.developer_url
                             Text { text: qsTr("Created by"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            LinkText { text: root.d ? root.d.developer : ""; url: root.d ? root.d.developer_url : "" }
+                            LinkText { textFormat: Text.PlainText; text: root.d ? root.d.developer : ""; url: root.d ? root.d.developer_url : "" }
                         }
                         Column {
                             x: 263; y: 42; width: 244; spacing: 8
                             Text { text: qsTr("Version"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { text: root.d ? root.d.version : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { textFormat: Text.PlainText; text: root.d ? root.d.version : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         }
                         Column {
                             x: 527; y: 42; width: 244; spacing: 8
                             Text { text: qsTr("Pricing"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { text: root.d ? root.d.pricing_details : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { textFormat: Text.PlainText; text: root.d ? root.d.pricing_details : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         }
                         Column {
                             id: langCell
@@ -572,6 +577,7 @@ Popup {
                             Text { text: qsTr("Languages"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                             Text {
                                 width: 244; wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
                                 text: {
                                     const a = langCell.all
                                     if (a.length <= 1) return a[0] || ""
@@ -584,7 +590,7 @@ Popup {
                             Row {
                                 visible: langCell.all.length > 1
                                 spacing: 0
-                                LinkText { text: root.languagesOpen ? qsTr("See less") : qsTr("%1 more").arg(langCell.all.length - 1); onActivated: root.languagesOpen = !root.languagesOpen }
+                                LinkText { textFormat: Text.PlainText; text: root.languagesOpen ? qsTr("See less") : qsTr("%1 more").arg(langCell.all.length - 1); onActivated: root.languagesOpen = !root.languagesOpen }
                                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.languagesOpen ? "chevron-up-16" : "chevron-down-16"; size: 14; color: theme.brandLink }
                             }
                         }
@@ -608,8 +614,8 @@ Popup {
                                     color: mlHover.hovered ? theme.menuHover : theme.surface
                                     border.width: 0.67; border.color: theme.quoteBorder
                                     AppTile { x: 16; y: 16; width: 52; height: 52; src: modelData.icon; background: parent.color }
-                                    Text { x: 80; y: 23; width: 282; text: modelData.name; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
-                                    Text { x: 80; y: 45; width: 282; text: modelData.short; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.textSecondary) }
+                                    Text { x: 80; y: 23; width: 282; textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+                                    Text { x: 80; y: 45; width: 282; textFormat: Text.PlainText; text: modelData.short; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.textSecondary) }
                                     HoverHandler { id: mlHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: root.openSimilar(modelData.id) }
                                     Accessible.role: Accessible.Button; Accessible.name: modelData.name + ", " + modelData.short
@@ -627,7 +633,7 @@ Popup {
                 visible: mainFlick.contentY > 100
                 IconButton { visible: root.history.length > 0 || !!root.addTo; x: 56; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
                 AppTile { x: root.history.length > 0 || root.addTo ? 98 : 56; y: 20; width: 40; height: 40; src: root.d ? root.d.icon : "" }
-                Text { x: root.history.length > 0 || root.addTo ? 148 : 106; y: 29; height: 22; text: root.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { x: root.history.length > 0 || root.addTo ? 148 : 106; y: 29; height: 22; textFormat: Text.PlainText; text: root.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
                 Rectangle {
                     id: hcFill5
                     visible: page.canAdd
@@ -685,6 +691,7 @@ Popup {
             OutlineButton { x: 122; y: 379; label: qsTr("Write a review"); onClicked: root.showWrite() }
             Text {
                 x: 325; y: 102; height: 20
+                textFormat: Text.PlainText
                 text: root.revs && root.revs.count !== undefined ? qsTr("%n reviews", "", root.revs.count) : ""
                 font.family: theme.font; font.pixelSize: 14; font.bold: true; color: theme.text
             }
@@ -765,7 +772,7 @@ Popup {
                             required property var modelData
                             width: 771; height: l2Groups.y + l2Groups.height + 36
                             radius: 12; color: theme.quoteFill
-                            Text { x: 20; y: 20; height: 26; verticalAlignment: Text.AlignVCenter; text: modelData.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: theme.text }
+                            Text { x: 20; y: 20; height: 26; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: theme.text }
                             Rectangle { x: 20; y: 66; width: 731; height: 1; color: theme.divider }
                             Column {
                                 id: l2Groups
@@ -779,13 +786,14 @@ Popup {
                                             width: 707; height: 24
                                             FluentIcon { visible: modelData.icon !== "ost"; y: 4; name: modelData.icon === "cursor-click" ? "cursor-click-20" : (modelData.icon === "ost" ? "" : modelData.icon + "-16"); size: 16; color: theme.textStrong }
                                             Image { visible: modelData.icon === "ost"; y: 4; source: "../assets/logo.png"; width: 16; height: 16; sourceSize: Qt.size(32, 32) }
-                                            Text { x: 24; height: 24; verticalAlignment: Text.AlignVCenter; text: modelData.title; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong }
+                                            Text { x: 24; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong }
                                         }
                                         Repeater {
                                             model: modelData.items
                                             Text {
                                                 required property string modelData
                                                 x: 24; width: 683; wrapMode: Text.Wrap
+                                                textFormat: Text.PlainText
                                                 text: modelData; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                                                 lineHeight: 24; lineHeightMode: Text.FixedHeight
                                             }
@@ -834,7 +842,7 @@ Popup {
                                 border.width: 0.67; border.color: parent.parent.on ? theme.brand : theme.textSecondary
                                 Rectangle { anchors.centerIn: parent; visible: parent.parent.parent.on; width: 10; height: 10; radius: 5; color: theme.brand }
                             }
-                            Text { x: 32; height: 40; verticalAlignment: Text.AlignVCenter; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; color: parent.parent.on ? theme.text : theme.textSecondary }
+                            Text { x: 32; height: 40; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; color: parent.parent.on ? theme.text : theme.textSecondary }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.reportReason = modelData[0] }
                             Accessible.role: Accessible.RadioButton
@@ -958,7 +966,7 @@ Popup {
                         }
                         contentItem: Column {
                             leftPadding: 32
-                            Text { text: qsTr("Post my review publicly as %1.").arg(backend.userMail || backend.userName); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                            Text { textFormat: Text.PlainText; text: qsTr("Post my review publicly as %1.").arg(backend.userMail || backend.userName); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                             Text { leftPadding: 4; text: qsTr("(If unchecked, the review will be posted as Anonymous.)"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                         }
                     }

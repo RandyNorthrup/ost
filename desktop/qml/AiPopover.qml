@@ -44,6 +44,7 @@ Popup {
             x: 32; y: 6; width: 192; height: 20
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: row.label
             font.family: theme.font; font.pixelSize: 14
             color: theme.disabled

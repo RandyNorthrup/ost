@@ -62,6 +62,7 @@ Popup {
         anchors.fill: parent
         Text {
             y: 0.7; width: parent.width; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: qsTr("Edit %1 team details").arg(dlg.team.name || "")
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
@@ -150,7 +151,7 @@ Popup {
                             width: 320.9; height: 32; radius: 4
                             color: poptHover.hovered ? theme.menuHover : "transparent"
                             FluentIcon { visible: dlg.isPublic === popt.modelData[0]; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(popt, theme.text) }
-                            Text { x: 32; anchors.verticalCenter: parent.verticalCenter; text: popt.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(popt, theme.text) }
+                            Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: popt.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(popt, theme.text) }
                             HoverHandler { id: poptHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { privacyMenu.close(); dlg.isPublic = popt.modelData[0] } }
                             Accessible.role: Accessible.ListItem
@@ -176,7 +177,7 @@ Popup {
         width: 96; height: 31.3; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
         border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { anchors.centerIn: parent; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button

@@ -806,6 +806,7 @@ Item {
                     Text {
                         visible: !postEdit.active
                         x: (card.post ? 60 : 18) + card.sx; y: !card.post ? 14 : root.compact ? 13.4 : 22
+                        textFormat: Text.PlainText
                         text: card.post ? root.senderOf(card.post) : qsTr("Earlier post")
                         font.family: theme.font; font.pixelSize: theme.base
                         lineHeight: root.compact ? 20 : 1; lineHeightMode: root.compact ? Text.FixedHeight : Text.ProportionalHeight
@@ -829,6 +830,7 @@ Item {
                                 ToolTip.text: qsTr("AI-generated content may be incorrect", "messaging:kd2tqw453")
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: card.post ? root.conversationStamp(card.post.time) : ""
                                 font.family: theme.font; font.pixelSize: theme.small
                                 color: theme.textSecondary
@@ -887,6 +889,7 @@ Item {
                                     width: parent.width - 36 - 20
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
+                                    textFormat: Text.PlainText
                                     text: postHead.ann ? postHead.ann.title : ""
                                     font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold
                                     lineHeight: 40; lineHeightMode: Text.FixedHeight
@@ -1075,6 +1078,7 @@ Item {
                         Text {
                             x: 62; anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, elapsed.x - 15 - x); elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: card.meetingTitle
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                             color: "white"
@@ -1082,6 +1086,7 @@ Item {
                         Text {
                             id: elapsed
                             x: people.x - 15 - width; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: { root.clock; return card.liveStart ? root.elapsedText(card.liveStart.call_started_at) : "" }
                             font.family: theme.font; font.pixelSize: 14
                             color: "white"
@@ -1143,6 +1148,7 @@ Item {
                     Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
                     Text {
                         x: 18; y: 12
+                        textFormat: Text.PlainText
                         text: parent.visible ? root.repliesSummary(card.replies) : ""
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                         // Bold while it hides replies you haven't read
@@ -1231,6 +1237,7 @@ Item {
                                     visible: rep.important
                                     x: 50; y: rep.headH; height: 16
                                     verticalAlignment: Text.AlignVCenter
+                                    textFormat: Text.PlainText
                                     text: rep.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
                                     font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.Bold
                                     color: theme.pick("#DA3B01", "#E9835E", "#FFFFFF")
@@ -1268,6 +1275,7 @@ Item {
                                 Text {
                                     visible: !rep.editing && !rep.grouped && !rep.tomb
                                     x: 50; y: root.compact ? 0 : 1.4
+                                    textFormat: Text.PlainText
                                     text: rep.modelData.sender; font.family: theme.font; font.pixelSize: theme.small; color: theme.text
                                     HoverHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(rep.modelData.sender_mri) }
@@ -1275,7 +1283,7 @@ Item {
                                         x: root.compact ? 0 : parent.implicitWidth + 8; y: root.compact ? 17.1 : 0
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
-                                        Text { text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : root.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                                        Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : root.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }

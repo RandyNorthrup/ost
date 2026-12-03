@@ -38,6 +38,7 @@ Item {
         x: 16.67; y: 14.67; width: parent.width - 33.33; height: 40
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: dr.title
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
             color: theme.text

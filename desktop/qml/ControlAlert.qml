@@ -38,6 +38,7 @@ Item {
         visible: root.card
         x: 12; y: 28; width: 256; height: 16; verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.alert ? root.alert.text : ""
         font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
     }
@@ -57,6 +58,7 @@ Item {
         width: root.width - x - 44
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
+        textFormat: Text.PlainText
         text: root.alert ? root.alert.text : ""
         font.family: theme.font; font.pixelSize: 14
         color: theme.text
@@ -87,6 +89,7 @@ Item {
         border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: cb.label
             font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
             color: cb.primary ? "#FFFFFF" : theme.text

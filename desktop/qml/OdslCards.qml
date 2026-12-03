@@ -73,6 +73,7 @@ Column {
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: root.day(parent.due)
             font.family: theme.font; font.pixelSize: 12; font.weight: Font.Medium
             color: theme.text
@@ -100,6 +101,7 @@ Column {
             Text {
                 visible: btn.label !== ""
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: btn.label
                 font.family: theme.font; font.pixelSize: 12
                 color: btn.enabled_ ? theme.onFill(btn, btn.primary ? "white" : theme.text) : theme.disabled
@@ -163,6 +165,7 @@ Column {
                     x: 16; y: 10; width: parent.width - 32; height: 20
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: plan.c.title || ""
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: theme.textSecondary
@@ -202,6 +205,7 @@ Column {
                                     x: taskRow.indent + 2 + 8; y: 8
                                     width: parent.width - x - 10
                                     wrapMode: Text.Wrap
+                                    textFormat: Text.PlainText
                                     text: taskRow.modelData.t.title
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                                     font.family: theme.font; font.pixelSize: 14
@@ -306,6 +310,7 @@ Column {
                         width: parent.width - 25.34
                         wrapMode: Text.Wrap
                         maximumLineCount: 2; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: taskCard.modelData.title
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                         font.family: theme.font; font.pixelSize: 12
@@ -361,6 +366,7 @@ Column {
                     Text {
                         visible: !!group.modelData.topic
                         width: parent.width; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: group.modelData.topic
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.text

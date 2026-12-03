@@ -109,11 +109,13 @@ Popup {
                 Text {
                     x: 36; y: 16; width: 90; height: 24
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: card.modelData.start ? theme.time(new Date(card.modelData.start)).toLowerCase() : ""
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(fill, "white")
                 }
                 Text {
                     x: 36; y: 40; width: 90; height: 16
+                    textFormat: Text.PlainText
                     text: root.length(card.modelData)
                     font.family: theme.font; font.pixelSize: 12; color: theme.onFill(fill, "white")
                 }
@@ -121,17 +123,20 @@ Popup {
                     x: 126; y: 16; width: chatBtn.x - 8 - x
                     Text {
                         width: parent.width; height: 22; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: card.modelData.subject || qsTr("(No title)")
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(fill, "white")
                     }
                     Text {
                         width: parent.width; height: 20; topPadding: 2; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: card.modelData.location || ""
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(fill, "white")
                     }
                     Text {
                         width: parent.width; height: 18; topPadding: 2; elide: Text.ElideRight
                         visible: !card.modelData.isOrganizer && !!card.modelData.organizer
+                        textFormat: Text.PlainText
                         text: qsTr("%1 invited you").arg(card.modelData.organizer || "")
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(fill, "white")
                     }
@@ -164,6 +169,7 @@ Popup {
                 // How long the call has run, and who started it.
                 Text {
                     x: 43; y: 98; width: 70; height: 20
+                    textFormat: Text.PlainText
                     text: root.elapsed(card.modelData)
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(fill, "white")
                 }
@@ -189,7 +195,7 @@ Popup {
                         visible: people.hidden > 0
                         width: 28; height: 28; radius: 14
                         color: theme.pick("#EBEBEB", "#333333", "#000000")
-                        Text { anchors.centerIn: parent; text: "+" + people.hidden; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + people.hidden; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
                     }
                 }
             }

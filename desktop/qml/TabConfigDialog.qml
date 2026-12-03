@@ -205,7 +205,7 @@ Popup {
         width: 96; height: 32; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : (bh.hovered ? theme.menuHover : theme.surface)
         border.width: 0.67; border.color: primary || !enabled ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: b.enabled; onTapped: b.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: label
@@ -222,7 +222,7 @@ Popup {
             Image { anchors.fill: parent; source: root.app && root.app.icon ? root.app.icon : ""; sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; radius: 18; background: theme.surface }
         }
-        Text { x: 48; y: 11.6; height: 20; verticalAlignment: Text.AlignVCenter; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+        Text { x: 48; y: 11.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Rectangle {
             id: aboutBtn
             x: 422.6; y: 5.9; width: 96; height: 31.3; radius: 4
@@ -295,7 +295,7 @@ Popup {
         Item {
             width: parent.width; height: 20
             Text { text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { anchors.right: parent.right; text: root.nameError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.nameError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
         }
         Field {
             id: nameBox
@@ -307,7 +307,7 @@ Popup {
         Item {
             width: parent.width; height: 20
             Text { text: qsTr("URL*"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { anchors.right: parent.right; text: root.urlError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.urlError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
         }
         Field {
             id: urlBox
@@ -325,6 +325,7 @@ Popup {
         Text {
             visible: !!root.failure
             width: parent.width; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.failure
             font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
             Accessible.role: Accessible.AlertMessage; Accessible.name: text
@@ -333,6 +334,7 @@ Popup {
     Text {
         visible: !root.website && !!root.failure
         x: 24.7; y: root.update ? 500.9 : 506.7; width: 550.7
+        textFormat: Text.PlainText
         text: root.failure; elide: Text.ElideRight
         font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
         Accessible.role: Accessible.AlertMessage; Accessible.name: text

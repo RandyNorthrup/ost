@@ -318,6 +318,7 @@ Rectangle {
         }
         Text {
             x: 20.67; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: sh.title
             font.family: theme.font; font.pixelSize: 12
             color: theme.text
@@ -349,6 +350,7 @@ Rectangle {
             id: label
             x: 26; y: 5; width: 271.33
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: dr.name
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: dr.chosen ? theme.text : theme.textSecondary
@@ -379,6 +381,7 @@ Rectangle {
                 id: srLabel
                 height: 18.67
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: sr.label
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.text
@@ -428,6 +431,7 @@ Rectangle {
         }
         Text {
             x: 29; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: cr.label
             font.family: theme.font; font.pixelSize: 12
             color: !cr.enabled ? theme.disabled : cr.checked ? theme.text : theme.textStrong

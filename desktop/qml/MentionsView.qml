@@ -168,6 +168,7 @@ Rectangle {
                     Text {
                         id: chipText
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: modelData.label
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.onFill(mchip, mchip.on ? theme.brand : theme.textStrong)
@@ -241,6 +242,7 @@ Rectangle {
                     objectName: "mentionPlace"
                     x: 80; y: 12
                     width: (row.actions ? 292 : root.paneWidth - 32 - stampText.implicitWidth) - 80
+                    textFormat: Text.PlainText
                     text: root.placeOf(row.modelData)
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; font.weight: row.modelData.unread ? Font.Bold : Font.Normal
@@ -252,6 +254,7 @@ Rectangle {
                     objectName: "mentionTime"
                     visible: !row.actions
                     anchors.right: parent.right; anchors.rightMargin: 32; y: 13
+                    textFormat: Text.PlainText
                     text: root.stamp(row.modelData.time)
                     font.family: theme.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight
                     color: theme.onFill(hcFill1, theme.textStrong)

@@ -82,9 +82,9 @@ Popup {
         Rectangle {
             x: 22.67; y: 78.67; width: 336; height: 56; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
             FluentIcon { x: 4; y: 12; name: "onedrive-color"; size: 32 }
-            Text { x: 50; y: 5; width: 274; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: dlg.orgLabel; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
+            Text { x: 50; y: 5; width: 274; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.orgLabel; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
             FluentIcon { x: 50; y: 31; name: "folder-20"; size: 20; color: theme.textSecondary }
-            Text { x: 74; y: 31; width: 250; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: dlg.here ? dlg.here.name : qsTr("Attachments"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Text { x: 74; y: 31; width: 250; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.here ? dlg.here.name : qsTr("Attachments"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
         }
         Text {
             x: 22.67; y: 146.67; height: 20; verticalAlignment: Text.AlignVCenter
@@ -129,7 +129,7 @@ Popup {
             Text {
                 visible: dlg.trail.length <= 1
                 width: Math.min(implicitWidth, 204); height: 18.67; anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideRight; text: dlg.orgLabel; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                elide: Text.ElideRight; textFormat: Text.PlainText; text: dlg.orgLabel; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
             }
             Repeater {
                 model: crumbs.shown
@@ -142,7 +142,7 @@ Popup {
                     Item { visible: crumb.index > 0 || dlg.trail.length <= 1; width: 24; height: 20
                            FluentIcon { x: 10; y: 4; name: "chevron-right-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") } }
                     Text {
-                        height: 18.67; text: crumb.modelData.name; font.family: theme.font; font.pixelSize: 14
+                        height: 18.67; textFormat: Text.PlainText; text: crumb.modelData.name; font.family: theme.font; font.pixelSize: 14
                         font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: theme.textSecondary
                         HoverHandler { enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: !crumb.last; onTapped: dlg.browse(crumb.modelData) }
@@ -164,7 +164,7 @@ Popup {
                 width: 340.67; height: 42
                 color: frowHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#000000") : theme.surface
                 FluentIcon { x: 12; y: 11; name: "folder-20"; size: 20; color: theme.textSecondary }
-                Text { x: 52; width: 270; height: 42; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: frow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { x: 52; width: 270; height: 42; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: frow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 HoverHandler { id: frowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.browse(frow.modelData) }
                 Accessible.role: Accessible.Button
@@ -182,6 +182,7 @@ Popup {
             }
             Text {
                 y: 228.33; width: 328; height: 34; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: qsTr("Upload to your %1 folder").arg(dlg.here ? dlg.here.name : ""); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
             }
         }
@@ -217,6 +218,7 @@ Popup {
             Text {
                 visible: !!dlg.nameError
                 x: 51.67; y: 36; width: 269; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: dlg.nameError; font.family: theme.font; font.pixelSize: 12; color: theme.pick("#C50F1F", "#DC626D", "#FFFF00")
             }
         }
@@ -242,7 +244,7 @@ Popup {
         width: 96; height: 31.33; radius: 4
         color: !enabledState ? theme.pick("#F0F0F0", "#2E2E2E", "#000000") : primary ? (ubh.hovered ? theme.brandHover : theme.brandFill) : (ubh.hovered ? theme.rowHover : theme.surface)
         border.width: 0.67; border.color: primary || !enabledState ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; text: ub.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: !ub.enabledState ? theme.disabled : ub.primary ? "white" : theme.text }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ub.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: !ub.enabledState ? theme.disabled : ub.primary ? "white" : theme.text }
         HoverHandler { id: ubh; enabled: ub.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: ub.enabledState; onTapped: ub.clicked() }
         Accessible.role: Accessible.Button

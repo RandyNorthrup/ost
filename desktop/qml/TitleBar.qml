@@ -268,7 +268,7 @@ Rectangle {
                 x: { field.text; field.cursorPosition; return field.positionToRectangle(field.text.length).x }
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
-                Text { text: root.ghost; font: field.font; color: theme.onFill(search, theme.textTertiary) }
+                Text { textFormat: Text.PlainText; text: root.ghost; font: field.font; color: theme.onFill(search, theme.textTertiary) }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: tabText.implicitWidth + 17.3; height: 20; radius: 2; color: "transparent"
@@ -278,6 +278,7 @@ Rectangle {
             }
             Text {
                 visible: !field.text
+                textFormat: Text.PlainText
                 text: root.gotoOn ? qsTr("Type a chat or channel")
                     : root.copilotSearch
                     ? (field.activeFocus ? qsTr("Look for people, messages, files and more or ask Copilot") : qsTr("Search or ask Copilot (%1)").arg("Ctrl+E"))
@@ -839,7 +840,7 @@ Rectangle {
             x: 8.67; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "premium-16"; size: 16; color: theme.onFill(premiumPill, theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: premiumPill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(premiumPill, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: premiumPill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(premiumPill, theme.text) }
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "more-horizontal-20"; size: 20; color: theme.onFill(premiumPill, theme.text) }
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -924,8 +925,8 @@ Rectangle {
                 width: moreCol.width; height: 32; radius: 4
                 color: mrh.hovered || (submenu && feedbackMenu.visible) ? theme.rowHover : "transparent"
                 FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mr.icon; size: 20; color: theme.onFill(mr, mr.checked ? theme.brand : theme.textStrong) }
-                Text { x: mr.labelX; anchors.verticalCenter: parent.verticalCenter; text: mr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, mrh.hovered ? theme.text : theme.textStrong) }
-                Text { visible: !!mr.keys; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: mr.keys; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, theme.textSecondary) }
+                Text { x: mr.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, mrh.hovered ? theme.text : theme.textStrong) }
+                Text { visible: !!mr.keys; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.keys; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, theme.textSecondary) }
                 FluentIcon { visible: mr.submenu; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(mr, theme.textStrong) }
                 Rectangle {
                     id: hcFill1
@@ -987,6 +988,7 @@ Rectangle {
                         ZoomButton { icon: "subtract-20"; label: qsTr("Zoom out"); onPicked: root.zoomOut() }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: "(" + root.zoomPercent + ")%"
                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong
                             Accessible.role: Accessible.StaticText
@@ -1048,8 +1050,8 @@ Rectangle {
                         width: feedbackCol.width; height: 36; radius: theme.radius
                         color: fbh.hovered ? theme.rowHover : "transparent"
                         FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: parent.modelData.icon; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
-                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill2, theme.text) }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.keys; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill2, theme.textSecondary) }
+                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill2, theme.text) }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.keys; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill2, theme.textSecondary) }
                         HoverHandler { id: fbh; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
@@ -1095,6 +1097,7 @@ Rectangle {
             visible: profile.multi
             x: 6.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 107.9); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.orgName
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: theme.textStrong
@@ -1293,15 +1296,15 @@ Rectangle {
                     Column {
                         x: 88; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 100
-                        Text { width: parent.width; elide: Text.ElideRight; text: root.userName; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-                        Text { visible: root.userMail.length > 0; width: parent.width; elide: Text.ElideRight; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userName; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                        Text { visible: root.userMail.length > 0; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
                         // View account ↗ (opens the Microsoft account page in the
                         // browser, as Teams does); a personal account's is "My
                         // Microsoft account" (account.microsoft.com).
                         Row {
                             spacing: 4
                             readonly property string label: root.personal ? qsTr("My Microsoft account") : qsTr("View account")
-                            Text { text: parent.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+                            Text { textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
                             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 12; color: theme.textStrong }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { menu.visible = false; backend.openExternal(root.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/") } }
@@ -1323,7 +1326,7 @@ Rectangle {
                     color: frh.hovered || active ? theme.rowHover : "transparent"
                     Item { id: frLead; x: 78; width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter }
                     FluentIcon { visible: !!fr.icon; x: 78; anchors.verticalCenter: parent.verticalCenter; name: fr.icon; size: 20; color: theme.onFill(fr, fr.iconColor) }
-                    Text { x: 108; anchors.verticalCenter: parent.verticalCenter; text: fr.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(fr, theme.text) }
+                    Text { x: 108; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fr.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(fr, theme.text) }
                     FluentIcon { visible: fr.chevron; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.onFill(fr, theme.textStrong) }
                     HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: fr.clicked() }
@@ -1377,7 +1380,7 @@ Rectangle {
                         HoverHandler { id: pausedHover }
                         readonly property bool actions: pausedHover.hovered || editPause.activeFocus || resumePause.activeFocus || editMenu.opened
                         Text { x: 8; y: 8; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Notifications paused"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 8; y: 36; height: 10; verticalAlignment: Text.AlignVCenter; text: qsTr("Until %1").arg(root.statusUntil ? root.untilText(root.statusUntil) : ""); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
+                        Text { x: 8; y: 36; height: 10; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Until %1").arg(root.statusUntil ? root.untilText(root.statusUntil) : ""); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
                         Rectangle {
                             id: editPause
                             x: 184; y: 17; width: 20; height: 20; radius: 4
@@ -1467,7 +1470,7 @@ Rectangle {
                             width: 230.7; height: 32; radius: 4
                             color: wiHover.hovered ? theme.menuHover : "transparent"
                             FluentIcon { x: wi.iconX; anchors.verticalCenter: parent.verticalCenter; name: wi.icon; size: 20; color: theme.onFill(wi, theme.textStrong) }
-                            Text { x: wi.labelX; anchors.verticalCenter: parent.verticalCenter; text: wi.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wi, theme.textStrong) }
+                            Text { x: wi.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: wi.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wi, theme.textStrong) }
                             HoverHandler { id: wiHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: wi.clicked() }
                             Accessible.role: Accessible.MenuItem
@@ -1549,8 +1552,8 @@ Rectangle {
                         Column {
                             x: 76; y: 8.6
                             width: parent.width - 92
-                            Text { width: parent.width; elide: Text.ElideRight; text: acctRow.modelData.name || acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
-                            Text { width: parent.width; elide: Text.ElideRight; text: acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.name || acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
                         }
                         HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { menu.visible = false; backend.switchAccount(acctRow.modelData.profile) } }
@@ -1621,6 +1624,7 @@ Rectangle {
                 Text {
                     x: dd.leadIcon ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - 12 - 20 - 4; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: dd.options.length ? dd.options[dd.current].label : ""
                     font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(dd, theme.text)
                 }
@@ -1648,7 +1652,7 @@ Rectangle {
                 signal clicked()
                 width: 100; height: 32; radius: 4
                 color: !enabled ? theme.bgDisabled : pbh.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: pb.label; color: theme.onFill(pb, pb.enabled ? "white" : theme.disabled); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: theme.onFill(pb, pb.enabled ? "white" : theme.disabled); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
                 HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
                 Accessible.role: Accessible.Button
@@ -1733,6 +1737,7 @@ Rectangle {
                 Text {
                     x: fd.leadIcon ? 41 : 13; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - 11 - 20 - 4; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: fd.options.length ? fd.options[fd.current].label : ""
                     font.family: theme.font; font.pixelSize: theme.base; color: theme.text
                 }
@@ -1849,8 +1854,8 @@ Rectangle {
                             width: 298.7; height: 47.3; radius: 2.5
                             color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
                             Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
-                            Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
-                            Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
+                            Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
+                            Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
                             HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: notePage.pickMention(np.modelData) }
                             Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
@@ -1868,7 +1873,7 @@ Rectangle {
                     Accessible.name: qsTr("Back")
                 }
                 Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
                 Rectangle {
                     x: 16; y: 71; width: 288; height: 240; radius: 3
                     color: theme.editorFilled; border.color: theme.transparentStroke
@@ -1935,6 +1940,7 @@ Rectangle {
                     Text {
                         anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
                         verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: noteText.count + " / 280"
                         font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
                     }

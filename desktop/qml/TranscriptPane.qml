@@ -220,6 +220,7 @@ Rectangle {
                 visible: !row.speech
                 x: 47.67; y: 9; height: 20
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: row.modelData.kind === "started"
                     ? qsTr("%1 started transcription").arg(root.nameOf(row.modelData))
                     : qsTr("%1 stopped transcription").arg(root.nameOf(row.modelData))
@@ -241,6 +242,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, 200)
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: root.nameOf(row.modelData)
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                     color: theme.text
@@ -257,6 +259,7 @@ Rectangle {
                 Item { width: 8; height: 1 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: root.timeText(row.modelData.atMs)
                     font.family: theme.font; font.pixelSize: 12
                     color: theme.textSecondary

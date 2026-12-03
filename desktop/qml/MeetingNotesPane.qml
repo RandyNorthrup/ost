@@ -129,12 +129,12 @@ Rectangle {
         contentItem: Column {
             spacing: 8
             Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { width: 256; elide: Text.ElideRight; text: (root.title || root.meetingTitle || qsTr("Meeting notes")) + ".loop"; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
+            Text { width: 256; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.title || root.meetingTitle || qsTr("Meeting notes")) + ".loop"; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
                    TapHandler { onTapped: backend.openExternal(root.url || root.sharedUrl) } }
             Text { text: qsTr("Open component in"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
             Row { spacing: 8
                 FluentIcon { name: "chat-20"; size: 16; color: theme.textStrong }
-                Text { text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                Text { textFormat: Text.PlainText; text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
         }
     }
     function menuForTest() { return moreMenu.items.map(i => i.label) }
@@ -170,6 +170,7 @@ Rectangle {
         Text {
             visible: root.state_ === "error"
             width: 300; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: qsTr("We couldn't load meeting notes.") + " " + root.error
             font.family: theme.font; font.pixelSize: 14; color: theme.text
         }

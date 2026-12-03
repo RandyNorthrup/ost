@@ -31,6 +31,7 @@ Popup {
                 width: parent.width; height: 31.3
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: aboutDialog.about ? aboutDialog.about.name : ""
                     font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
                 }
@@ -71,7 +72,7 @@ Popup {
                     Text {
                         visible: !!aboutDialog.about && !!aboutDialog.about.developer && !!aboutDialog.about.developer_url
                         textFormat: Text.StyledText
-                        text: aboutDialog.about ? "<a href=\"" + aboutDialog.about.developer_url + "\">" + aboutDialog.about.developer + "</a>" : ""
+                        text: aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.developer_url) + "\">" + theme.esc(aboutDialog.about.developer) + "</a>" : ""
                         font.family: theme.font; font.pixelSize: theme.base
                         linkColor: theme.brandLink
                         onLinkActivated: link => backend.openExternal(link)
@@ -81,7 +82,7 @@ Popup {
             Column {
                 visible: !!aboutDialog.about && aboutDialog.about.needs_identity
                 width: parent.width
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("%1 needs access to:").arg(aboutDialog.about ? aboutDialog.about.name : ""); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("%1 needs access to:").arg(aboutDialog.about ? aboutDialog.about.name : ""); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
                 Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Team member's email addresses and information that can identify your team and organization name. Data may be sent to a third-party service"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
             }
             Text {
@@ -89,7 +90,7 @@ Popup {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
                 text: aboutDialog.about ? qsTr("By using this tab, you agree to the developer's <0>%1</0> and <1>%2</1>.").arg(qsTr("privacy policy")).arg(qsTr("terms of use"))
-                    .replace("<0>", "<a href=\"" + aboutDialog.about.privacy_url + "\">").replace("</0>", "</a>").replace("<1>", "<a href=\"" + aboutDialog.about.terms_url + "\">").replace("</1>", "</a>") : ""
+                    .replace("<0>", () => "<a href=\"" + backend.linkHref(aboutDialog.about.privacy_url) + "\">").replace("</0>", "</a>").replace("<1>", () => "<a href=\"" + backend.linkHref(aboutDialog.about.terms_url) + "\">").replace("</1>", "</a>") : ""
                 font.family: theme.font; font.pixelSize: theme.base; color: theme.text
                 linkColor: theme.brandLink
                 onLinkActivated: link => backend.openExternal(link)

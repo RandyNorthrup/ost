@@ -65,6 +65,7 @@ Item {
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.textStrong }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: modelData.name
                     font.family: theme.font; font.pixelSize: index === root.trail.length - 1 ? 20 : theme.base + 1
                     font.weight: index === root.trail.length - 1 ? Font.Bold : Font.Normal
@@ -183,6 +184,7 @@ Item {
         Text {
             visible: !!root.error
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root.error
             font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
         }
@@ -254,7 +256,7 @@ Item {
         opacity: enabled ? 1 : 0.45
         Row { id: tbRow; anchors.centerIn: parent; spacing: 6
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: tb.icon; size: 18; color: theme.onFill(tb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: tb.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(tb, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tb.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(tb, theme.text) }
             FluentIcon { visible: tb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(tb, theme.textStrong) }
         }
         HoverHandler { id: tbh; cursorShape: tb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -265,7 +267,7 @@ Item {
     component HeadCell: Item {
         property string label
         height: 40
-        Text { anchors.verticalCenter: parent.verticalCenter; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
     }
     component Cell: Item {
         property alias text: t.text

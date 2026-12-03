@@ -75,6 +75,7 @@ Rectangle {
                         }
                         Text {
                             x: 40; y: 4.7; width: row.width - 40 - 44
+                            textFormat: Text.PlainText
                             text: row.modelData.title
                             elide: Text.ElideRight
                             font.family: theme.font; font.pixelSize: 14
@@ -88,6 +89,7 @@ Rectangle {
                                 delegate: Text {
                                     required property string modelData
                                     height: 18.7
+                                    textFormat: Text.PlainText
                                     text: modelData
                                     font.family: theme.font; font.pixelSize: 14
                                     color: row.problems.length ? theme.redForeground1 : theme.text

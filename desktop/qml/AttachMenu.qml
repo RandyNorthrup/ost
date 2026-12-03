@@ -157,12 +157,14 @@ Popup {
             FluentIcon { x: 4.5; y: 15; size: 20; name: pop.typeIcon(hit.modelData.kind).replace("-32", "-20") }
             Text {
                 x: 34.5; y: 7.6; width: parent.width - x - 8; height: 17
+                textFormat: Text.PlainText
                 text: hit.modelData.name; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.onFill(hit, hitHover.hovered ? theme.pick("#5B5FC7", "#7F85F5", "#000000") : theme.text)
             }
             Text {
                 x: 34.5; y: 23.6; width: parent.width - x - 8; height: 18
+                textFormat: Text.PlainText
                 text: hit.modelData.opened_ago || hit.modelData.location || ""; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hit, theme.pick("#616161", "#ADADAD", "#000000"))
             }
@@ -240,6 +242,7 @@ Popup {
                     Text {
                         id: nbLabel
                         x: 32.7; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: nb.modelData.label
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(nb, theme.text)
                     }
@@ -272,6 +275,7 @@ Popup {
             }
             Text {
                 x: 35; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: row.modelData.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: pop.personal ? Font.Normal : Font.DemiBold; color: theme.onFill(row, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
             }

@@ -88,6 +88,7 @@ Item {
                     width: parent.width; height: 414.7 - 64
                     Text {
                         x: 39; y: 0; width: 276.8; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: view.team.name || ""
                         font.family: theme.font; font.pixelSize: 21; font.weight: Font.Bold
                         lineHeight: 30; lineHeightMode: Text.FixedHeight
@@ -95,6 +96,7 @@ Item {
                     }
                     Text {
                         x: 39; y: 35; width: 276.8; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: view.team.description || ""
                         font.family: theme.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -187,6 +189,7 @@ Item {
                     Text {
                         visible: !!view.code
                         x: 39; y: 0
+                        textFormat: Text.PlainText
                         text: view.code
                         font.family: theme.font; font.pixelSize: 28
                         lineHeight: 36; lineHeightMode: Text.FixedHeight
@@ -245,7 +248,7 @@ Item {
                                         required property var modelData
                                         width: rating.width - 8; height: 32; radius: 4
                                         color: roptHover.hovered ? theme.menuHover : "transparent"
-                                        Text { x: 32; anchors.verticalCenter: parent.verticalCenter; text: ropt.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: (view.user.giphyRating === 0) === (ropt.modelData[0] === 0) ? Font.Bold : Font.Normal; color: theme.onFill(ropt, theme.text) }
+                                        Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ropt.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: (view.user.giphyRating === 0) === (ropt.modelData[0] === 0) ? Font.Bold : Font.Normal; color: theme.onFill(ropt, theme.text) }
                                         HoverHandler { id: roptHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: { ratingMenu.close(); view.change("userSettings", { giphyRating: ropt.modelData[0] }) } }
                                         Accessible.role: Accessible.ListItem
@@ -297,7 +300,7 @@ Item {
         width: Overlay.overlay ? Overlay.overlay.width : 800; height: Overlay.overlay ? Overlay.overlay.height : 600
         modal: true
         background: Rectangle { color: theme.surface }
-        Text { anchors.centerIn: parent; text: view.code; font.family: theme.font; font.pixelSize: 96; font.weight: Font.Bold; color: theme.text }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: view.code; font.family: theme.font; font.pixelSize: 96; font.weight: Font.Bold; color: theme.text }
         FluentIcon {
             x: parent.width - 48; y: 16; name: "dismiss-20"; size: 20; color: theme.textStrong
             TapHandler { onTapped: codeFull.close() }
@@ -318,8 +321,8 @@ Item {
             width: parent.width; height: 64; radius: 4
             color: secHover.hovered ? theme.menuHover : "transparent"
             FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.expanded ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: 38; y: 12; width: parent.width - 50; elide: Text.ElideRight; text: sec.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: 38; y: 32; width: parent.width - 50; elide: Text.ElideRight; text: sec.hint; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
+            Text { x: 38; y: 12; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
+            Text { x: 38; y: 32; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.hint; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: view.toggle(sec.key) }
             Accessible.role: Accessible.Button
@@ -369,6 +372,7 @@ Item {
             id: cbText
             x: 32; y: 6
             width: Math.min(488, implicitWidth); wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: cb.label
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -393,7 +397,7 @@ Item {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             FluentIcon { name: pb.icon; size: 20; color: theme.onFill(pb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, theme.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, theme.textStrong) }
         }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
@@ -411,7 +415,7 @@ Item {
         width: Math.max(96, btnText.implicitWidth + 24); height: 31.3; radius: 4
         color: primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
         border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: btnText; anchors.centerIn: parent; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text) }
+        Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: btn.clicked() }
         Accessible.role: Accessible.Button

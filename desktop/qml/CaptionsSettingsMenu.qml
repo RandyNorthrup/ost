@@ -55,6 +55,7 @@ Popup {
         Text {
             x: r.icon.length > 0 ? 30 : 6; y: 6; height: 20
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: r.label
             font.family: theme.font; font.pixelSize: theme.base
             color: theme.onFill(r, rh.hovered ? theme.text : theme.textStrong)
@@ -64,6 +65,7 @@ Popup {
             anchors.right: r.chevron ? chev.left : parent.right; anchors.rightMargin: 6
             y: 6; height: 20
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: r.value
             font.family: theme.font; font.pixelSize: 12
             color: theme.onFill(r, theme.textSecondary)
@@ -85,6 +87,7 @@ Popup {
         Text {
             x: 6; y: 6; height: 20
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: s.label
             font.family: theme.font; font.pixelSize: theme.base
             color: theme.onFill(s, sh.hovered ? theme.text : theme.textStrong)

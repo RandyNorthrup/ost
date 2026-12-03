@@ -71,6 +71,7 @@ Rectangle {
                 Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "../assets/icons/ft-loop-20.svg" }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: root.pageName
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong
                 }
@@ -98,7 +99,7 @@ Rectangle {
             contentItem: Column {
                 spacing: 6
                 Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text { text: root.location; font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
+                Text { textFormat: Text.PlainText; text: root.location; font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
             }
         }
     }

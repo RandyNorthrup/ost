@@ -15,6 +15,7 @@ ToolTip {
     y: -height - 10
     topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
     contentItem: Text {
+        textFormat: Text.PlainText
         text: tip.tipText
         width: Math.min(implicitWidth, 240 - 22)
         wrapMode: Text.Wrap

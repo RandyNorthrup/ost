@@ -195,6 +195,7 @@ Item {
                 Text {
                     id: liText
                     x: 15; y: 12
+                    textFormat: Text.PlainText
                     text: li.modelData.name
                     font.family: chart.fontFamily; font.pixelSize: 12; font.bold: true
                     color: li.off ? (theme.dark ? theme.hc("#2F2F4A", "#FFFFFF") : theme.hc("#E8EBFA", "#FFFFFF")) : liHover.hovered ? (theme.dark ? theme.hc("#ACB3FA", "#FFFFFF") : theme.hc("#383966", "#FFFFFF")) : chart.ink
@@ -231,7 +232,7 @@ Item {
         Column {
             id: tipCol
             x: 8; y: 8
-            Text { text: chart.hover >= 0 ? (chart.categories[chart.hover] || "") : ""; font.family: chart.fontFamily; font.pixelSize: 10; color: theme.onFill(tip, theme.dark ? theme.hc("#292929", "#FFFFFF") : "#FFFFFF") }
+            Text { textFormat: Text.PlainText; text: chart.hover >= 0 ? (chart.categories[chart.hover] || "") : ""; font.family: chart.fontFamily; font.pixelSize: 10; color: theme.onFill(tip, theme.dark ? theme.hc("#292929", "#FFFFFF") : "#FFFFFF") }
             Repeater {
                 model: chart.series
                 Text {
@@ -240,7 +241,7 @@ Item {
                     visible: !chart.hidden[index]
                     textFormat: Text.StyledText
                     readonly property var pt: chart.hover >= 0 ? (modelData.points || [])[chart.hover] : null
-                    text: "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</font> " + modelData.name + ": <b>" + (pt ? (pt.y || 0) : 0) + "</b>"
+                    text: "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</font> " + theme.esc(modelData.name) + ": <b>" + theme.esc(pt ? (pt.y || 0) : 0) + "</b>"
                     font.family: chart.fontFamily; font.pixelSize: 12
                     color: theme.onFill(tip, theme.dark ? theme.hc("#292929", "#FFFFFF") : "#FFFFFF")
                 }

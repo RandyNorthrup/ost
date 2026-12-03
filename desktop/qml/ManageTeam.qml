@@ -56,6 +56,7 @@ Rectangle {
             id: title
             x: 60; y: 17.2
             width: Math.min(implicitWidth, parent.width * 0.3); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: page.team.name || ""
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 24; lineHeightMode: Text.FixedHeight
@@ -73,6 +74,7 @@ Rectangle {
                     Text {
                         id: tabText
                         x: 8; y: 16.2
+                        textFormat: Text.PlainText
                         text: tabItem.modelData[1]
                         font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -182,7 +184,7 @@ Rectangle {
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; text: pill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.chosen ? theme.brandForeground1 : theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.chosen ? theme.brandForeground1 : theme.text) }
             FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(pill, theme.text) }
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -221,7 +223,7 @@ Rectangle {
             Row {
                 id: sortRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sortButton, theme.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sortButton, theme.textStrong) }
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(sortButton, theme.textStrong) }
             }
             HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
@@ -285,6 +287,7 @@ Rectangle {
                 Row {
                     x: 20; y: 12; spacing: 14
                     Text {
+                        textFormat: Text.PlainText
                         text: row.modelData.general ? qsTr("General") : row.modelData.name
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -312,6 +315,7 @@ Rectangle {
                     Text {
                         id: lastActive
                         visible: !!row.modelData.last_active
+                        textFormat: Text.PlainText
                         text: qsTr("Last active: %1").arg(page.distance(row.modelData.last_active))
                         font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
                         color: theme.onFill(row, theme.textSecondary)
@@ -321,6 +325,7 @@ Rectangle {
                         id: desc
                         width: Math.min(implicitWidth, row.width - 380)
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.general ? (page.team.description || "") : (row.modelData.description || "")
                         font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
                         color: theme.onFill(row, theme.textSecondary)

@@ -47,7 +47,7 @@ Column {
         : text("reasoning_header_no_duration", qsTr("Reasoning Results", "messaging:kch0t590v"))
     readonly property var steps: natural
         ? (reasoning.steps || [])
-        : (reasoning.iterations || []).map(i => ({ title: "<b>" + text("reasoning_iteration_title", qsTr("Step {{iterationString}}:", "messaging:k77q4cs63"), { iterationString: (i.number + 1) + " (" + i.seconds + "s)" }) + "</b>&nbsp;" + i.intents, active: i.active, substeps: [], rich: true }))
+        : (reasoning.iterations || []).map(i => ({ title: "<b>" + theme.esc(text("reasoning_iteration_title", qsTr("Step {{iterationString}}:", "messaging:k77q4cs63"), { iterationString: (i.number + 1) + " (" + i.seconds + "s)" })) + "</b>&nbsp;" + theme.esc(i.intents), active: i.active, substeps: [], rich: true }))
     /// The step being worked on (Teams shows it under the header while
     /// reasoning).
     readonly property string currentStep: { const a = (reasoning.steps || []).filter(s => s.active); return a.length ? a[a.length - 1].title : "" }
@@ -64,6 +64,7 @@ Column {
             id: headText
             x: 0.67; y: 5.67
             width: Math.min(implicitWidth, root.width - 0.67 - 12 - 6 - 19 - 0.67)
+            textFormat: Text.PlainText
             text: root.header
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -92,6 +93,7 @@ Column {
         CotOrb { anchors.verticalCenter: parent.verticalCenter }
         Text {
             width: parent.width - 22
+            textFormat: Text.PlainText
             text: root.currentStep
             elide: Text.ElideRight
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -177,6 +179,7 @@ Column {
                                     spacing: 8
                                     Text {
                                         width: parent.width
+                                        textFormat: Text.PlainText
                                         text: modelData.title
                                         wrapMode: Text.Wrap
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -196,6 +199,7 @@ Column {
                                             spacing: 6
                                             Text {
                                                 anchors.verticalCenter: parent.verticalCenter
+                                                textFormat: Text.PlainText
                                                 text: root.text("reasoning_message_link", qsTr("View workflow setup message", "messaging:k4jkg2njx"))
                                                 elide: Text.ElideRight
                                                 font.family: theme.font; font.pixelSize: 14

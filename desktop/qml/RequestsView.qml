@@ -97,6 +97,7 @@ Rectangle {
                     x: 80; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - 32 - timeText.implicitWidth - 12
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: row.modelData.inviterName || row.modelData.name || ""
                     font.family: theme.font; font.pixelSize: 14
                     font.weight: row.modelData.unread === true && !row.sel ? Font.Bold : Font.Normal
@@ -107,6 +108,7 @@ Rectangle {
                     id: timeText
                     anchors.right: parent.right; anchors.rightMargin: 32
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: root.stamp(row.modelData.time)
                     font.family: theme.font; font.pixelSize: 12
                     color: theme.onFill(fill, theme.textStrong)

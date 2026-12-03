@@ -16,7 +16,7 @@ Rectangle {
         id: row
         anchors.centerIn: parent; spacing: 6
         FluentIcon { visible: !!b.icon; anchors.verticalCenter: parent.verticalCenter; name: b.icon || "add-20"; size: 20; color: theme.onFill(b, b.primary ? theme.textOnBrand : theme.text) }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
     }
     HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
     TapHandler { enabled: b.enabled; onTapped: b.clicked() }

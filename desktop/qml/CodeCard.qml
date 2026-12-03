@@ -18,6 +18,7 @@ Item {
         FluentIcon { x: 10.7; y: 6; name: "code-block-20"; size: 20; color: theme.textSecondary }
         Text {
             x: 36.7; y: 8.7; height: 16; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: codeCard.code.name || qsTr("Plain Text")
             font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
         }
@@ -54,6 +55,7 @@ Item {
                     width: codeBody.width - 24; height: 24
                     Text {
                         width: 30; height: 24; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: index + 1
                         font.family: theme.mono; font.pixelSize: 14; color: theme.pick("#8A8886", "#ADADAD", "#FFFFFF")
                     }

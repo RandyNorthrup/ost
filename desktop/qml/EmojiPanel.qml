@@ -180,6 +180,7 @@ Item {
             Text {
                 visible: !!section.modelData.title
                 x: 16; y: section.topGap; height: 20; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: section.modelData.title
                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Medium; color: theme.text
                 Accessible.role: Accessible.Heading
@@ -217,6 +218,7 @@ Item {
                             y: cell.height + 4; padding: 8
                             background: FluentSurface { depth: 16; radius: 4 }
                             contentItem: Text {
+                                textFormat: Text.PlainText
                                 text: cell.addCell ? qsTr("Add emoji") : cell.modelData.custom ? qsTr("%1\nShortcut: %2").arg(cell.modelData.description).arg(":" + cell.modelData.description + ":") : cell.modelData.description
                                 font.family: theme.font; font.pixelSize: theme.small; color: theme.text
                             }
@@ -353,7 +355,7 @@ Item {
                     visible: tabHover.hovered; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { text: tab.modelData.tip || tab.modelData.title; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: tab.modelData.tip || tab.modelData.title; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                 }
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.tip || modelData.title

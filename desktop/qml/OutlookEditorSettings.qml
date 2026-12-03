@@ -80,7 +80,7 @@ Popup {
                     required property var modelData
                     required property int index
                     y: index * 40; width: 600; height: 20
-                    Text { x: 24.67; height: 20; verticalAlignment: Text.AlignVCenter; text: srow.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 24.67; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: srow.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     EdSwitch { x: 509.33; on: !!dlg.opts[srow.modelData[0]]; label: srow.modelData[1]; onToggled: dlg.set(srow.modelData[0], !dlg.opts[srow.modelData[0]]) }
                 }
             }
@@ -88,7 +88,7 @@ Popup {
             Rectangle {
                 x: 24.67; y: 158; width: 300; height: 32; radius: 2
                 color: theme.surface; border.width: 0.67; border.color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
-                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: dlg.lang ? dlg.nameOf(dlg.lang) : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dlg.lang ? dlg.nameOf(dlg.lang) : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 FluentIcon { x: 276; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textSecondary }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Proofing language")
@@ -108,7 +108,7 @@ Popup {
                         readonly property bool live: modelData[2]
                         x: 14.67; y: 42.67 + index * 36 + (index >= 2 ? 30 : 0); width: 491.33; height: 36
                         FluentIcon { x: 10; y: 10; name: "chevron-right-16"; size: 12; color: theme.textStrong }
-                        Text { x: 34; height: 36; verticalAlignment: Text.AlignVCenter; text: trow.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: trow.live ? theme.text : theme.disabled }
+                        Text { x: 34; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: trow.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: trow.live ? theme.text : theme.disabled }
                         EdSwitch { x: 433.33; y: 8; on: trow.live && !!dlg.opts[trow.modelData[0]]; enabledState: trow.live; label: trow.modelData[1]; onToggled: if (trow.live) dlg.set(trow.modelData[0], !dlg.opts[trow.modelData[0]]) }
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: trow.modelData[1]

@@ -51,6 +51,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, 190)
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.bubble ? root.bubble.name : ""
                 font.family: theme.font; font.pixelSize: 12
                 color: theme.text
@@ -92,6 +93,7 @@ Item {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.bubble ? root.bubble.text : ""
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight

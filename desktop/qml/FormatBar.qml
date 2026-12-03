@@ -133,6 +133,7 @@ Item {
                 Text {
                     visible: !!slotItem.modelData.item.wide
                     x: 30; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: slotItem.modelData.item.label
                     font.family: theme.font; font.pixelSize: 14; color: theme.text
                 }
@@ -142,7 +143,7 @@ Item {
                     visible: hover.hovered && !slotItem.modelData.item.wide; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { text: slotItem.modelData.item.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: slotItem.modelData.item.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: slotItem.modelData.item.label
@@ -223,6 +224,7 @@ Item {
                                 }
                                 Text {
                                     x: row.modelData.wide ? 45.7 : 41.7; anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: row.modelData.menuLabel || row.modelData.label
                                     font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.text)
                                 }
@@ -290,6 +292,7 @@ Item {
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         Text {
             x: 31.67; y: 16.67 - 2
+            textFormat: Text.PlainText
             text: qsTr("Insert %1x%2 table").arg(tableGrid.cols).arg(tableGrid.rows)
             font.family: theme.font; font.pixelSize: 14; color: theme.text
         }
@@ -383,7 +386,7 @@ Item {
                 required property int index
                 x: 6.7; y: 10.7 + index * 32; width: 91.5; height: 28; radius: 4
                 color: szHover.hovered ? theme.menuHover : "transparent"
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
+                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
                 HoverHandler { id: szHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { sizes.close(); root.command("size", parent.modelData[1]) } }
                 Accessible.role: Accessible.RadioButton
@@ -417,6 +420,7 @@ Item {
                 color: stHover.hovered ? theme.menuHover : "transparent"
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: parent.modelData.t
                     font.family: theme.font; font.pixelSize: parent.modelData.s; font.weight: parent.modelData.w
                     color: theme.onFill(hcFill3, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))

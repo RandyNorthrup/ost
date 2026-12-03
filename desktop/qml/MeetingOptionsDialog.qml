@@ -271,6 +271,7 @@ Popup {
                     FluentIcon { name: tab.modelData.icon + (tab.chosen ? "-filled" : ""); size: 20; color: theme.onFill(tab, tab.chosen ? theme.brand : theme.textStrong); anchors.verticalCenter: parent.verticalCenter }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: tab.modelData.title
                         font.family: theme.font; font.pixelSize: 14; font.weight: tab.chosen ? Font.DemiBold : Font.Normal
                         color: theme.onFill(tab, tab.chosen ? theme.text : theme.textStrong)
@@ -349,6 +350,7 @@ Popup {
                         spacing: 5
                         FluentIcon { name: sec.modelData.icon; size: 20; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
                         Text {
+                            textFormat: Text.PlainText
                             text: sec.modelData.title
                             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
                             lineHeight: 22; lineHeightMode: Text.FixedHeight
@@ -413,6 +415,7 @@ Popup {
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, (field.isSwitch ? 450.7 : fieldCol.width) - (lockBtn.visible ? 24 : 0) - (infoBtn.visible ? 24 : 0))
+                                        textFormat: Text.PlainText
                                         text: field.modelData.label
                                         wrapMode: Text.Wrap
                                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -432,6 +435,7 @@ Popup {
                                 Text {
                                     visible: !!field.modelData.desc
                                     width: field.isSwitch ? 450.7 : 498.7
+                                    textFormat: Text.PlainText
                                     text: field.modelData.desc || ""
                                     wrapMode: Text.Wrap
                                     font.family: theme.font; font.pixelSize: 12
@@ -473,6 +477,7 @@ Popup {
                                             }
                                             Text {
                                                 x: 32; anchors.verticalCenter: parent.verticalCenter
+                                                textFormat: Text.PlainText
                                                 text: root.valueName(field.modelData.name, radioItem.modelData)
                                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                                             }

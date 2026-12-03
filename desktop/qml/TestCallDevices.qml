@@ -47,6 +47,7 @@ Rectangle {
         x: 22.7; width: 308.1; height: 36
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: sl.label
             font.family: theme.font; font.pixelSize: 14
             color: theme.text

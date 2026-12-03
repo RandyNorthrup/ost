@@ -419,6 +419,7 @@ Rectangle {
             }
             Text {
                 x: 2.7 + indent + 26; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: entry.title || ""
                 font.family: theme.font; font.pixelSize: 12
                 color: theme.textStrong
@@ -442,6 +443,7 @@ Rectangle {
                     Text {
                         id: actionText
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: entry.action || ""
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.onFill(hcFill2, theme.text)
@@ -480,6 +482,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, (parent.parent.width - 82) - parent.x - 4 - (unv.visible ? unv.width + 4 : 0))
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: p.name || ""
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.text
@@ -538,6 +541,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, personRowColumn.width - (trust.visible ? 20 : 0))
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: p.name || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.text
@@ -550,6 +554,7 @@ Rectangle {
                     readonly property bool organizer: (p.role || "").toLowerCase() === "organizer"
                     visible: organizer || !!p.signLine
                     height: 16; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: organizer && p.signLine ? qsTr("Organizer") + ", " + p.signLine : organizer ? qsTr("Organizer") : (p.signLine || "")
                     font.family: theme.font; font.pixelSize: 12
                     color: theme.textStrong
@@ -564,6 +569,7 @@ Rectangle {
                 visible: !!p.hand && handRank > 0
                 x: parent.width - 75 - width; y: 13; height: 20
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: handRank
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.text
@@ -685,6 +691,7 @@ Rectangle {
                         FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon || ""; size: 20; color: theme.onFill(hcFill3, mi.off ? theme.disabled : theme.textStrong) }
                         Text {
                             x: 30; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: mi.modelData.t || ""
                             font.family: theme.font; font.pixelSize: 14
                             color: theme.onFill(hcFill3, mi.off ? theme.disabled : pmHover.hovered ? theme.text : theme.textStrong)
@@ -745,6 +752,7 @@ Rectangle {
                     FluentIcon { x: 6; y: 6; size: 20; name: mm.modelData.icon; color: theme.onFill(mm, mmHover.hovered ? theme.text : theme.textStrong) }
                     Text {
                         x: 32; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: mm.modelData.t
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(mm, mmHover.hovered ? theme.text : theme.textStrong)

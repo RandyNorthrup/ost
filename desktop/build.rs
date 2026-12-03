@@ -4,6 +4,7 @@ fn main() {
     let mut qml = vec![
         "qml/Main.qml",
         "qml/Theme.qml",
+        "qml/PlainToolTips.qml",
         "qml/FluentIcon.qml",
         "qml/TitleBar.qml",
         "qml/AppRail.qml",

@@ -59,12 +59,14 @@ Rectangle {
         width: parent.width / 2 - 96
         spacing: 4
         Text {
+            textFormat: Text.PlainText
             text: root.now.toLocaleDateString(Qt.locale(), "dddd, MMMM d")
             font.family: theme.font; font.pixelSize: 20
             color: theme.textSecondary
         }
         Text {
             objectName: "meeting-room-info-clock"
+            textFormat: Text.PlainText
             text: root.now.toLocaleTimeString(Qt.locale(), "h:mm AP")
             font.family: theme.font; font.pixelSize: 64; font.weight: Font.DemiBold
             color: theme.text
@@ -86,6 +88,7 @@ Rectangle {
                 Accessible.name: qsTr("Cast to this room with:") + " " + qsTr("Teams Cast")
             }
             Text {
+                textFormat: Text.PlainText
                 text: root.roomName
                 font.family: theme.font; font.pixelSize: 20
                 color: theme.text
@@ -173,6 +176,7 @@ Rectangle {
                         objectName: "calendar-meeting-card-details-title"
                         width: parent.width
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: cardItem.isPrivate ? qsTr("Private Meeting")
                             : (cardItem.modelData.subject || qsTr("Meeting with %1").arg(cardItem.modelData.organizer || ""))
                         font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
@@ -180,6 +184,7 @@ Rectangle {
                     }
                     Text {
                         objectName: "calendar-meeting-card-details-time"
+                        textFormat: Text.PlainText
                         text: (cardItem.live ? qsTr("Now") + " · " : "") + (cardItem.modelData.is_all_day ? qsTr("All day")
                             : root.time(cardItem.modelData.start_utc) + " - " + root.time(cardItem.modelData.end_utc))
                         font.family: theme.font; font.pixelSize: 14
@@ -188,6 +193,7 @@ Rectangle {
                     Text {
                         objectName: "calendar-meeting-card-details-organizer"
                         visible: !cardItem.isPrivate && !!cardItem.modelData.organizer
+                        textFormat: Text.PlainText
                         text: cardItem.modelData.organizer || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.textSecondary
@@ -234,6 +240,7 @@ Rectangle {
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.caller
                 font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
                 color: theme.text
@@ -259,6 +266,7 @@ Rectangle {
                     border.color: primary ? "transparent" : theme.stroke; border.width: 1
                     Text {
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: rb.label
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(rb, rb.primary ? theme.textOnBrand : theme.text)

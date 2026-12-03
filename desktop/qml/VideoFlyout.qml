@@ -156,6 +156,7 @@ Popup {
                     Text {
                         id: ftbText
                         x: 6; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: ftb.modelData.t
                         font.family: theme.font; font.pixelSize: 14; font.weight: ftb.chosen ? Font.DemiBold : Font.Normal
                         color: ftb.chosen || ftbHover.hovered ? theme.text : theme.textStrong
@@ -251,6 +252,7 @@ Popup {
                 Text {
                     x: 26; anchors.verticalCenter: parent.verticalCenter; width: 300
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: row.modelData.name
                     font.family: theme.font; font.pixelSize: 14
                     color: row.chosen ? theme.text : theme.textSecondary
@@ -351,6 +353,7 @@ Popup {
         width: 326; height: 36
         Text {
             y: 8.7; height: 18.7; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: fs.label
             font.family: theme.font; font.pixelSize: 14
             color: theme.textStrong

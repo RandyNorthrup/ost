@@ -184,6 +184,7 @@ Item {
             Text {
                 visible: !!card.content.title
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: card.content.title || ""
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
@@ -258,6 +259,7 @@ Item {
                                 required property var modelData
                                 width: parent.width; height: Math.max(20, val.height)
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: String(parent.modelData.name || "")
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong

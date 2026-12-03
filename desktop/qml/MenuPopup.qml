@@ -699,6 +699,7 @@ Popup {
                 Text {
                     visible: !!row.modelData.heading
                     x: 8; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: row.modelData.heading || ""
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                     color: theme.textSecondary
@@ -710,6 +711,7 @@ Popup {
                 Text {
                     visible: !!row.modelData.group
                     x: 8; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: row.modelData.group || ""
                     font.family: theme.font; font.pixelSize: theme.base
                     color: theme.text
@@ -816,6 +818,7 @@ Popup {
                         id: secondaryText
                         visible: !!row.modelData.secondary
                         anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: row.modelData.secondary || ""
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.onFill(hcFill1, row.on ? theme.textSecondary : theme.disabled)
@@ -828,6 +831,7 @@ Popup {
                         ZoomPartButton { id: zoomOutButton; rowIndex: row.index; rowItem: row; part: "out"; icon: "subtract-20"; label: qsTr("Zoom out"); keys: "Ctrl+-" }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: "(" + (row.modelData.percent || 100) + ")%"
                             font.family: theme.font; font.pixelSize: theme.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
                             color: theme.onFill(hcFill1, theme.textStrong)
@@ -845,6 +849,7 @@ Popup {
                         elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight
                         wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
                         lineHeight: root.wrapLabels ? 20 : 1; lineHeightMode: root.wrapLabels ? Text.FixedHeight : Text.ProportionalHeight
+                        textFormat: Text.PlainText
                         text: row.modelData.label || ""
                         font.family: theme.font; font.pixelSize: theme.base
                         color: theme.onFill(hcFill1, row.modelData.toggle ? theme.text : row.ink)
@@ -867,6 +872,7 @@ Popup {
                         // Before a check row's 16 px check (6 either side).
                         anchors.right: parent.right; y: row.wrapped ? 6 + (20 - height) / 2 : (parent.height - height) / 2
                         anchors.rightMargin: row.modelData.split ? 31 + 8.6 : root.keysMargin + (row.modelData.endCheck !== undefined ? 22 : 0)
+                        textFormat: Text.PlainText
                         text: row.modelData.keys || ""
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.onFill(hcFill1, row.on ? theme.textSecondary : theme.disabled)
@@ -885,6 +891,7 @@ Popup {
                         x: row.width + 10
                         y: (row.height - implicitHeight) / 2
                         contentItem: Text {
+                            textFormat: Text.PlainText
                             text: row.modelData.tip || ""
                             font.family: theme.font; font.pixelSize: 12
                             lineHeight: 16; lineHeightMode: Text.FixedHeight

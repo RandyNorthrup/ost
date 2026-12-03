@@ -191,7 +191,7 @@ Item {
         property bool more: true
         signal seeMore()
         width: parent ? parent.width : 0; height: 24
-        Text { y: 2; text: sh.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
+        Text { y: 2; textFormat: Text.PlainText; text: sh.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
         Row {
             visible: sh.more
             anchors.right: parent.right; y: 2; spacing: 4
@@ -312,7 +312,7 @@ Item {
                             required property int index
                             width: 72; height: 40; radius: 8
                             color: theme.pick(Qt.rgba(1, 1, 1, 0.5), Qt.rgba(1, 1, 1, 0.08), "#000000")
-                            Text { anchors.centerIn: parent; text: parent.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: panels.bdMore = parent.index === 0 ? "images" : "videos" }
                             Accessible.role: Accessible.PageTab
@@ -352,7 +352,7 @@ Item {
                                 Column {
                                     anchors.centerIn: parent; spacing: 2
                                     FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: modelData.icon; size: 20; color: theme.text }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.label; font.family: theme.font; font.pixelSize: 16; color: theme.text }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 16; color: theme.text }
                                 }
                                 HoverHandler { id: abHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -435,7 +435,7 @@ Item {
                                 color: theme.pick(Qt.rgba(1, 1, 1, 0.5), Qt.rgba(1, 1, 1, 0.08), "#000000")
                                 Text {
                                     id: catLabel
-                                    anchors.centerIn: parent; text: parent.modelData.name
+                                    anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.name
                                     font.family: theme.font; font.pixelSize: 14
                                     font.weight: parent.index === panels.stickerCat ? Font.DemiBold : Font.Normal
                                     color: parent.index === panels.stickerCat ? theme.text : theme.textSecondary

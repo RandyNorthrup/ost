@@ -119,6 +119,7 @@ Popup {
             }
             Text {
                 x: 116; y: 52.5; width: 340 - 116 - 16; height: 20; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.displayName
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
                 Accessible.role: Accessible.Heading
@@ -205,7 +206,7 @@ Popup {
                 x: 1; y: root.below + 46; width: 312.7; height: 32
                 color: mh.hovered ? theme.menuHover : "transparent"
                 FluentIcon { x: 25; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
-                Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: parent.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.brand) }
+                Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.brand) }
                 HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: backend.openExternal("mailto:" + parent.mail) }
                 Rectangle {
@@ -245,7 +246,7 @@ Popup {
                     id: directsHead
                     visible: root.directs.length > 0
                     x: 24; height: 22; spacing: 2
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Direct reports (%1)").arg(root.directs.length); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Direct reports (%1)").arg(root.directs.length); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.text }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.full("organization") }

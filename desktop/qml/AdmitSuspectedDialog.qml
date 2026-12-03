@@ -48,6 +48,7 @@ Popup {
         spacing: 4
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: root.personName
             font.family: theme.font; font.pixelSize: 14
             color: theme.text

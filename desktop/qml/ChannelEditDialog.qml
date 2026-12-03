@@ -97,7 +97,7 @@ Popup {
             color: theme.brandFill
             Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
         }
-        Text { x: 8.6; y: 92.6; text: lc.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: lc.chosen ? theme.text : theme.textSecondary }
+        Text { x: 8.6; y: 92.6; textFormat: Text.PlainText; text: lc.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: lc.chosen ? theme.text : theme.textSecondary }
         Rectangle {
             x: 133.3; y: 92; width: 16; height: 16; radius: 8
             color: "transparent"
@@ -106,6 +106,7 @@ Popup {
         }
         Text {
             x: 8.6; y: 118.6; width: 140; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: lc.hint
             font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
             color: lc.chosen ? theme.text : theme.textSecondary
@@ -169,6 +170,7 @@ Popup {
         Text {
             width: parent.width; wrapMode: Text.Wrap
             visible: text.length > 0
+            textFormat: Text.PlainText
             text: dlg.nameError || (dlg.general ? qsTr("Using General will display the channel at the top of the team instead of alphabetically.") : "")
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: dlg.nameError ? theme.danger : theme.text
@@ -197,6 +199,7 @@ Popup {
             }
             Text {
                 visible: !!dlg.descriptionError
+                textFormat: Text.PlainText
                 text: dlg.descriptionError
                 font.family: theme.font; font.pixelSize: 12; color: theme.danger
             }
@@ -213,6 +216,7 @@ Popup {
         Text {
             visible: !!dlg.failure
             topPadding: 12
+            textFormat: Text.PlainText
             text: dlg.failure
             font.family: theme.font; font.pixelSize: 12; color: theme.danger
         }

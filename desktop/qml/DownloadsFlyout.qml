@@ -147,6 +147,7 @@ Popup {
                         Text {
                             id: nameText
                             x: 32; y: 8; width: card.actions ? 236 : 304
+                            textFormat: Text.PlainText
                             text: row.modelData.name
                             wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight

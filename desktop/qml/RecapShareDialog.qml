@@ -39,7 +39,7 @@ Popup {
                     required property var modelData
                     required property int index
                     height: 24; width: chipText.implicitWidth + 30; radius: 12; color: theme.surface
-                    Text { id: chipText; x: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { id: chipText; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     IconBtn { x: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; icon: "dismiss-12"; tip: qsTr("Remove"); onClicked: root.picked = root.picked.filter((x, i) => i !== index) }
                 }
             }
@@ -74,8 +74,8 @@ Popup {
             Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: modelData.name || modelData.displayName || "" }
             Column {
                 x: 64; anchors.verticalCenter: parent.verticalCenter
-                Text { text: modelData.name || modelData.displayName || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { text: modelData.email || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { textFormat: Text.PlainText; text: modelData.name || modelData.displayName || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { textFormat: Text.PlainText; text: modelData.email || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
             }
             HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
             TapHandler {
@@ -93,7 +93,7 @@ Popup {
         text: qsTr("Notify them in chat")
         font.family: theme.font; font.pixelSize: 14
     }
-    Text { visible: !!root.error; x: 32.7; y: 244; text: root.error; font.family: theme.font; font.pixelSize: 12; color: theme.danger }
+    Text { visible: !!root.error; x: 32.7; y: 244; textFormat: Text.PlainText; text: root.error; font.family: theme.font; font.pixelSize: 12; color: theme.danger }
     Rectangle {
         readonly property bool on: root.picked.length > 0 && !root.busy
         x: 470.3; y: 206.3; width: 97; height: 31.3; radius: 4

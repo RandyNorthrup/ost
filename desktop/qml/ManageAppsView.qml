@@ -147,8 +147,8 @@ Item {
                     Image { anchors.fill: parent; source: entry.modelData.icon || ""; sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
                     RoundedCorners { anchors.fill: parent; radius: 18; background: rowHover.hovered ? theme.rowHover : theme.surface }
                 }
-                Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; text: entry.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                Text { x: 106; y: 35.6; height: 16; verticalAlignment: Text.AlignVCenter; text: entry.modelData.developer; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                Text { x: 106; y: 35.6; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.developer; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 HoverHandler { id: rowHover }
                 TapHandler {
                     onTapped: { const e = Object.assign({}, root.expanded); e[entry.modelData.id] = !entry.open; root.expanded = e }
@@ -203,7 +203,7 @@ Item {
                             initialsText: place.modelData.name.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         }
                         Image { visible: !!place.modelData.personal; x: 90; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: entry.modelData.icon || ""; sourceSize: Qt.size(40, 40); smooth: true }
-                        Text { x: place.modelData.personal ? 118 : 122; anchors.verticalCenter: parent.verticalCenter; text: place.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: place.modelData.personal ? 118 : 122; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: place.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: rmBtn
                             x: parent.width - 52.3; anchors.verticalCenter: parent.verticalCenter; width: 21.3; height: 21.3; radius: 4
@@ -224,7 +224,7 @@ Item {
     }
     Text {
         visible: !!root.error
-        x: 20; y: 140; text: root.error; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
+        x: 20; y: 140; textFormat: Text.PlainText; text: root.error; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
     }
 
     // Remove: Teams asks first.

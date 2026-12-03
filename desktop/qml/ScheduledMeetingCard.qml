@@ -78,6 +78,7 @@ Rectangle {
             Text {
                 id: titleText
                 width: Math.min(implicitWidth, parent.width - (repeatIcon.visible ? 25 : 0))
+                textFormat: Text.PlainText
                 text: root.cancelled ? qsTr("Canceled: %1").arg(root.title) : root.title
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -94,6 +95,7 @@ Rectangle {
         Text {
             visible: root.when !== ""
             width: parent.width; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.when
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight

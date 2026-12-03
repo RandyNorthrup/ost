@@ -103,7 +103,7 @@ Popup {
                     required property int index
                     width: 36; height: 32; radius: theme.radius
                     color: ch.hovered ? theme.rowHover : "transparent"
-                    Text { anchors.centerIn: parent; text: parent.modelData.icon; font.family: "Noto Color Emoji"; font.pixelSize: 18 }
+                    Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.icon; font.family: "Noto Color Emoji"; font.pixelSize: 18 }
                     HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: grid.positionViewAtIndex(parent.index + (root.recent.length ? 1 : 0), ListView.Beginning) }
                     Accessible.role: Accessible.Button
@@ -125,7 +125,7 @@ Popup {
                 required property var modelData
                 width: grid.width
                 spacing: 4
-                Text { text: parent.modelData.name; font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textSecondary }
+                Text { textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textSecondary }
                 Flow {
                     width: parent.width
                     Repeater {
@@ -134,7 +134,7 @@ Popup {
                             required property var modelData
                             width: 41; height: 36; radius: theme.radius
                             color: eh.hovered ? theme.rowHover : "transparent"
-                            Text { anchors.centerIn: parent; text: parent.modelData[0]; font.family: "Noto Color Emoji"; font.pixelSize: 22 }
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: "Noto Color Emoji"; font.pixelSize: 22 }
                             HoverHandler { id: eh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.choose(parent.modelData[0]) }
                             Accessible.role: Accessible.Button

@@ -271,8 +271,8 @@ Item {
                     FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
                     Column {
                         x: 50; y: 6; width: 232
-                        Text { text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
-                        Text { width: 232; wrapMode: Text.Wrap; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
+                        Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
                     }
                     HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
@@ -323,6 +323,7 @@ Item {
         Text {
             x: 30.7; y: 22.7; width: 508.8
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: cd.titleText
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
@@ -348,7 +349,7 @@ Item {
                 id: hcFill3
                 width: 96; height: 31.3; radius: 4
                 color: cdOkHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: cd.actionText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.actionText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
                 HoverHandler { id: cdOkHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { cd.close(); cd.accepted() } }
                 Accessible.role: Accessible.Button; Accessible.name: cd.actionText

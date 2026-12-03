@@ -188,7 +188,7 @@ Popup {
         width: Math.max(96, dbt.implicitWidth + 32)
         color: !enabled2 ? theme.pick("#F3F2F1", "#323130", "#000000") : primary ? (dbh.hovered ? theme.pick("#4F52B2", "#9297F7", "#1AEBFF") : root.accent) : (dbh.hovered ? theme.menuHover : theme.surface)
         border.width: primary || !enabled2 ? 0 : 0.67; border.color: theme.pick("#8A8886", "#8A8886", "#FFFFFF")
-        Text { id: dbt; anchors.centerIn: parent; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, !db.enabled2 ? theme.pick("#B6B4B4", "#797775", "#FFFFFF") : db.primary ? "white" : root.ink) }
+        Text { id: dbt; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, !db.enabled2 ? theme.pick("#B6B4B4", "#797775", "#FFFFFF") : db.primary ? "white" : root.ink) }
         HoverHandler { id: dbh; cursorShape: db.enabled2 ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: db.enabled2; onTapped: db.clicked() }
         Accessible.role: Accessible.Button
@@ -218,6 +218,7 @@ Popup {
             height: footer.y + footer.height + (copiedBar.visible ? 12 + copiedBar.height : 0) + (errorText.visible ? 8 + errorText.height : 0) + 24
             Text {
                 x: 24; y: 26.67; width: 356; height: 26.67
+                textFormat: Text.PlainText
                 text: qsTr("Share \"%1\"").arg(titleMetrics.elidedText.replace("\u2026", "..."))
                 TextMetrics { id: titleMetrics; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; elide: Text.ElideMiddle; elideWidth: 276; text: root.fileName }
                 font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink
@@ -246,7 +247,7 @@ Popup {
                             width: pillName.implicitWidth + 28 + 8 + 32; height: 28; radius: 16
                             color: theme.pick("#F3F2F1", "#3B3A39", "#000000")
                             Avatar { x: 1; size: 28; name: parent.modelData.DisplayText; photoId: parent.modelData.EntityData && parent.modelData.EntityData.ObjectId ? Mri.work(parent.modelData.EntityData.ObjectId) : "" }
-                            Text { id: pillName; x: 37; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.DisplayText; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                            Text { id: pillName; x: 37; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.DisplayText; font.family: theme.font; font.pixelSize: 14; color: root.ink }
                             Rectangle {
                                 id: hcFill2
                                 x: parent.width - 32; width: 32; height: 28; radius: 16; color: pxh.hovered ? theme.menuHover : "transparent"
@@ -304,8 +305,8 @@ Popup {
                             width: 182; height: 52; color: rmh.hovered ? theme.menuHover : "transparent"
                             FluentIcon { visible: root.sendEdit === parent.modelData.edit; x: 8; y: 20; size: 12; name: "checkmark-12"; color: theme.onFill(hcFill3, root.ink) }
                             FluentIcon { x: 32; y: 18; size: 16; name: parent.modelData.icon; color: theme.onFill(hcFill3, root.ink) }
-                            Text { x: 60; y: 8; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.ink) }
-                            Text { x: 60; y: 28; text: parent.modelData.line; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill3, root.soft) }
+                            Text { x: 60; y: 8; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.ink) }
+                            Text { x: 60; y: 28; textFormat: Text.PlainText; text: parent.modelData.line; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill3, root.soft) }
                             HoverHandler { id: rmh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { root.sendEdit = parent.modelData.edit; roleMenu.close() } }
                             Accessible.role: Accessible.RadioButton
@@ -334,7 +335,7 @@ Popup {
                         width: ListView.view.width; height: 54
                         color: sgh.hovered ? theme.menuHover : "transparent"
                         Avatar { x: 12; y: 7; size: 40; name: parent.modelData.DisplayText; photoId: parent.modelData.EntityData && parent.modelData.EntityData.ObjectId && parent.modelData.EntityType === "User" ? Mri.work(parent.modelData.EntityData.ObjectId) : "" }
-                        Text { x: 60; y: 17; text: parent.modelData.DisplayText; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, root.ink) }
+                        Text { x: 60; y: 17; textFormat: Text.PlainText; text: parent.modelData.DisplayText; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, root.ink) }
                         HoverHandler { id: sgh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.pick(parent.modelData) }
                         Accessible.role: Accessible.ListItem
@@ -472,7 +473,7 @@ Popup {
                 id: errorText
                 visible: !!root.error
                 x: 24; y: (copiedBar.visible ? copiedBar.y + copiedBar.height : footer.y + footer.height) + 8; width: 432
-                wrapMode: Text.Wrap; text: root.error
+                wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.error
                 font.family: theme.font; font.pixelSize: 12; color: theme.pick("#A4262C", "#F1707B", "#FFFFFF")
             }
         }
@@ -485,7 +486,7 @@ Popup {
             height: applyRow.y + 32 + 32
             IconButton { visible: !root.chatMode; x: 24; y: 30.67; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: root.view = "main" }
             Text { x: root.chatMode ? 24 : 65; y: 24; width: 313; height: 26.67; text: qsTr("Link settings"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink }
-            Text { x: root.chatMode ? 24 : 65; y: 50.67; width: 313; elide: Text.ElideMiddle; text: root.fileName; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+            Text { x: root.chatMode ? 24 : 65; y: 50.67; width: 313; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: root.fileName; font.family: theme.font; font.pixelSize: 14; color: root.ink }
             IconButton { x: 387; y: 30.67; icon: "info-20"; label: qsTr("Learn more"); onClicked: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2185222") }
             IconButton { x: 424; y: 30.67; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
             Text { x: 24; y: 93.33; text: qsTr("The link works for"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
@@ -512,7 +513,7 @@ Popup {
                             ScopeBadge { scope: srow.modelData.scope }
                             Row {
                                 x: 40; y: 2; spacing: 0
-                                Text { text: srow.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: srow.on ? Font.Bold : Font.Normal; color: srow.on ? theme.pick("#575454", "#E1DFDD", "#FFFFFF") : root.ink }
+                                Text { textFormat: Text.PlainText; text: srow.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: srow.on ? Font.Bold : Font.Normal; color: srow.on ? theme.pick("#575454", "#E1DFDD", "#FFFFFF") : root.ink }
                                 Item {
                                     visible: !srow.on && !srow.modelData.noInfo; width: 24; height: 20
                                     FluentIcon { anchors.centerIn: parent; size: 12; name: "info-16"; color: root.soft }
@@ -523,6 +524,7 @@ Popup {
                                 visible: srow.on && !!srow.modelData.line
                                 x: 40; y: 21.33; width: 322.55
                                 wrapMode: Text.Wrap; lineHeight: 1.15
+                                textFormat: Text.PlainText
                                 text: srow.modelData.line
                                 font.family: theme.font; font.pixelSize: 12; color: root.soft
                             }
@@ -573,8 +575,8 @@ Popup {
                                     required property var modelData
                                     width: 424; height: 61.79; color: root.pendEdit === modelData.edit ? theme.menuHover : lrh.hovered ? theme.menuHover : "transparent"
                                     FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 16; name: parent.modelData.icon; color: theme.onFill(hcFill9, root.ink) }
-                                    Text { x: 40; y: 12; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill9, root.ink) }
-                                    Text { x: 40; y: 32; text: parent.modelData.line; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill9, root.soft) }
+                                    Text { x: 40; y: 12; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill9, root.ink) }
+                                    Text { x: 40; y: 32; textFormat: Text.PlainText; text: parent.modelData.line; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill9, root.soft) }
                                     HoverHandler { id: lrh; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: { root.pendEdit = parent.modelData.edit; linkRoleList.close() } }
                                     Accessible.role: Accessible.RadioButton
@@ -594,6 +596,7 @@ Popup {
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
                         Text {
                             x: 12.67; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: root.pendExpiration ? theme.fmtDate(new Date(root.pendExpiration), "MM/dd/yyyy") : qsTr("Set expiration date (%1)").arg("MM/DD/YYYY")
                             font.family: theme.font; font.pixelSize: 14; color: root.pendExpiration ? root.ink : root.soft
                         }
@@ -664,6 +667,7 @@ Popup {
             Text {
                 x: 24; y: 70; width: 432; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                 lineHeight: 26; lineHeightMode: Text.FixedHeight
+                textFormat: Text.PlainText
                 text: (root.invitedEdit ? qsTr("You've invited %1 to edit") : qsTr("You've invited %1 to view")).arg(root.invited.join(", ")) + "\n\"" + invitedMetrics.elidedText.replace("\u2026", "...") + "\""
                 TextMetrics { id: invitedMetrics; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; elide: Text.ElideMiddle; elideWidth: 260; text: root.fileName }
                 font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink
@@ -689,7 +693,7 @@ Popup {
             IconButton { x: 387; y: 24; icon: "person-add-20"; label: qsTr("Grant Access"); onClicked: { root.view = "main"; pickerInput.forceActiveFocus() } }
             IconButton { x: 424; y: 24; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
             FluentIcon { x: 31; y: 68; size: 16; name: root.fileIconName(); color: root.ink }
-            Text { x: 55; y: 66.33; width: 400; elide: Text.ElideMiddle; text: root.fileName; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+            Text { x: 55; y: 66.33; width: 400; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: root.fileName; font.family: theme.font; font.pixelSize: 14; color: root.ink }
             Rectangle {
                 visible: root.shared
                 x: 30; y: 92; width: stopRow.implicitWidth + 4; height: 20; color: "transparent"
@@ -715,7 +719,7 @@ Popup {
                         required property var modelData
                         readonly property bool on: root.tab === modelData.key
                         width: tabText.implicitWidth + 24; height: 44
-                        Text { id: tabText; x: 12; y: 12; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: parent.on ? Font.DemiBold : Font.Normal; color: root.ink }
+                        Text { id: tabText; x: 12; y: 12; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: parent.on ? Font.DemiBold : Font.Normal; color: root.ink }
                         Rectangle { visible: parent.on; x: 12; y: 41; width: tabText.implicitWidth; height: 3; radius: 1.5; color: root.accent }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.tab = parent.modelData.key }
@@ -766,7 +770,7 @@ Popup {
                         required property var modelData
                         width: 432; height: 58.67
                         Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 32; name: prow.modelData.name; photoId: root.personPhoto(prow.modelData) }
-                        Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: 260; elide: Text.ElideRight; text: prow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                        Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: 260; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: root.ink }
                         Rectangle {
                             id: hcFill10
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
@@ -775,7 +779,7 @@ Popup {
                             Row {
                                 id: roleRow; anchors.centerIn: parent; spacing: 6
                                 FluentIcon { visible: prow.modelData.role !== 3; anchors.verticalCenter: parent.verticalCenter; size: 14; name: prow.modelData.role === 2 ? "edit-20" : "eye-20"; color: theme.onFill(hcFill10, root.ink) }
-                                Text { text: root.roleWord(prow.modelData.role); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill10, root.ink) }
+                                Text { textFormat: Text.PlainText; text: root.roleWord(prow.modelData.role); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill10, root.ink) }
                             }
                             HoverHandler { id: prh; cursorShape: prow.modelData.role !== 3 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler {
@@ -832,7 +836,7 @@ Popup {
                         ScopeBadge { y: 0.5; size: 32; scope: parent.modelData.scope }
                         Rectangle {
                             x: 42.67; y: 0.67; width: 270.67; height: 30.67; radius: 4; color: theme.surface; border.width: 0.67; border.color: root.edge
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight; text: parent.parent.modelData.url; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.url; font.family: theme.font; font.pixelSize: 14; color: root.ink }
                         }
                         Rectangle {
                             id: hcFill11
@@ -849,6 +853,7 @@ Popup {
                         Text {
                             id: linkSentence
                             x: 42; y: 40; width: 382; wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: parent.modelData.scope === 0 ? (parent.modelData.edit ? qsTr("Anyone with the link can edit") : qsTr("Anyone with the link can view"))
                                 : parent.modelData.scope === 1 ? (parent.modelData.edit ? qsTr("People in %1 with the link can edit") : qsTr("People in %1 with the link can view")).arg(root.info ? root.info.tenant : "")
                                 : parent.modelData.edit ? qsTr("Only the people you specified can edit") : qsTr("Only the people you specified can view")
@@ -895,6 +900,7 @@ Popup {
                             FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 8; name: way.expanded ? "chevron-up-20" : "chevron-down-20"; color: root.soft }
                             Text {
                                 x: 22; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: (way.modelData.scope === 0 ? qsTr("Anyone with this link") : way.modelData.scope === 1 ? qsTr("People in %1 with this link").arg(root.info.tenant) : qsTr("Specific people with this link")) + ": " + (way.modelData.edit ? qsTr("can edit") : qsTr("can view"))
                                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink
                             }
@@ -909,7 +915,7 @@ Popup {
                             ScopeBadge { y: 0; size: 32; scope: way.modelData.scope }
                             Rectangle {
                                 x: 42.67; y: 0.67; width: 240; height: 30.67; radius: 4; color: theme.surface; border.width: 0.67; border.color: root.edge
-                                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight; text: way.modelData.url; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: way.modelData.url; font.family: theme.font; font.pixelSize: 14; color: root.ink }
                             }
                             Rectangle {
                                 id: hcFill12
@@ -963,8 +969,8 @@ Popup {
                                 border.width: 1; border.color: !direct.viaLink && root.personRole === opt.modelData.role ? root.accent : theme.pick("#605E5C", "#C8C6C4", "#FFFFFF")
                                 Rectangle { visible: !direct.viaLink && root.personRole === opt.modelData.role; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.accent }
                             }
-                            Text { x: 46; y: 2; text: opt.modelData.name; font.family: theme.font; font.pixelSize: 14; color: direct.viaLink ? root.soft : root.ink }
-                            Text { visible: !!opt.modelData.line; x: 46; y: 22; text: opt.modelData.line; font.family: theme.font; font.pixelSize: 14; color: direct.viaLink ? root.soft : root.ink }
+                            Text { x: 46; y: 2; textFormat: Text.PlainText; text: opt.modelData.name; font.family: theme.font; font.pixelSize: 14; color: direct.viaLink ? root.soft : root.ink }
+                            Text { visible: !!opt.modelData.line; x: 46; y: 22; textFormat: Text.PlainText; text: opt.modelData.line; font.family: theme.font; font.pixelSize: 14; color: direct.viaLink ? root.soft : root.ink }
                             HoverHandler { cursorShape: direct.viaLink ? Qt.ArrowCursor : Qt.PointingHandCursor }
                             TapHandler { enabled: !direct.viaLink; onTapped: root.personRole = opt.modelData.role }
                             Accessible.role: Accessible.RadioButton
@@ -999,9 +1005,9 @@ Popup {
         Rectangle {
             anchors.centerIn: parent; width: 380; height: askTitle.height + askText.height + 24 + 16 + 16 + 32 + 24
             radius: 8; color: theme.surface
-            Text { id: askTitle; x: 24; y: 24; width: 290.67; wrapMode: Text.Wrap; lineHeight: 28; lineHeightMode: Text.FixedHeight; text: root.ask ? root.ask.title : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink }
+            Text { id: askTitle; x: 24; y: 24; width: 290.67; wrapMode: Text.Wrap; lineHeight: 28; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.ask ? root.ask.title : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink }
             IconButton { x: 323.33; y: 24; height: 31.33; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.ask = null }
-            Text { id: askText; x: 24; y: askTitle.y + askTitle.height + 8.67; width: 332; wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight; text: root.ask ? root.ask.text : ""; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+            Text { id: askText; x: 24; y: askTitle.y + askTitle.height + 8.67; width: 332; wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.ask ? root.ask.text : ""; font.family: theme.font; font.pixelSize: 14; color: root.ink }
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 24; y: askText.y + askText.height + 8.67; spacing: 8
                 DialogButton { label: root.ask ? root.ask.ok : ""; primary: true; width: Math.max(80, implicitWidth); onClicked: { const r = root.ask.run; root.ask = null; r() } }

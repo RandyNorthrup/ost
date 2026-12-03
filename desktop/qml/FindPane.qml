@@ -218,6 +218,7 @@ Rectangle {
         x: 0.67; width: parent.width - 0.67; height: pane.headerHeight
         Text {
             x: 20.7 - 0.67; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: pane.findTitle
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
             Accessible.role: Accessible.Heading
@@ -329,6 +330,7 @@ Rectangle {
                 visible: (!chip.on || chip.mode) && chip.texted && (chip.wide || !chip.mode)
                 x: chip.mode ? 30 : chip.chevron ? 12 : 22
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: chip.text; font.family: theme.font; font.pixelSize: 12
                 font.weight: chip.mode ? Font.DemiBold : Font.Normal; color: theme.onFill(chip, chip.ink)
             }
@@ -342,6 +344,7 @@ Rectangle {
             Text {
                 visible: chip.on && !chip.mode && !!chip.label
                 x: 12; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: chip.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(chip, chip.ink)
             }
             FluentIcon {
@@ -483,7 +486,7 @@ Rectangle {
                     required property var modelData
                     width: parent.width; height: 32
                     color: dh.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : pane.dateKey === modelData.k ? theme.pick("#EBEBEB", "#383838", "#000000") : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.l; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.text) }
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.l; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.text) }
                     HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { pane.dateKey = parent.modelData.k; pane.setActive("date", true); datePop.close(); pane.run() } }
                     Accessible.role: Accessible.ListItem
@@ -654,7 +657,7 @@ Rectangle {
             }
             Text {
                 visible: hitRow.heading
-                x: 12; y: 8; text: hitRow.modelData.heading || ""
+                x: 12; y: 8; textFormat: Text.PlainText; text: hitRow.modelData.heading || ""
                 font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                 lineHeight: 17.1; lineHeightMode: Text.FixedHeight
                 Accessible.role: Accessible.Heading
@@ -683,6 +686,7 @@ Rectangle {
                     }
                     Text {
                         x: hitRow.posted ? 59.1 : 40; width: parent.width - x - timeText.width - 8; height: 16
+                        textFormat: Text.PlainText
                         text: hitRow.posted ? qsTr("%1 posted").arg(hitRow.me ? qsTr("You") : hitRow.modelData.sender_name || "") : (hitRow.me ? qsTr("You") : hitRow.modelData.sender_name || "")
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.textSecondary)
@@ -699,6 +703,7 @@ Rectangle {
                     Text {
                         id: timeText
                         anchors.right: parent.right; height: 16
+                        textFormat: Text.PlainText
                         text: pane.when(hitRow.modelData.time)
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.textSecondary)
                     }
@@ -723,6 +728,7 @@ Rectangle {
                     }
                     Text {
                         x: 55; y: 8; width: parent.width - 55 - 48; height: 20
+                        textFormat: Text.PlainText
                         text: hitRow.modelData.file_name || ""
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text)
@@ -795,6 +801,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter; y: art.y + art.height + 10; width: 220
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+            textFormat: Text.PlainText
             text: emptyState.none ? (pane.result && pane.result.error ? qsTr("Something went wrong") : pane.noResultsTitle) : pane.idleTitle
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
         }
@@ -802,6 +809,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter; y: emptyTitle.y + emptyTitle.height + 10; width: 228
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             lineHeight: 16; lineHeightMode: Text.FixedHeight
+            textFormat: Text.PlainText
             text: emptyState.none ? (pane.result && pane.result.error ? pane.result.error : pane.noResultsHint)
                                   : pane.idleHint
             font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary

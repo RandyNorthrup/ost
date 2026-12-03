@@ -262,6 +262,7 @@ Rectangle {
                 Text {
                     id: label
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: pill.modelData === "+" ? "+" + root.hiddenTabs.length : root.tabNames[pill.modelData]
                     font.family: theme.font; font.pixelSize: 14; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: theme.onFill(pill, theme.text)
                 }
@@ -295,7 +296,7 @@ Rectangle {
             height: 24; radius: 4
             width: fbText.implicitWidth + 12 + 4 + 10 + 12 + (on ? 20 : 0)
             color: fbh.hovered ? theme.hover : "transparent"
-            Text { id: fbText; x: 12; anchors.verticalCenter: parent.verticalCenter; text: fb.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fb, fb.on ? theme.text : theme.textSecondary); font.weight: fb.on ? Font.DemiBold : Font.Normal }
+            Text { id: fbText; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fb.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fb, fb.on ? theme.text : theme.textSecondary); font.weight: fb.on ? Font.DemiBold : Font.Normal }
             FluentIcon { visible: !fb.on; x: fbText.x + fbText.implicitWidth + 9; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 10; color: theme.onFill(fb, theme.textSecondary) }
             HoverHandler { id: fbh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: fb.clicked() }
@@ -472,8 +473,8 @@ Rectangle {
                 }
                 Column {
                     x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 64
-                    Text { width: parent.width; elide: Text.ElideRight; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
-                    Text { visible: !!parent.parent.modelData.team && parent.parent.modelData.kind === "channel"; width: parent.width; elide: Text.ElideRight; text: parent.parent.modelData.team || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill3, theme.textSecondary) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
+                    Text { visible: !!parent.parent.modelData.team && parent.parent.modelData.kind === "channel"; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.team || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill3, theme.textSecondary) }
                 }
                 HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.inPlace = { kind: parent.modelData.kind, thread: parent.modelData.thread, group: parent.modelData.group, name: parent.modelData.name }; inPop.close(); root.run() } }
@@ -502,7 +503,7 @@ Rectangle {
                 x: 6; anchors.verticalCenter: parent.verticalCenter
                 height: 24; radius: 4; width: pcText.implicitWidth + 36
                 color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
-                Text { id: pcText; x: 8; anchors.verticalCenter: parent.verticalCenter; text: personPop.picked ? personPop.picked.name : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { id: pcText; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: personPop.picked ? personPop.picked.name : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 12; color: theme.textSecondary
                     TapHandler { onTapped: personPop.picked = null } }
             }
@@ -530,8 +531,8 @@ Rectangle {
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: parent.modelData.name || ""; photoId: parent.modelData.mri || "" }
                     Column {
                         x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 64
-                        Text { width: parent.width; elide: Text.ElideRight; text: (root.isMe(parent.parent.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(parent.parent.modelData.name || ""); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; text: parent.parent.modelData.mail || parent.parent.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.textSecondary) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.isMe(parent.parent.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(parent.parent.modelData.name || ""); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.mail || parent.parent.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.textSecondary) }
                     }
                     HoverHandler { id: pph; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { personPop.picked = { name: parent.modelData.name, mail: parent.modelData.mail || parent.modelData.upn || "", mri: parent.modelData.mri || Mri.work(parent.modelData.id || "") }; pField.text = "" } }
@@ -551,8 +552,8 @@ Rectangle {
                         border.color: personPop.from === parent.modelData.from ? theme.brand : theme.textSecondary
                         Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand; visible: personPop.from === parent.parent.modelData.from }
                     }
-                    Text { x: 26; y: 0; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Text { x: 26; y: 20; text: parent.modelData.hint; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    Text { x: 26; y: 0; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 26; y: 20; textFormat: Text.PlainText; text: parent.modelData.hint; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     TapHandler { onTapped: personPop.from = parent.modelData.from }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.RadioButton
@@ -593,7 +594,7 @@ Rectangle {
                     required property var modelData
                     width: parent.width; height: 32
                     color: dh.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : root.dateKey === modelData.k ? theme.pick("#EBEBEB", "#383838", "#000000") : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.l; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill6, theme.text) }
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.l; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill6, theme.text) }
                     HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.dateKey = parent.modelData.k; datePop.close(); root.run() } }
                     Accessible.role: Accessible.ListItem
@@ -664,7 +665,7 @@ Rectangle {
                 color: ck.checked ? theme.brand : "transparent"; border.width: 1; border.color: ck.checked ? theme.brand : theme.textSecondary
                 FluentIcon { anchors.centerIn: parent; visible: ck.checked; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill9, "#FFFFFF") }
             }
-            Text { x: 26; anchors.verticalCenter: parent.verticalCenter; text: ck.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { x: 26; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ck.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             TapHandler { onTapped: ck.toggled() }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             Accessible.role: Accessible.CheckBox
@@ -902,6 +903,7 @@ Rectangle {
             Text {
                 visible: !!row.title
                 x: 16; y: 0; height: 20
+                textFormat: Text.PlainText
                 text: row.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
                 Accessible.role: Accessible.Heading
             }
@@ -914,6 +916,7 @@ Rectangle {
             height: 56
             Text {
                 x: 16; y: 4
+                textFormat: Text.PlainText
                 text: row.label; font.family: theme.font; font.pixelSize: 14; color: theme.brandLink
                 font.underline: mlh.hovered
                 HoverHandler { id: mlh; cursorShape: Qt.PointingHandCursor }
@@ -931,12 +934,14 @@ Rectangle {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 270; width: 300
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.result && root.result.error ? qsTr("Something went wrong") : qsTr("We couldn't find any results for '%1'").arg(root.query)
                 font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 340; width: 360
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.result && root.result.error ? root.result.error : qsTr("Check for spelling or try searching for another term")
                 font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
             }
@@ -999,7 +1004,7 @@ Rectangle {
                     text: (root.isMe(mc.h.sender_mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(mc.h.sender_name || ""))
                     font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                 }
-                Text { x: who.x + who.implicitWidth + 12; y: 57.4; text: root.when(mc.h.time); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { x: who.x + who.implicitWidth + 12; y: 57.4; textFormat: Text.PlainText; text: root.when(mc.h.time); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 Text {
                     id: mtext
                     x: 52; y: 80; width: parent.width - 52 - 16
@@ -1025,8 +1030,8 @@ Rectangle {
                 height: 70.6
                 Avatar { x: 16; y: 16; size: 32; name: parent.parent.c.name; group: true; meeting: String(parent.parent.c.thread).indexOf("meeting_") >= 0 }
                 Text { x: 60; y: 15; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.c.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: 60; y: 38.3; width: parent.width - 60 - 120; elide: Text.ElideRight; text: root.membersLine(parent.parent.c); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; text: root.chatDate(parent.parent.c.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Text { x: 60; y: 38.3; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(parent.parent.c); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; textFormat: Text.PlainText; text: root.chatDate(parent.parent.c.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                 TapHandler { onTapped: root.openChat(parent.parent.c.thread, parent.parent.c.name, "", []) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
@@ -1092,7 +1097,7 @@ Rectangle {
                 height: 64
                 Avatar { x: 16; y: 16; size: 32; square: true; squareRadius: 4; name: parent.parent.c.team || parent.parent.c.name; photoId: parent.parent.c.group ? "team:" + parent.parent.c.group : root.teamGroupOf(parent.parent.c.thread) }
                 Text { x: 60; y: 11.3; width: parent.width - 60 - 90; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.c.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: 60; y: 32; width: parent.width - 60 - 90; elide: Text.ElideRight; text: parent.parent.c.team; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { x: 60; y: 32; width: parent.width - 60 - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.c.team; font.family: theme.font; font.pixelSize: 12; color: theme.text }
                 Row {
                     visible: chh.hovered
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
@@ -1120,8 +1125,8 @@ Rectangle {
                         width: 294; height: 82; depth: 2; radius: 8; color: theme.surface
                         Avatar { x: 16; y: 16; size: 32; name: parent.modelData.name; group: true; meeting: String(parent.modelData.thread).indexOf("meeting_") >= 0 }
                         Text { x: 60; y: 16; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { x: 60; y: 40; width: parent.width - 60 - 50; elide: Text.ElideRight; text: root.membersLine(parent.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: 42; text: root.chatDate(parent.modelData.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                        Text { x: 60; y: 40; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(parent.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: 42; textFormat: Text.PlainText; text: root.chatDate(parent.modelData.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                         TapHandler { onTapped: root.openChat(parent.modelData.thread, parent.modelData.name, "", []) }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         Accessible.role: Accessible.ListItem
@@ -1144,7 +1149,7 @@ Rectangle {
                         width: (list.width - 32 - 16) / 3; height: 82; depth: 2; radius: 8; color: theme.surface
                         Avatar { x: 16; y: 16; size: 32; square: true; squareRadius: 4; name: parent.modelData.team; photoId: parent.modelData.group ? "team:" + parent.modelData.group : "" }
                         Text { x: 60; y: 16; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { x: 60; y: 40; width: parent.width - 76; elide: Text.ElideRight; text: parent.modelData.team; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                        Text { x: 60; y: 40; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.team; font.family: theme.font; font.pixelSize: 12; color: theme.text }
                         TapHandler { onTapped: root.openChannel(parent.modelData.thread, parent.modelData.name, "", "", []) }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         Accessible.role: Accessible.ListItem
@@ -1179,7 +1184,7 @@ Rectangle {
                     Item {
                         visible: !!lineText.text
                         width: parent.width; height: 22
-                        Text { id: lineText; width: parent.width; height: 16; elide: Text.ElideRight; text: root.fileLine(parent.parent.parent.parent.f); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        Text { id: lineText; width: parent.width; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.fileLine(parent.parent.parent.parent.f); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     }
                     Text {
                         visible: !!parent.parent.parent.f.text
@@ -1254,6 +1259,7 @@ Rectangle {
                 FluentIcon { visible: index > 0; y: 4; size: 8; name: "chevron-right-20"; color: theme.textSecondary }
                 Text {
                     width: pl.widths[index] || 0; height: 16; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: modelData; font.family: theme.font; font.pixelSize: 12; font.capitalization: Font.Capitalize; color: theme.textSecondary
                 }
             }
@@ -1282,7 +1288,7 @@ Rectangle {
                 // Teams: hovering the picture opens the person's card.
                 Avatar { x: 16; y: 16; size: 32; name: parent.parent.p.name; photoId: parent.parent.p.mri; presence: root.presenceOf(parent.parent.p.mri); opensProfile: true }
                 Text { x: 60; y: 11.3; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: (root.isMe(parent.parent.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(parent.parent.p.name)); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: 60; y: 32; width: parent.width - 76; elide: Text.ElideRight; text: [parent.parent.p.title, parent.parent.p.department, parent.parent.p.mail].filter(x => !!x).join(" · "); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { x: 60; y: 32; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: [parent.parent.p.title, parent.parent.p.department, parent.parent.p.mail].filter(x => !!x).join(" · "); font.family: theme.font; font.pixelSize: 12; color: theme.text }
                 TapHandler { onTapped: root.openPerson(parent.parent.p.mri, parent.parent.p.name) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
@@ -1302,11 +1308,11 @@ Rectangle {
                 Rectangle {
                     x: 16.7; y: 18.6; width: 40; height: 40; radius: 4
                     color: "transparent"; border.color: theme.stroke; border.width: 0.67
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 0.7; text: parent.parent.parent.start.getDate(); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 22.7; text: theme.fmtDate(parent.parent.parent.start, "MMM").toUpperCase(); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 0.7; textFormat: Text.PlainText; text: parent.parent.parent.start.getDate(); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 22.7; textFormat: Text.PlainText; text: theme.fmtDate(parent.parent.parent.start, "MMM").toUpperCase(); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
                 }
                 Text { x: 72.7; y: 17.3; width: parent.width - 72.7 - 130; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.e.subject); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: 72.7; y: 38.6; text: theme.fmtDate(parent.parent.start, "dddd") + " " + theme.time(parent.parent.start) + " - " + theme.time(new Date(parent.parent.e.end)) + (parent.parent.e.location ? "  |  " + parent.parent.e.location : ""); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { x: 72.7; y: 38.6; textFormat: Text.PlainText; text: theme.fmtDate(parent.parent.start, "dddd") + " " + theme.time(parent.parent.start) + " - " + theme.time(new Date(parent.parent.e.end)) + (parent.parent.e.location ? "  |  " + parent.parent.e.location : ""); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 16; y: 17
                     spacing: 0
@@ -1348,8 +1354,8 @@ Rectangle {
                         }
                         Rectangle { y: 136.3; width: parent.width; height: 80; color: theme.pick("#FAFAFA", "#1A1A1A", "#000000"); radius: 6 }
                         Avatar { x: 12.7; y: 142.9; size: 20; name: parent.modelData.sender_name || ""; photoId: parent.modelData.sender_mri || "" }
-                        Text { x: 40.7; y: 144.9; text: root.shortName(parent.modelData.sender_name) + "   "; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        Text { x: 82.6; y: 144.9; text: root.shortDate(parent.modelData.time); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        Text { x: 40.7; y: 144.9; textFormat: Text.PlainText; text: root.shortName(parent.modelData.sender_name) + "   "; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                        Text { x: 82.6; y: 144.9; textFormat: Text.PlainText; text: root.shortDate(parent.modelData.time); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         Text { x: 12.7; y: 165.9; width: parent.width - 25; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(root.chatName(parent.modelData.thread) || parent.modelData.file_name || ""); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         Text { x: 12.7; y: 191.2; width: parent.width - 25; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.text || ""); font.family: theme.font; font.pixelSize: 12; color: theme.text }
                         TapHandler { onTapped: parent.modelData.file_name ? backend.openFile(parent.modelData.url, parent.modelData.file_name, "") : root.openHit(parent.modelData) }
@@ -1445,8 +1451,8 @@ Rectangle {
                         }
                         Row {
                             x: 52.67; y: 163.27; spacing: 4
-                            Text { text: gcard.modelData.file_action ? root.gridName(gcard.modelData.file_by) : (gcard.modelData.file_by || ""); height: 16; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                            Text { visible: !!gcard.modelData.file_action && !!gcard.modelData.file_when; text: root.ago(gcard.modelData.file_when); height: 16; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            Text { textFormat: Text.PlainText; text: gcard.modelData.file_action ? root.gridName(gcard.modelData.file_by) : (gcard.modelData.file_by || ""); height: 16; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            Text { visible: !!gcard.modelData.file_action && !!gcard.modelData.file_when; textFormat: Text.PlainText; text: root.ago(gcard.modelData.file_when); height: 16; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         }
                         HoverHandler { id: gch; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openFile(gcard.modelData.url, gcard.modelData.file_name, "") }

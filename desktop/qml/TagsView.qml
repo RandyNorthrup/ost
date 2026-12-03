@@ -188,6 +188,7 @@ Item {
         Badge { x: 76; y: 100.3; size: 42 }
         Text {
             x: 130; y: 110.3
+            textFormat: Text.PlainText
             text: view.open ? view.open.name : ""
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
@@ -197,12 +198,14 @@ Item {
             visible: !!view.open && !!view.open.description
             x: 130; y: 134
             width: parent.width - 200; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: view.open ? view.open.description : ""
             font.family: theme.font; font.pixelSize: 14
             color: theme.textSecondary
         }
         Text {
             x: 52; y: 190.3
+            textFormat: Text.PlainText
             text: qsTr("Members (%1)").arg(view.peopleLoaded ? view.people.length : (view.open ? view.open.count : 0))
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -218,6 +221,7 @@ Item {
                     required property string modelData
                     required property int index
                     x: index * memberTable.col + 8; y: 8.8
+                    textFormat: Text.PlainText
                     text: modelData
                     font.family: theme.font; font.pixelSize: 12
                     color: theme.text
@@ -253,6 +257,7 @@ Item {
                                     x: index * memberTable.col + (index === 0 ? 50 : 8)
                                     width: memberTable.col - (index === 0 ? 58 : 16); elide: Text.ElideRight
                                     anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: modelData || ""
                                     font.family: theme.font; font.pixelSize: 14
                                     color: theme.onFill(personRow, theme.text)
@@ -308,7 +313,7 @@ Item {
             width: parent.width; height: 44; radius: 4
             color: secHover.hovered ? theme.menuHover : "transparent"
             FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
-            Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: sec.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
+            Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sec.toggled() }
             Accessible.role: Accessible.Button
@@ -331,6 +336,7 @@ Item {
                 required property string modelData
                 required property int index
                 x: index * table.col + 8; y: 8.8
+                textFormat: Text.PlainText
                 text: modelData
                 font.family: theme.font; font.pixelSize: 12
                 color: theme.text
@@ -339,6 +345,7 @@ Item {
         Text {
             visible: !table.tags.length && !!table.emptyText
             x: 8; height: 44; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: table.emptyText
             font.family: theme.font; font.pixelSize: 14
             color: theme.textSecondary
@@ -358,6 +365,7 @@ Item {
                     Text {
                         x: 50; width: table.col - 58; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: tagRow.modelData.name
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(tagRow, theme.text)
@@ -366,11 +374,12 @@ Item {
                         x: table.col + 8; anchors.verticalCenter: parent.verticalCenter
                         spacing: 10
                         FluentIcon { name: "people-20"; size: 20; color: theme.onFill(tagRow, theme.text) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: String(tagRow.modelData.count); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(tagRow, theme.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(tagRow.modelData.count); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(tagRow, theme.text) }
                     }
                     Text {
                         x: table.col * 2 + 8; width: table.col - 16; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: tagRow.modelData.description || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(tagRow, theme.text)
@@ -378,6 +387,7 @@ Item {
                     Text {
                         x: table.col * 3 + 8; width: table.col - 16; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: tagRow.modelData.source || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(tagRow, theme.text)

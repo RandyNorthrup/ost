@@ -125,6 +125,7 @@ Item {
                     }
                     Text {
                         x: 91; y: 16.4; width: parent.width - 160; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.name || row.modelData.id
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -132,6 +133,7 @@ Item {
                     }
                     Text {
                         x: 91; y: 36.4; width: parent.width - 160; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.publisher || ""
                         font.family: theme.font; font.pixelSize: 14
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -230,7 +232,7 @@ Item {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Choose File")
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: webhook.icon ? webhook.icon.split("/").pop() : qsTr("No file chosen"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: webhook.icon ? webhook.icon.split("/").pop() : qsTr("No file chosen"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             }
             Row {
                 anchors.right: parent.right; y: 479.1
@@ -250,7 +252,7 @@ Item {
     component FieldLabel: Row {
         property string text
         spacing: 4
-        Text { text: parent.text; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+        Text { textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
         Text { text: "*"; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground3 }
     }
     component Field: Rectangle {
@@ -281,7 +283,7 @@ Item {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             FluentIcon { name: pb.icon; size: 20; color: theme.onFill(pb, pb.active ? theme.brand : theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.active ? theme.brand : theme.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.active ? theme.brand : theme.textStrong) }
         }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
@@ -296,7 +298,7 @@ Item {
         width: 96; height: 31.3; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
         border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { anchors.centerIn: parent; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button

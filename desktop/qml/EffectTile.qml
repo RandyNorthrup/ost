@@ -88,6 +88,7 @@ Item {
         x: (tile.width - 74) / 2; y: tile.glyphY + 21; width: 74; height: 12
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: tile.label
         font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
         color: theme.text
@@ -171,6 +172,7 @@ Item {
                     FluentIcon { x: 6; y: 8; visible: tile.blurKind === bm.modelData.k; name: "checkmark-16"; size: 16; color: theme.onFill(bm, theme.textStrong) }
                     Text {
                         x: 26; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: bm.modelData.t
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(bm, theme.textStrong)

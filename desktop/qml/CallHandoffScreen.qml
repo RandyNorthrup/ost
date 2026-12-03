@@ -41,6 +41,7 @@ Rectangle {
             width: Math.min(implicitWidth, hs.width - 40)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: hs.text
             font.family: theme.font; font.pixelSize: 20
             lineHeight: 28; lineHeightMode: Text.FixedHeight

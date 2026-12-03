@@ -297,6 +297,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: pill.label.clipped ? Text.AlignLeft : Text.AlignHCenter
                     clip: pill.label.clipped
+                    textFormat: Text.PlainText
                     text: pill.label.text
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                     color: theme.onFill(pillBox, theme.text)
@@ -305,6 +306,7 @@ Item {
                     visible: pill.showTiming
                     anchors.right: parent.right; anchors.rightMargin: 5
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: pill.timing
                     font.family: theme.font; font.pixelSize: 12
                     font.weight: pill.isCurrent || root.dragging ? Font.DemiBold : Font.Normal
@@ -357,8 +359,8 @@ Item {
                     y: pill.height + 8
                     contentItem: Row {
                         spacing: 8
-                        Text { text: pill.s.title || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                        Text { text: root.minutesText(pill.dur); font.family: theme.font; font.pixelSize: 12; color: theme.brand }
+                        Text { textFormat: Text.PlainText; text: pill.s.title || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                        Text { textFormat: Text.PlainText; text: root.minutesText(pill.dur); font.family: theme.font; font.pixelSize: 12; color: theme.brand }
                     }
                     background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
                 }
@@ -640,6 +642,7 @@ Item {
                 Text {
                     visible: editor.error !== ""
                     width: 262.24; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: editor.error
                     font.family: theme.font; font.pixelSize: 12
                     color: theme.pick("#B10E1C", "#DC626D")
@@ -655,6 +658,7 @@ Item {
                     Text {
                         anchors.centerIn: parent; width: parent.width - 16
                         horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: root.discussed(editor.s) ? qsTr("Mark %1 as not discussed").arg(editor.s.title || "")
                                                       : qsTr("Mark %1 as discussed").arg(editor.s.title || "")
                         font.family: theme.font; font.pixelSize: 12

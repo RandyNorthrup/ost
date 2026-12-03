@@ -119,6 +119,7 @@ Item {
                         Text {
                             id: ebText
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: eb.label
                             font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
                             color: theme.onFill(eb, theme.text)

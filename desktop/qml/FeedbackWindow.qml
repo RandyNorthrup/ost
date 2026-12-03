@@ -102,7 +102,7 @@ Window {
                           : dbTap.pressed ? theme.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : dbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
         border.color: db.primary ? "transparent" : theme.stroke; border.width: db.primary ? 0 : 0.67
         Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 6; color: "transparent"; border.width: 2; border.color: theme.text; visible: db.activeFocus }
-        Text { id: dbText; anchors.centerIn: parent; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text) }
+        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: dbTap; onTapped: db.clicked() }
         activeFocusOnTab: true
@@ -193,7 +193,7 @@ Window {
                     color: obTap.pressed ? theme.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : obHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
                     border.color: obHover.hovered ? theme.pick("#C7C7C7", "#757575", "#1AEBFF") : theme.stroke; border.width: 0.67
                     FluentIcon { visible: !!ob.icon; x: 12.7; anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: theme.onFill(ob, theme.text) }
-                    Text { id: obText; x: ob.icon ? 12.7 + 20 + 8 : 12; anchors.verticalCenter: parent.verticalCenter; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
+                    Text { id: obText; x: ob.icon ? 12.7 + 20 + 8 : 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
                     TapHandler { id: obTap; onTapped: ob.clicked() }
                     HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.Button
@@ -218,7 +218,7 @@ Window {
                             color: theme.pick("#F5F5F5", "#2E2E2E", "#000000"); border.color: theme.stroke; border.width: 0.67
                             Image { visible: parent.picture; anchors.fill: parent; anchors.margins: 2; source: parent.picture ? "file://" + parent.modelData : ""; fillMode: Image.PreserveAspectFit; asynchronous: true }
                             FluentIcon { visible: !parent.picture; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "document-20"; size: 20; color: theme.textSecondary }
-                            Text { visible: !parent.picture; x: 34; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.split("/").pop(); elide: Text.ElideMiddle; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                            Text { visible: !parent.picture; x: 34; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.split("/").pop(); elide: Text.ElideMiddle; font.family: theme.font; font.pixelSize: 12; color: theme.text }
                             Rectangle {
                                 id: hcFill1
                                 anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 2
@@ -257,7 +257,7 @@ Window {
                         border.color: rb.checked ? theme.brand : rbHover.hovered ? theme.text : theme.textSecondary
                         Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; visible: rb.checked; color: theme.brand }
                     }
-                    Text { id: rbText; x: 32; anchors.verticalCenter: parent.verticalCenter; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: rb.checked ? theme.text : theme.textSecondary }
+                    Text { id: rbText; x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: rb.checked ? theme.text : theme.textSecondary }
                     HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: rb.picked() }
                     activeFocusOnTab: true
@@ -285,7 +285,7 @@ Window {
             textFormat: Text.StyledText
             lineHeight: 13.3; lineHeightMode: Text.FixedHeight
             linkColor: theme.brandLink
-            text: (backend.userMail ? qsTr("Signed in as %1.").arg(backend.userMail) + " " : "")
+            text: (backend.userMail ? qsTr("Signed in as %1.").arg(theme.esc(backend.userMail)) + " " : "")
                 + "<a href=\"learn\">" + qsTr("Learn more") + "</a>"
                 + qsTr(" about how this data is used and your rights. By pressing Submit, you see what goes to GitHub (%1) before your browser opens it as a public issue. Your feedback will be used to improve OST.").arg(backend.feedbackLink("repo").replace("https://github.com/", ""))
                 + " <a href=\"privacy\">" + qsTr("Privacy statement") + ".</a>"
@@ -341,6 +341,7 @@ Window {
                 Text {
                     width: parent.width
                     wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: qsTr("Your browser opens a new public issue on GitHub (%1), filled in with your feedback and your answer to “May we contact you about your feedback?” GitHub receives them as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
                     font.family: theme.font; font.pixelSize: 14; color: theme.text
                 }

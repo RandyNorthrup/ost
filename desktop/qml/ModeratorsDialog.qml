@@ -203,6 +203,7 @@ Popup {
                             Avatar { x: 8; y: 8; size: 32; name: match.modelData.name || "?"; photoId: match.modelData.mri }
                             Text {
                                 x: 48; y: 6; width: parent.width - 56; elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: match.modelData.name
                                 font.family: theme.font; font.pixelSize: 14
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -210,6 +211,7 @@ Popup {
                             }
                             Text {
                                 x: 48; y: 26; width: parent.width - 56; elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: match.modelData.detail
                                 font.family: theme.font; font.pixelSize: 12
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -259,6 +261,7 @@ Popup {
         Avatar { visible: !row.group; x: 8; y: 8; size: 32; name: row.header || "?"; photoId: row.mri }
         Text {
             x: 48; y: 6; width: parent.width - 48 - (row.removable ? 48 : 8); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: row.header
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -266,6 +269,7 @@ Popup {
         }
         Text {
             x: 48; y: 26; width: parent.width - 48 - (row.removable ? 48 : 8); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: row.content
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -294,6 +298,7 @@ Popup {
         border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: btn.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text)

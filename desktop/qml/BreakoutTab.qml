@@ -81,7 +81,7 @@ Rectangle {
             id: row
             anchors.centerIn: parent; spacing: 6
             FluentIcon { visible: !!b.icon; anchors.verticalCenter: parent.verticalCenter; name: b.icon || "add-20"; size: 20; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
         }
         HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: b.enabled; onTapped: b.clicked() }
@@ -110,7 +110,7 @@ Rectangle {
             visible: root.unassigned.length > 4
             width: 32; height: 32; radius: 16
             color: theme.cardStroke
-            Text { anchors.centerIn: parent; text: "+" + (root.unassigned.length - 4); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (root.unassigned.length - 4); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
         }
     }
     // Teams' first Assign participants step (assignment-type-breakout-
@@ -164,6 +164,7 @@ Rectangle {
                 Text {
                     x: 59.67; width: 470; anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: modelData.label
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: parent.picked ? theme.text : theme.textSecondary
@@ -287,6 +288,7 @@ Rectangle {
                     }
                     Text {
                         x: 20; y: 150; width: 254; height: 22
+                        textFormat: Text.PlainText
                         text: card.modelData.name
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight
@@ -297,6 +299,7 @@ Rectangle {
                     Text {
                         x: 50; y: 210; height: 20
                         verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: card.count === 1 ? qsTr("1 participant") : qsTr("%1 participants").arg(card.count)
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }

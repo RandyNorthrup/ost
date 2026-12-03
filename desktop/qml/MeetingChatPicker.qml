@@ -76,7 +76,7 @@ Popup {
                             x: 4; anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
                             Avatar { size: 16; name: chip.modelData.name; photoId: chip.modelData.id; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: chip.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
                             FluentIcon {
                                 name: "dismiss-12"; size: 12; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter
                                 TapHandler { onTapped: root.selected = root.selected.filter((s, i) => i !== chip.index) }
@@ -145,6 +145,7 @@ Popup {
                 Avatar { x: 8; size: 28; name: opt.modelData.name; photoId: opt.modelData.id; anchors.verticalCenter: parent.verticalCenter }
                 Text {
                     x: 44; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: opt.modelData.name; elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.text

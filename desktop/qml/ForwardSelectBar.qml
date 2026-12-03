@@ -24,6 +24,7 @@ Rectangle {
         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "share-forward-20"; size: 20; color: theme.text }
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: qsTr("%1 selected").arg(root.count)
             font.family: theme.font; font.pixelSize: theme.base; color: theme.text
             Accessible.role: Accessible.StaticText

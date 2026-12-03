@@ -1046,7 +1046,7 @@ Item {
                     width: sbLabel.implicitWidth + 16; height: 24; radius: 4
                     color: sbHover.hovered ? theme.menuHover : "transparent"
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { id: sbLabel; anchors.centerIn: parent; text: sbBtn.modelData.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                    Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                     HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.openExternal(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
@@ -1126,9 +1126,10 @@ Item {
                 Column {
                     id: olderCol
                     x: 60; y: 16; width: 224
-                    Text { width: parent.width; elide: Text.ElideMiddle; text: olderCard.older ? olderCard.older.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { width: parent.width; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: olderCard.older ? olderCard.older.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: olderCard.older ? (olderCard.older.modified_by ? qsTr("Last modified %1 by %2").arg(root.agoText(olderCard.older.modified)).arg(olderCard.older.modified_by) : qsTr("Last modified %1").arg(root.agoText(olderCard.older.modified))) : ""
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
                     }
@@ -1166,6 +1167,7 @@ Item {
             id: noteLabel
             x: 16; y: 8; width: parent.width - 32 - (root.noteDismissible ? 28 : 0)
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.noteText
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: root.noteMuted ? theme.textSecondary : theme.textStrong
@@ -1206,7 +1208,7 @@ Item {
                 x: 16.7; y: 0.7; width: parent.width - 33.3; height: 56.7
                 Avatar { x: 0; y: 12; size: 32; name: backend.userName; photoId: backend.userMri || "" }
                 Text {
-                    x: 42; y: 18; text: backend.userName
+                    x: 42; y: 18; textFormat: Text.PlainText; text: backend.userName
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
                 }
@@ -1262,6 +1264,7 @@ Item {
                                 Text {
                                     x: 29; y: 2; width: (chip.own ? 95 : 75) - 29
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: chip.info.name
                                     font.family: theme.font; font.pixelSize: 14
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -1438,6 +1441,7 @@ Item {
         Text {
             visible: !!root.importance
             x: 16.7; y: 3; height: 20; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: (root.importance === "urgent" ? qsTr("Urgent!") : qsTr("Important!")).toUpperCase()
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
             color: root.importance === "urgent" ? theme.redForeground3 : theme.pick("#DA3B01", "#E9835E", "#FFFFFF")
@@ -1602,6 +1606,7 @@ Item {
                         Row {
                             x: 36.7; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                             Text {
+                                textFormat: Text.PlainText
                                 text: region.modelData.lang ? root.codeLanguageName(region.modelData.lang) : qsTr("Plain Text")
                                 font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
                             }
@@ -1628,6 +1633,7 @@ Item {
                             x: 12; width: 30; height: 24
                             y: 40 + index * 24
                             horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText
                             text: index + 1
                             font.family: theme.mono; font.pixelSize: 14; color: theme.pick("#8A8886", "#ADADAD", "#FFFFFF")
                         }
@@ -1699,6 +1705,7 @@ Item {
                             Text {
                                 id: chipName
                                 width: parent.width
+                                textFormat: Text.PlainText
                                 text: root.fileLabels[parent.parent.modelData] || parent.parent.modelData.split("/").pop()
                                 elide: Text.ElideMiddle
                                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
@@ -1846,6 +1853,7 @@ Item {
                             Text {
                                 x: root.personal ? 52 : 60; y: root.personal ? 5 : 10.3; width: root.personal ? parent.width - 52 - 44 : 206.4 - 4 - 60 + 12
                                 elide: Text.ElideMiddle
+                                textFormat: Text.PlainText
                                 text: cc.modelData.name
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
                                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
@@ -1857,6 +1865,7 @@ Item {
                                 id: ccLink
                                 x: root.personal ? 52 : 60; y: root.personal ? 21 : 25; width: Math.min(implicitWidth, root.personal ? parent.width - 52 - 44 : 206.4)
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: cc.modelData.linking ? qsTr("Updating link settings...") : cc.modelData.file ? cc.modelData.file.link_description : ""
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 font.family: theme.font; font.pixelSize: 12; font.underline: ccLinkHover.hovered
@@ -1913,6 +1922,7 @@ Item {
                 Text {
                     // (A clip in the box is content: Teams hides it then.)
                     visible: input.length === 0 && !input.preeditText && !root.clip
+                    textFormat: Text.PlainText
                     text: root.placeholder
                     font: input.font; color: theme.textSecondary
                 }
@@ -2707,7 +2717,7 @@ Item {
             visible: tbHover.hovered; delay: 500
             y: -height - 4; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
-            contentItem: Text { text: tb.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            contentItem: Text { textFormat: Text.PlainText; text: tb.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
         }
         Accessible.role: Accessible.Button
         Accessible.name: label
@@ -2797,7 +2807,7 @@ Item {
                     width: plusFlyout.plain ? 218 : 310; height: 36; radius: 4
                     color: rowHover.hovered ? theme.menuHover : "transparent"
                     FluentIcon { x: 8; y: 8; name: parent.modelData.icon; size: 20; color: theme.onFill(hcFill9, theme.textStrong) }
-                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill9, theme.text) }
+                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill9, theme.text) }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
@@ -2835,7 +2845,7 @@ Item {
                     width: 310; height: 36; radius: 4
                     color: appHover.hovered ? theme.menuHover : "transparent"
                     Image { x: 8; y: 8; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: appRow.modelData.icon || ""; asynchronous: true; fillMode: Image.PreserveAspectFit }
-                    Text { x: 40; width: parent.width - 48; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(appRow, theme.text) }
+                    Text { x: 40; width: parent.width - 48; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(appRow, theme.text) }
                     HoverHandler { id: appHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
@@ -2889,6 +2899,7 @@ Item {
                         x: 74; y: 0; spacing: 4
                         Text {
                             width: Math.min(implicitWidth, 194.8 - (agentMark.visible ? 20 : 0)); elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: sug.modelData.name || ""
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
@@ -2897,6 +2908,7 @@ Item {
                     }
                     Text {
                         x: 74; y: 20; width: 194.8; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: sug.modelData.short || ""
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                         font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
@@ -2918,7 +2930,7 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.StyledText
-                            text: sug.modelData.count > 0 ? "<b>" + sug.modelData.averageText + "</b> " + qsTr("(%1 ratings)").arg(sug.modelData.countText) : qsTr("No ratings yet")
+                            text: sug.modelData.count > 0 ? "<b>" + theme.esc(sug.modelData.averageText) + "</b> " + qsTr("(%1 ratings)").arg(theme.esc(sug.modelData.countText)) : qsTr("No ratings yet")
                             lineHeight: 16; lineHeightMode: Text.FixedHeight
                             font.family: theme.font; font.pixelSize: 12; color: theme.text
                         }
@@ -2934,6 +2946,7 @@ Item {
                                 spacing: 4
                                 Text { visible: lnk.index > 0; text: "|"; font.family: theme.font; font.pixelSize: 10; color: theme.pick("#D1D1D1", "#666666", "#FFFFFF") }
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: lnk.modelData.t
                                     lineHeight: 14; lineHeightMode: Text.FixedHeight
                                     font.family: theme.font; font.pixelSize: 10; font.underline: lnkHover.hovered
@@ -3151,8 +3164,8 @@ Item {
                         name: opt.modelData.icon
                         color: theme.onFill(opt, !opt.enabledNow ? theme.disabled : opt.modelData.color || theme.text)
                     }
-                    Text { x: opt.modelData.key === "urgent" ? 44.7 : 40.7; y: 6.6; text: opt.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, opt.enabledNow ? theme.text : theme.disabled) }
-                    Text { x: opt.modelData.key === "urgent" ? 44.7 : 40.7; y: 25.3; text: opt.modelData.desc; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(opt, opt.enabledNow ? theme.text : theme.disabled) }
+                    Text { x: opt.modelData.key === "urgent" ? 44.7 : 40.7; y: 6.6; textFormat: Text.PlainText; text: opt.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, opt.enabledNow ? theme.text : theme.disabled) }
+                    Text { x: opt.modelData.key === "urgent" ? 44.7 : 40.7; y: 25.3; textFormat: Text.PlainText; text: opt.modelData.desc; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(opt, opt.enabledNow ? theme.text : theme.disabled) }
                     FluentIcon { visible: opt.selected; x: deliveryPopup.width - 33.3; y: 16; name: "checkmark-20"; size: 16; color: theme.onFill(opt, theme.text) }
                     HoverHandler { id: optHover; cursorShape: opt.enabledNow ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: opt.enabledNow; onTapped: { root.importance = opt.modelData.key; deliveryPopup.close(); input.forceActiveFocus() } }
@@ -3584,6 +3597,7 @@ Item {
                         height: wraps ? implicitHeight : 16; lineHeight: 16; lineHeightMode: Text.FixedHeight
                         verticalAlignment: Text.AlignVCenter
                         wrapMode: wraps ? Text.Wrap : Text.NoWrap; elide: wraps ? Text.ElideNone : Text.ElideRight
+                        textFormat: Text.PlainText
                         text: prow.modelData.mail || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(prow, prow.modelData.disabled ? theme.disabled : theme.text)
                     }
                     HoverHandler { id: prowHover; cursorShape: prow.modelData.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
@@ -3763,6 +3777,7 @@ Item {
             x: 24.7; y: 62; spacing: 4
             Text { text: qsTr("Saved on"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
             Text {
+                textFormat: Text.PlainText
                 text: root.conflictDraft && root.conflictDraft.time ? theme.date(new Date(root.conflictDraft.time)) + " " + theme.time(new Date(root.conflictDraft.time)) : ""
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
             }

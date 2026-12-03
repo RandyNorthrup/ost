@@ -57,6 +57,7 @@ Rectangle {
                     Text {
                         id: chipText
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: modelData.label
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.onFill(dchip, dchip.on ? theme.brand : theme.textStrong)
@@ -98,6 +99,7 @@ Rectangle {
                 }
                 Text {
                     x: 80; y: 13; width: parent.width - 80 - 56
+                    textFormat: Text.PlainText
                     text: item.modelData.name || qsTr("Chat")
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
@@ -105,6 +107,7 @@ Rectangle {
                 }
                 Text {
                     x: 80; y: 37; width: parent.width - 80 - 56
+                    textFormat: Text.PlainText
                     text: qsTr("You: %1").arg(item.modelData.text.replace(/\s+/g, " "))
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: theme.base; font.italic: true

@@ -151,6 +151,7 @@ Item {
         Text {
             visible: root.error.length > 0
             x: 24.7; y: 224; width: 536.7; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.error
             font.family: theme.font; font.pixelSize: 12; color: theme.hc("#C50F1F", "#FFFFFF")
             Accessible.role: Accessible.AlertMessage
@@ -226,7 +227,7 @@ Item {
         background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
         contentItem: Column {
             spacing: 24
-            Text { width: 392; wrapMode: Text.Wrap; text: qsTr("Your org has hit the %1 emoji limit.").arg(limitDialog.limit); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+            Text { width: 392; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("Your org has hit the %1 emoji limit.").arg(limitDialog.limit); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
             Rectangle {
                 id: hcFill2
                 anchors.right: parent.right; width: 96; height: 31.3; radius: 4

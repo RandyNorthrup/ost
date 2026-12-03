@@ -95,7 +95,7 @@ Item {
             font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
             selectByMouse: true
             onTextEdited: { root.current = 0; searchDelay.restart(); if (text.trim()) list.open(); else list.close() }
-            Text { visible: !field.text; text: root.placeholder; font: field.font; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { visible: !field.text; textFormat: Text.PlainText; text: root.placeholder; font: field.font; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
             Keys.onDownPressed: { if (!list.opened && root.rows.length) list.open(); root.current = Math.min(root.current + 1, root.rows.length - 1) }
             Keys.onUpPressed: root.current = Math.max(root.current - 1, 0)
             Keys.onReturnPressed: if (list.opened && root.rows.length) root.choose(root.rows[root.current])
@@ -134,7 +134,7 @@ Item {
                             x: 60; y: row.modelData.sub ? 6.5 : 11.5
                             width: row.modelData.kind === "pstn" ? implicitWidth : row.width - 68; elide: Text.ElideRight
                             textFormat: Text.StyledText
-                            text: row.modelData.kind === "pstn" ? row.modelData.name : root.marked(row.modelData.name)
+                            text: row.modelData.kind === "pstn" ? theme.esc(row.modelData.name) : root.marked(row.modelData.name)
                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                             color: theme.onFill(row, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                         }
@@ -154,6 +154,7 @@ Item {
                         Text {
                             visible: !!row.modelData.sub
                             x: 60; y: 27.5; width: row.width - 68; elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: row.modelData.sub || ""
                             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             color: theme.onFill(row, theme.textSecondary)
@@ -189,6 +190,7 @@ Item {
         }
         Text {
             x: 52; anchors.verticalCenter: parent.verticalCenter; width: 255 - 52 - 8; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.targetName || (root.targetMri.startsWith("4:") ? root.targetMri.slice(2) : "")
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
         }

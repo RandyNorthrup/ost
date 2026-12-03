@@ -48,6 +48,7 @@ Popup {
 
     Text {
         x: 16.7; y: 12.7; height: 16; verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.Light
         color: theme.textSecondary
@@ -74,6 +75,7 @@ Popup {
                 x: 38; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
                 width: row.width - 38 - 6 - (root.diverse ? 26 : 0) - (root.removable ? 30.7 : 0)
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: row.modelData.name
                 font.family: theme.font; font.pixelSize: theme.base
                 color: theme.onFill(row, rowHover.hovered ? theme.text : theme.textStrong)

@@ -43,6 +43,7 @@ Popup {
     Text {
         id: nameText
         x: 24; y: titleText.y + titleText.height + 4; width: dlg.width - 48; height: 20
+        textFormat: Text.PlainText
         text: dlg.cameraName
         elide: Text.ElideRight
         font.family: theme.font; font.pixelSize: 14
@@ -74,6 +75,7 @@ Popup {
             height: 20 + 8 + (modelData.kind === "int" ? 22 : modelData.kind === "menu" ? 30 : 20)
             Text {
                 width: parent.width - (autoBox.visible ? autoBox.width + 12 : 0) - 60
+                textFormat: Text.PlainText
                 text: row.modelData.name
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -83,6 +85,7 @@ Popup {
                 visible: row.modelData.kind === "int"
                 anchors.right: autoBox.visible ? autoBox.left : parent.right
                 anchors.rightMargin: autoBox.visible ? 16 : 0
+                textFormat: Text.PlainText
                 text: String(Math.round(slider.value))
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.textSecondary

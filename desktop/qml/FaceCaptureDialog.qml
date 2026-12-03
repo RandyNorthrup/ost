@@ -242,6 +242,7 @@ Popup {
             Text {
                 visible: root.count > 0
                 x: 261 - width / 2; y: 172 - height / 2
+                textFormat: Text.PlainText
                 text: root.count
                 font.family: theme.font; font.pixelSize: 40
                 color: "white"
@@ -296,6 +297,7 @@ Popup {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.pose === "Center" ? qsTr("Make sure your face is centered in the circle. Photos are automatically captured when the countdown reaches its end.<br>Click start when ready.").split("<br>")[0]
                                              : qsTr("The photo is automatically captured when the countdown reaches its end.")
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -305,6 +307,7 @@ Popup {
                 visible: root.pose === "Center"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
                 text: qsTr("Make sure your face is centered in the circle. Photos are automatically captured when the countdown reaches its end.<br>Click start when ready.").split("<br>")[1]
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: theme.text
@@ -320,6 +323,7 @@ Popup {
             FluentIcon { name: "error-circle-20-filled"; size: 16; color: theme.pick("#C50F1F", "#DC626D", "#FFFFFF") }
             Text {
                 width: 498
+                textFormat: Text.PlainText
                 text: parent.message
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight

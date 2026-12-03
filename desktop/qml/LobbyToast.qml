@@ -76,6 +76,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, 294.7 - (badge.visible ? badge.width + 4 : 0) - (more.visible ? more.implicitWidth : 0))
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.first.name
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.textSecondary
@@ -86,6 +87,7 @@ Item {
                 id: more
                 visible: root.lobby.length > 1
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: " +" + (root.lobby.length - 1)
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.textSecondary
@@ -128,6 +130,7 @@ Item {
                     border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
                     Text {
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: parent.modelData.t
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(hcFill2, parent.modelData.primary ? "white" : theme.text)

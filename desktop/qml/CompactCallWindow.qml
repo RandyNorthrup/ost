@@ -142,6 +142,7 @@ Window {
                 Text {
                     visible: parent.modelData.count !== undefined
                     x: 22.23; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: parent.modelData.count || ""
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.onFill(hcFill2, theme.textStrong)

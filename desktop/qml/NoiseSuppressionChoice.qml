@@ -96,6 +96,7 @@ Column {
                 id: labelText
                 height: 20
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: ch.label
                 font.family: theme.font; font.pixelSize: 14
                 color: ch.usable ? theme.text : theme.disabled

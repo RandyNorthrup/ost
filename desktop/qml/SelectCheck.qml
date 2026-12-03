@@ -40,7 +40,7 @@ Item {
         visible: hover.containsMouse && root.reason !== "" && !root.checked; delay: 300
         x: hover.mouseX + 15; y: hover.mouseY + 15; padding: 8
         background: FluentSurface { depth: 16; radius: 4 }
-        contentItem: Text { text: root.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+        contentItem: Text { textFormat: Text.PlainText; text: root.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
     }
     Accessible.role: Accessible.CheckBox
     Accessible.name: qsTr("Select message")

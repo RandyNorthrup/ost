@@ -108,6 +108,7 @@ Item {
             Item {
                 width: parent.width; height: 25.7
                 Text {
+                    textFormat: Text.PlainText
                     text: root.header
                     font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
                     lineHeight: 25.7; lineHeightMode: Text.FixedHeight
@@ -133,6 +134,7 @@ Item {
             Text {
                 visible: root.subheader.length > 0
                 width: parent.width
+                textFormat: Text.PlainText
                 text: root.subheader
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 12
@@ -225,7 +227,7 @@ Item {
                             Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: modelData }
                             Column {
                                 x: 52; anchors.verticalCenter: parent.verticalCenter
-                                Text { text: modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                 Text { text: qsTr("Other"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                             }
                             HoverHandler { id: favHover; cursorShape: Qt.PointingHandCursor }
@@ -247,6 +249,7 @@ Item {
                 Row {
                     visible: !!root.dial
                     Text {
+                        textFormat: Text.PlainText
                         text: root.dial ? root.dial.toll : ""
                         font.family: theme.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -267,6 +270,7 @@ Item {
                 Row {
                     visible: !!root.dial && root.dial.tollFree.length > 0
                     Text {
+                        textFormat: Text.PlainText
                         text: root.dial ? root.dial.tollFree : ""
                         font.family: theme.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -298,6 +302,7 @@ Item {
                 }
                 Text {
                     visible: !!root.dial
+                    textFormat: Text.PlainText
                     text: root.dial ? root.dial.conferenceText : ""
                     font.family: theme.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -326,6 +331,7 @@ Item {
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: root.phone.number || "" }
                     Text {
                         x: 52; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: root.phone.number || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.text
@@ -367,6 +373,7 @@ Item {
         Text {
             id: lbText
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: lb.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             font.underline: true

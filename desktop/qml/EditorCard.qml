@@ -24,6 +24,7 @@ Popup {
             width: card.width; height: 38
             Text {
                 x: 16; y: 10; width: parent.width - 32
+                textFormat: Text.PlainText
                 text: card.critique ? card.critique.category : ""
                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: theme.text
@@ -41,6 +42,7 @@ Popup {
                 Text {
                     x: 16; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: parent.modelData
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: theme.onFill(hcFill1, theme.text)
@@ -70,7 +72,7 @@ Popup {
                             visible: footHover.hovered && !moreMenu.opened; delay: 500
                             y: -height - 4; padding: 8
                             background: FluentSurface { depth: 16; radius: 4 }
-                            contentItem: Text { text: footBtn.modelData.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                            contentItem: Text { textFormat: Text.PlainText; text: footBtn.modelData.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                         }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.label
@@ -102,7 +104,7 @@ Popup {
                     width: 171.8; height: 37.3; radius: 4
                     color: mHover.hovered ? theme.menuHover : "transparent"
                     FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: parent.modelData.icon; size: 20; color: theme.onFill(hcFill2, theme.text) }
-                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
+                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
                     HoverHandler { id: mHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { moreMenu.close(); card.close(); window.showEditorSettings(parent.modelData.key === "languages") } }
                     Accessible.role: Accessible.MenuItem

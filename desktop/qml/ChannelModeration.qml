@@ -153,6 +153,7 @@ Item {
                     color: optHover.hovered ? theme.menuHover : "transparent"
                     Text {
                         x: 28; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: opt.modelData[0]
                         font.family: theme.font; font.pixelSize: 14; font.weight: opt.chosen ? Font.Bold : Font.Normal
                         color: theme.onFill(opt, theme.text)
@@ -193,6 +194,7 @@ Item {
             id: who
             x: 38; y: 104.7
             width: Math.min(implicitWidth, 236); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.summary
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -267,6 +269,7 @@ Item {
                     spacing: 4
                     Text {
                         x: 12; height: 20; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: group.modelData[0]
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
@@ -287,6 +290,7 @@ Item {
                             Text {
                                 id: personName
                                 x: 47.7; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: person.modelData.name
                                 font.family: theme.font; font.pixelSize: 12
                                 color: theme.onFill(person, theme.text)
@@ -336,6 +340,7 @@ Item {
         Text {
             id: rbText
             x: 32; y: 6
+            textFormat: Text.PlainText
             text: rb.label
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -364,6 +369,7 @@ Item {
         Text {
             id: cbText
             x: 32; y: 6
+            textFormat: Text.PlainText
             text: cb.label
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight

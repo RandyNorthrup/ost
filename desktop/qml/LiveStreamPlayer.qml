@@ -99,6 +99,7 @@ Item {
             Item { width: 10; height: 1 }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: { const s = Math.floor(player.position / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
                 color: "white"; font.family: theme.font; font.pixelSize: 14
             }

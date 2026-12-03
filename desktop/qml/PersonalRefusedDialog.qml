@@ -40,6 +40,7 @@ Popup {
         border.color: theme.highContrast ? "#FFFFFF" : "transparent"
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root.initials(root.account.name || root.account.upn)
             font.family: theme.font; font.pixelSize: 14
             color: theme.textStrong
@@ -49,6 +50,7 @@ Popup {
     Text {
         y: 254; width: parent.width; horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.account.name || ""
         font.family: theme.font; font.pixelSize: 18; lineHeight: 24; lineHeightMode: Text.FixedHeight
         color: theme.text
@@ -56,6 +58,7 @@ Popup {
     Text {
         y: 276; width: parent.width; horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideMiddle
+        textFormat: Text.PlainText
         text: root.account.upn || ""
         font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
         color: theme.text

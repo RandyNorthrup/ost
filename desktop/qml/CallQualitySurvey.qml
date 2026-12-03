@@ -72,6 +72,7 @@ Rectangle {
             id: title
             anchors.horizontalCenter: parent.horizontalCenter
             height: 40; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: root.survey.question || qsTr("How was the call quality?")
             font.family: theme.font; font.pixelSize: 28; font.weight: Font.Bold
             color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
@@ -110,6 +111,7 @@ Rectangle {
                         id: thumbLabel
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 61.33; height: 20; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: modelData.label
                         font.family: theme.font; font.pixelSize: 14; color: theme.pick("#252423", "#D6D6D6", "#FFFFFF")
                     }
@@ -150,6 +152,7 @@ Rectangle {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: modelData.label
                                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                                 color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
@@ -197,6 +200,7 @@ Rectangle {
                             Text {
                                 id: reasonText
                                 x: 32; y: 6; width: 250
+                                textFormat: Text.PlainText
                                 text: reason.modelData.label
                                 wrapMode: Text.Wrap
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight

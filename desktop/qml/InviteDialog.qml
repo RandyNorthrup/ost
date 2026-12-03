@@ -92,6 +92,7 @@ Popup {
         FluentIcon { x: 17.7; anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 16; color: theme.text }
         Text {
             x: 46.7; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: ib.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.text

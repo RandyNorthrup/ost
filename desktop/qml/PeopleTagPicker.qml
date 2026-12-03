@@ -58,7 +58,7 @@ Item {
                     width: 31 + nameText.implicitWidth + 4 + 19; height: 25.3; radius: height / 2
                     color: theme.surface
                     Avatar { x: 1; anchors.verticalCenter: parent.verticalCenter; size: 24; name: parent.modelData.name; photoId: parent.modelData.mri }
-                    Text { id: nameText; x: 33; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                    Text { id: nameText; x: 33; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                     FluentIcon { x: nameText.x + nameText.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: theme.textStrong }
                     TapHandler { onTapped: root.picked = root.picked.filter((_, i) => i !== index) }
                     Accessible.role: Accessible.Button
@@ -75,6 +75,7 @@ Item {
                 Text {
                     visible: !field.text && root.picked.length === 0
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: root.placeholder
                     font: field.font; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }

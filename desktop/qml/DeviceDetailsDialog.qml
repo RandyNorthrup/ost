@@ -79,11 +79,11 @@ Popup {
             Rectangle { x: 374; y: 48.7; width: 0.67; height: 288; color: theme.divider }
             Column {
                 x: 407.3; y: 48.7; width: 258
-                Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 24; lineHeightMode: Text.FixedHeight; text: root.d ? root.d.name : ""; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 24; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.d ? root.d.name : ""; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 4 }
-                Text { height: 20; verticalAlignment: Text.AlignVCenter; text: root.d ? root.d.maker : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.maker : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 Item { width: 1; height: 16 }
-                Text { height: 24; verticalAlignment: Text.AlignVCenter; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+                Text { height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
                 Item { width: 1; height: 20 }
                 Row {
                     height: 24; spacing: 8
@@ -146,7 +146,7 @@ Popup {
                         required property var modelData
                         readonly property bool on: root.section === modelData.k
                         width: tabText.implicitWidth + 20; height: 44
-                        Text { id: tabText; anchors.centerIn: parent; text: tabBtn.modelData.l; font.family: theme.font; font.pixelSize: 14; font.weight: tabBtn.on ? Font.DemiBold : Font.Normal; color: tabBtn.on ? theme.text : theme.textStrong }
+                        Text { id: tabText; anchors.centerIn: parent; textFormat: Text.PlainText; text: tabBtn.modelData.l; font.family: theme.font; font.pixelSize: 14; font.weight: tabBtn.on ? Font.DemiBold : Font.Normal; color: tabBtn.on ? theme.text : theme.textStrong }
                         Rectangle { visible: tabBtn.on; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: theme.brand }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.scrollTo(tabBtn.modelData.k) }
@@ -166,8 +166,8 @@ Popup {
                         id: ovCol
                         width: parent.width; spacing: 28
                         Text { text: qsTr("Overview"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                        Text { visible: !!root.d && !!root.d.short; width: parent.width; wrapMode: Text.Wrap; text: root.d ? root.d.short : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: root.info ? root.info.full_description : ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { visible: !!root.d && !!root.d.short; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.d ? root.d.short : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.info ? root.info.full_description : ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     }
                 }
                 Rectangle { width: parent.width; height: 0.67; color: theme.divider }
@@ -183,8 +183,8 @@ Popup {
                             Column {
                                 required property var modelData
                                 width: hiCol.width; spacing: 8
-                                Text { width: parent.width; wrapMode: Text.Wrap; text: parent.modelData.key; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                Text { width: parent.width; wrapMode: Text.Wrap; text: parent.modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                             }
                         }
                     }
@@ -207,8 +207,8 @@ Popup {
                                     width: spCol.width; height: Math.max(keyText.height, valText.height) + 24
                                     color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
                                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
-                                    Text { id: keyText; x: 16; width: 130; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; text: parent.modelData.key; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                    Text { id: valText; x: 162; width: parent.width - 162; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; text: parent.modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                    Text { id: keyText; x: 16; width: 130; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.key; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                    Text { id: valText; x: 162; width: parent.width - 162; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.value; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                                 }
                             }
                         }
@@ -241,8 +241,8 @@ Popup {
             x: 32.7; y: 18; width: 60; height: 60; radius: 4; color: "#FFFFFF"; border.width: 0.67; border.color: theme.divider
             Image { anchors.centerIn: parent; width: 46.7; height: 46.7; source: root.d ? root.d.image : ""; fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(94, 94) }
         }
-        Text { x: 112.7; y: 24.7; width: 280; height: 20; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; text: root.d ? (root.d.image_alt || root.d.maker + " - " + root.d.name) : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-        Text { x: 112.7; y: 44.7; height: 16; verticalAlignment: Text.AlignVCenter; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { x: 112.7; y: 24.7; width: 280; height: 20; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? (root.d.image_alt || root.d.maker + " - " + root.d.name) : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+        Text { x: 112.7; y: 44.7; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         QuantityBox { x: 405.3; y: 24.7; value: root.quantity; onPicked: v => root.quantity = v }
         StoreButton { x: 537.3; y: 24.7; width: 112; label: qsTr("Add to cart"); primary: true; enabled: !!root.d; onClicked: root.addToCart(root.d, root.quantity) }
         Row {
@@ -254,7 +254,7 @@ Popup {
                     required property var modelData
                     readonly property bool on: root.section === modelData.k
                     width: t2.implicitWidth + 20; height: 44
-                    Text { id: t2; anchors.centerIn: parent; text: tab2.modelData.l; font.family: theme.font; font.pixelSize: 14; font.weight: tab2.on ? Font.DemiBold : Font.Normal; color: tab2.on ? theme.text : theme.textStrong }
+                    Text { id: t2; anchors.centerIn: parent; textFormat: Text.PlainText; text: tab2.modelData.l; font.family: theme.font; font.pixelSize: 14; font.weight: tab2.on ? Font.DemiBold : Font.Normal; color: tab2.on ? theme.text : theme.textStrong }
                     Rectangle { visible: tab2.on; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: theme.brand }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.scrollTo(tab2.modelData.k) }

@@ -72,14 +72,15 @@ Popup {
         border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 1
         Column {
             x: 20; y: 20; width: parent.width - 40; spacing: 8
-            Text { width: parent.width; text: qsTr("%1 invited you to a Teams Meeting:").arg(root.firstName); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            Text { width: parent.width; textFormat: Text.PlainText; text: qsTr("%1 invited you to a Teams Meeting:").arg(root.firstName); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
             Item { width: 1; height: 6 }
-            Text { width: parent.width; text: root.subject; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { text: root.dayLine; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { visible: !!root.timeLine; text: root.timeLine; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { width: parent.width; textFormat: Text.PlainText; text: root.subject; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { textFormat: Text.PlainText; text: root.dayLine; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: !!root.timeLine; textFormat: Text.PlainText; text: root.timeLine; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Item { width: 1; height: 6 }
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: root.linkText
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; font.underline: true

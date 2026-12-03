@@ -183,7 +183,7 @@ Rectangle {
                 color: ma.usable ? theme.text : theme.disabled
                 Accessible.role: Accessible.EditableText
                 Accessible.name: ma.label
-                Text { visible: !edit.text; text: ma.placeholder; font: edit.font; color: theme.textSecondary }
+                Text { visible: !edit.text; textFormat: Text.PlainText; text: ma.placeholder; font: edit.font; color: theme.textSecondary }
             }
         }
     }

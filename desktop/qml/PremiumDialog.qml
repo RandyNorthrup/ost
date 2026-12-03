@@ -103,7 +103,7 @@ Popup {
         Row {
             id: dbRow
             anchors.centerIn: parent; spacing: 6
-            Text { anchors.verticalCenter: parent.verticalCenter; text: db.label; font.family: theme.font; font.pixelSize: db.size; font.weight: db.size < 14 ? Font.Normal : Font.DemiBold; font.underline: db.kind === "link" && dbh.hovered; color: theme.onFill(db, db.kind === "primary" ? theme.textOnBrand : db.kind === "link" ? theme.brandFill : db.kind === "subtle" ? theme.textStrong : theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: db.size; font.weight: db.size < 14 ? Font.Normal : Font.DemiBold; font.underline: db.kind === "link" && dbh.hovered; color: theme.onFill(db, db.kind === "primary" ? theme.textOnBrand : db.kind === "link" ? theme.brandFill : db.kind === "subtle" ? theme.textStrong : theme.text) }
             FluentIcon { visible: !!db.icon; anchors.verticalCenter: parent.verticalCenter; name: db.icon; size: 20; color: theme.onFill(db, theme.text) }
         }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
@@ -173,8 +173,8 @@ Popup {
                 x: modelData.x; width: modelData.w; height: 176
                 depth: 4; radius: 6; color: theme.surface
                 Image { x: 16; y: 16; width: 32; height: 32; source: "../assets/dialogs/" + parent.modelData.icon; sourceSize: Qt.size(64, 64); smooth: true }
-                Text { x: 16; y: 63; width: parent.width - 32; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 16; y: 93; width: parent.width - 32; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                Text { x: 16; y: 63; width: parent.width - 32; textFormat: Text.PlainText; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 16; y: 93; width: parent.width - 32; textFormat: Text.PlainText; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 DialogButton {
                     x: 16; y: 140; kind: "link"; label: parent.modelData.link
                     onClicked: {
@@ -216,8 +216,8 @@ Popup {
                 required property var modelData
                 y: modelData.y; width: root.width; height: 52
                 Image { x: 110; width: 52; height: 52; source: "../assets/dialogs/" + parent.modelData.image; sourceSize: Qt.size(104, 104); smooth: true }
-                Text { x: 177; width: 313; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 177; y: 20; width: 313; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                Text { x: 177; width: 313; textFormat: Text.PlainText; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 177; y: 20; width: 313; textFormat: Text.PlainText; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
             }
         }
         Text {
@@ -276,8 +276,8 @@ Popup {
                 required property var modelData
                 y: modelData.y; width: root.width; height: 52
                 Image { x: 110; width: 52; height: 52; source: "../assets/dialogs/" + parent.modelData.image; sourceSize: Qt.size(104, 104); smooth: true }
-                Text { x: 177; width: 313; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 177; y: 20; width: 313; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                Text { x: 177; width: 313; textFormat: Text.PlainText; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 177; y: 20; width: 313; textFormat: Text.PlainText; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
             }
         }
         DialogButton { x: 24; y: 497; height: 79.33; kind: "subtle"; label: qsTr("View all benefits", "premiumBenefits:k4upc109m"); onClicked: { root.backTo = "ended"; root.page = "benefits" } }
@@ -346,7 +346,7 @@ Popup {
                 required property var modelData
                 width: root.width
                 Image { x: 120; y: parent.modelData.y; width: parent.modelData.size; height: parent.modelData.size; source: "../assets/dialogs/" + parent.modelData.image; sourceSize: Qt.size(120, 120); smooth: true }
-                Text { x: parent.modelData.tx; y: parent.modelData.ty; width: 480 - parent.modelData.tx; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                Text { x: parent.modelData.tx; y: parent.modelData.ty; width: 480 - parent.modelData.tx; textFormat: Text.PlainText; text: parent.modelData.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
             }
         }
         Text {
@@ -449,9 +449,9 @@ Popup {
                     id: col
                     x: sec.pictureLeft ? 264 : 24; width: 298
                     spacing: 0
-                    Text { text: sec.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: sec.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     Item { width: 1; height: 10 }
-                    Text { width: 298; text: sec.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                    Text { width: 298; textFormat: Text.PlainText; text: sec.text; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                     Item { width: 1; height: 16 }
                     Repeater {
                         model: sec.points
@@ -459,7 +459,7 @@ Popup {
                             required property string modelData
                             width: 298; height: pt.height
                             Text { x: 10; text: "•"; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
-                            Text { id: pt; x: 22; width: 276; text: parent.modelData; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            Text { id: pt; x: 22; width: 276; textFormat: Text.PlainText; text: parent.modelData; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                         }
                     }
                     Item { width: 1; height: 24 }

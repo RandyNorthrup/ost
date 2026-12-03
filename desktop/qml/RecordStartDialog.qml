@@ -177,6 +177,7 @@ Popup {
             border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
             Text {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: db.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)

@@ -43,6 +43,7 @@ Item {
             Text {
                 required property var modelData
                 x: modelData.x
+                textFormat: Text.PlainText
                 text: modelData.text
                 font: root.label ? root.label.font : Qt.font({})
                 color: theme.text

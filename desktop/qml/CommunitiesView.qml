@@ -135,7 +135,7 @@ Rectangle {
                             anchors.centerIn: parent
                             spacing: 8
                             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: tpl.modelData.icon; size: 20; color: theme.onFill(tpl, theme.text) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: tpl.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(tpl, theme.text) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tpl.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(tpl, theme.text) }
                         }
                         HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: createDialog.open() }
@@ -193,7 +193,7 @@ Rectangle {
         width: Math.max(96, dbText.implicitWidth + 24); height: 32; radius: 4
         color: primary ? (dbh.hovered ? theme.brandHover : theme.brandFill) : dbh.hovered ? theme.rowHover : theme.surface
         border.color: primary ? "transparent" : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
-        Text { id: dbText; anchors.centerIn: parent; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, db.primary ? "#FFFFFF" : theme.text) }
+        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, db.primary ? "#FFFFFF" : theme.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.picked() }
         Accessible.role: Accessible.Button

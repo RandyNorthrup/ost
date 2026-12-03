@@ -82,6 +82,7 @@ Popup {
         Text {
             x: 60; y: 23; width: parent.width - 76
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.app.name || ""
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
@@ -120,6 +121,7 @@ Popup {
                     visible: !!root.error
                     x: 16; width: 308
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: root.error
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -136,8 +138,8 @@ Popup {
                         Column {
                             id: cmdCol
                             x: 8; y: 8; width: parent.width - 16
-                            Text { width: parent.width; elide: Text.ElideRight; text: cmdRow.modelData.title || cmdRow.modelData.id || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: cmdRow.modelData.description || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.title || cmdRow.modelData.id || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                            Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.description || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         }
                         HoverHandler { id: cmdHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { const c = cmdRow.modelData; root.close(); root.commandPicked(c) } }
@@ -162,8 +164,8 @@ Popup {
                         Column {
                             id: resCol
                             x: resImg.visible ? 56 : 8; y: 8; width: parent.width - x - 8
-                            Text { width: parent.width; elide: Text.ElideRight; text: resRow.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: resRow.modelData.text; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                            Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.text; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         }
                         HoverHandler { id: resHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { const a = resRow.modelData.attachment; root.close(); root.resultPicked(a) } }

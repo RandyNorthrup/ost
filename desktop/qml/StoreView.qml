@@ -151,7 +151,7 @@ Item {
                     Row {
                         id: tabRow
                         x: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: tabItem.modelData.l; font.family: theme.font; font.pixelSize: 14; color: tabItem.selected ? theme.text : theme.textSecondary }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tabItem.modelData.l; font.family: theme.font; font.pixelSize: 14; color: tabItem.selected ? theme.text : theme.textSecondary }
                         FluentIcon { visible: !!tabItem.modelData.menu; anchors.verticalCenter: parent.verticalCenter; name: menu.opened && menu.kind === tabItem.modelData.k ? "chevron-up-16" : "chevron-down-16"; size: 16; color: theme.textSecondary }
                     }
                     Rectangle { visible: tabItem.selected; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: theme.brand }
@@ -249,7 +249,7 @@ Item {
                             width: 248; height: 32; radius: 4
                             color: miHover.hovered ? theme.menuHover : "transparent"
                             FluentIcon { visible: !!mi.modelData.icon; x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon + "-20"; size: 20; color: theme.onFill(mi, theme.textSecondary) }
-                            Text { x: 34; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40; elide: Text.ElideRight; text: mi.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mi, theme.text) }
+                            Text { x: 34; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: mi.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mi, theme.text) }
                             HoverHandler { id: miHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { if (menu.kind === "devices") root.openDevices(mi.modelData.id); else { root.tab = menu.kind; root.openPage(mi.modelData.id) } } }
                             Accessible.role: Accessible.MenuItem; Accessible.name: mi.modelData.title
@@ -294,7 +294,7 @@ Item {
             readonly property var marks: (card.app.features || []).indexOf("Certified") >= 0
                 ? [{ icon: "shield-checkmark-20", tip: qsTr("Microsoft 365 certified") }].concat(card.app.agent ? [{ icon: "sparkle-20", tip: qsTr("Includes an agent and uses AI") }] : [])
                 : card.app.agent ? [{ icon: "sparkle-20", tip: qsTr("Includes an agent and uses AI") }] : []
-            Text { width: Math.min(implicitWidth, card.width - 84 - 16 - nameRow.marks.length * 26); height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: card.app.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+            Text { width: Math.min(implicitWidth, card.width - 84 - 16 - nameRow.marks.length * 26); height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
             Repeater {
                 model: nameRow.marks
                 Item {
@@ -307,19 +307,20 @@ Item {
                 }
             }
         }
-        Text { visible: card.full; x: 84; y: 42; width: card.width - 100; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: card.app.developer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.text) }
+        Text { visible: card.full; x: 84; y: 42; width: card.width - 100; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.developer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.text) }
         Text {
             x: 84; y: card.full ? 70 : 45; width: card.width - 100
             rightPadding: 40
             maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight
             lineHeight: 20; lineHeightMode: Text.FixedHeight
+            textFormat: Text.PlainText
             text: card.app.short || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.text)
         }
         Row {
             visible: card.rated
             x: 84; y: card.full ? 116 : 91; height: 16; spacing: 3
             FluentIcon { name: "star-16-filled"; size: 16; color: theme.onFill(hcFill1, theme.brandFill) }
-            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + (card.app.average_text || "") + "</b> (" + (card.app.count_text || "") + " ratings)"; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.text) }
+            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + theme.esc(card.app.average_text) + "</b> (" + theme.esc(card.app.count_text) + " ratings)"; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.text) }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         // Teams (store item click, enableStoreTileDesignWithoutCta): an app
@@ -335,8 +336,8 @@ Item {
         property var col
         width: Math.min(1038, root.width - 174)
         height: 92 + appsFlow.height + 27
-        Text { y: 26; height: 24; verticalAlignment: Text.AlignVCenter; text: sec.col.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-        Text { visible: !!sec.col.description; y: 54; height: 20; verticalAlignment: Text.AlignVCenter; width: parent.width - 120; elide: Text.ElideRight; text: sec.col.description || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+        Text { y: 26; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: sec.col.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+        Text { visible: !!sec.col.description; y: 54; height: 20; verticalAlignment: Text.AlignVCenter; width: parent.width - 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.col.description || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
         Text {
             anchors.right: parent.right; anchors.rightMargin: 14; y: 26; height: 16; verticalAlignment: Text.AlignVCenter
             text: qsTr("See all"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandForeground1
@@ -415,6 +416,7 @@ Item {
             Text {
                 visible: !!root.reply.error
                 x: 90; topPadding: 24
+                textFormat: Text.PlainText
                 text: qsTr("We couldn't load the Store. %1").arg(root.reply.error || "")
                 font.family: theme.font; font.pixelSize: 14; color: theme.danger
             }
@@ -450,11 +452,12 @@ Item {
                 }
                 Text {
                     x: 40; y: 61; height: 36; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: root.page === "yours" ? qsTr("Your agents and apps") : root.page === "search" ? qsTr("Search results for \"%1\"").arg(root.query) + (root.found && root.found.results ? " (" + root.found.results.length + ")" : "") : (root.pageData && root.pageData.title ? root.pageData.title : "")
                     font.family: theme.font; font.pixelSize: 30; font.weight: Font.DemiBold; color: theme.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
-                Text { visible: root.page === "yours" || root.page !== "search" && !!(root.pageData && root.pageData.description); x: 40; y: 109; width: 580; wrapMode: Text.Wrap; lineHeight: 22; lineHeightMode: Text.FixedHeight; text: root.page === "yours" ? qsTr("See all the apps and agents you added, your org added for you, or people shared with you.") : root.pageData && root.pageData.description ? root.pageData.description : ""; font.family: theme.font; font.pixelSize: 16; color: theme.text }
+                Text { visible: root.page === "yours" || root.page !== "search" && !!(root.pageData && root.pageData.description); x: 40; y: 109; width: 580; wrapMode: Text.Wrap; lineHeight: 22; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.page === "yours" ? qsTr("See all the apps and agents you added, your org added for you, or people shared with you.") : root.pageData && root.pageData.description ? root.pageData.description : ""; font.family: theme.font; font.pixelSize: 16; color: theme.text }
             }
             // Your agents and apps' chips.
             Flow {
@@ -469,7 +472,7 @@ Item {
                         width: chipText.implicitWidth + 32; height: 32; radius: 16
                         color: on ? theme.pick("#EBF3FC", "#2B2B40", "#1AEBFF") : (chipHover.hovered ? theme.menuHover : theme.surface)
                         border.width: 0.67; border.color: on ? theme.brand : theme.stroke
-                        Text { id: chipText; anchors.centerIn: parent; text: chip.modelData.l; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: chip.modelData.l; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.yourChip = chip.on ? "" : chip.modelData.k }
                         Accessible.role: Accessible.CheckBox; Accessible.name: chip.modelData.l; Accessible.checked: chip.on
@@ -488,7 +491,7 @@ Item {
                             id: pill
                             required property var modelData
                             width: pillText.implicitWidth + 15.4; height: 25; radius: 12.5; color: theme.brandFill
-                            Text { id: pillText; anchors.centerIn: parent; text: root.optionLabel(pill.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.textOnBrand }
+                            Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.optionLabel(pill.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.textOnBrand }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.picked = root.picked.filter(x => x !== pill.modelData) }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Applied filter, %1, button, use backspace to remove the filter").arg(pillText.text)
@@ -640,7 +643,7 @@ Item {
         signal toggled()
         width: 212; height: 34
         color: frHover.hovered ? theme.menuHover : "transparent"
-        Text { x: 0; anchors.verticalCenter: parent.verticalCenter; text: fr.label; font.family: theme.font; font.pixelSize: 14; font.weight: fr.bold ? Font.DemiBold : Font.Normal; color: theme.onFill(fr, fr.checked ? theme.text : theme.textStrong) }
+        Text { x: 0; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fr.label; font.family: theme.font; font.pixelSize: 14; font.weight: fr.bold ? Font.DemiBold : Font.Normal; color: theme.onFill(fr, fr.checked ? theme.text : theme.textStrong) }
         Rectangle {
             x: 184; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
             color: fr.checked ? theme.checkedFill : "transparent"
@@ -672,7 +675,7 @@ Item {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             width: cartRow.implicitWidth + 13.4; height: 24; radius: 12
             color: cartHover.hovered ? theme.brandHover : theme.brandFill
-            Row { id: cartRow; anchors.centerIn: parent; spacing: 4; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "cart-20"; size: 20; color: theme.textOnBrand } Text { anchors.verticalCenter: parent.verticalCenter; text: root.cartCount; font.family: theme.font; font.pixelSize: 12; color: theme.textOnBrand } }
+            Row { id: cartRow; anchors.centerIn: parent; spacing: 4; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "cart-20"; size: 20; color: theme.textOnBrand } Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.cartCount; font.family: theme.font; font.pixelSize: 12; color: theme.textOnBrand } }
             HoverHandler { id: cartHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: cartDialog.open() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Cart with total item quantity %1").arg(root.cartCount)
@@ -711,6 +714,7 @@ Item {
                 }
                 Text {
                     x: 40; y: 60; height: 36; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: root.deviceData && root.deviceData.title ? root.deviceData.title : (root.devicesNav.find(d => d.id === root.devicePage) || { title: "" }).title
                     font.family: theme.font; font.pixelSize: 30; font.weight: Font.DemiBold; color: theme.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
@@ -719,6 +723,7 @@ Item {
                     id: devDesc
                     visible: !!(root.deviceData && root.deviceData.description)
                     x: 40; y: 108; width: 580; wrapMode: Text.Wrap; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                    textFormat: Text.PlainText
                     text: root.deviceData ? root.deviceData.description || "" : ""
                     font.family: theme.font; font.pixelSize: 16; color: theme.text
                 }
@@ -759,10 +764,10 @@ Item {
             x: 16; y: 16; width: 207; height: 160; radius: 4; color: "#FFFFFF"
             Image { anchors.fill: parent; source: tile.device.image || ""; fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(414, 320) }
         }
-        Text { x: 16; y: 188; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: tile.device.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-        Text { x: 16; y: 208; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: tile.device.maker; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-        Text { x: 16; y: 232; height: 20; verticalAlignment: Text.AlignVCenter; text: tile.device.price_text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-        Text { x: 16; y: 264; width: 207; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; lineHeight: 16; lineHeightMode: Text.FixedHeight; text: tile.device.short; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { x: 16; y: 188; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 16; y: 208; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.maker; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { x: 16; y: 232; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tile.device.price_text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+        Text { x: 16; y: 264; width: 207; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: tile.device.short; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tile.opened() }
         Accessible.role: Accessible.ListItem; Accessible.name: tile.device.name + ", " + tile.device.maker + ", " + tile.device.price_text

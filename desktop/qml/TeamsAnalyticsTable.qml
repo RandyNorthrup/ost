@@ -68,9 +68,9 @@ Item {
     Row {
         visible: !!view.start && !!view.end
         x: 280; y: 35.7; height: 20; spacing: 10
-        Text { text: view.dateLabel(view.start); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { textFormat: Text.PlainText; text: view.dateLabel(view.start); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
         Text { text: "-"; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-        Text { text: view.dateLabel(view.end); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { textFormat: Text.PlainText; text: view.dateLabel(view.end); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
     }
     // Teams' error bar.
     Text {
@@ -107,7 +107,7 @@ Item {
                         Item {
                             required property var modelData
                             width: modelData[1]; height: 32
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         }
                     }
                 }
@@ -134,6 +134,7 @@ Item {
                     }
                     Text {
                         x: 46; y: 12; width: 150 - 46 - 4; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.name || ""
                         font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                         color: theme.text
@@ -143,12 +144,12 @@ Item {
                         font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                         color: theme.text
                     }
-                    Cell { x: 158; text: row.team ? String(row.team.people || 0) : "" }
-                    Cell { x: 258; text: view.num(row.modelData.active_users.value) }
+                    Cell { x: 158; textFormat: Text.PlainText; text: row.team ? String(row.team.people || 0) : "" }
+                    Cell { x: 258; textFormat: Text.PlainText; text: view.num(row.modelData.active_users.value) }
                     Sparkline { x: 306; y: 9; points: (row.modelData.active_users.series || []).map(p => p[1]) }
-                    Cell { x: 408; text: view.num(row.modelData.guests) }
-                    Cell { x: 508; text: view.num(row.modelData.posts) }
-                    Cell { x: 608; text: view.num(row.modelData.replies) }
+                    Cell { x: 408; textFormat: Text.PlainText; text: view.num(row.modelData.guests) }
+                    Cell { x: 508; textFormat: Text.PlainText; text: view.num(row.modelData.posts) }
+                    Cell { x: 608; textFormat: Text.PlainText; text: view.num(row.modelData.replies) }
                     Row {
                         x: 708; y: 12; spacing: 4
                         FluentIcon {
@@ -159,6 +160,7 @@ Item {
                         }
                         Cell {
                             y: 0
+                            textFormat: Text.PlainText
                             text: ({ PRIVATE: qsTr("Private"), PUBLIC: qsTr("Public"), ORGWIDE: qsTr("Org-wide") })[row.modelData.privacy] || ""
                         }
                     }

@@ -105,6 +105,7 @@ Popup {
         Text {
             id: dbText
             x: (dbn.icon ? 28 : 0) + (dbn.bordered ? 12 : 0); anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: dbn.label
             font.family: theme.font; font.pixelSize: 14; font.weight: dbn.strong ? Font.DemiBold : Font.Normal
             color: theme.onFill(dbn, dbn.enabled ? theme.text : theme.disabled)
@@ -220,6 +221,7 @@ Popup {
                 Avatar { x: 52; anchors.verticalCenter: parent.verticalCenter; size: 24; name: parent.modelData.name; photoId: parent.modelData.id }
                 Text {
                     x: 86; anchors.verticalCenter: parent.verticalCenter; width: 260; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: parent.modelData.name
                     font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.text)
                 }
@@ -243,6 +245,7 @@ Popup {
         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20-filled"; size: 20; color: theme.textStrong }
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: root.people.length + " (" + root.unassignedCount + " unassigned)"
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.text

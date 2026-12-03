@@ -501,7 +501,7 @@ Item {
                 height: 25; radius: 12.5
                 width: pillText.implicitWidth + 38
                 color: pfh.hovered ? theme.brandHover : theme.brandFill
-                Text { id: pillText; x: 12; anchors.verticalCenter: parent.verticalCenter; text: root.filterLabels[root.filter]; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill7, "white") }
+                Text { id: pillText; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.filterLabels[root.filter]; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill7, "white") }
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(hcFill7, "white") }
                 HoverHandler { id: pfh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: filterMenu.open() }
@@ -579,7 +579,7 @@ Item {
                 width: chipText.implicitWidth + 40
                 color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
                 border.color: theme.hc("transparent", "#FFFFFF")
-                Text { id: chipText; x: 10; anchors.verticalCenter: parent.verticalCenter; text: root.filterLabels[root.filterType] || ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(typeChip, theme.text) }
+                Text { id: chipText; x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.filterLabels[root.filterType] || ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(typeChip, theme.text) }
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-16"; size: 16; color: theme.onFill(typeChip, theme.text) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.filterType = "" }
@@ -647,6 +647,7 @@ Item {
                         Text {
                             id: rowName
                             width: Math.min(implicitWidth, parent.width - (row.pstn ? 20 : 0)); elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: row.label.display
                             font.family: theme.font; font.pixelSize: theme.base; font.weight: row.unread ? Font.Bold : Font.Normal
                             color: theme.onFill(row, theme.text)
@@ -667,6 +668,7 @@ Item {
                         }
                         Text {
                             width: parent.width - 20; elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: root.description(row.modelData)
                             font.family: theme.font; font.pixelSize: theme.small; font.weight: row.unread ? Font.Bold : Font.Normal
                             color: theme.onFill(row, row.missed ? theme.redForeground1 : theme.textSecondary)
@@ -679,6 +681,7 @@ Item {
                     anchors.right: parent.right; anchors.rightMargin: 30; anchors.verticalCenter: parent.verticalCenter
                     Text {
                         anchors.right: parent.right
+                        textFormat: Text.PlainText
                         text: root.when(row.modelData.start_time)
                         font.family: theme.font; font.pixelSize: theme.small; font.weight: row.unread ? Font.Bold : Font.Normal
                         color: theme.onFill(row, theme.textStrong)
@@ -686,6 +689,7 @@ Item {
                     Text {
                         anchors.right: parent.right
                         visible: text.length > 0
+                        textFormat: Text.PlainText
                         text: root.duration(row.modelData)
                         font.family: theme.font; font.pixelSize: theme.small
                         color: theme.onFill(row, theme.textStrong)
@@ -826,6 +830,7 @@ Item {
                 // each name whole)
                 width: Math.min(implicitWidth, parent.width)
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: details.c && details.c.is_group && !details.c.title && (details.c.participants || []).length > 1
                     ? details.c.participants.map(p => (p.name || qsTr("Unknown user", "calling:kbs1wcsq5")).replace(/ /g, "\u00a0")).join(", ") : details.label.display
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
@@ -948,36 +953,37 @@ Item {
                 x: 12; y: 8; width: parent.width - 24
                 Item {
                     width: parent.width; height: 38
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: timeline.c ? theme.longDate(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? theme.longDate(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
                 }
                 Item {
                     width: parent.width; height: 32
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: timeline.c ? root.icon(timeline.c) : ""; size: 16; color: timeline.missed ? theme.redForeground1 : theme.textStrong }
                     Text {
                         x: 22; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: timeline.c ? root.description(timeline.c) : ""
                         font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text
                     }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: timeline.c ? theme.time(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text }
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? theme.time(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text }
                 }
                 Item {
                     visible: !!timeline.who
                     width: parent.width; height: 28
-                    Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: timeline.who; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
+                    Text { x: 22; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.who; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
                 }
                 Item {
                     visible: timeline.ended
                     width: parent.width; height: 32
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-end"; size: 16; color: theme.textStrong }
                     Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Call ended", "calling:kdi32uxe1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: timeline.c && timeline.c.end_time ? theme.time(new Date(timeline.c.end_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c && timeline.c.end_time ? theme.time(new Date(timeline.c.end_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                 }
                 Rectangle { visible: timeline.ended; width: parent.width; height: 1; color: theme.dividerSoft }
                 Item {
                     visible: timeline.ended
                     width: parent.width; height: 40
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Total call time", "calling:k8fmyxpa1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: timeline.c ? root.duration(timeline.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? root.duration(timeline.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                 }
             }
         }
@@ -1030,7 +1036,7 @@ Item {
                     width: addResults.width; height: 40; radius: theme.radius
                     color: arh.hovered ? theme.rowHover : "transparent"
                     Avatar { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name; photoId: parent.modelData.id }
-                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill11, theme.text) }
+                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill11, theme.text) }
                     HoverHandler { id: arh; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
@@ -1054,7 +1060,7 @@ Item {
                 width: speedList.width; height: 48; radius: theme.radius
                 color: sdh.hovered ? theme.rowHover : "transparent"
                 Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: sd.modelData.name; photoId: sd.modelData.id; phone: String(sd.modelData.id).startsWith("4:") }
-                Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 140; elide: Text.ElideRight; text: sd.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(sd, theme.text) }
+                Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 140; elide: Text.ElideRight; textFormat: Text.PlainText; text: sd.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(sd, theme.text) }
                 Row {
                     visible: sdh.hovered
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
@@ -1206,19 +1212,19 @@ Item {
                     width: parent.width - 56 - 110
                     Item {
                         width: parent.width; height: repName.height
-                        Text { id: repName; width: Math.min(implicitWidth, parent.width - 20); elide: Text.ElideRight; text: repCard.c ? root.names(repCard.c, history.width).display : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                        Text { id: repName; width: Math.min(implicitWidth, parent.width - 20); elide: Text.ElideRight; textFormat: Text.PlainText; text: repCard.c ? root.names(repCard.c, history.width).display : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
                         TrustGlyph { visible: !!repCard.c && root.isPstn(repCard.c); x: repName.width + 4; anchors.verticalCenter: repName.verticalCenter }
                     }
                     Row {
                         spacing: 4
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: repCard.c ? root.icon(repCard.c) : ""; color: theme.textSecondary }
-                        Text { text: repCard.c ? root.description(repCard.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
+                        Text { textFormat: Text.PlainText; text: repCard.c ? root.description(repCard.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
                     }
                 }
                 Column {
                     anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                    Text { anchors.right: parent.right; text: repCard.c ? root.when(repCard.c.start_time) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
-                    Text { anchors.right: parent.right; visible: text.length > 0; text: repCard.c ? root.duration(repCard.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
+                    Text { anchors.right: parent.right; textFormat: Text.PlainText; text: repCard.c ? root.when(repCard.c.start_time) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
+                    Text { anchors.right: parent.right; visible: text.length > 0; textFormat: Text.PlainText; text: repCard.c ? root.duration(repCard.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
                 }
             }
             Item { width: 1; height: 16 }
@@ -1239,7 +1245,7 @@ Item {
                 }
             }
             Item { width: 1; height: 8 }
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("%1/%2 maximum characters", "calling:k75hylk33").arg(why.text.length).arg(250); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters", "calling:k75hylk33").arg(why.text.length).arg(250); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
             // Block (Teams' Fluent checkbox, measured 2026-11-29): 24 under
             // the counter, 32 tall, the 16 box (1 px NeutralStroke-
             // Accessible, radius 2) 8 in, the label (14, NeutralForeground3)

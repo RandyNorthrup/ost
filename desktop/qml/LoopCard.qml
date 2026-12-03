@@ -83,6 +83,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, header.width - 22 - 34 - (root.composeHeader ? 260 : root.mode === "embed" ? headerButtons.width + 26 : 130))
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: root.name || qsTr("Loop paragraph")
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
@@ -107,6 +108,7 @@ Rectangle {
             x: nameButton.x + nameButton.width + 16.7; y: 13.3
             width: Math.min(implicitWidth, header.width - x - 60)
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.linking ? qsTr("Updating link settings...") : root.description
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             font.family: theme.font; font.pixelSize: 12; font.underline: descHover.hovered

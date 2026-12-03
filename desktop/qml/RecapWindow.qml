@@ -251,6 +251,7 @@ Window {
         Text {
             x: 60; y: 17.2; width: parent.width - 80
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: win.recap.subject || ""
             lineHeight: 24; lineHeightMode: Text.FixedHeight
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
@@ -262,7 +263,7 @@ Window {
         color: theme.pick("#F5F5F5", "#141414", "#000000")
         // The band.
         Text {
-            x: 12; y: 14; text: win.dateRange()
+            x: 12; y: 14; textFormat: Text.PlainText; text: win.dateRange()
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             font.family: theme.font; font.pixelSize: 14; color: theme.text
         }
@@ -830,7 +831,7 @@ Window {
                                 Row {
                                     x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                                     FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: theme.onFill(card, theme.text) }
-                                    Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: card.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(card, theme.text) }
+                                    Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(card, theme.text) }
                                 }
                                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -913,7 +914,7 @@ Window {
                         Text {
                             visible: win.summaryState === "done"
                             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.MarkdownText
-                            text: win.summaryText
+                            text: theme.safeMarkdown(win.summaryText)
                             font.family: theme.font; font.pixelSize: 14; color: theme.text
                             onLinkActivated: link => { if (link.indexOf("https://") === 0) backend.openExternal(link) }
                         }
@@ -943,8 +944,8 @@ Window {
                 delegate: Column {
                     required property var modelData
                     width: transcriptList.width
-                    Text { text: modelData.speaker || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: modelData.text || ""; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: modelData.speaker || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: modelData.text || ""; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 }
             }
             Column {
@@ -1066,7 +1067,7 @@ Window {
         height: 35.3
         Row {
             anchors.right: parent.right; y: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; text: fb.question; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fb.question; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Repeater {
                 model: [{ k: "compliment", icon: "thumb-like-16", tip: qsTr("Like") }, { k: "problem", icon: "thumb-dislike-16", tip: qsTr("Dislike") }]
                 Rectangle {
@@ -1115,7 +1116,7 @@ Window {
             id: bbRow
             anchors.centerIn: parent; spacing: 8
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: bb.active ? theme.brandForeground1 : theme.onFill(bb, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: bb.label; font.family: theme.font; font.pixelSize: 14; color: bb.active ? theme.brandForeground1 : theme.onFill(bb, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: 14; color: bb.active ? theme.brandForeground1 : theme.onFill(bb, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
@@ -1136,7 +1137,7 @@ Window {
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; text: pill.label; font.family: theme.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? theme.pick("#4F52B2", "#A6A7DC", "#FFFF00") : theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? theme.pick("#4F52B2", "#A6A7DC", "#FFFF00") : theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
             Rectangle {
                 visible: pill.isNew
                 anchors.verticalCenter: parent.verticalCenter

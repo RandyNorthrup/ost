@@ -120,6 +120,7 @@ Rectangle {
             Text {
                 id: pickLabel
                 x: 12; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.pickerLabel(root.current)
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.text
@@ -194,7 +195,7 @@ Rectangle {
                 readonly property real cardW: (body.width - 10) / 2
                 Repeater {
                     model: root.report ? [
-                        { value: "<span style=\"font-size:32px\">" + (root.report.summary.attendeeCount || 0) + "</span>", label: qsTr("Attended") },
+                        { value: "<span style=\"font-size:32px\">" + (Number(root.report.summary.attendeeCount) || 0) + "</span>", label: qsTr("Attended") },
                         { value: root.bigTime(root.report.summary.startTime) + "<span style=\"font-size:32px\">&nbsp;-&nbsp;</span>" + root.bigTime(root.report.summary.endTime), label: qsTr("Start and end time") },
                         { value: root.big(root.duration(root.report.summary.duration)), label: qsTr("Meeting duration") },
                         { value: root.big(root.duration(root.report.summary.averageAttendeeDuration)), label: qsTr("Average attendance time") }
@@ -213,6 +214,7 @@ Rectangle {
                         }
                         Text {
                             x: 24.7; y: 54.7
+                            textFormat: Text.PlainText
                             text: parent.modelData.label
                             font.family: theme.font; font.pixelSize: 14
                             color: theme.textStrong
@@ -253,6 +255,7 @@ Rectangle {
                         x: table.colX(index); y: 16 + 8
                         width: (index === 0 ? table.nameW : table.colW) - 16
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: modelData
                         font.family: theme.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -280,8 +283,8 @@ Rectangle {
                             Column {
                                 x: table.colX(0) - 0.67 + 42; y: 5.7
                                 width: table.nameW - 16 - 42
-                                Text { width: parent.width; elide: Text.ElideRight; text: prow.modelData.displayName || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(prow, theme.text) }
-                                Text { width: parent.width; elide: Text.ElideRight; text: prow.modelData.emailAddress || prow.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(prow, theme.text) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.displayName || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(prow, theme.text) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.emailAddress || prow.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(prow, theme.text) }
                             }
                             Repeater {
                                 model: [root.time(prow.modelData.joinTime), root.time(prow.modelData.leaveTime), root.durationText(prow.modelData.durationInSeconds), prow.modelData.role || ""]
@@ -290,6 +293,7 @@ Rectangle {
                                     required property int index
                                     x: table.colX(index + 1) - 0.67; y: 14.7
                                     width: table.colW - 16; elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: modelData
                                     font.family: theme.font; font.pixelSize: 14
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -330,6 +334,7 @@ Rectangle {
                 Text {
                     visible: prow2.modelData.kind === "day"
                     x: 6; y: 8
+                    textFormat: Text.PlainText
                     text: prow2.modelData.text || ""
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                     color: theme.textSecondary
@@ -343,6 +348,7 @@ Rectangle {
                     FluentIcon { visible: parent.chosen; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(hcFill1, theme.text) }
                     Text {
                         x: 32; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: prow2.modelData.text || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(hcFill1, theme.text)

@@ -7509,6 +7509,40 @@ fn banners_available() -> bool {
     })
 }
 
+/// A desktop notification's body as its server reads it. A server with the
+/// body-markup capability parses the body as markup (<b>, <a>, <img>), so
+/// message text from other people is XML-escaped for it (security review
+/// H-05: a typed "<img src=...>" stays text); a server without it shows the
+/// body as is, so it gets the text unchanged.
+fn notify_body(text: &str) -> String {
+    static MARKUP: OnceLock<bool> = OnceLock::new();
+    let markup = *MARKUP.get_or_init(|| {
+        // Unknown (no answer): escape, the safe side.
+        notify_rust::get_capabilities()
+            .map(|caps| caps.iter().any(|c| c == "body-markup"))
+            .unwrap_or(true)
+    });
+    notify_body_for(text, markup)
+}
+
+fn notify_body_for(text: &str, markup: bool) -> String {
+    if !markup {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// Someone's short name for group chat banners (Teams' rule,
 /// api::directory::short_name), from their profile, remembered.
 async fn sender_short_name(mri: &str, display: &str) -> String {
@@ -20251,7 +20285,7 @@ impl qobject::Backend {
             let shown = notify_rust::Notification::new()
                 .appname("OST")
                 .summary(&title)
-                .body(&body)
+                .body(&notify_body(&body))
                 .icon("io.github.RandyNorthrup.ost")
                 .action("default", &tr("Open"))
                 .hint(notify_rust::Hint::Category("im.received".into()))
@@ -20575,7 +20609,7 @@ impl qobject::Backend {
             let shown = notify_rust::Notification::new()
                 .appname("OST")
                 .summary(&title)
-                .body(&body)
+                .body(&notify_body(&body))
                 .icon("io.github.RandyNorthrup.ost")
                 .action("join", &tr("Join"))
                 .action(second.0, &second.1)
@@ -27353,7 +27387,7 @@ impl qobject::Backend {
                         let shown = notify_rust::Notification::new()
                             .appname("OST")
                             .summary(&title)
-                            .body(&text)
+                            .body(&notify_body(&text))
                             .icon("io.github.RandyNorthrup.ost")
                             .action("default", &tr("Open"))
                             .show();
@@ -35232,7 +35266,7 @@ impl qobject::Backend {
             let _ = notify_rust::Notification::new()
                 .appname("OST")
                 .summary(&tr("This is a test notification"))
-                .body(&body)
+                .body(&notify_body(&body))
                 .icon("io.github.RandyNorthrup.ost")
                 .hint(notify_rust::Hint::Category("im.received".into()))
                 .hint(notify_rust::Hint::SuppressSound(silent))
@@ -37566,6 +37600,23 @@ mod presence_watch_tests {
             refreshed_presences(people, same.iter().map(|(m, a)| (*m, *a))),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod notify_body_tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_tag_stays_text_where_the_server_reads_markup() {
+        let typed = r#"<img src="https://example.invalid/x"> & <b>hi</b> it's"#;
+        assert_eq!(
+            notify_body_for(typed, true),
+            "&lt;img src=&quot;https://example.invalid/x&quot;&gt; &amp; &lt;b&gt;hi&lt;/b&gt; it&#39;s"
+        );
+        // A server without body-markup shows the body as is.
+        assert_eq!(notify_body_for(typed, false), typed);
+        assert_eq!(notify_body_for("Ana\nHello", true), "Ana\nHello");
     }
 }
 

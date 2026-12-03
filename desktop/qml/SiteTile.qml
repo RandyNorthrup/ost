@@ -11,6 +11,7 @@ Rectangle {
     color: tint || theme.hc("#7a7574", "#000000")
     Text {
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: parent.acronym
         color: theme.onFill(hcFill1, "white")
         font.family: theme.font; font.pixelSize: Math.round(parent.size * 0.4); font.weight: Font.DemiBold

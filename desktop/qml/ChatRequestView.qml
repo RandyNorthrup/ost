@@ -82,6 +82,7 @@ Rectangle {
             Text {
                 width: Math.min(parent.width - 48, 800); anchors.horizontalCenter: parent.horizontalCenter
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.groupRequest ? qsTr("%1 added you to a group chat").arg(root.personName)
                     : root.personMail
                     ? qsTr("%1 (%2) wants to chat with you", "messaging:k8i85rtfs").arg(root.personName).arg(root.personMail)
@@ -195,6 +196,7 @@ Rectangle {
             width: parent.width - barButtons.width - 16
             Text {
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.groupRequest ? qsTr("%1 added you to a group chat").arg(root.personName) : qsTr("%1 wants to chat with you", "messaging:k8zm4zvb2").arg(root.personName)
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -241,6 +243,7 @@ Rectangle {
         Text {
             id: label
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: btn.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(btn, theme.text)

@@ -130,6 +130,7 @@ Rectangle {
         }
         Text {
             x: 15.96; y: pad.at(37.7, 1); width: pad.width - 32; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.remote.roomName || ""
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
@@ -183,6 +184,7 @@ Rectangle {
                             Text {
                                 id: liText
                                 x: 6; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: root.layoutName(li.modelData)
                                 font.family: theme.font; font.pixelSize: 14
                                 color: root.inkSoft
@@ -260,6 +262,7 @@ Rectangle {
             id: labelText
             x: 10; y: 46.33 + 5.67; width: 76
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: rc.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight

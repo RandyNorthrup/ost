@@ -134,7 +134,7 @@ Item {
                 x: 30; y: 4
                 width: Math.max(16, pinCount.implicitWidth + 8); height: 16; radius: 8
                 color: theme.hc("#D13438", "#FFFFFF")
-                Text { id: pinCount; anchors.centerIn: parent; text: pinTile.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(pinBadge, "#FFFFFF") }
+                Text { id: pinCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: pinTile.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(pinBadge, "#FFFFFF") }
             }
             HoverHandler { id: pinHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pinTile.isOpen ? flyout.close() : root.showOrg(pinTile.modelData) }
@@ -152,7 +152,7 @@ Item {
                 z: 20
                 width: pinTip.implicitWidth + 22; height: 26; radius: 4
                 color: theme.menu; border.color: theme.divider; border.width: 0.67
-                Text { id: pinTip; anchors.centerIn: parent; text: pinTile.tip; color: theme.text; font.family: theme.font; font.pixelSize: 12 }
+                Text { id: pinTip; anchors.centerIn: parent; textFormat: Text.PlainText; text: pinTile.tip; color: theme.text; font.family: theme.font; font.pixelSize: 12 }
             }
         }
     }
@@ -173,7 +173,7 @@ Item {
             x: 26; y: 0
             width: Math.max(16, countText.implicitWidth + 8); height: 16; radius: 8
             color: theme.hc("#D13438", "#FFFFFF")
-            Text { id: countText; anchors.centerIn: parent; text: root.missed; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(countBadge, "#FFFFFF") }
+            Text { id: countText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.missed; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(countBadge, "#FFFFFF") }
         }
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.open ? (flyout.close(), simpleFlyout.close()) : root.show() }
@@ -269,10 +269,10 @@ Item {
                             x: 36; y: 14
                             width: Math.max(16, saCount.implicitWidth + 8); height: 16; radius: 8
                             color: theme.hc("#D13438", "#FFFFFF")
-                            Text { id: saCount; anchors.centerIn: parent; text: sa.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(saBadge, "#FFFFFF") }
+                            Text { id: saCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: sa.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(saBadge, "#FFFFFF") }
                         }
-                        Text { x: 64; y: 17; width: 150; elide: Text.ElideRight; text: sa.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 64; y: 35; width: 150; elide: Text.ElideRight; text: sa.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        Text { x: 64; y: 17; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: sa.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        Text { x: 64; y: 35; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: sa.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         Rectangle {
                             id: switchBtn
                             x: 222; y: 21; width: 56; height: 30; radius: 4
@@ -303,7 +303,7 @@ Item {
                                 color: theme.pick("#EBEBFF", "#2F2F4A", "#000000")
                                 FluentIcon { anchors.centerIn: parent; name: kindRow.modelData.icon; size: 14; color: theme.brand }
                             }
-                            Text { x: 47; anchors.verticalCenter: parent.verticalCenter; text: kindRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(kindRow, theme.text) }
+                            Text { x: 47; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: kindRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(kindRow, theme.text) }
                             HoverHandler { id: krh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
                             Accessible.role: Accessible.Button
@@ -377,10 +377,10 @@ Item {
                     x: 36; y: 16
                     width: Math.max(16, orgCount.implicitWidth + 8); height: 16; radius: 8
                     color: theme.hc("#D13438", "#FFFFFF")
-                    Text { id: orgCount; anchors.centerIn: parent; text: orgBadge.parent.t.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(orgBadge, "#FFFFFF") }
+                    Text { id: orgCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: orgBadge.parent.t.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(orgBadge, "#FFFFFF") }
                 }
-                Text { x: 60; y: 16; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: parent.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
-                Text { x: 60; y: 36; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: parent.t.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { x: 60; y: 16; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
+                Text { x: 60; y: 36; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.t.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 HubIconButton {
                     id: tenantSettings
                     x: 338.67; y: 24.67
@@ -403,7 +403,7 @@ Item {
                         width: pillText.implicitWidth + 17.33; height: 24; radius: 12
                         color: on ? theme.pick("#4F52B2", "#4F52B2", "#1AEBFF") : pillHover.hovered ? theme.menuHover : "transparent"
                         border.width: 0.67; border.color: on ? "transparent" : theme.stroke
-                        Text { id: pillText; anchors.centerIn: parent; text: pillBox.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pillBox, pillBox.on ? "#FFFFFF" : theme.text) }
+                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: pillBox.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pillBox, pillBox.on ? "#FFFFFF" : theme.text) }
                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.pill = pillBox.on ? "" : pillBox.modelData.key }
                         Accessible.role: Accessible.Button
@@ -448,10 +448,10 @@ Item {
                             x: 40.4; y: 4
                             width: Math.max(16, acctCount.implicitWidth + 8); height: 16; radius: 8
                             color: theme.hc("#D13438", "#FFFFFF")
-                            Text { id: acctCount; anchors.centerIn: parent; text: acct.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(acctBadge, "#FFFFFF") }
+                            Text { id: acctCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: acct.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(acctBadge, "#FFFFFF") }
                         }
-                        Text { x: 66; y: 4; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 66; y: 24; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: acct.modelData.upn; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        Text { x: 66; y: 4; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        Text { x: 66; y: 24; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.upn; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         TapHandler {
                             onTapped: {
                                 const l = root.collapsed.filter(p => p !== acct.modelData.profile)
@@ -617,7 +617,7 @@ Item {
                             initialsText: name.charAt(0).toUpperCase()
                             colorful: true; square: true; squareRadius: 2
                         }
-                        Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: theme.font; font.pixelSize: 14; color: orgHover.hovered ? theme.brand : theme.textStrong }
+                        Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: theme.font; font.pixelSize: 14; color: orgHover.hovered ? theme.brand : theme.textStrong }
                         FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: orgHover.hovered ? theme.brand : theme.textStrong }
                         HoverHandler { id: orgHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: switchMenu.opened ? switchMenu.close() : switchMenu.open() }
@@ -688,7 +688,7 @@ Item {
             name: mr.icon.length > 0 ? mr.icon : "checkmark-20"
             color: mr.ink
         }
-        Text { x: mr.icon.length > 0 ? 38.67 : 40.67; width: parent.width - x - (mr.submenu ? 36 : 12); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: mr.label; font.family: theme.font; font.pixelSize: 14; color: mr.ink }
+        Text { x: mr.icon.length > 0 ? 38.67 : 40.67; width: parent.width - x - (mr.submenu ? 36 : 12); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: mr.label; font.family: theme.font; font.pixelSize: 14; color: mr.ink }
         FluentIcon { visible: mr.submenu; x: parent.width - 28; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: theme.onFill(mr, theme.textStrong) }
         HoverHandler { id: mrHover; cursorShape: mr.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !mr.disabled; onTapped: mr.clicked() }
@@ -734,7 +734,7 @@ Item {
                 visible: en.entry.kind === "activity"
                 x: 17; y: 17; width: 18; height: 18; radius: 9
                 color: theme.surface; border.width: 0.67; border.color: theme.surface
-                Text { visible: !!en.entry.emoji; anchors.centerIn: parent; text: en.entry.emoji || ""; font.pixelSize: 12 }
+                Text { visible: !!en.entry.emoji; anchors.centerIn: parent; textFormat: Text.PlainText; text: en.entry.emoji || ""; font.pixelSize: 12 }
                 FluentIcon {
                     visible: !en.entry.emoji
                     anchors.centerIn: parent; size: 16
@@ -750,6 +750,7 @@ Item {
             spacing: en.call ? 10 : 2
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: en.entry.title || ""
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; font.weight: en.entry.unread ? Font.Bold : Font.Normal
@@ -759,6 +760,7 @@ Item {
             Text {
                 visible: !en.call && !!en.entry.subtitle
                 width: parent.width
+                textFormat: Text.PlainText
                 text: en.entry.subtitle || ""
                 wrapMode: Text.Wrap; maximumLineCount: en.entry.kind === "chat" ? 2 : 1; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 12
@@ -778,7 +780,7 @@ Item {
                         width: 65; height: 24; radius: 4
                         color: cbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
                         border.width: 0.67; border.color: theme.stroke
-                        Text { anchors.centerIn: parent; text: callButton.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(callButton, theme.text) }
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: callButton.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(callButton, theme.text) }
                         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: callButton.index === 0 ? en.callBack() : en.chatWith() }
                         Accessible.role: Accessible.Button
@@ -790,6 +792,7 @@ Item {
         Text {
             id: timeText
             anchors.right: parent.right; anchors.rightMargin: 8; y: 8
+            textFormat: Text.PlainText
             text: root.when(en.entry.time)
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: theme.textSecondary

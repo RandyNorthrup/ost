@@ -93,6 +93,7 @@ Popup {
         Text {
             x: 52; y: 14; height: 20; width: parent.width - 64
             verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.person ? root.person.name || "" : ""
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.text
@@ -107,9 +108,9 @@ Popup {
         Rectangle { width: 6; height: parent.height; color: theme.brandFill }
         Column {
             x: 18; y: 8
-            Text { width: 500; elide: Text.ElideRight; height: 20; verticalAlignment: Text.AlignVCenter; text: root.meeting.title || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; text: root.meeting.start || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; text: root.meeting.organizer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+            Text { width: 500; elide: Text.ElideRight; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.title || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.start || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.organizer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
         }
     }
     // Sending failed: Teams says so under the card.
@@ -139,7 +140,7 @@ Popup {
         }
         Rectangle { visible: why.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
     }
-    Text { x: 24.67; y: root.counterTop; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("%1/%2 maximum characters").arg(why.length).arg(250); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+    Text { x: 24.67; y: root.counterTop; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.length).arg(250); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
     Text { visible: !root.personMode; x: 24.67; y: root.counterTop + 36; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Report participants (optional)"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
     // The participant picker.
     Rectangle {
@@ -165,7 +166,7 @@ Popup {
                         x: 1.67; anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
                         Avatar { size: 16; name: modelData.name; photoId: modelData.id || "" }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.textStrong) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.textStrong) }
                     }
                     TapHandler { onTapped: root.chosen = root.chosen.filter(p => p.id !== modelData.id) }
                     Accessible.role: Accessible.Button
@@ -210,7 +211,7 @@ Popup {
                             required property var modelData
                             width: col.width; height: 32; radius: 4
                             color: oh.hovered ? theme.menuHover : "transparent"
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: opt.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, theme.text) }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, theme.text) }
                             HoverHandler { id: oh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { root.chosen = root.chosen.concat([opt.modelData]); search.text = ""; list.close() } }
                             Accessible.role: Accessible.ListItem

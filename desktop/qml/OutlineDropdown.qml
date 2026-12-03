@@ -58,6 +58,7 @@ Item {
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 52; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.options.length && root.current >= 0 ? (root.options[root.current].display || root.options[root.current].label) : root.placeholder
             font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, !root.enabled ? theme.disabled : root.current >= 0 ? theme.text : theme.textSecondary)
         }
@@ -112,8 +113,8 @@ Item {
                 Column {
                     id: optCol
                     x: 30; width: opt.width - 38; anchors.verticalCenter: parent.verticalCenter
-                    Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, opt.usable ? theme.text : theme.disabled) }
-                    Text { visible: !!opt.modelData.sublabel; width: parent.width; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; text: opt.modelData.sublabel || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(opt, theme.textSecondary) }
+                    Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, opt.usable ? theme.text : theme.disabled) }
+                    Text { visible: !!opt.modelData.sublabel; width: parent.width; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: opt.modelData.sublabel || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(opt, theme.textSecondary) }
                 }
                 HoverHandler { id: optHover; cursorShape: opt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: opt.usable; onTapped: { root.picked(opt.index); list.close() } }

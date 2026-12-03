@@ -87,6 +87,7 @@ Popup {
         border.color: cb.enabled ? theme.stroke : theme.divider; border.width: 0.67
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: cb.text
             font.family: theme.font; font.pixelSize: 14
             color: theme.onFill(cb, cb.enabled ? theme.text : theme.disabled)
@@ -211,7 +212,7 @@ Popup {
         Item {
             required property var modelData
             width: root.width; height: 36; y: modelData.y
-            Row36 { text: modelData.label }
+            Row36 { textFormat: Text.PlainText; text: modelData.label }
             Switch40 {
                 x: 519.33
                 label: modelData.label

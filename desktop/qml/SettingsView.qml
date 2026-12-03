@@ -354,13 +354,14 @@ Rectangle {
             id: textCol
             x: 44.7; y: 16.7; width: rc.textWidth
             Text {
+                textFormat: Text.PlainText
                 text: rc.title
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: theme.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
-            RecognitionSmall { width: parent.width; text: rc.about }
+            RecognitionSmall { width: parent.width; textFormat: Text.PlainText; text: rc.about }
             Item { visible: !!rc.consent; width: 1; height: 15 }
             RecognitionConsent { visible: !!rc.consent; width: parent.width; lead: rc.consent; privacyName: rc.privacyName }
             Item { visible: !!rc.badge; width: 1; height: 8 }
@@ -382,7 +383,7 @@ Rectangle {
                             delegate: Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 0.95; height: modelData[2]; radius: 0.48; color: theme.brandFill }
                         }
                     }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: rc.badge; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rc.badge; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 }
             }
         }
@@ -415,12 +416,13 @@ Rectangle {
             x: 44.7; y: textCol.y + textCol.height + 30; width: 484.3
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: rc.optInTitle
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: theme.text
             }
-            RecognitionSmall { width: parent.width; text: rc.optInAbout }
+            RecognitionSmall { width: parent.width; textFormat: Text.PlainText; text: rc.optInAbout }
             Item { width: 1; height: 15 }
             RecognitionConsent { width: parent.width; lead: rc.optInConsent; privacyName: rc.privacyName }
         }
@@ -437,6 +439,7 @@ Rectangle {
             visible: !!rc.rowLabel
             x: 44.7; y: textCol.y + textCol.height + 30
             Text {
+                textFormat: Text.PlainText
                 text: rc.rowLabel
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: theme.text
@@ -467,7 +470,7 @@ Rectangle {
         border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         FluentIcon { visible: !!ac.icon; x: 18.7; y: (ac.height - 20) / 2; name: ac.icon; size: 20; color: theme.text }
         Image { visible: !ac.icon; x: 18.7; y: (ac.height - 20) / 2; width: 20; height: 20; source: "../assets/logo.png"; sourceSize: Qt.size(40, 40); smooth: true }
-        Text { x: 56.7; y: 20.7; text: ac.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { x: 56.7; y: 20.7; textFormat: Text.PlainText; text: ac.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
         Column { id: acCol; x: 56.7; y: 40.7; width: ac.width - 113.4 }
         Accessible.role: Accessible.Grouping
         Accessible.name: title
@@ -479,7 +482,7 @@ Rectangle {
         property bool external: true
         signal activated()
         height: 16.1; spacing: 8
-        Text { anchors.verticalCenter: parent.verticalCenter; text: al.label; font.family: theme.font; font.pixelSize: 14; color: alHover.hovered ? theme.brandHover : theme.brandForeground1; font.underline: alHover.hovered }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: al.label; font.family: theme.font; font.pixelSize: 14; color: alHover.hovered ? theme.brandHover : theme.brandForeground1; font.underline: alHover.hovered }
         FluentIcon { visible: al.external; anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 16; color: theme.brandForeground1 }
         HoverHandler { id: alHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { if (al.url) backend.openExternal(al.url); else al.activated() } }
@@ -558,6 +561,7 @@ Rectangle {
             FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: theme.onFill(ni, ni.sel ? theme.brand : theme.textStrong) }
             Text {
                 x: 49.7; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: ni.def.label
                 font.family: theme.font; font.pixelSize: 14
                 font.weight: nh.hovered && !ni.sel ? Font.DemiBold : Font.Normal
@@ -628,6 +632,7 @@ Rectangle {
                     }
                     Text {
                         x: 42; width: 288; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: hitRow.modelData.label
                         elide: Text.ElideRight; maximumLineCount: 1
                         font.family: theme.font; font.pixelSize: 14
@@ -676,6 +681,7 @@ Rectangle {
             x: 20; y: 17.6; spacing: 8
             Text {
                 visible: !!root.subPage
+                textFormat: Text.PlainText
                 text: (root.pages.find(p => p.key === root.page) || {}).label || ""
                 font.family: theme.font; font.pixelSize: 18; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
                 color: crumbHover.hovered ? theme.text : theme.textStrong
@@ -699,6 +705,7 @@ Rectangle {
             }
             FluentIcon { visible: root.attendantSub; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.textStrong }
             Text {
+                textFormat: Text.PlainText
                 text: root.subPage === "attendantGreeting" ? qsTr("Voice and greeting") : root.subPage === "attendantInstructions" ? qsTr("Custom instructions") : root.subPage === "attendantHours" ? qsTr("Follow-ups") : root.subPage === "channelNotifs" ? qsTr("Manage") : root.subPage === "attendant" ? qsTr("Intelligent call delegation") : root.subPage === "callGroup" ? qsTr("Call group") : root.subPage === "delegates" ? qsTr("Manage delegates") : root.subPage === "oof" ? qsTr("Out of office") : root.subPage === "priority" ? qsTr("Manage priority access") : root.subPage === "blocked" ? qsTr("Manage blocked people") : root.subPage === "spellcheck" ? qsTr("Manage spellcheck languages") : root.subPage === "status" ? qsTr("Manage status notifications") : root.subPage === "connected" ? qsTr("Manage devices") : root.subPage === "stationary" ? qsTr("Stationary device location") : root.subPage === "ddv" ? qsTr("Diagnostic data viewer") : root.subPage === "interpreters" ? qsTr("Manage interpreters") : root.subPage === "findMe" ? qsTr("Manage how people can find you") : root.subPage === "profile" ? qsTr("Your profile") : root.subPage === "tflBlocked" ? qsTr("Blocked users") : root.subPage === "tflSync" ? qsTr("Synced contacts") : root.page === "about" ? qsTr("About OST") : (root.pages.find(p => p.key === root.page) || {}).label || ""
                 font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
                 color: theme.text
@@ -809,7 +816,7 @@ Rectangle {
                             required property var modelData
                             spacing: 4
                             Image { width: 148; height: 88; source: "../assets/settings/new-chat-" + modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
-                            Text { width: 146.7; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Text { width: 146.7; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         }
                     }
                 }
@@ -832,7 +839,7 @@ Rectangle {
                             if (modelData.key === "content") { backend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
                             else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
                         }
-                        Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Repeater {
                             model: [false, true]
                             Item {
@@ -974,7 +981,7 @@ Rectangle {
                 visible: root.page === "general" && !root.subPage
                 icon: "globe-20"; title: qsTr("Time zone")
                 subtitle: qsTr("You can adjust the time zone from your OS settings.")
-                SettingsParts.SubHeading { text: qsTr("Current time zone: %1").arg(backend.timeZoneName()) }
+                SettingsParts.SubHeading { textFormat: Text.PlainText; text: qsTr("Current time zone: %1").arg(backend.timeZoneName()) }
                 // Teams' "Manage Windows settings": the desktop's own date
                 // and time settings (KDE or GNOME).
                 SettingsParts.Link {
@@ -1076,7 +1083,7 @@ Rectangle {
                                 id: chipRow
                                 x: 12; anchors.verticalCenter: parent.verticalCenter
                                 spacing: 4
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: translationCard.nameOf(chip.modelData); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(chip, theme.text) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: translationCard.nameOf(chip.modelData); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(chip, theme.text) }
                                 FluentIcon { visible: chip.removable; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 20; color: theme.onFill(chip, theme.text) }
                             }
                             HoverHandler { id: chipHover; enabled: chip.removable; cursorShape: Qt.PointingHandCursor }
@@ -1234,8 +1241,8 @@ Rectangle {
                 Row {
                     visible: !!storageCard.st.total
                     spacing: 4; height: 33
-                    Text { anchors.baseline: ofText.baseline; text: storageCard.used; font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: theme.text }
-                    Text { id: ofText; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; text: qsTr("of %1 GB (%2%)").arg(Math.round(storageCard.st.total / storageCard.gb)).arg(Math.max(storageCard.st.used > 0 ? 1 : 0, Math.round(100 * storageCard.st.used / storageCard.st.total))); font.family: theme.font; font.pixelSize: 16; color: theme.text }
+                    Text { anchors.baseline: ofText.baseline; textFormat: Text.PlainText; text: storageCard.used; font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: theme.text }
+                    Text { id: ofText; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; textFormat: Text.PlainText; text: qsTr("of %1 GB (%2%)").arg(Math.round(storageCard.st.total / storageCard.gb)).arg(Math.max(storageCard.st.used > 0 ? 1 : 0, Math.round(100 * storageCard.st.used / storageCard.st.total))); font.family: theme.font; font.pixelSize: 16; color: theme.text }
                 }
                 Rectangle {
                     visible: !!storageCard.st.total
@@ -1299,7 +1306,7 @@ Rectangle {
                         required property string modelData
                         required property int index
                         width: 360; height: 40
-                        Text { y: 9.6; text: spellManage.nameOf(langRow.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { y: 9.6; textFormat: Text.PlainText; text: spellManage.nameOf(langRow.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: hcFill1
                             visible: spellManage.st.languages.length > 1
@@ -1754,7 +1761,7 @@ Rectangle {
                         // dropdown's top and 6.6 in.
                         readonly property real trailingGap: 38.7
                         width: parent.width; height: 68.7
-                        Text { x: 6.6; y: 5; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
+                        Text { x: 6.6; y: 5; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
                         OutlineDropdown {
                             anchors.right: parent.right; anchors.rightMargin: 28; y: 0
                             width: 249.3; height: 30
@@ -1830,7 +1837,7 @@ Rectangle {
                         // Teams: the label 5 under the dropdown's top; rows 68.7
                         // apart, the two-line one 80.3.
                         width: parent.width; height: mcRow.modelData.key.indexOf("Tentative") > 0 && !mcRow.modelData.also ? 80.3 : 68.7
-                        Text { id: mcLabel; y: 5; width: parent.width - 249.3 - 40; wrapMode: Text.Wrap; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { id: mcLabel; y: 5; width: parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
                             anchors.right: parent.right; anchors.rightMargin: 28; y: 0
                             width: 249.3; height: mcRow.modelData.key.indexOf("Tentative") > 0 && !mcRow.modelData.also ? 50 : 30
@@ -1904,7 +1911,7 @@ Rectangle {
                                 width: parent.width; height: 44
                                 FluentIcon { y: 12; size: 20; name: tnTeam.open ? "chevron-down-20" : "chevron-right-20"; color: theme.text }
                                 Avatar { x: 28; y: 12; size: 20; square: true; name: tnTeam.modelData.name; initialsText: tnTeam.modelData.name.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase(); photoId: "team:" + tnTeam.modelData.id }
-                                Text { x: 52; y: 12; width: parent.width - 52; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: tnTeam.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { x: 52; y: 12; width: parent.width - 52; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnTeam.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { const c = Object.assign({}, chanNotifs.collapsed); c[tnTeam.modelData.id] = tnTeam.open; chanNotifs.collapsed = c } }
                                 Accessible.role: Accessible.Button
@@ -1917,7 +1924,7 @@ Rectangle {
                                     required property var modelData
                                     property string mode: modelData.notify || "mentions"
                                     width: tnTeam.width; height: 47.33
-                                    Text { y: 13.7; width: 326.7; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { y: 13.7; width: 326.7; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                     OutlineDropdown {
                                         x: 350.6; y: 8; width: 294; height: 31.3
                                         options: chanNotifs.modes.map(m => ({ label: m.label, sublabel: m.hint }))
@@ -1975,7 +1982,7 @@ Rectangle {
                                         width: matches.width - 8; height: 44; radius: 4
                                         color: pHover.hovered ? theme.menuHover : "transparent"
                                         Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name || ""; photoId: parent.modelData.id || "" }
-                                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
+                                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
                                         HoverHandler { id: pHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: { backend.channelAction("notify-on", "", "", JSON.stringify({ mri: Mri.work(parent.modelData.id) })); addPeople.text = ""; matches.close() } }
                                         Accessible.role: Accessible.Button
@@ -2006,7 +2013,7 @@ Rectangle {
                         width: Math.min(parent.width, 372); height: 48
                         readonly property string name: statusNotif.names[modelData.mri] || modelData.email || modelData.mri
                         Avatar { anchors.verticalCenter: parent.verticalCenter; size: 32; name: tagRow.name; photoId: tagRow.modelData.mri.replace(/^8:orgid:/, "") }
-                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 88; elide: Text.ElideRight; text: tagRow.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 88; elide: Text.ElideRight; textFormat: Text.PlainText; text: tagRow.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: hcFill3
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -2053,7 +2060,7 @@ Rectangle {
                         required property var modelData
                         readonly property real trailingGap: 38.7
                         width: parent.width; height: 68.7
-                        Text { y: 5; width: parent.width - 249.3 - 40; elide: Text.ElideRight; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { y: 5; width: parent.width - 249.3 - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         OutlineDropdown {
                             anchors.right: parent.right; anchors.rightMargin: 28; y: 0
                             width: 249.3; height: 30
@@ -2097,7 +2104,7 @@ Rectangle {
                             Item {
                                 width: parent.width; height: 65.3
                                 Image { x: 18.6; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: appItem.modelData.icon || ""; sourceSize: Qt.size(36, 36) }
-                                Text { x: 54.6; anchors.verticalCenter: parent.verticalCenter; text: appItem.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { x: 54.6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appItem.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                 SettingsParts.Toggle {
                                     anchors.right: parent.right; anchors.rightMargin: 48.6; anchors.verticalCenter: parent.verticalCenter
                                     on: appItem.on
@@ -2121,7 +2128,7 @@ Rectangle {
                                     id: appRow
                                     required property var modelData
                                     width: appItem.width; height: 68.7
-                                    Text { x: 56.3; y: 24.3; width: parent.width - 56.3 - 249 - 70; elide: Text.ElideRight; text: appRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appItem.on ? theme.text : theme.disabled }
+                                    Text { x: 56.3; y: 24.3; width: parent.width - 56.3 - 249 - 70; elide: Text.ElideRight; textFormat: Text.PlainText; text: appRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appItem.on ? theme.text : theme.disabled }
                                     OutlineDropdown {
                                         anchors.right: parent.right; anchors.rightMargin: 57.9; y: 19.3
                                         width: 248.7; height: 30
@@ -2238,7 +2245,7 @@ Rectangle {
                                                 width: prioMatches.width - 8; height: 44; radius: 4
                                                 color: ppHover.hovered ? theme.menuHover : "transparent"
                                                 Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name || ""; photoId: parent.modelData.id || "" }
-                                                Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
+                                                Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
                                                 HoverHandler { id: ppHover; cursorShape: Qt.PointingHandCursor }
                                                 TapHandler { onTapped: { backend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: Mri.work(parent.modelData.id) })); prioField.text = ""; prioMatches.close() } }
                                                 Accessible.role: Accessible.Button
@@ -2259,7 +2266,7 @@ Rectangle {
                             width: Math.min(listCol.width, 560); height: 48
                             readonly property string name: peopleLists.names[modelData] || ""
                             Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: plRow.name || "?"; photoId: plRow.modelData.replace(/^8:orgid:/, "") }
-                            Text { x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 170; elide: Text.ElideRight; text: plRow.name || plRow.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 170; elide: Text.ElideRight; textFormat: Text.PlainText; text: plRow.name || plRow.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                             SettingsParts.Button {
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 label: peopleLists.list === "blocked" ? qsTr("Unblock") : qsTr("Remove")
@@ -2292,8 +2299,8 @@ Rectangle {
                 Avatar { x: 10.7; y: 10.7; size: 56; name: backend.userName || "?"; photoId: "me"; presence: titleBar.presence }
                 Column {
                     x: 76.7; y: 20.7
-                    Text { text: backend.userName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                    Text { text: backend.userMail; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { textFormat: Text.PlainText; text: backend.userName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: backend.userMail; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 }
                 Rectangle {
                     id: refreshBtn
@@ -2337,7 +2344,7 @@ Rectangle {
                     color: theme.pick("#FAFAFA", "#242424", "#000000")
                     Rectangle { x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5; color: theme.brand }
                     // A personal account is listed under "Personal" (Teams).
-                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: backend.personalAccount ? qsTr("Personal") : backend.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: backend.personalAccount ? qsTr("Personal") : backend.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: backend.personalAccount ? qsTr("Personal") : backend.orgName
                 }
@@ -2406,7 +2413,7 @@ Rectangle {
                 readonly property bool stationary: detection && flag("places", "adlWiredCheckout", true)
                 readonly property string outlookUrl: { if (!shown) return ""; const v = backend.ecsSetting("presence", "outlookLocationSettingUrl"); return v ? JSON.parse(v) : "" }
                 readonly property bool outlookLink: shown && backend.ecsSetting("presence", "enableWorkLocationSettingsLink") === "true" && outlookUrl.length > 0
-                function link(href, label) { return "<a href=\"" + href + "\" style=\"color:" + theme.brandLink + ";text-decoration:none\">" + label + "</a>" }
+                function link(href, label) { return "<a href=\"" + theme.esc(href) + "\" style=\"color:" + theme.brandLink + ";text-decoration:none\">" + label + "</a>" }
                 readonly property string outlookNote: qsTr("Your work location will be shared with Places and Outlook. Manage more preferences in Outlook.") + " " + link(outlookUrl, qsTr("Open Outlook work hours and location settings"))
                 // Teams' convertAutoUpdateLocationPreferenceToBool: set, or
                 // for an unset preference the policy's default (with the
@@ -3009,7 +3016,7 @@ Rectangle {
                     required property var modelData
                     width: parent.width; height: 40
                     FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 20; color: theme.text }
-                    Text { x: 54; anchors.verticalCenter: parent.verticalCenter; text: modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 54; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     OutlineDropdown {
                         x: Math.max(300, Math.min(502, parent.width - width - 8)); anchors.verticalCenter: parent.verticalCenter
                         width: 172; height: 32; filled: true
@@ -3071,7 +3078,7 @@ Rectangle {
                     required property var modelData
                     width: parent.width; height: 48
                     Avatar { x: 0; anchors.verticalCenter: parent.verticalCenter; size: 32; name: modelData.name || modelData.mri }
-                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; text: modelData.name || modelData.mri; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name || modelData.mri; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     SettingsParts.Button {
                         x: Math.min(parent.width, 700) - width; anchors.verticalCenter: parent.verticalCenter
                         label: qsTr("Unblock")
@@ -3286,7 +3293,7 @@ Rectangle {
                         width: 600; height: 48
                         readonly property string name: interpretersPage.names[modelData] || ""
                         Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: irow.name || "?"; photoId: irow.modelData.replace(/^8:orgid:/, "") }
-                        Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 100; elide: Text.ElideRight; text: irow.name || irow.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: irow.name || irow.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: irm
                             anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
@@ -3920,7 +3927,7 @@ Rectangle {
                             Column {
                                 width: parent.width
                                 Text {
-                                    width: Math.min(parent.width, 550); text: btRow.modelData.deviceName; elide: Text.ElideRight
+                                    width: Math.min(parent.width, 550); textFormat: Text.PlainText; text: btRow.modelData.deviceName; elide: Text.ElideRight
                                     font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
                                     color: theme.onFill(btRow, theme.text)
                                 }
@@ -4325,7 +4332,7 @@ Rectangle {
                         required property var modelData
                         required property int index
                         width: parent.width
-                        SettingsParts.SubHeading { text: toneRow.modelData.label; gapAbove: toneRow.index === 0 ? 32 : 15.7 }
+                        SettingsParts.SubHeading { textFormat: Text.PlainText; text: toneRow.modelData.label; gapAbove: toneRow.index === 0 ? 32 : 15.7 }
                         SettingsParts.Gap { size: 10.6 }
                         Row {
                             spacing: 10.7
@@ -4989,7 +4996,7 @@ Rectangle {
                                                 name: pill.route ? "call-20" : "contact-card-20"; size: 16
                                                 color: theme.onFill(pill, pill.route ? theme.brand : theme.pick("#341A51", "#C6B1DE", "#FFFFFF"))
                                             }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; text: pill.modelData.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; verticalAlignment: Text.AlignVCenter; color: theme.onFill(pill, theme.text) }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.modelData.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; verticalAlignment: Text.AlignVCenter; color: theme.onFill(pill, theme.text) }
                                         }
                                         // Selected with the text around it.
                                         Rectangle { anchors.fill: parent; radius: 4; visible: pill.picked; color: ciArea.selectionColor; opacity: 0.4 }
@@ -5057,7 +5064,7 @@ Rectangle {
                                         width: Math.max(96, pillText.implicitWidth + 24); height: 31.33; radius: height / 2
                                         color: on ? (pillHover.hovered ? theme.brandHover : theme.brandFill) : pillHover.hovered ? theme.menuHover : "transparent"
                                         border.color: on ? "transparent" : theme.stroke; border.width: 0.67
-                                        Text { id: pillText; anchors.centerIn: parent; text: pill.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.on ? "#FFFFFF" : theme.text) }
+                                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: pill.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.on ? "#FFFFFF" : theme.text) }
                                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: ciCard.tab = pill.modelData.key }
                                         Accessible.role: Accessible.Button
@@ -5127,6 +5134,7 @@ Rectangle {
                             spacing: 12
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: ciCard.tooLong ? qsTr("Length limit exceeded. %1/%2 characters.").arg(ciCard.length).arg(ciCard.maxLen) : qsTr("%1/%2 characters").arg(ciCard.length).arg(ciCard.maxLen)
                                 font.family: theme.font; font.pixelSize: 12; color: ciCard.tooLong ? theme.danger : theme.textSecondary
                             }
@@ -5196,7 +5204,7 @@ Rectangle {
                         width: parent.width
                         SettingsParts.Divider {}
                         SettingsParts.Gap { size: 25.3 }
-                        SettingsParts.SubHeading { text: modelData.label }
+                        SettingsParts.SubHeading { textFormat: Text.PlainText; text: modelData.label }
                         SettingsParts.Gap { size: 10.7 }
                         OutlineDropdown {
                             width: 293.3; height: 30
@@ -5241,7 +5249,7 @@ Rectangle {
                             spacing: 8
                             Item {
                                 width: parent.width; height: 36
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: dayCol.modelData.day; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dayCol.modelData.day; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                 Row {
                                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 16
@@ -5471,7 +5479,7 @@ Rectangle {
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
-                                Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; text: appRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                                Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: appRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                                 FluentIcon { x: 754; y: 22.6; size: 20; name: appRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: appPerms.open = appRow.expanded ? "" : appRow.modelData.id }
@@ -5490,8 +5498,8 @@ Rectangle {
                                         width: parent.width; height: 48
                                         FluentIcon { x: 0; y: 7.3; size: 20; name: permRow.glyph + "-20-filled"; color: theme.text }
                                         FluentIcon { x: 35; y: 7.3; size: 20; name: permRow.glyph + "-20"; color: theme.text }
-                                        Text { x: 70.7; y: 0; text: permRow.modelData.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                        Text { visible: !!permRow.modelData.subtitle; x: 70.7; y: 22.5; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                        Text { x: 70.7; y: 0; textFormat: Text.PlainText; text: permRow.modelData.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                        Text { visible: !!permRow.modelData.subtitle; x: 70.7; y: 22.5; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                                         SettingsParts.Toggle {
                                             x: 640.1; y: 9.3
                                                                     on: { appPerms.rev; return backend.appPermission(appRow.modelData.id, permRow.modelData.kind) }
@@ -5525,7 +5533,7 @@ Rectangle {
                 property string where: root.page === "files" ? backend.downloadLocation() : ""
                 Item {
                     width: parent.width; height: 47
-                    Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; text: downloads.where; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: downloads.where; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Rectangle {
                         id: hcFill8
                         anchors.right: parent.right; anchors.rightMargin: 28; y: -2
@@ -5635,6 +5643,7 @@ Rectangle {
                         visible: parent.u.state !== "checking"
                         width: parent.width; height: 18.7; verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: parent.u.state === "error" ? qsTr("Issue occurred while checking for updates.")
                             : parent.u.state === "available" ? qsTr("An update is available.")
                             : qsTr("You've got the latest version. %1").arg(parent.u.checkedAt ? qsTr("It was last checked on %1.").arg(backend.numericDate(new Date(parent.u.checkedAt).getTime())) : "").trim()
@@ -5660,6 +5669,7 @@ Rectangle {
                         Text {
                             id: ringLink
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: parent.parent.ring ? parent.parent.ring.text : ""
                             font.family: theme.font; font.pixelSize: 14; font.underline: aboutRingHover.hovered
                             color: aboutRingHover.hovered ? theme.brandHover : theme.brandForeground1
@@ -5743,7 +5753,7 @@ Rectangle {
         spacing: 2
         Item {
             width: 292; height: 32
-            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: group.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: group.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
             Accessible.role: Accessible.StaticText
             Accessible.name: group.label
         }
@@ -5756,7 +5766,7 @@ Rectangle {
                 color: bHover.hovered ? theme.menuHover : "transparent"
                 FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; visible: parent.modelData.id === group.chosen; name: "checkmark-16"; size: 16; color: theme.onFill(hcFill6, theme.text) }
                 FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: group.icon; size: 14; color: theme.onFill(hcFill6, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 62; elide: Text.ElideRight; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill6, theme.text) }
+                Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 62; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill6, theme.text) }
                 HoverHandler { id: bHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: group.picked(parent.modelData) }
                 Accessible.role: Accessible.ListItem
@@ -5813,8 +5823,8 @@ Rectangle {
         Avatar { x: 10.7; y: 10.7; size: 56; name: oac.modelData.name || oac.modelData.upn; photoId: oac.modelData.objectId || ""; presence: oac.modelData.availability || "" }
         Column {
             x: 76.7; y: 20.7
-            Text { text: oac.modelData.name || oac.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { text: oac.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+            Text { textFormat: Text.PlainText; text: oac.modelData.name || oac.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { textFormat: Text.PlainText; text: oac.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
         }
         Rectangle {
             id: oacManage
@@ -5836,7 +5846,7 @@ Rectangle {
         Rectangle {
             x: 0.67; y: 72.67; width: parent.width - 1.33; height: 47.3
             color: theme.pick("#FAFAFA", "#242424", "#000000")
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: oac.modelData.personal ? qsTr("Personal") : (oac.modelData.org || ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: oac.modelData.personal ? qsTr("Personal") : (oac.modelData.org || ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Accessible.role: Accessible.ListItem
             Accessible.name: oac.modelData.personal ? qsTr("Personal") : (oac.modelData.org || "")
         }
@@ -5896,7 +5906,7 @@ Rectangle {
             size: 32; name: mr.personName; photoId: mr.mri.replace(/^8:orgid:/, "")
             presence: { const n = backend.peoplePresenceJson ? JSON.parse(backend.peoplePresenceJson) : ({}); return n[mr.mri] || "" }
         }
-        Text { x: mrPic.x + 40; anchors.verticalCenter: parent.verticalCenter; text: mr.personName; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: mrPic.x + 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.personName; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         TapHandler { enabled: mr.expander; onTapped: mr.toggle() }
         DragHandler {
             id: mrDrag
@@ -6281,14 +6291,15 @@ Rectangle {
         }
         Column {
             x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 120
-            Text { width: parent.width; elide: Text.ElideRight; text: src.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; text: src.account; font.family: theme.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: theme.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         }
         FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: theme.textStrong }
         Text {
             id: actText
             visible: !src.mobile && !!src.action
             anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: src.action; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandForeground1
             font.underline: actHover.hovered
             HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }

@@ -210,7 +210,7 @@ Item {
             Row {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText
@@ -269,6 +269,7 @@ Item {
                     visible: !mt.nameless
                     anchors.verticalCenter: parent.verticalCenter
                     height: 16; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: mt.person.name || ""; color: theme.onFill(hcFill2, "white")
                     font.family: theme.font; font.pixelSize: 12
                 }

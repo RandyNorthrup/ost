@@ -65,6 +65,7 @@ Popup {
             id: titleText
             y: 0.6; width: parent.width
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: dlg.spec.title
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
@@ -96,6 +97,7 @@ Popup {
             Text {
                 id: checkText
                 x: 36; y: 6
+                textFormat: Text.PlainText
                 text: dlg.spec.check
                 font.family: theme.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -132,6 +134,7 @@ Popup {
         Text {
             id: btnText
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: btn.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text)

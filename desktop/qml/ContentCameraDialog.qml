@@ -258,6 +258,7 @@ Popup {
 
     Text {
         visible: false
+        textFormat: Text.PlainText
         text: root.announced
         Accessible.role: Accessible.AlertMessage
         Accessible.name: root.announced
@@ -275,6 +276,7 @@ Popup {
         Text {
             id: dbText
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: db.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: !db.usable ? theme.disabled : theme.onFill(db, theme.textOnBrand)
@@ -295,6 +297,7 @@ Popup {
         y: (parent ? parent.height : 0) + 4
         topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
         contentItem: Text {
+            textFormat: Text.PlainText
             text: tb.tipText
             width: Math.min(implicitWidth, 240 - 22)
             wrapMode: Text.Wrap
@@ -341,6 +344,7 @@ Popup {
         Text {
             x: 11; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 44; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: fd.label || fd.placeholder
             font.family: theme.font; font.pixelSize: 14
             color: !fd.usable ? theme.disabled : fd.label ? theme.text : theme.textSecondary
@@ -376,6 +380,7 @@ Popup {
                         Text {
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 16; elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: fo.modelData[1]
                             font.family: theme.font; font.pixelSize: 14
                             color: theme.onFill(fo, theme.text)
@@ -668,6 +673,7 @@ Popup {
             width: Math.min(implicitWidth, root.width - 2 * root.pad - 20)
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
             text: root.toastText
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 14; lineHeightMode: Text.FixedHeight

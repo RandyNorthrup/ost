@@ -37,6 +37,7 @@ Rectangle {
         Text {
             id: first
             width: parent.width; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: box.line
             font.family: theme.font; font.pixelSize: box.large ? 14 : 12; font.weight: Font.DemiBold
             lineHeight: box.large ? 19 : 16; lineHeightMode: Text.FixedHeight
@@ -45,6 +46,7 @@ Rectangle {
         Text {
             visible: !!box.workHours
             width: parent.width; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: box.workHours
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -59,7 +61,7 @@ Rectangle {
             visible: !!box.note
             width: parent.width; height: noteText.height + 8
             FluentIcon { x: 10.67; y: 8; name: "status-20"; size: 20; color: theme.textStrong }
-            Text { id: noteText; x: 42.67; y: 10; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: box.noteHtml || box.note; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { id: noteText; x: 42.67; y: 10; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: box.noteHtml || theme.esc(box.note); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         }
         Item {
             visible: box.workLocation === "Office" || box.workLocation === "Remote"
@@ -79,6 +81,7 @@ Rectangle {
         FluentIcon { x: 10.67; anchors.verticalCenter: parent.verticalCenter; name: "clock-20"; size: 20; color: theme.textStrong }
         Text {
             x: 42.67; width: parent.width - x - 10.67; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: box.localTime
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: theme.text

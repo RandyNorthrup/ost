@@ -56,6 +56,7 @@ Popup {
                 Text {
                     id: label
                     x: 28; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: parent.modelData.t
                     font.family: theme.font; font.pixelSize: 12
                     color: parent.on ? theme.text : theme.textSecondary

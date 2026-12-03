@@ -89,7 +89,7 @@ Item {
             x: 20; y: 167; width: parent.width - 40; height: 58; radius: theme.radius
             color: meh.hovered ? theme.rowHover : "transparent"
             Avatar { x: 12; y: 15; size: 28; name: backend.userName; photoId: backend.userMri; presence: window.myPresence || "" }
-            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; text: backend.userName; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(me, theme.text) }
+            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: backend.userName; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(me, theme.text) }
             Text { x: 48; y: 31; text: qsTr("Your profile"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(me, theme.textSecondary) }
             HoverHandler { id: meh; cursorShape: Qt.PointingHandCursor }
             // (Not when More options is what's pressed.)
@@ -209,8 +209,8 @@ Item {
                     Column {
                         x: 44; anchors.verticalCenter: parent.verticalCenter
                         width: table.nameW - 44 - 120
-                        Text { width: parent.width; elide: Text.ElideRight; text: crow.modelData.name || crow.modelData.email || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; text: root.statusOf(crow.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(crow, theme.textSecondary) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: crow.modelData.name || crow.modelData.email || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, theme.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.statusOf(crow.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(crow, theme.textSecondary) }
                     }
                     // Someone who isn't on Teams: Invite (Teams free's small
                     // secondary button with its person-add glyph; copies
@@ -264,6 +264,7 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, table.emailW - 50); elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: crow.modelData.email || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, table.link)
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.openExternal("mailto:" + crow.modelData.email) }
@@ -280,6 +281,7 @@ Item {
                     Text {
                         x: table.nameW + table.emailW + 14; anchors.verticalCenter: parent.verticalCenter
                         width: table.emailW - 20; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: crow.modelData.phone || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, theme.text)
                     }
                     HoverHandler { id: rh }
@@ -310,6 +312,7 @@ Item {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: parent.searching ? qsTr("No results found for '%1'").arg(root.keyword.trim())
                     : root.view === "active" ? qsTr("No active contacts at this time") : qsTr("Bring your contacts with you")
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
@@ -411,6 +414,7 @@ Item {
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                         Avatar { x: 6; y: 7; size: 32; name: brow.modelData.name || "?"; photoId: brow.modelData.mri; presence: "Blocked" }
                         Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52 - 210; elide: Text.ElideRight
+                               textFormat: Text.PlainText
                                text: brow.modelData.name || brow.modelData.mri; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Row {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 6
@@ -489,7 +493,7 @@ Item {
         color: selected ? theme.hc(theme.surface, theme.hcHighlight) : nh.hovered ? theme.rowHover : "transparent"
         border.width: selected ? 1 : 0; border.color: theme.stroke
         FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: nr.icon; size: 20; color: theme.onFill(nr, nr.selected ? theme.brand : theme.textStrong) }
-        Text { x: 46; anchors.verticalCenter: parent.verticalCenter; text: nr.label; font.family: theme.font; font.pixelSize: 14
+        Text { x: 46; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nr.label; font.family: theme.font; font.pixelSize: 14
                font.weight: nr.selected ? Font.DemiBold : Font.Normal; color: theme.onFill(nr, theme.text) }
         HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nr.clicked() }
@@ -520,7 +524,7 @@ Item {
         width: 96; height: 32; radius: 4
         color: dbh.hovered ? theme.rowHover : theme.surface
         border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        Text { anchors.centerIn: parent; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, theme.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.clicked() }
         Accessible.role: Accessible.Button
@@ -537,8 +541,8 @@ Item {
         FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: sc.icon; size: 20; color: theme.textStrong }
         Column {
             x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 56 - 140
-            Text { text: sc.title; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { width: parent.width; wrapMode: Text.Wrap; text: sc.subtitle; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { textFormat: Text.PlainText; text: sc.title; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: sc.subtitle; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
         }
         DialogButton { anchors.right: parent.right; anchors.rightMargin: 56; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage"); onClicked: sc.manage() }
         Accessible.role: Accessible.Grouping

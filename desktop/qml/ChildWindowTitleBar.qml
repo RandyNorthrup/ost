@@ -85,6 +85,7 @@ Rectangle {
         x: lead.width + 8; y: 7.67; height: 16
         width: Math.min(implicitWidth, trail.x - x - 8)
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 12
         // Teams greys the title while its window is inactive (#BDBDBD).

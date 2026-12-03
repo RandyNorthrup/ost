@@ -75,6 +75,7 @@ Item {
             x: 60; y: 17.5
             width: closeButton.x - 60 - 16
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.file ? root.file.name : ""
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 23.4; lineHeightMode: Text.FixedHeight

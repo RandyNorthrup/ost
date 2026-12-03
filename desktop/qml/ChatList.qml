@@ -279,6 +279,7 @@ Rectangle {
             x: root.drag && root.drag.kind === "channel" ? 16.7 : 48.7
             y: (parent.height - height) / 2
             width: parent.width - x - 48
+            textFormat: Text.PlainText
             text: root.drag ? root.drag.name : ""
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
@@ -957,6 +958,7 @@ Rectangle {
         TapHandler { onTapped: root.setChip(pill.def.key) }
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: pill.def.label
             font.family: theme.font; font.pixelSize: 12
             color: theme.onFill(pill, pill.on ? "white" : theme.textStrong)
@@ -1022,7 +1024,7 @@ Rectangle {
             maximumLength: 100
             onTextChanged: { if (!text) { filterDebounce.stop(); root.nameFilter = "" } else filterDebounce.restart() }
             Keys.onEscapePressed: root.closeFilter()
-            Text { visible: !filterField.text; width: filterField.width; elide: Text.ElideRight; text: root.filterLabel; color: theme.textTertiary; font: filterField.font }
+            Text { visible: !filterField.text; width: filterField.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.filterLabel; color: theme.textTertiary; font: filterField.font }
             Accessible.role: Accessible.EditableText
             Accessible.name: root.filterLabel
         }
@@ -1259,6 +1261,7 @@ Rectangle {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, parent.width - x - 36)
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.folderTitle({ kind: "TeamsAndChannels" })
                 font.family: theme.font; font.pixelSize: theme.base
                 font.weight: root.teamsUnread ? Font.DemiBold : Font.Normal
@@ -1360,6 +1363,7 @@ Rectangle {
                 Text {
                     id: smBadgeText
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: sm.row.count > 99 ? "99+" : String(sm.row.count)
                     font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                     color: theme.onFill(smBadge, "white")
@@ -1398,6 +1402,7 @@ Rectangle {
             Text {
                 x: 64; y: 6
                 width: parent.width - x - 40
+                textFormat: Text.PlainText
                 text: cr.community.name || ""
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: theme.base
@@ -1477,6 +1482,7 @@ Rectangle {
             Text {
                 id: tipTitle
                 x: 12; y: 5; width: rowTip.width - 24
+                textFormat: Text.PlainText
                 text: root.tipData.title
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 12
@@ -1487,6 +1493,7 @@ Rectangle {
                 id: tipSub
                 visible: text.length > 0
                 x: 12; y: 5 + tipTitle.height; width: rowTip.width - 24; height: 10
+                textFormat: Text.PlainText
                 text: root.tipData.sub
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 10
@@ -1655,6 +1662,7 @@ Rectangle {
             visible: root.timestamps && !row.showMore && !row.reorderingThis && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28
             y: row.twoLine ? 10 : 8
+            textFormat: Text.PlainText
             text: root.stamp(row.chat.time)
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.weight: row.unread ? Font.DemiBold : Font.Normal
@@ -1665,6 +1673,7 @@ Rectangle {
             visible: row.twoLine
             x: 80; y: 26; width: parent.width - x - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)
             // One line, as Teams (a message's line breaks read as spaces).
+            textFormat: Text.PlainText
             text: (root.previewOf(row.chat) || "").replace(/\s*\n\s*/g, " ")
             elide: Text.ElideRight; maximumLineCount: 1; wrapMode: Text.NoWrap
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -1675,6 +1684,7 @@ Rectangle {
         Text {
             x: row.twoLine ? 80 : 64; y: row.twoLine ? 8.7 : 6
             width: (row.showMore ? moreButton.x - 10 : rowStamp.visible ? rowStamp.x - 8 : liveIcon.visible ? liveIcon.x - 14 : unreadDot.visible ? unreadDot.x - 14 : parent.width - 40) - x
+            textFormat: Text.PlainText
             text: row.chat.name || ""
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
@@ -1869,7 +1879,7 @@ Rectangle {
                                 x: 50; y: 6; width: 232
                                 Row {
                                     spacing: 4
-                                    Text { text: nChoice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(nChoice, nHover.hovered ? theme.text : theme.textStrong) }
+                                    Text { textFormat: Text.PlainText; text: nChoice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(nChoice, nHover.hovered ? theme.text : theme.textStrong) }
                                     // Teams' "Customized" label after the
                                     // current preset.
                                     Rectangle {
@@ -1880,7 +1890,7 @@ Rectangle {
                                         Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                                     }
                                 }
-                                Text { width: 232; wrapMode: Text.Wrap; text: nChoice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(nChoice, theme.textSecondary) }
+                                Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: nChoice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(nChoice, theme.textSecondary) }
                             }
                             HoverHandler { id: nHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { chatNotifyFlyout.close(); row.closeMenu(); if (!nChoice.current) backend.channelAction("chat-notify", "", row.chat.id, nChoice.modelData.mode) } }
@@ -2039,6 +2049,7 @@ Rectangle {
             id: chName
             x: chRow.indent; y: 4
             width: Math.min(implicitWidth, parent.width - x - 24 - (newBadge.visible ? newBadge.width + 8 : 0))
+            textFormat: Text.PlainText
             text: chRow.section ? chRow.channel.name + " (" + chRow.team.name + ")" : chRow.channel.name
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
@@ -2052,6 +2063,7 @@ Rectangle {
         Text {
             visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: root.stamp(chRow.channel.last_active)
             font.family: theme.font; font.pixelSize: 12
             font.weight: chRow.unread ? Font.DemiBold : Font.Normal
@@ -2203,6 +2215,7 @@ Rectangle {
                 id: teamName
                 x: 64; y: 6
                 width: Math.min(implicitWidth, parent.width - 64 - 24 - (teamNew.visible ? teamNew.width + 8 : 0))
+                textFormat: Text.PlainText
                 text: teamRows.team.name
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: theme.base
@@ -2278,6 +2291,7 @@ Rectangle {
             x: 64; y: 6
             width: Math.min(implicitWidth, (lrBadge.visible ? lrBadge.x - 8 : parent.width - 24) - x)
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: lr.label
             font.family: theme.font; font.pixelSize: theme.base
             font.weight: lr.unread ? Font.Bold : Font.Normal
@@ -2296,6 +2310,7 @@ Rectangle {
             Text {
                 id: lrBadgeText
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: lr.badge > 99 ? "99+" : String(lr.badge)
                 font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                 color: lr.plainBadge ? theme.onFill(lrFill, theme.text) : theme.onFill(lrBadge, "white")
@@ -2324,6 +2339,7 @@ Rectangle {
         }
         Text {
             x: 32; y: 4
+            textFormat: Text.PlainText
             text: sh.label
             font.family: theme.font; font.pixelSize: theme.base
             color: theme.textSecondary

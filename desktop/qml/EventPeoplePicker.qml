@@ -102,7 +102,7 @@ Item {
                     id: tagRow
                     x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                     Avatar { size: 20; name: tag.modelData.name; photoId: tag.modelData.mri || ""; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: tag.modelData.name; anchors.verticalCenter: parent.verticalCenter; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: tag.modelData.name; anchors.verticalCenter: parent.verticalCenter; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     FluentIcon {
                         name: "dismiss-12"; size: 12; color: theme.textSecondary; anchors.verticalCenter: parent.verticalCenter
                         TapHandler { onTapped: root.remove(tag.index) }
@@ -127,6 +127,7 @@ Item {
             Text {
                 visible: !input.text && !(root.chips && root.picked.length)
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.placeholder
                 font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
             }
@@ -168,7 +169,7 @@ Item {
                             Text {
                                 textFormat: Text.StyledText
                                 text: root.kind === "rooms"
-                                    ? "<font color='" + (row.modelData.availability === "Free" ? theme.greenForeground1 : theme.textSecondary) + "'>" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : (row.modelData.availability || qsTr("Unknown"))) + "</font> · " + root.esc(row.modelData.email)
+                                    ? "<font color='" + (row.modelData.availability === "Free" ? theme.greenForeground1 : theme.textSecondary) + "'>" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : theme.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + root.esc(row.modelData.email)
                                     : root.bolden(row.modelData.detail || row.modelData.email)
                                 font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                             }

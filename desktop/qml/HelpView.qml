@@ -174,9 +174,10 @@ Rectangle {
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                             }
                             Item { width: 1; height: 36 }
-                            Text { width: 229; wrapMode: Text.Wrap; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Text { width: 229; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
                             Item { width: 1; height: 12.6 }
                             Text {
+                                textFormat: Text.PlainText
                                 text: parent.modelData.link; font.family: theme.font; font.pixelSize: 14; color: theme.brandLink
                                 font.underline: lh.hovered
                                 HoverHandler { id: lh; cursorShape: Qt.PointingHandCursor }
@@ -204,6 +205,7 @@ Rectangle {
                             }
                             Text {
                                 x: 20; y: 82.6
+                                textFormat: Text.PlainText
                                 text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandLink
                                 font.underline: ch.hovered
                                 HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
@@ -211,7 +213,7 @@ Rectangle {
                                 Accessible.role: Accessible.Link
                                 Accessible.name: parent.modelData.title
                             }
-                            Text { x: 20; y: 116; width: 189; wrapMode: Text.Wrap; text: parent.modelData.description; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Text { x: 20; y: 116; width: 189; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.description; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         }
                     }
                 }
@@ -227,6 +229,7 @@ Rectangle {
                             width: 229; spacing: 4
                             Text {
                                 width: 229; wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
                                 text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandLink
                                 font.underline: fh.hovered
                                 HoverHandler { id: fh; cursorShape: Qt.PointingHandCursor }
@@ -234,7 +237,7 @@ Rectangle {
                                 Accessible.role: Accessible.Link
                                 Accessible.name: parent.modelData.title
                             }
-                            Text { width: 229; wrapMode: Text.Wrap; text: parent.modelData.description; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Text { width: 229; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.description; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         }
                     }
                 }
@@ -259,6 +262,7 @@ Rectangle {
                 Item { width: 1; height: 21 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: parent.cat ? parent.cat.title : qsTr("Results for “%1”").arg(root.current.q || "")
                     font.family: theme.font; font.pixelSize: 22; font.weight: Font.Bold; color: theme.text
                     Accessible.role: Accessible.Heading
@@ -267,6 +271,7 @@ Rectangle {
                 Text {
                     visible: !!parent.cat || parent.items.length === 0
                     width: parent.width; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: parent.cat ? parent.cat.description : qsTr("We couldn't find any help for “%1”. Try other words, or browse all help.").arg(root.current.q || "")
                     font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                 }
@@ -277,6 +282,7 @@ Rectangle {
                         required property var modelData
                         width: parent.width; spacing: 4; bottomPadding: 22
                         Text {
+                            textFormat: Text.PlainText
                             text: parent.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandLink
                             font.underline: ah.hovered
                             HoverHandler { id: ah; cursorShape: Qt.PointingHandCursor }
@@ -284,7 +290,7 @@ Rectangle {
                             Accessible.role: Accessible.Link
                             Accessible.name: parent.modelData.title
                         }
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: parent.modelData.description; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.description; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     }
                 }
             }
@@ -329,7 +335,7 @@ Rectangle {
                             width: 64; height: 32; radius: 4
                             color: yh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
                             border.color: theme.stroke; border.width: 0.67
-                            Text { anchors.centerIn: parent; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
                             HoverHandler { id: yh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { const a = root.article(root.current.id); backend.requestFeedback(parent.modelData.kind, "Help", a ? "Help article: " + a.title + " (docs/help/" + a.id + ".md)" : "Help") } }
                             Accessible.role: Accessible.Button
