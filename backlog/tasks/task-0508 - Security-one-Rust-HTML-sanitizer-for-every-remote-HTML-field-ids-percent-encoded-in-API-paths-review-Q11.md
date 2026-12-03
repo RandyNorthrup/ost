@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T14:25:00Z'
-updated_date: '2026-12-03T14:25:00Z'
+updated_date: '2026-12-03T14:49:00Z'
 labels:
   - security
 dependencies: []
@@ -41,3 +41,14 @@ Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 l
 5. Percent-encode ids (shared api::path_segment)
 6. Tests, fuzz 10 min, live check on linuxlt, PR
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- New src/html_safe.rs: html5ever 0.40 tokenizer (MIT/Apache; no new licence; ammonia skipped because it pulls cssparser, MPL-2.0) + allowlist writer. Policies RICH (bodies) and CARD (card text). text()/text_content() for plain text.
+- Routed through it: calendar body_html (personal and Graph detail), events description (overview + event) and email templates (body/footer), meeting_info::body_for_display and text_content, presence note text (strip_html), Copilot Done html and streaming_text, AppLinkCard/ConnectorCard via backend.safeCardHtml.
+- Deleted: ConnectorCard cleanHtml regex, PersonalEventPage head/meta strip, body_for_display strip_elements/comment/img loops, strip_html/streaming_text/text_content char loops, UrlPreviewCard thumbnail regex.
+- Not folded: messages.rs sanitize_core (rebuilds mentions, emoji, code blocks, pictures; output already only its own tags). Its attr() values now decode through the parser-based strip_html.
+- H-09 branding JPGs: already fixed on main (backend.capturePath, OST private cache). richtext.cpp codeLanguage and dup() null check: already on main (TASK-0472).
+- Ids in API paths: api::path_segment, replaces messages encode_component, msgactions enc, outbox encode_uri_component; tabs::encode_uri_component now calls it.
+<!-- SECTION:NOTES:END -->
