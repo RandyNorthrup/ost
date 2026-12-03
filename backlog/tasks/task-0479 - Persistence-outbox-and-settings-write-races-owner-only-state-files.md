@@ -1,11 +1,11 @@
 ---
 id: TASK-0479
 title: 'Persistence: outbox and settings write races, owner-only state files'
-status: In Progress
+status: Done
 assignee:
   - '@claude-q2'
 created_date: '2026-12-03T09:48:00Z'
-updated_date: '2026-12-03T11:16:00Z'
+updated_date: '2026-12-03T11:50:00Z'
 labels:
   - security
   - persistence
@@ -55,3 +55,24 @@ Review fixes (Q2): overall batch 4 (H6.1a outbox tmp race, H6.1b settings read-m
 - Tests on testpc1/testpc2: cargo test --lib -- private_fs outbox config:: (46 passed); cargo test -p ost-desktop -- settings_cache draft_tests (9 passed).
 - H6.2 has no deterministic test (needs a network send); the fix is structural (one lock).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed the review Q2 persistence findings: overall batch 4 (H6.1a, H6.1b, H6.2, H6.3, M9h, M9i), perf H-3 and security M-09, plus the #166 default-mode files.
+
+Changes:
+- New `src/private_fs.rs`: owner-only atomic writes (a unique 0600 temp file, fsync, rename, then a directory fsync), 0700 folders, a flock that retries on EINTR, state and runtime folders with no temp-folder fallback, and a home folder from passwd.
+- Outbox: saves are ordered under a persist mutex and written with `write_private`. A torn file is kept as `outbox.json.bad` instead of being wiped. The lost wakeup is closed. Expired and over-limit entries go to Error.
+- desktop.json: `update_settings` serialises read-modify-write, in-process and across profiles, on top of the #171 cache. All writers use it.
+- Config: accounts.json and hub-pins.json are changed under a lock; ProfileLock retries on EINTR; profile_dir refuses names that are not profile names.
+- Written 0600: ddv, downloads, chat-requests, topn-people, calling-endpoint-id, the restore token and drafts.
+- The state, config and cache folders are made 0700 at start-up. With no home folder at all, OST does not start.
+- Event pictures, the HID control file and branding crops no longer go to /tmp.
+- OST_SCREENCAST_RESTORE is read through dev_env.
+- Docs updated: data-flows, threat model, hardening, desktop.md and the settings spec.
+
+Tests: new unit tests for concurrent outbox saves, a torn file, an expired entry going to Error, the over-limit run ending, file modes, the lock, the temp-folder fallback, and settings changed from two threads. CI is green on PR #183.
+
+Not changed here: the KWin script and the call-test /tmp dumps (H-09, security batch 8).
+<!-- SECTION:FINAL_SUMMARY:END -->
