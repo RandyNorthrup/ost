@@ -2026,7 +2026,10 @@ pub async fn read_timeline_page(
         }
         Err(e) => return Err(e),
     };
+    let body_start = std::time::Instant::now();
     let v: serde_json::Value = resp.json().await.context("Messages reply")?;
+    let body_ms = body_start.elapsed().as_secs_f64() * 1000.0;
+    let views_start = std::time::Instant::now();
     let me = client.self_mri().unwrap_or_default();
     let own_name = client.display_name().unwrap_or_default();
     // A channel keeps everyone's deleted messages as tombstones: Teams'
@@ -2050,7 +2053,18 @@ pub async fn read_timeline_page(
     if let Some(raw) = v.get("messages").and_then(|m| m.as_array()) {
         attach_recaps(raw, &mut out, jiff::Timestamp::now());
     }
+    let views_ms = views_start.elapsed().as_secs_f64() * 1000.0;
+    let names_start = std::time::Instant::now();
     name_events(client, chat_id, &mut out).await;
+    // Timing of a conversation's open (TASK-0457): counts and times only.
+    tracing::debug!(
+        target: "ost_perf",
+        body_ms,
+        views_ms,
+        names_ms = names_start.elapsed().as_secs_f64() * 1000.0,
+        messages = out.len(),
+        "page: body read and parsed, messages viewed, event names"
+    );
     let older = v.get("_metadata").and_then(backward_token);
     Ok(TimelinePage {
         messages: out,
