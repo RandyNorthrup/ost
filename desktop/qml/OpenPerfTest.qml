@@ -110,7 +110,7 @@ Item {
             const m = c.messages.find(m => m.id === kTarget.id)
             if (m && !m.deleted) { if (Date.now() - kAt > 30000) { console.warn("OPENPERF own FAIL the delete never showed"); finish() } return }
             console.warn("OPENPERF own deleted", m ? "(shown deleted)" : "(gone)")
-            // Unread jump: a message four from the end marked unread (as
+            // Unread jump: the newest message from someone else marked unread (as
             // Teams' Mark as unread), another chat, then this one again
             // (its kept messages show first): it must land on "Last read".
             root.win.kChatList.chatSelected(root.ids[0], "")
@@ -119,7 +119,9 @@ Item {
             if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 4000) return
             const msgs = c.messages.filter(m => m.kind === "message" && !m.deleted && /^[0-9]+$/.test(String(m.id)))
             if (msgs.length < 5) { console.warn("OPENPERF unread skipped: too few messages"); finish(); return }
-            kTarget = msgs[msgs.length - 4]
+            // (Someone else's: it then becomes the first unread itself.)
+            kTarget = msgs.filter(m => !m.mine).pop() || null
+            if (!kTarget) { console.warn("OPENPERF unread skipped: no message from someone else"); finish(); return }
             be.markMessageUnread(kTarget.id, kTarget.client_message_id || "")
             kstep = 9; kAt = Date.now()
         } else if (kstep === 9) {
