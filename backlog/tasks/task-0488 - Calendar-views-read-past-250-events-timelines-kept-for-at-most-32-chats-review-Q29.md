@@ -3,11 +3,11 @@ id: TASK-0488
 title: >-
   Calendar views read past 250 events; timelines kept for at most 32 chats
   (review Q29)
-status: In Progress
+status: Done
 assignee:
   - '@claude-q3'
 created_date: '2026-12-03T11:42:00Z'
-updated_date: '2026-12-03T12:32:00Z'
+updated_date: '2026-12-03T13:35:00Z'
 labels: []
 dependencies: []
 ---
@@ -41,3 +41,9 @@ Review Q29 (perf H-3 and overall M5g): calendarView requests asked $top=250 and 
 - Tests: calendar_view_reads_past_its_first_250_events (512 events over 3 pages; a foreign nextLink not followed), kept_timelines_tests (lru_touch order; loading past the cap drops the oldest chat's timeline and older pages; a re-opened chat stays).
 - Live (linuxlt, OST Test 3): --cal-test --cal-view=week shows the week of Nov 29 - Dec 5 with its events (Weekly team sync, Release go/no-go, Design review) through the paged path. The test account has fewer than 250 events per view, so the second page is covered by the unit test only.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #187. Calendar views (your calendar, and other and group calendars) follow @odata.nextLink back to Graph past 250 events, up to 5,000. Timelines and older pages are kept for the 32 most recently loaded chats; the open chat and open thread or pop-out windows are never dropped (Codex). Unit tests for paging and the LRU; week view checked live on linuxlt (OST Test 3).
+<!-- SECTION:FINAL_SUMMARY:END -->
