@@ -13754,6 +13754,21 @@ fn web_permission_allowed_by_policy(app: &str, kind: &str) -> bool {
 fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_json::Value>) {
     let (mut html, mut media) = (html.to_string(), media.to_vec());
     if teams_cli::policy::current().connected_experiences_allowed() {
+        // A draft saved while they were off keeps the stand-ins: its GIFs
+        // come back from their kept `url` once they're allowed again.
+        for m in media.iter_mut() {
+            let (Some(src), Some(url)) = (m["src"].as_str(), m["url"].as_str()) else {
+                continue;
+            };
+            if src.starts_with(api::messages::BLOCKED_GIF_SRC) && url.starts_with("https://") {
+                let (src, url) = (src.to_string(), url.to_string());
+                html = html.replace(
+                    &format!("\"{src}\""),
+                    &format!("\"{}\"", url.replace('&', "&amp;")),
+                );
+                m["src"] = json!(url);
+            }
+        }
         return (html, media);
     }
     for (i, m) in media.iter_mut().enumerate() {
