@@ -64,7 +64,7 @@ openssl = "0.10"
 sctp-proto = "0.10"
 bytes = "1"
 openssl-sys = "0.9"
-foreign-types = "0.3"
+foreign-types = "0.5"
 # Desktop keyring (Secret Service on Linux) for tokens
 keyring = "4"
 
