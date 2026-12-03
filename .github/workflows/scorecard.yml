@@ -1,0 +1,61 @@
+# OpenSSF Scorecard (https://scorecard.dev): checks the repository's
+# supply-chain practices (pinned dependencies, token permissions, branch
+# protection, signed releases, fuzzing, SAST, ...) every week, after every
+# push to main and whenever branch protection changes. The results go to
+# the repository's code scanning alerts (Security > Code scanning, tool
+# "Scorecard") and to the public Scorecard API, which the README's badge
+# reads: https://scorecard.dev/viewer/?uri=github.com/RandyNorthrup/ost
+# What each check found and what was done about it:
+# docs/security/openssf-best-practices.md ("OpenSSF Scorecard").
+name: Scorecard
+
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: "41 4 * * 1"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# No token permissions at the top; the job asks for what it uses.
+permissions: {}
+
+concurrency:
+  group: scorecard
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    # Only the repository's own default branch publishes (forks and other
+    # branches would be refused by the Scorecard API anyway).
+    if: github.repository == 'RandyNorthrup/ost'
+    permissions:
+      contents: read
+      actions: read
+      # Upload the SARIF results to code scanning.
+      security-events: write
+      # Publish the results to the Scorecard API (an OIDC token proves the
+      # results came from this workflow).
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - name: Keep the results as an artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard-results
+          path: results.sarif
+          retention-days: 7
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif

@@ -32,6 +32,8 @@ env:
   # the weekly job unnoticed; move it forward by hand.
   NIGHTLY: nightly-2026-11-20
   CARGO_FUZZ: "0.13.2"
+  RUSTUP_INIT_URL: https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
+  RUSTUP_INIT_SHA256: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
 
 jobs:
   fuzz:
@@ -61,8 +63,13 @@ jobs:
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          # rustup-init at an exact release, checked against its SHA-256
+          # before it runs (not the sh.rustup.rs script piped into sh).
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
+          echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum -c -
+          chmod 755 /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain none --no-modify-path
+          rm /tmp/rustup-init
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install "$NIGHTLY" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

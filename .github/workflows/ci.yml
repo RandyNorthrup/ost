@@ -80,47 +80,41 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
   audit:
-    # Every crate in Cargo.lock against the RustSec advisory database
-    # (vulnerabilities, unmaintained, unsound and yanked crates), its license
-    # and its source. The exceptions, each with its reason and review date,
-    # are in deny.toml and .cargo/audit.toml.
+    # The dependency policy (SECURITY.md, "Dependency policy";
+    # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
+    # RustSec advisory database (vulnerabilities, unmaintained, unsound and
+    # yanked crates), its licence and its source, with cargo deny and cargo
+    # audit, and the accepted advisories' review dates. The exceptions, each
+    # with its reason and review date, are in deny.toml and
+    # .cargo/audit.toml. A required check; the Advisories workflow runs the
+    # same check on main every day.
     name: Dependency audit
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     env:
-      # Both pinned to an exact release and checked against its SHA-256.
-      CARGO_DENY_URL: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.1/cargo-deny-0.22.1-x86_64-unknown-linux-musl.tar.gz
-      CARGO_DENY_SHA256: 13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d
-      CARGO_AUDIT_URL: https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz
-      CARGO_AUDIT_SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
       # The third-party notices' generator (desktop/third_party_notices.py
-      # pins the same version).
+      # pins the same version), pinned to an exact release and checked
+      # against its SHA-256.
       CARGO_ABOUT_URL: https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
       CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install cargo-deny, cargo-audit and cargo-about
+      # --workspace: every member's graph (teams-cli, ost-desktop, ost-vfx),
+      # not only the root package's. cargo-deny and cargo-audit are pinned
+      # in the script.
+      - name: cargo deny (advisories, licenses, sources, bans) and cargo audit
+        run: sh tools/ci/dependency-audit.sh --install "$RUNNER_TEMP/audit-tools"
+      - name: Install cargo-about
         run: |
-          d=$RUNNER_TEMP/audit-tools
+          d=$RUNNER_TEMP/about
           mkdir -p "$d/bin"
-          curl -fsSL --retry 3 -o "$d/deny.tar.gz" "$CARGO_DENY_URL"
-          curl -fsSL --retry 3 -o "$d/audit.tar.gz" "$CARGO_AUDIT_URL"
           curl -fsSL --retry 3 -o "$d/about.tar.gz" "$CARGO_ABOUT_URL"
-          printf '%s  %s\n' "$CARGO_DENY_SHA256" "$d/deny.tar.gz" "$CARGO_AUDIT_SHA256" "$d/audit.tar.gz" \
-            "$CARGO_ABOUT_SHA256" "$d/about.tar.gz" | sha256sum -c -
-          tar -xzf "$d/deny.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-deny'
-          tar -xzf "$d/audit.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-audit'
+          echo "$CARGO_ABOUT_SHA256  $d/about.tar.gz" | sha256sum -c -
           tar -xzf "$d/about.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-about'
           echo "$d/bin" >> "$GITHUB_PATH"
-      # --workspace: every member's graph (teams-cli, ost-desktop, ost-vfx),
-      # not only the root package's.
-      - name: cargo deny (advisories, licenses, sources, bans)
-        run: cargo deny --workspace --locked check advisories licenses sources bans
-      - name: cargo audit (fails on any vulnerability)
-        run: cargo audit
       # The notices every package ships (and Settings > About shows) list
       # every crate compiled in with its licence text: they must match
       # Cargo.lock, the assets' NOTICE.md and the Loop host's bundle.

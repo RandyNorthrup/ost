@@ -1,0 +1,99 @@
+// The AppImage's bundled-libraries SBOM (desktop/packaging/sbom-bundled-libraries.mjs):
+// BUNDLED-LIBRARIES.md, as bundled-libraries.sh writes it, to CycloneDX 1.6.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildSbom, debPurl, parseBundledLibraries } from "../packaging/sbom-bundled-libraries.mjs";
+
+// The shape bundled-libraries.sh writes (shortened).
+const MD = `# Libraries bundled in OST 0.4.3's AppImage
+
+Unmodified Ubuntu 26.04 builds, linked dynamically. Each package's
+copyright and licence terms are in usr/share/doc/<package>/copyright
+
+| Package | Version | Source package | Source version | Files |
+|---|---|---|---|---|
+| libqt6core6t64 | 6.10.1+dfsg-3ubuntu1 | qt6-base | 6.10.1+dfsg-3ubuntu1 | lib/libQt6Core.so.6 |
+| libssl3t64 | 3.5.3-1ubuntu2 | openssl | 3.5.3-1ubuntu2 | lib/libssl.so.3, lib/libcrypto.so.3 |
+| libzstd1 | 1.5.7+dfsg-2 | libzstd | 1.5.7+dfsg-2 | lib/libzstd.so.1 |
+
+## The AppImage runtime
+
+The start of the AppImage file is AppImage's type2-runtime.
+
+| Component | Version | Licence | Upstream |
+|---|---|---|---|
+| AppImage type2-runtime | 20251108 (commit dd6cebed) | MIT | https://github.com/AppImage/type2-runtime |
+| FUSE (libfuse) | 3.15.0, with type2-runtime's patch | LGPL-2.1 | https://github.com/libfuse/libfuse |
+`;
+
+test("every package row and runtime row is read", () => {
+  const { packages, runtime } = parseBundledLibraries(MD);
+  assert.deepEqual(
+    packages.map((p) => [p.name, p.version, p.sourceName]),
+    [
+      ["libqt6core6t64", "6.10.1+dfsg-3ubuntu1", "qt6-base"],
+      ["libssl3t64", "3.5.3-1ubuntu2", "openssl"],
+      ["libzstd1", "1.5.7+dfsg-2", "libzstd"],
+    ],
+  );
+  assert.equal(packages[1].files, "lib/libssl.so.3, lib/libcrypto.so.3");
+  assert.deepEqual(
+    runtime.map((r) => [r.name, r.licence]),
+    [
+      ["AppImage type2-runtime", "MIT"],
+      ["FUSE (libfuse)", "LGPL-2.1"],
+    ],
+  );
+});
+
+test("package URLs follow the purl spec for Debian packages", () => {
+  assert.equal(
+    debPurl("libssl3t64", "3.5.3-1ubuntu2", "openssl", "3.5.3-1ubuntu2"),
+    "pkg:deb/ubuntu/libssl3t64@3.5.3-1ubuntu2?distro=ubuntu-26.04&upstream=openssl%403.5.3-1ubuntu2",
+  );
+  // "+" is percent-encoded; a binary package named as its source has no upstream.
+  assert.equal(
+    debPurl("libzstd1", "1.5.7+dfsg-2", "libzstd1", "1.5.7+dfsg-2"),
+    "pkg:deb/ubuntu/libzstd1@1.5.7%2Bdfsg-2?distro=ubuntu-26.04",
+  );
+});
+
+test("the SBOM is CycloneDX 1.6 with every component and the root's dependencies", () => {
+  const bom = buildSbom(MD, "0.4.3", { epochSeconds: 1764633600 });
+  assert.equal(bom.bomFormat, "CycloneDX");
+  assert.equal(bom.specVersion, "1.6");
+  assert.match(bom.serialNumber, /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(bom.metadata.timestamp, "2025-12-02T00:00:00Z");
+  assert.equal(bom.metadata.component.version, "0.4.3");
+  assert.equal(bom.components.length, 5);
+  const refs = bom.components.map((c) => c["bom-ref"]);
+  assert.equal(new Set(refs).size, refs.length, "bom-refs are unique");
+  const root = bom.dependencies.find((d) => d.ref === bom.metadata.component["bom-ref"]);
+  assert.deepEqual(root.dependsOn, refs);
+  const fuse = bom.components.find((c) => c.name === "FUSE (libfuse)");
+  assert.deepEqual(fuse.licenses, [{ license: { name: "LGPL-2.1" } }]);
+  assert.deepEqual(fuse.externalReferences, [{ type: "website", url: "https://github.com/libfuse/libfuse" }]);
+  // The crates' SBOMs are linked from the root.
+  const boms = bom.metadata.component.externalReferences.filter((r) => r.type === "bom").map((r) => r.url);
+  assert.deepEqual(boms, [
+    "https://github.com/RandyNorthrup/ost/releases/download/v0.4.3/ost-desktop-0.4.3.cdx.json",
+    "https://github.com/RandyNorthrup/ost/releases/download/v0.4.3/teams-cli-0.4.3.cdx.json",
+  ]);
+});
+
+test("the same input gives the same SBOM (reproducible)", () => {
+  const a = JSON.stringify(buildSbom(MD, "0.4.3", { epochSeconds: 1 }));
+  const b = JSON.stringify(buildSbom(MD, "0.4.3", { epochSeconds: 1 }));
+  assert.equal(a, b);
+  const c = buildSbom(MD.replace("3.5.3-1ubuntu2 |", "3.5.4-1ubuntu1 |"), "0.4.3", { epochSeconds: 1 });
+  assert.notEqual(JSON.parse(a).serialNumber, c.serialNumber);
+});
+
+test("a file that isn't BUNDLED-LIBRARIES.md, or lists nothing, is refused", () => {
+  assert.throws(() => parseBundledLibraries("# Something else\n"), /not a BUNDLED-LIBRARIES\.md/);
+  assert.throws(() => parseBundledLibraries("# Libraries bundled in OST 1's AppImage\n\nnothing\n"), /lists no packages/);
+  assert.throws(
+    () => parseBundledLibraries("# Libraries bundled in OST 1's AppImage\n\n| Package | Version |\n|---|---|\n| libx | |\n"),
+    /malformed package row/,
+  );
+});

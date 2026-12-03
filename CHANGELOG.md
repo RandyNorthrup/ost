@@ -25,6 +25,18 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - Meetings: a participant could hide from OST's People pane and stage by
   marking their own endpoint hidden. Only bots can be hidden now, as in
   Teams (TASK-0501).
+- Supply chain (TASK-0514): every release now carries CycloneDX SBOMs
+  (`ost-desktop-<version>.cdx.json`, `teams-cli-<version>.cdx.json` and
+  `ost-<version>-bundled-libraries.cdx.json` for the AppImage's bundled
+  libraries), listed in `SHA256SUMS`, attested, and bound to each package by
+  SBOM attestations; the signed attestation bundles are attached as
+  `ost-<version>.intoto.jsonl` for offline verification. SECURITY.md
+  documents the provenance's SLSA level (Build L2), the verification
+  commands and the dependency policy. OpenSSF Scorecard runs weekly,
+  Dependabot proposes weekly updates, and the dependency audit also runs
+  daily on `main`.
+- The Loop host's lock file moves `ws` to 8.23.0 (GHSA-37g9-w4hg-h9qr). It
+  was never part of the bundled `fluid-loader.js`, which is unchanged.
 
 ## [0.4.2] - 2026-12-02
 

@@ -1,0 +1,96 @@
+# Dependency updates (SECURITY.md, "Dependency policy").
+#
+# Version updates come once a week, grouped so each ecosystem opens at most
+# one pull request for its minor and patch updates; a major update gets its
+# own. A release must be 7 days old before it's proposed (cooldown), so a
+# compromised version that's pulled within days never reaches a pull
+# request. Security updates (a Dependabot alert's fix) aren't held back by
+# the schedule or the cooldown: they're on in the repository's settings and
+# open as soon as an advisory is published.
+#
+# A cargo update changes Cargo.lock, so the pull request also needs the
+# third-party notices regenerated (`just notices`) before CI passes.
+version: 2
+updates:
+  # The workspace: teams-cli, ost-desktop and ost-vfx share Cargo.lock.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps(cargo)"
+
+  # The fuzz targets have their own Cargo.lock (fuzz/).
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      fuzz:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(fuzz)"
+
+  # Every workflow's actions, pinned by commit SHA with a version comment:
+  # Dependabot moves the SHA and the comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(actions)"
+
+  # The Fluid Framework packages bundled into the Loop host's
+  # fluid-loader.js. After an update, rebuild the bundle and its licence
+  # list (desktop/vendor/fluid-loader/third_party_licenses.py).
+  - package-ecosystem: npm
+    directory: /desktop/vendor/fluid-loader
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      fluid-loader:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(npm)"
+
+  # flatpak-cargo-generator.py's Python dependencies (installed with
+  # --require-hashes by the release's Flatpak job).
+  - package-ecosystem: pip
+    directory: /desktop/packaging/flatpak
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    groups:
+      flatpak-generator:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(pip)"

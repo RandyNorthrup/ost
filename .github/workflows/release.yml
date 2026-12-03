@@ -11,9 +11,17 @@
 #     source of every library the AppImage, the tarball and AUR ost-bin
 #     bundle (Ubuntu's source packages at the exact versions bundled; over
 #     2 GiB, in .partNN pieces). No release goes out without it.
+#   - CycloneDX SBOMs (the sbom job): ost-desktop-<version>.cdx.json and
+#     teams-cli-<version>.cdx.json, every crate compiled into each
+#     (cargo-cyclonedx), and ost-<version>-bundled-libraries.cdx.json, the
+#     system libraries and runtime the AppImage, the tarball and AUR ost-bin
+#     bundle (from the AppImage's BUNDLED-LIBRARIES.md).
 # Every released file, SHA256SUMS included, gets a GitHub build-provenance
-# attestation (Sigstore), which ties it to this workflow, the tag and its
-# commit:
+# attestation (SLSA provenance v1, signed through Sigstore), which ties it to
+# this workflow, the tag and its commit; each package also gets SBOM
+# attestations binding it to the SBOMs above. The signed attestation bundles
+# are attached too, as ost-<version>.intoto.jsonl (SECURITY.md, "Verifying a
+# download"):
 #   gh attestation verify <file> -R RandyNorthrup/ost
 # Then the AUR packages are updated, when the AUR_SSH_KEY secret is set.
 #
@@ -22,7 +30,10 @@
 # creating or changing a release, or touching the AUR:
 #   gh workflow run release.yml -R RandyNorthrup/ost --ref main
 # (on a branch it is always a dry run; on a tag, -f dry_run=false redoes
-# that tag's release).
+# that tag's release). -f attest_dry_run=true, on a branch only, also
+# attests a dry run's files and keeps the bundles in "release-files", to
+# test the attestation steps (those attestations name the branch, so
+# verifying with --source-ref refs/tags/... refuses them).
 #
 # -f source_for_tag=<tag> builds only the bundled libraries' source for a
 # release that is already out (the backfill-* jobs at the end).
@@ -50,6 +61,10 @@ on:
         description: "Only build the bundled libraries' source for this existing release tag (attached with dry_run off, on main)"
         type: string
         default: ""
+      attest_dry_run:
+        description: "On a branch: also attest the dry run's files (to test the attestation steps)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,6 +84,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       dry_run: ${{ steps.v.outputs.dry_run }}
+      attest: ${{ steps.v.outputs.attest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -77,6 +93,7 @@ jobs:
         name: The tag matches Cargo.toml's version
         env:
           DRY_RUN_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          ATTEST_DRY_RUN_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.attest_dry_run }}
         run: |
           cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           desk=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -n 1)
@@ -91,12 +108,18 @@ jobs:
             v="$cargo-dryrun$GITHUB_RUN_NUMBER"
             dry=true
           fi
+          # A release is always attested; a dry run only when asked, and
+          # only on a branch (a tag's attestations are its release's).
+          attest=false
+          if [ "$dry" != true ]; then attest=true
+          elif [ "$ATTEST_DRY_RUN_INPUT" = true ] && [ "$GITHUB_REF_TYPE" = branch ]; then attest=true; fi
           {
             echo "version=$v"
             echo "dry_run=$dry"
+            echo "attest=$attest"
             case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
           } >> "$GITHUB_OUTPUT"
-          echo "OST $v, dry run: $dry" >> "$GITHUB_STEP_SUMMARY"
+          echo "OST $v, dry run: $dry, attested: $attest" >> "$GITHUB_STEP_SUMMARY"
 
   ubuntu:
     # .deb for Ubuntu 26.04, the AppImage and the tarball from the same build.
@@ -194,6 +217,82 @@ jobs:
           retention-days: 7
           # Already compressed.
           compression-level: 0
+
+  sbom:
+    # CycloneDX 1.6 SBOMs (SECURITY.md, "Software bill of materials"):
+    #   - ost-desktop-<version>.cdx.json and teams-cli-<version>.cdx.json:
+    #     every crate in each one's dependency graph for x86_64 Linux, with
+    #     the features the packages build (teams-cli: audio; ost-desktop
+    #     turns on teams-cli's audio, video and screencast itself), each at
+    #     its Cargo.lock version and crates.io checksum (cargo-cyclonedx);
+    #   - ost-<version>-bundled-libraries.cdx.json: the Ubuntu packages and
+    #     the runtime the AppImage (and so the tarball and AUR ost-bin)
+    #     bundles, from the AppImage's own BUNDLED-LIBRARIES.md.
+    # They're attached to the release, listed in SHA256SUMS and attested
+    # with everything else, and bound to the packages by SBOM attestations.
+    needs: [version, ubuntu]
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ needs.version.outputs.version }}
+      # cargo-cyclonedx at an exact release, checked against its SHA-256.
+      CARGO_CYCLONEDX_URL: https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-x86_64-unknown-linux-musl.tar.xz
+      CARGO_CYCLONEDX_SHA256: 528be9dd99ae522c3ee14fb881fd0cbf51767e8f12b74248f437e6a66b1a3c1b
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install cargo-cyclonedx
+        run: |
+          d=$RUNNER_TEMP/cyclonedx
+          mkdir -p "$d/bin"
+          curl -fsSL --retry 3 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
+          echo "$CARGO_CYCLONEDX_SHA256  $d/cdx.tar.xz" | sha256sum -c -
+          tar -xJf "$d/cdx.tar.xz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-cyclonedx'
+          echo "$d/bin" >> "$GITHUB_PATH"
+      - name: The crates' SBOMs (ost-desktop, teams-cli)
+        run: |
+          # One SBOM per workspace member, beside its Cargo.toml; ost-vfx's
+          # crates are in ost-desktop's.
+          cargo cyclonedx --format json --spec-version 1.6 --target x86_64-unknown-linux-gnu --features audio
+          git diff --exit-code Cargo.lock || { echo "::error::Cargo.lock is out of date"; exit 1; }
+          mkdir -p out
+          mv teams-cli.cdx.json "out/teams-cli-$V.cdx.json"
+          mv desktop/ost-desktop.cdx.json "out/ost-desktop-$V.cdx.json"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ubuntu
+          path: built
+      - name: The bundled libraries' SBOM (from the AppImage's BUNDLED-LIBRARIES.md)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          chmod 755 built/OST-"$V"-x86_64.AppImage
+          (cd built && ./OST-"$V"-x86_64.AppImage --appimage-extract 'usr/share/doc/ost/*' >/dev/null)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) node desktop/packaging/sbom-bundled-libraries.mjs \
+            built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" "out/ost-$V-bundled-libraries.cdx.json"
+      - name: Each SBOM names its subject and lists its components
+        run: |
+          check() { # <file> <root component> <at least this many components>
+            n=$(jq -r --arg name "$2" 'select(.bomFormat == "CycloneDX" and .specVersion == "1.6"
+                  and .metadata.component.name == $name) | .components | length' "$1")
+            [ -n "$n" ] && [ "$n" -ge "$3" ] || { echo "::error::$1: not a CycloneDX 1.6 SBOM of $2 with at least $3 components (${n:-none})"; exit 1; }
+            echo "$1: $2, $n components"
+          }
+          check "out/ost-desktop-$V.cdx.json" ost-desktop 300
+          check "out/teams-cli-$V.cdx.json" teams-cli 300
+          check "out/ost-$V-bundled-libraries.cdx.json" "OST AppImage" 20
+          # Every crate from crates.io carries its Cargo.lock checksum.
+          for f in out/ost-desktop-"$V".cdx.json out/teams-cli-"$V".cdx.json; do
+            missing=$(jq -r '[.components[] | select(.purl | startswith("pkg:cargo/"))
+                       | select(.purl | contains("download_url=file") | not) | select(.hashes == null) | .name] | join(" ")' "$f")
+            [ -z "$missing" ] || { echo "::error::$f: crates without a checksum: $missing"; exit 1; }
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: out/*.cdx.json
+          if-no-files-found: error
+          retention-days: 7
 
   deb:
     # .deb for Debian testing and Ubuntu 26.10, each in its own container
@@ -380,12 +479,13 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [version, ubuntu, bundled-sources, deb, rpm, flatpak]
+    needs: [version, ubuntu, bundled-sources, sbom, deb, rpm, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      # The build-provenance attestations: a Sigstore certificate from the
-      # workflow's OIDC token, stored with the repository's attestations.
+      # The build-provenance and SBOM attestations: a Sigstore certificate
+      # from the workflow's OIDC token, stored with the repository's
+      # attestations.
       id-token: write
       attestations: write
     env:
@@ -418,6 +518,65 @@ jobs:
           for f in *~*; do if [ -e "$f" ]; then mv -- "$f" "$(printf %s "$f" | tr '~' '.')"; fi; done
           ls -la
           sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - if: needs.version.outputs.attest == 'true'
+        id: provenance
+        name: Build-provenance attestations (every file, SHA256SUMS and the SBOMs included)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      # Each package bound to the SBOMs of what it contains: ost-desktop's
+      # and teams-cli's crates, and for the AppImage and the tarball the
+      # libraries they bundle.
+      - if: needs.version.outputs.attest == 'true'
+        id: sbom-desktop
+        name: SBOM attestation, ost-desktop's crates
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            dist/OST-*.AppImage
+            dist/ost-*-linux-x86_64.tar.gz
+            dist/OST-*.flatpak
+            dist/ost-desktop_*.deb
+            dist/ost-desktop-*.rpm
+          sbom-path: dist/ost-desktop-${{ env.V }}.cdx.json
+      - if: needs.version.outputs.attest == 'true'
+        id: sbom-cli
+        name: SBOM attestation, teams-cli's crates
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            dist/OST-*.AppImage
+            dist/ost-*-linux-x86_64.tar.gz
+            dist/OST-*.flatpak
+            dist/teams-cli_*.deb
+            dist/teams-cli-*.rpm
+          sbom-path: dist/teams-cli-${{ env.V }}.cdx.json
+      - if: needs.version.outputs.attest == 'true'
+        id: sbom-bundled
+        name: SBOM attestation, the AppImage's bundled libraries
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            dist/OST-*.AppImage
+            dist/ost-*-linux-x86_64.tar.gz
+          sbom-path: dist/ost-${{ env.V }}-bundled-libraries.cdx.json
+      # The signed bundles themselves, one per line (the format
+      # `gh attestation download` writes), so a file can be verified offline:
+      #   gh attestation verify <file> -R RandyNorthrup/ost --bundle ost-<version>.intoto.jsonl
+      # Made after SHA256SUMS, so not listed in it: each bundle is signed.
+      - if: needs.version.outputs.attest == 'true'
+        name: The attestation bundles (ost-<version>.intoto.jsonl)
+        env:
+          BUNDLES: >-
+            ${{ steps.provenance.outputs.bundle-path }}
+            ${{ steps.sbom-desktop.outputs.bundle-path }}
+            ${{ steps.sbom-cli.outputs.bundle-path }}
+            ${{ steps.sbom-bundled.outputs.bundle-path }}
+        run: |
+          out="dist/ost-$V.intoto.jsonl"
+          for b in $BUNDLES; do jq -c . "$b"; done > "$out"
+          [ "$(wc -l < "$out")" = 4 ] || { echo "::error::expected 4 attestation bundles in $out, got $(wc -l < "$out")"; exit 1; }
+          jq -r '.dsseEnvelope.payload | @base64d | fromjson | "\(.predicateType): \(.subject | length) subjects"' "$out"
       - if: needs.version.outputs.dry_run == 'true'
         name: Keep the files (dry run)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -428,17 +587,12 @@ jobs:
           retention-days: 7
           compression-level: 0
       - if: needs.version.outputs.dry_run != 'true'
-        name: Build-provenance attestations
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/*
-      - if: needs.version.outputs.dry_run != 'true'
         name: Attach to the release (created when the tag has none yet)
         run: |
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             gh release create "$GITHUB_REF_NAME" $pre --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS; every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)). The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS; every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar."
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
 
