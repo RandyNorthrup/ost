@@ -45,6 +45,24 @@ pub async fn latest_release(http: &reqwest::Client) -> Result<Option<Release>> {
     }))
 }
 
+/// The update check as the organization's policy allows it (TASK-0501):
+/// None, without contacting GitHub, when the policy turns it off; else the
+/// newest release, or the newest pre-release with `preview`.
+pub async fn check(
+    policy: &crate::policy::Policy,
+    http: &reqwest::Client,
+    preview: bool,
+) -> Option<Result<Option<Release>>> {
+    if !policy.update_check_allowed() {
+        return None;
+    }
+    Some(if preview {
+        latest_preview_release(http).await
+    } else {
+        latest_release(http).await
+    })
+}
+
 /// The newest release including pre-releases (OST's public preview: Settings
 /// ▸ About OST ▸ Early access ▸ Public preview, as Teams' desktop host offers
 /// its preview builds where the update policy allows them).
@@ -125,6 +143,43 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A client whose every request goes to a local proxy, and how many
+    /// connections that proxy saw.
+    fn counting_proxy() -> (
+        reqwest::Client,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = seen.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(s);
+            }
+        });
+        let http = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{addr}")).unwrap())
+            .build()
+            .unwrap();
+        (http, seen)
+    }
+
+    #[tokio::test]
+    async fn a_policy_that_turns_the_check_off_makes_no_network_call() {
+        let (http, seen) = counting_proxy();
+        let (off, _, _) =
+            crate::policy::parse(r#"{"schemaVersion":1,"updateCheck":false}"#).unwrap();
+        assert!(check(&off, &http, false).await.is_none());
+        assert!(check(&off, &http, true).await.is_none());
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 0);
+        // (The same client does reach the network without the policy.)
+        let on = crate::policy::Policy::default();
+        assert!(matches!(check(&on, &http, false).await, Some(Err(_))));
+        assert!(seen.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    }
 
     #[test]
     fn versions_compare_as_numbers() {

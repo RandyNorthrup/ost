@@ -386,9 +386,12 @@ where
     // A personal account's pushes come over the Skype Trouter and its own
     // registrar, as Teams free's web client gets them.
     let personal = crate::auth::is_personal_flow(config.auth_flow.as_deref());
-    // (paired phones are a work feature)
+    // (paired phones are a work feature, and the organization's policy
+    // may turn them off: then no Better Together endpoint is registered)
     let opts = ListenOptions {
-        better_together: opts.better_together && !personal,
+        better_together: opts.better_together
+            && !personal
+            && crate::policy::current().better_together_allowed(),
         ..opts
     };
 

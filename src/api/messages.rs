@@ -4654,7 +4654,14 @@ fn message_media(html: &str) -> Vec<MessageMedia> {
         let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
         out.push(MessageMedia {
             kind: kind.to_string(),
-            url: attr(tag, "src").unwrap_or_default(),
+            // A GIF comes from Giphy: not fetched while the organization's
+            // policy turns optional connected experiences off (its place
+            // stays, empty, with its description).
+            url: if kind == "gif" && !crate::policy::current().connected_experiences_allowed() {
+                String::new()
+            } else {
+                attr(tag, "src").unwrap_or_default()
+            },
             width: num("width"),
             height: num("height"),
             alt: attr(tag, "alt")
