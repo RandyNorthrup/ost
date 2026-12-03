@@ -59,6 +59,8 @@ Window {
     property bool reviewing: false
     /// The blank form was opened (the text is on the clipboard).
     property bool blankSent: false
+    /// The organization's policy turns feedback off (TASK-0501).
+    property bool managedOff: false
     readonly property string typed: text.text
     readonly property string issueTitle: reviewing ? backend.feedbackIssueTitle(JSON.stringify({ kind: kind, text: typed })) : ""
     readonly property bool ready: text.text.trim().length > 0 && share >= 0 && contact >= 0
@@ -78,6 +80,9 @@ Window {
     function send(blank) {
         const report = { kind: kind, text: text.text, area: area, context: context, share_logs: share === 0, contact: contact === 0, files: files, dir: folder(), blank: blank }
         const url = backend.feedbackIssueUrl(JSON.stringify(report))
+        // (None: the organization's policy turns feedback off; nothing is
+        // written or opened.)
+        if (!url) { managedOff = true; reviewing = false; sent = true; return }
         openUrl(url)
         if (dryRun) console.warn("FEEDBACK open", "file://" + folder()); else backend.openLocalPath(folder())
         blankSent = blank
@@ -405,14 +410,15 @@ Window {
         x: 48; y: titleRow.height + 50; width: parent.width - 96; height: parent.height - y
         Text {
             id: thanks
-            text: qsTr("Thank you for your feedback")
+            text: win.managedOff ? qsTr("Feedback is turned off by your organization") : qsTr("Thank you for your feedback")
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
             Accessible.role: Accessible.Heading
         }
         Text {
             y: thanks.height + 16; width: parent.width
             wrapMode: Text.Wrap
-            text: win.blankSent
+            text: win.managedOff ? ""
+                : win.blankSent
                 ? qsTr("Finish on GitHub: your text is on the clipboard. Paste it (Ctrl+V) into the form, add a title and whether we may contact you, review the report details and any other files in the folder that opened, drop in what you want to share, and select Create.")
                 : win.files.length
                 ? qsTr("Finish on GitHub: paste your screenshot (Ctrl+V), review the report details and any other files in the folder that opened, drop in what you want to share, and select Create.")

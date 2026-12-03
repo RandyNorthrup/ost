@@ -129,13 +129,21 @@ pub struct Participant {
 pub const CALL_RECORDER_MRI: &str = "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5";
 
 /// The roster marks this participant hidden (Teams leaves them out of the
-/// People pane and the stage).
+/// People pane and the stage). Only a bot (an application, `28:`) can be
+/// hidden: the flags below come from the participant's own endpoint
+/// metadata and details, so a person's client could otherwise set them and
+/// sit in a meeting unseen. Teams 26304 checks visibility only for bots
+/// too (its `enableParticipantVisibilityCheckOnlyForBots`; TASK-0501).
 fn is_hidden(mri: &str, p: &serde_json::Value) -> bool {
     // The call recorder is always hidden; not every update repeats its
     // endpoint's flag, which Teams keeps from an earlier one.
-    mri.eq_ignore_ascii_case(CALL_RECORDER_MRI)
-        || is_blacklisted_bot(mri)
-        || p.pointer("/details/hidden").and_then(|h| h.as_bool()) == Some(true)
+    if mri.eq_ignore_ascii_case(CALL_RECORDER_MRI) || is_blacklisted_bot(mri) {
+        return true;
+    }
+    if !mri.starts_with("28:") {
+        return false;
+    }
+    p.pointer("/details/hidden").and_then(|h| h.as_bool()) == Some(true)
         || p.get("endpoints").and_then(|e| e.as_object()).is_some_and(|eps| {
             eps.values().any(|ep| {
                 ep.pointer("/endpointMetadata/__platform/ui/hidden").and_then(|h| h.as_bool()) == Some(true)
@@ -956,6 +964,28 @@ mod tests {
         let d = roster_delta(&ev.to_string()).unwrap();
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].name, "A");
+    }
+
+    #[test]
+    fn a_person_cant_hide_from_the_roster_with_their_own_metadata() {
+        // Every flag a bot may hide with, set by people (their client
+        // writes their endpoint metadata and details): they stay listed.
+        let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+            "8:orgid:ui": {"state": "active", "details": {"displayName": "Ui"},
+                "endpoints": {"e": {"endpointMetadata": {"__platform": {"ui": {"hidden": true}}}}}},
+            "8:orgid:bot": {"state": "active", "details": {"displayName": "Bot data"},
+                "endpoints": {"e": {"endpointMetadata": {"botData": {"hiddenParticipant": true}}}}},
+            "8:teamsvisitor:x": {"state": "active", "details": {"displayName": "Details", "hidden": true}},
+            "28:streaming": {"state": "active", "details": {"displayName": "Stream bot"},
+                "endpoints": {"e": {"endpointMetadata": {"botData": {"hiddenParticipant": true}}}}}
+        }}});
+        let mut names: Vec<String> = roster_delta(&ev.to_string())
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Bot data", "Details", "Ui"]);
     }
 
     #[test]

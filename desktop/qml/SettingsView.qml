@@ -213,6 +213,12 @@ Rectangle {
     function setProp(name, path, value) { backend.changeSetting("prop", name, JSON.stringify(path ? patch(path, value) : value)) }
     function setMt(name, value) { backend.changeSetting("mt", name, JSON.stringify(value)) }
     function local(name, dflt) { const v = backend.setting(name); return v === "" ? dflt : v }
+    // What the organization's policy manages (TASK-0501, teams_cli::policy):
+    // a locked setting reads as the policy sets it, its control is
+    // disabled, and "Managed by your organization" shows under it.
+    readonly property var orgPolicy: { try { return JSON.parse(backend.managedPolicyJson()) } catch (e) { return ({}) } }
+    function locked(name) { return !!orgPolicy.locked && orgPolicy.locked[name] !== undefined }
+    function accountLocked(name) { return (orgPolicy.account || []).some(a => a.name === name) }
     signal settingsChanged()
     /// Teams' feedback form (a Teams Labs feature turned off asks for a
     /// thumbs-down): kind, area, context.
@@ -777,9 +783,11 @@ Rectangle {
                 icon: "settings-20"; title: qsTr("System")
                 SettingsParts.CheckRow {
                     label: qsTr("Auto-start OST")
+                    usable: !root.locked("autoStart")
                     checked: root.local("autoStart", "false") === "true"
                     onToggled: on => { backend.setSetting("autoStart", on ? "true" : "false"); checked = on }
                 }
+                SettingsParts.Managed { visible: root.locked("autoStart") }
                 SettingsParts.CheckRow {
                     label: qsTr("Open application in background")
                     checked: root.local("openInBackground", "false") === "true"
@@ -2796,10 +2804,11 @@ Rectangle {
                     property bool optedIn: backend.setting("callQualitySurvey") === "true"
                     label: qsTr("Ask me about call quality after calls")
                     sublabel: qsTr("OST asks after some calls, and the network indicator asks whether it was accurate. If a call had issues, or the indicator was wrong, Report a problem opens with the technical details (no one's name) for you to post as a public issue on GitHub.")
-                    usable: surveysOn
+                    usable: surveysOn && !root.locked("callQualitySurvey")
                     checked: optedIn && surveysOn
                     onToggled: on => { backend.setSetting("callQualitySurvey", on ? "true" : "false"); optedIn = on }
                 }
+                SettingsParts.Managed { visible: root.locked("callQualitySurvey") }
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage
@@ -2851,11 +2860,13 @@ Rectangle {
                     SettingsParts.Toggle {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
                             on: ddvPage.st.enabled === true
+                        usable: root.orgPolicy.feedback !== false
                         accessibleName: qsTr("Enable data viewing")
                         onToggled: v => backend.setDdvEnabled(v)
                     }
                     Text { x: 56; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enable data viewing"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
                 }
+                SettingsParts.Managed { visible: root.orgPolicy.feedback === false }
                 Item { visible: ddvPage.st.enabled === true; width: 1; height: 15 }
                 Text {
                     visible: ddvPage.st.enabled === true
@@ -2909,7 +2920,8 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "data-area-20"; title: qsTr("Extended diagnostics data")
                 subtitle: qsTr("Enable the application to store a larger duration of diagnostics data for debugging purposes.")
-                trailing: Component { SettingsParts.Toggle { on: backend.setting("shouldPersistLogsIntoIDB") === "true"; accessibleName: qsTr("Extended diagnostics data"); onToggled: v => { backend.setSetting("shouldPersistLogsIntoIDB", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: backend.setting("shouldPersistLogsIntoIDB") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => { backend.setSetting("shouldPersistLogsIntoIDB", v ? "true" : "false"); on = v } } }
+                SettingsParts.Managed { visible: root.locked("shouldPersistLogsIntoIDB") }
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
@@ -2940,7 +2952,8 @@ Rectangle {
                 icon: "image-sparkle-20"; title: qsTr("Optional connected experiences")
                 subtitle: qsTr("Enhance your OST experience with cloud-backed services, including Giphy, URL Preview, and more.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2295907\">" + qsTr("Learn More") + "</a><br><a href=\"https://privacy.microsoft.com/privacystatement\">" + qsTr("Microsoft Privacy Statement") + "</a>"
                 onLinkActivated: l => backend.openExternal(l)
-                trailing: Component { SettingsParts.Toggle { on: root.prop("controllerConnectedServicesEnabled", [], "true") !== "false"; accessibleName: qsTr("Optional connected experiences"); onToggled: v => root.setProp("controllerConnectedServicesEnabled", "", v ? "true" : "false") } }
+                trailing: Component { SettingsParts.Toggle { on: root.prop("controllerConnectedServicesEnabled", [], "true") !== "false"; usable: !root.accountLocked("controllerConnectedServicesEnabled"); accessibleName: qsTr("Optional connected experiences"); onToggled: v => root.setProp("controllerConnectedServicesEnabled", "", v ? "true" : "false") } }
+                SettingsParts.Managed { visible: root.accountLocked("controllerConnectedServicesEnabled") }
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
@@ -3866,8 +3879,13 @@ Rectangle {
                 bottomPad: 16.3
                 SettingsParts.ButtonRow {
                     label: qsTr("Manage your connected devices"); buttonText: qsTr("Manage devices")
+                    // (Better Together off by the organization's policy:
+                    // no phones pair.)
+                    enabled: root.orgPolicy.betterTogether !== false
+                    opacity: enabled ? 1 : 0.5
                     onClicked: root.subPage = "connected"
                 }
+                SettingsParts.Managed { visible: root.orgPolicy.betterTogether === false }
                 SettingsParts.Gap { size: 21.6 }
                 SettingsParts.SwitchRow {
                     rowHeight: 36
@@ -3876,10 +3894,12 @@ Rectangle {
                     readonly property string msg: qsTr("Optimizes meeting setup for connected audio/video devices and room displays. Attendees see only meeting content on the room display. <0>Learn More</0>")
                     sublabel: msg.replace(/\s*<0>[\s\S]*<\/0>\s*/, " ").trim()
                     on: root.local("pushToRoomAudio", "true") !== "false"
+                    usable: !root.locked("pushToRoomAudio")
                     onToggled: v => backend.setSetting("pushToRoomAudio", v ? "true" : "false")
                     link: (msg.match(/<0>([\s\S]*)<\/0>/) || ["", qsTr("Learn More")])[1]; centred: true
                     onLinkActivated: backend.openExternal("https://aka.ms/meetingroommode")
                 }
+                SettingsParts.Managed { visible: root.locked("pushToRoomAudio") }
             }
             // Devices ▸ Manage devices (Teams' BttDeviceSettings): "Select a
             // device to connect", then each Teams phone paired with this PC
@@ -5544,17 +5564,22 @@ Rectangle {
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill8, theme.text) } }
                         HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: folderPick.open() }
+                        enabled: !root.locked("downloadDir")
+                        opacity: enabled ? 1 : 0.5
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Change download location")
                     }
                 }
+                SettingsParts.Managed { visible: root.locked("downloadDir") }
                 // Teams' "Always ask where to save downloaded file" (this
                 // device's): each download asks for its place first.
                 SettingsParts.SwitchRow {
                     label: qsTr("Always ask where to save downloaded file")
                     on: root.local("askDownloadLocation", "false") === "true"
+                    usable: !root.locked("askDownloadLocation")
                     onToggled: v => backend.setSetting("askDownloadLocation", v ? "true" : "false")
                 }
+                SettingsParts.Managed { visible: root.locked("askDownloadLocation") }
                 FolderDialog {
                     id: folderPick
                     title: qsTr("Choose a download location")
@@ -5583,9 +5608,10 @@ Rectangle {
                 }
                 // Teams free offers no Teams choice (Teams desktop 26304 with
                 // OST Personal 2: Browser, and the desktop app when there).
-                SettingsParts.RadioRow { visible: !root.personal; label: qsTr("Teams"); checked: openIn.choice === "teams"; onPicked: openIn.pick("teams") }
-                SettingsParts.RadioRow { visible: !!openIn.app; label: qsTr("Desktop app"); checked: openIn.choice === "desktop" && !!openIn.app; onPicked: openIn.pick("desktop") }
-                SettingsParts.RadioRow { label: qsTr("Browser"); checked: openIn.choice === "web" || (openIn.choice === "desktop" && !openIn.app) || (root.personal && openIn.choice === "teams"); onPicked: openIn.pick("web") }
+                SettingsParts.RadioRow { visible: !root.personal; usable: !root.locked("fileOpenIn"); label: qsTr("Teams"); checked: openIn.choice === "teams"; onPicked: openIn.pick("teams") }
+                SettingsParts.RadioRow { visible: !!openIn.app; usable: !root.locked("fileOpenIn"); label: qsTr("Desktop app"); checked: openIn.choice === "desktop" && !!openIn.app; onPicked: openIn.pick("desktop") }
+                SettingsParts.RadioRow { usable: !root.locked("fileOpenIn"); label: qsTr("Browser"); checked: openIn.choice === "web" || (openIn.choice === "desktop" && !openIn.app) || (root.personal && openIn.choice === "teams"); onPicked: openIn.pick("web") }
+                SettingsParts.Managed { visible: root.locked("fileOpenIn") }
             }
             // Teams' "Links open preference": web links open in the default
             // browser or Microsoft Edge (when installed; Teams' default).
@@ -5602,8 +5628,11 @@ Rectangle {
                     options: linksPref.browsers.map(b => ({ label: b.label }))
                     current: Math.max(0, linksPref.browsers.findIndex(b => b.key === linksPref.choice))
                     accessibleName: qsTr("Always open web links in:")
+                    enabled: !root.locked("linkBrowser")
+                    opacity: enabled ? 1 : 0.5
                     onPicked: i => backend.setSetting("linkBrowser", linksPref.browsers[i].key)
                 }
+                SettingsParts.Managed { visible: root.locked("linkBrowser") }
                 
             }
             SettingsParts.Card {
@@ -5644,7 +5673,8 @@ Rectangle {
                         width: parent.width; height: 18.7; verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: parent.u.state === "error" ? qsTr("Issue occurred while checking for updates.")
+                        text: parent.u.state === "managed" ? qsTr("Updates are managed by your organization.")
+                            : parent.u.state === "error" ? qsTr("Issue occurred while checking for updates.")
                             : parent.u.state === "available" ? qsTr("An update is available.")
                             : qsTr("You've got the latest version. %1").arg(parent.u.checkedAt ? qsTr("It was last checked on %1.").arg(backend.numericDate(new Date(parent.u.checkedAt).getTime())) : "").trim()
                         font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary

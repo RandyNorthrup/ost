@@ -16,6 +16,7 @@ pub mod i18n;
 pub mod identity;
 pub mod log_file;
 pub mod net;
+pub mod policy;
 pub mod private_files;
 pub mod private_fs;
 pub mod redact;

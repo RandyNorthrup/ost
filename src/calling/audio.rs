@@ -138,6 +138,26 @@ fn park_until_switch(keep_rx: &mpsc::Receiver<()>, generation: u64) -> bool {
 /// streams (factory `client-node`) and sinks again as inputs (their
 /// monitors); none of those are devices.
 fn endpoints(host: &cpal::Host, input: bool) -> Vec<Device> {
+    let all = all_endpoints(host, input);
+    if !input || !mics_restricted() {
+        return all;
+    }
+    all.into_iter().filter(mic_permitted).collect()
+}
+
+/// The organization's policy names the microphones that may be used
+/// (`allowedMicrophones`).
+fn mics_restricted() -> bool {
+    crate::policy::current().allowed_microphones.is_some()
+}
+
+/// Whether the organization's policy allows this microphone (by name).
+fn mic_permitted(d: &Device) -> bool {
+    device_name(d).is_some_and(|n| crate::policy::current().microphone_allowed(&n))
+}
+
+/// [`endpoints`] before the organization's policy picks among them.
+fn all_endpoints(host: &cpal::Host, input: bool) -> Vec<Device> {
     use cpal::DeviceDirection;
     let devices: Vec<Device> = if input {
         host.input_devices()
@@ -210,6 +230,10 @@ fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
         }
         tracing::info!("Chosen audio device is gone; using the default");
     }
+    if input && mics_restricted() {
+        // (The system's default may not be one the policy allows.)
+        return endpoints(host, true).into_iter().next();
+    }
     if input {
         host.default_input_device()
     } else {
@@ -229,6 +253,9 @@ fn find_named(host: &cpal::Host, input: bool, name: &str) -> Option<Device> {
         .find(|d| device_name(d).as_deref() == Some(name));
     if found.is_some() {
         return found;
+    }
+    if input && mics_restricted() {
+        return None;
     }
     let named = if input {
         host.input_devices()
@@ -329,6 +356,7 @@ fn open_chosen_input(
         MicChoice::Named(name) => find_named(&host, true, name),
         MicChoice::SystemDefault => host.default_input_device(),
     };
+    let device = device.filter(|d| !mics_restricted() || mic_permitted(d));
     let Some(device) = device else {
         tracing::info!(?choice, "Recording microphone not found; not opened");
         return None;

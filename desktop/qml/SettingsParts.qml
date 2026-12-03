@@ -127,6 +127,29 @@ Item {
         Accessible.name: title
     }
 
+    // A setting the organization's policy locks (TASK-0501): the lock and
+    // "Managed by your organization" under its control, which is disabled
+    // (Teams' Settings grey the control and say the administrator manages
+    // it: settings-app location_settings_managed_by_admin; its meeting
+    // options mark locked options "This content is managed by your
+    // organization.").
+    component Managed: Item {
+        id: mg
+        property real trailingGap: 0
+        width: parent ? parent.width : 0
+        height: visible ? 24 : 0
+        FluentIcon { id: mgLock; y: 4; name: "lock-closed-16"; size: 16; color: theme.textSecondary }
+        Text {
+            x: mgLock.width + 6; y: 4; width: mg.width - x
+            text: qsTr("Managed by your organization")
+            wrapMode: Text.Wrap
+            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: theme.textSecondary
+        }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("This setting is managed by your organization.")
+    }
+
     component SubHeading: Text {
         property real gapAbove: 0
         width: parent ? parent.width : 0
