@@ -676,6 +676,7 @@ Window {
     function refreshTaskbarBadge() { backend.setTaskbarBadge(taskbarCount, backend.signedIn ? trayKind : "") }
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: { refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom) }
+    PlainToolTips {}
 
     // Settings ▸ Files and links ▸ "Always ask where to save downloaded
     // file": a download asks for its place (the download folder and the
@@ -20283,6 +20284,7 @@ Window {
             id: toastTitle
             x: 36.67; y: 12.67; width: toast.inline ? toast.width - 36.67 - 12.67 - toastAction.implicitWidth - 8 : 202.67
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: toast.toastData ? toast.toastData.text : ""
             font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -20294,6 +20296,7 @@ Window {
             visible: !!(toast.toastData && toast.toastData.body)
             x: 36.67; y: toastTitle.y + toastTitle.height + 2; width: 202.67
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: visible ? toast.toastData.body : ""
             font.family: theme.font; font.pixelSize: theme.base
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -20305,6 +20308,7 @@ Window {
             x: toast.inline ? toast.width - 12.67 - implicitWidth : 36.67
             y: toast.inline ? toastTitle.y : toastTitle.y + toastTitle.height + 11; height: 20
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: visible ? toast.toastData.action : ""
             font.family: theme.font; font.pixelSize: theme.base
             font.underline: toastActionHover.hovered
@@ -21093,7 +21097,7 @@ Window {
             width: visible ? (primary ? 64 : bannerActionText.implicitWidth + 16) : 0; height: 23.3; radius: 4
             color: primary ? (bannerActionHover.hovered ? theme.brandHover : theme.brandFill) : bannerActionHover.hovered ? theme.menuHover : theme.surface
             border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
-            Text { id: bannerActionText; anchors.centerIn: parent; text: bannerAction.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bannerAction, bannerAction.primary ? "white" : theme.text) }
+            Text { id: bannerActionText; anchors.centerIn: parent; textFormat: Text.PlainText; text: bannerAction.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bannerAction, bannerAction.primary ? "white" : theme.text) }
             HoverHandler { id: bannerActionHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
@@ -24309,6 +24313,7 @@ Window {
         color: theme.unreadTint
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: backend.statusText
             font.family: theme.font; font.pixelSize: theme.small
             color: theme.danger

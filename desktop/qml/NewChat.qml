@@ -303,6 +303,7 @@ Rectangle {
                         Text {
                             id: chipName
                             x: 41; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: chip.modelData.name
                             font.family: theme.font; font.pixelSize: theme.base; color: theme.text
                         }
@@ -398,8 +399,8 @@ Rectangle {
         }
         Column {
             x: 64; anchors.verticalCenter: parent.verticalCenter
-            Text { text: root.refusedOne ? root.picked[0].name : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { visible: text.length > 0; text: root.refusedOne ? (root.picked[0].mail || "") : ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { textFormat: Text.PlainText; text: root.refusedOne ? root.picked[0].name : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { visible: text.length > 0; textFormat: Text.PlainText; text: root.refusedOne ? (root.picked[0].mail || "") : ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.divider }
     }
@@ -436,6 +437,7 @@ Rectangle {
         Text {
             visible: root.refusedOne
             anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
             text: root.refusedOne ? qsTr("Now chatting with %1").arg(root.picked[0].name) : ""
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
@@ -445,6 +447,7 @@ Rectangle {
         Text {
             visible: root.refusedOne
             anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
             text: root.refusedOne ? qsTr("%1 is in your contacts").arg(root.picked[0].name) : ""
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -454,6 +457,7 @@ Rectangle {
         Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, refusedFlick.height - 264 - 60 * Math.max(0, (root.refused ? root.refused.messages.length : 1) - 1))) }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
             text: root.refused ? qsTr("Today %1").arg(theme.time(root.refused.time)) : ""
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -489,6 +493,7 @@ Rectangle {
                             id: failedText
                             x: 12; y: 8; width: parent.width - 24
                             wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: failedMsg.modelData ? (failedMsg.modelData.text || "") : ""
                             font.family: theme.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -524,7 +529,7 @@ Rectangle {
                                     y: parent.height + 4
                                     padding: 8
                                     background: FluentSurface { depth: 16; radius: 4 }
-                                    contentItem: Text { text: refusedBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                    contentItem: Text { textFormat: Text.PlainText; text: refusedBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                                 }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.name

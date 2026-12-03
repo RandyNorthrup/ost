@@ -97,6 +97,7 @@ Item {
                         id: tagName
                         x: 25.7; y: -1
                         height: 20; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: root.nameOf(tag.modelData)
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(tag, root.disabled ? theme.disabled : theme.textStrong)
@@ -123,6 +124,7 @@ Item {
                 Text {
                     visible: !field.text && root.picked.length === 0
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: root.placeholder
                     font: field.font
                     color: theme.onFill(box, root.disabled ? theme.disabled : theme.pick("#707070", "#ADADAD", "#FFFFFF"))
@@ -171,6 +173,7 @@ Item {
                 Text {
                     x: 44; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 52; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: root.nameOf(row.modelData)
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.onFill(row, theme.text)

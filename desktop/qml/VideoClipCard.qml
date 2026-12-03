@@ -222,7 +222,7 @@ Item {
         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
         width: lengthText.implicitWidth + 16; height: 32; radius: 4
         color: theme.hc("#66000000", "#000000")
-        Text { id: lengthText; anchors.centerIn: parent; text: root.clock(root.clip.duration || 0); font.family: theme.font; font.pixelSize: 14; color: "white" }
+        Text { id: lengthText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.clock(root.clip.duration || 0); font.family: theme.font; font.pixelSize: 14; color: "white" }
     }
     // OneDrive's Open in browser (preview).
     Rectangle {
@@ -385,7 +385,7 @@ Item {
             // (FluentIcon writes its colour into the SVG, which takes no
             // alpha: a disabled control is dimmed instead.)
             FluentIcon { visible: !cb.text; anchors.centerIn: parent; name: cb.icon; size: 20; color: theme.onFill(hcFill1, "white"); opacity: cb.enabledCtl ? 1 : 0.6 }
-            Text { visible: !!cb.text; anchors.centerIn: parent; text: cb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+            Text { visible: !!cb.text; anchors.centerIn: parent; textFormat: Text.PlainText; text: cb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
             HoverHandler { id: cbHover; cursorShape: cb.enabledCtl ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { onTapped: { surface.forceActiveFocus(); if (cb.enabledCtl) cb.clicked() } }
             ToolTip.visible: cbHover.hovered
@@ -474,10 +474,10 @@ Item {
                     width: Math.max(dm.minRow, rowLabel.implicitWidth + (rowValue.visible ? rowValue.implicitWidth + 32 : 0) + 16)
                     height: 32
                     color: rowHover.hovered ? "#33FFFFFF" : "transparent"
-                    Text { id: rowLabel; x: 8; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: parent.modelData.checked ? Font.DemiBold : Font.Normal; color: theme.onFill(hcFill4, "white") }
+                    Text { id: rowLabel; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: parent.modelData.checked ? Font.DemiBold : Font.Normal; color: theme.onFill(hcFill4, "white") }
                     Row {
                         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                        Text { id: rowValue; visible: !!parent.parent.modelData.value; anchors.verticalCenter: parent.verticalCenter; text: parent.parent.modelData.value || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, "white") }
+                        Text { id: rowValue; visible: !!parent.parent.modelData.value; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData.value || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, "white") }
                         FluentIcon { visible: !!parent.parent.modelData.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(hcFill4, "white") }
                         FluentIcon { visible: !!parent.parent.modelData.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.onFill(hcFill4, "white") }
                     }
@@ -563,8 +563,8 @@ Item {
                     model: shortcuts.rows
                     Row {
                         required property var modelData
-                        Text { width: table.width * 0.54; padding: 12; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text; wrapMode: Text.Wrap }
-                        Text { width: table.width * 0.46; padding: 12; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text; wrapMode: Text.Wrap }
+                        Text { width: table.width * 0.54; padding: 12; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text; wrapMode: Text.Wrap }
+                        Text { width: table.width * 0.46; padding: 12; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text; wrapMode: Text.Wrap }
                     }
                 }
             }

@@ -119,6 +119,7 @@ Rectangle {
             Text {
                 id: actionText
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: action.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: action.enabled ? theme.textOnBrand : theme.disabled

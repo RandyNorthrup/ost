@@ -205,6 +205,14 @@ QtObject {
     /// for StyledText only, and Qt's rich text otherwise draws links
     /// #0000FF. Put it ahead of the HTML (and keep fragment markers out:
     /// Qt then imports only what lies between them).
+    /// Plain text made safe to put inside rich text (StyledText or
+    /// RichText): & < > " ' as entities, so text from other people never
+    /// becomes markup (an <img> in it would load).
+    function esc(t) { return String(t === undefined || t === null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") }
+    /// Markdown from a service (Copilot's notes) for Text.MarkdownText with
+    /// nothing in it that loads: images become links (their text), and raw
+    /// HTML shows as text (Qt's Markdown passes HTML through).
+    function safeMarkdown(t) { return String(t === undefined || t === null ? "" : t).replace(/!\[/g, "[").replace(/</g, "&lt;") }
     function linkCss(c, plain) { return "<style>a { color: " + c + (plain ? "; text-decoration: none" : "") + "; }</style>" }
     // Message HTML as shown: a shared contact's card icon in brand colour.
     // Headings as paragraphs of class h1-h3: Qt adds its own heading size on

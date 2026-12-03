@@ -166,6 +166,7 @@ Rectangle {
                 Text {
                     id: chip
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: chipRect.modelData.l
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.onFill(chipRect, chipRect.on ? theme.brand : theme.textStrong)
@@ -306,6 +307,7 @@ Rectangle {
                 Text {
                     visible: it.modelData.emoji.length > 0 && !parent.reaction
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: it.modelData.emoji
                     font.pixelSize: 12
                 }
@@ -392,6 +394,7 @@ Rectangle {
             }
             Text {
                 x: 345.5 - implicitWidth; y: 6.7
+                textFormat: Text.PlainText
                 text: root.when(it.modelData.time)
                 font.family: theme.font; font.pixelSize: theme.small
                 color: theme.textStrong
@@ -411,6 +414,7 @@ Rectangle {
                         border.color: theme.stroke
                         Text {
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: parent.modelData
                             font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                             color: theme.onFill(hcFill3, theme.text)

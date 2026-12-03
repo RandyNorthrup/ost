@@ -58,6 +58,7 @@ Popup {
                             x: 26; width: parent.width - 32
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: entry.modelData.label || ""
                             font.family: theme.font; font.pixelSize: theme.base
                             color: theme.onFill(hcFill1, rowHover.hovered ? theme.text : theme.textStrong)

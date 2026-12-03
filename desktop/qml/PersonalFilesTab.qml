@@ -194,6 +194,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: conflictDialog.width - 32 - 36 - 32
+                textFormat: Text.PlainText
                 text: conflictDialog.name
                 elide: Text.ElideMiddle
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -211,7 +212,7 @@ Item {
                     width: Math.max(96, cdbText.implicitWidth + 40); height: 32; radius: 4
                     color: modelData.primary ? (cdbHover.hovered ? theme.brandHover : theme.brandFill) : (cdbHover.hovered ? theme.menuHover : theme.surface)
                     border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
-                    Text { id: cdbText; anchors.centerIn: parent; text: cdb.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    Text { id: cdbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: cdb.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(cdb, cdb.modelData.primary ? theme.textOnBrand : theme.text) }
                     HoverHandler { id: cdbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: conflictDialog.answer(cdb.modelData.mode) }
@@ -306,7 +307,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Clear selection")
             }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("%1 selected").arg(root.selectedFiles.length); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 selected").arg(root.selectedFiles.length); font.family: theme.font; font.pixelSize: 14; color: theme.text }
         }
     }
     MenuPopup {
@@ -359,6 +360,7 @@ Item {
             Text {
                 x: 172; anchors.verticalCenter: parent.verticalCenter
                 width: root.sharedX - 172 - 44
+                textFormat: Text.PlainText
                 text: row.modelData.name; elide: Text.ElideMiddle
                 font.family: theme.font; font.pixelSize: 14; color: theme.text
             }
@@ -374,8 +376,9 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
-            Text { visible: root.showShared; x: root.sharedX + 10; anchors.verticalCenter: parent.verticalCenter; text: root.stamp(row.modelData.time); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: root.showShared; x: root.sharedX + 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.stamp(row.modelData.time); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Text { visible: root.showSent; x: root.sentX + 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: row.modelData.sender; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: theme.divider }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
@@ -419,7 +422,7 @@ Item {
                     width: sbl.implicitWidth + 16; height: 24; radius: 4
                     color: sbh.hovered ? theme.menuHover : "transparent"
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { id: sbl; anchors.centerIn: parent; text: sb.modelData.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                    Text { id: sbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.modelData.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                     HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.openExternal(sb.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
@@ -444,7 +447,7 @@ Item {
             anchors.centerIn: parent
             spacing: 6
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: ba.icon; color: theme.text }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: ba.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ba.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             FluentIcon { visible: ba.chevron; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: theme.text }
         }
         HoverHandler { id: baHover; cursorShape: Qt.PointingHandCursor }

@@ -121,6 +121,7 @@ Popup {
             Text {
                 required property string modelData
                 width: 550.67; height: 16
+                textFormat: Text.PlainText
                 text: modelData
                 font.family: theme.font; font.pixelSize: 12
                 color: theme.textSecondary

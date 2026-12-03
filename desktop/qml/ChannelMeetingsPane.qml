@@ -201,9 +201,9 @@ Rectangle {
         readonly property color ink: active ? "#FFFFFF" : theme.textStrong
         Item {
             width: pill.faceWidth; height: parent.height
-            Text { id: offText; visible: !pill.active; x: 12; anchors.verticalCenter: parent.verticalCenter; text: pill.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pill, pill.ink) }
+            Text { id: offText; visible: !pill.active; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pill, pill.ink) }
             FluentIcon { visible: !pill.active; x: 12 + offText.implicitWidth + 3; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(pill, pill.ink) }
-            Text { id: choiceText; visible: !!pill.choice && !pill.person; x: 12; anchors.verticalCenter: parent.verticalCenter; text: pill.choice; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.ink) }
+            Text { id: choiceText; visible: !!pill.choice && !pill.person; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.choice; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.ink) }
             Avatar { visible: !!pill.person; x: 2; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pill.person ? pill.person.name : ""; photoId: pill.person ? pill.person.mri : "" }
             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pill.clicked() }
@@ -275,7 +275,7 @@ Rectangle {
                     readonly property bool chosen: pane.dateKey === modelData
                     width: parent.width; height: 32
                     color: presetHover.hovered || chosen ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: pane.dateNames[preset.modelData]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(preset, theme.textStrong) }
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pane.dateNames[preset.modelData]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(preset, theme.textStrong) }
                     FluentIcon { visible: preset.chosen; x: parent.width - 22 - 20; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.onFill(preset, theme.textStrong) }
                     HoverHandler { id: presetHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { pane.dateKey = preset.chosen ? "" : preset.modelData; datePop.close() } }
@@ -438,6 +438,7 @@ Rectangle {
             Text {
                 visible: row.heading
                 x: 12; y: 8; height: 17
+                textFormat: Text.PlainText
                 text: row.modelData.heading || ""
                 font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
             }
@@ -460,20 +461,21 @@ Rectangle {
                 Rectangle {
                     x: 17; y: 15; width: 40; height: 40; radius: 4
                     color: "transparent"; border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; text: card.m.start ? Qt.formatDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? Qt.formatDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
                 }
                 Text {
                     x: 73; y: 13; width: (editButton.visible ? editButton.x : chatButton.visible ? chatButton.x : moreButton.x) - 8 - 73; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: card.m.cancelled ? qsTr("Canceled: %1").arg(card.m.subject || qsTr("Untitled event")) : (card.m.subject || qsTr("Untitled event"))
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong
                     font.strikeout: !!card.m.cancelled
                 }
                 Column {
                     x: 73; y: 37; spacing: 6
-                    Text { text: pane.timeText(card.m); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                    Text { visible: !!card.m.location; width: card.width - 73 - 20; elide: Text.ElideRight; text: card.m.location || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                    Text { visible: !!text; text: pane.invitedBy(card.m); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { textFormat: Text.PlainText; text: pane.timeText(card.m); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { visible: !!card.m.location; width: card.width - 73 - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.m.location || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { visible: !!text; textFormat: Text.PlainText; text: pane.invitedBy(card.m); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 }
                 // Your own meeting: Edit (calv2-edit-button, 65 x 24,
                 // outlined, Edit 16 at 11 and "Edit" 12/16 semibold at 33),

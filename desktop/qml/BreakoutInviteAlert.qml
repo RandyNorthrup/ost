@@ -43,6 +43,7 @@ Item {
         x: 12.67; y: 40.67; width: 296.67
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
+        textFormat: Text.PlainText
         text: qsTr("You've been assigned to \"%1\".").arg(root.roomName)
         font.family: theme.font; font.pixelSize: 14
         color: theme.textSecondary
@@ -62,6 +63,7 @@ Item {
             border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
             Text {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: ib.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: theme.onFill(ib, ib.primary ? theme.textOnBrand : theme.text)

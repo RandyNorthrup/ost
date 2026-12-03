@@ -270,6 +270,7 @@ Window {
             id: appTitle
             x: 44; y: 12; height: 20
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: root.appName
             font.family: theme.font; font.pixelSize: 12
             color: "white"
@@ -484,6 +485,7 @@ Window {
                 Text {
                     width: parent.width; height: 20
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: sc.toast ? sc.toast.title : ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -493,6 +495,7 @@ Window {
                     visible: !!sc.toast && !!sc.toast.subtitle
                     width: parent.width; height: 22; bottomPadding: 2
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: sc.toast ? (sc.toast.subtitle || "") : ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14
@@ -501,6 +504,7 @@ Window {
                 Text {
                     width: parent.width
                     height: sc.toast && sc.toast.subtitle ? 20 : 40
+                    textFormat: Text.PlainText
                     text: sc.toast ? (sc.toast.text || "") : ""
                     wrapMode: sc.toast && sc.toast.subtitle ? Text.NoWrap : Text.Wrap
                     maximumLineCount: sc.toast && sc.toast.subtitle ? 1 : 2
@@ -528,6 +532,7 @@ Window {
                     x: compactUrgent.visible ? 20 : 0
                     width: compactButtons.x - x - 4; height: parent.height
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: sc.toast ? (sc.replying ? (sc.toast.text || "") : sc.toast.title) : ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; font.weight: sc.replying ? Font.Normal : Font.DemiBold
@@ -548,6 +553,7 @@ Window {
                     width: (replyButton.visible ? replyButton.x - 8 : parent.width) - 4; height: 24
                     verticalAlignment: Text.AlignVCenter
                     // Compact shows where it was said, else the text.
+                    textFormat: Text.PlainText
                     text: sc.toast ? (sc.toast.subtitle || sc.toast.text || "") : ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14
@@ -634,6 +640,7 @@ Window {
                 visible: !root.compact
                 x: 16; y: 138; width: 328; height: 20
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: mc.toast ? mc.toast.title : ""
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -643,6 +650,7 @@ Window {
                 visible: !root.compact
                 x: 16; y: 158; width: 328; height: 40
                 horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
                 text: mc.toast ? (mc.toast.text || "") : ""
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -659,6 +667,7 @@ Window {
                 Text {
                     width: msnButtons.x - 4; height: parent.height
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: mc.toast ? mc.toast.title : ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -674,6 +683,7 @@ Window {
             Text {
                 visible: root.compact
                 x: 72; y: 37.33; width: 276
+                textFormat: Text.PlainText
                 text: mc.toast ? (mc.toast.text || "") : ""
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -712,6 +722,7 @@ Window {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: ab.modelData.label
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(ab, ab.primary ? theme.hc("#242424", "#FFFFFF") : "white")
@@ -793,6 +804,7 @@ Window {
                 visible: !root.compact
                 x: 16; y: 142; width: 328; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: cc.peer; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: "white"
@@ -813,6 +825,7 @@ Window {
                 Text {
                     width: callButtons.x - 4; height: parent.height
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: cc.peer; elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: "white"

@@ -127,8 +127,8 @@ Flickable {
                     Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name; photoId: parent.modelData.id }
                     Column {
                         x: 46; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcPerson, theme.text) }
-                        Text { text: parent.parent.modelData.mail || parent.parent.modelData.job_title || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcPerson, theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcPerson, theme.text) }
+                        Text { textFormat: Text.PlainText; text: parent.parent.modelData.mail || parent.parent.modelData.job_title || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcPerson, theme.textSecondary) }
                     }
                     HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.chosen = parent.modelData; nameField.text = parent.modelData.name } }
@@ -160,6 +160,7 @@ Flickable {
                     id: digit
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 6.8
+                    textFormat: Text.PlainText
                     text: key.modelData[0]
                     // Teams' 22.5 px digits (pixel sizes are whole numbers
                     // here): 45 px drawn at half size.
@@ -170,6 +171,7 @@ Flickable {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 38.9
+                    textFormat: Text.PlainText
                     text: key.modelData[1]
                     font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                     color: theme.onFill(key, theme.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
@@ -299,6 +301,7 @@ Flickable {
             id: forwardText
             x: 36.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 230); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.forwardLabel
             font.family: theme.font; font.pixelSize: 14; color: theme.onFill(forwardRow, theme.textStrong)
         }
@@ -350,6 +353,7 @@ Flickable {
             id: deviceText
             x: 36.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 230); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.deviceLabel
             font.family: theme.font; font.pixelSize: 14; color: theme.onFill(deviceRow, theme.textStrong)
         }

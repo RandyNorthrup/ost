@@ -20,6 +20,7 @@ Rectangle {
     Text {
         x: 12; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 52; elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: dd.label
         font.family: theme.font; font.pixelSize: 14
         color: theme.text
@@ -61,6 +62,7 @@ Rectangle {
                         Text {
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 16; elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: opt.modelData[1]
                             font.family: theme.font; font.pixelSize: 14
                             color: theme.onFill(opt, theme.text)

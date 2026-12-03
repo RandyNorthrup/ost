@@ -73,6 +73,7 @@ Item {
                 visible: !!card.title
                 x: 12; y: 8; width: cardBody.width - 24 - (card.removable ? (card.expandable ? 64 : 32) : 0); height: 20
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: card.title
                 elide: Text.ElideRight; maximumLineCount: 1
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -99,6 +100,7 @@ Item {
             Text {
                 visible: !!card.description
                 x: 12; y: card.title ? 28 : 8; width: cardBody.width - 24
+                textFormat: Text.PlainText
                 text: card.description
                 wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 2
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -106,6 +108,7 @@ Item {
             }
             Text {
                 x: 12; y: 96 - 8 - 16; width: cardBody.width - 24; height: 16
+                textFormat: Text.PlainText
                 text: card.host
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight

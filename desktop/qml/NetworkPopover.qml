@@ -64,6 +64,7 @@ Popup {
         Text {
             id: heading
             width: root.availableWidth
+            textFormat: Text.PlainText
             text: root.call ? root.call.networkHeading : ""
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
@@ -73,6 +74,7 @@ Popup {
         Text {
             visible: !root.good || root.videoOffByUs
             width: root.availableWidth
+            textFormat: Text.PlainText
             text: root.call ? root.call.networkTip : ""
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 12
@@ -97,7 +99,7 @@ Popup {
                 Row {
                     anchors.centerIn: parent; spacing: 6
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: actionRow.label === qsTr("Turn on all video") ? "video-20" : "video-off"; size: 20; color: theme.onFill(hcFill1, theme.text) }
-                    Text { id: actionText; anchors.verticalCenter: parent.verticalCenter; text: actionRow.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
+                    Text { id: actionText; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: actionRow.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
                 }
                 HoverHandler { id: ah; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler {

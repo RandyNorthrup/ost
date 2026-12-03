@@ -54,6 +54,7 @@ Rectangle {
             Item { width: 1; height: 24 }
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: es.title
                 lineHeight: 22.86; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
@@ -62,6 +63,7 @@ Rectangle {
             Item { width: 1; height: es.pictureSize === 256 ? 10 : 8 }
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: es.body
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -92,6 +94,7 @@ Rectangle {
             Text {
                 visible: !!root.when
                 x: 12; anchors.verticalCenter: parent.verticalCenter; height: 20; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: root.when; font.family: theme.font; font.pixelSize: 14; color: theme.text
             }
             Rectangle {
@@ -174,6 +177,7 @@ Rectangle {
                             Text {
                                 id: pillText
                                 anchors.centerIn: parent
+                                textFormat: Text.PlainText
                                 text: pillItem.label
                                 font.family: theme.font; font.pixelSize: 13; font.weight: pillItem.sel ? Font.DemiBold : Font.Normal
                                 color: theme.onFill(pillItem, pillItem.sel ? theme.brandForeground1 : theme.textStrong)

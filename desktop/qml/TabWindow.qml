@@ -86,6 +86,7 @@ Window {
             x: 72; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, actionsRow.x - x - 8)
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: win.about ? win.about.name : ""
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
@@ -158,6 +159,7 @@ Window {
         FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "info-16"; size: 32; color: theme.textSecondary }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
             text: qsTr("%1 isn't available in OST yet.").arg(win.tab.name || "")
             font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
         }

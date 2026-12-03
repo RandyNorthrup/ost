@@ -123,6 +123,7 @@ Column {
                 id: sbText
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, row.maxWidth - 16 - (sb.glyph ? 22 : 0))
+                textFormat: Text.PlainText
                 text: sb.label
                 wrapMode: sb.wraps ? Text.Wrap : Text.NoWrap
                 elide: sb.wraps ? Text.ElideNone : Text.ElideRight
@@ -188,6 +189,7 @@ Column {
                 Text {
                     id: scheduleText
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: row.str(meet.c, "PROJECT_AGENT_SCHEDULE_MEETING_TEXT", qsTr("Schedule Meeting", "calendar:k65ljmldf"))
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: meet.done ? theme.disabled : theme.onFill(schedule, "white")

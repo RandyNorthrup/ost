@@ -108,6 +108,7 @@ Item {
                     required property string modelData
                     required property int index
                     x: 8 + index * parent.parent.col; y: 12
+                    textFormat: Text.PlainText
                     text: modelData
                     font.family: theme.font; font.pixelSize: 12
                     color: theme.text
@@ -134,6 +135,7 @@ Item {
                                 x: 8 + index * row.col + (index === 0 ? 42 : 0)
                                 width: row.col - 16 - (index === 0 ? 42 : 0); elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: modelData
                                 font.family: theme.font; font.pixelSize: index === 0 ? 14 : 12
                                 color: theme.onFill(row, theme.text)
@@ -176,6 +178,7 @@ Item {
         Text {
             id: btnText
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: btn.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text)

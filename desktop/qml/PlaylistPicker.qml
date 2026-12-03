@@ -118,6 +118,7 @@ Popup {
                     FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 16; name: navRow.modelData[2]; color: theme.onFill(navRow, pk.ink) }
                     Text {
                         x: 38; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: navRow.modelData[1]
                         font.family: theme.font; font.pixelSize: 14; font.weight: navRow.on ? Font.DemiBold : Font.Normal; color: theme.onFill(navRow, pk.ink)
                     }
@@ -147,6 +148,7 @@ Popup {
                     SiteTile { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 24; radius: 2; acronym: siteRow.modelData.acronym || ""; tint: siteRow.modelData.color || "" }
                     Text {
                         x: 44; width: 160; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: siteRow.modelData.site_title || siteRow.modelData.title || ""
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(siteRow, pk.ink)
                     }
@@ -169,6 +171,7 @@ Popup {
         // The place
         Text {
             x: 251.67; y: 24; height: 24; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: pk.site ? (pk.site.site_title || pk.site.title || "") : ({ mine: qsTr("My lists"), recent: qsTr("Recent lists"), favorites: qsTr("Favorites"), more: qsTr("More places...") })[pk.place] || ""
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: pk.ink
             Accessible.role: Accessible.Heading
@@ -227,11 +230,13 @@ Popup {
                     FluentIcon { x: 58; anchors.verticalCenter: parent.verticalCenter; size: 32; name: "ft-video-32" }
                     Text {
                         x: 104; width: 260; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: lrow.modelData.title
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(lrow, pk.ink)
                     }
                     Text {
                         x: 374; width: 150; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: pk.relTime(lrow.modelData.when)
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(lrow, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                     }
@@ -248,6 +253,7 @@ Popup {
             visible: !pk.loading && (pk.place === "favorites" || pk.place === "site" || pk.place === "more" || !!pk.error || pk.shown.length === 0)
             anchors.horizontalCenter: card.horizontalCenter
             y: pk.place === "favorites" ? 120 : 300
+            textFormat: Text.PlainText
             text: pk.error ? pk.error : pk.place === "favorites" ? qsTr("Items you favorite will show up here")
                 : pk.place === "site" ? qsTr("There are no playlists in this site") : qsTr("This folder is empty")
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: pk.error ? theme.danger : theme.pick("#242424", "#FFFFFF")
@@ -274,7 +280,7 @@ Popup {
         border.width: primary && on ? 0 : 1
         border.color: !on ? theme.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {
-            id: tbt; anchors.centerIn: parent; text: tb.label
+            id: tbt; anchors.centerIn: parent; textFormat: Text.PlainText; text: tb.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(tb, !tb.on ? theme.pick("#D1D1D1", "#5C5C5C", "#3FF23F") : tb.primary ? "white" : pk.ink)
         }

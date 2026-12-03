@@ -40,6 +40,7 @@ Popup {
     Text {
         x: root.pad; y: root.pad; width: root.width - 2 * root.pad; height: 28
         verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
         color: theme.text
@@ -78,6 +79,7 @@ Popup {
                     visible: !area.text.length
                     width: flick.width
                     wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: root.placeholder
                     font: area.font; color: theme.textSecondary
                 }
@@ -87,6 +89,7 @@ Popup {
     Text {
         visible: root.tooLong
         x: box.x; y: box.y + box.height + 4; width: box.width
+        textFormat: Text.PlainText
         text: root.lengthError
         font.family: theme.font; font.pixelSize: 12; color: theme.danger
     }

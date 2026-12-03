@@ -301,6 +301,7 @@ Popup {
                 visible: note !== ""
                 width: parent.width; topPadding: 12
                 wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: note
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.text
@@ -326,6 +327,7 @@ Popup {
                         width: root.width - 48 - 28
                         Text {
                             width: parent.width; wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: res.failed ? (res.modelData === "speaker" ? qsTr("Speaker") : qsTr("Microphone"))
                                   : res.modelData === "speaker" ? qsTr("Speaker: %1").arg(res.name) : qsTr("Microphone: %1").arg(res.name)
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -338,6 +340,7 @@ Popup {
                                 : !root.allGood ? (res.modelData === "speaker" ? qsTr("Your speaker is working correctly.") : qsTr("Your microphone is working correctly.")) : ""
                             visible: why !== ""
                             width: parent.width; wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: why
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                             color: theme.textSecondary
@@ -393,6 +396,7 @@ Popup {
         Text {
             id: nbText
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: nb.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: !nb.enabled ? theme.disabled : nb.primary ? "white" : theme.text

@@ -112,7 +112,7 @@ Item {
             width: parent.width; height: 44; radius: 4
             color: secHover.hovered ? theme.menuHover : "transparent"
             FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: sec.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
+            Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sec.toggled() }
             Accessible.role: Accessible.Button
@@ -134,7 +134,7 @@ Item {
                 required property int index
                 x: 8 + index * grid.col + 10; y: 16
                 spacing: 10
-                Text { text: modelData; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; color: theme.text }
                 FluentIcon { visible: index === 3; y: -1.7; name: "info-16-regular"; size: 16; color: theme.text }
             }
         }
@@ -158,6 +158,7 @@ Item {
                     Text {
                         x: 56; width: grid.col - 52; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: row.modelData.name || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(row, theme.text)
@@ -165,6 +166,7 @@ Item {
                     Text {
                         x: 4 + grid.col + 10; width: grid.col - 20; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: row.modelData.title || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(row, theme.text)
@@ -172,6 +174,7 @@ Item {
                     Text {
                         x: 4 + grid.col * 2 + 10; width: grid.col - 20; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: row.modelData.location || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(row, theme.text)
@@ -186,7 +189,7 @@ Item {
                                 width: chip.implicitWidth + 16; height: 23.3; radius: 4
                                 color: "transparent"
                                 border.color: theme.pick("#DCE0FA", "#3D3E78", "#FFFFFF"); border.width: 0.67
-                                Text { id: chip; anchors.centerIn: parent; text: modelData; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.brandForeground1 }
+                                Text { id: chip; anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.brandForeground1 }
                             }
                         }
                     }
@@ -226,7 +229,7 @@ Item {
                                         width: 119.6; height: 32; radius: 4
                                         color: optHover.hovered ? theme.menuHover : "transparent"
                                         FluentIcon { visible: opt.chosen; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(opt, theme.text) }
-                                        Text { x: 32; anchors.verticalCenter: parent.verticalCenter; text: opt.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, theme.text) }
+                                        Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, theme.text) }
                                         HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler {
                                             onTapped: {

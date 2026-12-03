@@ -68,6 +68,7 @@ Rectangle {
                     Text {
                         id: tabText
                         x: 8; y: 18.5
+                        textFormat: Text.PlainText
                         text: tabItem.modelData[1]
                         font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -178,7 +179,7 @@ Rectangle {
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; text: pill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.chosen || pill.menuOpen ? theme.brandForeground1 : theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.chosen || pill.menuOpen ? theme.brandForeground1 : theme.text) }
             FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(pill, pill.chosen || pill.menuOpen ? theme.brandForeground1 : theme.text) }
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -222,7 +223,7 @@ Rectangle {
                 Row {
                     id: sortRow
                     anchors.centerIn: parent; spacing: 4
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sortButton, sortMenu.opened ? theme.brandForeground1 : theme.textStrong) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sortButton, sortMenu.opened ? theme.brandForeground1 : theme.textStrong) }
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(sortButton, sortMenu.opened ? theme.brandForeground1 : theme.textStrong) }
                 }
                 HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
@@ -304,6 +305,7 @@ Rectangle {
                 Row {
                     x: 46; y: 10; spacing: 4
                     Text {
+                        textFormat: Text.PlainText
                         text: row.modelData.name || ""
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -324,13 +326,14 @@ Rectangle {
                     component Bar: Rectangle { width: 0.67; height: 20; color: theme.divider }
                     Fact { text: row.modelData["public"] ? qsTr("Public") : qsTr("Private") }
                     Bar {}
-                    Fact { text: qsTr("%1 people").arg(row.modelData.people || 0) }
+                    Fact { textFormat: Text.PlainText; text: qsTr("%1 people").arg(row.modelData.people || 0) }
                     Bar {}
-                    Fact { text: qsTr("%1 channels").arg((row.modelData.channels || []).length) }
+                    Fact { textFormat: Text.PlainText; text: qsTr("%1 channels").arg((row.modelData.channels || []).length) }
                     Bar {}
                     Fact {
                         width: Math.min(implicitWidth, row.width - 46 - facts.x - 300)
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.description || ""
                     }
                 }
@@ -348,6 +351,7 @@ Rectangle {
                     id: role
                     visible: !row.hot
                     x: parent.width - 8 - width; y: 20
+                    textFormat: Text.PlainText
                     text: page.roleName(row.modelData.role)
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                     color: theme.onFill(row, theme.text)
@@ -438,6 +442,7 @@ Rectangle {
                         width: invCol.width
                         Text {
                             height: 44; verticalAlignment: Text.AlignVCenter; leftPadding: 12
+                            textFormat: Text.PlainText
                             text: qsTr("%1 (%2)").arg(sectionCol.modelData[0]).arg(sectionCol.modelData[1].length)
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                             color: theme.text
@@ -449,7 +454,7 @@ Rectangle {
                                 x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
                                 Repeater {
                                     model: [[qsTr("Shared channel"), 220], [qsTr("Sent by"), 180], [qsTr("Organization"), 160], [qsTr("Expires in"), 120]]
-                                    Text { required property var modelData; width: modelData[1]; text: modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                                    Text { required property var modelData; width: modelData[1]; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                                 }
                             }
                         }
@@ -462,10 +467,10 @@ Rectangle {
                                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
                                 Row {
                                     x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
-                                    Text { width: 220; elide: Text.ElideRight; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== backend.tenantId() ? qsTr(" (External)") : ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                                    Text { width: 180; elide: Text.ElideRight; text: inv.modelData.inviter || page.peopleNames[inv.modelData.inviter_mri] || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                                    Text { width: 160; elide: Text.ElideRight; text: inv.modelData.organization; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                                    Text { width: 120; text: page.expiresIn(inv.modelData.expires); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== backend.tenantId() ? qsTr(" (External)") : ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.inviter || page.peopleNames[inv.modelData.inviter_mri] || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { width: 160; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.organization; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { width: 120; textFormat: Text.PlainText; text: page.expiresIn(inv.modelData.expires); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                 }
                                 // Needs action: Teams' Accept (pick one of your
                                 // teams) and Decline.
@@ -503,7 +508,7 @@ Rectangle {
         width: Math.max(96, ibText.implicitWidth + 24); height: 32; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (ibh.hovered ? theme.brandHover : theme.brandFill) : (ibh.hovered ? theme.menuHover : theme.surface)
         border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: ibText; anchors.centerIn: parent; text: ib.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ib, !ib.enabled ? theme.disabled : ib.primary ? theme.textOnBrand : theme.text) }
+        Text { id: ibText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ib.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ib, !ib.enabled ? theme.disabled : ib.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: ibh; enabled: ib.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: ib.enabled; onTapped: ib.clicked() }
         Accessible.role: Accessible.Button
@@ -526,6 +531,7 @@ Rectangle {
             spacing: 16
             Text {
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: qsTr("Pick a team to give access to the %1 channel").arg(acceptDialog.invitation ? acceptDialog.invitation.channel : "")
                 font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
                 color: theme.text

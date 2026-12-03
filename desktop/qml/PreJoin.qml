@@ -401,8 +401,8 @@ Window {
         }
         Column {
             x: 65; y: 4 + 14
-            Text { id: cardName; text: backend.userName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { id: cardMail; text: backend.userMail; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { id: cardName; textFormat: Text.PlainText; text: backend.userName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { id: cardMail; textFormat: Text.PlainText; text: backend.userMail; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         }
         Text {
             id: changeLink
@@ -486,8 +486,8 @@ Window {
                     }
                     Column {
                         x: 64; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 76
-                        Text { width: parent.width; elide: Text.ElideRight; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acct, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; text: acct.modelData.upn || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acct, theme.textSecondary) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acct, theme.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.upn || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acct, theme.textSecondary) }
                     }
                     HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -546,6 +546,7 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             height: win.meetNow ? 28 : implicitHeight
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: win.meetNow ? qsTr("OST meeting") : !win.lobby ? win.subject
                 : win.presenterConnected ? qsTr("Hi, %1. Someone will let you in shortly.").arg(win.firstName)
                 : qsTr("Hi, %1. Someone will let you in when the meeting starts.").arg(win.firstName)
@@ -597,6 +598,7 @@ Window {
             visible: !win.meetNow && win.timesKnown
             anchors.horizontalCenter: parent.horizontalCenter
             // Teams: "Friday, Nov 6 • 3:00 PM – 3:30 PM PST".
+            textFormat: Text.PlainText
             text: theme.fmtDate(win.startTime, "dddd, MMM d") + "  •  " + theme.time(win.startTime) + " – " + theme.time(win.endTime) + " " + theme.fmtDateTime(win.endTime, "t")
             font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
             color: theme.textStrong
@@ -744,6 +746,7 @@ Window {
                             Text {
                                 id: ptbText
                                 anchors.centerIn: parent
+                                textFormat: Text.PlainText
                                 text: ptb.modelData.t
                                 font.family: theme.font; font.pixelSize: 14; font.weight: ptb.chosen ? Font.DemiBold : Font.Normal
                                 color: ptb.chosen || ptbHover.hovered ? theme.text : theme.textStrong
@@ -1171,7 +1174,7 @@ Window {
                                 required property int index
                                 width: Math.max(140.9, jmText.implicitWidth + 12); height: 32; radius: 4
                                 color: jmiHover.hovered ? theme.rowHover : "transparent"
-                                Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData
+                                Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData
                                        font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.joinAsAttendee() } }
@@ -1343,6 +1346,7 @@ Window {
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             Text {
+                                textFormat: Text.PlainText
                                 text: ro.modelData.header
                                 font.family: theme.font; font.pixelSize: 14
                                 font.weight: ro.usable || ro.modelData.note ? Font.Normal : Font.DemiBold
@@ -1350,6 +1354,7 @@ Window {
                             }
                             Text {
                                 visible: !!ro.modelData.content
+                                textFormat: Text.PlainText
                                 text: ro.modelData.content || ""
                                 font.family: theme.font; font.pixelSize: 12
                                 color: theme.onFill(ro, theme.textSecondary)
@@ -1409,7 +1414,7 @@ Window {
             color: "transparent"; border.color: radio.ink.length ? radio.ink : parent.on ? theme.brand : theme.textStrong; border.width: 1
             Rectangle { visible: parent.parent.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : theme.brand }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : theme.text }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : theme.text }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
@@ -1553,6 +1558,7 @@ Window {
                     Text {
                         x: 26; anchors.verticalCenter: parent.verticalCenter; width: 300
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: camRow.modelData.name
                         font.family: theme.font; font.pixelSize: 14
                         color: camRow.chosen ? theme.text : theme.textSecondary
@@ -1604,6 +1610,7 @@ Window {
             width: Math.min(implicitWidth, dt.maxWidth - 18)
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: dt.label
             font.family: theme.font; font.pixelSize: theme.base
             color: dtHover.hovered ? theme.brandForeground1 : theme.text

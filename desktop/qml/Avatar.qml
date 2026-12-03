@@ -210,6 +210,7 @@ Rectangle {
     Text {
         visible: !pic.shown && !root.group && !root.meeting && !root.phone
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: root.initialsText || (root.colorful && root.size <= 16 ? root.initials(root.name).charAt(0) : root.initials(root.name))
         color: root.hc ? "#FFFFFF" : root.colorful ? root.fluentColors[1] : root.inks[root.hue]
         font.family: theme.font

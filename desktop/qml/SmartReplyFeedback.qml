@@ -67,6 +67,7 @@ Popup {
             id: lbl
             x: 32; width: rc.width - 40
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: rc.label
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: rc.fontSize
@@ -140,6 +141,7 @@ Popup {
         Item { width: 1; height: 14 }
         Text {
             width: parent.width
+            textFormat: Text.PlainText
             text: qsTr("Send opens a public issue form on GitHub (%1) in your browser with what you picked and typed. GitHub receives it as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 12

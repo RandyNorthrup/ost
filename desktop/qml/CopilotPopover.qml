@@ -222,6 +222,7 @@ Popup {
                 spacing: 0
                 Text {
                     width: parent.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: pop.shown ? pop.shown.label : ""
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: pop.ink
@@ -260,6 +261,7 @@ Popup {
                         PagerButton { icon: "chevron-left-20"; tip: qsTr("Previous response"); on: pop.index > 0 && !pop.busy; onClicked: pop.index-- }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: (pop.index + 1) + " of " + pop.answers.length
                             font.family: theme.font; font.pixelSize: 12; color: pop.ink
                         }
@@ -322,6 +324,7 @@ Popup {
         Text {
             visible: !!cb.label
             x: 36.6; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: cb.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(cb, cb.fg)
         }

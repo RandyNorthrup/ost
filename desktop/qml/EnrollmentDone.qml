@@ -72,6 +72,7 @@ Item {
         Text {
             id: titleText
             height: 22
+            textFormat: Text.PlainText
             text: sec.title
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight
             color: theme.text

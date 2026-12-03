@@ -783,6 +783,7 @@ Popup {
         }
         Text {
             x: 397 - 294.3; y: 19.3; height: 21.3; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: rec.clock(rec.limitMs - rec.total - rec.recordedMs)
             font.family: theme.font; font.pixelSize: 16; color: theme.onFill(hcFill2, theme.text)
             Accessible.role: Accessible.StaticText
@@ -811,7 +812,7 @@ Popup {
         topRightRadius: leftHalf ? 0 : 4; bottomRightRadius: leftHalf ? 0 : 4
         color: tl.off ? theme.pick("#F5F5F5", "#292929", "#000000") : tlHover.hovered && tl.enabledTool ? theme.menuHover : "transparent"
         FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; name: tl.icon; size: 20; color: theme.onFill(tl, tl.enabledTool ? theme.text : theme.disabled) }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 25.7; height: 20; verticalAlignment: Text.AlignVCenter; text: tl.label; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(tl, tl.enabledTool ? theme.text : theme.disabled) }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 25.7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tl.label; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(tl, tl.enabledTool ? theme.text : theme.disabled) }
         HoverHandler { id: tlHover; cursorShape: tl.enabledTool ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { onTapped: if (tl.enabledTool) tl.clicked() }
         Accessible.role: Accessible.Button
@@ -1298,12 +1299,14 @@ Popup {
             color: theme.surface; border.color: theme.stroke; border.width: 0.67
             Text {
                 id: headTime; anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: { const ms = reviewUi.trimSeg ? player.position : rec.playhead; return Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0") + ":" + String(Math.floor(ms / 10) % 100).padStart(2, "0") }
                 font.family: theme.font; font.pixelSize: 12; color: theme.text
             }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter; y: 482.9; height: 20
+            textFormat: Text.PlainText
             text: reviewUi.trimSeg ? rec.clock(rec.trimEnd - rec.trimStart) + " / " + rec.clock(reviewUi.trimSeg.length) : rec.clock(rec.playhead) + " / " + rec.clock(rec.total)
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
         }
@@ -1342,7 +1345,7 @@ Popup {
                 label: rec.music ? rec.music.name : qsTr("Music", "x.onecamera:actionBar.musicButton")
                 spoken: rec.music ? qsTr("Add music Selected %1").arg(rec.music.name) : qsTr("Add music")
                 onClicked: { rec.playing = false; player.pause(); musicPlayer.pause(); musicPanel.visible = true }
-                Text { id: musicLabel; visible: false; text: rec.music ? rec.music.name : ""; font.family: theme.font; font.pixelSize: 10 }
+                Text { id: musicLabel; visible: false; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: theme.font; font.pixelSize: 10 }
             }
         }
         MenuPopup {
@@ -1425,7 +1428,7 @@ Popup {
                     required property var modelData
                     required property int index
                     width: tabText.implicitWidth + 12 + (index < rec.library.length - 1 ? 30 : 0); height: 32
-                    Text { id: tabText; x: 6; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: musicList.section === parent.index ? Font.DemiBold : Font.Normal; color: theme.text }
+                    Text { id: tabText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: musicList.section === parent.index ? Font.DemiBold : Font.Normal; color: theme.text }
                     Rectangle { visible: musicList.section === parent.index; x: 6; y: 30; width: tabText.implicitWidth; height: 2; radius: 1; color: theme.brand }
                     TapHandler { onTapped: musicList.contentY = musicList.sectionY[parent.index] }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1455,7 +1458,7 @@ Popup {
                         width: musicCol.width
                         Component.onCompleted: Qt.callLater(() => { const ys = musicList.sectionY.slice(); ys[index] = catCol.y; musicList.sectionY = ys })
                         onYChanged: { const ys = musicList.sectionY.slice(); ys[index] = y; musicList.sectionY = ys }
-                        Text { x: 2; height: 32; verticalAlignment: Text.AlignVCenter; text: catCol.modelData.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                        Text { x: 2; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: catCol.modelData.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                         Flow {
                             width: parent.width; spacing: 16
                             topPadding: 0; bottomPadding: 16
@@ -1484,8 +1487,8 @@ Popup {
                                     }
                                     Column {
                                         x: 65; anchors.verticalCenter: parent.verticalCenter; width: 86
-                                        Text { width: parent.width; text: song.modelData[0]; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                                        Text { width: parent.width; text: song.modelData[1]; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                                        Text { width: parent.width; textFormat: Text.PlainText; text: song.modelData[0]; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                        Text { width: parent.width; textFormat: Text.PlainText; text: song.modelData[1]; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                                     }
                                     Rectangle {
                                         id: hcFill3
@@ -1512,7 +1515,7 @@ Popup {
             bottomLeftRadius: 8; bottomRightRadius: 8
             color: theme.surface
             Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-            Text { x: 20.7; anchors.verticalCenter: parent.verticalCenter; width: 180; elide: Text.ElideRight; text: rec.music ? rec.music.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+            Text { x: 20.7; anchors.verticalCenter: parent.verticalCenter; width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
             Row {
                 x: 236.7; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "speaker-2-20"; size: 20; color: theme.text }
@@ -1524,7 +1527,7 @@ Popup {
                     onMoved: if (rec.music) rec.music = Object.assign({}, rec.music, { level: Math.round(value) })
                     Accessible.name: qsTr("Active song volume")
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: rec.music ? rec.music.level : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rec.music ? rec.music.level : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
             }
             HeadButton { x: 433.3; y: 14.4; icon: "dismiss-20"; label: qsTr("Remove music"); onClicked: { rec.music = null; musicPlayer.stop() } }
         }

@@ -40,7 +40,7 @@ Popup {
         property string text
         property color fg
         height: 16; radius: 8; width: bt.implicitWidth + 8
-        Text { id: bt; anchors.centerIn: parent; text: parent.text; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: parent.fg }
+        Text { id: bt; anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: parent.fg }
     }
     component Card: Rectangle {
         id: card
@@ -65,6 +65,7 @@ Popup {
         color: theme.surface; border.width: 0.67; border.color: lb.enabled ? theme.stroke : theme.divider
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter; width: 120; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: lb.code ? root.nameOf(lb.code) : qsTr("Language")
             font.family: theme.font; font.pixelSize: 14
             color: !lb.enabled ? theme.disabled : lb.code ? theme.text : theme.textSecondary

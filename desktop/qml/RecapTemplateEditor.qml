@@ -227,6 +227,7 @@ Popup {
             Text {
                 y: box.height + 2; width: parent.width
                 wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: root.error
                 font.family: theme.font; font.pixelSize: 12; color: root.dangerInk
                 Accessible.role: Accessible.AlertMessage; Accessible.name: text
@@ -380,7 +381,7 @@ Popup {
                     TextEdit {
                         width: parent.width; wrapMode: Text.Wrap; textFormat: TextEdit.MarkdownText
                         readOnly: true; selectByMouse: true
-                        text: root.previewText
+                        text: theme.safeMarkdown(root.previewText)
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(rightCol, theme.text)
                         selectionColor: theme.selectionFill
                         onLinkActivated: link => { if (link.indexOf("https://") === 0) backend.openExternal(link) }
@@ -435,6 +436,7 @@ Popup {
             id: dbText
             anchors.centerIn: parent
             width: Math.min(implicitWidth, db.width - 24); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: db.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: !db.enabled ? theme.disabled : theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)

@@ -60,6 +60,7 @@ Rectangle {
                 }
                 Text {
                     id: title
+                    textFormat: Text.PlainText
                     text: rs.spec.title
                     font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
                     lineHeight: 25.7; lineHeightMode: Text.FixedHeight
@@ -73,6 +74,7 @@ Rectangle {
             Text {
                 visible: text !== ""
                 anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: rs.spec.description
                 font.family: theme.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -99,6 +101,7 @@ Rectangle {
         Text {
             id: label
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: btn.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.pick("#242424", "#FFFFFF", "#FFFFFF"))

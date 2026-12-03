@@ -66,6 +66,7 @@ Rectangle {
             Text {
                 visible: !!card.content.title
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: card.content.title || ""
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
@@ -73,6 +74,7 @@ Rectangle {
             Text {
                 visible: !!card.content.subtitle
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: card.content.subtitle || ""
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
@@ -91,6 +93,7 @@ Rectangle {
             Text {
                 visible: !!card.content.text
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: card.content.text || ""
                 lineHeight: card.thumbnail ? 15 : 20; lineHeightMode: Text.FixedHeight
                 // Teams: a hero card's text NeutralForeground1, a thumbnail
@@ -117,6 +120,7 @@ Rectangle {
                     id: label
                     anchors.centerIn: parent
                     width: Math.min(implicitWidth, buttonRow.width - 40); elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: btn.modelData.title || ""
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, theme.brand)
                 }
@@ -127,6 +131,7 @@ Rectangle {
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
                     contentItem: Text {
+                        textFormat: Text.PlainText
                         text: (btn.modelData.title || "") + (String(btn.modelData.type || "").toLowerCase() === "openurl" ? "\n" + qsTr("This is a card action with a link") : "")
                         font.family: theme.font; font.pixelSize: theme.small; color: theme.text
                     }

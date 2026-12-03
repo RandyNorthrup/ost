@@ -55,7 +55,7 @@ Popup {
             color: "transparent"; border.color: rb.checked ? theme.brand : theme.textSecondary; border.width: 0.67
             Rectangle { visible: rb.checked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
         }
-        Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: 28; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         TapHandler { onTapped: rb.clicked() }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.role: Accessible.RadioButton; Accessible.checked: checked; Accessible.name: label
@@ -70,6 +70,7 @@ Popup {
         color: theme.surface; border.color: theme.stroke; border.width: 0.67
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: cb.text || cb.placeholder
             font.family: theme.font; font.pixelSize: 14; color: cb.text ? theme.text : theme.textSecondary
         }

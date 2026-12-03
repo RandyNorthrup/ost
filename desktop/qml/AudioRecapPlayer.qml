@@ -105,7 +105,7 @@ Window {
             border.color: theme.pick("#F4BFC0", "#6E0811", "#FFFFFF"); border.width: 1
             FluentIcon { x: 12.7; y: 8.7; name: "warning-20-filled"; size: 20; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
             Text { x: 40.7; y: 8.7; width: 330; elide: Text.ElideRight; text: qsTr("Couldn't generate the audio recap"); lineHeight: 16; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-            Text { x: 40.7; y: 26.7; width: 330; wrapMode: Text.Wrap; text: win.errorText; lineHeight: 16; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+            Text { x: 40.7; y: 26.7; width: 330; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: win.errorText; lineHeight: 16; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
         }
 
         // Making or playing it.
@@ -146,7 +146,7 @@ Window {
                 Rectangle {
                     x: 0; y: 8.4; width: 24; height: 23.3; radius: 4
                     color: spH.hovered && controls.live ? theme.rowHover : "transparent"
-                    Text { anchors.centerIn: parent; text: qsTr("%1x").arg(player.playbackRate); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: controls.live ? theme.textStrong : controls.dim }
+                    Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1x").arg(player.playbackRate); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: controls.live ? theme.textStrong : controls.dim }
                     HoverHandler { id: spH; cursorShape: controls.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: controls.live; onTapped: { const r = [1, 1.25, 1.5, 2, 0.75]; player.playbackRate = r[(r.indexOf(player.playbackRate) + 1) % r.length] } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Playback speed")

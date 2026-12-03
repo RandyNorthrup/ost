@@ -217,7 +217,7 @@ Item {
         width: parent ? parent.width : 300; height: 32; radius: theme.radius
         color: primary ? (pbh.hovered ? theme.brandHover : theme.brandFill) : (pbh.hovered ? theme.rowHover : theme.surface)
         border.color: primary ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; text: pb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.primary ? "white" : theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.primary ? "white" : theme.text) }
         opacity: enabled ? 1 : 0.6
         HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
@@ -250,6 +250,7 @@ Item {
                 Text {
                     readonly property bool current: root.steps[index] === root.step
                     readonly property bool link: !current && index <= root.reached
+                    textFormat: Text.PlainText
                     text: modelData
                     font.family: theme.font; font.pixelSize: 12; font.weight: current ? Font.DemiBold : Font.Normal
                     color: current ? theme.text : link ? theme.brand : theme.disabled
@@ -265,7 +266,7 @@ Item {
         property string kind
         spacing: 6
         width: parent ? parent.width : 300
-        Text { text: label; width: parent.width; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { textFormat: Text.PlainText; text: label; width: parent.width; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         OutlineDropdown {
             width: parent.width; height: 32
             readonly property var values: ["automatic", "manual"]
@@ -331,6 +332,7 @@ Item {
                         }
                         Text {
                             x: 60; width: parent.width - 72; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: parent.modelData[1]; wrapMode: Text.Wrap
                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
                         }
@@ -398,7 +400,7 @@ Item {
                             width: parent.width; height: 40; radius: theme.radius
                             color: vhh.hovered ? theme.rowHover : "transparent"
                             Avatar { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name; photoId: parent.modelData.id }
-                            Text { x: 44; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcVipHit, theme.text) }
+                            Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcVipHit, theme.text) }
                             HoverHandler { id: vhh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 enabled: !root.savingVips
@@ -413,14 +415,14 @@ Item {
                         }
                     }
                 }
-                Text { visible: root.shownVips.length > 0; text: qsTr("VIPs") + " (" + root.shownVips.length + ")"; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                Text { visible: root.shownVips.length > 0; textFormat: Text.PlainText; text: qsTr("VIPs") + " (" + root.shownVips.length + ")"; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                 Repeater {
                     model: root.shownVips
                     Item {
                         required property string modelData
                         width: parent.width; height: 40
                         Avatar { anchors.verticalCenter: parent.verticalCenter; size: 28; name: root.nameOf(parent.modelData); photoId: parent.modelData }
-                        Text { x: 40; width: parent.width - 80; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: root.nameOf(parent.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 40; width: parent.width - 80; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.nameOf(parent.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: hcRemove
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -482,7 +484,7 @@ Item {
                         required property var modelData
                         spacing: 12
                         FluentIcon { name: parent.modelData[0]; size: 20; color: theme.brand }
-                        Text { width: 260; wrapMode: Text.Wrap; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { width: 260; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     }
                 }
                 Item { width: 1; height: 8 }
@@ -506,7 +508,7 @@ Item {
                 ScreenChoice { visible: root.intChoice; kind: "internal"; label: qsTr("Choose how internal calls are handled") }
                 Item {
                     width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight; text: root.vips.length ? qsTr("VIPs") + " (" + root.vips.length + ")" : qsTr("VIPs"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.vips.length ? qsTr("VIPs") + " (" + root.vips.length + ")" : qsTr("VIPs"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     SettingsParts.Button { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage priority access"); onClicked: root.openSettings("privacy_manage_priority_access") }
                 }
                 Item {

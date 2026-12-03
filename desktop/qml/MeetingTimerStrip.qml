@@ -181,6 +181,7 @@ Rectangle {
             Text {
                 id: clockText
                 x: 5; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.display
                 font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }
@@ -361,6 +362,7 @@ Rectangle {
                     color: "transparent"
                     Text {
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: { const c = root.display.replace(":", " : "); return c }
                         font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold
                         font.features: { "tnum": 1, "case": 1 }
@@ -398,6 +400,7 @@ Rectangle {
                         Text {
                             id: addText
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: qsTr("+%1 min").arg(addBtn.modelData)
                             font.family: theme.font; font.pixelSize: 12
                             color: theme.onFill(addBtn, addBtn.on ? theme.textStrong : theme.disabled)
@@ -425,6 +428,7 @@ Rectangle {
                     Text {
                         id: fbText
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: fb.label
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(fb, !fb.on ? theme.disabled : fb.primary ? theme.textOnBrand : theme.text)

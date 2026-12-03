@@ -132,6 +132,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, root.width - 140); elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.title
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(titleButton, theme.textStrong)
@@ -171,6 +172,7 @@ Item {
                 Text { text: qsTr("Shared locations for"); lineHeight: 16; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                 Text {
                     width: parent.width - 24; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: root.title; font.underline: true
                     lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -195,8 +197,8 @@ Item {
                             FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: root.placeIcon(place.modelData); size: 20; color: theme.onFill(place, theme.textSecondary) }
                             Column {
                                 x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 56
-                                Text { width: parent.width; elide: Text.ElideRight; text: root.placeTitle(place.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(place, theme.text) }
-                                Text { width: parent.width; elide: Text.ElideRight; text: root.placeSubtitle(place.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(place, theme.textSecondary) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeTitle(place.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(place, theme.text) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeSubtitle(place.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(place, theme.textSecondary) }
                             }
                             HoverHandler { id: placeHover; cursorShape: place.modelData.url ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { enabled: !!place.modelData.url; onTapped: { locations.close(); backend.openExternal(place.modelData.url) } }
@@ -214,7 +216,7 @@ Item {
                 Row {
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: wsHover.hovered ? theme.brand : theme.onFill(workspaceButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(workspaceButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(workspaceButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 }
                 HoverHandler { id: wsHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { locations.close(); backend.openExternal(root.workspaceUrl) } }

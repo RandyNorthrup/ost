@@ -14,6 +14,7 @@ Rectangle {
     Text {
         visible: !root.typing
         x: 12; anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
         text: root.value; font.family: theme.font; font.pixelSize: 14; color: theme.text
     }
     TextInput {

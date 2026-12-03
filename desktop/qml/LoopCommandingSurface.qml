@@ -260,6 +260,7 @@ Popup {
         Text {
             visible: pop.isEmoji(glyph.name)
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: glyph.name
             font.pixelSize: 18
         }
@@ -315,6 +316,7 @@ Popup {
                         id: head
                         visible: row.modelData.kind === "header"
                         x: 8; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: row.modelData.text || ""
                         font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                         color: theme.textSecondary
@@ -347,6 +349,7 @@ Popup {
                         Text {
                             id: label
                             x: 6 + (rowsCol.checks ? 20 : 0) + (rowsCol.iconsShown ? 24 : 0); anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: row.cmd ? row.cmd.name : ""
                             font.family: theme.font; font.pixelSize: 14
                             color: rowFace.fg
@@ -355,6 +358,7 @@ Popup {
                             id: keysText
                             anchors.right: parent.right; anchors.rightMargin: 6 + (row.cmd && row.cmd.sub ? 24 : 0)
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: row.cmd ? (row.cmd.shortcut || row.cmd.secondary) : ""
                             font.family: theme.font; font.pixelSize: 12
                             color: row.off ? theme.disabled : theme.highContrast && row.hot ? "#000000" : row.hot ? theme.textStrong : theme.textSecondary
@@ -467,6 +471,7 @@ Popup {
                                 topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
                                 background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
                                 contentItem: Text {
+                                    textFormat: Text.PlainText
                                     text: tb.isMore ? qsTr("More") : tb.cmd ? tb.cmd.name : ""
                                     font.family: theme.font; font.pixelSize: 12; color: theme.text
                                 }

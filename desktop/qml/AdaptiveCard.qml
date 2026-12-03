@@ -737,7 +737,7 @@ Item {
             readonly property string kind: card.lc(e.type, "")
             width: parent ? parent.width : 0
             spacing: 4
-            Text { visible: !!ti.e.label; text: (ti.e.label || "") + (ti.e.isRequired ? " *" : ""); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: !!ti.e.label; textFormat: Text.PlainText; text: (ti.e.label || "") + (ti.e.isRequired ? " *" : ""); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Rectangle {
                 width: ti.width; height: ti.e.isMultiline ? 90 : 32; radius: 4
                 color: theme.surface
@@ -755,6 +755,7 @@ Item {
                     onTextChanged: card.setValue(ti.e.id, text)
                     Text {
                         visible: !field.text
+                        textFormat: Text.PlainText
                         text: ti.e.placeholder || (ti.kind === "input.date" ? qsTr("Select a date...") : ti.kind === "input.time" ? qsTr("Select a time...") : "")
                         font: field.font; color: theme.textSecondary
                     }
@@ -787,7 +788,7 @@ Item {
                 border.color: tg.on ? theme.brand : theme.textSecondary; border.width: 0.67
                 FluentIcon { visible: tg.on; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: theme.onFill(hcFill1, "white") }
             }
-            Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; text: tg.e.title || ""; font.family: theme.font; font.pixelSize: 14; color: tg.on ? theme.text : theme.textSecondary; wrapMode: Text.Wrap }
+            Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; textFormat: Text.PlainText; text: tg.e.title || ""; font.family: theme.font; font.pixelSize: 14; color: tg.on ? theme.text : theme.textSecondary; wrapMode: Text.Wrap }
             TapHandler { onTapped: { tg.on = !tg.on; card.setValue(tg.e.id, tg.on ? (tg.e.valueOn === undefined ? "true" : tg.e.valueOn) : (tg.e.valueOff === undefined ? "false" : tg.e.valueOff)) } }
             Accessible.role: Accessible.CheckBox
             Accessible.checked: on
@@ -804,7 +805,7 @@ Item {
             width: parent ? parent.width : 0
             spacing: 6
             readonly property bool compact: card.lc(ch.e.style, "compact") !== "expanded" && !ch.e.isMultiSelect
-            Text { visible: !!ch.e.label; text: ch.e.label || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: !!ch.e.label; textFormat: Text.PlainText; text: ch.e.label || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             // Compact: a Fluent dropdown.
             Rectangle {
                 id: drop
@@ -816,6 +817,7 @@ Item {
                 readonly property var current: (ch.e.choices || []).find(c => String(c.value) === ch.picked[0])
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: drop.current ? drop.current.title : (ch.e.placeholder || "")
                     font.family: theme.font; font.pixelSize: 14; color: drop.current ? theme.text : theme.textSecondary
                 }
@@ -849,7 +851,7 @@ Item {
                             Rectangle { id: hcFill2; visible: opt.on && !ch.e.isMultiSelect; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
                             FluentIcon { visible: opt.on && !!ch.e.isMultiSelect; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: theme.onFill([hcFill2, hcFill3], "white") }
                         }
-                        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: opt.modelData.title || ""; font.family: theme.font; font.pixelSize: 14; color: opt.on ? theme.text : theme.textSecondary }
+                        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.title || ""; font.family: theme.font; font.pixelSize: 14; color: opt.on ? theme.text : theme.textSecondary }
                         TapHandler {
                             onTapped: {
                                 const v = String(opt.modelData.value)
@@ -888,6 +890,7 @@ Item {
                     anchors.centerIn: parent
                     width: Math.min(implicitWidth, ar.width - 24)
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: btn.modelData.title || ""
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: theme.onFill(btn, btn.expanded ? "white" : theme.text)
@@ -898,7 +901,7 @@ Item {
                     visible: btnHover.hovered && card.lc(btn.modelData.type, "") === "action.openurl"; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { text: (btn.modelData.title || "") + "\n" + qsTr("This is a card action with a link"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: (btn.modelData.title || "") + "\n" + qsTr("This is a card action with a link"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.title || ""

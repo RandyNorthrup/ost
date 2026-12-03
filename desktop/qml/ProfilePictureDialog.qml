@@ -137,6 +137,7 @@ Popup {
             visible: root.errorText.length > 0
             x: 32; y: 380; width: parent.width - 64
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.errorText
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.redForeground1
             Accessible.role: Accessible.AlertMessage; Accessible.name: text
@@ -185,7 +186,7 @@ Popup {
         Row {
             anchors.centerIn: parent; spacing: 6
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: sb.icon; size: 20; color: theme.onFill(sb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: sb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, theme.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, theme.textStrong) }
         }
         HoverHandler { id: sbHover; cursorShape: sb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }

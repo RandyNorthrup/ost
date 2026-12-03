@@ -120,6 +120,7 @@ Popup {
                 x: 43; anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, row.width - 43 - 40)
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: row.isTeam ? row.modelData.team.name : root.channelName(row.modelData.channel) + (row.own ? " " + qsTr("(Source)") : "")
                 font.family: theme.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -160,6 +161,7 @@ Popup {
     Text {
         x: 30.7; y: 558.7
         // (The post's own channel counts.)
+        textFormat: Text.PlainText
         text: root.selected.length + 1 === 1 ? qsTr("1 channel selected") : qsTr("%1 channels selected").arg(root.selected.length + 1)
         font.family: theme.font; font.pixelSize: 14
         lineHeight: 20; lineHeightMode: Text.FixedHeight

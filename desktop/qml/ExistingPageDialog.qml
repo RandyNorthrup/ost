@@ -76,7 +76,7 @@ Popup {
         width: 96; height: 32; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : (bh.hovered ? theme.menuHover : theme.surface)
         border.width: 1; border.color: primary || !enabled ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: b.enabled; onTapped: b.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: label
@@ -119,6 +119,7 @@ Popup {
     Text {
         visible: !!root.failure
         x: 25; y: 117; width: 550
+        textFormat: Text.PlainText
         text: root.failure; elide: Text.ElideRight
         font.family: theme.font; font.pixelSize: 12; color: theme.redForeground3
         Accessible.role: Accessible.AlertMessage; Accessible.name: text
@@ -132,11 +133,13 @@ Popup {
         FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20; color: theme.brand }
         Text {
             x: 44; y: 12; width: parent.width - 44 - 56; height: 20
+            textFormat: Text.PlainText
             text: root.page ? root.page.name : ""; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
         }
         Text {
             x: 44; y: 32; width: parent.width - 44 - 56; height: 20
+            textFormat: Text.PlainText
             text: root.page && root.page.edited_by ? qsTr("Last edited by %1").arg(root.page.edited_by) : ""; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong
         }

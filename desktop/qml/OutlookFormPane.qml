@@ -240,7 +240,7 @@ FluentSurface {
                 Item {
                     visible: pane.tab === 1 && !pane.q
                     width: 311; height: visible ? 33 : 0
-                    Text { y: 13; width: 293; height: 20; verticalAlignment: Text.AlignVCenter; text: pane.categoryLabel(pane.category); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary; Accessible.role: Accessible.Heading }
+                    Text { y: 13; width: 293; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: pane.categoryLabel(pane.category); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary; Accessible.role: Accessible.Heading }
                 }
                 Flow {
                     visible: pane.tab === 0 || pane.tab === 1
@@ -252,7 +252,7 @@ FluentSurface {
                             required property var modelData
                             width: 40.14; height: 40; radius: 4
                             color: ecellHover.hovered ? theme.rowHover : "transparent"
-                            Text { anchors.centerIn: parent; text: ecell.modelData[0]; font.family: theme.font; font.pixelSize: 28 }
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ecell.modelData[0]; font.family: theme.font; font.pixelSize: 28 }
                             HoverHandler { id: ecellHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: if (pane.form) pane.form.insertEmoji(ecell.modelData[0]) }
                             ToolTip.visible: ecellHover.hovered && !!ecell.modelData[1]
@@ -297,6 +297,7 @@ FluentSurface {
                                     Text {
                                         anchors.centerIn: parent; width: parent.width - 20
                                         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                                        textFormat: Text.PlainText
                                         text: tile.modelData.name; font.family: theme.font; font.pixelSize: 14; color: "white"
                                     }
                                     RoundedCorners { anchors.fill: parent; radius: 4; background: theme.surface }
@@ -446,14 +447,14 @@ FluentSurface {
                     visible: pane.errors.indexOf(index) >= 0
                     width: 311; spacing: 4
                     bottomPadding: 16
-                    Text { width: 311; wrapMode: Text.Wrap; text: issue.modelData[0]; font.family: theme.font; font.pixelSize: 17; font.weight: Font.Light; color: theme.textSecondary; lineHeight: 32.67; lineHeightMode: Text.FixedHeight }
-                    Text { width: 311; wrapMode: Text.Wrap; text: issue.modelData[1]; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary; lineHeight: 16; lineHeightMode: Text.FixedHeight }
+                    Text { width: 311; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: issue.modelData[0]; font.family: theme.font; font.pixelSize: 17; font.weight: Font.Light; color: theme.textSecondary; lineHeight: 32.67; lineHeightMode: Text.FixedHeight }
+                    Text { width: 311; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: issue.modelData[1]; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary; lineHeight: 16; lineHeightMode: Text.FixedHeight }
                     Item { width: 1; height: 4 }
                     Rectangle {
                         visible: !!issue.modelData[2]
                         width: fixText.implicitWidth + 24; height: 31.33; radius: 4
                         color: fixHover.hovered ? theme.rowHover : theme.surface; border.width: 0.67; border.color: theme.stroke
-                        Text { id: fixText; anchors.centerIn: parent; text: issue.modelData[2]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        Text { id: fixText; anchors.centerIn: parent; textFormat: Text.PlainText; text: issue.modelData[2]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                         HoverHandler { id: fixHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: issue.index === 0 ? altDialog.open() : pane.addHeaderRow() }
                         Accessible.role: Accessible.Button

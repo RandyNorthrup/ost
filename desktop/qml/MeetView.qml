@@ -115,7 +115,7 @@ Item {
                         x: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 12
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: navItem.modelData.icon; size: 20; color: navItem.current ? theme.brand : theme.text }
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter; text: navItem.modelData.label
+                            anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: navItem.modelData.label
                             font.family: theme.font; font.pixelSize: 16; font.weight: navItem.current ? Font.Bold : Font.DemiBold; color: theme.text
                         }
                     }
@@ -240,10 +240,11 @@ Item {
                             }
                             Text {
                                 x: 20; y: 74; width: parent.width - 40; elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: card.modelData.title; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
                             }
                             Text {
-                                x: 20; y: 100; text: root.created(card.modelData.created)
+                                x: 20; y: 100; textFormat: Text.PlainText; text: root.created(card.modelData.created)
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                             }
                             Row {
@@ -256,7 +257,7 @@ Item {
                                         required property int index
                                         width: (card.width - 56) / 2; height: 32; radius: 4
                                         color: cbHover.hovered ? theme.rowHover : theme.chrome
-                                        Text { anchors.centerIn: parent; text: cardButton.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cardButton.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                                         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler {
                                             onTapped: {
@@ -338,6 +339,7 @@ Item {
                             width: whenText.x - x - 12
                             Text {
                                 width: parent.width; elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: callRow.modelData.peer_name || qsTr("Unknown user")
                                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
                             }
@@ -351,6 +353,7 @@ Item {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: callRow.missed ? qsTr("Missed call") : root.callLength(callRow.modelData)
                                     font.family: theme.font; font.pixelSize: 14
                                     color: callRow.missed ? theme.pick("#BC2F32", "#E37D80", "#FFFFFF") : theme.textStrong
@@ -360,6 +363,7 @@ Item {
                         Text {
                             id: whenText
                             anchors.right: callButton.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: root.callWhen(callRow.modelData)
                             font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                         }
@@ -439,7 +443,7 @@ Item {
                     required property var modelData
                     required property int index
                     spacing: 4
-                    Text { text: fieldCol.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: fieldCol.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Rectangle {
                         width: 432; height: 32; radius: 4; color: theme.surface
                         border.color: (fieldCol.index === 0 ? idInput : passInput).activeFocus ? theme.brand : theme.stroke

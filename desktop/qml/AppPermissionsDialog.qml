@@ -29,7 +29,7 @@ Popup {
             width: parent.width; height: 31.3
             Rectangle { width: 28; height: 28; radius: 4; color: "transparent"
                 Image { anchors.fill: parent; source: root.info && root.info.icon ? root.info.icon : ""; sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectFit; asynchronous: true } }
-            Text { x: 44; y: 3; height: 22; verticalAlignment: Text.AlignVCenter; text: root.info && root.info.name ? root.info.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { x: 44; y: 3; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.info && root.info.name ? root.info.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
             Rectangle {
                 id: hcFill1
                 anchors.right: parent.right; width: 32; height: 31.3; radius: 4
@@ -61,8 +61,8 @@ Popup {
                 required property var modelData
                 width: root.availableWidth; height: 40
                 FluentIcon { x: 0; y: 2; name: root.icons[row.modelData.kind] || "shield-keyhole-20"; size: 20; color: theme.text }
-                Text { x: 35; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; text: row.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { visible: !!row.modelData.subtitle; x: 35; y: 22.5; height: 16; verticalAlignment: Text.AlignVCenter; text: row.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: theme.text }
+                Text { x: 35; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { visible: !!row.modelData.subtitle; x: 35; y: 22.5; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: theme.text }
                 // Fluent switch (40 x 20, brand when on).
                 Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 8; y: 1

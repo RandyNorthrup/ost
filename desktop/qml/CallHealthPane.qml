@@ -135,6 +135,7 @@ Rectangle {
         Text {
             x: root.page !== "" ? 47.67 : 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: root.current ? root.current.title : qsTr("Call health")
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
             color: theme.text
@@ -180,6 +181,7 @@ Rectangle {
             Item { width: 1; height: 5 }
             Text {
                 x: 5; height: 16
+                textFormat: Text.PlainText
                 text: qsTr("Last updated at: %1").arg(root.updatedAt)
                 font.family: theme.font; font.pixelSize: 12
                 color: theme.text
@@ -201,6 +203,7 @@ Rectangle {
                             Text {
                                 id: catTitle
                                 height: 20; verticalAlignment: Text.AlignVCenter
+                                textFormat: Text.PlainText
                                 text: cat.modelData.title
                                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                                 color: theme.text
@@ -218,6 +221,7 @@ Rectangle {
                                 Text {
                                     required property var modelData
                                     height: 23
+                                    textFormat: Text.PlainText
                                     text: modelData[0] + ": " + root.val(modelData[1])
                                     font.family: theme.font; font.pixelSize: 14
                                     color: theme.text
@@ -237,6 +241,7 @@ Rectangle {
                             color: vmh.hovered ? theme.menuHover : "transparent"
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: qsTr("View more %1 data").arg(cat.modelData.title.toLowerCase())
                                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                                 color: theme.onFill(hcFill1, theme.textStrong)
@@ -271,6 +276,7 @@ Rectangle {
                     Text {
                         id: tileTitle
                         x: 10; y: 12; height: 23.33 - 8
+                        textFormat: Text.PlainText
                         text: tile.modelData[0]
                         font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                         color: theme.text
@@ -283,6 +289,7 @@ Rectangle {
                     Text {
                         x: 10; y: 41.33; height: 22
                         verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: root.val(tile.modelData[1])
                         font.family: theme.font; font.pixelSize: 16
                         color: theme.text

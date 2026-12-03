@@ -116,6 +116,7 @@ Popup {
                 anchors.centerIn: parent; width: parent.width; spacing: 12
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: root.expired ? qsTr("Your QR code has expired, click %1 to generate a new code.").arg(qsTr("Refresh"))
                         : qsTr("We've run into an issue")
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text

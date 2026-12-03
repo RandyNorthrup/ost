@@ -132,6 +132,7 @@ Rectangle {
                 Text {
                     id: tabText
                     x: 10; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: tb.modelData.t
                     font.family: theme.font; font.pixelSize: 14; font.weight: tb.chosen ? Font.DemiBold : Font.Normal
                     color: tb.chosen || tbHover.hovered ? theme.text : theme.textStrong
@@ -211,6 +212,7 @@ Rectangle {
                         id: noticeText
                         x: 40; width: parent.width - 76; anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: root.notice
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.text
@@ -402,6 +404,7 @@ Rectangle {
                         Text {
                             x: 26; anchors.verticalCenter: parent.verticalCenter; width: 290
                             elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: cam.modelData.name
                             font.family: theme.font; font.pixelSize: 14
                             color: cam.chosen ? theme.text : theme.textSecondary
@@ -557,6 +560,7 @@ Rectangle {
         }
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: sh.title
             font.family: theme.font; font.pixelSize: 12
             color: theme.text
@@ -589,6 +593,7 @@ Rectangle {
             Text {
                 height: 18.67
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: ss.label
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.textStrong
@@ -641,6 +646,7 @@ Rectangle {
                 y = p.y - implicitHeight - 6.24
             }
             contentItem: Text {
+                textFormat: Text.PlainText
                 text: ib.info
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 12

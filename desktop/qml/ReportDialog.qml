@@ -61,7 +61,7 @@ Popup {
             Accessible.name: qsTr("Enter an explanation (optional)")
         }
     }
-    Text { x: 25; y: 199; height: 16; verticalAlignment: Text.AlignVCenter; text: qsTr("%1/%2 maximum characters").arg(why.text.length).arg(250); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+    Text { x: 25; y: 199; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.text.length).arg(250); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
     Text {
         x: 25; y: 230; width: 551
         wrapMode: Text.Wrap; textFormat: Text.StyledText

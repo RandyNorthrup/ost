@@ -175,7 +175,7 @@ Rectangle {
                                              : qsTr("RTT (Real-time text) has been enabled for all participants throughout this meeting. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>."))
                         : (root.rttInitiator ? qsTr("RTT (Real-time text) has been enabled by you for all participants throughout this call. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>.")
                                              : qsTr("RTT (Real-time text) has been enabled for all participants throughout this call. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>.")))
-                        .arg(qsTr("Microsoft Privacy Statement")).replace("<0>", "<a href=\"" + root.privacyUrl + "\">").replace("</0>", "</a>")
+                        .arg(qsTr("Microsoft Privacy Statement")).replace("<0>", () => "<a href=\"" + theme.esc(root.privacyUrl) + "\">").replace("</0>", "</a>")
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.onFill(root, theme.text)
                     onLinkActivated: link => { if (link) backend.openExternal(link) }
@@ -197,6 +197,7 @@ Rectangle {
                 spacing: 4
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: root.nameOf(cap.modelData)
                     font.family: theme.font; font.pixelSize: root.size.author; font.weight: Font.DemiBold
                     color: theme.onFill(root, root.ink)
@@ -222,6 +223,7 @@ Rectangle {
                 visible: !cap.intro
                 x: 52 + cap.inset; y: cap.wordsTop; width: cap.width - 52 - cap.inset - 8
                 wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: cap.intro ? "" : root.wordsOf(cap.modelData)
                 font.family: theme.font; font.pixelSize: root.size.text
                 lineHeight: root.size.line; lineHeightMode: Text.FixedHeight
@@ -245,6 +247,7 @@ Rectangle {
         id: placeholder
         visible: list.count === 0
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: qsTr("Captions will be shown in <0>%1</0>.").replace("<0>", "").replace("</0>", "").arg(root.languageName)
         font.family: theme.font; font.pixelSize: 16
         color: theme.onFill(root, root.ink)

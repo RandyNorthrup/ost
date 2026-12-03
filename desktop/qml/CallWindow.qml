@@ -1857,6 +1857,7 @@ Window {
         Text {
             id: askTitle
             x: win.facilitatorAsk ? 37 : 40.7; y: win.facilitatorAsk ? 13 : 12.7; height: 20; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: win.facilitatorAsk ? qsTr("Start transcription to use %1").arg("Facilitator")
                 : win.copilotTurnOnAsk ? (win.callingScenario ? qsTr("Turn on Copilot for everyone in this call?") : qsTr("Turn on Copilot for everyone?"))
                 : qsTr("Start transcription to use Copilot")
@@ -1872,6 +1873,7 @@ Window {
         Text {
             id: askText
             x: win.facilitatorAsk ? 13 : 12.7; y: win.facilitatorAsk ? 41 : 40.7; width: 296.7
+            textFormat: Text.PlainText
             text: win.facilitatorAsk ? qsTr("Transcription is required to get help from %1 in this meeting.").arg("Facilitator")
                 : win.copilotTurnOnAsk ? (win.callingScenario ? qsTr("Copilot uses the audio, chat, and other content to answer questions. Start transcription to get an AI-generated recap.")
                                                               : qsTr("Copilot uses the audio, chat, and other content to answer questions during the meeting."))
@@ -1937,6 +1939,7 @@ Window {
         Text {
             id: roomUfdText
             x: 12.7; y: 40.7; width: 296.7
+            textFormat: Text.PlainText
             text: win.myRoomName ? qsTr("You've joined %1. To focus on remote participants, hide in-room attendees in the gallery").arg(win.myRoomName)
                                  : qsTr("To focus on remote participants, hide in-room attendees in the gallery")
             wrapMode: Text.Wrap
@@ -2002,7 +2005,7 @@ Window {
             text: (win.controlValue("IsRecapEnabled") !== false
                    ? qsTr("Copilot uses your data to generate responses during the meeting and an Intelligent recap after the meeting. Interactions and summaries with Copilot might be retained due to the host organization’s policy.")
                    : qsTr("Copilot uses your data to generate responses during the meeting. Interactions with Copilot might be retained due to the host organization's policy."))
-                  + (win.privacyUrl ? " <a href=\"" + win.privacyUrl + "\">" + qsTr("Privacy policy") + "</a>" : "")
+                  + (win.privacyUrl ? " <a href=\"" + theme.esc(win.privacyUrl) + "\">" + qsTr("Privacy policy") + "</a>" : "")
             linkColor: theme.link
             onLinkActivated: link => backend.openExternal(link)
             wrapMode: Text.Wrap
@@ -2242,9 +2245,10 @@ Window {
                 background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
                 contentItem: Column {
                     spacing: 12
-                    Text { text: win.interpreterTip; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: win.interpreterTip; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                     Text {
                         width: 288; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: win.interpreterInGroup
                             ? (win.interpreterOthers === 0 ? qsTr("You are using Interpreter. Your interpretation language is %1.").arg(win.interpreterLanguageName)
                                                            : qsTr("You and %1 others are using Interpreter. Your interpretation language is %2.").arg(win.interpreterOthers).arg(win.interpreterLanguageName))
@@ -2312,14 +2316,14 @@ Window {
             Row {
                 id: liveRow
                 x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                Text { anchors.verticalCenter: parent.verticalCenter; text: liveIndicator.label.toUpperCase(); font.family: theme.font; font.pointSize: 8.75 // 11.67 px
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: liveIndicator.label.toUpperCase(); font.family: theme.font; font.pointSize: 8.75 // 11.67 px
                        color: liveIndicator.ink }
                 // Fluent's vertical divider: a 0.67 line, 9 tall, in a 10.67 slot.
                 Item { visible: !liveIndicator.attendeeView; width: 10.67; height: 22
                     Rectangle { anchors.centerIn: parent; width: 0.67; height: 9; color: liveIndicator.ink } }
                 FluentIcon { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; name: "eye-20"; size: 22
                              color: liveIndicator.ink }
-                Text { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; text: win.attendeeCount; font.family: theme.font; font.pointSize: 8.75 // 11.67 px
+                Text { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.attendeeCount; font.family: theme.font; font.pointSize: 8.75 // 11.67 px
                        color: liveIndicator.ink }
             }
             HoverHandler { id: liveHover }
@@ -2335,6 +2339,7 @@ Window {
                : 38 + (recordingIndicator.visible ? 30 : 0) + (aiIndicator.visible ? 37.33 : 0) + (interpIndicator.visible ? 30 : 0) + 6.67
                  + (liveIndicator.visible ? liveIndicator.width + 8 : 0)
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: win.state === "connected" ? win.clock(win.seconds) : "--:--"
             color: theme.textStrong
             // Compact: 12 px.
@@ -2897,7 +2902,7 @@ Window {
                 anchors.centerIn: parent; spacing: 16; width: parent.width - 48
                 Text { visible: stagingScreen.phase === "prelive"; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Welcome to")
                        color: theme.textSecondary; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight }
-                Text { visible: stagingScreen.phase === "prelive"; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: win.peer
+                Text { visible: stagingScreen.phase === "prelive"; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: win.peer
                        color: theme.text; font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; lineHeight: 28; lineHeightMode: Text.FixedHeight }
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                        text: stagingScreen.phase === "ended" ? qsTr("The event has concluded. Thank you for attending.") : qsTr("This meeting will start shortly")
@@ -2976,7 +2981,7 @@ Window {
                         color: chosen ? theme.brand : pillHover.hovered ? theme.hover : "transparent"
                         border.width: chosen ? 0 : 1; border.color: theme.divider
                         Text {
-                            id: pillText; anchors.centerIn: parent; text: win.manageFilterLabel(pill.modelData)
+                            id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: win.manageFilterLabel(pill.modelData)
                             color: pill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
                             font.family: theme.font; font.pixelSize: 12; font.weight: pill.chosen ? Font.DemiBold : Font.Normal
                         }
@@ -3037,7 +3042,7 @@ Window {
                 /// bold) at the title row's right end.
                 property string updatedBy
                 width: production.subW; height: 58.8 + production.subH
-                Text { x: 8; y: 20; text: sub.title; color: production.ink; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold }
+                Text { x: 8; y: 20; textFormat: Text.PlainText; text: sub.title; color: production.ink; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold }
                 Text {
                     visible: sub.updatedBy !== ""
                     anchors.right: parent.right; y: 22.1; width: Math.min(implicitWidth, parent.width / 2 - 12)
@@ -3055,6 +3060,7 @@ Window {
                         Text {
                             anchors.centerIn: parent; width: parent.width - 20
                             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: sub.empty; color: production.ink
                             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
                             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
@@ -3149,7 +3155,7 @@ Window {
                             readonly property bool chosen: win.manageFilter === modelData
                             width: ppText.implicitWidth + 13.3; height: 24; radius: 12
                             color: chosen ? theme.brand : ppHover.hovered ? theme.hover : "transparent"
-                            Text { id: ppText; anchors.centerIn: parent; text: win.manageFilterLabel(ppill.modelData)
+                            Text { id: ppText; anchors.centerIn: parent; textFormat: Text.PlainText; text: win.manageFilterLabel(ppill.modelData)
                                    color: ppill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
                                    font.family: theme.font; font.pixelSize: 12; font.weight: ppill.chosen ? Font.DemiBold : Font.Normal }
                             HoverHandler { id: ppHover; cursorShape: Qt.PointingHandCursor }
@@ -3417,6 +3423,7 @@ Window {
                                 visible: !!pagerItem.modelData.counter
                                 y: 7; height: 20
                                 verticalAlignment: Text.AlignVCenter
+                                textFormat: Text.PlainText
                                 text: (tiles.page + 1) + "/" + tiles.pageCount
                                 color: theme.hc("#252423", "#FFFFFF")
                                 font.family: theme.font; font.pixelSize: 14
@@ -3440,7 +3447,7 @@ Window {
                                     visible: pagerHover.hovered && !pagerItem.modelData.counter; delay: 500
                                     y: parent.height + 4; padding: 8
                                     background: FluentSurface { depth: 16; radius: 4 }
-                                    contentItem: Text { text: pagerItem.modelData.tip || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                    contentItem: Text { textFormat: Text.PlainText; text: pagerItem.modelData.tip || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                                 }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: (pagerItem.modelData.step < 0 ? qsTr("Navigate to previous video page. Currently %1/%2") : qsTr("Navigate to next video page. Currently %1/%2"))
@@ -3612,7 +3619,7 @@ Window {
                     height: 24; radius: 4
                     width: contentName.implicitWidth + 12
                     color: Qt.rgba(0, 0, 0, 0.5)
-                    Text { id: contentName; x: 6; anchors.verticalCenter: parent.verticalCenter; text: win.presenterName; color: theme.onFill(hcFill5, "white"); font.family: theme.font; font.pixelSize: 14 }
+                    Text { id: contentName; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.presenterName; color: theme.onFill(hcFill5, "white"); font.family: theme.font; font.pixelSize: 14 }
                 }
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("%1 is presenting").arg(win.presenterName)
@@ -3698,7 +3705,7 @@ Window {
             anchors { left: parent.left; top: parent.top; margins: 12 }
             width: shareText.implicitWidth + 16; height: 28; radius: 4
             color: theme.hc("#CC000000", "#000000")
-            Text { id: shareText; anchors.centerIn: parent; text: qsTr("%1 is presenting").arg(win.peer); color: "white"; font.family: theme.font; font.pixelSize: theme.small }
+            Text { id: shareText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1 is presenting").arg(win.peer); color: "white"; font.family: theme.font; font.pixelSize: theme.small }
         }
         Timer {
             interval: 33; repeat: true
@@ -3743,6 +3750,7 @@ Window {
                 spacing: 8
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "pause"; size: 20; color: theme.text }
                 Text {
+                    textFormat: Text.PlainText
                     text: win.held ? qsTr("On hold") + " " + win.clock(win.heldSeconds) : qsTr("On hold")
                     color: theme.text
                     font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
@@ -3759,6 +3767,7 @@ Window {
             Text {
                 id: nameText
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: win.peer
                 color: "white"
                 font.family: theme.font; font.pixelSize: theme.small
@@ -4210,7 +4219,7 @@ Window {
                     height: 24; radius: 4
                     width: poppedName.implicitWidth + 12
                     color: Qt.rgba(0, 0, 0, 0.5)
-                    Text { id: poppedName; x: 6; anchors.verticalCenter: parent.verticalCenter; text: win.presenterName; color: theme.onFill(hcFill6, "white"); font.family: theme.font; font.pixelSize: 14 }
+                    Text { id: poppedName; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.presenterName; color: theme.onFill(hcFill6, "white"); font.family: theme.font; font.pixelSize: 14 }
                 }
             }
         }
@@ -4424,6 +4433,7 @@ Window {
                     Text {
                         // Teams: 6 px padding, then the label's own 4 + 2 inset.
                         x: 12; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: parent.modelData.t
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(hcFill7, lmHover.hovered ? theme.text : theme.textStrong)
@@ -4489,6 +4499,7 @@ Window {
             FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "call-shield"; size: 20; color: theme.textStrong }
             Text {
                 x: 44.67; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: win.clock(Math.floor(win.heldElapsedBase) + win.mainHeldSeconds)
                 color: theme.textStrong
                 font.family: theme.font; font.pixelSize: 14
@@ -4540,6 +4551,7 @@ Window {
                 Avatar { anchors.horizontalCenter: parent.horizontalCenter; size: 153; name: win.selfName; photoId: "me" }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    textFormat: Text.PlainText
                     text: qsTr("On hold") + " " + win.clock(win.mainHeldSeconds)
                     font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold
                     color: theme.text
@@ -4799,6 +4811,7 @@ Window {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: qsTr("Share this code %1 to retrieve the call").arg(win.parkCode)
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
@@ -4888,6 +4901,7 @@ Window {
                             required property int index
                             readonly property real slot: win.e2eeNumbers.length > 1 ? (numbersBand.width - 20 - implicitWidth) / (win.e2eeNumbers.length - 1) : 0
                             x: 10 + index * slot; y: 10
+                            textFormat: Text.PlainText
                             text: modelData
                             font.family: theme.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -5450,6 +5464,7 @@ Window {
                         Text {
                             x: 0.67; y: 33.3; width: 68.67; height: 16
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText
                             text: cell.modelData.label; elide: Text.ElideRight
                             font.family: theme.font; font.pixelSize: 11
                             color: theme.onFill(hcFillCell, !cell.on ? theme.disabled : cellHover.hovered ? theme.text : theme.textStrong)
@@ -5512,6 +5527,7 @@ Window {
                 border.width: 0.67; border.color: appsHover.hovered ? theme.strokeHover : theme.stroke
                 Text {
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: gridRoot.apps ? gridRoot.apps.label : ""
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.onFill(hcFillApps, appsHover.hovered ? theme.text : theme.textStrong)
@@ -5753,6 +5769,7 @@ Window {
             Text {
                 x: 0.7; y: win.dragLook === "grid" ? 33.3 : 30.3; width: parent.width - 1.3; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: win.dragState ? win.dragState.label : ""; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 11; color: theme.onFill(hcFillGhost, theme.text)
             }
@@ -5801,6 +5818,7 @@ Window {
                 color: theme.input; border.color: theme.stroke
                 Text {
                     x: 10; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: dialPad.dialed; elide: Text.ElideLeft
                     font.family: theme.font; font.pixelSize: 18; color: theme.text
                 }
@@ -5823,8 +5841,8 @@ Window {
                         color: kh.pressed ? theme.selected : kh2.hovered ? theme.rowHover : "transparent"
                         Column {
                             anchors.centerIn: parent
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData[0]; font.family: theme.font; font.pixelSize: 20; color: theme.onFill(hcFill9, theme.text) }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData[1]; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill9, theme.textSecondary); visible: text.length > 0 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 20; color: theme.onFill(hcFill9, theme.text) }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill9, theme.textSecondary); visible: text.length > 0 }
                         }
                         HoverHandler { id: kh2; cursorShape: Qt.PointingHandCursor }
                         TapHandler { id: kh; onTapped: dialPad.press(modelData[0]) }
@@ -5874,8 +5892,8 @@ Window {
                     Avatar { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 28; name: modelData.name; photoId: Mri.work(modelData.id) }
                     Column {
                         x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill10, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; visible: !!modelData.job_title || !!modelData.mail; text: modelData.job_title || modelData.mail; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill10, theme.textSecondary) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill10, theme.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; visible: !!modelData.job_title || !!modelData.mail; textFormat: Text.PlainText; text: modelData.job_title || modelData.mail; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill10, theme.textSecondary) }
                     }
                     HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
                     // Consult: Start a call (the row) or Open chat.
@@ -5917,6 +5935,7 @@ Window {
             anchors.centerIn: parent; spacing: 12
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: parent.parent.consultState === "calling" ? qsTr("Calling %1…").arg(parent.parent.who)
                     : parent.parent.consultState === "transferring" ? qsTr("Transferring to %1").arg(parent.parent.who)
                     : parent.parent.consultState === "merging" ? qsTr("Merging calls...")
@@ -5939,7 +5958,7 @@ Window {
                     border.color: modelData.primary ? "transparent" : theme.stroke
                     Text {
                         id: cLabel
-                        anchors.centerIn: parent; text: modelData.label
+                        anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData.label
                         color: !parent.usable ? theme.disabled : parent.modelData.primary ? theme.onFill(hcFillC, "white") : theme.text
                         font.family: theme.font; font.pixelSize: theme.base; font.weight: parent.modelData.primary ? Font.DemiBold : Font.Normal
                     }
@@ -5963,7 +5982,7 @@ Window {
         Row {
             id: consultRow
             anchors.centerIn: parent; spacing: 12
-            Text { anchors.verticalCenter: parent.verticalCenter; text: win.consulting ? qsTr("Consulting with %1", "calling:kbasbnmza").arg(win.consulting.name) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.consulting ? qsTr("Consulting with %1", "calling:kbasbnmza").arg(win.consulting.name) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
             Rectangle {
                 id: hcFill11
                 width: 84; height: 28; radius: theme.radius; color: theme.brandFill
@@ -6190,6 +6209,7 @@ Window {
             Text {
                 id: btbText
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: btb.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: !btb.usable ? theme.disabled : btb.primary ? theme.textOnBrand : theme.onFill(hcFill13, theme.text)
@@ -6297,6 +6317,7 @@ Window {
         topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
         x: 0; y: 50
         contentItem: Text {
+            textFormat: Text.PlainText
             text: it.text
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -6377,6 +6398,7 @@ Window {
             x: flip ? bb.bx + bb.bw - implicitWidth : bb.bx
             y: bb.by + (bb.compact ? 32 : 48) + 10
             contentItem: Text {
+                textFormat: Text.PlainText
                 text: bb.tip + (bb.shortcut.length > 0 ? " (" + bb.shortcut + ")" : "")
                 font.family: theme.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -6440,6 +6462,7 @@ Window {
                     Text {
                         id: bbAlert
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: bb.badge
                         font.family: theme.font; font.pixelSize: 10; font.weight: Font.Bold
                         color: "white"
@@ -6454,6 +6477,7 @@ Window {
                 Text {
                     visible: bb.badge > 0 && !bb.badgeAlert
                     x: parent.width - 2; y: -1
+                    textFormat: Text.PlainText
                     text: bb.badge
                     font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                     color: theme.onFill(hcFill15, bb.iconColor)
@@ -6463,6 +6487,7 @@ Window {
                 visible: !bb.compact
                 x: 0.7; y: 30.3; width: bb.bw - 1.3; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: bb.label
                 elide: Text.ElideRight
                 color: theme.onFill(hcFill15, bb.strong || bbHover.hovered || (win.newControls && bb.checked) ? theme.text : theme.textStrong)

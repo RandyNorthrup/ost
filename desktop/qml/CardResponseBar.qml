@@ -38,6 +38,7 @@ Item {
         width: parent.width - x - 36
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.text
         font.family: theme.font; font.pixelSize: 14
         color: theme.textStrong

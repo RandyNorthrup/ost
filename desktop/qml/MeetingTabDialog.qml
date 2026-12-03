@@ -61,6 +61,7 @@ Popup {
             width: parent.width; height: 31.3
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.kind === "rename" ? qsTr("Rename %1").arg(root.tab ? root.tab.name : "") : qsTr("Want to remove this tab?")
                 font.family: theme.font; font.pointSize: 12.285; font.weight: Font.DemiBold; color: theme.text // 16.38 px
             }
@@ -92,7 +93,7 @@ Popup {
             visible: root.kind === "rename"
             width: parent.width; height: 20
             Text { text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-            Text { anchors.right: parent.right; text: root.error; font.family: theme.font; font.pixelSize: theme.base; color: theme.danger; Accessible.role: Accessible.AlertMessage }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.error; font.family: theme.font; font.pixelSize: theme.base; color: theme.danger; Accessible.role: Accessible.AlertMessage }
         }
         Item { visible: root.kind === "rename"; width: 1; height: 10 }
         Rectangle {
@@ -118,12 +119,14 @@ Popup {
         Text {
             visible: root.kind === "remove"
             width: parent.width; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: qsTr("The %1 tab will be permanently removed.").arg(root.tab ? root.tab.name : "")
             font.family: theme.font; font.pixelSize: theme.base; color: theme.text
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
             visible: !!root.failure
+            textFormat: Text.PlainText
             text: root.failure
             font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
         }

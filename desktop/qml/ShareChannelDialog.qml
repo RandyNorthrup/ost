@@ -75,6 +75,7 @@ Popup {
         Text {
             id: heading
             x: 1; y: dlg.allShared ? 3 : 1; width: 551; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: dlg.allShared ? qsTr("The %1 channel is already shared with all the teams you own.").arg(dlg.channel.name || "")
                 : dlg.mode === "team" ? qsTr("Share the %1 channel. Start by sending an invite to a team owner.").arg(dlg.channel.name || "")
                 : qsTr("Share the %1 channel").arg(dlg.channel.name || "")
@@ -123,8 +124,8 @@ Popup {
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: row.modelData.name || ""; photoId: row.modelData.mri || "" }
                     Column {
                         x: 60; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: row.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.text) }
-                        Text { text: row.modelData.detail || row.modelData.mail || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: row.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.text) }
+                        Text { textFormat: Text.PlainText; text: row.modelData.detail || row.modelData.mail || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textSecondary) }
                     }
                     HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { dlg.picked = row.modelData; dlg.results = [] } }
@@ -141,7 +142,7 @@ Popup {
             accessibleName: qsTr("Select a team")
             onPicked: code => dlg.ownTeam = code
         }
-        Text { visible: !!dlg.error; anchors.bottom: buttons.top; anchors.bottomMargin: 8; x: 1; width: 551; wrapMode: Text.Wrap; text: dlg.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground3 }
+        Text { visible: !!dlg.error; anchors.bottom: buttons.top; anchors.bottomMargin: 8; x: 1; width: 551; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: dlg.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground3 }
         Row {
             id: buttons
             anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -163,7 +164,7 @@ Popup {
         width: Math.max(96, sbText.implicitWidth + 24); height: 31.3; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (sbh.hovered ? theme.brandHover : theme.brandFill) : (sbh.hovered ? theme.menuHover : theme.surface)
         border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: sbText; anchors.centerIn: parent; text: sb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, !sb.enabled ? theme.disabled : sb.primary ? theme.textOnBrand : theme.text) }
+        Text { id: sbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, !sb.enabled ? theme.disabled : sb.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: sbh; enabled: sb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }
         Accessible.role: Accessible.Button

@@ -104,6 +104,7 @@ Window {
         // The duration (Teams' indicators group).
         Text {
             x: 26.3; y: 14.1
+            textFormat: Text.PlainText
             text: bar.call ? bar.call.clock(bar.call.seconds) : ""
             font.family: theme.font; font.pixelSize: 12
             color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
@@ -192,6 +193,7 @@ Window {
                                 FluentIcon { x: 6; y: 6; size: 20; name: lm.modelData.icon; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                                 Text {
                                     x: 30; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
+                                    textFormat: Text.PlainText
                                     text: lm.modelData.label
                                     font.family: theme.font; font.pixelSize: 14
                                     color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
@@ -360,6 +362,7 @@ Window {
             id: labelText
             x: (parent.width - width) / 2; y: 20.67; height: 16
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: bi.label
             font.family: theme.font; font.pixelSize: 10
             color: bi.labelColor
@@ -418,6 +421,7 @@ Window {
                     Text {
                         x: 50; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 60; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: pr.modelData.name
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.text

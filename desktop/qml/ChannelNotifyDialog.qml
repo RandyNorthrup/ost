@@ -115,8 +115,8 @@ Popup {
         FluentIcon { x: 56; y: 12.6; size: 20; name: card.icon; color: theme.onFill(card, card.ink) }
         Column {
             x: 84.6; y: 12.6; width: parent.width - 84.6 - 16
-            Text { text: card.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, card.ink) }
-            Text { width: parent.width; wrapMode: Text.Wrap; text: card.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, card.ink) }
+            Text { textFormat: Text.PlainText; text: card.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, card.ink) }
+            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: card.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, card.ink) }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.mode = card.key }
@@ -144,6 +144,7 @@ Popup {
         }
         Text {
             x: 36; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: chk.label
             font.family: theme.font; font.pixelSize: 14
             color: chk.checked ? theme.text : theme.textSecondary
@@ -176,7 +177,7 @@ Popup {
                         initialsText: dlg.chat ? "" : dlg.teamName.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         photoId: dlg.chat ? "chat:" + (dlg.channel.id || "") : dlg.teamId ? "team:" + dlg.teamId : ""
                     }
-                    Text { x: 44.7; y: 0.7; text: dlg.channel.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 44.7; y: 0.7; textFormat: Text.PlainText; text: dlg.channel.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     Text { x: 44.7; y: 22.7; text: qsTr("Manage notifications"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                 }
                 Text { text: qsTr("Select what content notifies you"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }

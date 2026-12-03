@@ -67,7 +67,7 @@ Popup {
             id: sbRow
             x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: sb.icon; color: theme.onFill(sb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: sb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, theme.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, theme.textStrong) }
         }
         HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }
@@ -86,7 +86,7 @@ Popup {
             border.color: rb.chosen ? theme.brandForeground1 : theme.textSecondary; border.width: 0.67
             Rectangle { visible: rb.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brandForeground1 }
         }
-        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: rb.chosen ? theme.text : theme.textSecondary }
+        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: rb.chosen ? theme.text : theme.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.allowed = rb.key }
         Accessible.role: Accessible.RadioButton
@@ -151,6 +151,7 @@ Popup {
         Text {
             visible: !!dlg.failure
             topPadding: 8
+            textFormat: Text.PlainText
             text: dlg.failure
             font.family: theme.font; font.pixelSize: 12; color: theme.danger
         }

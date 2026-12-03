@@ -122,7 +122,7 @@ Popup {
         AppIcon { x: 19; y: 14.5; width: 32; height: 32; src: card.app.icon || ""; background: cardHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface }
         Row {
             x: 61; y: 12; height: 20; spacing: 0
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; text: card.app.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, card.width - 120) }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.app.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, card.width - 120) }
             // The agent mark: a 20 px box holding Fluent's Sparkle (regular)
             // at 12 px (measured on winpc).
             Item {
@@ -132,15 +132,15 @@ Popup {
                 Accessible.role: Accessible.Graphic; Accessible.name: qsTr("Includes an agent and uses AI")
             }
         }
-        Text { visible: card.full; x: 61; y: 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - 80; elide: Text.ElideRight; text: card.app.developer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { visible: card.full; x: 61; y: 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.developer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         // The short description: beside the icon under the name, or (See
         // all) across the card under the developer.
-        Text { x: card.full ? 19 : 61; y: card.full ? 61 : 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - x - 40 - 12; elide: Text.ElideRight; text: card.app.short || ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { x: card.full ? 19 : 61; y: card.full ? 61 : 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - x - 40 - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.short || ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         Row {
             visible: (card.app.count || 0) > 0
             x: 19; y: card.full ? 87 : 59; height: 16; spacing: 3
             FluentIcon { y: 0; name: "star-16-filled"; size: 16; color: theme.brandFill }
-            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + (card.app.average_text || "") + "</b> (" + (card.app.count_text || "") + " ratings)"; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + theme.esc(card.app.average_text) + "</b> (" + theme.esc(card.app.count_text) + " ratings)"; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openApp(card.app.id) }
@@ -202,6 +202,7 @@ Popup {
                     Text {
                         id: resultsTitle
                         anchors.horizontalCenter: parent.horizontalCenter; y: -2.7; height: 21.3; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: root.found && root.found.results ? qsTr("Search results for \"%1\" %2").arg(root.query).arg("(" + root.found.results.length + ")") : qsTr("Search results for \"%1\"").arg(root.query)
                         font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textSecondary
                     }
@@ -262,7 +263,7 @@ Popup {
                                         border.width: 0.67; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
                                         FluentIcon { anchors.centerIn: parent; name: "grid-16"; size: 16; color: theme.text }
                                     }
-                                    Text { x: 14; y: 62; width: 72; height: 32; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: tile.modelData.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
+                                    Text { x: 14; y: 62; width: 72; height: 32; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.modelData.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
                                     HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
                                         onTapped: {
@@ -304,7 +305,7 @@ Popup {
                         width: parent.width
                         Item {
                             width: parent.width; height: 78
-                            Text { y: 32; height: 16; verticalAlignment: Text.AlignVCenter; text: col.modelData.title; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                            Text { y: 32; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: col.modelData.title; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                             Text {
                                 anchors.right: parent.right; anchors.rightMargin: 14; y: 26; height: 16; verticalAlignment: Text.AlignVCenter
                                 text: qsTr("See all"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.brandForeground1
@@ -328,7 +329,7 @@ Popup {
             Column {
                 visible: !!root.seeAll
                 width: parent.width
-                Text { height: 54; verticalAlignment: Text.AlignTop; text: root.seeAll ? root.seeAll.title : ""; lineHeight: 24; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { height: 54; verticalAlignment: Text.AlignTop; textFormat: Text.PlainText; text: root.seeAll ? root.seeAll.title : ""; lineHeight: 24; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Repeater {
                     model: root.seeAll ? root.seeAll.apps : []
                     Item {

@@ -111,6 +111,7 @@ Popup {
         Text {
             x: 30; width: parent.width - 30 - (r.isSwitch ? 56 : r.chevron ? 28 : 8)
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: r.label; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: 14
             color: rh.hovered ? theme.text : theme.textStrong

@@ -111,6 +111,7 @@ Rectangle {
                 visible: root.error.length > 0
                 width: parent.width
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: root.error
                 font.family: theme.font; font.pixelSize: theme.small
                 color: theme.danger

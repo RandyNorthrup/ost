@@ -96,6 +96,7 @@ Rectangle {
             width: parent.width - x - actions.width - 16
             Text {
                 width: parent.width; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: pane.channel ? (pane.place ? pane.place.channel.name : "") : pane.chatName
                 font.family: theme.font; font.pixelSize: pane.channel ? 14 : 18; font.weight: pane.channel ? Font.DemiBold : Font.Bold; color: theme.text
                 Accessible.role: Accessible.Heading
@@ -103,6 +104,7 @@ Rectangle {
             Text {
                 visible: pane.channel
                 width: parent.width; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: pane.hit ? (pane.hit.subject || pane.hit.text || "") : ""
                 font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
             }

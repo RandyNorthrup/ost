@@ -82,7 +82,7 @@ Popup {
         width: 96; height: 31.3; radius: 4
         color: primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : (bh.hovered ? theme.menuHover : theme.surface)
         border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
-        Text { anchors.centerIn: parent; text: btn.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text) }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: btn.clicked() }
         Accessible.role: Accessible.Button

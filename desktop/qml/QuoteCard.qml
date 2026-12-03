@@ -31,12 +31,14 @@ FluentSurface {
     Text {
         id: nameText
         x: 18; y: root.dismissable ? 9 : 7
+        textFormat: Text.PlainText
         text: root.quote ? root.quote.sender_name : ""
         font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary
     }
     Text {
         id: timeText
         x: nameText.x + nameText.implicitWidth + 8; y: nameText.y
+        textFormat: Text.PlainText
         text: root.showTime ? root.stamp : ""
         font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary
     }
@@ -45,6 +47,7 @@ FluentSurface {
     Text {
         x: 18; y: root.dismissable ? 28 : 24
         width: root.width - 18 - 8
+        textFormat: Text.PlainText
         text: root.quote ? root.quote.preview : ""
         elide: Text.ElideRight; maximumLineCount: 1
         font.family: theme.font; font.pixelSize: theme.base; color: theme.text

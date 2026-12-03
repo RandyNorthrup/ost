@@ -67,7 +67,7 @@ Item {
                         required property string modelData
                         spacing: 5; height: 20
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.brand }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     }
                 }
             }
@@ -92,7 +92,7 @@ Item {
                         required property var modelData
                         spacing: 5; height: 20
                         Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: root.cdn + modelData.icon; asynchronous: true }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.text; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.text; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     }
                 }
             }

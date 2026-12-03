@@ -135,7 +135,7 @@ Rectangle {
                     readonly property bool sel: page.view === modelData[0]
                     width: 368; height: 32; radius: 4
                     color: sel ? theme.hc(theme.surface, theme.hcHighlight) : navHover.hovered ? theme.rowHover : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: nav.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(nav, theme.text) }
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(nav, theme.text) }
                     HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: page.view = nav.modelData[0] }
                     Accessible.role: Accessible.ListItem; Accessible.name: nav.modelData[1]; Accessible.selected: sel
@@ -155,7 +155,7 @@ Rectangle {
         Row {
             anchors.centerIn: parent; spacing: 6
             FluentIcon { visible: pb.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: pb.icon; size: 20; color: theme.onFill(pb, pb.enabled ? theme.textOnBrand : theme.disabled) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.enabled ? theme.textOnBrand : theme.disabled) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.enabled ? theme.textOnBrand : theme.disabled) }
         }
         HoverHandler { id: pbHover; enabled: pb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
@@ -209,7 +209,7 @@ Rectangle {
             initialsText: (tc.team.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
             photoId: tc.team.group_id ? "team:" + tc.team.group_id : ""
         }
-        Text { x: 11; width: parent.width - 22; y: 100.7; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: tc.team.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+        Text { x: 11; width: parent.width - 22; y: 100.7; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tc.team.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; y: 124.7; spacing: 4
             FluentIcon { visible: !!tc.team.private; anchors.verticalCenter: parent.verticalCenter; name: "lock-closed-20"; size: 16; color: theme.text }
@@ -225,6 +225,7 @@ Rectangle {
         Text {
             visible: !tcHover.hovered || tc.state === "Joined" || tc.state === "Pending"
             x: 11; width: parent.width - 22; y: 184.7; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: tc.state === "Pending" ? qsTr("Request sent") : tc.state === "Joined" ? qsTr("Joined team") : (tc.team.description || "")
             font.family: theme.font; font.pixelSize: tc.state === "Pending" || tc.state === "Joined" ? 14 : 12
             font.weight: tc.state === "Pending" || tc.state === "Joined" ? Font.DemiBold : Font.Normal

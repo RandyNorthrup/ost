@@ -51,6 +51,7 @@ Popup {
         Text {
             width: parent.width
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.mode === "create" ? qsTr("Create a new section") : root.mode === "rename" ? qsTr("Rename section") : qsTr("Remove %1?").arg(root.section ? root.section.title : "")
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
             Accessible.role: Accessible.Heading; Accessible.name: text

@@ -66,11 +66,13 @@ Item {
                 Text {
                     visible: !!tb.it.shadow
                     x: lineItem.lx + 2 * canvasLayer.fx.k; height: tb.lineH; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: lineItem.modelData; font: label.font; color: tb.it.shadow || "transparent"
                 }
                 Text {
                     id: label
                     x: lineItem.lx; height: tb.lineH; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: lineItem.modelData
                     font.family: tb.st.family; font.pixelSize: tb.fontPx
                     color: tb.it.fill

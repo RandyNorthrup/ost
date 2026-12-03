@@ -31,12 +31,14 @@ Rectangle {
     Text {
         id: nameText
         x: 68; y: 14; height: 16; verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
         text: root.forward ? root.forward.sender_name : ""
         font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary
     }
     Text {
         id: timeText
         x: nameText.x + nameText.implicitWidth + 9; y: 14; height: 16; verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
         text: root.stamp
         // A link to the original (Teams: underlined, BrandForeground2).
         font.family: theme.font; font.pixelSize: theme.small; font.underline: true; color: theme.brandForeground2
@@ -50,7 +52,7 @@ Rectangle {
         x: 16; y: 40
         width: Math.min(implicitWidth, root.maxWidth - 32)
         // Links as in the chat (MessageText).
-        text: !root.forward ? "" : root.forward.deleted ? "<i>" + qsTr("This message was deleted.") + "</i>" : theme.linkCss(theme.link, true) + (root.forward.html || root.forward.text)
+        text: !root.forward ? "" : root.forward.deleted ? "<i>" + qsTr("This message was deleted.") + "</i>" : theme.linkCss(theme.link, true) + (root.forward.html || theme.esc(root.forward.text))
         textFormat: Text.RichText
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight

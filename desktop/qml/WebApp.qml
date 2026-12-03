@@ -342,7 +342,7 @@ Item {
             visible: root.appId.length === 0
             x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 10
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.appIcon || "apps"; size: 22; color: root.appColor }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: root.appName; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.appName; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
         }
         Row {
             visible: root.appId.length === 0
@@ -385,6 +385,7 @@ Item {
             Text {
                 x: 72; y: 17.31; height: 25.71
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: root.appName
                 font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
                 color: theme.text
@@ -611,6 +612,7 @@ Item {
             Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: web.icon; sourceSize: Qt.size(40, 40) }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: web.title && web.title !== "Microsoft Loop" ? web.title.replace(/ - Loop$/, "") : root.appName
                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -636,7 +638,7 @@ Item {
             contentItem: Column {
                 spacing: 6
                 Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text { text: root.location; font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
+                Text { textFormat: Text.PlainText; text: root.location; font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
             }
         }
     }
@@ -782,7 +784,7 @@ Item {
         color: ibh.hovered ? theme.rowHover : theme.surface; border.color: theme.stroke
         Row { id: ibRow; anchors.centerIn: parent; spacing: 8
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 20; color: theme.onFill(ib, theme.textStrong) }
-            Text { visible: !!ib.label; anchors.verticalCenter: parent.verticalCenter; text: ib.label; font.family: theme.font; font.pixelSize: theme.base + 1; color: theme.onFill(ib, theme.text) }
+            Text { visible: !!ib.label; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ib.label; font.family: theme.font; font.pixelSize: theme.base + 1; color: theme.onFill(ib, theme.text) }
         }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
@@ -798,7 +800,7 @@ Item {
         color: hbh.hovered ? theme.rowHover : "transparent"
         Row { id: hbRow; anchors.centerIn: parent; spacing: 6
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: hb.icon; size: 18; color: theme.onFill(hb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: hb.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hb, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hb.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hb, theme.text) }
         }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }

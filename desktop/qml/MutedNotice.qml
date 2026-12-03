@@ -35,6 +35,7 @@ Item {
     FluentIcon { x: 12.7; y: 12.7; name: root.icon; size: 20; color: theme.text }
     Text {
         x: 40.7; y: 12.7; height: 20; verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 12
         color: theme.text
@@ -52,6 +53,7 @@ Item {
         x: 12.7; y: 40.7; width: root.width - 25.3
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
+        textFormat: Text.PlainText
         text: root.text
         font.family: theme.font; font.pixelSize: 14
         color: theme.textSecondary
@@ -64,6 +66,7 @@ Item {
         color: unmuteHover.hovered ? theme.brandHover : theme.brandFill
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root.action
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(hcFill1, theme.textOnBrand)

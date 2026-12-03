@@ -73,7 +73,7 @@ Rectangle {
                 readonly property bool sel: page.view === modelData[0]
                 y: 60 + index * 42; width: 380; height: 40; radius: 4
                 color: sel ? theme.hc(theme.surface, theme.hcHighlight) : navHover.hovered ? theme.pick("#F5F5F5", "#292929", "#1AEBFF") : "transparent"
-                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: nav.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(nav, nav.sel ? theme.text : theme.textStrong) }
+                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(nav, nav.sel ? theme.text : theme.textStrong) }
                 HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: page.view = nav.modelData[0] }
                 Accessible.role: Accessible.RadioButton
@@ -130,9 +130,9 @@ Rectangle {
                     sourceSize: Qt.size(96, 96)
                     fillMode: Image.PreserveAspectFit
                 }
-                Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; text: tcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; text: tcard.modelData.category; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; text: tcard.modelData.short_description; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
             }
         }
     }
@@ -166,13 +166,13 @@ Rectangle {
                         initialsText: (acard.modelData.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         photoId: "team:" + acard.modelData.id
                     }
-                    Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: acard.modelData.name || ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter; y: 161; spacing: 10
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: theme.text }
                         Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     }
-                    Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: acard.modelData.description || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                 }
             }
         }
@@ -204,7 +204,7 @@ Rectangle {
         Column {
             visible: page.groupsLoaded && page.groups.length === 0
             y: 410.8; width: parent.width; spacing: 36
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("You need to own a group with fewer than %1 people to create a team from that group.").arg("10000"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("You need to own a group with fewer than %1 people to create a team from that group.").arg("10000"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Please create a group first."); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
         }
         // Your groups (none in the test tenant; Teams' team cards).
@@ -220,9 +220,9 @@ Rectangle {
                     Accessible.name: modelData.name
                     onClicked: groupConfirm.start(modelData)
                     Avatar { x: 12.7; y: 12.7; size: 48; square: true; squareRadius: 4; name: gcard.modelData.name || "" }
-                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; text: gcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; text: gcard.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; text: gcard.modelData.description; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: theme.font; font.pixelSize: 12; color: theme.text }
                 }
             }
         }
@@ -293,6 +293,7 @@ Rectangle {
         }
         Text {
             y: 0.7; width: 510.7; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: templateDialog.template ? templateDialog.template.name : ""
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 28; lineHeightMode: Text.FixedHeight
             color: theme.text
@@ -308,18 +309,19 @@ Rectangle {
         }
         Text {
             y: 40; width: 550.7; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: templateDialog.details ? templateDialog.details.description : (templateDialog.template ? templateDialog.template.description : "")
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
         }
         FluentIcon { visible: !!templateDialog.details; x: 10.3; y: 105; name: "channel-20-filled"; size: 20; color: theme.text }
-        Text { visible: !!templateDialog.details; x: 40; y: 105; text: qsTr("%1 channels").arg((templateDialog.d.channels || []).length); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { visible: !!templateDialog.details; x: 40; y: 105; textFormat: Text.PlainText; text: qsTr("%1 channels").arg((templateDialog.d.channels || []).length); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
         Repeater {
             model: templateDialog.d.listed_channels || []
-            Text { required property var modelData; required property int index; x: 40; y: 151 + index * 20; width: 220; elide: Text.ElideRight; text: modelData.displayName; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { required property var modelData; required property int index; x: 40; y: 151 + index * 20; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.displayName; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         }
         FluentIcon { visible: !!templateDialog.details; x: 278; y: 105; name: "apps-20-filled"; size: 20; color: theme.text }
-        Text { visible: !!templateDialog.details; x: 305.3; y: 105; text: qsTr("%1 apps").arg(templateDialog.details ? templateDialog.details.app_ids.length : 0); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { visible: !!templateDialog.details; x: 305.3; y: 105; textFormat: Text.PlainText; text: qsTr("%1 apps").arg(templateDialog.details ? templateDialog.details.app_ids.length : 0); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
         Repeater {
             model: templateDialog.rows
             Item {
@@ -338,10 +340,10 @@ Rectangle {
                     Accessible.name: (templateDialog.folded[arow.modelData.app.id] ? qsTr("Show %1 items") : qsTr("Hide %1 items")).arg(arow.modelData.app.name)
                 }
                 Image { x: 305.3; width: 20; height: 20; source: arow.modelData.app.icon || ""; sourceSize: Qt.size(40, 40); fillMode: Image.PreserveAspectFit }
-                Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; text: arow.modelData.app.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.modelData.app.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                 Repeater {
                     model: arow.modelData.items
-                    Text { required property var modelData; required property int index; x: 339.3; y: 30.7 + index * 24; text: modelData; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { required property var modelData; required property int index; x: 339.3; y: 30.7 + index * 24; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                 }
             }
         }

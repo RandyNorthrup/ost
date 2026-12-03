@@ -158,6 +158,7 @@ Popup {
         Text {
             x: 0.7; y: 0.7; width: 550
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: dlg.shareMode ? qsTr("Share the %1 channel").arg(dlg.channelName) : dlg.channelMode ? qsTr("Add members to the %1 channel").arg(dlg.channelName) : qsTr("Add members to %1").arg(dlg.teamName)
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
@@ -257,12 +258,14 @@ Popup {
             spacing: 8
             Text {
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: dlg.outcome ? qsTr("%1 of %2 members were added").arg(dlg.outcome.added).arg(dlg.outcome.requested) : ""
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: theme.text
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: !dlg.outcome ? "" : dlg.outcome.failed === 1 ? qsTr("1 person couldn't be added") : qsTr("%1 people couldn't be added").arg(dlg.outcome.failed)
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.text
@@ -399,6 +402,7 @@ Popup {
             Text {
                 id: nameText
                 visible: !row.item.guest || !!row.item.name
+                textFormat: Text.PlainText
                 text: row.item.name || ""
                 width: Math.min(implicitWidth, 300); elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14
@@ -431,6 +435,7 @@ Popup {
         Text {
             visible: !row.editing
             x: 56; y: 24; width: 320; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: row.item.guest ? row.item.email : (row.item.mail || row.item.detail || "")
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -452,6 +457,7 @@ Popup {
                     visible: !nameEdit.text
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: qsTr("Enter a name for %1").arg(row.item.email || "")
                     font: nameEdit.font
                     color: theme.onFill(row, theme.textTertiary)
@@ -554,6 +560,7 @@ Popup {
         border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: btn.text
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text)

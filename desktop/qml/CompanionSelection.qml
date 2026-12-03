@@ -137,6 +137,7 @@ Rectangle {
                 width: parent.width - 40 - 16
                 Text {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: choice.title
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14
@@ -145,6 +146,7 @@ Rectangle {
                 }
                 Text {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: choice.subtitle
                     wrapMode: Text.Wrap
                     maximumLineCount: 2

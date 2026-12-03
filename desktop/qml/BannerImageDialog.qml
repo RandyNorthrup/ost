@@ -72,7 +72,7 @@ Popup {
             id: obRow
             anchors.centerIn: parent; spacing: 6
             FluentIcon { visible: !!ob.icon; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ob.icon; color: theme.onFill(ob, theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
         }
         HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
@@ -123,6 +123,7 @@ Popup {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 168
+                textFormat: Text.PlainText
                 text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
@@ -199,6 +200,7 @@ Popup {
             x: 32; y: dlg.hasPicture ? 504.7 : 448.7; spacing: 8
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-12"; color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
             Text {
+                textFormat: Text.PlainText
                 text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")

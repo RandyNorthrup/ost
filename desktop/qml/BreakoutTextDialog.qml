@@ -31,6 +31,7 @@ Popup {
         x: 24.67; y: 24.67; width: root.width - 49.33 - (root.rename ? 40 : 0); height: root.rename ? 31.33 : 28
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
         color: theme.text
@@ -68,6 +69,7 @@ Popup {
             Text {
                 visible: !field.text.length
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.placeholder
                 font: field.font; color: theme.onFill(hcFill2, theme.textSecondary)
             }
@@ -90,7 +92,7 @@ Popup {
             id: hcFill4
             width: 96; height: 31.33; radius: 4
             color: !root.ready ? theme.bgDisabled : okHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: root.confirmText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, root.ready ? theme.textOnBrand : theme.disabled) }
+            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: root.confirmText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, root.ready ? theme.textOnBrand : theme.disabled) }
             HoverHandler { id: okHover; cursorShape: root.ready ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: root.ready; onTapped: { root.close(); root.confirmed(field.text.trim()) } }
             Accessible.role: Accessible.Button

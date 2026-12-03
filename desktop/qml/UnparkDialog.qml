@@ -58,7 +58,7 @@ Popup {
                                : (bh.hovered ? theme.rowHover : theme.input)
                 border.color: primary ? "transparent" : theme.stroke
                 Text {
-                    id: lbl; anchors.centerIn: parent; text: btn.label
+                    id: lbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.label
                     font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                     color: btn.primary ? "white" : theme.text
                 }

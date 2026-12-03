@@ -141,6 +141,7 @@ Window {
         Text {
             x: 62; y: 16.3
             width: (peopleButton.visible ? peopleButton.x : meetButton.x) - x - 8; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: win.channelName
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight

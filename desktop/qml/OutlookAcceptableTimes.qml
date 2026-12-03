@@ -58,7 +58,7 @@ Popup {
     Text { x: 16.67; y: 16.67; width: 492.67; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
            text: qsTr("You and attendees will be notified if Copilot automatically reschedules this event."); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
     Text { x: 16.67; y: 47.33; height: 21.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Select acceptable day(s):"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-    Text { visible: !pop.series; x: 26.67; y: 76.33; height: 18.67; verticalAlignment: Text.AlignVCenter; text: theme.fmtDate(pop.month, "MMMM yyyy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+    Text { visible: !pop.series; x: 26.67; y: 76.33; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: theme.fmtDate(pop.month, "MMMM yyyy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
     Repeater {
         model: [["arrow-up-16", -1, 164.67, qsTr("Go to previous month")], ["arrow-down-16", 1, 192.67, qsTr("Go to next month")]]
         Item {
@@ -78,6 +78,7 @@ Popup {
             required property int index
             visible: !pop.series; x: 16.67 + index * 28; y: 103.67; width: 28; height: 24
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: Qt.locale().dayName(index, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 12; color: theme.text
         }
     }
@@ -109,6 +110,7 @@ Popup {
             }
             Text {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: cell.day.getDate()
                 font.family: theme.font; font.pixelSize: 12; font.weight: cell.today ? Font.DemiBold : Font.Normal
                 color: cell.today ? "white" : cell.past ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : !cell.inMonth ? theme.pick("#707070", "#ADADAD", "#FFFFFF") : theme.text
@@ -141,6 +143,7 @@ Popup {
             color: picked ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : wdHover.hovered ? theme.rowHover : "transparent"
             Text {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: Qt.locale().dayName(wd.index, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: wd.picked ? theme.text : theme.textStrong
             }
@@ -173,7 +176,7 @@ Popup {
                 color: trow.on ? theme.checkedFill : "transparent"; border.width: 0.67; border.color: trow.on ? theme.checkedFill : theme.textSecondary
                 FluentIcon { visible: trow.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
             }
-            Text { x: 32; height: 36; verticalAlignment: Text.AlignVCenter; text: trow.modelData; font.family: theme.font; font.pixelSize: 14; color: trow.on ? theme.text : theme.textSecondary }
+            Text { x: 32; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: trow.modelData; font.family: theme.font; font.pixelSize: 14; color: trow.on ? theme.text : theme.textSecondary }
             TapHandler { onTapped: trow.index < 3 ? pop.toggleTime(pop.presets[trow.index]) : pop.toggleCustom() }
             Accessible.role: Accessible.CheckBox
             Accessible.name: trow.modelData
@@ -188,7 +191,7 @@ Popup {
             x: modelData[0] + pop.tx; y: 236.67; width: 105.33; height: 33.33; radius: 2
             color: "transparent"; border.width: 0.67; border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
             opacity: pop.custom ? 1 : 0.6
-            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: pop.minLabel(tbox.modelData[1] ? pop.customFrom : pop.customTo); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pop.minLabel(tbox.modelData[1] ? pop.customFrom : pop.customTo); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             FluentIcon { x: 84.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textSecondary }
             TapHandler { enabled: !!pop.custom; onTapped: timeMenu.open() }
             MenuPopup {

@@ -67,6 +67,7 @@ Item {
             width: Math.max(0, tools.x - 62 - 20)
             Text {
                 width: parent.width; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.sender
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -77,7 +78,7 @@ Item {
                 spacing: 4
                 Text { text: qsTr("image"); font.family: theme.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
                 Rectangle { y: 2; width: 0.67; height: 12; color: "#525252" }
-                Text { text: root.when; font.family: theme.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
+                Text { textFormat: Text.PlainText; text: root.when; font.family: theme.font; font.pixelSize: 12; color: "#D6D6D6"; height: 16; verticalAlignment: Text.AlignVCenter }
                 Rectangle { y: 2; width: 0.67; height: 12; color: "#525252" }
                 Text {
                     text: qsTr("Show message")

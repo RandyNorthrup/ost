@@ -50,6 +50,7 @@ Item {
         width: body.width
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
         color: theme.text
@@ -79,6 +80,7 @@ Item {
         Text {
             id: actionLabel
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root.actionText
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.text

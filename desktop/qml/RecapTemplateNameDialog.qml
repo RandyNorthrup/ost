@@ -91,6 +91,7 @@ Popup {
     Text {
         x: 24; y: 132; width: root.width - 48
         wrapMode: Text.Wrap
+        textFormat: Text.PlainText
         text: root.error
         font.family: theme.font; font.pixelSize: 12; color: theme.pick("#B10E1C", "#DC626D", "#FFFFFF")
         Accessible.role: Accessible.AlertMessage; Accessible.name: text
@@ -115,6 +116,7 @@ Popup {
         Text {
             id: dbText
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: db.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: !db.enabled ? theme.disabled : theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)

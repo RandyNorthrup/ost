@@ -138,7 +138,7 @@ Item {
         radius: 4
         color: theme.quoteFill
         height: 72 + (av.loading && !av.result ? 40 : empty ? 40 : bodyHeight) + 12
-        Text { x: 12; y: 26; text: card.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: card.title }
+        Text { x: 12; y: 26; textFormat: Text.PlainText; text: card.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: card.title }
         Text {
             visible: card.empty && !(av.loading && !av.result)
             anchors.horizontalCenter: parent.horizontalCenter; y: 82
@@ -169,8 +169,8 @@ Item {
                 required property var modelData
                 required property int index
                 x: stats.widths.slice(0, index).reduce((a, b) => a + b, 0) + index * stats.gap
-                Text { text: Number(modelData[0]).toLocaleString(Qt.locale("en_US"), "f", 0); font.family: theme.font; font.pixelSize: 28; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { text: modelData[1]; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { textFormat: Text.PlainText; text: Number(modelData[0]).toLocaleString(Qt.locale("en_US"), "f", 0); font.family: theme.font; font.pixelSize: 28; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                 Accessible.role: Accessible.StaticText
                 Accessible.name: modelData[0] + " " + modelData[1]
             }

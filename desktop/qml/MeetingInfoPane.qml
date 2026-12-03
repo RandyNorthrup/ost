@@ -65,6 +65,7 @@ Rectangle {
             Text {
                 visible: !!root.info && root.info.title.length > 0
                 width: parent.width
+                textFormat: Text.PlainText
                 text: root.info ? root.info.title : ""
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 20
@@ -77,6 +78,7 @@ Rectangle {
                 Text {
                     required property string modelData
                     width: col.width
+                    textFormat: Text.PlainText
                     text: modelData
                     wrapMode: Text.Wrap
                     font.family: theme.font; font.pixelSize: 14
@@ -120,6 +122,7 @@ Rectangle {
                         Accessible.name: text
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: dialBlock.dial ? dialBlock.dial.conferenceText : ""
                         font.family: theme.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -182,6 +185,7 @@ Rectangle {
         property string kind
         property string aria
         Text {
+            textFormat: Text.PlainText
             text: parent.number
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -194,6 +198,7 @@ Rectangle {
             Accessible.name: parent.aria
         }
         Text {
+            textFormat: Text.PlainText
             text: parent.kind
             font.family: theme.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight

@@ -112,7 +112,7 @@ Item {
         color: bbh.hovered ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(31 / 255, 31 / 255, 31 / 255, 0.88)
         border.width: 0.67; border.color: theme.hc("#808080", "#FFFFFF")
         FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 16; name: bb.icon; color: theme.onFill(bb, bb.icon.startsWith("ft-") ? theme.hc("#212121", "#FFFFFF") : theme.hc("#0078D4", "#FFFFFF")) }
-        Text { id: bbt; x: 36; anchors.verticalCenter: parent.verticalCenter; text: bb.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(bb, theme.hc("#0078D4", "#FFFFFF")) }
+        Text { id: bbt; x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(bb, theme.hc("#0078D4", "#FFFFFF")) }
         FluentIcon { x: bbt.x + bbt.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "chevron-down-12"; color: theme.onFill(bb, "#FFFFFF") }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
@@ -230,6 +230,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, titleBox.width - 24)
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: root.item ? root.item.name : ""
                     font.family: theme.font; font.pixelSize: 14; color: theme.onFill([hcFill1, hcFill2], theme.hc("#F3F2F1", "#FFFFFF"))
                     Accessible.role: Accessible.Heading
@@ -353,6 +354,7 @@ Item {
         Text {
             visible: !!comments.error
             x: 20; y: 112; width: 330; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: comments.error
             font.family: theme.font; font.pixelSize: 12; color: theme.hc("#F1707B", "#FFFFFF")
         }
@@ -397,7 +399,7 @@ Item {
                     x: 0; y: 2; size: 32; name: cc.modelData.author || ""
                     photoId: comments.oids[(cc.modelData.author_email || "").toLowerCase()] || ""
                 }
-                Text { x: 44; y: 0; width: parent.width - 44; elide: Text.ElideRight; text: cc.modelData.author || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: comments.fg }
+                Text { x: 44; y: 0; width: parent.width - 44; elide: Text.ElideRight; textFormat: Text.PlainText; text: cc.modelData.author || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: comments.fg }
                 Text {
                     id: ccText
                     x: 44; y: 22; width: parent.width - 44
@@ -407,6 +409,7 @@ Item {
                 }
                 Text {
                     x: 44; y: ccText.y + ccText.height + 4
+                    textFormat: Text.PlainText
                     text: cc.modelData.edited ? qsTr("%1 • Edited").arg(cc.modelData.time) : cc.modelData.time
                     font.family: theme.font; font.pixelSize: 12; color: theme.hc("#C8C6C4", "#FFFFFF")
                     HoverHandler { id: ctt }
@@ -469,6 +472,7 @@ Item {
             }
             Item { width: 1; height: 8 }
             Text {
+                textFormat: Text.PlainText
                 text: qsTr("Embed \"%1\" on a blog or webpage.").arg(embed.stem)
                 font.family: theme.font; font.pixelSize: 14; color: theme.hc("#F3F2F1", "#FFFFFF")
             }
@@ -515,7 +519,7 @@ Item {
                         width: Math.max(80, embt.implicitWidth + 24); height: 32; radius: 4
                         color: emh.hovered ? theme.hc("#115EA3", "#1AEBFF") : theme.hc("#0F6CBD", "#000000")
                         border.width: index === 1 ? 0.67 : 0; border.color: theme.hc("#808080", "#FFFFFF")
-                        Text { id: embt; anchors.centerIn: parent; text: emb.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(emb, "#FFFFFF") }
+                        Text { id: embt; anchors.centerIn: parent; textFormat: Text.PlainText; text: emb.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(emb, "#FFFFFF") }
                         HoverHandler { id: emh; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {

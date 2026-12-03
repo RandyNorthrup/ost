@@ -189,7 +189,7 @@ Popup {
                             FluentIcon { x: 6; y: 6; name: vrow.modelData.icon; size: 20; color: theme.onFill(vrow, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                             Text {
                                 x: 30; y: 6; width: 207
-                                wrapMode: Text.Wrap; text: vrow.modelData.text
+                                wrapMode: Text.Wrap; textFormat: Text.PlainText; text: vrow.modelData.text
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: theme.onFill(vrow, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                             }
@@ -256,6 +256,7 @@ Popup {
                             }
                             Text {
                                 x: 30; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: sec.modelData.title
                                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
                                 color: theme.text

@@ -193,7 +193,7 @@ Rectangle {
                             root.pills = qchip.on ? p : p.concat([qchip.modelData.key])
                         }
                     }
-                    Text { id: chipText; anchors.centerIn: parent; text: qchip.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(qchip, qchip.on ? theme.brand : theme.textStrong) }
+                    Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qchip.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(qchip, qchip.on ? theme.brand : theme.textStrong) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: modelData.label
                     Accessible.checked: on
@@ -282,11 +282,12 @@ Rectangle {
                 Row {
                     visible: !row.rem || row.remCh
                     x: 80; y: 12; spacing: 6
-                    Text { objectName: "quickPlace"; text: root.titleOf(row.modelData); font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal; width: Math.min(implicitWidth, root.paneWidth - 190, root.paneWidth - 80 - 32 - 64 - (repliesLabel.visible ? repliesLabel.implicitWidth + 6 : 0)); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
+                    Text { objectName: "quickPlace"; textFormat: Text.PlainText; text: root.titleOf(row.modelData); font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal; width: Math.min(implicitWidth, root.paneWidth - 190, root.paneWidth - 80 - 32 - 64 - (repliesLabel.visible ? repliesLabel.implicitWidth + 6 : 0)); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
                     Text {
                         id: repliesLabel
                         visible: root.followed
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: "· " + row.modelData.replies + (row.modelData.replies === 1 ? " reply" : " replies")
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.textStrong)
                     }
@@ -296,6 +297,7 @@ Rectangle {
                     objectName: "quickTime"
                     visible: !row.rem && !row.actions
                     anchors.right: parent.right; anchors.rightMargin: 32; y: 13
+                    textFormat: Text.PlainText
                     text: root.stamp(row.modelData.time)
                     font.family: theme.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.textStrong)
                 }
@@ -319,6 +321,7 @@ Rectangle {
                     Text {
                         id: parentText
                         x: parentIcon.visible ? 16 + 6 : 0; width: parent.width - x
+                        textFormat: Text.PlainText
                         text: parentLine.lineText
                         elide: Text.ElideRight; maximumLineCount: 1
                         font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal
@@ -332,6 +335,7 @@ Rectangle {
                 Text {
                     visible: row.rem && !row.remCh
                     x: 80; y: 12; width: parent.width - 80 - 100
+                    textFormat: Text.PlainText
                     text: row.modelData.sender || ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text)
@@ -340,6 +344,7 @@ Rectangle {
                     id: remText
                     visible: row.rem && !row.remCh
                     x: 80; y: 34; width: parent.width - 80 - 36
+                    textFormat: Text.PlainText
                     text: row.modelData.preview || ""
                     wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 2
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text)
@@ -366,7 +371,7 @@ Rectangle {
                         : remState === "completed" ? theme.pick("#0E700E", "#54B054", "#FFFFFF")
                         : theme.textSecondary
                     FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: dueChip.remState === "completed" ? "checkmark-16" : "clock-alarm-16"; size: 16; color: theme.onFill(dueChip, dueChip.ink) }
-                    Text { id: dueText; x: 24; anchors.verticalCenter: parent.verticalCenter; text: row.rem ? root.dueLabel(row.modelData) : ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(dueChip, dueChip.ink) }
+                    Text { id: dueText; x: 24; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.rem ? root.dueLabel(row.modelData) : ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(dueChip, dueChip.ink) }
                 }
                 Row {
                     visible: row.rem && rh.hovered

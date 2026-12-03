@@ -419,10 +419,11 @@ Popup {
         }
         Column {
             x: 100; width: 356 - 8; anchors.verticalCenter: parent.verticalCenter
-            Text { width: parent.width; elide: Text.ElideRight; text: pr.place.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcRow, theme.text) }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pr.place.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcRow, theme.text) }
             Text {
                 visible: !!pr.place.sub
                 width: parent.width; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: pr.place.sub || ""
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: theme.onFill(hcRow, theme.text)
@@ -466,6 +467,7 @@ Popup {
                     id: sectionTitle
                     width: Math.min(implicitWidth, parent.width - (badge.visible ? badge.width + parent.spacing : 0)); height: 20
                     verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: ps.off ? root.offTitle(ps.kind) : root.searching ? root.heading(ps.kind) : root.title(ps.kind); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                 }
                 // The app's preferred place (Teams' `preferred` badge).
@@ -539,13 +541,13 @@ Popup {
                 id: headCol
                 visible: !root.expanded
                 y: 164; width: parent.width
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: theme.text }
                 // (The short dialog, Open only, sets "Let's go" 54 lower:
                 // at 286.8, measured with Avatars on testpc1 2026-11-27.)
                 Item { width: 1; height: root.shortDialog ? 100 : 46 }
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Let's go"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 40; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 8 }
-                Text { x: (parent.width - width) / 2; width: 350; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: root.subText; font.family: theme.font; font.pixelSize: 15; lineHeight: 21.43; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: (parent.width - width) / 2; width: 350; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.subText; font.family: theme.font; font.pixelSize: 15; lineHeight: 21.43; lineHeightMode: Text.FixedHeight; color: theme.text }
                 Item { visible: root.personal; width: 1; height: 32 }
                 Rectangle {
                     id: openButton
@@ -599,7 +601,7 @@ Popup {
                         color: on ? (pillHover.hovered ? theme.brandHover : theme.brandFill)
                                   : pillHover.hovered && !theme.dark && !theme.highContrast ? "#DCE0FA" : theme.brandTint
                         border.width: 1; border.color: theme.highContrast ? theme.stroke : pillHover.hovered && !theme.dark ? "#C7C7C7" : color
-                        Text { id: pillText; anchors.centerIn: parent; text: root.heading(pill.modelData); font.family: theme.font; font.pixelSize: 12; color: pill.on ? theme.textOnBrand : theme.text }
+                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.heading(pill.modelData); font.family: theme.font; font.pixelSize: 12; color: pill.on ? theme.textOnBrand : theme.text }
                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.scope = pill.on ? "" : pill.modelData }
                         Accessible.role: Accessible.Button; Accessible.name: pillText.text; Accessible.checkable: true; Accessible.checked: pill.on
@@ -650,6 +652,7 @@ Popup {
         }
         Text {
             x: root.expanded ? 16 : 80; y: root.expanded ? 0 : 33; height: root.expanded ? 88 : 22; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: root.expanded ? root.heading(root.expanded) : qsTr("Choose where to get started")
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
             Accessible.role: Accessible.Heading; Accessible.name: text

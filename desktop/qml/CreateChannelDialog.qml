@@ -138,6 +138,7 @@ Popup {
         Row {
             x: 46; y: 0; spacing: 10
             Text {
+                textFormat: Text.PlainText
                 text: tl.team ? tl.team.name || "" : ""
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: theme.onFill(tl.fill, tl.dim ? theme.textStrong : theme.text)
@@ -146,6 +147,7 @@ Popup {
         }
         Text {
             x: 46; y: 20
+            textFormat: Text.PlainText
             text: tl.team ? qsTr("%n members", "", tl.team.people || 0) : ""
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: theme.onFill(tl.fill, tl.dim ? theme.textSecondary : theme.text)
@@ -154,7 +156,7 @@ Popup {
     component Label: Row {
         property string text
         property bool required: false
-        Text { text: parent.text; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         Text { visible: parent.required; leftPadding: 4; text: "*"; font.family: theme.font; font.pixelSize: 12; color: theme.pick("#D13438", "#DC626D", "#FFFFFF") }
     }
     component LayoutCard: Rectangle {
@@ -181,7 +183,7 @@ Popup {
             color: theme.brandFill
             Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
         }
-        Text { x: 8.6; y: 92.6; text: lc.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: lc.chosen ? theme.text : theme.textSecondary }
+        Text { x: 8.6; y: 92.6; textFormat: Text.PlainText; text: lc.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: lc.chosen ? theme.text : theme.textSecondary }
         Rectangle {
             x: 133.3; y: 92; width: 16; height: 16; radius: 8
             color: "transparent"
@@ -190,6 +192,7 @@ Popup {
         }
         Text {
             x: 8.6; y: 118.6; width: 140; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: lc.hint
             font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
             color: lc.chosen ? theme.text : theme.textSecondary
@@ -276,6 +279,7 @@ Popup {
             Text {
                 visible: !!dlg.nameError
                 width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
                 text: dlg.nameError
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: theme.danger
@@ -326,6 +330,7 @@ Popup {
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 52; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: dlg.chosenType ? dlg.chosenType.label + " — " + dlg.chosenType.hint.replace(/\.$/, "") : qsTr("Select")
                     font.family: theme.font; font.pixelSize: 14
                     color: dlg.chosenType ? theme.text : theme.pick("#707070", "#ADADAD", "#FFFFFF")
@@ -356,8 +361,8 @@ Popup {
                                     color: opt.modelData.tile
                                     FluentIcon { anchors.centerIn: parent; size: 20; name: opt.modelData.icon; color: theme.onFill(hcFill3, theme.hc("#242424", "#FFFFFF")) }
                                 }
-                                Text { x: 67; y: 6; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
-                                Text { x: 67; y: 26; width: parent.width - 75; elide: Text.ElideRight; text: opt.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
+                                Text { x: 67; y: 6; textFormat: Text.PlainText; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
+                                Text { x: 67; y: 26; width: parent.width - 75; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
                                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { dlg.type = opt.modelData.key; typeList.close() } }
                                 Accessible.role: Accessible.ListItem
@@ -400,6 +405,7 @@ Popup {
             Text {
                 visible: !!dlg.failure
                 topPadding: 12
+                textFormat: Text.PlainText
                 text: dlg.failure
                 font.family: theme.font; font.pixelSize: 12; color: theme.danger
             }

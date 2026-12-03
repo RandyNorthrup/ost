@@ -538,6 +538,7 @@ Rectangle {
                     Text {
                         x: 16; anchors.verticalCenter: parent.verticalCenter
                         width: feedbackRow.x - x - 8; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: root.reasonText(card.item.reason)
                         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                         color: theme.textSecondary
@@ -561,6 +562,7 @@ Rectangle {
                                 required property var modelData
                                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                                 leftPadding: 4; rightPadding: 4
+                                textFormat: Text.PlainText
                                 text: modelData.label
                                 font.family: theme.font; font.pixelSize: 12; lineHeight: 18; lineHeightMode: Text.FixedHeight
                                 color: theme.highContrast && fbHover.hovered ? "#000000" : theme.pick("#5B5FC7", "#7F85F5", "#FFFF00")
@@ -596,6 +598,7 @@ Rectangle {
                         x: 60; y: 14
                         spacing: 10
                         Text {
+                            textFormat: Text.PlainText
                             text: postItem.m ? postItem.m.sender || card.item.author_name : (card.item.author_name || (card.thread.length ? "" : qsTr("Loading…")))
                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                             color: theme.text
@@ -603,6 +606,7 @@ Rectangle {
                         Text {
                             visible: !!postItem.m
                             y: 2
+                            textFormat: Text.PlainText
                             text: postItem.m ? cardHost.conversationStamp(postItem.m.time) : ""
                             font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                             color: theme.textSecondary
@@ -621,6 +625,7 @@ Rectangle {
                         x: 60; y: 34
                         Text {
                             rightPadding: 6
+                            textFormat: Text.PlainText
                             text: card.item.team_name || ""
                             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             font.underline: whereHover.hovered
@@ -629,6 +634,7 @@ Rectangle {
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 10; color: theme.textStrong }
                         Text {
                             leftPadding: 6; rightPadding: 6
+                            textFormat: Text.PlainText
                             text: root.channelName(card.item)
                             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             font.underline: whereHover.hovered
@@ -644,6 +650,7 @@ Rectangle {
                         visible: !!postItem.m && !!postItem.m.subject
                         x: 18; y: 64; width: card.width - 36
                         wrapMode: Text.Wrap; bottomPadding: 16
+                        textFormat: Text.PlainText
                         text: postItem.m ? postItem.m.subject || "" : ""
                         font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
                         lineHeight: 25.7; lineHeightMode: Text.FixedHeight
@@ -714,8 +721,8 @@ Rectangle {
                                     visible: !rep.cont
                                     x: 50; y: 1.4
                                     spacing: 8
-                                    Text { text: rep.modelData.sender || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                    Text { text: cardHost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                                    Text { textFormat: Text.PlainText; text: rep.modelData.sender || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                    Text { textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                                     Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                                 }
                                 PostBody {
@@ -805,6 +812,7 @@ Rectangle {
                         Text {
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 12 - 32
                             elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: card.quote ? (card.quote.sender_name ? card.quote.sender_name + ": " : "") + String(card.quote.preview || "").replace(/\s+/g, " ") : ""
                             font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                         }
@@ -975,6 +983,7 @@ Rectangle {
                                 FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; name: "caret-down-20-filled"; size: 20; color: theme.text; rotation: group.open ? 0 : -90 }
                                 Text {
                                     x: 20; anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: group.modelData.title
                                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                                 }
@@ -1004,11 +1013,13 @@ Rectangle {
                                         Text {
                                             visible: pref.channel
                                             width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText
                                             text: pref.where ? pref.where.team : ""
                                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
                                         }
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText
                                             text: pref.label
                                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                             font.weight: pref.channel ? Font.ExtraLight : Font.Normal

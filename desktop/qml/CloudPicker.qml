@@ -367,6 +367,7 @@ Popup {
                         Text {
                             id: crumbText
                             x: crumbTile.visible ? 34 : 8; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: crumb.modelData.name
                             font.family: theme.font; font.pixelSize: 18; font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: theme.text
                         }
@@ -394,6 +395,7 @@ Popup {
                 Text {
                     required property var modelData
                     x: modelData[1] + 8.6; y: 16.3
+                    textFormat: Text.PlainText
                     text: modelData[0]
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.label
                 }
@@ -418,16 +420,18 @@ Popup {
                     FluentIcon { x: 53; y: 11.6; size: 32; name: dlg.typeIcon(hr.modelData.kind) }
                     Text {
                         x: 101; y: 9.8; width: 280; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: hr.modelData.title || hr.modelData.name
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, theme.text)
                     }
                     Text {
                         x: 101; y: 29.5; width: 280; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: hr.modelData.location || ""
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hr, dlg.ink)
                     }
-                    Text { x: 378.1; anchors.verticalCenter: parent.verticalCenter; width: 140; elide: Text.ElideRight; text: hr.modelData.opened || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink) }
-                    Text { x: 532; anchors.verticalCenter: parent.verticalCenter; width: 160; elide: Text.ElideRight; text: hr.modelData.owner || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink) }
+                    Text { x: 378.1; anchors.verticalCenter: parent.verticalCenter; width: 140; elide: Text.ElideRight; textFormat: Text.PlainText; text: hr.modelData.opened || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink) }
+                    Text { x: 532; anchors.verticalCenter: parent.verticalCenter; width: 160; elide: Text.ElideRight; textFormat: Text.PlainText; text: hr.modelData.owner || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink) }
                     FluentIcon { visible: !!hr.modelData.activity && !!hr.modelData.activity_kind; x: 710.5; y: 8; size: 16; name: dlg.activityIcon(hr.modelData.activity_kind); color: theme.onFill(hr, theme.pick("#0F6CBD", "#479EF5", "#FFFFFF")) }
                     Text {
                         visible: !!hr.modelData.activity
@@ -470,6 +474,7 @@ Popup {
                     Text {
                         required property var modelData
                         x: modelData[1]; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: modelData[0]
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.ink
                     }
@@ -506,6 +511,7 @@ Popup {
                     Text {
                         visible: !fr.compact
                         x: 104; y: fr.meta ? 11.5 : 19.2; width: 260; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: fr.modelData.name
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, dlg.ink)
                     }
@@ -515,6 +521,7 @@ Popup {
                     Text {
                         visible: fr.compact
                         x: 92.3; anchors.verticalCenter: parent.verticalCenter; width: 290; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: fr.modelData.name
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, dlg.ink)
                     }
@@ -525,6 +532,7 @@ Popup {
                         Text {
                             required property var modelData
                             x: modelData[0]; anchors.verticalCenter: parent.verticalCenter; width: 140; elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: modelData[1]
                             font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell)
                         }
@@ -532,12 +540,12 @@ Popup {
                     Row {
                         visible: !!fr.meta && !fr.compact
                         x: 104; y: 30.9; spacing: 0
-                        Text { text: fr.meta; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(fr, fr.cell) }
+                        Text { textFormat: Text.PlainText; text: fr.meta; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(fr, fr.cell) }
                         Text { visible: fr.modelData.sharing === "Shared"; text: " • "; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(fr, fr.cell) }
                         FluentIcon { visible: fr.modelData.sharing === "Shared"; y: 3.6; size: 12; name: "people-12"; color: theme.onFill(fr, fr.cell) }
                     }
-                    Text { visible: !fr.compact; x: 374; anchors.verticalCenter: parent.verticalCenter; width: 150; elide: Text.ElideRight; text: fr.modelData.modified_text || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell) }
-                    Text { visible: !fr.compact; x: 544; anchors.verticalCenter: parent.verticalCenter; width: 130; elide: Text.ElideRight; text: fr.modelData.modified_by || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell) }
+                    Text { visible: !fr.compact; x: 374; anchors.verticalCenter: parent.verticalCenter; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: fr.modelData.modified_text || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell) }
+                    Text { visible: !fr.compact; x: 544; anchors.verticalCenter: parent.verticalCenter; width: 130; elide: Text.ElideRight; textFormat: Text.PlainText; text: fr.modelData.modified_by || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell) }
                     FluentIcon {
                         visible: !!fr.modelData.activity && !fr.compact
                         x: 694; anchors.verticalCenter: parent.verticalCenter; size: 14
@@ -548,6 +556,7 @@ Popup {
                         visible: !!fr.modelData.activity && !fr.compact
                         x: 712; anchors.verticalCenter: parent.verticalCenter; width: fr.width - x - 12
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: fr.modelData.activity ? fr.modelData.activity.text + " " + fr.modelData.activity.time : ""
                         font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell)
                     }
@@ -578,7 +587,7 @@ Popup {
                     visible: !!tl.modelData.is_folder
                     x: 43.7; y: 21.5; width: 72; height: 52
                     FluentIcon { x: 0; y: -10; size: 72; name: "ft-folder-32"; swaps: theme.folderSwaps(tl.modelData.folder_color) }
-                    Text { x: 4; y: 34; text: tl.modelData.child_count || 0; font.family: theme.font; font.pixelSize: 12; color: "#8F3900" }
+                    Text { x: 4; y: 34; textFormat: Text.PlainText; text: tl.modelData.child_count || 0; font.family: theme.font; font.pixelSize: 12; color: "#8F3900" }
                     FluentIcon { visible: tl.modelData.sharing === "Shared"; x: 52; y: 33.2; size: 16; name: "people-16"; color: "#8F3900" }
                 }
                 Image {
@@ -591,11 +600,13 @@ Popup {
                 }
                 Text {
                     x: 6; y: 90; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: tl.modelData.name
                     font.family: theme.font; font.pixelSize: 12; color: theme.onFill(tl, dlg.ink)
                 }
                 Text {
                     x: 6; y: 107; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: tl.modelData.modified_text || ""
                     font.family: theme.font; font.pixelSize: 12; color: theme.onFill(tl, dlg.faint)
                 }
@@ -661,6 +672,7 @@ Popup {
                     }
                     Text {
                         x: 76; anchors.verticalCenter: parent.verticalCenter; width: 170; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: pr.modelData.name
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
@@ -701,6 +713,7 @@ Popup {
                                 Text {
                                     id: chipName
                                     x: 32.7; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, chip.modelData.nameW); elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: chip.item.title || chip.item.name.replace(/\.[^.]+$/, "")
                                     font.family: theme.font; font.pixelSize: 12; color: theme.onFill(chip, theme.text)
                                 }
@@ -713,6 +726,7 @@ Popup {
                                     Text {
                                         id: chipTime
                                         x: 24; anchors.verticalCenter: parent.verticalCenter
+                                        textFormat: Text.PlainText
                                         text: String(chip.item.modified_text || "").replace(/ at .*$/, "")
                                         font.family: theme.font; font.pixelSize: 10; color: dlg.label
                                     }
@@ -730,7 +744,7 @@ Popup {
                             width: moreText.implicitWidth + 24; height: 41.3; radius: 6
                             color: moreHover.hovered ? theme.rowHover : theme.surface
                             FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 6 }
-                            Text { id: moreText; anchors.centerIn: parent; text: "+" + pr.fit.more; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(moreChip, theme.text) }
+                            Text { id: moreText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + pr.fit.more; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(moreChip, theme.text) }
                             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                             Accessible.role: Accessible.Button; Accessible.name: "+" + pr.fit.more
                         }
@@ -792,7 +806,7 @@ Popup {
             x: 22; y: 78; width: 805.3; height: 64
             color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
             Text {
-                y: 20; text: dlg.mediaRange
+                y: 20; textFormat: Text.PlainText; text: dlg.mediaRange
                 font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: theme.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
@@ -816,6 +830,7 @@ Popup {
                     Text {
                         visible: mt.modelData.header
                         y: -dlg.mediaHeader + 12
+                        textFormat: Text.PlainText
                         text: { const d = new Date(mt.item.taken || mt.item.modified || 0); return d.toLocaleDateString(Qt.locale(), d.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy") }
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                     }
@@ -839,6 +854,7 @@ Popup {
                                 Text {
                                     visible: (mtHover.hovered || mt.sel) && mt.item.duration > 0
                                     anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: { const s = Math.round((mt.item.duration || 0) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
                                     font.family: theme.font; font.pixelSize: 12; color: "white"
                                 }
@@ -855,6 +871,7 @@ Popup {
                     Text {
                         visible: dlg.mediaNames
                         x: 12; y: mt.modelData.h + 12; width: mt.modelData.w - 24; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: mt.item.name || ""
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
@@ -897,6 +914,7 @@ Popup {
             Text {
                 id: topYear
                 y: 12; anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: String(scrub.newest.getFullYear())
                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
                 TapHandler { onTapped: mediaFlick.contentY = 0 }
@@ -961,12 +979,14 @@ Popup {
                 Text {
                     id: monthText
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: channel.markDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text
                 }
             }
             Text {
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
+                textFormat: Text.PlainText
                 text: String(scrub.oldest.getFullYear())
                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
                 TapHandler { onTapped: dlg.scrollToDate(scrub.oldest) }
@@ -985,6 +1005,7 @@ Popup {
                 id: esTitle
                 width: parent.width; height: parent.folder ? 26.7 : 60
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: parent.es[0]
                 font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
             }
@@ -1011,6 +1032,7 @@ Popup {
                 Text {
                     id: selText
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: dlg.selected.length + " selected"
                     font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text)
                 }
@@ -1026,7 +1048,7 @@ Popup {
                 readonly property bool on: dlg.selected.length > 0
                 color: on ? (attachHover.hovered ? theme.brandHover : theme.brand) : theme.pick("#F5F5F5", "#2E2E2E", "#000000")
                 Text {
-                    anchors.centerIn: parent; text: dlg.confirmLabel
+                    anchors.centerIn: parent; textFormat: Text.PlainText; text: dlg.confirmLabel
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: theme.onFill(hcFill3, parent.on ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
                 }
@@ -1283,7 +1305,7 @@ Popup {
         FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF") }
         Text {
             visible: !!ci.label
-            x: 32; y: 15; text: ci.label
+            x: 32; y: 15; textFormat: Text.PlainText; text: ci.label
             font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
         }
         FluentIcon { visible: ci.chevron; x: ci.label ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
@@ -1321,6 +1343,7 @@ Popup {
             visible: dlg.navOpen && !!ri.text
             x: 36; anchors.verticalCenter: parent.verticalCenter; width: ri.width - x - 4
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: ri.text
             font.family: theme.font; font.pixelSize: 14; font.weight: ri.open ? Font.DemiBold : Font.Normal; color: dlg.label
         }

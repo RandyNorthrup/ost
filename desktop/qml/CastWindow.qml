@@ -345,7 +345,7 @@ Window {
                                     required property var modelData
                                     readonly property bool chosen: !!win.content && win.content.kind === modelData.kind
                                     spacing: 9
-                                    Text { height: 20; verticalAlignment: Text.AlignVCenter; text: tileCol.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                                    Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tileCol.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
                                     // The 144 x 80 tile; picked or hovered, a
                                     // 2 px ring 4.67 around it.
                                     Item {
@@ -363,6 +363,7 @@ Window {
                                             Text {
                                                 visible: tileCol.modelData.kind === "screen"
                                                 anchors.centerIn: parent
+                                                textFormat: Text.PlainText
                                                 text: qsTr("Screen %1").arg(1)
                                                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#D6D6D6"
                                             }
@@ -410,6 +411,7 @@ Window {
                                     }
                                     Text {
                                         x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 48; elide: Text.ElideRight
+                                        textFormat: Text.PlainText
                                         text: fileRow.modelData.name || ""
                                         font.family: theme.font; font.pixelSize: 14; color: "#FFFFFF"
                                     }
@@ -457,12 +459,14 @@ Window {
             Text {
                 visible: win.stepIndex > 0 && !!win.room
                 width: parent.width; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: win.room ? win.room.name : ""
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#FFFFFF"
             }
             Text {
                 visible: win.steps.indexOf("meetings") >= 0 && win.stepIndex > win.steps.indexOf("meetings") && !!win.meeting
                 width: parent.width; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: win.meeting ? win.meeting.subject || "" : ""
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#FFFFFF"
             }
@@ -535,6 +539,7 @@ Window {
         Text {
             x: 79; y: 22; height: 20; verticalAlignment: Text.AlignVCenter
             width: parent.width - x - 44; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: oi.header
             font.family: theme.font; font.pixelSize: 14; color: "#FFFFFF"
         }
@@ -545,6 +550,7 @@ Window {
                 visible: oi.content !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, oi.width - 79 - 44 - (oi.nearbyMark ? 16 : 0)); elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: oi.content
                 font.family: theme.font; font.pixelSize: oi.contentSize; color: oi.contentColor
             }

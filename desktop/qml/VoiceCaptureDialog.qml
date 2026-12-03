@@ -166,6 +166,7 @@ Popup {
             FluentIcon { name: "error-circle-20-filled"; size: 16; color: theme.pick("#C50F1F", "#DC626D", "#FFFFFF") }
             Text {
                 width: 512
+                textFormat: Text.PlainText
                 text: root.errorText
                 wrapMode: Text.Wrap
                 font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight

@@ -600,6 +600,12 @@ fn tui_message(view: super::messages::MessageView, own_name: Option<&str>) -> Op
 
 /// Strip HTML tags from message content and decode the common entities.
 /// `&amp;` is decoded last so `&amp;lt;` stays the text `&lt;`.
+///
+/// The result is plain text, not HTML: what someone typed as `<img src=..>`
+/// arrives as `&lt;img src=..&gt;` and comes out as the literal `<img
+/// src=..>` again. Show it only as plain text (QML `textFormat:
+/// Text.PlainText`, enforced by desktop/tests/qml_text_format.mjs), or
+/// escape it before it goes into rich text (security review H-05).
 pub fn strip_html(html: &str) -> String {
     let mut result = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -3050,6 +3056,29 @@ mod strip_html_tests {
             "write &lt;b&gt;"
         );
         assert_eq!(strip_html("a&nbsp;&lt;b&gt;"), "a <b>");
+    }
+
+    #[test]
+    fn typed_markup_comes_out_as_the_text_that_was_typed() {
+        // A stock Teams client sends typed markup entity-escaped; the
+        // preview, banner and search show exactly what was typed, as plain
+        // text (never parsed as markup again).
+        let typed = "<p>&lt;img src=&quot;https://example.invalid/x&quot;&gt;</p>";
+        assert_eq!(
+            strip_html(typed),
+            r#"<img src="https://example.invalid/x">"#
+        );
+        assert_eq!(strip_html("<p>&lt;b&gt;hi&lt;/b&gt;</p>"), "<b>hi</b>");
+        assert_eq!(strip_html("<p>it&#39;s</p>"), "it's");
+        // Real tags never survive, nor their attributes.
+        assert_eq!(
+            strip_html(r#"<img src="https://example.invalid/x"><b>hi</b>"#),
+            "hi"
+        );
+        assert_eq!(
+            strip_html(r#"<a href="https://x">link</a> text"#),
+            "link text"
+        );
     }
 }
 

@@ -88,6 +88,7 @@ Item {
             id: titleText
             x: card.titleX; y: card.pad + (card.headerHeight - card.textHeight) / 2
             width: !isNaN(card.textWidth) ? card.textWidth : card.width - card.titleX - (trailingLoader.item ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
+            textFormat: Text.PlainText
             text: card.title
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -208,7 +209,7 @@ Item {
             id: labelCol
             // Teams' text column stops 10 short of the On/Off label.
             y: 8; width: parent.width - toggle.width - toggle.anchors.rightMargin - 15
-            Text { width: parent.width; text: sr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: sr.usable ? theme.text : theme.disabled }
+            Text { width: parent.width; textFormat: Text.PlainText; text: sr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: sr.usable ? theme.text : theme.disabled }
             Text {
                 visible: !!sr.sublabel; width: parent.width
                 textFormat: sr.link ? Text.StyledText : Text.PlainText
@@ -259,8 +260,8 @@ Item {
         width: parent ? parent.width : 0
         height: Math.max(rowHeight, labelText.height + (subText.visible ? subText.height : 0) + 12 + trailingGap)
         Box { y: 8; checked: cr.checked; usable: cr.usable; hovered: ch.hovered }
-        Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; text: cr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cr.usable ? theme.text : theme.disabled }
-        Text { id: subText; visible: !!cr.sublabel; x: 28; y: labelText.y + labelText.height; width: parent.width - 28; text: cr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+        Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; textFormat: Text.PlainText; text: cr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cr.usable ? theme.text : theme.disabled }
+        Text { id: subText; visible: !!cr.sublabel; x: 28; y: labelText.y + labelText.height; width: parent.width - 28; textFormat: Text.PlainText; text: cr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
         HoverHandler { id: ch; cursorShape: cr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: cr.usable; onTapped: cr.toggled(!cr.checked) }
         // Keyboard: Tab reaches it, Space toggles; Fluent's 2 px focus
@@ -302,8 +303,8 @@ Item {
         Dot { y: 8; checked: rr.checked; hovered: rh.hovered; opacity: rr.usable ? 1 : 0.4 }
         Column {
             x: 28; y: 6; width: parent.width - 28
-            Text { id: rrLabel; width: parent.width; text: rr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: !rr.usable ? theme.disabled : rr.checked || rh.hovered ? theme.text : theme.textSecondary }
-            Text { visible: !!rr.sublabel; width: parent.width; text: rr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: rr.usable ? theme.textSecondary : theme.disabled }
+            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: !rr.usable ? theme.disabled : rr.checked || rh.hovered ? theme.text : theme.textSecondary }
+            Text { visible: !!rr.sublabel; width: parent.width; textFormat: Text.PlainText; text: rr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: rr.usable ? theme.textSecondary : theme.disabled }
         }
         HoverHandler { id: rh; enabled: rr.usable; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: rr.usable; onTapped: rr.picked() }
@@ -340,7 +341,7 @@ Item {
             sourceSize: Qt.size(280, ir.imageHeight * 2)
             fillMode: Image.PreserveAspectFit
         }
-        Text { x: 12.7; y: ir.imageHeight + 18.7; text: ir.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: ir.checked ? theme.text : theme.textSecondary }
+        Text { x: 12.7; y: ir.imageHeight + 18.7; textFormat: Text.PlainText; text: ir.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: ir.checked ? theme.text : theme.textSecondary }
         FluentIcon { x: 132.7; y: ir.imageHeight + 18.7; name: ir.checked ? "radio-button-20-filled" : "circle-20"; size: 20; color: ir.checked ? theme.brand : theme.textSecondary }
         HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ir.picked() }
@@ -374,7 +375,7 @@ Item {
         color: primary && !enabled ? theme.pick("#F0F0F0", "#141414", "#000000") : primary ? (bh.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : bh2.hovered ? theme.brandHover : theme.brandFill)
             : bh.pressed ? theme.menuHover : bh2.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
         border.color: primary ? "transparent" : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
-        Text { id: btText; anchors.centerIn: parent; anchors.horizontalCenterOffset: bt.icon ? 13 : 0; text: bt.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(bt, !bt.enabled ? theme.disabled : bt.primary ? "#FFFFFF" : theme.text) }
+        Text { id: btText; anchors.centerIn: parent; anchors.horizontalCenterOffset: bt.icon ? 13 : 0; textFormat: Text.PlainText; text: bt.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(bt, !bt.enabled ? theme.disabled : bt.primary ? "#FFFFFF" : theme.text) }
         HoverHandler { id: bh2; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: bh; onTapped: bt.clicked() }
         // Keyboard: Tab reaches it, Space or Enter presses it; Fluent's 2 px
@@ -430,8 +431,8 @@ Item {
             id: brCol
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - brBtn.width - 27.3 - 24
-            Text { width: parent.width; text: brw.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { visible: !!brw.sublabel; width: parent.width; text: brw.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+            Text { width: parent.width; textFormat: Text.PlainText; text: brw.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { visible: !!brw.sublabel; width: parent.width; textFormat: Text.PlainText; text: brw.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
         }
         Button {
             id: brBtn

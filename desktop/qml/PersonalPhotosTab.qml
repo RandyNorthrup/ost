@@ -163,7 +163,7 @@ Item {
                     required property var modelData
                     width: groupsCol.width
                     spacing: 12
-                    Text { x: 3; text: group.modelData.day; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 3; textFormat: Text.PlainText; text: group.modelData.day; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     Flow {
                         width: parent.width
                         spacing: 4

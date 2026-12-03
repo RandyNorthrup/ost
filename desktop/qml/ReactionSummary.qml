@@ -41,6 +41,7 @@ Row {
                 id: countText
                 visible: pillBox.modelData.count > 1
                 x: 7 + pillBox.variants.length * 20 + 4; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: pillBox.modelData.count
                 font.family: theme.font; font.pixelSize: theme.small
                 font.weight: pillBox.modelData.mine ? Font.DemiBold : Font.Normal
@@ -74,7 +75,7 @@ Row {
         width: Math.max(26, overflowText.implicitWidth + 12); height: 26; radius: 13
         color: theme.surface
         border.color: theme.divider
-        Text { id: overflowText; anchors.centerIn: parent; text: "+" + overflowBtn.people; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+        Text { id: overflowText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + overflowBtn.people; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
         HoverHandler {
             id: overflowHover
             cursorShape: Qt.PointingHandCursor

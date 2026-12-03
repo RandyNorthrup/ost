@@ -117,7 +117,7 @@ Popup {
                     color: on ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : plHover.hovered ? theme.menuHover : "transparent"
                     Rectangle { visible: pl.on; x: -12; y: 8; width: 3; height: 20; radius: 1.5; color: theme.brand }
                     FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pl.modelData.icon; color: pl.on ? theme.brand : theme.text }
-                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: pl.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: pl.on ? Font.DemiBold : Font.Normal; color: theme.text }
+                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pl.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: pl.on ? Font.DemiBold : Font.Normal; color: theme.text }
                     HoverHandler { id: plHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.go(pl.modelData.key) }
                     Accessible.role: Accessible.PageTab
@@ -144,6 +144,7 @@ Popup {
                         text: ">"; font.family: theme.font; font.pixelSize: 20; color: theme.textSecondary
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: crumb.modelData.name || ""
                         font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
                         color: theme.text
@@ -184,11 +185,12 @@ Popup {
                 Column {
                     x: rows.parent.nameX; anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(60, rows.parent.timeX - rows.parent.nameX - 10)
-                    Text { width: parent.width; text: rw.modelData.name; elide: Text.ElideMiddle; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Text { visible: rw.modelData.size > 0 && root.place === "myfiles"; text: root.size(rw.modelData.size); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    Text { width: parent.width; textFormat: Text.PlainText; text: rw.modelData.name; elide: Text.ElideMiddle; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { visible: rw.modelData.size > 0 && root.place === "myfiles"; textFormat: Text.PlainText; text: root.size(rw.modelData.size); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 }
-                Text { x: rows.parent.timeX; anchors.verticalCenter: parent.verticalCenter; text: root.ago(rw.modelData.time); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: rows.parent.timeX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.ago(rw.modelData.time); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 Text { visible: rows.parent.showBy; x: cols.width * 0.62; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: rw.modelData.modified_by; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: theme.divider }
                 HoverHandler { id: rwHover; cursorShape: Qt.PointingHandCursor }

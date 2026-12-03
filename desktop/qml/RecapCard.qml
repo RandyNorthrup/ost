@@ -48,6 +48,7 @@ Item {
     Text {
         x: 20.7; y: 14.7; width: shareBtn.x - x - 8
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: (root.recap && root.recap.subject) || root.fallbackTitle
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
@@ -55,6 +56,7 @@ Item {
     Text {
         x: 20.7; y: 34.7; width: shareBtn.x - x - 8
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.dateRange()
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
@@ -165,6 +167,7 @@ Item {
             Text {
                 id: pill
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: root.recap && root.recap.saving && root.recs.length === 0 ? qsTr("Saving...", "meetingRecap:ka97b62m1")
                     : root.recs.length > 1 ? qsTr("%1 recordings", "meetingRecap:kc0ilq7jw").arg(root.recs.length)
                     : root.recs.length === 1 ? root.durationText(root.recs[0].duration_seconds) : ""
@@ -184,6 +187,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             readonly property var days: root.recs.length === 1 ? root.recs[0].expires_days : null
+            textFormat: Text.PlainText
             text: days === null || days === undefined || root.recs.length > 1 ? qsTr("Set to expire", "meetingRecap:k7mpmiird")
                 : qsTr("Expires in %n days", "meetingRecap:kanosvkvh_mf", days)
             font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary

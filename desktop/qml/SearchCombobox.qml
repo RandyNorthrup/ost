@@ -70,6 +70,7 @@ Item {
                 visible: !list.opened && field.text === ""
                 width: parent.width; elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.currentOption ? root.currentOption.label : root.placeholder
                 font: field.font; color: !root.enabled ? theme.disabled : root.currentOption ? theme.text : theme.textSecondary
             }
@@ -106,8 +107,8 @@ Item {
                 Column {
                     x: 28; y: 6; width: parent.width - 36
                     spacing: 2
-                    Text { width: parent.width; elide: Text.ElideRight; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
-                    Text { width: parent.width; elide: Text.ElideRight; text: opt.modelData.sublabel || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.textSecondary) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.sublabel || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.textSecondary) }
                 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.picked(opt.modelData.key); list.close() } }

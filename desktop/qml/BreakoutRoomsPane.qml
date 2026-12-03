@@ -81,6 +81,7 @@ Rectangle {
         border.width: 0.67
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: pb.label
             font.family: theme.font; font.pixelSize: 14; font.weight: pb.small ? Font.Normal : Font.DemiBold
             color: theme.onFill(pb, !pb.enabled ? theme.disabled : pb.primary ? theme.textOnBrand : theme.text)
@@ -146,6 +147,7 @@ Rectangle {
         Text {
             x: hd.back ? 47.67 : 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: hd.title
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
             color: theme.text
@@ -259,6 +261,7 @@ Rectangle {
                         x: 59.67; width: 227; anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        textFormat: Text.PlainText
                         text: modelData.label
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: parent.picked ? theme.text : theme.textSecondary
@@ -329,6 +332,7 @@ Rectangle {
                     visible: root.unassigned.length > 0
                     x: 16.67; y: 16.67; height: 22
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: qsTr("Unassigned (%1)").arg(root.unassigned.length)
                     font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
                     color: theme.text
@@ -400,8 +404,9 @@ Rectangle {
                             }
                             Row {
                                 x: 46.67; y: 9; spacing: 6
-                                Text { text: roomBlock.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                                Text { textFormat: Text.PlainText; text: roomBlock.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: "(" + roomBlock.invitees.length + ")"
                                     font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                                     Accessible.name: qsTr("%n participants.", "", roomBlock.invitees.length)
@@ -451,6 +456,7 @@ Rectangle {
                                 Text {
                                     x: 102.67; anchors.verticalCenter: parent.verticalCenter
                                     width: 180; elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: root.nameOf(parent.modelData)
                                     font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                                 }
@@ -523,6 +529,7 @@ Rectangle {
                     border.color: settingsForm.managersOn ? theme.stroke : theme.divider; border.width: 0.67
                     Text {
                         x: 12; anchors.verticalCenter: parent.verticalCenter; width: 240; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: settingsForm.managers.length ? settingsForm.managers.map(m => root.nameOf(m.mri)).join(", ") : qsTr("Search for presenters")
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(hcFill5, settingsForm.managersOn && settingsForm.managers.length ? theme.text : theme.disabled)
@@ -584,6 +591,7 @@ Rectangle {
                         border.color: settingsForm.limitOn ? theme.stroke : theme.divider; border.width: 0.67
                         Text {
                             x: 12; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: parent.value + " " + (modelData.unit === "hours" ? (parent.value === 1 ? "hour" : "hours") : (parent.value === 1 ? "minute" : "minutes"))
                             font.family: theme.font; font.pixelSize: 14
                             color: theme.onFill(hcFill6, settingsForm.limitOn ? theme.text : theme.disabled)
@@ -617,6 +625,7 @@ Rectangle {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 250; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: modelData.label
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }

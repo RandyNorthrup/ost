@@ -73,6 +73,7 @@ Popup {
             id: title
             visible: !dlg.subtitleHeader
             x: 76; y: 40.4; width: parent.width - 76 - 76
+            textFormat: Text.PlainText
             text: dlg.taskInfo.title || dlg.appName
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
@@ -84,12 +85,12 @@ Popup {
             visible: dlg.subtitleHeader
             x: 76; y: 27; width: parent.width - 76 - 76
             Text {
-                width: parent.width; text: dlg.appName; elide: Text.ElideRight
+                width: parent.width; textFormat: Text.PlainText; text: dlg.appName; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Text {
-                width: parent.width; text: dlg.taskInfo.title || ""; elide: Text.ElideRight
+                width: parent.width; textFormat: Text.PlainText; text: dlg.taskInfo.title || ""; elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14; color: theme.text
             }
         }

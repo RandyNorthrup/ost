@@ -72,12 +72,14 @@ Rectangle {
         x: 40.7; y: 12.6; width: 198.7; spacing: 0
         Text {
             width: parent.width; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.channel
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: root.state_ === "done" ? qsTr("Channel Agent has been added to this channel.")
                 : root.state_ === "error" ? qsTr("Couldn't create %1 agent.").arg(root.channel)
                 : qsTr("Channel Agent is being added.")

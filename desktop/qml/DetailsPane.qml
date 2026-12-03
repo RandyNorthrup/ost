@@ -107,6 +107,7 @@ Rectangle {
                 }
                 Text {
                     x: 44; y: 21.33; width: parent.width - 44 - 80
+                    textFormat: Text.PlainText
                     text: root.item ? root.item.name : root.folder ? root.folder.name : ""
                     elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, root.ink)
@@ -252,6 +253,7 @@ Rectangle {
                     Text {
                         visible: !!root.notifyError
                         width: parent.width; bottomPadding: 4; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: root.notifyError
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, theme.danger)
                     }
@@ -294,6 +296,7 @@ Rectangle {
                     Text {
                         visible: !!root.commentError
                         width: parent.width; topPadding: 4; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: root.commentError
                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, theme.danger)
                     }
@@ -311,7 +314,7 @@ Rectangle {
                             Item { visible: parent.first && parent.index > 0; width: 1; height: 8 }
                             Text {
                                 visible: parent.first
-                                height: 24; text: parent.modelData.group
+                                height: 24; textFormat: Text.PlainText; text: parent.modelData.group
                                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, root.strong)
                                 Accessible.role: Accessible.Heading
                                 Accessible.name: text
@@ -366,7 +369,7 @@ Rectangle {
                                 width: parent.width; height: visible ? cText.y + cText.height + 6 + 18 + 14 : 0
                                 radius: 4; color: theme.pick("#FAFAFA", "#292929", "#000000")
                                 Avatar { x: 16; y: 22; size: 32; name: ccard.c.mine ? root.myName : (ccard.c.author || ""); photoId: root.info && root.info.oids ? (root.info.oids[(ccard.c.author_email || "").toLowerCase()] || "") : "" }
-                                Text { x: 64; y: 14; width: parent.width - 64 - 40; height: 16; elide: Text.ElideRight; text: ccard.c.author || ""; font.family: theme.font; font.pixelSize: 12; color: root.strong }
+                                Text { x: 64; y: 14; width: parent.width - 64 - 40; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: ccard.c.author || ""; font.family: theme.font; font.pixelSize: 12; color: root.strong }
                                 Text {
                                     id: cText
                                     x: 64; y: 30 + 4; width: parent.width - 64 - 16
@@ -377,6 +380,7 @@ Rectangle {
                                 Text {
                                     x: 64; y: cText.y + cText.height + 6 + 2
                                     // OneDrive's "{0} • Edited".
+                                    textFormat: Text.PlainText
                                     text: ccard.c.edited ? qsTr("%1 \u2022 Edited").arg(ccard.c.time) : ccard.c.time
                                     font.family: theme.font; font.pixelSize: 10; color: root.strong
                                     HoverHandler { id: ctth }
@@ -418,7 +422,7 @@ Rectangle {
                                     required property var modelData
                                     x: 8; width: actCol.width - 16; height: rText.y + rText.height + 2 + 18 + 8
                                     Avatar { x: 24; y: 16; size: 32; name: parent.modelData.mine ? root.myName : parent.modelData.author; photoId: root.info && root.info.oids ? (root.info.oids[(parent.modelData.author_email || "").toLowerCase()] || "") : "" }
-                                    Text { x: 72; y: 8; width: parent.width - 72 - 8; height: 16; elide: Text.ElideRight; text: parent.modelData.author + " replied"; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, root.strong) }
+                                    Text { x: 72; y: 8; width: parent.width - 72 - 8; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.author + " replied"; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, root.strong) }
                                     Text {
                                         id: rText
                                         x: 72; y: 24 + 4; width: parent.width - 72 - 8
@@ -426,7 +430,7 @@ Rectangle {
                                         text: parent.modelData.text
                                         font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, root.ink)
                                     }
-                                    Text { x: 72; y: rText.y + rText.height + 4; text: parent.modelData.edited ? qsTr("%1 \u2022 Edited").arg(parent.modelData.time) : parent.modelData.time; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill5, root.strong) }
+                                    Text { x: 72; y: rText.y + rText.height + 4; textFormat: Text.PlainText; text: parent.modelData.edited ? qsTr("%1 \u2022 Edited").arg(parent.modelData.time) : parent.modelData.time; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill5, root.strong) }
                                     Accessible.role: Accessible.ListItem
                                     Accessible.name: qsTr("%1 replied: %2 %3").arg(parent.modelData.author).arg(parent.modelData.text).arg(parent.modelData.time)
                                 }
@@ -488,6 +492,7 @@ Rectangle {
                                 Text {
                                     id: timeText
                                     x: 64; y: actText.y + actText.height + 2
+                                    textFormat: Text.PlainText
                                     text: parent.parent.modelData.time
                                     font.family: theme.font; font.pixelSize: 10; color: root.strong
                                     HoverHandler { id: tth }
@@ -531,7 +536,7 @@ Rectangle {
                             Row {
                                 height: modelData.copy ? 31.33 : 20
                                 spacing: 0
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill12, root.strong) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill12, root.strong) }
                                 Rectangle {
                                     id: hcFill13
                                     visible: !!modelData.copy
@@ -546,6 +551,7 @@ Rectangle {
                             }
                             Text {
                                 width: parent.width; wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
                                 text: modelData.value
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill12, root.ink)
                             }
@@ -560,6 +566,7 @@ Rectangle {
         visible: !!root.error && !root.info
         anchors.centerIn: parent; width: root.width - 32
         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+        textFormat: Text.PlainText
         text: root.error
         font.family: theme.font; font.pixelSize: 14; color: theme.danger
     }

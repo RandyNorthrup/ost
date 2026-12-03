@@ -63,7 +63,7 @@ Popup {
         color: leadHover.hovered ? theme.menuHover : "transparent"
         Row { id: leadRow; x: 5; anchors.verticalCenter: parent.verticalCenter; spacing: 4
             FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: root.leadingText; font.family: theme.font; font.pixelSize: 12; color: theme.text; anchors.verticalCenter: parent.verticalCenter } }
+            Text { textFormat: Text.PlainText; text: root.leadingText; font.family: theme.font; font.pixelSize: 12; color: theme.text; anchors.verticalCenter: parent.verticalCenter } }
         HoverHandler { id: leadHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.leading() }
         Accessible.role: Accessible.Button
@@ -93,6 +93,7 @@ Popup {
         width: root.width - x - 24.67 - (root.closeButton ? 40 : 0)
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
         color: theme.text
@@ -102,6 +103,7 @@ Popup {
         x: 24.67; y: 60.67; width: root.width - 49.33
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
+        textFormat: Text.PlainText
         text: root.body
         font.family: theme.font; font.pixelSize: 14
         color: theme.text
@@ -122,6 +124,7 @@ Popup {
         Text {
             id: checkLabel
             x: 36; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: root.checkText
             font.family: theme.font; font.pixelSize: 14
             color: root.checked ? theme.text : theme.textSecondary
@@ -160,6 +163,7 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
+                textFormat: Text.PlainText
                 text: db.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)

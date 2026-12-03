@@ -14,7 +14,7 @@ Text {
           // Paragraphs with no space between them, as in the chat (a Channel
           // Agent's welcome in a posts channel, measured 2026-11-22: <p>s 20
           // apart).
-          + " p { margin-top: 0px; margin-bottom: 0px; }</style>" + (mark && mark.length ? theme.markTerms(message.html ? theme.messageHtml(message.html) : message.text, mark) : message.html ? theme.messageHtml(message.html) : message.text)
+          + " p { margin-top: 0px; margin-bottom: 0px; }</style>" + (mark && mark.length ? theme.markTerms(message.html ? theme.messageHtml(message.html) : theme.esc(message.text), mark) : message.html ? theme.messageHtml(message.html) : theme.esc(message.text))
     textFormat: message && message.deleted ? Text.PlainText : Text.RichText
     wrapMode: Text.Wrap
     font.family: theme.font; font.pixelSize: theme.base

@@ -217,7 +217,7 @@ Item {
     Item {
         id: content
         anchors { left: pane.right; right: parent.right; top: parent.top; bottom: parent.bottom }
-        Text { x: 20; y: 18; text: root.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+        Text { x: 20; y: 18; textFormat: Text.PlainText; text: root.title; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
         Rectangle { y: 59; width: parent.width; height: 1; color: theme.dividerSoft }
 
         // The toolbar (68 down): Sort (a subtle button, its icon at 12)
@@ -233,6 +233,7 @@ Item {
             Text {
                 id: sortLabel
                 x: 37; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: root.sortPicked ? root.sortPicked.label : qsTr("Sort")
                 font.family: theme.font; font.pixelSize: 14; color: theme.onFill(sortButton, theme.text)
             }
@@ -310,7 +311,7 @@ Item {
                         color: hch.hovered ? theme.rowHover : "transparent"
                         Row {
                             x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                            Text { text: hc.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hc, theme.text) }
+                            Text { textFormat: Text.PlainText; text: hc.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hc, theme.text) }
                             FluentIcon {
                                 visible: root.headerSorted(hc.modelData); anchors.verticalCenter: parent.verticalCenter
                                 name: root.sortDirection === "ASCENDING" ? "arrow-up-12" : "arrow-down-12"; size: 12; color: theme.onFill(hc, theme.text)
@@ -359,7 +360,7 @@ Item {
                                         FluentIcon { visible: cm.modelData.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12
                                                      color: cm.modelData.fixed ? theme.disabled : theme.onFill(box, "white") }
                                     }
-                                    Text { x: 37; anchors.verticalCenter: parent.verticalCenter; text: cm.modelData.label; font.family: theme.font; font.pixelSize: 14
+                                    Text { x: 37; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: cm.modelData.label; font.family: theme.font; font.pixelSize: 14
                                            color: cm.modelData.fixed ? theme.disabled : theme.text }
                                     HoverHandler { id: cmh; cursorShape: cm.modelData.fixed ? Qt.ArrowCursor : Qt.PointingHandCursor }
                                     TapHandler {
@@ -412,6 +413,7 @@ Item {
                     Text {
                         x: crow.nameCol.x + 45; y: 24.33
                         width: crow.nameCol.w - 45 - (crow.hot ? 115 : 4)
+                        textFormat: Text.PlainText
                         text: crow.modelData.name; elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(crow, theme.text)
                     }
@@ -473,6 +475,7 @@ Item {
                                 required property string modelData
                                 height: 20; verticalAlignment: Text.AlignVCenter
                                 width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: modelData; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(crow, table.link)
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: backend.openExternal((modelData.indexOf("@") > 0 ? "mailto:" : "tel:") + encodeURIComponent(modelData)) }
@@ -544,6 +547,7 @@ Item {
         Text {
             visible: !!root.data_.error
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root.data_.error || ""
             font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
         }
@@ -574,7 +578,7 @@ Item {
                     width: 312; height: 32; radius: 4
                     color: crh.hovered ? theme.rowHover : "transparent"
                     Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: root.catColor(catRow.modelData.color) }
-                    Text { x: 30; anchors.verticalCenter: parent.verticalCenter; text: catRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: catRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     FluentIcon { visible: catRow.on; x: parent.width - 22; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.textStrong }
                     HoverHandler { id: crh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.op("category", catFlyout.contact, { name: catRow.modelData.name, color: catRow.modelData.color, on: !catRow.on }); catFlyout.done() } }
@@ -691,8 +695,8 @@ Item {
                     }
                     Column {
                         x: 42; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: addDialog.picked ? (addDialog.picked.phone || addDialog.picked.name || "") : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { visible: !!addDialog.picked && !addDialog.picked.phone; text: addDialog.picked ? addDialog.picked.mail || "" : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { textFormat: Text.PlainText; text: addDialog.picked ? (addDialog.picked.phone || addDialog.picked.name || "") : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { visible: !!addDialog.picked && !addDialog.picked.phone; textFormat: Text.PlainText; text: addDialog.picked ? addDialog.picked.mail || "" : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     }
                 }
                 Row {
@@ -741,7 +745,7 @@ Item {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.StyledText
-                                text: so.modelData.phone ? so.modelData.phone : root.bolded(so.modelData.name || "", pickInput.text)
+                                text: so.modelData.phone ? theme.esc(so.modelData.phone) : root.bolded(so.modelData.name || "", pickInput.text)
                                 font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                             }
                             Rectangle {
@@ -906,12 +910,14 @@ Item {
         Text {
             x: 50 + nr.indent; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - 40; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: nr.label; font.family: theme.font; font.pixelSize: 14
             color: theme.onFill(nr, nr.chevron ? theme.textStrong : theme.text)
         }
         Text {
             visible: nr.count >= 0
             x: 316; width: 20; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
             text: nr.count; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(nr, theme.brand)
         }
         HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
@@ -951,7 +957,7 @@ Item {
         color: db.primary ? (db.enabled_ ? (dbh.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000"))
                           : (dbh.hovered ? theme.rowHover : theme.surface)
         border.width: db.primary ? 0 : 0.67; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        Text { anchors.centerIn: parent; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                color: db.primary ? (db.enabled_ ? theme.onFill(db, "white") : theme.disabled) : theme.text }
         HoverHandler { id: dbh; cursorShape: db.enabled_ ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: db.enabled_; onTapped: db.clicked() }
@@ -971,7 +977,7 @@ Item {
         width: 255; spacing: 2; bottomPadding: 12
         Row {
             spacing: 2
-            Text { height: 24; verticalAlignment: Text.AlignVCenter; text: ff.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: ff.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Text { visible: ff.required; height: 24; verticalAlignment: Text.AlignVCenter; text: "*"; font.family: theme.font; font.pixelSize: 14; color: theme.pick("#D13438", "#F1707B", "#FFFF00") }
         }
         Rectangle {

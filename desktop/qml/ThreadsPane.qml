@@ -201,6 +201,7 @@ Rectangle {
                 visible: pane.copilotOpen
                 x: 68.7 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 width: followButton.x - x - 12; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: qsTr("Thread: %1").arg(pane.title)
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 Accessible.role: Accessible.Heading
@@ -220,6 +221,7 @@ Rectangle {
                 visible: !pane.copilotOpen
                 x: 100 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 width: followButton.x - x - 12; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: pane.title
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
             }
@@ -321,6 +323,7 @@ Rectangle {
             Text {
                 x: 68; y: 8; width: stamp.x - x - 8; height: 20
                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: (row.modelData.text || "").split("\n")[0]
                 font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.textStrong)
             }
@@ -328,12 +331,14 @@ Rectangle {
                 id: stamp
                 anchors.right: parent.right; anchors.rightMargin: 12; y: 10; height: 16
                 verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
                 text: pane.host ? pane.host.stamp(row.modelData.thread_last) : ""
                 font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textStrong)
             }
             Text {
                 x: 68; y: 26; width: parent.width - x - 12; height: 20
                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: (row.modelData.thread_last_mine ? qsTr("You") : row.modelData.thread_last_sender || "") + ": " + (row.modelData.thread_last_text || "").replace(/\n/g, " ")
                 font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.textSecondary)
             }
@@ -352,6 +357,7 @@ Rectangle {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: row.modelData.thread_replies + (row.modelData.thread_replies === 1 ? " reply" : " replies")
                     font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textStrong)
                 }

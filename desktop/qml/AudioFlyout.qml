@@ -359,6 +359,7 @@ Popup {
             id: label
             x: 26; y: 5; width: 234
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: dr.name
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: dr.chosen ? theme.text : theme.textSecondary

@@ -100,6 +100,7 @@ Rectangle {
             id: title
             x: 60; y: 17.2
             width: Math.min(implicitWidth, parent.width * 0.35); elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: page.channel.general ? qsTr("General") : (page.channel.name || "")
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 24; lineHeightMode: Text.FixedHeight
@@ -122,6 +123,7 @@ Rectangle {
                     Text {
                         id: tabText
                         x: 8; y: 16.2
+                        textFormat: Text.PlainText
                         text: tabItem.modelData[1]
                         font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -187,6 +189,7 @@ Rectangle {
                     Text {
                         x: 38; y: 0
                         width: Math.min(380, parent.width - 38); elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: page.channel.general ? qsTr("General") : (page.channel.name || "")
                         font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold
                         lineHeight: 36; lineHeightMode: Text.FixedHeight
@@ -320,7 +323,7 @@ Rectangle {
                         width: parent.width; height: 44; radius: 4
                         color: msHover.hovered ? theme.hover : "transparent"
                         FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: memSec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.text }
-                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: memSec.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: memSec.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         HoverHandler { id: msHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: memSec.open = !memSec.open }
                         Accessible.role: Accessible.Button
@@ -331,7 +334,7 @@ Rectangle {
                         width: parent.width; height: visible ? 40 : 0
                         Repeater {
                             model: [[qsTr("Name"), 0], [qsTr("Title"), 0.18], [qsTr("Location"), 0.36], [qsTr("Tags"), 0.54], [qsTr("Channel role"), 0.72]]
-                            Text { required property var modelData; x: 22 + (memSec.width - 44) * modelData[1]; anchors.verticalCenter: parent.verticalCenter; text: modelData[0]; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                            Text { required property var modelData; x: 22 + (memSec.width - 44) * modelData[1]; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
                         }
                     }
                     Repeater {
@@ -341,7 +344,7 @@ Rectangle {
                             required property var modelData
                             width: memSec.width; height: 52
                             Avatar { x: 22; anchors.verticalCenter: parent.verticalCenter; size: 32; name: mrow.modelData.name || ""; photoId: mrow.modelData.team ? "" : (mrow.modelData.mri || ""); square: !!mrow.modelData.team; squareRadius: 4 }
-                            Text { x: 64; anchors.verticalCenter: parent.verticalCenter; width: (memSec.width - 44) * 0.18 + 22 - 64 + 120; elide: Text.ElideRight; text: mrow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { x: 64; anchors.verticalCenter: parent.verticalCenter; width: (memSec.width - 44) * 0.18 + 22 - 64 + 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: mrow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                             Text {
                                 x: 22 + (memSec.width - 44) * 0.72; anchors.verticalCenter: parent.verticalCenter
                                 text: mrow.modelData.team ? (mrow.modelData.host ? qsTr("Host team") : qsTr("Member team")) : mrow.modelData.owner ? qsTr("Owner") : mrow.modelData.guest ? qsTr("Guest") : qsTr("Member")
@@ -364,6 +367,7 @@ Rectangle {
                 FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.text }
                 Text {
                     x: 38; anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: page.sentInvites.length === 1 ? qsTr("Sent invites (1 team)") : qsTr("Sent invites (%1 teams)").arg(page.sentInvites.length)
                     font.family: theme.font; font.pixelSize: 14; color: theme.text
                 }
@@ -382,9 +386,10 @@ Rectangle {
                     readonly property var person: page.names[modelData.inviteeMri || ""] ? ({ name: page.names[modelData.inviteeMri] }) : null
                     width: invitesTab.width; height: 52
                     Avatar { x: 22; anchors.verticalCenter: parent.verticalCenter; size: 32; name: irow.person ? irow.person.name : ""; photoId: irow.modelData.inviteeMri || "" }
-                    Text { x: 64; anchors.verticalCenter: parent.verticalCenter; text: irow.person ? irow.person.name : (irow.modelData.inviteeMri || ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: irow.person ? irow.person.name : (irow.modelData.inviteeMri || ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Text {
                         x: 22 + (parent.width - 44) * 0.34 + 16; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: { const d = Math.ceil(((Date.parse(irow.modelData.systemExpirationDateTime) || Date.now()) - Date.now()) / 86400000); return d > 0 ? qsTr("%1 days").arg(d) : "" }
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
@@ -402,7 +407,7 @@ Rectangle {
                                 width: 96; height: 31.3; radius: 4
                                 color: modelData[0] === "approve" ? (abh.hovered ? theme.brandHover : theme.brandFill) : (abh.hovered ? theme.menuHover : theme.surface)
                                 border.color: modelData[0] === "approve" ? "transparent" : theme.stroke; border.width: 0.67
-                                Text { anchors.centerIn: parent; text: ab.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ab, ab.modelData[0] === "approve" ? theme.textOnBrand : theme.text) }
+                                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ab.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ab, ab.modelData[0] === "approve" ? theme.textOnBrand : theme.text) }
                                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: backend.channelAction("channel-invitation", page.teamId, page.channelId, JSON.stringify({ id: irow.modelData.id, action: ab.modelData[0] })) }
                                 Accessible.role: Accessible.Button
@@ -443,8 +448,8 @@ Rectangle {
             width: parent.width; height: 44; radius: 4
             color: secHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
             FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
-            Text { id: secLabel; x: 38; anchors.verticalCenter: parent.verticalCenter; text: sec.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: secLabel.x + secLabel.implicitWidth + 30; anchors.verticalCenter: parent.verticalCenter; text: sec.hint; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.textSecondary) }
+            Text { id: secLabel; x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+            Text { x: secLabel.x + secLabel.implicitWidth + 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.hint; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.textSecondary) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sec.toggled() }
             Accessible.role: Accessible.Button
@@ -470,6 +475,7 @@ Rectangle {
             id: rbText
             x: 36; y: 8
             width: Math.min(496, implicitWidth); wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: rb.label
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: rb.chosen ? theme.text : theme.textSecondary

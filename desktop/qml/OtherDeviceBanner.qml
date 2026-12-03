@@ -82,6 +82,7 @@ Rectangle {
         x: 40; anchors.verticalCenter: parent.verticalCenter
         width: joinButton.x - 12 - x
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.text
         font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
         color: theme.pick("#4F52B2", "#AAB1FA", "#FFFFFF")

@@ -68,13 +68,14 @@ Popup {
                 visible: pop.people.length > 6
                 width: 32; height: 32; radius: 16
                 color: theme.pick("#F0F0F0", "#333333", "#000000")
-                Text { anchors.centerIn: parent; text: "+" + (pop.people.length - 6); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (pop.people.length - 6); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Additional people: %1").arg(pop.people.length - 6)
             }
         }
         Text {
             visible: !!pop.access && pop.access.groups.length > 0
+            textFormat: Text.PlainText
             text: qsTr("%1 groups giving access").arg(pop.access ? pop.access.groups.length : 0)
             font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
         }

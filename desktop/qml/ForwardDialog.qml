@@ -89,7 +89,7 @@ Popup {
                     width: 2 + 24 + 8 + chipName.implicitWidth + 4 + 12 + 6; height: 25; radius: 12.5
                     color: theme.surface
                     Avatar { x: 2; y: 0.5; size: 24; name: (chip.modelData.plain_name || chip.modelData.name); photoId: chip.modelData.kind === "person" ? Mri.work(chip.modelData.oid) : chip.modelData.group ? "team:" + chip.modelData.group : ""; meeting: chip.modelData.thread_type === "Meeting"; group: chip.modelData.kind === "chat" && !chip.modelData.group && chip.modelData.thread_type !== "Meeting"; square: !!chip.modelData.group }
-                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; text: chip.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                     FluentIcon {
                         x: chipName.x + chipName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: theme.textStrong
                         TapHandler { onTapped: { const p = root.picked.slice(); p.splice(chip.index, 1); root.picked = p; search.forceActiveFocus() } }

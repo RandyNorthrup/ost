@@ -38,6 +38,7 @@ Item {
         color: theme.hc("#FFFFFE", "#000000")
         Text {
             x: 15; height: 30; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: root.name
             font.family: theme.font; font.pixelSize: 14; color: theme.hc("#242424", "#FFFFFF")
         }
@@ -52,7 +53,7 @@ Item {
                 required property string modelData
                 required property int index
                 width: lines.width; height: Math.max(19, lt.implicitHeight)
-                Text { width: 52; horizontalAlignment: Text.AlignRight; text: index + 1; font.family: theme.mono; font.pixelSize: 14; color: theme.hc("#237893", "#FFFFFF") }
+                Text { width: 52; horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText; text: index + 1; font.family: theme.mono; font.pixelSize: 14; color: theme.hc("#237893", "#FFFFFF") }
                 Text { id: lt; x: 72; width: parent.width - 72 - 16; text: modelData.replace(/\r$/, ""); wrapMode: Text.WrapAnywhere; font.family: theme.mono; font.pixelSize: 14; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: theme.hc("#000000", "#FFFFFF"); textFormat: Text.PlainText }
             }
         }
@@ -64,6 +65,7 @@ Item {
         color: theme.hc("#FFFFFF", "#000000")
         Text {
             x: 10; y: 6
+            textFormat: Text.PlainText
             text: root.name
             font.family: theme.font; font.pixelSize: 14; color: theme.hc("#000000", "#FFFFFF")
             Accessible.role: Accessible.Heading
@@ -93,7 +95,7 @@ Item {
                     x: 64; width: editorLines.width - 64; height: 19
                     color: "transparent"; border.width: 2; border.color: theme.hc("#EEEEEE", "#FFFFFF")
                 }
-                Text { width: 38; height: 19; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: parent.index + 1; font.family: theme.mono; font.pixelSize: 14; color: parent.index === 0 ? theme.hc("#0B216F", "#FFFFFF") : theme.hc("#237893", "#FFFFFF") }
+                Text { width: 38; height: 19; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText; text: parent.index + 1; font.family: theme.mono; font.pixelSize: 14; color: parent.index === 0 ? theme.hc("#0B216F", "#FFFFFF") : theme.hc("#237893", "#FFFFFF") }
                 Text { x: 64; height: 19; verticalAlignment: Text.AlignVCenter; text: parent.modelData.replace(/\r$/, ""); font.family: theme.mono; font.pixelSize: 14; color: theme.hc("#000000", "#FFFFFF"); textFormat: Text.PlainText }
             }
             TextMetrics {
@@ -148,6 +150,7 @@ Item {
         FluentIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 16; name: root.appIconName }
         Text {
             x: 46; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: qsTr("Page %1 of %2").arg(Math.min(pdf.pageCount, pages.indexAt(10, pages.contentY + 10) + 1) || 1).arg(pdf.pageCount).toUpperCase()
             font.family: theme.font; font.pixelSize: 11; color: "#FFFFFF"
         }
@@ -162,7 +165,7 @@ Item {
         visible: !root.loading && (!!root.error || (!!root.preview && root.preview.kind === "none"))
         anchors.centerIn: parent; spacing: 12
         FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 32; name: root.iconName }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.error || qsTr("No preview available"); font.family: theme.font; font.pixelSize: 16; color: root.embedded ? theme.hc("#323130", "#FFFFFF") : root.ink }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: root.error || qsTr("No preview available"); font.family: theme.font; font.pixelSize: 16; color: root.embedded ? theme.hc("#323130", "#FFFFFF") : root.ink }
     }
     BusyIndicator { anchors.centerIn: parent; running: root.loading; visible: root.loading }
 }

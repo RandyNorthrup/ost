@@ -117,8 +117,8 @@ Popup {
                 visible: dlg.editing !== index
                 width: 600; height: visible ? 69.34 : 0
                 FluentIcon { x: 0; y: 17.34; name: "mail-20"; size: 17; color: theme.textSecondary }
-                Text { x: 30; y: 15.67; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; text: qsTr("Remind me: %1").arg(dlg.offsetLabel(rrow.modelData.offset)); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-                Text { x: 30; y: 40; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: rrow.modelData.message || qsTr("(No Message)"); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
+                Text { x: 30; y: 15.67; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Remind me: %1").arg(dlg.offsetLabel(rrow.modelData.offset)); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { x: 30; y: 40; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: rrow.modelData.message || qsTr("(No Message)"); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 Repeater {
                     model: [["edit-16", qsTr("Edit email reminder"), 544], ["delete-16", qsTr("Remove email reminder"), 576]]
                     Item {
@@ -150,7 +150,7 @@ Popup {
                 id: offsetBox
                 x: remindLabel.x + remindLabel.implicitWidth; y: 14.67; width: offsetText.implicitWidth + 34; height: 20
                 color: theme.surface
-                Text { id: offsetText; x: 6; anchors.verticalCenter: parent.verticalCenter; text: dlg.custom ? qsTr("Custom") : dlg.presetLabel(dlg.offset); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { id: offsetText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dlg.custom ? qsTr("Custom") : dlg.presetLabel(dlg.offset); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 // Fabric's thin ChevronDown (12 px, in a box 20 from the
                 // end): a 45° chevron 10.8 wide and 5.4 deep, 0.77 thick
                 // (measured on winpc).
@@ -191,7 +191,7 @@ Popup {
                                 width: 129.73; height: divider ? 1 : 36
                                 Rectangle { anchors.fill: parent; visible: !opt.divider; color: opt.picked ? theme.pick("#DCDFFA", "#2F2F4A", "#1AEBFF") : optHover.hovered ? theme.rowHover : "transparent" }
                                 Rectangle { anchors.fill: parent; visible: opt.divider; color: dlg.underline }
-                                Text { visible: !opt.divider; x: 7.67; height: 36; verticalAlignment: Text.AlignVCenter; text: opt.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: opt.picked ? theme.text : theme.textSecondary }
+                                Text { visible: !opt.divider; x: 7.67; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: opt.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: opt.picked ? theme.text : theme.textSecondary }
                                 HoverHandler { id: optHover; enabled: !opt.divider; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
                                     enabled: !opt.divider
@@ -209,7 +209,7 @@ Popup {
             Item {
                 visible: dlg.custom
                 x: 30; y: 58.17; width: 157; height: 32
-                Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; text: theme.fmtDate(dlg.customAt, "M/d/yyyy"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: theme.fmtDate(dlg.customAt, "M/d/yyyy"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 133; y: 7; name: "calendar-20"; size: 18; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 Rectangle { y: 31; width: 157; height: 1; color: dlg.underline }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -223,7 +223,7 @@ Popup {
                     property date month: new Date()
                     readonly property date today: { const t = new Date(); t.setHours(0, 0, 0, 0); return t }
                     readonly property bool thisMonth: month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth()
-                    Text { x: 22; y: 16.67; height: 18.67; verticalAlignment: Text.AlignVCenter; text: theme.fmtDate(datePop.month, "MMMM yyyy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
+                    Text { x: 22; y: 16.67; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: theme.fmtDate(datePop.month, "MMMM yyyy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
                     Repeater {
                         model: [["arrow-up-16", -1, 160, qsTr("Go to previous month")], ["arrow-down-16", 1, 188, qsTr("Go to next month")]]
                         Item {
@@ -242,6 +242,7 @@ Popup {
                             required property int index
                             x: 12 + index * 28; y: 44; width: 28; height: 28
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText
                             text: Qt.locale().dayName(index, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                         }
                     }
@@ -259,7 +260,7 @@ Popup {
                             Rectangle { visible: dcell.picked && !dcell.isToday; anchors.fill: parent; radius: 2; color: dlg.underline }
                             Rectangle { visible: dcell.isToday; x: 2; y: 2; width: 24; height: 24; radius: 12; color: theme.brand }
                             Text {
-                                anchors.centerIn: parent; text: dcell.day.getDate()
+                                anchors.centerIn: parent; textFormat: Text.PlainText; text: dcell.day.getDate()
                                 font.family: theme.font; font.pixelSize: 12; font.weight: dcell.isToday ? Font.DemiBold : Font.Normal
                                 color: dcell.isToday ? "white" : dcell.past ? theme.pick("#D1D1D1", "#5C5C5C", "#3FF23F") : theme.textSecondary
                             }
@@ -315,7 +316,7 @@ Popup {
                             readonly property bool picked: dlg.customAt.getHours() * 60 + dlg.customAt.getMinutes() === index * 30
                             width: 104.67; height: 36
                             Rectangle { anchors.fill: parent; color: trow.picked ? theme.pick("#DCDFFA", "#2F2F4A", "#1AEBFF") : trowHover.hovered ? theme.rowHover : "transparent" }
-                            Text { x: 10.67; height: 36; verticalAlignment: Text.AlignVCenter; text: theme.fmtTime(new Date(2000, 0, 1, Math.floor(trow.index / 2), trow.index % 2 * 30), "h:mm AP"); font.family: theme.font; font.pixelSize: 14; color: trow.picked ? theme.text : theme.textSecondary }
+                            Text { x: 10.67; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: theme.fmtTime(new Date(2000, 0, 1, Math.floor(trow.index / 2), trow.index % 2 * 30), "h:mm AP"); font.family: theme.font; font.pixelSize: 14; color: trow.picked ? theme.text : theme.textSecondary }
                             HoverHandler { id: trowHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { const d = new Date(dlg.customAt); d.setHours(Math.floor(trow.index / 2), trow.index % 2 * 30, 0, 0); dlg.customAt = d; timeList.close() } }
                             Accessible.role: Accessible.ListItem; Accessible.selected: trow.picked

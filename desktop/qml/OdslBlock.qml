@@ -82,6 +82,7 @@ Column {
                 Text {
                     readonly property real wanted: implicitWidth
                     width: part.width
+                    textFormat: Text.PlainText
                     text: part.modelData.text
                     wrapMode: Text.Wrap
                     lineHeight: 20; lineHeightMode: Text.FixedHeight

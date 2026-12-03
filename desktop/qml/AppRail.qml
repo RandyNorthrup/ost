@@ -397,6 +397,7 @@ Rectangle {
                     x: 4; y: 34; width: parent.width - 8
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: modelData.label
                     font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
                     color: theme.onFill([hcFill1, hcFill2], parent.selected ? theme.brand : theme.textSecondary)
@@ -413,6 +414,7 @@ Rectangle {
                     Text {
                         id: badgeText
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: parent.count
                         color: theme.onFill(hcFill3, "white")
                         font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
@@ -632,6 +634,7 @@ Rectangle {
         Text {
             id: rowLabel
             x: 40; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: row.entry.label || ""; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
@@ -676,6 +679,7 @@ Rectangle {
         leftPadding: 12; rightPadding: 12; topPadding: 5; bottomPadding: 7
         background: FluentSurface { depth: 8; radius: 4 }
         contentItem: Text {
+            textFormat: Text.PlainText
             text: tipBox.text
             color: theme.text
             font.family: theme.font; font.pixelSize: theme.small; lineHeight: 16; lineHeightMode: Text.FixedHeight

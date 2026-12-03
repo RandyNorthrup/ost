@@ -438,6 +438,7 @@ Item {
         Text {
             x: 62; y: 9.7
             width: toolbar.x - x - 8; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: win.channelName
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -456,6 +457,7 @@ Item {
         Text {
             x: 62; y: 31.7
             width: toolbar.x - x - 8; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: win.headerTitle
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -624,6 +626,7 @@ Item {
         Text {
             x: 16.7; y: 11.1
             width: parent.width - x - 36; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: win.deeplinkBanner
             font.family: theme.font; font.pixelSize: 12
             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
@@ -739,6 +742,7 @@ Item {
                         id: postName
                         visible: !postItem.editing
                         x: win.selecting ? postItem.cx : 60; y: win.wide && !win.selecting ? 21.8 : 13.4
+                        textFormat: Text.PlainText
                         text: postItem.m ? win.senderOf(postItem.m) : (win.thread.length ? "" : qsTr("Loading…"))
                         font.family: theme.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -751,6 +755,7 @@ Item {
                         y: win.wide && !win.selecting ? 25.1 : 33.4
                         spacing: 8
                         Text {
+                            textFormat: Text.PlainText
                             text: postItem.m ? thost.conversationStamp(postItem.m.time) : ""
                             font.family: theme.font; font.pixelSize: 12
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
@@ -910,6 +915,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
+                                textFormat: Text.PlainText
                                 text: repSlot.divider
                                 font.family: theme.font; font.pixelSize: 12
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -986,8 +992,8 @@ Item {
                         Row {
                             visible: win.selecting && !rep.grouped && !rep.callRow
                             x: 52; y: 7; spacing: 8
-                            Text { text: rep.modelData.sender; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-                            Text { text: thost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                            Text { textFormat: Text.PlainText; text: rep.modelData.sender; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Text { textFormat: Text.PlainText; text: thost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                             Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                         }
                         // A call's start or end (Teams' call rows): a start
@@ -1036,6 +1042,7 @@ Item {
                             id: repName
                             visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
                             x: 50; y: win.wide ? 9.4 : 8
+                            textFormat: Text.PlainText
                             text: rep.modelData.sender
                             font.family: theme.font; font.pixelSize: 12
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
@@ -1058,6 +1065,7 @@ Item {
                             x: win.wide ? 50 + repName.implicitWidth + 8 : 50; y: win.wide ? 9.4 : 25.1
                             spacing: 8
                             Text {
+                                textFormat: Text.PlainText
                                 text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : thost.conversationStamp(rep.modelData.time)
                                 font.family: theme.font; font.pixelSize: 12
                                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight

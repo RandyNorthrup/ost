@@ -201,6 +201,7 @@ Popup {
                         border.width: 0.67; border.color: theme.stroke
                         Text {
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: qsTr("Screen %1").arg(1)
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
                         }
@@ -352,6 +353,7 @@ Popup {
                 }
                 Text {
                     x: 64.6; y: cc.modelData.type === "whiteboard" ? 6.7 : 12.7; height: 20; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: cc.modelData.title
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 }
@@ -359,6 +361,7 @@ Popup {
                     x: 64.6; y: cc.modelData.type === "whiteboard" ? 26.7 : 32.7
                     width: 245.3; wrapMode: Text.Wrap
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    textFormat: Text.PlainText
                     text: cc.modelData.text
                     font.family: theme.font; font.pixelSize: 12; color: theme.text
                 }
@@ -400,12 +403,14 @@ Popup {
         Text {
             x: rb.textX; y: 0; height: 20; verticalAlignment: Text.AlignVCenter
             width: parent.width - x; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: rb.title
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
         }
         Text {
             x: rb.textX; y: 20; height: 16; verticalAlignment: Text.AlignVCenter
             width: parent.width - x; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: rb.subtitle
             font.family: theme.font; font.pixelSize: 12; color: rb.subtitleColor
         }
@@ -424,6 +429,7 @@ Popup {
         x: 23.7; width: 312; height: 82
         Text {
             height: 20; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: os.title
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
             Accessible.role: Accessible.Heading; Accessible.name: text
@@ -431,6 +437,7 @@ Popup {
         Text {
             y: 20; height: 20; verticalAlignment: Text.AlignVCenter
             width: parent.width; elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: os.subtitle
             font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
         }
@@ -455,6 +462,7 @@ Popup {
                     Text {
                         x: 32; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 38; elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: fr.modelData.name || ""
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
@@ -483,6 +491,7 @@ Popup {
         FluentIcon { visible: !br.colour; x: 7; y: 5; size: 18; name: br.colour ? "" : br.icon; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
         Text {
             x: 32; y: 6.7; height: 18.7; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: br.label
             font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
         }

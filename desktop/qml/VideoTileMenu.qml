@@ -165,6 +165,7 @@ Popup {
                     FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon || ""; size: 20; color: theme.onFill(fill, mi.off ? theme.disabled : hover.hovered ? theme.text : theme.textStrong) }
                     Text {
                         x: 30; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: mi.modelData.t || ""
                         font.family: theme.font; font.pixelSize: 14
                         color: theme.onFill(fill, mi.off ? theme.disabled : hover.hovered ? theme.text : theme.textStrong)

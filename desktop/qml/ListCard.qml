@@ -37,6 +37,7 @@ Rectangle {
         id: title
         visible: !!card.content.title
         x: 16.7; y: 26.7; width: card.cardWidth - 33.4; wrapMode: Text.Wrap
+        textFormat: Text.PlainText
         text: card.content.title || ""
         lineHeight: 22; lineHeightMode: Text.FixedHeight
         font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
@@ -72,6 +73,7 @@ Rectangle {
                     spacing: 2
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: item.modelData.title || ""
                         lineHeight: item.section ? 16 : 18.67; lineHeightMode: Text.FixedHeight
                         font.family: theme.font; font.pixelSize: item.section ? 12 : 14
@@ -81,6 +83,7 @@ Rectangle {
                     Text {
                         visible: !item.section && !!item.modelData.subtitle
                         width: parent.width; wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         text: item.modelData.subtitle || ""
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
                         font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
@@ -111,6 +114,7 @@ Rectangle {
                     id: label
                     anchors.centerIn: parent
                     width: Math.min(implicitWidth, buttonRow.width - 40); elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: btn.modelData.title || ""
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, theme.brand)
                 }

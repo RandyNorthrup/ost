@@ -110,6 +110,7 @@ Popup {
                         Text {
                             id: radioLabel
                             x: 32; anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: modelData.label
                             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                             color: radio.on || radioHover.hovered ? theme.text : theme.textSecondary
@@ -149,6 +150,7 @@ Popup {
             Text {
                 visible: !!root.error
                 x: 25; y: 666; width: 550
+                textFormat: Text.PlainText
                 text: root.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground1
                 Accessible.role: Accessible.AlertMessage; Accessible.name: text
             }
@@ -211,7 +213,7 @@ Popup {
         border.width: primary && enabled ? 0 : 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {
             id: dbText
-            anchors.centerIn: parent; text: db.label
+            anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: !db.enabled ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : db.primary ? theme.onFill(db, "white") : theme.onFill(db, theme.text)
         }

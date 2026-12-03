@@ -231,7 +231,7 @@ Popup {
                     required property int index
                     width: pillName.implicitWidth + 31 + 4 + 19; height: 25.33; radius: 12.67; color: theme.surface
                     Picture { x: 1; y: 0.67; size: 24; who: pill.modelData }
-                    Text { id: pillName; x: 33; anchors.verticalCenter: parent.verticalCenter; text: (pill.modelData.plain_name || pill.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { id: pillName; x: 33; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pill.modelData.plain_name || pill.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Item {
                         x: parent.width - 19; width: 19; height: parent.height
                         FluentIcon { anchors.centerIn: parent; size: 12; name: "dismiss-20"; color: theme.textStrong }
@@ -305,9 +305,10 @@ Popup {
             clip: true
             Rectangle { width: parent.width; height: 56.67; radius: 6; color: theme.pick("#FAFAFA", "#1A1A1A", "#000000") }
             FluentIcon { x: 16.67; y: 12.67; size: 32; name: root.fileIcon() }
-            Text { x: 60.67; y: 11; width: 240; height: 16; elide: Text.ElideRight; text: root.fileName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            Text { x: 60.67; y: 11; width: 240; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.fileName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
             Text {
                 x: 60.67; y: 25.67; width: 240; height: 20; elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.linkLine(); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
                 font.underline: llh.hovered
                 HoverHandler { id: llh; cursorShape: Qt.PointingHandCursor }
@@ -370,6 +371,7 @@ Popup {
     Text {
         visible: !!root.error
         x: 32.67; y: preview.y + preview.height + 6; width: 534.67; elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.error; font.family: theme.font; font.pixelSize: 12; color: theme.pick("#C4314B", "#F1707B", "#FFFFFF")
     }
 

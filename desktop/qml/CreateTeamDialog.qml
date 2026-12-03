@@ -139,7 +139,7 @@ Popup {
         property string text
         property bool required: false
         spacing: 4
-        Text { text: parent.text; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         Text { visible: parent.required; text: "*"; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.redForeground3 }
     }
     component Btn: Rectangle {
@@ -150,7 +150,7 @@ Popup {
         width: Math.max(96, btnText.implicitWidth + 24.67); height: 31.3; radius: 4
         color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
         border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: btnText; anchors.centerIn: parent; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
+        Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button
@@ -200,6 +200,7 @@ Popup {
             wrapMode: Text.NoWrap
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 15
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: dlg.kind === "clone" ? qsTr("You are using \"%1\" as a template for a new team").arg(dlg.source ? dlg.source.name : "") : qsTr("Create a team")
         }
         CloseButton { visible: !form.scratch || dlg.fromPage; onClicked: dlg.tryClose() }
@@ -448,7 +449,7 @@ Popup {
                             border.color: cb.modelData.fixed ? theme.disabled : cb.on ? theme.brand : theme.textSecondary; border.width: 0.67
                             FluentIcon { visible: cb.on; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: theme.onFill(hcFill3, cb.modelData.fixed ? theme.disabled : "white") }
                         }
-                        Text { id: cbText; x: 36; y: 8; text: cb.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cb.modelData.fixed ? theme.disabled : theme.text }
+                        Text { id: cbText; x: 36; y: 8; textFormat: Text.PlainText; text: cb.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cb.modelData.fixed ? theme.disabled : theme.text }
                         HoverHandler { enabled: !cb.modelData.fixed; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             enabled: !cb.modelData.fixed
@@ -492,8 +493,8 @@ Popup {
                 color: chosen || cardHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : theme.surface
                 border.color: theme.stroke; border.width: 0.67
                 Image { x: 12.7; y: 12.7; width: 48; height: 48; source: "../assets/illustrations/" + card.modelData[3]; sourceSize: Qt.size(96, 96) }
-                Text { x: 72.7; y: 18.1; text: card.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, theme.text) }
-                Text { x: 72.7; y: 39.1; text: card.modelData[2]; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, theme.text) }
+                Text { x: 72.7; y: 18.1; textFormat: Text.PlainText; text: card.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, theme.text) }
+                Text { x: 72.7; y: 39.1; textFormat: Text.PlainText; text: card.modelData[2]; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, theme.text) }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { dlg.isPublic = card.modelData[0]; dlg.page = "form" } }
                 Accessible.role: Accessible.Button

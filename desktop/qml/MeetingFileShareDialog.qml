@@ -63,6 +63,7 @@ Popup {
         Text {
             x: 52.67; y: 7; width: 293.33; height: 20
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.fileName
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.text
@@ -85,6 +86,7 @@ Popup {
         border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: db.label
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)

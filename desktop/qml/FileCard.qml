@@ -85,6 +85,7 @@ Item {
         Text {
             x: root.footer ? 53 : 54; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - 44
+            textFormat: Text.PlainText
             text: root.file.name || ""
             elide: Text.ElideMiddle
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -146,6 +147,7 @@ Item {
                     width: parent.width - 44
                     Text {
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: root.file.name || ""
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -155,6 +157,7 @@ Item {
                     Text {
                         visible: text !== ""
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: root.file.location || ""
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: 12
