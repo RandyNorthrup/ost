@@ -3,11 +3,11 @@ id: TASK-0500
 title: >-
   Q12: HTTP and token hygiene outside calling (SharePoint URLs, card images, HLS
   proxy, log redaction)
-status: In Progress
+status: Done
 assignee:
   - '@claude-q12'
 created_date: '2026-12-03T12:15:00Z'
-updated_date: '2026-12-03T14:05:00Z'
+updated_date: '2026-12-03T14:44:00Z'
 labels:
   - security
   - review-fix
@@ -57,4 +57,26 @@ Tokens and server-supplied URLs outside the calling stack: SharePoint addresses 
 
 - Live (linuxlt, OST Test 2, harness build): OneDrive Home/For you/Recent/Quick access load through the checked SharePoint calls; Trouter connects on the shared client; --feedback-test reads the masked log tail. First run showed Microsoft's own cards carry SVG icons from its CDNs (refused by raster-only): SVG now kept from Microsoft static content (static.microsoft, office.net, microsoft.com except teams.microsoft.com and its URL proxy) and the app catalog only; rerun had no refusals.
 - Tests: full lib 1494 passed; clippy clean (Actions agent builds). PR #193.
+
+- Codex finding (svg::for_qt slicing inside a multibyte character) fixed in de36cf8f with regression tests; thread resolved. Codex clean at de36cf8f; CI Build and test, Clippy, Format, JS tests green.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Q12 review-fix batch: HTTP and token hygiene outside the calling stack (security batch 4: H-12, M-01.1/.3, M-08.1/.3, M-07.1/.3/.4/.5, L-02; overall H13.1; perf H-1; #176 Trouter leftovers; #166 in-session log cap). PR #193.
+
+Changes:
+- token_hosts::sharepoint_origin / ensure_sharepoint: one parse-based SharePoint check (https, no user info, *.sharepoint.com on a label boundary) for every SharePoint token audience and request (sharing, event highlights, recaps, drive, meeting notes, knowledge agent, channel upload, live-stream site auth).
+- Shared https-only client for cloud_attach substrate and Trouter sessions; https-only + timeouts on the session-id client; communications.svc.cloud.microsoft in TEAMS_HOSTS.
+- net::read_capped (streamed cap). Card/emoticon/app-icon pictures: 10 MB, 30 s, kept by magic bytes; SVG only from the app catalog or Microsoft static content; raster-only data: URLs; link preview thumbnails through thumbnail_allowed; svg::for_qt linear with caps.
+- HLS proxy: https only, public IPs only (literal check, filtering resolver, redirect policy), 32 MB cap. Dot-only names refused for music/emoticon cache files.
+- Redaction: quoted/unquoted header values whole, Authentication header, compound token/secret/verifier parameters; redaction before the file lock; RotatingLog (0600) rotates at 64 MB in session; feedback reads the last 256 KiB; support bundle masked via mask_line off the GUI thread; CognitionToken Debug redacted and endpoint checked.
+- knowledge_agent sp_text streams to its cap.
+- Trouter recv cancel safe (ready frame + outbox).
+
+Tests: unit tests for each (local mock HTTP server for caps/timeouts, private-IP refusal, quoted headers, redaction outside the lock, rotation, Trouter cancellation); full lib 1494 passed; clippy clean.
+Live (linuxlt, OST Test 2): OneDrive views load through the checked SharePoint calls, Trouter connects, feedback reads the masked tail, Microsoft card SVG icons kept.
+
+Not changed: M-07.2 (calling batch), UrlPreviewCard.qml regex (QML batch; Rust clears refused thumbnails), video_effects::local_path (outside batch). Not verified live: 64 MB rotation, support bundle, real town hall HLS, biometric endpoint host.
+<!-- SECTION:FINAL_SUMMARY:END -->
