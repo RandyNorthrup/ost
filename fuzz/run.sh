@@ -24,6 +24,9 @@ case "${1:-}" in
 esac
 case "$secs$shard$shards" in *[!0-9]*) echo "fuzz/run.sh: SECONDS, SHARD and SHARDS are numbers" >&2; exit 2 ;; esac
 features=${FUZZ_FEATURES-video}
+# openh264 (the video feature) links some C++ tables twice; AddressSanitizer
+# would stop every target at start-up over that.
+export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_odr_violation=0}"
 toolchain=${FUZZ_TOOLCHAIN:-nightly}
 cd "$(dirname "$0")/.."
 
