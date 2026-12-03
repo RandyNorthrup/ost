@@ -182,16 +182,21 @@ The log file (mode 0600) gets both, and so does what OST writes to stderr
 the desktop, where the session's journal keeps it; run from a terminal,
 stderr loses the credentials but keeps the names. The log is rewritten each
 time OST starts. With **Extended diagnostics data** on, it keeps adding to
-it across starts; above 64 MB it's moved to `ost-desktop.previous.log` and
-a new one begins, so up to about 128 MB in all.
+it across starts; when OST starts and the log is over 64 MB, it's moved to
+`ost-desktop.previous.log` and a new one begins. The size isn't checked
+while OST runs, so a long session can make it larger.
 Help ▸ **Collect Support Files** copies it to a folder on your Desktop;
 feedback that shares log lines also masks every quoted value, ids and
 addresses' queries (see below). Look through the log before you send it to
 anyone.
 
-To remove everything: delete the folders above and the `ost` entry in your
-keyring (Seahorse, KWalletManager or your keyring's app). In the Flatpak,
-the same folders are under `~/.var/app/io.github.RandyNorthrup.ost/`.
+To remove everything: sign out of every account, delete the folders above,
+and delete every `ost` entry in your keyring (there's one per account:
+`teams-tokens`, `teams-tokens:<profile>` for each added account). Use
+Seahorse, KWalletManager or your keyring's app, or
+`secret-tool clear service ost`, which removes all of them. In the Flatpak,
+the same folders are under `~/.var/app/io.github.RandyNorthrup.ost/`, and
+the secret the Secret portal keeps for OST is in your keyring too.
 
 ## The Flatpak's permissions
 
