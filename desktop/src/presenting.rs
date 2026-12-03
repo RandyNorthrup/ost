@@ -483,6 +483,7 @@ impl qobject::Backend {
     /// (`ost/screenControl/`'s body).
     pub(super) fn screen_control_event(mut self: Pin<&mut Self>, body: serde_json::Value) {
         let roster = self.rust().roster.clone();
+        let share_kind = self.rust().presenting.kind;
         let src = |v: &serde_json::Value| v.as_u64().map(|s| s as u32);
         let who = |s: Option<u32>| {
             s.map(|s| mris(&roster, &[s]).into_iter().next().unwrap_or_default())
@@ -542,6 +543,13 @@ impl qobject::Backend {
                         notice = Some((n.into(), String::new()));
                     } else {
                         set_control_granted(in_control);
+                        // Handing control from one viewer to another ends
+                        // the first's grant (and its injector session)
+                        // before the second's: start one for the new
+                        // controller (a no-op while one runs).
+                        if in_control && let Some(kind) = share_kind {
+                            start_injector(kind);
+                        }
                         c.state = if in_control { "controlled" } else { "none" }.into();
                         c.controller = if in_control {
                             controller.clone()
