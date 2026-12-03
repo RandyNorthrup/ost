@@ -222,7 +222,8 @@ pub fn add_upload(src: &Path) -> Result<String, AddError> {
         c(&dir.join(format!("{id}.jpeg")))?,
         c(&dir.join(format!("{id}_thumb.jpeg")))?,
     );
-    // SAFETY: NUL-terminated paths.
+    // SAFETY: three NUL-terminated paths alive for the call; vfxpicture.cpp
+    // only reads them (QImage, no GUI objects, so any thread will do).
     match unsafe { ost_vfx_import_picture(s.as_ptr(), d.as_ptr(), t.as_ptr()) } {
         0 => Ok(id),
         1 => Err(AddError::InvalidType),
@@ -290,7 +291,10 @@ unsafe extern "C" {
 /// A background being played at the camera's size.
 struct Player(*mut core::ffi::c_void);
 
-// The player is used by one thread at a time.
+// SAFETY: the handle is FFmpeg decoder state (vfxplayer.cpp: no Qt
+// objects, no thread-locals) owned by this value alone, so it may move to
+// the thread that plays it. Player is not Sync, so only the thread that
+// holds it calls fps/next, never two at once.
 unsafe impl Send for Player {}
 
 impl Player {
@@ -302,13 +306,16 @@ impl Player {
     }
 
     fn fps(&self) -> f64 {
-        // SAFETY: an open player.
+        // SAFETY: `self.0` is the non-null handle open() returned, live
+        // until Drop; fps only reads it.
         unsafe { ost_vfx_player_fps(self.0) }
     }
 
     fn next(&mut self) -> Option<Picture> {
         let mut data = vec![0u8; (SEND_W * SEND_H * 3 / 2) as usize];
-        // SAFETY: an open player; `data` holds one I420 frame of its size.
+        // SAFETY: the live handle (as in fps), opened at SEND_W x SEND_H
+        // (both even), so the I420 frame it writes is SEND_W * SEND_H * 3 / 2
+        // bytes: exactly `data`'s length.
         unsafe { ost_vfx_player_next(self.0, data.as_mut_ptr()) }
             .then(|| Picture::from_i420(SEND_W, SEND_H, data))
     }
@@ -316,7 +323,8 @@ impl Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
-        // SAFETY: closed once.
+        // SAFETY: the handle open() returned, closed only here (Drop runs
+        // once) and not used after.
         unsafe { ost_vfx_player_close(self.0) }
     }
 }
@@ -775,6 +783,7 @@ mod tests {
         let c = std::ffi::CString::new(grey.to_string_lossy().as_bytes()).unwrap();
         // SAFETY: a NUL-terminated path; a null result is checked.
         assert!(unsafe { ost_vfx_player_open(c.as_ptr(), 0, 0) }.is_null());
+        // SAFETY: a null path is refused, not read; a null result is checked.
         assert!(unsafe { ost_vfx_player_open(std::ptr::null(), 640, 360) }.is_null());
         let _ = std::fs::remove_dir_all(&dir);
     }

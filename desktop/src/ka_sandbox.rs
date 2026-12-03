@@ -382,6 +382,8 @@ pub fn new_vm() -> Option<(rquickjs::Runtime, rquickjs::Context)> {
 pub fn child_main() -> ! {
     let code = i32::from(child_run().is_err()) * 3;
     // No atexit handlers, no flushing beyond what was written.
+    // SAFETY: _exit only ends the process; nothing after it runs, so no
+    // Rust value is left half-used.
     unsafe { libc::_exit(code) }
 }
 
@@ -466,15 +468,23 @@ fn confine() {
     limit(libc::RLIMIT_CPU, 330, 340);
     limit(libc::RLIMIT_DATA, 1536 << 20, 1536 << 20);
     // Nothing but stdin, stdout and stderr stays open.
-    // SAFETY: closes descriptors this process doesn't use.
+    // SAFETY: close_range takes three integers and touches no memory. The
+    // descriptors it closes belong to nothing in this process: the child
+    // runs confine() first thing in main (or in the test constructor),
+    // before any Rust value opens one; only stdin, stdout and stderr stay.
     if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) } != 0 {
         for fd in 3..4096 {
+            // SAFETY: as above, on kernels without close_range.
             unsafe { libc::close(fd) };
         }
     }
     limit(libc::RLIMIT_NOFILE, 3, 3);
     // Load the time zone now: Date's local time reads it once, and the
     // filter forbids opening files later.
+    // SAFETY: tzset and time take no pointers we own beyond a null; tm is
+    // plain data (all-zero is a valid value) that localtime_r fills from
+    // the live `now`. glibc takes its time-zone lock in tzset and
+    // localtime_r, so another thread racing them is not a data race.
     unsafe {
         tzset();
         let now = libc::time(std::ptr::null_mut());
@@ -1034,6 +1044,9 @@ mod tests {
     // too, and the rt_sigprocmask pthread_create ends with killed the whole
     // child with SIGSYS whenever a loaded machine held the main thread back
     // that long, TASK-0419.)
+    // SAFETY (link_section): .init_array holds pointers to `extern "C"
+    // fn()` constructors, which is this static's type; the loader calls it
+    // once, before main, on the only thread.
     #[used]
     #[unsafe(link_section = ".init_array")]
     static SANDBOX_CHILD: extern "C" fn() = sandbox_child_main;
@@ -1054,6 +1067,7 @@ mod tests {
                     .map(|(k, _)| k.to_string_lossy().into_owned())
                     .collect();
                 let open: Vec<i32> = (3..1024)
+                    // SAFETY: F_GETFD only reads a descriptor's flags.
                     .filter(|fd| unsafe { libc::fcntl(*fd, libc::F_GETFD) } != -1)
                     .collect();
                 let lim = |r| {
@@ -1061,11 +1075,13 @@ mod tests {
                         rlim_cur: 0,
                         rlim_max: 0,
                     };
+                    // SAFETY: getrlimit fills the live local struct.
                     unsafe { libc::getrlimit(r, &mut l) };
                     l.rlim_max
                 };
                 let report = serde_json::json!({ "vars": vars, "fds": open, "cpu": lim(libc::RLIMIT_CPU), "data": lim(libc::RLIMIT_DATA), "core": lim(libc::RLIMIT_CORE), "fsize": lim(libc::RLIMIT_FSIZE), "cwd": std::env::current_dir().ok() });
                 let _ = writeln!(std::io::stdout(), "{PREFIX}{report}");
+                // SAFETY: as in child_main.
                 unsafe { libc::_exit(0) }
             }
             Ok("hang") => loop {
@@ -1089,6 +1105,8 @@ mod tests {
                 }
                 harden().unwrap();
                 let survived = match probe {
+                    // SAFETY: socket takes integers only (the descriptor
+                    // is left open; the process exits next).
                     "socket" => (unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }) >= 0,
                     "open" => std::fs::File::open("/etc/hostname").is_ok(),
                     "exec" => std::process::Command::new("/bin/true").status().is_ok(),
@@ -1097,6 +1115,9 @@ mod tests {
                     #[cfg(target_arch = "x86_64")]
                     "i386" => {
                         let r: i64;
+                        // SAFETY: int 0x80 with eax 20 is the 32-bit getpid,
+                        // which takes no arguments and touches no memory;
+                        // rax is the only register it changes.
                         unsafe {
                             std::arch::asm!("int 0x80", inlateout("rax") 20i64 => r, options(nostack))
                         };
@@ -1104,11 +1125,13 @@ mod tests {
                     }
                     // An x32 getpid: x86_64's arch with bit 30 set in the number.
                     #[cfg(target_arch = "x86_64")]
+                    // SAFETY: getpid takes no arguments.
                     "x32" => (unsafe { libc::syscall(0x4000_0000 | libc::SYS_getpid) }) >= 0,
                     // Takes its plan, then opens a socket mid-run.
                     "forbidden" => {
                         let mut line = String::new();
                         let _ = std::io::stdin().read_line(&mut line);
+                        // SAFETY: as for "socket".
                         (unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }) >= 0
                     }
                     // Hardened and waiting, for the parent to look at it.
@@ -1120,6 +1143,7 @@ mod tests {
                     _ => true,
                 };
                 let _ = writeln!(std::io::stdout(), "{PREFIX}survived {survived}");
+                // SAFETY: as in child_main.
                 unsafe { libc::_exit(0) }
             }
             Err(_) => {}
@@ -1242,9 +1266,14 @@ mod tests {
 
     #[tokio::test]
     async fn sandbox_inherits_no_secrets_and_only_its_pipes() {
-        // Something secret-looking in OST's own environment stays behind.
-        // SAFETY: test-only; the variable is read only by the child.
-        unsafe { std::env::set_var("OST_TOKEN_CANARY", "secret") };
+        // OST's own environment stays behind. (No canary is set for this:
+        // std::env::set_var races every other test thread's getenv. This
+        // process always has variables of its own, PATH and cargo's.)
+        assert!(
+            std::env::vars_os().any(|(k, _)| !["LD_LIBRARY_PATH", "TZ", CHILD_ENV]
+                .contains(&k.to_string_lossy().as_ref())),
+            "the test process has variables to leave behind"
+        );
         let out = sandboxed_test_cmd("env")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

@@ -3,12 +3,25 @@
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtCore/QLocale>
+#include <QtCore/QThread>
 #include <cstring>
+
+// Qt's GUI objects (the clipboard, windows, items) belong to the GUI
+// thread. Every Rust caller is on it (cxx-qt invokables, qt.queue
+// closures); a call from any other thread is refused instead of racing
+// the event loop (docs/security/unsafe-audit.md).
+static bool onGuiThread()
+{
+    const auto *app = QCoreApplication::instance();
+    return app && QThread::currentThread() == app->thread();
+}
 
 // Put `text` on the clipboard with an HTML form, as Teams copies links
 // (the HTML carries the name the link reads as).
-extern "C" void ost_set_clipboard(const char *text, const char *html)
+extern "C" void ost_set_clipboard(const char *text, const char *html) noexcept
 {
+    if (!onGuiThread())
+        return;
     auto *mime = new QMimeData;
     mime->setText(QString::fromUtf8(text));
     if (html && *html)
@@ -20,8 +33,10 @@ extern "C" void ost_set_clipboard(const char *text, const char *html)
 
 // Put the picture in `path` on the clipboard (Report a problem's
 // screenshot, to paste into the GitHub issue). Whether it could be read.
-extern "C" bool ost_set_clipboard_image(const char *path)
+extern "C" bool ost_set_clipboard_image(const char *path) noexcept
 {
+    if (!onGuiThread())
+        return false;
     QImage image(QString::fromUtf8(path));
     if (image.isNull())
         return false;
@@ -31,8 +46,10 @@ extern "C" bool ost_set_clipboard_image(const char *path)
 
 // Save the clipboard's picture as a PNG at `path` (pasting a screenshot
 // into Report a problem). Whether there was one.
-extern "C" bool ost_save_clipboard_image(const char *path)
+extern "C" bool ost_save_clipboard_image(const char *path) noexcept
 {
+    if (!onGuiThread())
+        return false;
     const QImage image = QGuiApplication::clipboard()->image();
     return !image.isNull() && image.save(QString::fromUtf8(path), "PNG");
 }
@@ -43,12 +60,16 @@ extern "C" bool ost_save_clipboard_image(const char *path)
 // picture and no text, save it as a PNG at `path` and give its size.
 // 1 saved, 0 no picture to paste (text goes in as text), -1 a picture
 // that couldn't be read or saved.
-extern "C" int ost_save_clipboard_picture(const char *path, int *width, int *height)
+extern "C" int ost_save_clipboard_picture(const char *path, int *width, int *height) noexcept
 {
+    if (!onGuiThread())
+        return -1;
     const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
     if (!mime || !mime->hasImage() || mime->hasText())
         return 0;
     const QImage image = qvariant_cast<QImage>(mime->imageData());
+    if (!path || !width || !height)
+        return -1;
     if (image.isNull() || !image.save(QString::fromUtf8(path), "PNG"))
         return -1;
     *width = image.width();
@@ -59,8 +80,10 @@ extern "C" int ost_save_clipboard_picture(const char *path, int *width, int *hei
 // The picture at `path` scaled to fit `side` x `side`, as RGBA bytes into
 // `out` (room for `cap`), its size in `width` / `height`. Whether it could
 // be read.
-extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, size_t cap, int *width, int *height)
+extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, size_t cap, int *width, int *height) noexcept
 {
+    if (!path || !out || !width || !height || side <= 0)
+        return false;
     QImage image(QString::fromUtf8(path));
     if (image.isNull())
         return false;
@@ -152,8 +175,10 @@ static QImage ost_badged_icon(const QImage &logo, int size, int count, const QSt
     return img;
 }
 
-extern "C" void ost_set_taskbar_badge(int count, const char *kind)
+extern "C" void ost_set_taskbar_badge(int count, const char *kind) noexcept
 {
+    if (!onGuiThread())
+        return;
     static const QImage logo(QStringLiteral(":/qt/qml/com/ost/desktop/assets/logo.png"));
     if (logo.isNull())
         return;
@@ -186,8 +211,10 @@ extern "C" void ost_set_taskbar_badge(int count, const char *kind)
 // shares, the custom schemes installed apps registered; newline-separated
 // in `refused`, link_gate.rs) gets the backend's refuseLink, which logs
 // and drops it instead of handing it to xdg-open.
-extern "C" void ost_install_link_handler(QObject *backend, const char *refused)
+extern "C" void ost_install_link_handler(QObject *backend, const char *refused) noexcept
 {
+    if (!onGuiThread())
+        return;
     QDesktopServices::setUrlHandler(QStringLiteral("http"), backend, "openWebLink");
     QDesktopServices::setUrlHandler(QStringLiteral("https"), backend, "openWebLink");
     const QStringList schemes = QString::fromUtf8(refused ? refused : "").split(QLatin1Char('\n'), Qt::SkipEmptyParts);
@@ -199,7 +226,7 @@ extern "C" void ost_install_link_handler(QObject *backend, const char *refused)
 // Settings ▸ General ▸ Translation: its usual locale named in itself and in
 // English, as "Deutsch (Deutschland)\tGerman (Germany)". 0 (nothing
 // written) when the locale data doesn't know the language.
-extern "C" size_t ost_language_display(const char *code, char *out, size_t cap)
+extern "C" size_t ost_language_display(const char *code, char *out, size_t cap) noexcept
 {
     const QString c = QString::fromUtf8(code);
     const QStringList parts = c.split(QLatin1Char('-'));
@@ -243,8 +270,10 @@ extern "C" size_t ost_language_display(const char *code, char *out, size_t cap)
 // quit(): Qt 6's quit() first asks every window to close, and the main
 // window's close only hides it while "keep running" is on, so the app
 // never quit.
-extern "C" void ost_quit_application()
+extern "C" void ost_quit_application() noexcept
 {
+    if (!onGuiThread())
+        return;
     QGuiApplication::exit(0);
 }
 
@@ -313,8 +342,10 @@ bool gnome_family()
 // How OST can place its banner window: 2 on X11 (it moves it), 1 on
 // Wayland with a layer shell, 0 where it can't (then the desktop's own
 // notifications are used).
-extern "C" int ost_banner_support()
+extern "C" int ost_banner_support() noexcept
 {
+    if (!onGuiThread())
+        return 0;
     const QString p = QGuiApplication::platformName();
     if (p == QLatin1String("xcb"))
         return 2;
@@ -326,8 +357,10 @@ extern "C" int ost_banner_support()
 // Ready the window titled `title` before it is first shown: it appears
 // without taking focus; on Wayland it becomes a layer-shell surface above
 // windows that takes the keyboard only when clicked (the quick reply).
-extern "C" bool ost_banner_prepare(const char *title)
+extern "C" bool ost_banner_prepare(const char *title) noexcept
 {
+    if (!onGuiThread())
+        return false;
     QWindow *w = window_titled(title);
     if (!w || w->isVisible())
         return false;
@@ -348,8 +381,10 @@ extern "C" bool ost_banner_prepare(const char *title)
 
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
 // `margin` px from the top or bottom of the work area.
-extern "C" void ost_banner_place(const char *title, const char *corner, int margin)
+extern "C" void ost_banner_place(const char *title, const char *corner, int margin) noexcept
 {
+    if (!onGuiThread())
+        return;
     QWindow *w = window_titled(title);
     if (!w || !corner)
         return;
@@ -382,8 +417,10 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
 // 5 minimized) or where it was dragged. On Wayland it becomes a layer-shell
 // surface above windows (an app can't place its own windows there); on
 // X11 the QML window places itself.
-extern "C" bool ost_toolbar_prepare(const char *title)
+extern "C" bool ost_toolbar_prepare(const char *title) noexcept
 {
+    if (!onGuiThread())
+        return false;
     QWindow *w = window_titled(title);
     if (!w || w->isVisible())
         return false;
@@ -403,8 +440,10 @@ extern "C" bool ost_toolbar_prepare(const char *title)
 }
 
 // `x` < 0: centred; else that far from the screen's left. `y` from its top.
-extern "C" void ost_toolbar_place(const char *title, int x, int y)
+extern "C" void ost_toolbar_place(const char *title, int x, int y) noexcept
 {
+    if (!onGuiThread())
+        return;
     QWindow *w = window_titled(title);
     const LayerShell *ls = layer_shell();
     if (!w || !ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
@@ -431,8 +470,10 @@ QWindow *item_window(void *item)
 // Whether the desktop shows the item's window. On Wayland this is the only
 // sign of a minimize (see window_tool.rs): Qt stops treating the window as
 // exposed when the compositor suspends it or stops its frame callbacks.
-extern "C" bool ost_item_window_exposed(void *item)
+extern "C" bool ost_item_window_exposed(void *item) noexcept
 {
+    if (!onGuiThread())
+        return false;
     QWindow *w = item_window(item);
     return w && w->isVisible() && w->isExposed();
 }
@@ -441,8 +482,10 @@ extern "C" bool ost_item_window_exposed(void *item)
 // (2 top, 3 overlay) that takes the keyboard only when clicked and doesn't
 // take focus when it appears. False without a layer shell (X11, GNOME):
 // the window is left as it is.
-extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
+extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer) noexcept
 {
+    if (!onGuiThread())
+        return false;
     QWindow *w = item_window(item);
     if (!w || w->isVisible())
         return false;
@@ -464,8 +507,10 @@ extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
 
 // Anchor the item's layer-shell window: `anchors` top 1, bottom 2, left 4,
 // right 8; the margins from those edges of the work area.
-extern "C" void ost_item_layer_place(void *item, int anchors, int left, int top, int right, int bottom)
+extern "C" void ost_item_layer_place(void *item, int anchors, int left, int top, int right, int bottom) noexcept
 {
+    if (!onGuiThread())
+        return;
     QWindow *w = item_window(item);
     const LayerShell *ls = layer_shell();
     if (!w || !ls || !w->property("_ost_layer").toBool())
@@ -483,8 +528,10 @@ extern "C" void ost_item_layer_place(void *item, int anchors, int left, int top,
 // always on top, the whole screen): on Wayland a layer-shell surface on
 // the overlay layer anchored to every edge, which takes the keyboard only
 // when clicked.
-extern "C" bool ost_overlay_prepare(const char *title)
+extern "C" bool ost_overlay_prepare(const char *title) noexcept
 {
+    if (!onGuiThread())
+        return false;
     QWindow *w = window_titled(title);
     if (!w || w->isVisible())
         return false;
@@ -506,8 +553,10 @@ extern "C" bool ost_overlay_prepare(const char *title)
 
 // Where the window titled `title` takes the pointer: only (x, y, w, h), or
 // everywhere when w or h is 0 (Whiteboard's click-through mode).
-extern "C" void ost_window_input_region(const char *title, int x, int y, int w, int h)
+extern "C" void ost_window_input_region(const char *title, int x, int y, int w, int h) noexcept
 {
+    if (!onGuiThread())
+        return;
     QWindow *win = window_titled(title);
     if (!win)
         return;
@@ -571,7 +620,7 @@ private:
 };
 } // namespace
 
-extern "C" void ost_dev_qml_dir(void *engine, const char *dir)
+extern "C" void ost_dev_qml_dir(void *engine, const char *dir) noexcept
 {
     if (!engine || !dir || !*dir)
         return;
@@ -583,7 +632,7 @@ extern "C" void ost_dev_qml_dir(void *engine, const char *dir)
 // spend the GUI thread (TASK-0484): `qmlprofiler -o out.qtd ost-desktop …`
 // passes -qmljsdebugger itself. Called before the engine is made.
 #include <QtQml/qqmldebug.h>
-extern "C" void ost_enable_qml_debugging()
+extern "C" void ost_enable_qml_debugging() noexcept
 {
     QQmlDebuggingEnabler::enableDebugging(true);
 }
@@ -661,7 +710,7 @@ private:
 };
 } // namespace
 
-extern "C" void ost_add_icon_provider(void *engine)
+extern "C" void ost_add_icon_provider(void *engine) noexcept
 {
     if (engine)
         static_cast<QQmlEngine *>(engine)->addImageProvider(QStringLiteral("fluent"), new FluentIconProvider);
@@ -674,7 +723,7 @@ extern "C" void ost_add_icon_provider(void *engine)
 // Qt's and QML's own messages (console.log/warn, Qt warnings) as Qt formats
 // them ("qml: …"), handed to OST's log sink (main.rs), which takes the
 // credentials out before they reach stderr, as its own logs do.
-extern "C" void ost_qt_message(int type, const char *text, size_t len);
+extern "C" void ost_qt_message(int type, const char *text, size_t len) noexcept;
 
 static void ostQtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
@@ -682,7 +731,7 @@ static void ostQtMessageHandler(QtMsgType type, const QMessageLogContext &contex
     ost_qt_message(static_cast<int>(type), line.constData(), static_cast<size_t>(line.size()));
 }
 
-extern "C" void ost_install_qt_message_handler()
+extern "C" void ost_install_qt_message_handler() noexcept
 {
     qInstallMessageHandler(ostQtMessageHandler);
 }

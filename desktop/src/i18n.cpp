@@ -36,7 +36,7 @@ namespace {
 // The translator itself is OST's one translator in Rust (teams_cli::i18n,
 // shared with the engine and the backend): ids, catalogue, Teams' plural
 // rules and the language's digits. This asks it for each qsTr().
-extern "C" size_t ost_i18n_lookup(const char *source, const char *disambiguation, int n, char *out, size_t cap);
+extern "C" size_t ost_i18n_lookup(const char *source, const char *disambiguation, int n, char *out, size_t cap) noexcept;
 
 class Translator : public QTranslator
 {
@@ -213,7 +213,7 @@ private:
 
 // Install OST's text (teams_cli::i18n, installed first), the app
 // language's layout direction and its culture; before the QML loads.
-extern "C" void ost_install_translator(const char *culture, bool rtl)
+extern "C" void ost_install_translator(const char *culture, bool rtl) noexcept
 {
     QLocale::setDefault(QLocale(QString::fromUtf8(culture)));
     QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);

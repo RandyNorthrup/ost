@@ -916,7 +916,7 @@ struct Importer {
 } // namespace
 
 // Apply one of the formatting bar's commands to a..b.
-extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, const char *arg_utf8)
+extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, const char *arg_utf8) noexcept
 {
     QTextDocument *doc = documentOf(helper);
     if (!doc)
@@ -1208,7 +1208,7 @@ extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, 
 // What applies at `pos` (for the bar's pressed buttons and Rich style):
 // JSON {bold, italic, underline, strike, code, heading, quote, codeBlock,
 // lang, list ("ul"/"ol"/"")}.
-extern "C" char *ost_rich_state(void *helper, int pos)
+extern "C" char *ost_rich_state(void *helper, int pos) noexcept
 {
     QTextDocument *doc = documentOf(helper);
     if (!doc)
@@ -1261,7 +1261,7 @@ extern "C" char *ost_rich_state(void *helper, int pos)
 // The document as clean HTML: p/h1-3/hr/blockquote/pre/ul/ol, b/i/u/s,
 // spans with background-color, color and font-size (px), code, links and
 // images. Free it with ost_rich_free.
-extern "C" char *ost_rich_export(void *helper)
+extern "C" char *ost_rich_export(void *helper) noexcept
 {
     QTextDocument *doc = documentOf(helper);
     if (!doc)
@@ -1271,7 +1271,7 @@ extern "C" char *ost_rich_export(void *helper)
 
 // The quote and code runs, for QML to draw Teams' box and card behind
 // them: JSON [{kind: "quote"|"code", start, end, lang, lines}].
-extern "C" char *ost_rich_regions(void *helper)
+extern "C" char *ost_rich_regions(void *helper) noexcept
 {
     QTextDocument *doc = documentOf(helper);
     if (!doc)
@@ -1347,7 +1347,7 @@ bool sameRoom(const QTextFormat &f, qreal room)
 } // namespace
 
 // The device pixel ratio the helper is drawn at.
-extern "C" double ost_rich_dpr(void *helper)
+extern "C" double ost_rich_dpr(void *helper) noexcept
 {
     auto *item = static_cast<QQuickItem *>(helper);
     if (item && item->window())
@@ -1364,7 +1364,7 @@ extern "C" double ost_rich_dpr(void *helper)
 // start and where the room after it ends, the line's baseline, the code
 // font's ascent and descent, and whether the run carries on from the line
 // before or onto the next (a wrapped run). Free it with ost_rich_free.
-extern "C" char *ost_rich_code_runs(void *helper, const char *family_utf8, double room)
+extern "C" char *ost_rich_code_runs(void *helper, const char *family_utf8, double room) noexcept
 {
     QQuickItem *edit = receivedEdit(helper);
     auto *qdoc = edit ? edit->property("textDocument").value<QQuickTextDocument *>() : nullptr;
@@ -1472,7 +1472,7 @@ extern "C" char *ost_rich_code_runs(void *helper, const char *family_utf8, doubl
 // with the leading when the line includes it), as a JSON array, null where
 // the text isn't laid out: a line holding a taller inline picture sets its
 // text lower than the line's height alone tells. Free it with ost_rich_free.
-extern "C" char *ost_rich_line_ascents(void *helper, const char *positions_utf8)
+extern "C" char *ost_rich_line_ascents(void *helper, const char *positions_utf8) noexcept
 {
     QQuickItem *edit = receivedEdit(helper);
     auto *qdoc = edit ? edit->property("textDocument").value<QQuickTextDocument *>() : nullptr;
@@ -1520,7 +1520,7 @@ void importBlocks(QTextDocument *doc, const char *blocks_utf8, const char *menti
 }
 } // namespace
 
-extern "C" void ost_rich_import(void *helper, const char *blocks_utf8, const char *mention_utf8)
+extern "C" void ost_rich_import(void *helper, const char *blocks_utf8, const char *mention_utf8) noexcept
 {
     importBlocks(documentOf(helper), blocks_utf8, mention_utf8);
 }
@@ -1529,7 +1529,7 @@ extern "C" void ost_rich_import(void *helper, const char *blocks_utf8, const cha
 // of its own (as a draft coming back) and exported as the message's HTML
 // (as it is sent). Qt's GUI parts need an application: an offscreen one is
 // made for the test process when there is none.
-extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8)
+extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8) noexcept
 {
     if (!QGuiApplication::instance()) {
         static int argc = 3;
@@ -1542,7 +1542,7 @@ extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8)
     return dup(documentHtml(&doc));
 }
 
-extern "C" void ost_rich_free(char *s)
+extern "C" void ost_rich_free(char *s) noexcept
 {
     std::free(s);
 }
@@ -1621,7 +1621,7 @@ bool isChip(const QTextCharFormat &f)
 
 // Fill the (plain-text) box with `parts_json`: [{text} | {kind, name, mri,
 // tenantId, w, h}], as one undo step.
-extern "C" void ost_rich_chips_load(void *helper, const char *parts_utf8)
+extern "C" void ost_rich_chips_load(void *helper, const char *parts_utf8) noexcept
 {
     QTextDocument *doc = chipDocument(helper);
     if (!doc)
@@ -1644,7 +1644,7 @@ extern "C" void ost_rich_chips_load(void *helper, const char *parts_utf8)
 
 // Put a chip in place of `from`..`to` (the "@" it came from), with a space
 // after it, and return the position after the space.
-extern "C" int ost_rich_chip_insert(void *helper, int from, int to, const char *chip_utf8)
+extern "C" int ost_rich_chip_insert(void *helper, int from, int to, const char *chip_utf8) noexcept
 {
     QTextDocument *doc = chipDocument(helper);
     if (!doc)
@@ -1665,7 +1665,7 @@ extern "C" int ost_rich_chip_insert(void *helper, int from, int to, const char *
 // The text as Teams stores it: each chip as <route|contact name="…"
 // mri="…" tenantId="…">, paragraphs as "\n"; an object character that
 // isn't a chip (pasted) is left out.
-extern "C" char *ost_rich_chips_raw(void *helper)
+extern "C" char *ost_rich_chips_raw(void *helper) noexcept
 {
     QTextDocument *doc = chipDocument(helper);
     if (!doc)
@@ -1696,7 +1696,7 @@ extern "C" char *ost_rich_chips_raw(void *helper)
 // Where each chip sits, for QML to draw it: JSON [{pos, kind, name, x,
 // base, w, h}] in the box's coordinates (x: the left of its room, base: its
 // line's baseline).
-extern "C" char *ost_rich_chip_boxes(void *helper)
+extern "C" char *ost_rich_chip_boxes(void *helper) noexcept
 {
     QTextDocument *doc = chipDocument(helper);
     if (!doc)

@@ -7,7 +7,7 @@
 #include <QtGui/QImageReader>
 
 // 0 added; 1 not an image; 2 the wrong size; 3 couldn't be written.
-extern "C" int ost_vfx_import_picture(const char *src, const char *dst, const char *thumb)
+extern "C" int ost_vfx_import_picture(const char *src, const char *dst, const char *thumb) noexcept
 {
     QImageReader reader(QString::fromUtf8(src));
     reader.setAutoTransform(true);
@@ -44,7 +44,7 @@ extern "C" int ost_vfx_import_picture(const char *src, const char *dst, const ch
 // canvas and taken as a JPEG at quality 0.5, at the picture's own size
 // (canvas.toDataURL("image/jpeg", 0.5); captured 2026-11-24). 0 written
 // (its size in w and h); 1 not an image; 3 couldn't be written.
-extern "C" int ost_picture_to_jpeg(const char *src, const char *dst, int quality, int *w, int *h)
+extern "C" int ost_picture_to_jpeg(const char *src, const char *dst, int quality, int *w, int *h) noexcept
 {
     QImageReader reader(QString::fromUtf8(src));
     QImage img = reader.read();
@@ -63,7 +63,9 @@ extern "C" int ost_picture_to_jpeg(const char *src, const char *dst, int quality
         }
         img = flat;
     }
-    *w = img.width();
-    *h = img.height();
+    if (w)
+        *w = img.width();
+    if (h)
+        *h = img.height();
     return img.save(QString::fromUtf8(dst), "JPEG", quality) ? 0 : 3;
 }

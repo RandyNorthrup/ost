@@ -106,14 +106,13 @@ impl cxx_qt::Constructor<()> for qobject::WindowTool {
 
 impl qobject::WindowTool {
     fn item(self: Pin<&mut Self>) -> *mut core::ffi::c_void {
-        // SAFETY: only the address is taken; the C++ side treats it as the
-        // QQuickItem it is.
-        unsafe { self.get_unchecked_mut() as *mut Self as *mut core::ffi::c_void }
+        crate::ffi::item_ptr::<_, qobject::QQuickItem>(self)
     }
 
     pub fn exposed(self: Pin<&mut Self>) -> bool {
-        // SAFETY: `self` is the live C++ WindowTool (a QQuickItem); the
-        // call only reads its window, on the Qt thread.
+        // SAFETY: `self.item()` is this live WindowTool as its QQuickItem;
+        // QML calls this on the GUI thread, and native.cpp only reads its
+        // window (null-checked) during the call, keeping no pointer.
         unsafe { ost_item_window_exposed(self.item()) }
     }
 
@@ -121,7 +120,8 @@ impl qobject::WindowTool {
         let Ok(scope) = std::ffi::CString::new(scope.to_string()) else {
             return false;
         };
-        // SAFETY: as above; the scope is a C string valid for the call.
+        // SAFETY: as in exposed; `scope` is NUL-terminated and outlives the
+        // call (native.cpp copies it into a QString).
         unsafe { ost_item_layer_prepare(self.item(), scope.as_ptr(), layer) }
     }
 
@@ -133,7 +133,7 @@ impl qobject::WindowTool {
         right: i32,
         bottom: i32,
     ) {
-        // SAFETY: as above.
+        // SAFETY: as in exposed.
         unsafe { ost_item_layer_place(self.item(), anchors, left, top, right, bottom) }
     }
 }

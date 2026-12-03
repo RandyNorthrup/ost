@@ -141,11 +141,15 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
 }
 
 impl qobject::ClipMask {
-    /// SAFETY: `sink` is the QVideoSink QML passes (or null).
+    /// # Safety
+    /// `sink` is null or a live QObject (QML passes a VideoOutput's
+    /// videoSink; clipmask.cpp qobject_casts it and ignores anything else).
     pub unsafe fn attach(self: Pin<&mut Self>, sink: *mut qobject::QObject) {
-        // SAFETY: only the pointer is taken; C++ treats it as the item.
-        let item =
-            unsafe { self.get_unchecked_mut() as *mut qobject::ClipMask as *mut core::ffi::c_void };
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickPaintedItem>(self);
+        // SAFETY: `item` is this live ClipMask (QML calls on the GUI
+        // thread); clipmask.cpp keys its connection by it, with the item as
+        // the connection's context, so the callbacks below end with the
+        // item; `sink` per this function's contract.
         unsafe { ost_clip_mask_attach(item, sink as *mut core::ffi::c_void) }
     }
 
@@ -182,11 +186,16 @@ impl qobject::ClipMask {
         self.as_mut().update(&QRect::new(0, 0, w.max(1), h.max(1)));
     }
 
-    /// Called by Qt with a valid painter for the duration of the call.
+    /// # Safety
+    /// Called by Qt's scene graph with null or its live QPainter, not used
+    /// by anything else for the duration of the call (the GUI thread is
+    /// blocked while the render thread paints).
     pub unsafe fn paint(self: Pin<&mut Self>, painter: *mut cxx_qt_lib::QPainter) {
+        // SAFETY: the contract above: null or a live, unaliased QPainter.
         let Some(painter) = (unsafe { painter.as_mut() }) else {
             return;
         };
+        // SAFETY: Qt owns the painter and doesn't move it during the call.
         let mut painter = unsafe { Pin::new_unchecked(painter) };
         let mut rgba = vec![0u8; MASK * MASK * 4];
         for (i, m) in self.rust().mask.iter().enumerate() {
@@ -194,6 +203,8 @@ impl qobject::ClipMask {
             rgba[i * 4..i * 4 + 4].copy_from_slice(&[v, v, v, 255]);
         }
         // QImage takes its own copy of the pixels (it frees them itself).
+        // SAFETY: `rgba` holds MASK x MASK RGBA8888 pixels, exactly the
+        // size and format given.
         let image = unsafe {
             QImage::from_raw_bytes(
                 rgba,
@@ -215,29 +226,53 @@ impl qobject::ClipMask {
     }
 }
 
-/// SAFETY (both): called by src/clipmask.cpp on the GUI thread, with the
-/// item passed to ost_clip_mask_attach; the connection dies with the item.
+/// The item a frame callback is for.
+///
+/// # Safety
+/// `p` is the non-null pointer the item gave ost_clip_mask_attach, and the
+/// item is alive: clipmask.cpp's connection has the item as its context,
+/// so it ends with the item and runs on the item's (GUI) thread: queued
+/// when the sink gets a frame on another thread, directly when on the GUI
+/// thread (CameraFeed::show_in, another object). Either way it never runs
+/// inside a call this item made into C++ (attach emits no frame), so no
+/// other `&mut` to the item is live.
 unsafe fn item<'a>(p: *mut core::ffi::c_void) -> Pin<&'a mut qobject::ClipMask> {
+    // SAFETY: the contract above; C++ owns the item and never moves it.
     unsafe { Pin::new_unchecked(&mut *(p as *mut qobject::ClipMask)) }
 }
 
 /// Whether a frame is wanted now (on, and the model free).
+///
+/// # Safety
+/// As for [`item`] (`p` may be null: no).
 #[unsafe(no_mangle)]
-extern "C" fn ost_clip_mask_wants(p: *mut core::ffi::c_void) -> bool {
-    if p.is_null() {
-        return false;
-    }
-    let it = unsafe { item(p) };
-    it.rust().active && !it.rust().busy.load(Ordering::SeqCst)
+unsafe extern "C" fn ost_clip_mask_wants(p: *mut core::ffi::c_void) -> bool {
+    crate::ffi::guard("ost_clip_mask_wants", false, || {
+        if p.is_null() {
+            return false;
+        }
+        // SAFETY: the caller's contract, as for `item`.
+        let it = unsafe { item(p) };
+        it.rust().active && !it.rust().busy.load(Ordering::SeqCst)
+    })
 }
 
 /// A frame shrunk to MASK x MASK RGB.
+///
+/// # Safety
+/// As for [`item`]; `rgb` is null or holds `side` x `side` x 3 readable
+/// bytes for the call.
 #[unsafe(no_mangle)]
-extern "C" fn ost_clip_mask_frame(p: *mut core::ffi::c_void, rgb: *const u8, side: i32) {
-    if p.is_null() || rgb.is_null() || side as usize != MASK {
-        return;
-    }
-    let data = unsafe { std::slice::from_raw_parts(rgb, MASK * MASK * 3) }.to_vec();
-    let mut it = unsafe { item(p) };
-    submit(&mut it.as_mut().rust_mut(), data);
+unsafe extern "C" fn ost_clip_mask_frame(p: *mut core::ffi::c_void, rgb: *const u8, side: i32) {
+    crate::ffi::guard("ost_clip_mask_frame", (), || {
+        if p.is_null() || rgb.is_null() || usize::try_from(side) != Ok(MASK) {
+            return;
+        }
+        // SAFETY: `side` is MASK (checked), so the caller's buffer holds
+        // MASK * MASK * 3 bytes; copied out before returning.
+        let data = unsafe { std::slice::from_raw_parts(rgb, MASK * MASK * 3) }.to_vec();
+        // SAFETY: the caller's contract, as for `item`.
+        let mut it = unsafe { item(p) };
+        submit(&mut it.as_mut().rust_mut(), data);
+    })
 }

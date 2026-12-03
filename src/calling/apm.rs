@@ -14,13 +14,18 @@ struct RawApm {
 unsafe extern "C" {
     fn ost_apm_new(sample_rate: i32) -> *mut RawApm;
     fn ost_apm_set(a: *mut RawApm, echo: bool, noise: bool, noise_level: i32, gain: bool);
-    fn ost_apm_render(a: *mut RawApm, frame: *mut i16) -> i32;
-    fn ost_apm_capture(a: *mut RawApm, frame: *mut i16, delay_ms: i32) -> i32;
+    fn ost_apm_render(a: *mut RawApm, frame: *mut i16, len: usize) -> i32;
+    fn ost_apm_capture(a: *mut RawApm, frame: *mut i16, len: usize, delay_ms: i32) -> i32;
     fn ost_apm_free(a: *mut RawApm);
 }
 
 /// Samples in one 10 ms frame at 48 kHz.
 pub const CHUNK: usize = 480;
+
+/// The rate the C++ side is configured with (ost_apm_new); its frames are
+/// RATE / 100 mono samples, which every buffer handed over must hold.
+const RATE: i32 = 48_000;
+const _: () = assert!(CHUNK == RATE as usize / 100);
 
 /// Noise suppression strength (Teams' Auto / High / Low; Off disables it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,15 +40,17 @@ pub struct Processor {
     raw: *mut RawApm,
 }
 
-// SAFETY: WebRTC's AudioProcessing is built for the render and capture
-// sides to run on different threads; every call here also goes through
-// the Mutex in [`Shared`].
+// SAFETY: the module is plain heap state with no tie to the thread that
+// made it (no thread-locals, no event loop), so it may move between
+// threads; every call takes `&mut self`, so only one thread uses it at a
+// time (calls share it through the Mutex in [`Shared`]). Not Sync.
 unsafe impl Send for Processor {}
 
 impl Processor {
     pub fn new() -> Option<Self> {
-        // SAFETY: a plain constructor; null on failure.
-        let raw = unsafe { ost_apm_new(48_000) };
+        // SAFETY: takes an integer; returns an owned module or null (on
+        // failure, and on out of memory: apm.cpp lets no exception out).
+        let raw = unsafe { ost_apm_new(RATE) };
         (!raw.is_null()).then_some(Processor { raw })
     }
 
@@ -53,7 +60,8 @@ impl Processor {
             NoiseLevel::Low => (true, 1),
             NoiseLevel::High => (true, 2),
         };
-        // SAFETY: `raw` is live until Drop.
+        // SAFETY: `raw` is non-null (checked in new) and live until Drop;
+        // `&mut self` keeps every other call out meanwhile.
         unsafe { ost_apm_set(self.raw, echo, on, level, gain) }
     }
 
@@ -61,8 +69,10 @@ impl Processor {
     /// fed, the rest is dropped from the reference).
     pub fn render(&mut self, frame: &mut [i16]) {
         for chunk in frame.as_chunks_mut::<CHUNK>().0 {
-            // SAFETY: a 480-sample buffer, as configured.
-            unsafe { ost_apm_render(self.raw, chunk.as_mut_ptr()) };
+            // SAFETY: `raw` as in configure; `chunk` is CHUNK = RATE / 100
+            // live samples, the frame size apm.cpp reads and writes in place
+            // (it refuses any other `len`).
+            unsafe { ost_apm_render(self.raw, chunk.as_mut_ptr(), chunk.len()) };
         }
     }
 
@@ -70,15 +80,16 @@ impl Processor {
     /// long played audio takes to come back into the microphone.
     pub fn capture(&mut self, frame: &mut [i16], delay_ms: i32) {
         for chunk in frame.as_chunks_mut::<CHUNK>().0 {
-            // SAFETY: as above.
-            unsafe { ost_apm_capture(self.raw, chunk.as_mut_ptr(), delay_ms) };
+            // SAFETY: as in render.
+            unsafe { ost_apm_capture(self.raw, chunk.as_mut_ptr(), chunk.len(), delay_ms) };
         }
     }
 }
 
 impl Drop for Processor {
     fn drop(&mut self) {
-        // SAFETY: freed once.
+        // SAFETY: `raw` is the module new() returned, freed only here (Drop
+        // runs once) and not used after.
         unsafe { ost_apm_free(self.raw) }
     }
 }
@@ -232,6 +243,31 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// apm.cpp reads and writes exactly one configured frame, and refuses
+    /// a buffer of any other length instead of running past it.
+    #[test]
+    fn a_frame_of_another_length_is_refused() {
+        let p = Processor::new().expect("apm");
+        let mut frame = vec![0i16; CHUNK + 1];
+        for len in [0, CHUNK - 1, CHUNK + 1] {
+            // SAFETY: `p.raw` is live; `frame` holds CHUNK + 1 samples, at
+            // least `len`.
+            let (r, c) = unsafe {
+                (
+                    ost_apm_render(p.raw, frame.as_mut_ptr(), len),
+                    ost_apm_capture(p.raw, frame.as_mut_ptr(), len, 0),
+                )
+            };
+            assert_eq!((r, c), (-1, -1), "{len}");
+        }
+        // SAFETY: as above, one whole frame.
+        let r = unsafe { ost_apm_render(p.raw, frame.as_mut_ptr(), CHUNK) };
+        assert_eq!(r, 0);
+        // SAFETY: a null module is refused, not dereferenced.
+        let r = unsafe { ost_apm_render(std::ptr::null_mut(), frame.as_mut_ptr(), CHUNK) };
+        assert_eq!(r, -1);
+    }
 
     /// A tone played and picked up again is cancelled from the microphone
     /// once the echo canceller has converged.

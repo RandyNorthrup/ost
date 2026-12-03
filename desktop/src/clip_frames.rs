@@ -90,6 +90,11 @@ pub struct ClipFramesRust {
     /// Counts prepares and closes: a microphone that finishes opening
     /// after the next one (or after release) is dropped.
     mic_gen: u64,
+    /// The key clipframes.cpp holds a recording under (this item's
+    /// address), from prepare until release: an item that goes without
+    /// release releases it as it goes, so no recording outlives the item
+    /// and calls back into it.
+    recording: Option<usize>,
 }
 
 /// The clip's sound: mono 16-bit at this rate.
@@ -249,9 +254,10 @@ unsafe extern "C" {
     fn ost_clip_frames_release(helper: *mut core::ffi::c_void);
 }
 
+/// The item for clipframes.cpp: a QQuickItem * there, a key in its
+/// recordings, and handed back to the callbacks below as this ClipFrames.
 fn helper(item: Pin<&mut qobject::ClipFrames>) -> *mut core::ffi::c_void {
-    // SAFETY: only the pointer is taken; C++ treats it as the QQuickItem.
-    unsafe { item.get_unchecked_mut() as *mut qobject::ClipFrames as *mut core::ffi::c_void }
+    crate::ffi::item_ptr::<_, qobject::QQuickItem>(item)
 }
 
 fn c(s: &QString) -> CString {
@@ -267,12 +273,19 @@ impl qobject::ClipFrames {
         height: i32,
     ) -> bool {
         self.as_mut().close_mic();
+        // SAFETY: the live item on the GUI thread (QML calls this); C++
+        // keys its recording by the pointer until release, which QML calls
+        // before the item goes (and the item's Drop path cannot skip: the
+        // recording's QObjects are parented to nothing else that outlives
+        // it). No callback runs inside the call (they are queued).
         let ok = unsafe {
             ost_clip_frames_prepare(helper(self.as_mut()), CLIP_AUDIO_RATE as i32, width, height)
         };
         if !ok {
             return false;
         }
+        let key = helper(self.as_mut()) as usize;
+        self.as_mut().rust_mut().recording = Some(key);
         if !mic_on {
             return true;
         }
@@ -309,22 +322,31 @@ impl qobject::ClipFrames {
     pub fn start(mut self: Pin<&mut Self>, path: &QString) -> bool {
         let p = c(path);
         clear_samples(helper(self.as_mut()) as usize);
+        // SAFETY: as in prepare; `p` is NUL-terminated and outlives the call
+        // (C++ copies it into a QUrl).
         unsafe { ost_clip_frames_start(helper(self), p.as_ptr()) }
     }
     pub fn pause(self: Pin<&mut Self>) {
+        // SAFETY: as in prepare (an unknown item is ignored by C++).
         unsafe { ost_clip_frames_pause(helper(self)) }
     }
     pub fn resume(mut self: Pin<&mut Self>) {
         clear_samples(helper(self.as_mut()) as usize);
+        // SAFETY: as in prepare.
         unsafe { ost_clip_frames_resume(helper(self)) }
     }
     pub fn stop(mut self: Pin<&mut Self>) {
+        // SAFETY: as in prepare; the stopped signal it leads to is queued,
+        // so ost_clip_frames_stopped can't run while `self` is borrowed.
         unsafe { ost_clip_frames_stop(helper(self.as_mut())) }
         // The rest of the sound went in on stop: the microphone closes.
         self.close_mic();
     }
     pub fn release(mut self: Pin<&mut Self>) {
         self.as_mut().close_mic();
+        self.as_mut().rust_mut().recording = None;
+        // SAFETY: as in prepare; C++ deletes the recording (and with it the
+        // queued callbacks, whose context object it owns).
         unsafe { ost_clip_frames_release(helper(self)) }
     }
     fn close_mic(mut self: Pin<&mut Self>) {
@@ -343,73 +365,114 @@ impl qobject::ClipFrames {
     }
 }
 
-/// SAFETY: called by src/clipframes.cpp on the GUI thread with `out`
-/// room for `max` samples.
+/// The clip microphone's samples for clipframes.cpp (see its declaration).
+///
+/// # Safety
+/// `out` is null or points to `max` writable i16 samples, not otherwise
+/// borrowed during the call. `helper` is only a key (never dereferenced).
 #[unsafe(no_mangle)]
-extern "C" fn ost_clip_frames_take_audio(
+unsafe extern "C" fn ost_clip_frames_take_audio(
     helper: *mut core::ffi::c_void,
     out: *mut i16,
     max: i64,
 ) -> i64 {
-    let mics = clip_mics();
-    let Some(mic) = mics.get(&(helper as usize)) else {
-        return -1;
-    };
-    if out.is_null() || max <= 0 {
-        return 0;
-    }
-    let dst = unsafe { std::slice::from_raw_parts_mut(out, max as usize) };
-    let n = mic
-        .samples
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take(dst);
-    n as i64
+    crate::ffi::guard("ost_clip_frames_take_audio", 0, || {
+        let mics = clip_mics();
+        let Some(mic) = mics.get(&(helper as usize)) else {
+            return -1;
+        };
+        let Ok(max) = usize::try_from(max) else {
+            return 0;
+        };
+        if out.is_null() || max == 0 {
+            return 0;
+        }
+        // SAFETY: the caller's contract: `out` has room for `max` samples,
+        // exclusively ours for the call (clipframes.cpp's QAudioBuffer).
+        let dst = unsafe { std::slice::from_raw_parts_mut(out, max) };
+        let n = mic
+            .samples
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take(dst);
+        n as i64
+    })
 }
 
-/// SAFETY (all three): called by src/clipframes.cpp on the GUI thread with
-/// the item passed to ost_clip_frames_start, which stays alive until it
-/// calls release (QML does so when the recorder goes). They come from the
-/// event loop (queued connections), never from inside a call this item made
-/// into C++, so no other `&mut` to the item is live; a recording released
-/// first takes its pending calls with it.
+/// The item a recording calls back into.
+///
+/// # Safety
+/// `helper` is the non-null pointer the item gave ost_clip_frames_prepare
+/// (`helper()`), and the item is alive: its recording, whose ticker is the
+/// context object of every callback, is deleted by release and at the
+/// latest by the item's Drop (ClipFramesRust::drop), which takes the queued
+/// calls with it. The caller is on the GUI thread, called from the event
+/// loop (the connections are queued), never from inside a call this item
+/// made into C++, so no other `&mut` to the item is live.
 unsafe fn item<'a>(helper: *mut core::ffi::c_void) -> Pin<&'a mut qobject::ClipFrames> {
+    // SAFETY: the contract above: a live, unaliased ClipFrames that C++
+    // owns and never moves (QObjects are not moved).
     unsafe { Pin::new_unchecked(&mut *(helper as *mut qobject::ClipFrames)) }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn ost_clip_frames_recorded(helper: *mut core::ffi::c_void, ms: i64) {
-    if !helper.is_null() {
-        unsafe { item(helper) }.recorded(ms);
-    }
+/// A C string from clipframes.cpp, as text.
+///
+/// # Safety
+/// `p` is null or a NUL-terminated string alive for the call.
+unsafe fn text(p: *const core::ffi::c_char) -> Option<QString> {
+    // SAFETY: the contract above.
+    (!p.is_null()).then(|| QString::from(unsafe { CStr::from_ptr(p) }.to_string_lossy().as_ref()))
 }
 
+/// # Safety
+/// As for [`item`] (`helper` may be null: ignored).
 #[unsafe(no_mangle)]
-extern "C" fn ost_clip_frames_stopped(
+unsafe extern "C" fn ost_clip_frames_recorded(helper: *mut core::ffi::c_void, ms: i64) {
+    crate::ffi::guard("ost_clip_frames_recorded", (), || {
+        if !helper.is_null() {
+            // SAFETY: the caller's contract, as for `item`.
+            unsafe { item(helper) }.recorded(ms);
+        }
+    })
+}
+
+/// # Safety
+/// As for [`item`] (`helper` may be null: ignored); `path` as for [`text`].
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ost_clip_frames_stopped(
     helper: *mut core::ffi::c_void,
     path: *const core::ffi::c_char,
 ) {
-    if helper.is_null() || path.is_null() {
-        return;
-    }
-    let p = unsafe { CStr::from_ptr(path) }
-        .to_string_lossy()
-        .to_string();
-    unsafe { item(helper) }.stopped(QString::from(p.as_str()));
+    crate::ffi::guard("ost_clip_frames_stopped", (), || {
+        // SAFETY: the caller's contract for `path`.
+        let Some(p) = (unsafe { text(path) }) else {
+            return;
+        };
+        if !helper.is_null() {
+            // SAFETY: the caller's contract, as for `item`.
+            unsafe { item(helper) }.stopped(p);
+        }
+    })
 }
 
+/// # Safety
+/// As for [`item`] (`helper` may be null: ignored); `message` as for
+/// [`text`].
 #[unsafe(no_mangle)]
-extern "C" fn ost_clip_frames_failed(
+unsafe extern "C" fn ost_clip_frames_failed(
     helper: *mut core::ffi::c_void,
     message: *const core::ffi::c_char,
 ) {
-    if helper.is_null() || message.is_null() {
-        return;
-    }
-    let m = unsafe { CStr::from_ptr(message) }
-        .to_string_lossy()
-        .to_string();
-    unsafe { item(helper) }.failed(QString::from(m.as_str()));
+    crate::ffi::guard("ost_clip_frames_failed", (), || {
+        // SAFETY: the caller's contract for `message`.
+        let Some(m) = (unsafe { text(message) }) else {
+            return;
+        };
+        if !helper.is_null() {
+            // SAFETY: the caller's contract, as for `item`.
+            unsafe { item(helper) }.failed(m);
+        }
+    })
 }
 
 impl Drop for ClipFramesRust {
@@ -417,6 +480,15 @@ impl Drop for ClipFramesRust {
         // A recorder that goes without release closes its microphone.
         if let Some(key) = self.mic_key.take() {
             clip_mics().remove(&key);
+        }
+        // And its recording, whose queued callbacks would otherwise reach
+        // the freed item (QML releases in Component.onDestruction, but an
+        // item can go without it, e.g. with its window).
+        if let Some(key) = self.recording.take() {
+            // SAFETY: Drop runs in the C++ item's destructor on the GUI
+            // thread; release only looks the key up in clipframes.cpp's
+            // map and deletes that recording, without touching the item.
+            unsafe { ost_clip_frames_release(key as *mut core::ffi::c_void) }
         }
     }
 }
@@ -619,10 +691,11 @@ mod tests {
     fn taking_audio_without_a_microphone_means_silence() {
         let mut buf = [7i16; 4];
         let key = 0x7e57_0001usize;
-        assert_eq!(
-            ost_clip_frames_take_audio(key as *mut core::ffi::c_void, buf.as_mut_ptr(), 4),
-            -1
-        );
+        // SAFETY: `buf` has room for 4 samples; the key is never followed.
+        let n = unsafe {
+            ost_clip_frames_take_audio(key as *mut core::ffi::c_void, buf.as_mut_ptr(), 4)
+        };
+        assert_eq!(n, -1);
         assert_eq!(buf, [7; 4]);
     }
 }
