@@ -185,6 +185,66 @@ The behaviour harnesses gave the same results before and after:
 - `--post-view-test`: the post view and its pop-out.
 - `--search-test=ost te`: the same suggestions. Only the service's order of two files differed.
 - `--search-steps=focus|type:perf|enter|esc`: the same states.
+### Rerun after TASK-0491, TASK-0492 and TASK-0505: start-up, memory and idle CPU (2026-12-03, evening)
+
+**Builds and runs:**
+- **Before** is main `294dd1b9`, which already has #171, #185, #189 and #190.
+- **After** is #203.
+- Both are release + `test-harness` builds.
+- They ran on linuxlt, profile `spatest` (ost-test1), with linuxlt's build lock held for the start-up and RAM batches.
+- **Start-up:** the two builds alternated run by run, 5 runs each.
+- **RAM after 20 chats:** 5 runs each.
+- **Idle:** 5 runs each, from the first pass (below). The two builds idled side by side; an idle app's own CPU and RAM aren't changed by another idle app.
+- **The first pass** used an earlier build of #203 that still made the sign-in view (with its web view) at start, alternating with the same main. Its idle rows are in the table; the final build only makes less at start. The rest of that pass agrees with the table: cold 8.05 s → 2.18 s, warm 15.4 s → 1.70 s, 20 chats 1206 → 1040 MB.
+- **The final build's own idle runs were dropped:** they ran during its start-up batch, and the batch's other ost-test1 instances sent it pushes.
+
+**Teams desktop:** 26334 on testpc1, the same day.
+- Startup ran at 19–75% CPU, because WSL builds were running.
+- Idle was measured in two passes.
+- Every Teams cell is loaded (†).
+
+**Raw runs:** `docs/perf/results/2026-12-03-evening/`.
+
+| Metric | OST before | OST after | Teams desktop | Winner |
+|---|---|---|---|---|
+| `startup_cold_chatlist` | 8.24 s (11.52 s) n=5 | 1.99 s (2.04 s) n=5 | 6.11 s (8.67 s) n=5 † | OST |
+| `startup_cold_interactive` | 8.27 s (11.59 s) n=5 | 2.06 s (2.11 s) n=5 | 7.06 s (9.84 s) n=5 † | OST |
+| `startup_warm_chatlist` | 12.88 s (18.09 s) n=5 | 1.56 s (1.60 s) n=5 | 8.19 s (14.58 s) n=5 † | OST |
+| `startup_warm_interactive` | 12.93 s (18.16 s) n=5 | 1.62 s (1.66 s) n=5 | 9.21 s (15.49 s) n=5 † | OST |
+| `qml_ready (cold)` | 4.21 s (4.24 s) n=5 | 1.57 s (1.64 s) n=5 | – | – |
+| `first_frame (cold)` | 4.55 s (4.58 s) n=5 | 1.86 s (1.92 s) n=5 | – | – |
+| `qml_ready (warm)` | 3.62 s (3.69 s) n=5 | 1.23 s (1.25 s) n=5 | – | – |
+| `first_frame (warm)` | 3.88 s (3.96 s) n=5 | 1.45 s (1.47 s) n=5 | – | – |
+| `idle_ram_mb` | 889 MB (1140 MB) n=5 | 667 MB (683 MB) n=5 | 232 MB (759 MB) n=10 † | Teams desktop |
+| `ram_20chats_mb` | 1206 MB (1269 MB) n=5 | 1081 MB (1096 MB) n=5 | 1139 MB (1243 MB) n=5 † (baseline) | OST |
+| `idle_cpu_pct` | 1.24% (2.06%) n=5 | 0.13% (0.42%) n=5 | 2.20% (10.93%) n=10 † | OST |
+
+Loads (linuxlt 1-minute load average): before cold 0.2–0.3, warm 0.2–0.6, 20 chats 0.3–0.9, idle 0.1–7.1; after cold 0.2–0.4, warm 0.1–0.4, 20 chats 0.1–0.5, idle 0.2–6.2.
+
+How the numbers moved, and why:
+- **Start-up: from 8.2 s (cold) and 12.9 s (warm) to the chat list, down to 2.0 s and 1.6 s.** Teams desktop takes 6.1 s and 8.2 s.
+  - **Main.qml is made in 1.6 s instead of 4.2 s** (`qml_ready`, cold), which meets TASK-0491's 3 s goal. The qmlprofiler of main showed creation of views nobody sees at start: SettingsView (236 ms), CalendarView and its MeetingForm (209 ms), the two PostThreads (184 ms), the call window (112 ms), the sign-in web view (90 ms), NewChat, ManageTeam, ManageChannel and the Store; and in every conversation view, 14 message popups and 4 attach pickers. They are now made on first use (`LazyView` in Main.qml, `<name>Now()` in MessageHost and CloudAttach). The call and pre-join windows and Calendar are made in the background 3 s after the chat list is in, so a call, a join and Calendar still open at once.
+  - **The chat list shows right after the first frame** (0.1 s later). The list kept from the last run (`chat-list.json`, the same account only) shows until the service's list replaces it, as Teams shows its cached list. Before, the list came 3–14 s after the first frame: 13 conversation pages, then about 30 group-chat member reads, 4 at a time (60 `threads/…` requests in a warm run, about 5 s; the after build made none). Those members and their names are now kept by roster version (`chat-names.json`), so a start whose rosters haven't changed makes none of those reads.
+  - **"Interactive" equals "chat list" for OST** because no chat is open at start in these runs (`open_at_start 0`). For Teams, it includes the chat it reopens.
+- **Idle CPU:**
+  - **Most of OST's old idle number was the benchmark itself.** PerfTest's 10 ms wait poll ran for the whole 10-minute idle measurement, 100 wake-ups a second plus the JS garbage collection they caused. Its pauses are now one-shot timers.
+  - **The app's own idle cost was the account hub,** which re-read and re-parsed every account's files every 5 s (about 40 ms of GUI thread each time, with other accounts on the device). The account list did the same every 10 s. Both now read only when those files change.
+  - **What's left at idle:** Calendar's 30 s clock, presence and chat pushes, and QtWebEngine's helpers.
+- **Idle RAM and RAM after 20 chats:**
+  - The baseline's 2.5 GB was gone before this work: #189 and #190 had made menus, pickers and secondary conversations lazy and closed leaks.
+  - The views and popups made on first use, and the media players now made on their first sound (a media player opens the media backend and its file when it's made), take the rest off the start.
+  - On linuxlt, ost-desktop's heap at idle is mostly QML objects and decoded pictures (heaptrack: 278 MB and 114 MB at 150 s, before).
+- **Idle RAM: still a loss on this metric, and why.** Teams desktop's idle number is its private working set, and Windows trims that. Over the two idle passes it swung between 130 and 760 MB (median 232 MB) while its private bytes, the memory it holds, stayed at 1.2–1.3 GB. Windows and Teams trim an idle app's working set (testpc1's WSL held 12 GB). OST's number is PSS (resident memory). Linux doesn't trim a running app's resident set, so the two aren't the same kind of number:
+  - Against Teams' untrimmed working set (630–760 MB in pass 2) and the baseline's 734 MB, OST's 667 MB is about level.
+  - Against what Teams holds (private bytes, 1.2–1.3 GB), OST's anonymous memory (about 430 MB in ost-desktop, plus about 60 MB in its QtWebEngine helpers) is under half.
+  - Getting under a trimmed 230 MB would take OST paging its own heap out. That isn't a saving, so it isn't done. TASK-0492's first criterion stays open until the metric compares like with like (private memory on both sides).
+  - The sample now logs Teams' private bytes too.
+- **Teams' RAM after 20 chats wasn't re-measured.** `teams_cdp.mjs open20` opened only 18 of ost-test1's chats with messages: most rows in the list now show no message nodes in Teams. The cell uses the baseline's 1139 MB (the same Teams version).
+
+What the harness does differently now (see `tools/perf/README.md`):
+- A benchmark run (only `--perf-*` flags) doesn't make the harness's ~400 timers. A release build has none of them.
+- PERF `chatlist` counts the kept list's rows once they're drawn.
+- PERF `lazy_made` lists the views made on first use that exist at that moment: `[]` in every run after the change.
 
 ## Where OST wins
 
@@ -199,15 +259,20 @@ The behaviour harnesses gave the same results before and after:
 
 Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on …", TASK-0491 to TASK-0499). Request timings come from `RUST_LOG=…,ost_net=debug`. `tools/perf/explain.py <run log>` lists each measurement's requests, slowest first.
 
-### 1. Startup: 30 s to the chat list, against Teams' 5–10 s (cold and warm) (TASK-0491)
+### 1. Startup: 30 s to the chat list, against Teams' 5–10 s (cold and warm) (TASK-0491): now won
+
+**Now 2.0 s cold and 1.6 s warm, against Teams desktop's 6.1 s and 8.2 s.** See the rerun above for the before and after. The baseline's analysis follows.
 
 - **Most of the start is creating Main.qml.** It takes 19.7 s on a quiet machine (`qml_ready`, median of 5) and 30–60 s on a loaded one.
 - **The profile is all QML object creation.** `perf record` of a start (2026-12-03, release build) puts 53% of CPU in `libQt6Qml` (`QQmlObjectCreator::createInstance`, `setupBindings`, `setPropertyBinding`, and the V4 interpreter), 10% in QtCore and 6% in QtQuick. OST's own Rust code takes 0.6%.
 - **Main.qml builds the whole app up front.** It is 24,361 lines with 712 top-level objects, 438 of them Timers, mostly the harness's. Every dialog, view and test timer is created at start, not when first used. During start, FunPicker already fetches a remote GIF (`perfect.gif` errors in the log), and about 19 QtWebEngine renderer processes are running before the chat list shows.
 - **The baseline then needed about 10 more seconds for the chat list,** with 156 requests logged before it showed. #171 (TASK-0455, merged after this baseline) targets that part, and these rows need a rerun.
 - **Cold and warm starts take the same time.** OST's start is CPU-bound in QML, not bound by disk or network.
+- **The QML is compiled ahead of time.** qt-build-utils runs qmlcachegen on every .qml file (bytecode, plus C++ for the functions it can type), and the app loads Main.qml from the module's resource path, where those compiled units are found. Only the `.mjs` modules are compiled at run time, and they're cached on disk after the first start.
 
 ### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492)
+
+**Now 667 MB at idle and 1081 MB after 20 chats.** See the rerun above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
 
 - Ten minutes idle, the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB of it anonymous memory (`/proc/<pid>/smaps_rollup`).
 - The 19 QtWebEngine children add 9–14 MB each.

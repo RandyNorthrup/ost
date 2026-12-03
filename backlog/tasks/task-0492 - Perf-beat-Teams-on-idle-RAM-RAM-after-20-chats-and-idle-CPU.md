@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T20:06:00Z'
+updated_date: '2026-12-03T21:02:00Z'
 labels:
   - perf
 dependencies: []
@@ -24,7 +24,7 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 <!-- AC:BEGIN -->
 - [ ] #1 idle_ram_mb median below Teams desktop's on the same day's scoreboard
 - [ ] #2 ram_20chats_mb median below Teams desktop's
-- [ ] #3 idle_cpu_pct median at or below Teams desktop's
+- [x] #3 idle_cpu_pct median at or below Teams desktop's
 <!-- AC:END -->
 
 ## Implementation Plan
