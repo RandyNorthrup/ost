@@ -454,9 +454,12 @@ Window {
             border.color: theme.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
             // Teams shows four pills and puts the fifth under "+1"
             // (Transcript or Mentions, whichever isn't chosen).
+            // (Custom summary asks Copilot: not offered while the
+            // organization's policy turns Copilot off.)
+            readonly property bool copilotAllowed: { try { return JSON.parse(backend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
             readonly property var all: [
                 { k: "Notes", t: qsTr("Notes") }, { k: "AINotes", t: qsTr("AI summary") }, { k: "CustomSummary", t: qsTr("Custom summary"), isNew: true },
-                { k: "Transcript", t: qsTr("Transcript") }, { k: "Mentions", t: qsTr("Mentions") }]
+                { k: "Transcript", t: qsTr("Transcript") }, { k: "Mentions", t: qsTr("Mentions") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)
             // Teams: Transcript fourth when opened on it (the transcript
             // chip), otherwise Mentions; the other under "+1".
             property string fourth: win.startTab === "transcript" ? "Transcript" : "Mentions"
