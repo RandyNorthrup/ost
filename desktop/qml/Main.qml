@@ -1289,28 +1289,40 @@ Window {
     function outputNamed(name) {
         return ringDevices.audioOutputs.find(d => d.description === name || d.id == name) || null
     }
-    MediaPlayer {
-        id: ringer
-        source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
-        loops: MediaPlayer.Infinite
-        audioOutput: AudioOutput { device: window.outputNamed(backend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
-        onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
-        onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
-    }
-    MediaPlayer {
-        id: secondRinger
-        source: ringer.source
-        loops: MediaPlayer.Infinite
-        readonly property var device: window.outputNamed(backend.setting("secondaryRinger"))
-        audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
+    // The ringers, made the first time a call rings (TASK-0505: a media
+    // player opens its file and the media backend when it's made).
+    Loader {
+        id: ringers
+        active: false
+        sourceComponent: Component {
+            QtObject {
+                readonly property MediaPlayer ringer: MediaPlayer {
+                    id: ringer
+                    source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
+                    loops: MediaPlayer.Infinite
+                    audioOutput: AudioOutput { device: window.outputNamed(backend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
+                    onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
+                    onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
+                }
+                readonly property MediaPlayer secondRinger: MediaPlayer {
+                    id: secondRinger
+                    source: ringer.source
+                    loops: MediaPlayer.Infinite
+                    readonly property var device: window.outputNamed(backend.setting("secondaryRinger"))
+                    audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
+                }
+            }
+        }
     }
     Connections {
         target: backend
         function onRingerOnChanged() {
             if (backend.ringerOn) {
-                ringer.play()
-                if (secondRinger.device) secondRinger.play()
-            } else { ringer.stop(); secondRinger.stop() }
+                ringers.active = true
+                const r = ringers.item
+                r.ringer.play()
+                if (r.secondRinger.device) r.secondRinger.play()
+            } else if (ringers.item) { ringers.item.ringer.stop(); ringers.item.secondRinger.stop() }
         }
     }
     // The incoming call is a banner while it rings.

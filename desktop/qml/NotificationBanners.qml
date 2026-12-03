@@ -92,6 +92,8 @@ Window {
         regenerate(t.id)
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
+            soundLoader.active = true
+            const sound = soundLoader.item
             sound.stop()
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
             sound.play()
@@ -183,11 +185,18 @@ Window {
         }
     }
 
-    MediaPlayer {
-        id: sound
-        audioOutput: AudioOutput { device: root.speaker }
-        onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
-        onPlayingChanged: if (playing) console.info("BANNER sound", source)
+    // (Made for the first sound: a media player starts the media backend
+    // when it's made; TASK-0505.)
+    Loader {
+        id: soundLoader
+        active: false
+        sourceComponent: Component {
+            MediaPlayer {
+                audioOutput: AudioOutput { device: root.speaker }
+                onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
+                onPlayingChanged: if (playing) console.info("BANNER sound", source)
+            }
+        }
     }
     /// The speaker chosen in Settings ▸ Devices (Teams plays notification
     /// sounds there), else the default.
