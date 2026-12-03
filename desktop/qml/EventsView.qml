@@ -301,7 +301,7 @@ Rectangle {
             const recs = v.recordings || []
             if (!hlSel) hlSel = v.active ? hlFileFromActive(v.active) : null
             // Once per visit (Teams' ref): a failed draft doesn't pick again.
-            if (!v.active && recs.length && !hlGenerating && !hlBusy && ev.state !== "Draft" && !hlAutoPicked) { hlAutoPicked = true; hlSelectFile(hlFileFromRec(recs[0])) }
+            if (!v.active && recs.length && !hlGenerating && !hlBusy && ev.state !== "Draft" && !hlAutoPicked && root.aiAllowed) { hlAutoPicked = true; hlSelectFile(hlFileFromRec(recs[0])) }
             hlPoll.running = hlStatus === "Scheduled" || hlStatus === "InProgress"
         })
     }
@@ -337,7 +337,11 @@ Rectangle {
             if (current === ev && !hlGenerating) loadHighlights()
         })
     }
+    /// AI highlights are an AI feature: not while the organization's policy
+    /// turns Copilot and AI off (TASK-0501).
+    readonly property bool aiAllowed: { try { return JSON.parse(backend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
     function generateHighlights(rec) {
+        if (!root.aiAllowed) { hlError = qsTr("AI features are turned off by your organization."); return }
         if (!hl || !hl.loop || !rec) return
         hlGenerating = true; hlError = ""
         const ev = current

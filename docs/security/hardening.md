@@ -76,7 +76,7 @@ warning, then exits.
 | `teamsRooms` | `false` | No Teams Rooms proximity: no Bluetooth scan for nearby rooms, no room remote, no automatic room-audio selection. | *local* `pushToRoomAudio` (off) |
 | `allowedApps` | list of app IDs | Only these apps run (besides Teams' core apps: Chat, Teams, Calendar, Calling, Files…). | |
 | `blockedApps` | list of app IDs | These apps don't run: they're left out of the app bar, conversations' tabs and the compose box's apps, can't be added, get no context or tokens from OST, don't unfurl links, and their cards' bots get no requests. | |
-| `copilot` | `false` | No Copilot or other AI feature: the Copilot app, Write with Copilot, meeting and channel Copilot, a recap's Custom summary, AI interpretation and OneDrive's Ask a question. | *account* `userPersonalSettings.messagingSettings.shouldShowMetaOSCopilotApp` (off) |
+| `copilot` | `false` | No Copilot or other AI feature: the Copilot app, Write with Copilot, meeting and channel Copilot, a recap's Custom summary, audio recaps, events' AI highlights, Rename's suggested names, Channel Agent, AI interpretation and OneDrive's Ask a question. | *account* `userPersonalSettings.messagingSettings.shouldShowMetaOSCopilotApp` (off) |
 | `connectedExperiences` | `true` / `false` | Optional connected experiences. Off: no GIF search, GIFs in messages aren't loaded from Giphy, no link previews. | *account* `controllerConnectedServicesEnabled` |
 | `maxLogLevel` | `error`, `warn`, `info`, `debug`, `trace` | The most detail OST logs, in its log file and on stderr, whatever `RUST_LOG` says. | |
 | `extendedDiagnostics` | `true` / `false` | Settings ▸ Privacy ▸ Extended diagnostics data. | *local* `shouldPersistLogsIntoIDB` |

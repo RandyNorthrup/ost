@@ -291,6 +291,12 @@ pub(crate) async fn run_op_with(
     wait: std::time::Duration,
     mut seen: impl FnMut(&Value) -> bool,
 ) -> Result<()> {
+    // AI over the meeting's content (audio recaps, event highlights): not
+    // while the organization's policy turns Copilot and AI features off.
+    anyhow::ensure!(
+        crate::policy::current().copilot_allowed(),
+        "AI features are turned off by your organization"
+    );
     let token =
         crate::auth::oauth::access_token_for("https://augloop.office.com/v2/.default").await?;
     let mut req = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
