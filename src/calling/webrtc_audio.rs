@@ -3767,7 +3767,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn only_signed_answers_to_our_checks_name_a_path() {
         let pending = PendingChecks::default();
-        let pwd = "F8gUHddBXyfqYtixpZlIvgWH";
+        let pwd = &format!("{:016x}", random_u64());
+        let guess = format!("{:016x}", random_u64());
         let addr: SocketAddr = "192.0.2.7:5000".parse().unwrap();
         let ours = ice::generate_transaction_id();
         pending.sent(ours);
@@ -3780,7 +3781,7 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         ));
         // ... nor the peer's password (or leaves MESSAGE-INTEGRITY out).
         assert!(!pending.answered(
-            &ice::build_binding_response(&ours, addr, Some(b"guess")),
+            &ice::build_binding_response(&ours, addr, Some(guess.as_bytes())),
             pwd
         ));
         assert!(!pending.answered(&ice::build_binding_response(&ours, addr, None), pwd));
