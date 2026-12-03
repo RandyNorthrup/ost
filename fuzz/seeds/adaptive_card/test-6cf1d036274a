@@ -1,0 +1,1 @@
+{"type": "Action.Submit", "data": {"a": 1, "msteams": {"type": "messageBack", "text": "do", "displayText": "Doing it", "value": "{\"a\":0,\"b\":2}"}}}

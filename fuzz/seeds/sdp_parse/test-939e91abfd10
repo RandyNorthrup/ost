@@ -1,0 +1,6 @@
+m=video 9 RTP/SAVP 107
+c=IN IP4 1.2.3.4
+a=mid:5
+a=recvonly
+a=rtpmap:107 H264/90000
+a=fmtp:107 packetization-mode=1

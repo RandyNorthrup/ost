@@ -1,0 +1,6 @@
+<p>OST TEST 68 code block:</p>
+<p></p>
+<p itemtype="http://schema.skype.com/CodeBlockEditor" id="x_codeBlockEditor-1b8c">
+&nbsp;</p>
+<pre class="language-plaintext" itemid="codeBlockEditor-1b8c"><code>let x = 1;
+let y = x &lt; 2;</code></pre>

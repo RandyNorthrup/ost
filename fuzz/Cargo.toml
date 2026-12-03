@@ -1,0 +1,167 @@
+# libFuzzer targets (cargo-fuzz) for OST's parsers of network and peer
+# input; see docs/fuzzing.md. A workspace of its own, so normal builds, CI's
+# clippy and cargo deny never see it, and it needs nightly Rust only here.
+[package]
+name = "ost-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[features]
+# The H.264 depacketizer the desktop uses lives behind teams-cli's video
+# feature (camera and codec libraries; see the build dependencies in
+# desktop/packaging/debian/control).
+video = ["teams-cli/video"]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+teams-cli = { path = "..", features = ["fuzzing"] }
+serde_json = "1"
+base64 = "0.23"
+flate2 = { version = "1", features = ["zlib-rs"], default-features = false }
+
+[lib]
+# The desktop's link modules are compiled in from desktop/src; their unit
+# tests run with the desktop crate, not here.
+test = false
+doctest = false
+
+# Replays every seed and regression input through each target on stable
+# Rust (`cargo test` in fuzz/).
+[[test]]
+name = "replay"
+path = "tests/replay.rs"
+
+[[bin]]
+name = "sdp_compress"
+path = "fuzz_targets/sdp_compress.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sdp_parse"
+path = "fuzz_targets/sdp_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "srtp"
+path = "fuzz_targets/srtp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stun"
+path = "fuzz_targets/stun.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rtp"
+path = "fuzz_targets/rtp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rtcp"
+path = "fuzz_targets/rtcp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "twcc_recorder"
+path = "fuzz_targets/twcc_recorder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "h264_fua"
+path = "fuzz_targets/h264_fua.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "h264_depacketizer"
+path = "fuzz_targets/h264_depacketizer.rs"
+test = false
+doc = false
+bench = false
+required-features = ["video"]
+
+[[bin]]
+name = "trouter_frame"
+path = "fuzz_targets/trouter_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html_sanitizer"
+path = "fuzz_targets/html_sanitizer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "percent_decode"
+path = "fuzz_targets/percent_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "teams_link"
+path = "fuzz_targets/teams_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chat_message"
+path = "fuzz_targets/chat_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "adaptive_card"
+path = "fuzz_targets/adaptive_card.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "calendar"
+path = "fuzz_targets/calendar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redact"
+path = "fuzz_targets/redact.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "call_signaling"
+path = "fuzz_targets/call_signaling.rs"
+test = false
+doc = false
+bench = false

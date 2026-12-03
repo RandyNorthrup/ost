@@ -4622,6 +4622,35 @@ fn cancel_event_request(ews: &str, scope: &str, note: &str, tz: &str) -> serde_j
     })
 }
 
+/// The private parsers of calendar replies (the middle tier, Outlook's
+/// OWS/EWS JSON and Graph), reachable for the fuzzers in `fuzz/` only
+/// (the `fuzzing` feature; never in a normal build).
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing {
+    use super::*;
+
+    /// Every calendar reply parser on one JSON value.
+    pub fn parse_replies(v: &serde_json::Value) {
+        let _ = parse_mt_events(v);
+        let _ = parse_schedule_items(v);
+        let _ = parse_events(v);
+        let _ = parse_meeting_links(v);
+        let _ = unified_group_calendars(v);
+        let _ = ews_recurrence(v);
+    }
+
+    /// The id and link helpers on one string.
+    pub fn parse_ids(s: &str) {
+        let _ = rest_folder_id(&ews_id(s));
+        let _ = same_id(s, s);
+        let _ = event_path_id(s);
+        let _ = event_path_in(s, s);
+        let _ = meeting_thread_of(s);
+        let _ = personal_mri(s);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -1,0 +1,65 @@
+#!/bin/sh
+# Run OST's fuzz targets (docs/fuzzing.md), each for SECONDS, side by side.
+#
+#   fuzz/run.sh SECONDS [SHARD SHARDS] [TARGET...]
+#
+# From the repository root, with nightly Rust and cargo-fuzz installed.
+# SHARD/SHARDS (e.g. 0 4) run every 4th target starting at the first, so
+# CI can spread them over several runners; TARGETs name them instead.
+# Each target starts from its seeds, its regression inputs and what earlier
+# runs found (fuzz/corpus/<target>, kept between runs), keeps going after a
+# crash, a hang or running out of memory (fork mode), and saves each
+# finding in fuzz/artifacts/<target>/. Logs go to fuzz/logs/<target>.log.
+# Exit status 1 when anything was found.
+#
+# FUZZ_FEATURES (default "video") are the fuzz crate's features: "video"
+# needs the camera and codec build dependencies; set it empty without them
+# (the h264_depacketizer target is then left out).
+set -eu
+secs=${1:?usage: fuzz/run.sh SECONDS [SHARD SHARDS] [TARGET...]}
+shift
+shard=0 shards=1
+case "${1:-}" in
+  [0-9]*) shard=$1 shards=${2:?SHARDS}; shift 2 ;;
+esac
+case "$secs$shard$shards" in *[!0-9]*) echo "fuzz/run.sh: SECONDS, SHARD and SHARDS are numbers" >&2; exit 2 ;; esac
+features=${FUZZ_FEATURES-video}
+toolchain=${FUZZ_TOOLCHAIN:-nightly}
+cd "$(dirname "$0")/.."
+
+all=$(cargo "+$toolchain" fuzz list)
+[ -n "$features" ] || all=$(printf '%s\n' "$all" | grep -vx h264_depacketizer)
+if [ $# -gt 0 ]; then
+  picked="$*"
+else
+  picked=$(printf '%s\n' "$all" | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s')
+fi
+echo "fuzz: $secs s each: $(echo $picked)"
+
+flags=""
+[ -n "$features" ] && flags="--features $features"
+# One build for all of them (release, debug assertions and AddressSanitizer).
+# shellcheck disable=SC2086
+cargo "+$toolchain" fuzz build $flags
+
+mkdir -p fuzz/logs
+pids=""
+for t in $picked; do
+  mkdir -p "fuzz/corpus/$t" "fuzz/artifacts/$t" "fuzz/seeds/$t" "fuzz/regressions/$t"
+  # shellcheck disable=SC2086
+  cargo "+$toolchain" fuzz run $flags "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" "fuzz/regressions/$t" -- \
+    -max_total_time="$secs" -fork=1 -ignore_crashes=1 -ignore_ooms=1 -ignore_timeouts=1 \
+    -timeout=10 -rss_limit_mb=2048 -max_len=65536 -print_final_stats=1 \
+    > "fuzz/logs/$t.log" 2>&1 &
+  pids="$pids $!"
+done
+for p in $pids; do wait "$p" || true; done
+
+found=0
+for t in $picked; do
+  n=$(find "fuzz/artifacts/$t" -type f \( -name 'crash-*' -o -name 'oom-*' -o -name 'timeout-*' -o -name 'leak-*' \) | wc -l)
+  runs=$(grep -Eo 'exec/s: [0-9]+|#[0-9]+' "fuzz/logs/$t.log" | tail -n 2 | tr '\n' ' ')
+  echo "fuzz: $t: $n finding(s); $runs"
+  [ "$n" = 0 ] || found=1
+done
+exit $found

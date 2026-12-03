@@ -1,0 +1,1 @@
+{"id": "1", "messagetype": "Event/Call", "from": "https://x/contacts/8:orgid:me", "content": "<partlist type=\"started\" alt=\"\"><part identity=\"8:orgid:me\"><name>8:orgid:me</name></part></partlist><conversationType>\"huddleGroupCall\"</conversationType><callEventType>callStarted</callEventType><callId>c1</callId>"}

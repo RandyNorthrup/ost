@@ -1,0 +1,1 @@
+{"subject": "Plan", "isAllDay": false, "showAs": "busy", "start": {"dateTime": "2026-11-26T23:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": "2026-11-26T23:30:00.0000000", "timeZone": "UTC"}, "location": {"displayName": ""}, "attendees": [{"type": "required", "emailAddress": {"address": "c@x.com", "name": "C"}}]}

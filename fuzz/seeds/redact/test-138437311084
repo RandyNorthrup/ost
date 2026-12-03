@@ -1,0 +1,1 @@
+INFO reply {"accessToken":"SECRETa","refresh_token":"SECRETb","id_token":"SECRETc","skypeToken":{"skypetoken":"SECRETd","expiresIn":86399,"skypeid":"live:.cid.ca27","value":"SECRETopaqueVALUExxxxxxxxxxxxxxxxxxxxxx"},"Client-Secret":"SECRETe","nested":[{"Authorization":"Basic SECRETf"}],"trouterToken":"SECRETg","password":"SECRETh","tokenType":"Bearer","expires_in":3599}

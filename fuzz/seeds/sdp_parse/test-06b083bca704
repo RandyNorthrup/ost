@@ -1,0 +1,1 @@
+a=candidate:{} 1 UDP 100 10.0.{}.{} {} typ relay raddr 10.0.0.1 rport 21730

@@ -1,0 +1,19 @@
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 52.113.222.85
+a=x-source-streamid:{stream}
+a=ice-ufrag:sNTU
+a=ice-pwd:vWhvWhvWhvWhvWhvWhvWhvWh
+a=rtcp-mux
+a=label:{label}
+a=mid:{mid}
+a=rtpmap:114 H265v2/90000
+a=fmtp:114 profile-level-id=01C099;packetization-mode=1
+a=rtpmap:122 x-h264uc/90000
+a=rtpmap:107 H264/90000
+a=fmtp:107 max-br=208;packetization-mode=1;max-fs=240;profile-level-id=42C02A
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107;rtx-time=3000
+a=fingerprint:sha-256 E9:12:AB
+a=extmap:3 http:\\skype.com\experiments\rtp-hdrext\fast_bandwidth_feedback#version_3
+a=extmap:5 {}
+a=x-ssrc-range:{}-{}

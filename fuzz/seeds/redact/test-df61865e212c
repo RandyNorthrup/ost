@@ -1,0 +1,1 @@
+headers: {"authorization": "MSAuth1.0 usertoken=\"SECRETa\"", "x-skypetoken": "SECRETb"}

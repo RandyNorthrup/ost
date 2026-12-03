@@ -1,0 +1,1 @@
+{"msteams": {"type": "invoke", "title": null, "value": null}, "data": {"Type": "QuickPoll.SubmitVote", "Options": ["Red", "Blue"], "FormId": "F", "QuestionId": "Q"}}

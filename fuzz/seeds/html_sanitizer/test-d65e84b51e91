@@ -1,0 +1,1 @@
+{"id": "2", "messagetype": "Event/Call", "from": "https://x/contacts/8:orgid:me", "content": "<ended/><partlist alt=\"\" count=\"1\"><part identity=\"8:orgid:me\"><duration>134</duration></part></partlist><callEventType>callEnded</callEventType><callId>c1</callId>"}

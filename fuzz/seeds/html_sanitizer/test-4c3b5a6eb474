@@ -1,0 +1,2 @@
+<p>see</p><p itemtype="http://schema.skype.com/CodeBlockEditor" id="codeBlockEditor-1">&nbsp;</p><pre class="language-rust" itemid="codeBlockEditor-1"><code>let x = 1;
+let y = x &lt; 2;</code></pre>

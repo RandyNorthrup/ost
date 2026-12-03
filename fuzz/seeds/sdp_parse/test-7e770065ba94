@@ -1,0 +1,6 @@
+v=0
+m=video 3478 RTP/SAVP 107 99
+a=x-source-streamid:638
+a=label:applicationsharing-video
+a=mid:11
+a=x-ssrc-range:4403-4502

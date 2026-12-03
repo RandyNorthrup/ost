@@ -1,0 +1,1 @@
+{"callAgentPath":"call/mediaAnswer/","body":{"mediaAnswer":{"mediaContent":{"blob":"v=0 answer"},"links":{"mediaAcknowledgement":"https://api.flightproxy.teams.microsoft.com/ack"}}}}

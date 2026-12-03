@@ -1,0 +1,9 @@
+v=0
+o=- 239465 1 IN IP4 127.0.0.1
+a=group:BUNDLE 0 4
+m=audio 3478 RTP/SAVP 96 0 101
+a=setup:passive
+a=mid:0
+m=x-data 3480 RTP/SAVP 127 126
+a=setup:passive
+a=mid:4

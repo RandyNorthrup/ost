@@ -1,0 +1,4 @@
+m=audio 3478 RTP/SAVP 96 113 109 111
+a=rtpmap:96 x-much3/48000/2
+a=rtpmap:113 x-much2/48000/2
+a=rtpmap:111 OPUS/48000/2

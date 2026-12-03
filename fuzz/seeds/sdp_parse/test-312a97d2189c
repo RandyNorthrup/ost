@@ -1,0 +1,5 @@
+m=video 3478 RTP/SAVP 107
+a=label:{label}
+a=mid:{mid}
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C01E;packetization-mode=1;max-fs=3600

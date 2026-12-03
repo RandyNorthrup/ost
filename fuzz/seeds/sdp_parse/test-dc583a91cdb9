@@ -1,0 +1,9 @@
+v=0
+o=- 9 1 IN IP4 127.0.0.1
+a=group:BUNDLE 2 5
+m=video 3478 RTP/SAVP 107
+a=mid:2
+a=x-ssrc-range:67004-67103
+m=video 3478 RTP/SAVP 107
+a=mid:5
+a=x-ssrc-range:67104-67203

@@ -1,0 +1,1 @@
+{"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {"8:orgid:B": {"details": {}, "endpoints": {"ep1": {"participantId": "leg-b", "callLinks": {"replacement": "https://cc/leg-b/replacement"}}}}, "8:orgid:C": {"details": {}, "endpoints": {"ep2": {"participantId": "leg-c"}}}}}}
