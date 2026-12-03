@@ -119,6 +119,9 @@ pub async fn access_token_fresh(scope: &str) -> Result<(String, Option<u64>)> {
 }
 
 async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u64>)> {
+    // (read before the config: a sign-out or new sign-in after it ends
+    // this request's session)
+    let started = SESSION.current();
     let config = Config::shared()?;
     let rt = config
         .get_refresh_token()
@@ -129,7 +132,7 @@ async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u
         .get(&key, force, || async {
             let full_scope = format!("{scope} offline_access");
             if personal {
-                return mint_rotating(&full_scope, scope).await;
+                return mint_rotating(&full_scope, scope, started).await;
             }
             let client = stored_client(&config);
             acquire_token(&client, &rt, &full_scope, scope).await
@@ -141,10 +144,19 @@ async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u
 /// rotates with each use, so the mint runs in turn with the refreshes
 /// ([`REFRESHING`]) from the refresh token stored now, and the new refresh
 /// token is saved (review H3.1: it was dropped), unless the account signed
-/// out meanwhile.
-async fn mint_rotating(full_scope: &str, what: &str) -> Result<(String, Option<u64>)> {
+/// out meanwhile. `started`: the session the caller asked in; a request
+/// queued behind a sign-out or another account's sign-in is refused, not
+/// answered with the new account's token.
+async fn mint_rotating(
+    full_scope: &str,
+    what: &str,
+    started: u64,
+) -> Result<(String, Option<u64>)> {
     let _one = REFRESHING.lock().await;
-    let started = SESSION.current();
+    anyhow::ensure!(
+        SESSION.current() == started,
+        "Signed out or signed in again before the {what} token was minted"
+    );
     let mut config = Config::load()?;
     let client = stored_client(&config);
     let t = crate::net::timed(
@@ -196,7 +208,7 @@ impl Refreshes {
         self.lock.lock().await
     }
 
-    /// Count a refresh that renewed the stored tokens.
+    /// Count a refresh that renewed all the stored tokens.
     fn renewed(&self) {
         self.done.fetch_add(1, Ordering::SeqCst);
     }
@@ -342,8 +354,11 @@ pub async fn refresh_expired() -> Result<bool> {
     if !needs_refresh(&config) {
         return Ok(true);
     }
+    // A personal account renews only its lapsed tokens here: not the full
+    // refresh a waiting `refresh()` asked for, so not shared with it.
+    let full = !super::is_personal_flow(config.auth_flow.as_deref());
     let renewed = renew_locked(&mut config, started, Renew::Expired).await?;
-    if renewed {
+    if renewed && full {
         REFRESHING.renewed();
     }
     Ok(renewed)
