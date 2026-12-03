@@ -15844,7 +15844,15 @@ impl qobject::Backend {
             && let Some(path) = kept_chat_list_path()
         {
             KEPT_AT.store(now_s, Ordering::Relaxed);
-            runtime().spawn_blocking(move || write_kept_chat_list(&path, &me, &text));
+            // (Written only if this account is still signed in by then: a
+            // sign-out removes the file, and nothing begun before it may
+            // write it back.)
+            let session = teams_cli::auth::session();
+            runtime().spawn_blocking(move || {
+                teams_cli::auth::save_in_session(session, || {
+                    write_kept_chat_list(&path, &me, &text)
+                })
+            });
         }
         // Draft names come from the chat list.
         self.as_mut().publish_drafts();
