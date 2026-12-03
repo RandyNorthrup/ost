@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "hover_bar.js" as HoverPlace
 
 // A channel's Posts, as Teams desktop draws them (measured at 1x): each
 // post is a white card on a #FAFAFA page with the author and time, the
@@ -1048,7 +1049,7 @@ Item {
                         acts: card.post && card.post.mine
                             ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
                             : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
-                        x: card.width - 10 - width; y: 11; z: 5
+                        x: HoverPlace.barX(0, card.width - 10, width, card.width); y: 11; z: 5
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
@@ -1374,7 +1375,7 @@ Item {
                                     acts: rep.modelData.mine
                                         ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
                                         : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
-                                    x: rep.width - width; y: -3.7 - height; z: 5
+                                    x: HoverPlace.barX(0, rep.width, width, rep.width); y: -3.7 - height; z: 5
                                 }
                                 TapHandler {
                                     acceptedButtons: Qt.RightButton

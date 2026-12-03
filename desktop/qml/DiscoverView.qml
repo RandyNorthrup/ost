@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "hover_bar.js" as HoverPlace
 
 // Quick views ▸ Discover: Teams' feed of suggested channel posts (its
 // discover surface; measured on Teams web as OST Test 2, 2026-11-27, at
@@ -681,7 +682,7 @@ Rectangle {
                         message: postItem.m || ({})
                         context: "discover"
                         acts: []
-                        x: card.width - 10 - width; y: 11; z: 5
+                        x: HoverPlace.barX(0, card.width - 10, width, card.width); y: 11; z: 5
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
@@ -761,7 +762,7 @@ Rectangle {
                                     message: rep.modelData
                                     context: "reply"
                                     acts: rep.modelData.mine ? [] : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
-                                    x: rep.width - width - 10; y: -3.7 - height; z: 5
+                                    x: HoverPlace.barX(0, rep.width - 10, width, rep.width); y: -3.7 - height; z: 5
                                 }
                             }
                         }
