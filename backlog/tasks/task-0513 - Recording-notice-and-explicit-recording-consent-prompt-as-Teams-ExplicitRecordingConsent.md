@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-rec513'
 created_date: '2026-12-03T17:45:00Z'
-updated_date: '2026-12-03T20:40:00Z'
+updated_date: '2026-12-03T21:08:00Z'
 labels:
   - calls
   - meetings
@@ -28,10 +28,10 @@ Built so far: the recording indicator, the recorder processing state (src/callin
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When recording or transcription starts (or OST joins a meeting already being recorded), OST shows Teams' recording notice with the privacy link (or the custom text), measured against Teams on testpc1
-- [ ] #2 With ExplicitRecordingConsent on, OST keeps the mic, camera and share off until the user agrees; turning any of them on asks Yes / No as Teams does, and No leaves the user view-only
-- [ ] #3 The user's consent is sent to the meeting as Teams sends it, and the starter is consented automatically
-- [ ] #4 Tests cover the policy read, the notice and the consent gate; a live two-account meeting (test accounts only) shows parity with Teams desktop on testpc1
+- [x] #1 When recording or transcription starts (or OST joins a meeting already being recorded), OST shows Teams' recording notice with the privacy link (or the custom text), measured against Teams on testpc1
+- [x] #2 With ExplicitRecordingConsent on, OST keeps the mic, camera and share off until the user agrees; turning any of them on asks Yes / No as Teams does, and No leaves the user view-only
+- [x] #3 The user's consent is sent to the meeting as Teams sends it, and the starter is consented automatically
+- [x] #4 Tests cover the policy read, the notice and the consent gate; a live two-account meeting (test accounts only) shows parity with Teams desktop on testpc1
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -62,4 +62,31 @@ Live run 1 (2026-12-03, meeting "OST TEST 513 recording consent" organized by os
 - Teams attendee (testpc2): "Recording, transcription, and AI" / "Started by OST Test 1. AI uses meeting data to generate content. You must agree to be included. To continue, unmute, turn on your camera, or share your screen. Privacy policy." Camera -> "Do you agree to the use of your audio and video?" (No / Yes); No kept the notice asking.
 - The live strings come from Teams' current web build (service-worker cache, teams-modular-packages), not the installed 26304 bundles: the notice is composed from parts (V$ text helper: initiator, AI sentence when meetingCapability.isRecapEnabled, consent part, "Privacy policy." link).
 - OST: notice shown, muted by the gate, mic -> prompt -> No (denyConsentToRecording published, still muted), camera -> prompt -> No, mic -> prompt -> Yes (consentToRecording published; unmute link 202; unmuted; notice "You've agreed to be included."). The meeting does not lift its server mute by itself after consent; unmuting asks for it, so OST no longer waits for a server unmute.
+
+Live run 2/3 (same meeting, fixed build):
+- OST joining while OST Test 2's recording ran: notice "Recording, transcription, and AI" / "Started by OST Test 2. AI uses meeting data to generate content. You must agree to be included. To continue, unmute, turn on your camera, or share your screen. Privacy policy." (link aka.ms/teamsprivacy, Teams' default without a tenant privacy statement); muted by the meeting; No, No, then Yes -> "You've agreed to be included.", unmuted.
+- OST starting its own recording: "First we'll need everyone to agree" -> Continue -> start dialog -> recording runs; OST's notice "Started by You. AI uses meeting data to generate content. We've asked everyone if they'll agree to be included. Privacy policy."; Teams on testpc2 then showed "Started by OST Test 3. ... You must agree to be included ..." and gated its user. OST stopped it again.
+- The AI archive wording ("will create meeting memory") is behind Teams' ECS enableCruxAiArchiveUFD, off for this tenant; OST reads that flag.
+- Teams names a starter who left (people lookup); OST now looks such names up (people_names_json).
+Cleanup: the meeting was deleted (delete_event), its four recordings deleted from ost-test1's OneDrive and purged from the recycle bin unviewed (linuxlt's real mic was on during the run), the test policy unassigned and deleted. Transcripts stay with the meeting's artifacts (no API used to delete them).
+Not covered live: Share gated by the prompt (same gate as mic/camera, untested on linuxlt's portal), consent off (unit tests only), the prejoin consent Teams can send in the join request.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST now shows Teams' recording notice and enforces the explicit recording consent (ExplicitRecordingConsent) as Teams does.
+
+Changes:
+- src/calling/recording_consent.rs: reads meetingDetails.recordingConsentDetails (explicitRecordingConsentEnabled, consentActivelyRequired) and meetingCapability (isRecapEnabled, AI archive), our consentToRecording / denyConsentToRecording state from the roster, builds the publishState body, and composes the notice the way Teams' current web build does (who started it, the AI sentence, the agreement part, "Privacy policy.").
+- OutgoingCall keeps the consent state (join + updates) and publishes Yes / No on the publishState link.
+- Backend: call_recording_notice / call_recording_consent_required / call_recording_consent_enabled; mic, camera and Share are gated (recording_consent_asked); when consent becomes required the camera and sharing stop and the mic mutes; recording_consent(agree, action) sends the answer and then does what was asked; starters who left are named by lookup; Teams' default privacy link (aka.ms/teamsprivacy).
+- QML RecordingConsent.qml: the notice card, "Do you agree to the use of your audio and video?" (Yes / No) and the starter's "First we'll need everyone to agree" (Cancel / Continue) before Start recording / Start transcription, measured against Teams.
+- Harness --join-recording-consent; spec section 1.8d2; Teams string ids in ids.json.
+
+Tests: 7 unit tests in calling::recording_consent; live: a meeting between ost-test1 (Teams testpc1), OST Test 2 (Teams testpc2) and OST Test 3 (OST on linuxlt) with the policy on, recordings started and stopped by Teams and by OST.
+
+Tenant: the policy can be turned on (custom meeting policy); it was created for the check and deleted afterwards, with the meeting and its recordings.
+
+Not covered live: Share's prompt (same gate), consent off (unit tests), prejoin consent in the join request.
+<!-- SECTION:FINAL_SUMMARY:END -->
