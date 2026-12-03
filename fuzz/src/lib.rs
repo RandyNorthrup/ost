@@ -214,6 +214,16 @@ pub fn srtp(data: &[u8]) {
     }
 }
 
+/// The peer's ICE password, made once per process at random (as a call's).
+fn ice_password() -> &'static str {
+    static PWD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PWD.get_or_init(|| {
+        let mut b = [0u8; 12];
+        getrandom::fill(&mut b).expect("random password");
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    })
+}
+
 /// STUN and TURN messages on the media socket.
 pub fn stun(data: &[u8]) {
     use calling::ice;
@@ -224,7 +234,7 @@ pub fn stun(data: &[u8]) {
     let _ = ice::check_is_from(data, "ufrag");
     let _ = ice::get_transaction_id(data);
     let _ = ice::parse_binding_response(data);
-    let _ = ice::verify_message_integrity(data, b"remote-ice-password");
+    let _ = ice::verify_message_integrity(data, ice_password().as_bytes());
     calling::turn::fuzzing::turn_message(data);
 }
 
