@@ -518,6 +518,17 @@ Window {
     property alias kConversation: conversation
     property alias kBackend: backend
     readonly property bool backendReady: backend.signedIn && chatList.chats.length > 0
+    // The open chat's messages (backend.messagesJson), timed for the
+    // conversation-open timing lines when they're on (TASK-0457).
+    readonly property bool perfOn: backend.perfEnabled()
+    function parseMessages(json) {
+        if (!json) return []
+        if (!perfOn) return JSON.parse(json)
+        const t = Date.now()
+        const out = JSON.parse(json)
+        backend.perfMark("qml: JSON.parse", Date.now() - t, out.length)
+        return out
+    }
     // The harness's script runners (HarnessScript.qml): only in builds
     // with the test-harness feature, which alone have the file; a release
     // build has no code that runs a harness run's script.
@@ -558,6 +569,11 @@ Window {
     Loader {
         active: Qt.application.arguments.indexOf("--menu-keys-test") >= 0
         source: "MenuKeysTest.qml"
+        onLoaded: item.win = window
+    }
+    Loader {
+        active: Qt.application.arguments.some(a => a.startsWith("--open-perf"))
+        source: "OpenPerfTest.qml"
         onLoaded: item.win = window
     }
     // Pin window on top.
@@ -23419,7 +23435,8 @@ Window {
             const c = chatList.chats.find(c => c.id === backend.currentChatId)
             return c && c.peerNote ? c.peerNote : null
         }
-        messages: backend.messagesJson ? JSON.parse(backend.messagesJson) : []
+        messages: window.parseMessages(backend.messagesJson)
+        perfTimed: true
         busy: backend.busy
         onSend: text => backend.sendMessage(text)
         onCall: backend.startCall()

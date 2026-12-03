@@ -836,6 +836,14 @@ pub mod qobject {
         /// it as well as their flags.
         #[qinvokable]
         fn test_harness(self: &Backend) -> bool;
+        /// Whether the conversation-open timing lines are on
+        /// (`RUST_LOG=ost_perf=debug`, TASK-0457).
+        #[qinvokable]
+        fn perf_enabled(self: &Backend) -> bool;
+        /// A conversation-open timing line from QML: its stage, how long
+        /// it took and a count (no content).
+        #[qinvokable]
+        fn perf_mark(self: &Backend, stage: &QString, took_ms: f64, count: i32);
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -9875,26 +9883,37 @@ async fn load_messages(
     chat_id: String,
     tombstones: bool,
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
-    let client = TeamsClient::new().await?;
+    use crate::open_timing::{Watch, mark, timed};
+    let client = timed("load: client", TeamsClient::new()).await?;
     let known = read_at_open().lock().unwrap().get(&chat_id).copied();
     let opened_at = match known {
         Some(h) => h,
         None => {
-            let h = api::messages::my_read_horizon(&client, &chat_id)
-                .await
-                .unwrap_or_else(|e| {
-                    tracing::debug!("read horizon unavailable: {}", short_error(&e));
-                    None
-                });
+            let h = timed(
+                "req: my read horizon",
+                api::messages::my_read_horizon(&client, &chat_id),
+            )
+            .await
+            .unwrap_or_else(|e| {
+                tracing::debug!("read horizon unavailable: {}", short_error(&e));
+                None
+            });
             read_at_open().lock().unwrap().insert(chat_id.clone(), h);
             h
         }
     };
     let (page, facts) = tokio::join!(
-        api::messages::read_timeline_page(&client, &chat_id, api::messages::PAGE_SIZE, None),
-        api::messages::conversation_facts(&client, &chat_id),
+        timed(
+            "req: timeline page",
+            api::messages::read_timeline_page(&client, &chat_id, api::messages::PAGE_SIZE, None)
+        ),
+        timed(
+            "req: conversation facts",
+            api::messages::conversation_facts(&client, &chat_id)
+        ),
     );
     let page = page?;
+    let merge_watch = Watch::start();
     let cleared = facts
         .unwrap_or_else(|e| {
             tracing::debug!("conversation facts unavailable: {}", short_error(&e));
@@ -9922,11 +9941,21 @@ async fn load_messages(
     if let Some(t) = cleared {
         timeline.retain(|m| m.id.parse::<u64>().map_or(true, |id| id > t));
     }
+    mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
     // Read horizons, saved messages and pins, as Teams loads them.
     let (horizon, rc, pinned) = tokio::join!(
-        api::messages::peer_read_horizon(&client, &chat_id),
-        api::msgactions::rc_metadata(&client, &chat_id),
-        api::msgactions::pinned_ids(&client, &chat_id),
+        timed(
+            "req: peer read horizon",
+            api::messages::peer_read_horizon(&client, &chat_id)
+        ),
+        timed(
+            "req: rc metadata",
+            api::msgactions::rc_metadata(&client, &chat_id)
+        ),
+        timed(
+            "req: pinned ids",
+            api::msgactions::pinned_ids(&client, &chat_id)
+        ),
     );
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
     match horizon {
@@ -9948,9 +9977,12 @@ async fn load_messages(
             let shown = timeline.iter().find(|m| &m.id == id).cloned();
             let m = match shown {
                 Some(m) => Some(m),
-                None => api::messages::read_message(&client, &chat_id, id)
-                    .await
-                    .ok(),
+                None => timed(
+                    "req: pinned message",
+                    api::messages::read_message(&client, &chat_id, id),
+                )
+                .await
+                .ok(),
             };
             match m {
                 Some(m) => {
@@ -9962,12 +9994,17 @@ async fn load_messages(
     };
     *pinned_banner().lock().unwrap() = (chat_id.clone(), banner);
     *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
+    let images_watch = Watch::start();
+    let mut images = 0;
     for img in timeline.iter_mut().flat_map(|m| m.images.iter_mut()) {
+        images += 1;
         match cached_image(&client, img).await {
             Ok(path) => img.local_path = format!("file://{}", path.display()),
             Err(e) => tracing::warn!("image download failed: {}", short_error(&e)),
         }
     }
+    mark("load: images", images_watch.ms(), images);
+    let localize_watch = Watch::start();
     for m in timeline.iter_mut() {
         localize_banner(&client, m).await;
         localize_videos(&client, m).await;
@@ -9977,6 +10014,8 @@ async fn load_messages(
         localize_edit_images(m);
         localize_file_previews(&client, m).await;
     }
+    mark("load: localize", localize_watch.ms(), timeline.len() as i64);
+    let serialize_watch = Watch::start();
     let last_id = timeline
         .iter()
         .rev()
@@ -9987,7 +10026,9 @@ async fn load_messages(
         .unwrap()
         .insert(chat_id.clone(), timeline.clone());
     let timeline = with_lies(&chat_id, timeline);
-    Ok((serde_json::to_string(&timeline)?, last_id, has_older))
+    let json = serde_json::to_string(&timeline)?;
+    mark("load: serialize", serialize_watch.ms(), json.len() as i64);
+    Ok((json, last_id, has_older))
 }
 
 /// Fetch who waits in the lobby of the current meeting into callLobbyJson.
@@ -13669,6 +13710,14 @@ impl qobject::Backend {
 
     pub fn test_harness(&self) -> bool {
         cfg!(feature = "test-harness")
+    }
+
+    pub fn perf_enabled(&self) -> bool {
+        crate::open_timing::enabled()
+    }
+
+    pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
+        crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }
 
     pub fn accounts_cmd_file(&self) -> QString {
@@ -22854,6 +22903,7 @@ impl qobject::Backend {
     }
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
+        crate::open_timing::open_started();
         if self.as_mut().rust_mut().unread.remove(&chat_id.to_string()) {
             self.as_mut().publish_chats();
         }
@@ -26148,15 +26198,19 @@ impl qobject::Backend {
             return;
         }
         self.as_mut().set_messages_loading_older(true);
+        crate::open_timing::mark("older: asked", 0.0, 0);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::messages::read_timeline_page(
-                    &client,
-                    &chat_id,
-                    api::messages::PAGE_SIZE,
-                    Some(&token),
+                crate::open_timing::timed(
+                    "req: older page",
+                    api::messages::read_timeline_page(
+                        &client,
+                        &chat_id,
+                        api::messages::PAGE_SIZE,
+                        Some(&token),
+                    ),
                 )
                 .await
             }
@@ -26187,11 +26241,14 @@ impl qobject::Backend {
         }
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
+        crate::open_timing::mark("reload: spawn", 0.0, 0);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
             let result = load_messages(chat_id, tombstones).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
+            crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
+                crate::open_timing::mark("gui: result applied", 0.0, 0);
                 // Ignore a late answer for a chat the user has already left.
                 if this.rust().current_chat_id.to_string() != wanted {
                     return;
@@ -26210,8 +26267,11 @@ impl qobject::Backend {
                             .set_pinned_json(QString::from(banner.as_str()));
                         this.as_mut().set_messages_has_older(has_older);
                         this.as_mut().set_messages_loading_older(false);
+                        let watch = crate::open_timing::Watch::start();
+                        let n = json.len() as i64;
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
+                        crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         let read_to = read_at_open()
                             .lock()
                             .unwrap()

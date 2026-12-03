@@ -1335,6 +1335,21 @@ Rectangle {
     function meetingStartRow(m) {
         return root.isMeetingChat && m.kind === "call" && m.call_state === "started" && !m.call_huddle && (m.call_active || !m.call_id)
     }
+    // Conversation-open timing (TASK-0457, RUST_LOG=ost_perf=debug): the
+    // list's delegates made since its model last changed, and the first
+    // frame after it, for the main conversation only.
+    property bool perfTimed: false
+    readonly property bool perfOn: perfTimed && backend.perfEnabled()
+    property int perfDelegates: 0
+    property double perfModelAt: 0
+    Connections {
+        target: root.perfOn ? root.Window.window : null
+        function onFrameSwapped() {
+            if (root.perfModelAt === 0) return
+            backend.perfMark("qml: first frame after model (delegates made)", Date.now() - root.perfModelAt, root.perfDelegates)
+            root.perfModelAt = 0
+        }
+    }
     function annotate(msgs) {
         // A call's start shows for Meet now ("… started a meeting.") and,
         // until it ends, in a meeting's chat ("Meeting started"). An
@@ -2614,7 +2629,16 @@ Rectangle {
                 }
             }
         }
-        model: root.annotate((root.threadsLayout ? root.threadStarters(root.messages) : root.messages).concat(root.scheduledItems))
+        model: {
+            const t = root.perfOn ? Date.now() : 0
+            const out = root.annotate((root.threadsLayout ? root.threadStarters(root.messages) : root.messages).concat(root.scheduledItems))
+            if (root.perfOn) {
+                backend.perfMark("qml: annotate", Date.now() - t, out.length)
+                root.perfDelegates = 0
+                root.perfModelAt = Date.now()
+            }
+            return out
+        }
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         // Scrolling up to the oldest messages loads the page before them (as
@@ -2643,6 +2667,7 @@ Rectangle {
         delegate: Item {
             id: msg
             required property var modelData
+            Component.onCompleted: if (root.perfOn) root.perfDelegates++
             // The list grows upward, so the message above is created later
             // and would paint over this one's hover bar (which sits on the
             // bubble's top edge, over the message above). Teams' bar is
