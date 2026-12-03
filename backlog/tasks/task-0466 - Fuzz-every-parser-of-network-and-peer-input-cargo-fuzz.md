@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@q21-fuzz-agent'
 created_date: '2026-12-03T02:22:00Z'
-updated_date: '2026-12-03T11:56:00Z'
+updated_date: '2026-12-03T12:59:00Z'
 labels:
   - security
   - testing
@@ -60,6 +60,8 @@ Review round (PR #177):
 - CodeQL (hard-coded cryptographic value): the SRTP keys and the ICE password in the srtp/stun targets and the seed writer are made at random at run time, as TASK-0454 did for the unit tests. CodeQL (URL substring): the calendar seed filter checks a prefix.
 
 Rebased onto main after TASK-0473 (#178): it capped the legacy FU-A reassembly in calling/video.rs the same way (MAX_NAL_SIZE, 4 MiB, with its own test), so this branch now keeps main's video.rs and drops its own cap and test. The Cargo.toml pipewire fix stays (main's video feature still lacked it).
+
+Rebase onto main after TASK-0467 (Trouter lifecycle): the frame decoders are now crate-private (DataFrame::parse, data_frame_event/call take a DataFrame), so trouter/mod.rs gets a cfg-gated fuzzing hook (additions only; it leaves out sync_reply, which writes the calling registration id to the config folder) and trouter_frame feeds whole socket frames through websocket::Frame::new. desktop link_gate.rs now uses reqwest (file_url_to_path): the fuzz crate depends on it and fuzzes file_url_to_path too. Checked on testpc2: clippy -p teams-cli --all-targets --features fuzzing,audio,video,screencast -D warnings clean; fuzz crate check clean; replay test 2 passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -69,7 +71,7 @@ cargo-fuzz (libFuzzer) targets for every parser of network and peer input, a wee
 
 Changes:
 - fuzz/: a Cargo workspace of its own (normal builds, clippy and cargo deny don't see it; nightly only there). 18 targets: sdp_compress, sdp_parse, srtp, stun, rtp, rtcp, twcc_recorder, h264_fua, h264_depacketizer (video feature), call_signaling, trouter_frame, html_sanitizer, chat_message, adaptive_card, percent_decode, teams_link, calendar, redact. Bodies in fuzz/src/lib.rs; the desktop's teams_link.rs and link_gate.rs are compiled in by #[path] (no Qt in them). Property checks: SRTP/SRTCP round trips, a changed byte fails authentication, compressed SDP round-trips, strict/lenient percent decoding agree, link_href stays attribute-safe.
-- teams-cli `fuzzing` feature: cfg-gated `fuzzing` modules in api/calendar.rs and calling/turn.rs reach their private parsers; everything else goes through public entry points, so files owned by other batches were not touched.
+- teams-cli `fuzzing` feature: cfg-gated `fuzzing` modules in api/calendar.rs, calling/turn.rs and trouter/mod.rs reach their private parsers (additions only); everything else goes through public entry points. trouter/mod.rs got its hook after TASK-0467 (merged) made the frame decoders crate-private.
 - Seeds: 960+ unit-test fixtures (literals and json! values, fuzz/seeds_from_tests.py, plus dictionary-compressed SDP as Teams sends it) and packets from the unit tests' builders (fuzz/tests/write_seeds.rs). fuzz/tests/replay.rs runs seeds and regression inputs on stable Rust.
 - fuzz/run.sh (fork mode, keeps going after findings) and .github/workflows/fuzz.yml (Sundays + workflow_dispatch with `seconds`, 4 shards in the CI container, findings and logs as artifacts, dated nightly).
 - Fix: Cargo.toml asks pipewire for v0_3_53 so the video feature builds without audio. (The unbounded legacy FU-A reassembly in calling/video.rs found while writing h264_fua was capped on main by TASK-0473; main's version is kept.)

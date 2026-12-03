@@ -1329,6 +1329,38 @@ async fn report_activity(
     }
 }
 
+/// The frame decoders as the socket feeds them, for the fuzzers in `fuzz/`
+/// only (the `fuzzing` feature; never in a normal build).
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing {
+    /// One text frame from the socket: the `3:::` data frame decoded once
+    /// (`DataFrame::parse`: the body, its gzip and base64 layers), then
+    /// what each handler reads from it.
+    pub fn frame(text: &str) {
+        let frame = super::websocket::Frame::new(text.to_string());
+        if let Some(d) = &frame.data {
+            let _ = super::data_frame_event(d);
+            let _ = super::data_frame_call(d);
+            let _ = super::room_remote_frame(d);
+            // sync_reply also names our calling registration, which writes
+            // its id into the config folder the first time: left out.
+            let _ = super::sync_reply_body(d);
+        }
+        let _ = super::is_internal_call_event(text);
+    }
+
+    /// A decoded body as the chat handler reads it (`cp`/`gp` wrappers).
+    pub fn chat_event(text: &str) {
+        let _ = super::chat_event_json(text);
+    }
+
+    /// A base64 + gzip body.
+    pub fn gunzip(body: &str) {
+        let _ = super::gunzip_base64(body);
+    }
+}
+
 #[cfg(test)]
 mod data_frame_tests {
     use super::acceptance_ack_body;

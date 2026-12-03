@@ -29,7 +29,7 @@ crate turns on.
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
 | `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) into access units (needs `--features video`) | `calling/webrtc_video.rs` |
 | `call_signaling` | Call invitations and callbacks (re-offers, transfers, parks) | `calling/incoming.rs`, `calling/mod.rs` |
-| `trouter_frame` | Trouter data frames: `data_frame_body`, the gzip and base64 layers, `chat_event_json`, call payloads | `trouter/mod.rs` |
+| `trouter_frame` | Trouter socket frames: the data frame decoded once (`DataFrame::parse`), the gzip and base64 layers, `chat_event_json`, call payloads and sync replies | `trouter/mod.rs`, `trouter/websocket.rs` |
 | `html_sanitizer` | Message HTML: `sanitize_core` through every entry point, `strip_html`, `body_for_display`, link previews, reader text | `api/messages.rs`, `api/chat.rs`, `calling/meeting_info.rs`, `api/url_preview.rs`, `api/reader_text.rs` |
 | `chat_message` | A chat service message as JSON, as the chat shows it | `api/messages.rs` |
 | `adaptive_card` | Adaptive and other cards, their reader text, bot invoke replies and action values | `api/messages.rs`, `api/reader_text.rs`, `api/bot_invoke.rs` |
