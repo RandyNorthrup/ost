@@ -22930,7 +22930,15 @@ impl qobject::Backend {
     }
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
+        use crate::open_timing::{Watch, mark};
         crate::open_timing::open_started();
+        // Its messages start loading first: the views' own work for the
+        // switch (hundreds of ms) then overlaps the requests (TASK-0457).
+        read_at_open().lock().unwrap().remove(&chat_id.to_string());
+        if !chat_id.is_empty() {
+            self.as_mut().start_messages_load(chat_id.to_string());
+        }
+        let watch = Watch::start();
         if self.as_mut().rust_mut().unread.remove(&chat_id.to_string()) {
             self.as_mut().publish_chats();
         }
@@ -22948,10 +22956,16 @@ impl qobject::Backend {
         self.as_mut().set_typing_avatar(QString::default());
         self.as_mut().set_typing_avatar_id(QString::default());
         self.as_mut().rust_mut().newest_message_id = None;
-        read_at_open().lock().unwrap().remove(&chat_id.to_string());
+        mark("select: chat list and typing reset", watch.ms(), 0);
+        let watch = Watch::start();
         self.as_mut().chat_opened(chat_id.clone());
+        mark("select: chat_opened (QML handlers)", watch.ms(), 0);
+        let watch = Watch::start();
         self.as_mut().set_current_chat_id(chat_id.clone());
+        mark("select: currentChatId set (QML bindings)", watch.ms(), 0);
+        let watch = Watch::start();
         self.as_mut().set_current_chat_name(chat_name.clone());
+        mark("select: currentChatName set (QML bindings)", watch.ms(), 0);
         // The messages loaded on its last visit show at once (as Teams
         // shows its cached ones) while they load again; without their
         // "Last read" line, which is from that visit (TASK-0457).
@@ -22970,20 +22984,22 @@ impl qobject::Backend {
             .filter(|t| !t.is_empty())
             .and_then(|t| serde_json::to_string(&t).ok());
         self.as_mut().set_messages_cached(shown.is_some());
-        let watch = crate::open_timing::Watch::start();
+        let watch = Watch::start();
         self.as_mut()
             .set_messages_json(QString::from(shown.as_deref().unwrap_or("[]")));
-        if let Some(json) = &shown {
-            crate::open_timing::mark("gui: cached messages shown", watch.ms(), json.len() as i64);
+        match &shown {
+            Some(json) => mark("gui: cached messages shown", watch.ms(), json.len() as i64),
+            None => mark("select: messages cleared", watch.ms(), 0),
         }
+        let watch = Watch::start();
         self.as_mut().set_chat_read_to(QString::default());
-        self.as_mut().reload_messages();
         self.as_mut().load_chat_members();
         self.as_mut().load_chat_meeting();
         self.as_mut().load_scheduled();
         if chat_id.to_string().ends_with("@thread.tacv2") {
             self.as_mut().check_channel_layout(chat_id.to_string());
         }
+        mark("select: members, meeting, scheduled asked", watch.ms(), 0);
     }
 
     /// A channel's layout as the chat service has it, when the teams list
@@ -26288,11 +26304,17 @@ impl qobject::Backend {
     /// asked again while it runs (a burst of pushes, a page of older
     /// messages), it runs once more when it's done (TASK-0457). Another
     /// chat's load starts at once.
-    fn reload_messages(mut self: Pin<&mut Self>) {
+    fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
             return;
         }
+        self.start_messages_load(chat_id);
+    }
+
+    /// Load a chat's messages into the open chat's (applied only while it
+    /// is the open one).
+    fn start_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
         if self
             .rust()
             .messages_load
