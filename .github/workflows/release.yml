@@ -477,6 +477,8 @@ jobs:
             grep " $f\$" SHA256SUMS | sha256sum -c - || { echo "::error::$f doesn't match the release's SHA256SUMS"; exit 1; }
           done
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          # For apt's HTTPS in the image, before it has ca-certificates.
+          cp /etc/ssl/certs/ca-certificates.crt ca.crt
           chmod 755 OST-"$v"-x86_64.AppImage
           ./OST-"$v"-x86_64.AppImage --appimage-extract 'usr/share/doc/ost/*' >/dev/null
           if [ -s squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md ]; then
@@ -512,6 +514,7 @@ jobs:
             rel/*.AppImage
             rel/*.deb
             rel/build.log
+            rel/ca.crt
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -557,10 +560,9 @@ jobs:
         run: |
           # The base image's packages, before anything is installed.
           dpkg-query -W -f='${Package} ${Version}\n' > base
-          # HTTPS for the snapshot service: ca-certificates (and OpenSSL,
-          # which the AppImage doesn't bundle) from today's archive.
-          apt-get -o Acquire::Retries=3 update -q
-          apt-get install -y -q --no-install-recommends ca-certificates
+          # HTTPS to the snapshot service with the runner's CA bundle:
+          # nothing comes from today's archive.
+          echo "Acquire::https::CaInfo \"$PWD/rel/ca.crt\";" > /etc/apt/apt.conf.d/99ost-snapshot-ca
           # snapshot <time>: apt reads the Ubuntu archive as it was then.
           snapshot() {
             sed -i "s|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/$1|; s/^Types: deb\$/Types: deb deb-src/" \
