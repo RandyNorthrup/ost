@@ -1084,6 +1084,12 @@ pub fn hub_summary(profile: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&text).ok()
 }
 
+/// The desktop's chat list as last shown, kept for its next start
+/// (`chat-list.json` in this profile's config folder; TASK-0491).
+pub fn kept_chat_list_path() -> Option<PathBuf> {
+    Config::config_dir().ok().map(|d| d.join("chat-list.json"))
+}
+
 /// The files "Activity in other accounts and orgs" is read from: the
 /// device's accounts, the pinned orgs and every account's summary. A
 /// window checks when they last changed before reading them again.
