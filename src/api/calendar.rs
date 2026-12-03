@@ -465,14 +465,47 @@ fn personal_patch_body(
 fn on_series_date(form: &MeetingForm, master: &serde_json::Value) -> Option<MeetingForm> {
     let fs = crate::clock::parse_rfc3339(&form.start).ok()?;
     let fe = crate::clock::parse_rfc3339(&form.end).ok()?;
-    let ms = crate::clock::parse_rfc3339(master.get("startTime")?.as_str()?).ok()?;
-    let ms = ms.with_time_zone(fs.time_zone().clone());
-    let start = crate::clock::single(fs.time_zone(), ms.date().to_datetime(fs.time()))?;
-    let end = start.checked_add(fe.duration_since(&fs)).ok()?;
+    let ms = crate::clock::parse_instant(master.get("startTime")?.as_str()?)?;
+    let (start, end) = on_series_day(&fs, &fe, ms, &form_zone(form))?;
     let mut f = form.clone();
     f.start = crate::clock::rfc3339_in(&start);
     f.end = crate::clock::rfc3339_in(&end);
     Some(f)
+}
+
+/// The zone the form's times are wall-clock times in: the middle tier's
+/// name for your zone it sends ("PacificSt"), else the system's.
+fn form_zone(form: &MeetingForm) -> jiff::tz::TimeZone {
+    super::events_tz::zone_named(&form.time_zone).unwrap_or_else(crate::clock::local_zone)
+}
+
+/// A series' time of day kept on another date: the form's start (an
+/// occurrence's) and its length moved onto the day `master` (the series'
+/// start) falls on, both read in the series' zone `tz`. A series keeps its
+/// wall-clock time across DST changes, so a summer occurrence's 10:00
+/// is a winter start's 10:00, not the summer offset's 09:00.
+fn on_series_day(
+    fs: &jiff::ZonedDateTime,
+    fe: &jiff::ZonedDateTime,
+    master: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Option<(jiff::ZonedDateTime, jiff::ZonedDateTime)> {
+    let wall = fs.timestamp().to_zoned_datetime(tz.clone());
+    let day = master.to_zoned_datetime(tz.clone()).date();
+    let dt = day.to_datetime(wall.time());
+    // (A time the day's DST change skips: the moment it would have been.)
+    let start = crate::clock::earliest(tz, dt).or_else(|| {
+        tz.to_ambiguous_timestamp(dt)
+            .compatible()
+            .ok()
+            .map(|t| t.to_zoned_datetime(tz.clone()))
+    })?;
+    let end = start
+        .timestamp()
+        .checked_add(fe.duration_since(fs))
+        .ok()?
+        .to_zoned_datetime(tz.clone());
+    Some((start, end))
 }
 
 /// A personal account's MRI as Teams writes it: `8:live:.cid.` and the
@@ -637,6 +670,30 @@ fn personal_event_type(t: &str) -> &'static str {
     }
 }
 
+/// An all-day event's date as a floating local midnight
+/// ("2026-11-27T00:00:00"): the date as written when the time is its own
+/// midnight ("2026-11-27T00:00:00+00:00" is the 27th everywhere), else
+/// the date the moment falls on here (a local midnight sent in UTC).
+fn all_day_date(t: &str) -> String {
+    let Ok(z) = crate::clock::parse_rfc3339(t) else {
+        return t
+            .split('.')
+            .next()
+            .unwrap_or(t)
+            .trim_end_matches('Z')
+            .to_string();
+    };
+    let date = if z.time() == jiff::civil::Time::midnight() {
+        z.date()
+    } else {
+        crate::clock::local(z.timestamp()).date()
+    };
+    crate::clock::format(
+        date.to_datetime(jiff::civil::Time::midnight()),
+        "%Y-%m-%dT%H:%M:%S",
+    )
+}
+
 /// The middle tier's calendar events (Teams free's calendarView).
 fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
     let s = |e: &serde_json::Value, k: &str| {
@@ -663,6 +720,8 @@ fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
         .flatten()
         .map(|e| {
             let flag = |k: &str| e.get(k).and_then(|b| b.as_bool()).unwrap_or(false);
+            // (The middle tier's own name for it, and Graph's.)
+            let all_day = flag("isAllDayEvent") || flag("isAllDay");
             let response = match s(e, "myResponseType").as_str() {
                 "Organizer" => "organizer",
                 "Accept" | "Accepted" => "accepted",
@@ -674,9 +733,19 @@ fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
             CalendarEvent {
                 id: s(e, "objectId"),
                 subject: s(e, "subject"),
-                start_utc: utc(s(e, "startTime")),
-                end_utc: utc(s(e, "endTime")),
-                is_all_day: flag("isAllDay"),
+                // An all-day event's dates are its own days (floating local
+                // midnights, as the work calendar's are), not UTC instants.
+                start_utc: if all_day {
+                    all_day_date(&s(e, "startTime"))
+                } else {
+                    utc(s(e, "startTime"))
+                },
+                end_utc: if all_day {
+                    all_day_date(&s(e, "endTime"))
+                } else {
+                    utc(s(e, "endTime"))
+                },
+                is_all_day: all_day,
                 location: s(e, "location"),
                 organizer: s(e, "organizerName"),
                 organizer_address: s(e, "organizerAddress"),
@@ -1441,17 +1510,38 @@ pub struct MeetingEvent {
     pub recurrence: Option<serde_json::Value>,
 }
 
+/// Whether `uid` can be an iCalUId: any UID RFC 5545 allows (Exchange's
+/// are hex; Google's, Zoom's and other calendars' carry `@`, `-`, `.`
+/// and `_`), short of control characters and path dots.
+fn ical_uid_ok(uid: &str) -> bool {
+    !uid.is_empty()
+        && uid.len() <= 1024
+        && !uid.chars().any(char::is_control)
+        && uid != "."
+        && uid != ".."
+}
+
+/// Graph's `$filter` for an event by its iCalUId, encoded for the query
+/// (its quotes doubled, as an OData string needs).
+fn ical_uid_filter(uid: &str) -> Result<String> {
+    if !ical_uid_ok(uid) {
+        bail!("Not an iCalUId");
+    }
+    let filter = format!("iCalUId eq '{}'", uid.replace('\'', "''"));
+    Ok(url::form_urlencoded::byte_serialize(filter.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20"))
+}
+
 /// Your calendar's event for a meeting, by its iCalUId (Teams' calendar
 /// service `userEventUsingICalUId`). For a series this is the series.
 pub async fn event_by_ical_uid(
     client: &TeamsClient,
     ical_uid: &str,
 ) -> Result<Option<MeetingEvent>> {
-    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        anyhow::bail!("Not an iCalUId");
-    }
     let path = format!(
-        "/me/events?$filter=iCalUId%20eq%20'{ical_uid}'&$select=subject,body,recurrence,type&$top=1"
+        "/me/events?$filter={}&$select=subject,body,recurrence,type&$top=1",
+        ical_uid_filter(ical_uid)?
     );
     let v: serde_json::Value = client
         .graph_get(&path)
@@ -1477,12 +1567,10 @@ pub async fn event_by_ical_uid(
 /// Your calendar event's id for a meeting, by its iCalUId (Teams'
 /// meetingEventRedemption); "" when it isn't in your calendar.
 pub async fn event_id_by_ical_uid(client: &TeamsClient, ical_uid: &str) -> Result<String> {
-    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        anyhow::bail!("Not an iCalUId");
-    }
     let v: serde_json::Value = client
         .graph_get(&format!(
-            "/me/events?$filter=iCalUId%20eq%20'{ical_uid}'&$select=id&$top=1"
+            "/me/events?$filter={}&$select=id&$top=1",
+            ical_uid_filter(ical_uid)?
         ))
         .await?
         .json()
@@ -2067,7 +2155,7 @@ async fn respond_mt(
         other => bail!("Not a response: {other}"),
     };
     let uid = &ev.ical_uid;
-    if uid.is_empty() || !uid.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !ical_uid_ok(uid) {
         bail!("Not an iCalUId");
     }
     let event_type = match ev.event_type.as_str() {
@@ -2594,31 +2682,38 @@ pub async fn delete_calendar_view(id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Your mailbox's time zone (its Windows name, e.g. "Pacific Standard Time").
+/// Your mailbox's time zone (its Windows name, e.g. "Pacific Standard
+/// Time"); "UTC" while it can't be read. Only an answer is kept: a failed
+/// read (offline, a token not ready yet) is asked again next time.
 pub async fn mailbox_time_zone() -> String {
     static TZ: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
-    TZ.get_or_init(|| async {
-        let r = async {
+    let read = TZ
+        .get_or_try_init(|| async {
             let client = TeamsClient::new().await?;
             let v: serde_json::Value = client
                 .graph_get("/me/mailboxSettings/timeZone")
                 .await?
                 .json()
                 .await?;
-            Ok::<_, anyhow::Error>(
-                v.get("value")
-                    .and_then(|t| t.as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-            )
-        }
+            mailbox_zone_of(&v).context("The mailbox has no time zone")
+        })
         .await;
-        r.ok()
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "UTC".into())
-    })
-    .await
-    .clone()
+    match read {
+        Ok(t) => t.clone(),
+        Err(e) => {
+            tracing::debug!("mailbox time zone: {e:#}");
+            "UTC".into()
+        }
+    }
+}
+
+/// The zone in Graph's `mailboxSettings/timeZone` answer, if it names one.
+fn mailbox_zone_of(v: &serde_json::Value) -> Option<String> {
+    v.get("value")
+        .and_then(|t| t.as_str())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
 }
 
 /// The organizer, as Teams' scheduling form names them.
@@ -2889,7 +2984,13 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
     let start = crate::clock::parse_rfc3339(&form.start)
         .with_context(|| format!("Not a time: {}", form.start))?;
     crate::clock::parse_rfc3339(&form.end).with_context(|| format!("Not a time: {}", form.end))?;
-    let utc_offset = i64::from(start.offset().seconds()) / 60;
+    // (An event in UTC, without your zone's name, is at offset 0: its
+    // times go as UTC below.)
+    let utc_offset = if form.time_zone.is_empty() {
+        0
+    } else {
+        i64::from(start.offset().seconds()) / 60
+    };
     let people: Vec<&FormAttendee> = form
         .attendees
         .iter()
@@ -2920,6 +3021,8 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
             "role": "User"
         }));
     }
+    // (Anyone invited besides you: by address or a Teams contact by MRI.)
+    let invited = attendees.len() > 1;
     if let Some(g) = group_mail {
         attendees.push(serde_json::json!({"address": g, "role": "User", "type": "Required"}));
     }
@@ -2978,7 +3081,7 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
     } else {
         // A virtual appointment is a meeting with its guests, never an
         // appointment (Teams sends isAppointment false with no attendees).
-        ev["isAppointment"] = serde_json::json!(people.is_empty() && form.guests.is_empty());
+        ev["isAppointment"] = serde_json::json!(!invited && form.guests.is_empty());
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"uid": me.mri, "type": 0, "private": true}).to_string()
         );
@@ -3466,7 +3569,7 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     if client.is_personal() {
         return personal_event_update(client, id, form).await;
     }
-    let select = "$select=subject,start,end,isAllDay,location,showAs,attendees,type,seriesMasterId,recurrence";
+    let select = "$select=subject,start,end,isAllDay,location,showAs,attendees,type,seriesMasterId,recurrence,originalStartTimeZone";
     let get = |path_id: String| async move {
         client
             .graph_get_with(
@@ -3546,24 +3649,32 @@ fn update_event_request(
         ));
     }
     // A series (its repeat changed): the times of day on the series' own
-    // start date, as Outlook's series form shows them.
+    // start date, as Outlook's series form shows them, read in the series'
+    // own zone (its repeat's, else its start's, else your mailbox's), so
+    // that a summer occurrence's time of day is the series' winter one too
+    // and a subject-only edit leaves the times be.
     let series = cs("/type") == "seriesMaster";
     let (start, end, same_time) = match utc(cs("/start/dateTime")).zip(utc(cs("/end/dateTime"))) {
         Some((s0, e0)) if series => {
-            let off = start.time_zone().clone();
-            let (s0, e0) = (
-                s0.to_zoned_datetime(off.clone()),
-                e0.to_zoned_datetime(off.clone()),
-            );
+            // ("UTC" is also what an unread mailbox zone falls back to: then
+            // the system's zone.)
+            let mailbox = if tz == "UTC" { "" } else { tz };
+            let zone = [
+                cs("/recurrence/range/recurrenceTimeZone"),
+                cs("/originalStartTimeZone"),
+                mailbox,
+            ]
+            .iter()
+            .find_map(|n| super::events_tz::zone_named(n))
+            .unwrap_or_else(crate::clock::local_zone);
             let length = end.duration_since(&start);
-            let same = s0.time() == start.time() && e0.duration_since(&s0) == length;
-            let s = crate::clock::single(
-                &off,
-                jiff::civil::DateTime::from_parts(s0.date(), start.time()),
-            )
-            .unwrap_or(s0);
-            let e = &s + length;
-            (s, e, same)
+            match on_series_day(&start, &end, s0, &zone) {
+                Some((s, e)) => {
+                    let same = s.timestamp() == s0 && e0.duration_since(s0) == length;
+                    (s, e, same)
+                }
+                None => (start, end, same_time),
+            }
         }
         _ => (start, end, same_time),
     };
@@ -4386,8 +4497,9 @@ fn mt_start(start: &str) -> Result<String> {
 }
 
 /// The form with its start moved to `date_of`'s date (an ISO time), at
-/// the same wall-clock time in the form's offset, and its end the same
-/// length after; unchanged when either doesn't read.
+/// the same wall-clock time in the form's zone (its eventTimeZone, else
+/// the system's: across a DST change too), and its end the same length
+/// after; unchanged when either doesn't read.
 fn on_date_of(form: &MeetingForm, date_of: &str) -> MeetingForm {
     let mut f = form.clone();
     let (Ok(start), Ok(end), Some(day)) = (
@@ -4397,31 +4509,12 @@ fn on_date_of(form: &MeetingForm, date_of: &str) -> MeetingForm {
     ) else {
         return f;
     };
-    let offset = start.offset();
-    let day = day
-        .to_zoned_datetime(jiff::tz::TimeZone::fixed(offset))
-        .date();
-    let Ok(moved) = offset.to_timestamp(day.to_datetime(start.time())) else {
+    let Some((s, e)) = on_series_day(&start, &end, day, &form_zone(form)) else {
         return f;
     };
-    let Ok(moved_end) = moved.checked_add(end.timestamp().duration_since(start.timestamp())) else {
-        return f;
-    };
-    f.start = rfc3339_at(moved, offset);
-    f.end = rfc3339_at(moved_end, offset);
+    f.start = crate::clock::rfc3339_in(&s);
+    f.end = crate::clock::rfc3339_in(&e);
     f
-}
-
-/// `t` as RFC 3339 at `offset` ("2026-12-01T14:00:00-08:00").
-fn rfc3339_at(t: jiff::Timestamp, offset: jiff::tz::Offset) -> String {
-    let secs = offset.seconds();
-    let (sign, a) = if secs < 0 { ('-', -secs) } else { ('+', secs) };
-    format!(
-        "{}{sign}{:02}:{:02}",
-        crate::clock::format(offset.to_datetime(t), "%Y-%m-%dT%H:%M:%S"),
-        a / 3600,
-        a % 3600 / 60
-    )
 }
 
 /// A team event's kind as the middle tier names it (Graph's `type`).
@@ -4538,6 +4631,7 @@ mod tests {
             start: "2026-12-10T09:30:00-08:00".into(),
             end: "2026-12-10T10:15:00-08:00".into(),
             scope: "series".into(),
+            time_zone: "PacificSt".into(),
             ..Default::default()
         };
         let master = serde_json::json!({"startTime": "2026-12-03T17:00:00+00:00"});
@@ -5814,6 +5908,7 @@ mod older_tests {
         let form = super::MeetingForm {
             start: "2026-12-08T15:00:00-08:00".into(),
             end: "2026-12-08T15:45:00-08:00".into(),
+            time_zone: "PacificSt".into(),
             ..Default::default()
         };
         let f = super::on_date_of(&form, "2026-12-01T22:00:00+00:00");
@@ -5821,6 +5916,263 @@ mod older_tests {
         assert_eq!(f.end, "2026-12-01T15:45:00-08:00");
         let f = super::on_date_of(&form, "garbled");
         assert_eq!(f.start, form.start);
+    }
+
+    /// The zones the DST cases run in: IANA, Teams' key, Windows' name.
+    const DST_ZONES: [(&str, &str, &str); 3] = [
+        ("America/Los_Angeles", "PacificSt", "Pacific Standard Time"),
+        ("Europe/Berlin", "WEuropeSt", "W. Europe Standard Time"),
+        (
+            "Australia/Sydney",
+            "AusEasternSt",
+            "AUS Eastern Standard Time",
+        ),
+    ];
+
+    /// Per zone: a series' first date and a later occurrence's, across
+    /// its spring-forward week, its fall-back week, and winter to summer.
+    fn dst_weeks(iana: &str) -> [(&'static str, &'static str); 3] {
+        match iana {
+            "America/Los_Angeles" => [
+                ("2026-03-02", "2026-03-09"),
+                ("2026-10-26", "2026-11-02"),
+                ("2026-01-05", "2026-07-06"),
+            ],
+            "Europe/Berlin" => [
+                ("2026-03-23", "2026-03-30"),
+                ("2026-10-19", "2026-10-26"),
+                ("2026-01-05", "2026-07-06"),
+            ],
+            _ => [
+                ("2026-09-28", "2026-10-05"),
+                ("2026-03-30", "2026-04-06"),
+                ("2026-07-06", "2027-01-04"),
+            ],
+        }
+    }
+
+    /// A wall-clock time in `iana` with that day's offset
+    /// ("2026-03-02T10:00:00-08:00").
+    fn wall(iana: &str, day: &str, hm: &str) -> String {
+        let tz = jiff::tz::TimeZone::get(iana).unwrap();
+        let dt: jiff::civil::DateTime = format!("{day}T{hm}:00").parse().unwrap();
+        let t = tz.to_ambiguous_timestamp(dt).compatible().unwrap();
+        crate::clock::rfc3339_in(&t.to_zoned_datetime(tz))
+    }
+
+    /// `wall` as Graph gives it with `outlook.timezone="UTC"`.
+    fn graph_utc(iana: &str, day: &str, hm: &str) -> String {
+        let t = crate::clock::parse_instant(&wall(iana, day, hm)).unwrap();
+        crate::clock::format(t, "%Y-%m-%dT%H:%M:%S.0000000")
+    }
+
+    /// `wall` as Outlook's update writes it ("…T10:00:00.000-08:00").
+    fn ews_wall(iana: &str, day: &str, hm: &str) -> String {
+        let w = wall(iana, day, hm);
+        format!("{}.000{}", &w[..19], &w[19..])
+    }
+
+    /// A series edited from an occurrence across a DST change keeps its
+    /// time of day: a subject-only edit sends only the subject, and a new
+    /// time lands on the series' first date at that wall-clock time with
+    /// that date's offset (Outlook on the web, the work path).
+    #[test]
+    fn series_edits_keep_their_hour_across_dst_outlook() {
+        for (iana, key, windows) in DST_ZONES {
+            for (first, later) in dst_weeks(iana) {
+                let master = serde_json::json!({
+                    "subject": "Weekly", "isAllDay": false, "showAs": "busy", "type": "seriesMaster",
+                    "start": { "dateTime": graph_utc(iana, first, "10:00"), "timeZone": "UTC" },
+                    "end": { "dateTime": graph_utc(iana, first, "10:30"), "timeZone": "UTC" },
+                    "location": { "displayName": "" }, "attendees": []
+                });
+                let mut form = super::MeetingForm {
+                    subject: "Weekly 2".into(),
+                    start: wall(iana, later, "10:00"),
+                    end: wall(iana, later, "10:30"),
+                    show_as: "Busy".into(),
+                    scope: "series".into(),
+                    time_zone: key.into(),
+                    ..Default::default()
+                };
+                let fields = |r: &serde_json::Value| -> Vec<String> {
+                    r["Body"]["ItemChange"]["Updates"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|u| u["Path"]["FieldURI"].as_str().unwrap().to_string())
+                        .collect()
+                };
+                let case = format!("{iana} {first} / {later}");
+                let r = super::update_event_request("M/1=", &master, &form, windows).unwrap();
+                assert_eq!(fields(&r), ["Subject"], "{case}");
+                // The mailbox's zone unread: the event's own zone.
+                let mut own = master.clone();
+                own["originalStartTimeZone"] = windows.into();
+                let r = super::update_event_request("M/1=", &own, &form, "UTC").unwrap();
+                assert_eq!(fields(&r), ["Subject"], "{case} (its own zone)");
+                let mut rec = master.clone();
+                rec["recurrence"] =
+                    serde_json::json!({ "range": { "recurrenceTimeZone": windows } });
+                let r = super::update_event_request("M/1=", &rec, &form, "UTC").unwrap();
+                assert_eq!(fields(&r), ["Subject"], "{case} (its repeat's zone)");
+                // An hour later: on the first date, at its own offset.
+                form.start = wall(iana, later, "11:00");
+                form.end = wall(iana, later, "11:30");
+                let r = super::update_event_request("M/1=", &master, &form, windows).unwrap();
+                let ups = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
+                let at = |f: &str| {
+                    ups.iter()
+                        .find(|u| u["Path"]["FieldURI"] == f)
+                        .map(|u| u["Item"][f].clone())
+                        .unwrap()
+                };
+                assert_eq!(at("Start"), ews_wall(iana, first, "11:00"), "{case}");
+                assert_eq!(at("End"), ews_wall(iana, first, "11:30"), "{case}");
+            }
+        }
+    }
+
+    /// The same for a personal account's series and a channel meeting's
+    /// (the middle tier's paths): the form's time of day on the series'
+    /// first date, in the form's zone, with that date's offset.
+    #[test]
+    fn series_edits_keep_their_hour_across_dst_middle_tier() {
+        for (iana, key, _) in DST_ZONES {
+            for (first, later) in dst_weeks(iana) {
+                let form = super::MeetingForm {
+                    start: wall(iana, later, "10:00"),
+                    end: wall(iana, later, "10:45"),
+                    scope: "series".into(),
+                    time_zone: key.into(),
+                    ..Default::default()
+                };
+                let master_start = crate::clock::parse_instant(&wall(iana, first, "10:00"))
+                    .map(|t| crate::clock::format(t, "%Y-%m-%dT%H:%M:%S+00:00"))
+                    .unwrap();
+                let case = format!("{iana} {first} / {later}");
+                let master = serde_json::json!({ "startTime": master_start });
+                let f = super::on_series_date(&form, &master).unwrap();
+                assert_eq!(f.start, wall(iana, first, "10:00"), "{case}");
+                assert_eq!(f.end, wall(iana, first, "10:45"), "{case}");
+                let f = super::on_date_of(&form, &master_start);
+                assert_eq!(f.start, wall(iana, first, "10:00"), "{case}");
+                assert_eq!(f.end, wall(iana, first, "10:45"), "{case}");
+            }
+        }
+    }
+
+    /// A series whose first date is the spring-forward day itself, edited
+    /// to a time that day skips: the moment it would have been (02:30 is
+    /// 03:30 daylight time), as Outlook moves it.
+    #[test]
+    fn a_series_time_the_first_day_skips() {
+        let form = super::MeetingForm {
+            start: "2026-03-15T02:30:00-07:00".into(),
+            end: "2026-03-15T03:00:00-07:00".into(),
+            time_zone: "PacificSt".into(),
+            ..Default::default()
+        };
+        let master = serde_json::json!({ "startTime": "2026-03-08T17:00:00+00:00" });
+        let f = super::on_series_date(&form, &master).unwrap();
+        assert_eq!(f.start, "2026-03-08T03:30:00-07:00");
+        assert_eq!(f.end, "2026-03-08T04:00:00-07:00");
+    }
+
+    /// Without your zone's name the event goes in UTC, and its offset is
+    /// UTC's too; a meeting with only Teams contacts (by MRI) invited is a
+    /// meeting, not an appointment.
+    #[test]
+    fn middle_tier_event_offset_and_appointment() {
+        let me = super::Me {
+            name: "Me".into(),
+            mail: "me@x.com".into(),
+            mri: "8:live:.cid.1".into(),
+        };
+        let mut form = super::MeetingForm {
+            subject: "Plan".into(),
+            start: "2026-07-06T10:00:00-07:00".into(),
+            end: "2026-07-06T10:30:00-07:00".into(),
+            ..Default::default()
+        };
+        let ev = super::mt_event(&form, &me, None).unwrap();
+        assert_eq!(ev["eventTimeZone"], "UTC");
+        assert_eq!(ev["startTime"], "2026-07-06T17:00:00+00:00");
+        assert_eq!(ev["utcOffset"], 0);
+        assert_eq!(ev["isAppointment"], true);
+        form.time_zone = "PacificSt".into();
+        let ev = super::mt_event(&form, &me, None).unwrap();
+        assert_eq!(ev["eventTimeZone"], "PacificSt");
+        assert_eq!(ev["startTime"], "2026-07-06T10:00:00-07:00");
+        assert_eq!(ev["utcOffset"], -420);
+        form.attendees.push(super::FormAttendee {
+            name: "Friend".into(),
+            mri: "8:live:.cid.2".into(),
+            kind: "Required".into(),
+            ..Default::default()
+        });
+        let ev = super::mt_event(&form, &me, None).unwrap();
+        assert_eq!(ev["isAppointment"], false);
+        assert_eq!(ev["attendees"].as_array().unwrap().len(), 2);
+    }
+
+    /// A personal account's all-day events are their own dates (floating
+    /// local midnights), not UTC instants a day early in the Americas.
+    #[test]
+    fn personal_all_day_events_float() {
+        let v = serde_json::json!({"value": [
+            {"objectId": "A", "isAllDayEvent": true, "startTime": "2026-11-27T00:00:00+00:00", "endTime": "2026-11-28T00:00:00+00:00"},
+            {"objectId": "B", "isAllDay": true, "startTime": "2026-11-27T00:00:00-08:00", "endTime": "2026-11-29T00:00:00-08:00"},
+            {"objectId": "C", "startTime": "2026-11-27T19:00:00+00:00", "endTime": "2026-11-27T19:30:00+00:00"}
+        ]});
+        let e = super::parse_mt_events(&v);
+        assert!(e[0].is_all_day && e[1].is_all_day && !e[2].is_all_day);
+        assert_eq!(e[0].start_utc, "2026-11-27T00:00:00");
+        assert_eq!(e[0].end_utc, "2026-11-28T00:00:00");
+        assert_eq!(e[1].start_utc, "2026-11-27T00:00:00");
+        assert_eq!(e[1].end_utc, "2026-11-29T00:00:00");
+        assert_eq!(e[2].start_utc, "2026-11-27T19:00:00Z");
+        // A local midnight sent in UTC: the date here.
+        let here = crate::clock::local_single(
+            jiff::civil::date(2026, 11, 27).to_datetime(jiff::civil::Time::midnight()),
+        )
+        .unwrap();
+        let sent = crate::clock::format(here.timestamp(), "%Y-%m-%dT%H:%M:%S+00:00");
+        assert_eq!(super::all_day_date(&sent), "2026-11-27T00:00:00");
+    }
+
+    /// Only an answer is kept for the mailbox's zone.
+    #[test]
+    fn mailbox_zone_needs_an_answer() {
+        let z = |v: serde_json::Value| super::mailbox_zone_of(&v);
+        assert_eq!(
+            z(serde_json::json!({"value": "Pacific Standard Time"})).as_deref(),
+            Some("Pacific Standard Time")
+        );
+        assert_eq!(z(serde_json::json!({"value": ""})), None);
+        assert_eq!(z(serde_json::json!({"error": {"code": "x"}})), None);
+    }
+
+    /// Any calendar's iCalUId reads (Google's and Zoom's carry `@`, `-`
+    /// and `.`), encoded into Graph's filter.
+    #[test]
+    fn ical_uids_from_any_calendar() {
+        let hex = "040000008200E00074C5B7101A82E00800000000";
+        assert_eq!(
+            super::ical_uid_filter(hex).unwrap(),
+            format!("iCalUId%20eq%20%27{hex}%27")
+        );
+        assert_eq!(
+            super::ical_uid_filter("7kq1-2b_c.d@google.com").unwrap(),
+            "iCalUId%20eq%20%277kq1-2b_c.d%40google.com%27"
+        );
+        assert_eq!(
+            super::ical_uid_filter("a+b's").unwrap(),
+            "iCalUId%20eq%20%27a%2Bb%27%27s%27"
+        );
+        assert!(super::ical_uid_filter("").is_err());
+        assert!(super::ical_uid_filter("a\nb").is_err());
+        assert!(!super::ical_uid_ok(".."));
     }
 
     #[test]

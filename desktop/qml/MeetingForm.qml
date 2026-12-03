@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop
+import "local_date.mjs" as LocalDate
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -598,7 +599,9 @@ Item {
         titleInput.text = ev.subject || ""
         startAt = new Date(ev.start_utc); endAt = new Date(ev.end_utc)
         allDay = !!ev.is_all_day
-        if (allDay) { startAt = dayStart(startAt); endAt = dayStart(new Date(endAt.getTime() - 1)) }
+        // (An all-day event's dates are its own days, whatever offset they
+        // carry: not the day before in the Americas.)
+        if (allDay) { startAt = LocalDate.allDayDate(ev.start_utc); endAt = LocalDate.addDays(LocalDate.allDayDate(ev.end_utc), -1) }
         const atts = (ev.attendees || []).filter(a => a.kind !== "resource" && [ev.organizer_address, ev.group_address].every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
         required = atts.filter(a => a.kind !== "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
         optional = atts.filter(a => a.kind === "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
@@ -707,7 +710,7 @@ Item {
         event = Object.assign({}, event, { is_all_day: true, start_utc: startFloating, end_utc: endFloating })
         allDay = true
         if (!dirty) {
-            startAt = dayStart(new Date(startFloating)); endAt = dayStart(new Date(new Date(endFloating).getTime() - 1))
+            startAt = LocalDate.allDayDate(startFloating); endAt = LocalDate.addDays(LocalDate.allDayDate(endFloating), -1)
             atLoad = Object.assign({}, atLoad, { start: startAt.getTime(), end: endAt.getTime() })
         }
         loading = was
