@@ -12716,6 +12716,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let auth = answered_call_auth().await;
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
+        // The held call's (call waiting): its own media answers it.
+        if call_waiting::answer_held_renegotiation(slot, &event).await {
+            return;
+        }
         let result = match (slot.active.as_mut(), slot.outgoing.as_mut()) {
             (Some(call), _) => match auth_or_load(auth).await {
                 Ok(auth) => call.answer_renegotiation(&auth, &event).await,
@@ -19007,8 +19011,14 @@ impl qobject::Backend {
             } else {
                 None
             };
-            if outgoing.is_some() || active.is_some() {
-                call_waiting::restore(&qt, &mut slot);
+            if (outgoing.is_some() || active.is_some()) && call_waiting::restore(&qt, &mut slot) {
+                // The held call keeps the echo canceller.
+                if let Some(c) = &outgoing {
+                    c.supersede_media();
+                }
+                if let Some(c) = &active {
+                    c.supersede_media();
+                }
             }
             drop(slot);
             if let Some(call) = outgoing {
