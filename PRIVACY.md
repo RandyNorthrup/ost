@@ -49,7 +49,7 @@ sign-in address and organization id, and a sign-in for that app.
   but the GIF pictures load straight from Giphy while the GIF picker is
   open or a message shows a GIF, as in Teams. With **Settings ▸ Privacy ▸
   Optional connected experiences** off, the picker has no GIFs and link
-  previews are off too.
+  previews are off too; GIFs in messages you receive still load from Giphy.
 - **Hugging Face** (`huggingface.co`) and **GitHub** (`github.com`): two
   models download the first time you use the feature that needs them, and
   are checked against a pinned SHA-256: sign language detection (when you
