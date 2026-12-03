@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@q21-fuzz-agent'
 created_date: '2026-12-03T02:22:00Z'
-updated_date: '2026-12-03T09:33:00Z'
+updated_date: '2026-12-03T11:31:00Z'
 labels:
   - security
   - testing
@@ -53,6 +53,11 @@ Fuzz runs (testpc2 WSL, nightly-2026-11-20 in its own RUSTUP_HOME, cargo-fuzz 0.
 - Workflow check: one push-triggered run of fuzz.yml (60 s per target, 4 shards) on a wip branch passed: run 47072921236, all 18 targets fuzzed, 13-20 min per shard. Branch deleted.
 - Replay test (stable, testpc2): 2 passed; calling::video tests 15 passed.
 - No ICS parser exists in OST (calendar data is JSON); calendar covers the middle tier, OWS/EWS JSON and Graph replies.
+
+Review round (PR #177):
+- Codex: srtp now asserts that an unchanged, freshly protected packet opens (every SRTCP packet; RTP when its sequence number is ahead of its stream's newest); fuzz/run.sh fails a target whose run exits nonzero even without an artifact.
+- The new assertion found two inputs in 15 minutes, both its own model's fault: a sequence number exactly 0x8000 ahead is taken as ahead by RFC 3711's receiver (estimate_roc) and as behind by our sender (protect keeps local_last_seq), so the receiver's newest moved and a later packet the harness thought fresh was rightly too old. Harmless in practice (no sender jumps half the space), so the harness now stops asserting for a stream after such a jump. Inputs kept as fuzz/regressions/srtp/half-space-jump*. A 35-minute srtp run afterwards: 0 findings, 4.1M executions.
+- CodeQL (hard-coded cryptographic value): the SRTP keys and the ICE password in the srtp/stun targets and the seed writer are made at random at run time, as TASK-0454 did for the unit tests. CodeQL (URL substring): the calendar seed filter checks a prefix.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
