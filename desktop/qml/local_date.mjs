@@ -59,6 +59,17 @@ export function minuteOfDay(t, day0) {
     return t.getHours() * 60 + t.getMinutes() + t.getSeconds() / 60;
 }
 
+/// The minutes of the day starting at `day0` that the event from `s` to
+/// `en` covers, as [from, to] by the wall clock; an event inside the hour a
+/// fall-back change repeats (01:45 to the second 01:15) runs its own length
+/// on from its start.
+export function spanOfDay(s, en, day0) {
+    const a = minuteOfDay(s, day0);
+    const b = minuteOfDay(en, day0);
+    if (b > a || en.getTime() <= s.getTime()) return [a, b];
+    return [a, Math.min(1440, a + (en.getTime() - s.getTime()) / 60000)];
+}
+
 /// Whether `en` is a whole calendar day or more after `s` (the same time
 /// of day the next day or later), however long that day is.
 export function fullDayOrMore(s, en) {
