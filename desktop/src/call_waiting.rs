@@ -165,6 +165,44 @@ pub(super) fn ended(
     false
 }
 
+/// A re-offer of the held call (its call id, or the held placed call's
+/// callback tag) is answered by the held call's own media, not the one in
+/// the window. Whether it was the held call's.
+pub(super) async fn answer_held_renegotiation(
+    slot: &mut CallSlot,
+    event: &serde_json::Value,
+) -> bool {
+    let Some(held) = slot.waiting_held.as_mut() else {
+        return false;
+    };
+    let id = event
+        .pointer("/body/debugContent/callId")
+        .and_then(|v| v.as_str());
+    let tag = event.get("callTag").and_then(|v| v.as_str());
+    let held_id = held.call_id();
+    let mine = id.is_some_and(|i| held_id.as_deref() == Some(i))
+        || tag.is_some_and(|t| held.outgoing.as_ref().is_some_and(|c| c.call_tag() == t));
+    if !mine {
+        return false;
+    }
+    let result = match (held.active.as_mut(), held.outgoing.as_mut()) {
+        (Some(call), _) => match CallAuth::load().await {
+            Ok(auth) => call.answer_renegotiation(&auth, event).await,
+            Err(e) => Err(e),
+        },
+        (None, Some(call)) => call.answer_renegotiation(event).await,
+        _ => return true,
+    };
+    match result {
+        Ok(_) => tracing::info!("call waiting: the held call's re-offer answered"),
+        Err(e) => tracing::warn!(
+            "call waiting: the held call's re-offer: {}",
+            short_error(&e)
+        ),
+    }
+    true
+}
+
 /// The call in the window ended: back to the held one, still on hold
 /// (Teams keeps it so, with Resume). Whether there was one.
 pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut CallSlot) -> bool {
@@ -177,6 +215,11 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     );
     slot.active = held.active;
     slot.outgoing = held.outgoing;
+    // The second call's media may have taken the echo canceller with it
+    // (a session that ends stops it): the held call gets it back.
+    if teams_cli::calling::apm::current().is_none() {
+        let _ = teams_cli::calling::apm::start();
+    }
     // The second call's end (and its conversation's) still to come is not
     // the held call's.
     if let Some(id) = held.second {
@@ -225,7 +268,11 @@ impl qobject::Backend {
             let Some(call) = slot.waiting.take() else {
                 return;
             };
-            let held = if ui.meeting {
+            // The call ended while this one rang: it's answered as any call.
+            let first = slot.active.is_some() || slot.outgoing.is_some();
+            let held = if !first {
+                Ok(())
+            } else if ui.meeting {
                 if let Some(c) = slot.outgoing.as_ref() {
                     c.set_held(true);
                 }
@@ -250,12 +297,14 @@ impl qobject::Backend {
                 call.caller_id().unwrap_or_default(),
                 call.has_video(),
             );
-            slot.waiting_held = Some(Held {
-                active: slot.active.take(),
-                outgoing: slot.outgoing.take(),
-                ui,
-                second: id.clone(),
-            });
+            if first {
+                slot.waiting_held = Some(Held {
+                    active: slot.active.take(),
+                    outgoing: slot.outgoing.take(),
+                    ui,
+                    second: id.clone(),
+                });
+            }
             // Noted as not ours while it rang: it's ours now.
             if let Some(id) = &id {
                 slot.unanswered_while_busy.retain(|u| u != id);
