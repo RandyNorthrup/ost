@@ -331,9 +331,11 @@ Item {
     readonly property var selection: items.filter(i => selectedIds.indexOf(i.id) >= 0)
     onItemsChanged: selectedIds = selectedIds.filter(id => items.some(i => i.id === id))
     function toggle(it) {
-        selectedIds = selectedIds.indexOf(it.id) >= 0 ? selectedIds.filter(i => i !== it.id) : selectedIds.concat([it.id])
+        const on = selectedIds.indexOf(it.id) < 0
+        selectedIds = on ? selectedIds.concat([it.id]) : selectedIds.filter(i => i !== it.id)
+        if (on) actions.prefetchSharing(it)
     }
-    function selectOnly(it) { selectedIds = [it.id] }
+    function selectOnly(it) { selectedIds = [it.id]; actions.prefetchSharing(it) }
     // The Details pane follows the selected item.
     onSelectionChanged: if (details.item && selection.length === 1 && selection[0].id !== details.item.id) details.item = selection[0]
 
