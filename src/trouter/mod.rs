@@ -725,11 +725,10 @@ async fn handle_frame(
         return;
     }
 
-    if text.starts_with("5:") {
+    if let Some(after_5) = text.strip_prefix("5:") {
         // Socket.IO v1 event frame: 5:ACK_ID:ENDPOINT:JSON
         // Ack (6:ID::) is sent automatically by recv() in websocket.rs.
         // Here we just extract the JSON payload after the `::` separator.
-        let after_5 = &text[2..]; // skip "5:"
         let json_str = after_5
             .find("::")
             .map(|pos| &after_5[pos + 2..])
