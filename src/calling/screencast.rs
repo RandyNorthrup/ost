@@ -214,7 +214,14 @@ impl StreamGeometry {
     /// of it. None when the shared screen isn't in it.
     pub fn area_within(&self, controlled: &Self) -> Option<((f64, f64), (f64, f64))> {
         let whole = |s: Option<(i32, i32)>| s.map(|(w, h)| (f64::from(w), f64::from(h)));
-        if self.same_place(controlled) {
+        // A controlled stream without a position starts at the layout's
+        // top-left: the shared screen has to lie inside it (a stream of the
+        // same size may still be another monitor).
+        let unplaced = self.position.is_some()
+            && self.size.is_some()
+            && controlled.position.is_none()
+            && controlled.size.is_some();
+        if !unplaced && self.same_place(controlled) {
             return Some(((0.0, 0.0), whole(controlled.size.or(self.size))?));
         }
         let (px, py) = self.position?;
@@ -614,6 +621,11 @@ mod tests {
         // Another monitor alone: not there.
         let laptop = StreamGeometry::of(Some((0, 0)), Some((1920, 1080)));
         assert_eq!(shared.area_within(&laptop), None);
+        // One monitor: the desktop's stream (no position) is all of it.
+        assert_eq!(
+            laptop.area_within(&StreamGeometry::of(None, Some((1920, 1080)))),
+            Some(((0.0, 0.0), (1920.0, 1080.0)))
+        );
         // A workspace that doesn't reach it: not there.
         assert_eq!(
             shared.area_within(&StreamGeometry::of(None, Some((1920, 1080)))),

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude-a0478'
 created_date: '2026-12-03T14:17:00Z'
-updated_date: '2026-12-03T14:17:00Z'
+updated_date: '2026-12-03T14:29:00Z'
 labels:
   - calling
 dependencies: []
@@ -31,6 +31,8 @@ Found in the remote-control certification (row O5b, 2026-12-03, TASK-0478's run)
 - The share records where its stream sits (portal position and size); the injector compares the stream KDE gives for control: the same screen is used whole; a larger stream with no position (KDE's workspace, from its top-left) that contains the shared screen is used for that screen's part (offset and size); anything else ends control (Terminate, as a denied portal does). Unit tests streams_compare_by_their_place_on_the_desktop and the_shared_monitor_is_found_inside_the_controlled_workspace (screencast.rs).
 - Live 2026-12-03 on linuxlt with a second monitor (i915 debugfs EDID override on HDMI-A-1, removed afterwards): before, the controlled stream was the 3840x1080 workspace for a shared 1920x1080 monitor at 1920,0; after, area ((1920,0),(1920,1080)) and the controller's click at the picture's centre put KWin's cursor at 2880,540, the second monitor's centre. Evidence docs/qa/remote-control/o5b-two-monitors.txt.
 - Assumes the workspace stream starts at the layout's top-left at 0,0 (monitors at negative positions would be offset); KDE gave no position to check against.
+
+- Codex (PR #192): a same-size control stream with no position could be another monitor; when both geometries are known the shared screen must lie inside it from the layout's top-left (one monitor still maps whole).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
