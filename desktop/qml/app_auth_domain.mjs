@@ -2,12 +2,13 @@
 // validDomains (Teams' F6, 197100): https, the host matched label by label
 // on the parsed address, `*` standing for one label (or part of one),
 // without case; Teams' local.teams.office.com always passes. A domain with
-// a port or a path takes only that port, or that path and what's under it.
+// a port or a path takes only that port, or that path and what's under it;
+// a message origin (`originOnly`: no path) needs only the host and port.
 // Tested by desktop/tests/app_auth_domain.test.mjs.
 //
 // Source text, not a function: it runs in the window's hidden host page
 // (Chromium), and compiled QML keeps no function source to send.
-export const OK_DOMAIN_SOURCE = String.raw`const okDomain = (u, list) => {
+export const OK_DOMAIN_SOURCE = String.raw`const okDomain = (u, list, originOnly) => {
     let url;
     try { url = new URL(String(u)) } catch (e) { return false }
     if (url.protocol !== "https:" || url.username || url.password) return false;
@@ -33,6 +34,6 @@ export const OK_DOMAIN_SOURCE = String.raw`const okDomain = (u, list) => {
             return new RegExp("^" + p.split("*").join("[a-z0-9-]+") + "$").test(host[i]);
         });
         if (!ok) return false;
-        return !dPath || path === dPath || path.indexOf(dPath + "/") === 0;
+        return originOnly || !dPath || path === dPath || path.indexOf(dPath + "/") === 0;
     });
 };`;
