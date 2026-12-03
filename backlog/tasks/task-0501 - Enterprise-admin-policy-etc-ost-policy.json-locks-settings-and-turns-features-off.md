@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q27'
 created_date: '2026-12-03T12:38:00Z'
-updated_date: '2026-12-03T13:07:00Z'
+updated_date: '2026-12-03T14:07:00Z'
 labels:
   - security
   - enterprise
@@ -23,16 +23,16 @@ OST has no admin policy (docs/security/hardening.md, #166): every setting is per
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Policy is read from /etc/ost/policy.json (native) and from the same path exposed read-only to the Flatpak; versioned JSON schema; unknown keys are ignored with a warning; a malformed file fails closed to 'no policy' with a warning
-- [ ] #2 Policy covers: update check, Better Together/phone pairing, room remote and Teams Rooms proximity, web apps allow/deny by app id, Copilot/AI, optional connected experiences, log level ceiling and Extended diagnostics, link handling, download folder, feedback/diagnostic data submission, auto-start, allowed account types and tenant IDs
-- [ ] #3 Policy wins over user settings at read time, and update_settings rejects writes to a locked key
-- [ ] #4 Settings shows a locked setting with a lock icon and 'Managed by your organization', control disabled
-- [ ] #5 A feature turned off by policy makes no network call and runs no background task (update check, Better Together, room proximity)
-- [ ] #6 A sign-in of a disallowed account type or tenant is refused and its tokens dropped
-- [ ] #7 ost-desktop --print-policy prints the effective policy for admins
-- [ ] #8 hardening.md documents the policy with the schema and an example policy.json
-- [ ] #9 Research notes: recording-consent prompt parity, and roster self-hiding via metadata (fixed if Teams doesn't allow it)
-- [ ] #10 Tests: parsing, precedence, write rejection, disabled feature makes no network call, tenant restriction; live check on linuxlt with a test policy file
+- [x] #1 Policy is read from /etc/ost/policy.json (native) and from the same path exposed read-only to the Flatpak; versioned JSON schema; unknown keys are ignored with a warning; a malformed file fails closed to 'no policy' with a warning
+- [x] #2 Policy covers: update check, Better Together/phone pairing, room remote and Teams Rooms proximity, web apps allow/deny by app id, Copilot/AI, optional connected experiences, log level ceiling and Extended diagnostics, link handling, download folder, feedback/diagnostic data submission, auto-start, allowed account types and tenant IDs
+- [x] #3 Policy wins over user settings at read time, and update_settings rejects writes to a locked key
+- [x] #4 Settings shows a locked setting with a lock icon and 'Managed by your organization', control disabled
+- [x] #5 A feature turned off by policy makes no network call and runs no background task (update check, Better Together, room proximity)
+- [x] #6 A sign-in of a disallowed account type or tenant is refused and its tokens dropped
+- [x] #7 ost-desktop --print-policy prints the effective policy for admins
+- [x] #8 hardening.md documents the policy with the schema and an example policy.json
+- [x] #9 Research notes: recording-consent prompt parity, and roster self-hiding via metadata (fixed if Teams doesn't allow it)
+- [x] #10 Tests: parsing, precedence, write rejection, disabled feature makes no network call, tenant restriction; live check on linuxlt with a test policy file
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -72,4 +72,15 @@ Built on origin/main 2dc59b7f. Nothing of this existed before (rg for policy.jso
 - OST hid anyone whose roster entry had `details.hidden`, any endpoint's `endpointMetadata.__platform.ui.hidden`, or `endpointMetadata.botData.hiddenParticipant`. Endpoint metadata (and a guest's details) come from the participant's own client, so a person could sit in a meeting unseen in OST.
 - Teams 26304: its participant filter checks visibility only for bots when `enableParticipantVisibilityCheckOnlyForBots` is on (visible is read only when the id is a bot MRI), botData comes from bots' mcrData, and isInvisibleBot is used for bot callers. Whether Microsoft's service passes a person's `__platform` metadata through is unverified, so OST no longer relies on that.
 - Fixed: only `28:` (application/bot) participants can be hidden by those flags; the call recorder and Teams' blacklisted bots stay hidden as before. Test: a_person_cant_hide_from_the_roster_with_their_own_metadata.
+
+## Tests
+- teams-cli (macbook build box): policy::tests (parsing, warnings, schema version, broken file, locked-settings mapping, apps, devices, accounts and tenants, log ceiling, --print-policy text), api::updates a_policy_that_turns_the_check_off_makes_no_network_call (a counting proxy sees no connection with the policy, one without), roster a_person_cant_hide_from_the_roster_with_their_own_metadata: 48 passed.
+- ost-desktop: settings_cache_tests policy_locked_settings_win_and_cant_be_written (precedence and write rejection), policy_locked_account_settings_show_locked_and_refuse_changes, policy_refuses_personal_accounts_and_other_tenants, main release_builds_take_only_ost_and_qt_options (--print-policy).
+
+## Live check, linuxlt, harness build with OST_POLICY_FILE (2026-12-03)
+- Policy: updateCheck, betterTogether, teamsRooms, copilot, connectedExperiences, extendedDiagnostics, feedback off; fileOpenIn web, linkBrowser default, downloadFolder ~/Downloads/q27-managed, autoStart off, allowedCameras ["OST test camera"], personalAccounts false, an unknown key.
+- `--print-policy`: names the file, schema 1, the policy and locked settings, and warns: writable by others, not owned by root, unknown key "somethingNew". Without the file: "No organization policy: no policy file at /etc/ost/policy.json".
+- OST Test 3, `--settings-pages-test`: General's Auto-start, Privacy's call-quality survey, Extended diagnostics and Optional connected experiences, Devices' room mode and Manage devices, Files and links' download folder, ask-where-to-save, open-files-in and browser all disabled with the lock and "Managed by your organization"; About says "Updates are managed by your organization."; Copilot state all off (managed); the camera list empty (Integrated Camera not allowed, nothing opened). The log has no update-check request in 2+ minutes. Trouter registered TeamsCDLWebWorker, SkypeSpacesWeb and NextGenCalling; the Better Together transport rides in NextGenCalling's registration and isn't separately visible in the log, so that part rests on the code path (trouter ListenOptions gated by the policy).
+- Personal sign-in: a throwaway profile (own XDG dirs, OST_NO_KEYRING, profile q27pers) signed in as OST Personal 2 through Microsoft's page (email code to ost-test2): log "browser sign-in complete" then "sign-in refused by the organization's policy"; nothing loaded (no "overview loaded"), no tokens left in its config, and the sign-in screen says "Your organization doesn't allow personal accounts in this app. Sign in with your work or school account." OST Personal 1's code couldn't be sent by Microsoft ("We couldn't send the code"), so Personal 2 was used. Throwaway folders removed afterwards.
+- Fixed from the live check: the policy's download folder fell back to ~/Downloads when it didn't exist yet; it's made now. Managed rows under check boxes and radios line up with their labels.
 <!-- SECTION:NOTES:END -->
