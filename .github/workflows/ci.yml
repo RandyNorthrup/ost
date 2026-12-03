@@ -196,6 +196,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build ost-desktop (with the test harness, as development builds)
         run: cargo build --locked -p ost-desktop --features test-harness
+      # A startup several times slower than before fails here (generous
+      # limits, not noise; docs/perf/benchmarks.md).
+      - name: Startup performance guard
+        run: sh tools/perf/ci_guard.sh target/debug/ost-desktop
       - name: Build teams-cli
         run: cargo build --locked --bin teams-cli --features audio
       - name: teams-cli --version names Cargo.toml's version
