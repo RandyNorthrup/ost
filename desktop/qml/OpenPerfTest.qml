@@ -142,7 +142,76 @@ Item {
         }
     }
     function finish() { console.warn("OPENPERF done"); phase = 4; Qt.quit() }
-    Component.onCompleted: console.warn("OPENPERF loaded", ids.length, "chats", rounds, "rounds")
+    Component.onCompleted: {
+        console.warn("OPENPERF loaded", ids.length, "chats", rounds, "rounds")
+        if (startup) console.warn("OPENPERF startup qml_ready", Date.now() - t0)
+    }
+
+    // --open-perf-startup (TASK-0484): start-up, from --perf-t0=<epoch ms>
+    // (when the launch began; else when this loaded): OPENPERF startup
+    // lines for Main.qml made (qml_ready), the first frame, the chat list
+    // shown (signed in, rows there, a frame drawn), and interactive: the
+    // chat open at start (or, with none, the first listed one picked as
+    // soon as the list shows, as a click would) with its messages on
+    // screen. Then "busy": the longest the GUI thread was stuck between the
+    // first frame and interactive, and "quiet": when it last was (a gap of
+    // over 100 ms between ticks of a 16 ms timer) before 3 s with none.
+    // With ids, the --open-perf rounds follow; without, it quits.
+    readonly property bool startup: args.indexOf("--open-perf-startup") >= 0
+    readonly property double t0: Number(arg("perf-t0", "0")) || Date.now()
+    property int sPhase: 0       // 0 first frame, 1 chat list, 2 interactive, 3 quiet, 4 done
+    property string sChat: ""
+    property bool sOpenAtStart: false
+    property double sLastTick: 0
+    property double sStallEnd: 0
+    property int sStallMax: 0
+    property double sInteractive: 0
+    readonly property bool startupDone: !startup || sPhase === 4
+    Timer {
+        running: root.startup && root.sPhase < 4
+        interval: 16; repeat: true
+        onTriggered: {
+            const now = Date.now()
+            if (root.sLastTick > 0 && now - root.sLastTick > 100 && root.sPhase >= 1) {
+                root.sStallEnd = now
+                if (root.sPhase <= 2) root.sStallMax = Math.max(root.sStallMax, now - root.sLastTick)
+            }
+            root.sLastTick = now
+            const w = root.win
+            if (!w) return
+            if (root.sPhase === 1 && w.kBackend.signedIn && w.kChatList.chats.length > 0) root.sPhase = 11
+            else if (root.sPhase === 3 && now - Math.max(root.sStallEnd, root.sInteractive) >= 3000) {
+                console.warn("OPENPERF startup busy", root.sStallMax, "quiet", Math.max(root.sStallEnd, root.sInteractive) - root.t0)
+                root.sPhase = 4
+                if (root.ids.length === 0) { console.warn("OPENPERF done"); root.phase = 4; Qt.quit() }
+            }
+        }
+    }
+    Connections {
+        target: root.startup ? root.win : null
+        ignoreUnknownSignals: true
+        function onFrameSwapped() {
+            const now = Date.now(), w = root.win
+            if (root.sPhase === 0) {
+                console.warn("OPENPERF startup first_frame", now - root.t0)
+                root.sPhase = 1
+            } else if (root.sPhase === 11) {
+                console.warn("OPENPERF startup chatlist", now - root.t0, "chats", w.kChatList.chats.length)
+                root.sChat = w.kBackend.currentChatId || ""
+                root.sOpenAtStart = root.sChat !== ""
+                if (!root.sChat) {
+                    root.sChat = root.ids.length ? root.ids[0] : w.kChatList.chats[0].id
+                    w.kRail.current = "chat"
+                    w.kChatList.chatSelected(root.sChat, "")
+                }
+                root.sPhase = 2
+            } else if (root.sPhase === 2 && w.kConversation.chatId === root.sChat && w.kConversation.messages.length > 0) {
+                root.sInteractive = now
+                console.warn("OPENPERF startup interactive", now - root.t0, "open_at_start", root.sOpenAtStart ? 1 : 0, "messages", w.kConversation.messages.length)
+                root.sPhase = 3
+            }
+        }
+    }
 
     // Messages on screen: the conversation's list has rows and a frame has
     // been drawn since.
@@ -165,11 +234,12 @@ Item {
     }
 
     Timer {
-        running: root.win && root.win.backendReady && root.phase !== 4
+        running: root.win && root.win.backendReady && root.phase !== 4 && root.startupDone
         interval: 250; repeat: true
         onTriggered: {
             const be = root.win.kBackend, c = root.win.kConversation
             if (root.ids.length === 0) {
+                if (root.startup) return
                 const chats = root.win.kChatList.chats
                 for (let i = 0; i < chats.length; i++) console.warn("OPENPERF chat", i, chats[i].id, chats[i].kind || "", chats[i].isGroup ? "group" : "")
                 const teams = be.teamsJson ? JSON.parse(be.teamsJson) : []
