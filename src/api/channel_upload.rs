@@ -287,9 +287,13 @@ async fn fill(target: &Target, file: &Uploaded, bytes: &[u8]) -> Result<Uploaded
 
 /// Upload `bytes` as `name` into the channel's folder.
 pub async fn upload(target: &Target, name: &str, bytes: &[u8]) -> Result<Uploaded> {
+    let started = std::time::Instant::now();
     let file = stub(target, name).await?;
     match fill(target, &file, bytes).await {
-        Ok(f) => Ok(f),
+        Ok(f) => {
+            super::drive_speed::timing("channel_upload", started, bytes.len().div_ceil(CHUNK));
+            Ok(f)
+        }
         Err(e) => {
             // As Teams' cancel: the half-made file goes.
             let _ = call(

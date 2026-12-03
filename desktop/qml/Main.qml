@@ -12965,6 +12965,13 @@ Window {
         }
     }
 
+    // --drive-perf-test (TASK-0470): OneDrive and SharePoint timings, DPERF
+    // lines.
+    Loader {
+        active: backend.testHarness() && Qt.application.arguments.indexOf("--drive-perf-test") >= 0
+        source: "DrivePerfTest.qml"
+        onLoaded: { item.oneDrive = oneDrive; item.rail = rail; item.conversation = conversation; item.win = window }
+    }
     // --sortview-test: My files sorted by Modified (the header's arrow),
     // Compact List, Tiles, then Details with nothing selected (the folder's
     // activity).

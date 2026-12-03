@@ -16430,6 +16430,7 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+            let started = std::time::Instant::now();
             let result: anyhow::Result<serde_json::Value> = async {
                 // "sf:<op>" / "fw:<op>": the same op for Share this file and
                 // Forward (each dialog takes only its own replies).
@@ -16492,6 +16493,11 @@ impl qobject::Backend {
                 })
             }
             .await;
+            api::drive_speed::timing(
+                &format!("share:{}", op.rsplit(':').next().unwrap_or_default()),
+                started,
+                usize::from(result.is_ok()),
+            );
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
@@ -33612,10 +33618,16 @@ impl qobject::Backend {
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let started = std::time::Instant::now();
             let result = async {
                 let c = TeamsClient::new().await?;
                 let (folder, root) = if drive.is_empty() || item.is_empty() {
-                    let f = api::drive::channel_folder(&c, &team, &channel).await?;
+                    let f = api::drive_speed::timed(
+                        "channel_files:folder",
+                        |_: &anyhow::Result<api::drive::DriveItem>| 1,
+                        api::drive::channel_folder(&c, &team, &channel),
+                    )
+                    .await?;
                     (f.clone(), Some(f))
                 } else {
                     (api::drive::DriveItem { drive_id: drive.clone(), id: item.clone(), ..Default::default() }, None)
@@ -33628,6 +33640,8 @@ impl qobject::Backend {
                 anyhow::Ok(out)
             }
             .await;
+            let rows = result.as_ref().map_or(0, |v| v["items"].as_array().map_or(0, Vec::len));
+            api::drive_speed::timing("channel_files:load", started, rows);
             let _ = qt.queue(move |mut this| {
                 if GENERATION.load(Ordering::SeqCst) != generation {
                     return;
@@ -33949,6 +33963,7 @@ impl qobject::Backend {
             json!({ "view": view, "drive_id": drive_id, "item_id": item_id, "filters": filters });
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let started = std::time::Instant::now();
             let result = async {
                 let client = TeamsClient::new().await?;
                 let mut out = json!({ "view": view, "drive_id": drive_id, "item_id": item_id });
@@ -34056,7 +34071,13 @@ impl qobject::Backend {
                         // offers its Share, Copy link, Download and Open in
                         // OneDrive when nothing is selected.
                         let (items, here) = tokio::join!(
-                            api::drive::children(&client, &drive_id, &item_id),
+                            api::drive_speed::timed(
+                                "folder:children",
+                                |r: &anyhow::Result<Vec<api::drive::DriveItem>>| r
+                                    .as_ref()
+                                    .map_or(0, Vec::len),
+                                api::drive::children(&client, &drive_id, &item_id)
+                            ),
                             async {
                                 if view == "folder" && !item_id.is_empty() {
                                     Some(api::drive::item(&client, &drive_id, &item_id).await)
@@ -34068,6 +34089,7 @@ impl qobject::Backend {
                         let mut items = items?;
                         // The shortcuts Add shortcut made (Graph's children
                         // leave them out; Teams' list shows them).
+                        let shortcuts_started = std::time::Instant::now();
                         if view == "folder" {
                             match api::list_rows::folder_place(&client, &drive_id, &item_id).await {
                                 Ok((site, list, path)) => {
@@ -34092,6 +34114,11 @@ impl qobject::Backend {
                                 Err(e) => tracing::warn!("OneDrive shortcuts: {e:#}"),
                             }
                         }
+                        api::drive_speed::timing(
+                            "folder:shortcuts",
+                            shortcuts_started,
+                            items.len(),
+                        );
                         out["items"] = json!(items);
                         match here {
                             Some(Ok(it)) => out["here"] = json!(it),
@@ -34117,12 +34144,18 @@ impl qobject::Backend {
                     }
                     rows
                 } else if view == "folder" {
-                    api::list_rows::for_folder(&client, &drive_id, &item_id)
-                        .await
-                        .unwrap_or_else(|e| {
-                            tracing::warn!("OneDrive rows: {e:#}");
-                            Default::default()
-                        })
+                    api::drive_speed::timed(
+                        "folder:rows",
+                        |r: &anyhow::Result<
+                            std::collections::HashMap<String, api::list_rows::RowInfo>,
+                        >| r.as_ref().map_or(0, |m| m.len()),
+                        api::list_rows::for_folder(&client, &drive_id, &item_id),
+                    )
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("OneDrive rows: {e:#}");
+                        Default::default()
+                    })
                 } else {
                     Default::default()
                 };
@@ -34152,18 +34185,31 @@ impl qobject::Backend {
                     // (By Graph id and by SharePoint id: a favorite Graph
                     // couldn't find keeps its SharePoint one.)
                     out["favorite_ids"] = json!(
-                        api::drive::favorites(&client)
-                            .await
-                            .unwrap_or_default()
-                            .into_iter()
-                            .flat_map(|f| [f.id, f.sp_item.to_ascii_lowercase()])
-                            .filter(|id| !id.is_empty())
-                            .collect::<Vec<_>>()
+                        api::drive_speed::timed(
+                            "load:favorite_ids",
+                            |r: &anyhow::Result<Vec<api::drive::DriveItem>>| r
+                                .as_ref()
+                                .map_or(0, Vec::len),
+                            api::drive::favorites(&client),
+                        )
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .flat_map(|f| [f.id, f.sp_item.to_ascii_lowercase()])
+                        .filter(|id| !id.is_empty())
+                        .collect::<Vec<_>>()
                     );
                 }
                 anyhow::Ok(out)
             }
             .await;
+            let rows = result.as_ref().map_or(0, |v| {
+                ["items", "libraries", "deleted", "people"]
+                    .iter()
+                    .filter_map(|k| v[*k].as_array().map(Vec::len))
+                    .sum()
+            });
+            api::drive_speed::timing(&format!("load:{view}"), started, rows);
             let _ = qt.queue(move |mut this| {
                 this.as_mut().set_drive_busy(false);
                 let text = match result {
@@ -34436,12 +34482,14 @@ impl qobject::Backend {
         ));
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let started = std::time::Instant::now();
             let result = async {
                 let client = TeamsClient::new().await?;
                 let saved = api::drive::download(&client, &item, &dir).await?;
                 anyhow::Ok(place_download(saved, target.as_deref()))
             }
             .await;
+            api::drive_speed::timing("download", started, usize::from(result.is_ok()));
             let msg = match result {
                 Ok(path) => {
                     tracing::info!(path = %path.display(), "file downloaded");
@@ -34482,11 +34530,13 @@ impl qobject::Backend {
         ));
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let started = std::time::Instant::now();
             let result = async {
                 let client = TeamsClient::new().await?;
                 for p in &paths {
                     api::drive::upload(&client, &drive_id, &folder_id, p).await?;
                 }
+                api::drive_speed::timing("upload", started, paths.len());
                 let names: Vec<&str> = paths
                     .iter()
                     .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
@@ -34696,6 +34746,7 @@ impl qobject::Backend {
             let sp = api::sharing::ItemRef { site: item.sp_site.clone(), list: item.sp_list.clone(), item: item.sp_item.clone() };
             // "<tag>:<op>": each Files view takes only its own replies.
             let kind = op.rsplit(':').next().unwrap_or_default().to_string();
+            let started = std::time::Instant::now();
             let result: anyhow::Result<serde_json::Value> = async {
                 let client = TeamsClient::new().await?;
                 Ok(match kind.as_str() {
@@ -35159,6 +35210,13 @@ impl qobject::Backend {
                 })
             }
             .await;
+            let rows = result.as_ref().map_or(0, |v| {
+                v.as_array()
+                    .or_else(|| v["items"].as_array())
+                    .or_else(|| v["rows"].as_array())
+                    .map_or(0, Vec::len)
+            });
+            api::drive_speed::timing(&format!("action:{kind}"), started, rows);
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {

@@ -1,0 +1,213 @@
+import QtQuick
+
+// --drive-perf-test (TASK-0470): times OneDrive and SharePoint the way you
+// use them, on the test data examples/drive_perf_data.rs makes ("OST perf
+// test": 300 small files, the pictures first by name, nested folders and
+// three large files; the same in a channel's files). Logs one line per
+// action, never a file name:
+//   DPERF <action> <ms> [key=value …]
+// Actions, in order: root (My files) cold, the test folder cold in Tiles
+// with its first screen of thumbnails and all of them while scrolling,
+// root and the folder warm in List, scrolling the list, Recent / Shared /
+// Favorites cold then warm, Libraries and two libraries cold then warm,
+// Preview (a picture, a text file), Copy link (the link is deleted
+// again), uploads of 1 MB and 100 MB (deleted again) and the 100 MB
+// download, the attach picker (Home cold and warm, My files, the test
+// folder), the Move/Copy picker's search, and the channel's Files tab cold,
+// its test folder and the tab warm.
+// --drive-perf-channel=<team>/<channel> (~ for spaces) names the channel;
+// --drive-perf-files=<dir> holds upload-1.bin and upload-100.bin (no
+// uploads without it). Quits at the end unless --drive-perf-stay.
+Item {
+    id: perf
+    visible: false
+    property var win
+    property var oneDrive
+    property var rail
+    property var conversation
+
+    function arg(name) {
+        const a = Qt.application.arguments.find(x => x.startsWith(name + "="))
+        return a ? a.slice(name.length + 1).replace(/~/g, " ") : ""
+    }
+    function log(...a) { console.warn("DPERF", ...a) }
+    readonly property string folderName: "OST perf test"
+
+    // OneDrive's answer for the place asked, in and settled.
+    function settled() {
+        const o = oneDrive
+        return !!o.asked && !o.pending && !o.busy && o.driveData && o.driveData.view === o.asked.view
+    }
+    function items() { return oneDrive.items || [] }
+    function find(name) { return items().find(i => i.name === name) }
+    function pictures() { return items().filter(i => /^art-\d+\.png$/.test(i.name)) }
+    function thumbsIn(list) { return list.filter(i => !!oneDrive.perfThumb(i.id)).length }
+    function folderShown() { return settled() && oneDrive.view === "folder" && oneDrive.here.name === folderName && items().length >= 300 }
+    property var perfFolder: null
+    property var libs: []
+    property var uploaded: null
+
+    // Frames while scrolling: each frame scrolls one step further.
+    property var flick: null
+    property real lastFrame: 0
+    property var frames: []
+    property bool scrolling: false
+    Connections {
+        target: perf.win
+        function onFrameSwapped() {
+            if (!perf.scrolling || !perf.flick) return
+            const now = Date.now()
+            if (perf.lastFrame) perf.frames.push(now - perf.lastFrame)
+            perf.lastFrame = now
+            const f = perf.flick
+            const end = Math.max(0, f.contentHeight - f.height)
+            if (f.contentY >= end - 1) { perf.scrolling = false; return }
+            f.contentY = Math.min(end, f.contentY + 240)
+        }
+    }
+    function startScroll(f) { flick = f; f.contentY = 0; frames = []; lastFrame = 0; scrolling = true; win.requestUpdate() }
+    function frameStats() {
+        const n = frames.length
+        if (!n) return "frames=0"
+        const s = frames.slice().sort((a, b) => a - b)
+        return "frames=" + n + " avg=" + Math.round(frames.reduce((a, b) => a + b, 0) / n) + " p95=" + s[Math.min(n - 1, Math.floor(n * 0.95))] + " max=" + s[n - 1]
+    }
+    function counters() { return "tiles=" + oneDrive.perfTilesBuilt + " thumb_asks=" + oneDrive.perfThumbAsks + " thumb_gui_ms=" + Math.round(oneDrive.perfThumbGuiMs) }
+
+    function team() {
+        const spec = arg("--drive-perf-channel").split("/")
+        let teams = []
+        try { teams = JSON.parse(backend.teamsJson || "[]") } catch (e) {}
+        const t = teams.find(x => x.name === spec[0])
+        const ch = t && (t.channels || []).find(c => c.name === spec[1])
+        return ch ? { id: ch.id, name: ch.name } : null
+    }
+    property var channel: null
+    function cf() { return conversation.channelFilesForTest() }
+    function cfSettled() { const c = cf(); return !!c && !c.busy && c.items.length > 0 && !!c.here }
+    function picker() { return conversation.cloudPickerForTest() }
+
+    // The steps: [name, start, done, info]; a null name runs start only.
+    property var steps: []
+    property int index: -1
+    property real t0: 0
+    property real nextAt: 0
+    property bool started: false
+    property real mark: 0
+    function build() {
+        const o = oneDrive, fa = o.fileActions
+        const files = arg("--drive-perf-files")
+        const s = []
+        const go = (name, start, done, info) => s.push({ name: name, start: start, done: done, info: info || (() => "") })
+        // My files cold, then the test folder in Tiles (cold): its first
+        // screen of pictures, then all while scrolling the tiles.
+        go("root-cold", () => { rail.current = "onedrive"; o.open("myfiles") }, () => settled() && items().length > 0, () => "items=" + items().length)
+        go("folder-tiles-cold", () => {
+            o.setViewForTest("tiles"); perf.perfFolder = find(folderName)
+            perf.mark = Date.now()
+            o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id)
+        }, () => folderShown(), () => "items=" + items().length + " " + counters())
+        go("thumbs-first-screen", () => { perf.t0 = perf.mark }, () => thumbsIn(pictures().slice(0, 10)) >= 10, () => counters())
+        go("scroll-tiles", () => startScroll(o.perfFlick()), () => !scrolling, () => frameStats() + " " + counters())
+        go("thumbs-all", () => { perf.t0 = perf.mark }, () => pictures().length > 0 && thumbsIn(pictures()) >= pictures().length, () => "pictures=" + pictures().length + " " + counters())
+        // List view: My files and the folder warm, then scrolling it.
+        go(null, () => o.setViewForTest("list"))
+        go("root-warm", () => o.back(0), () => settled() && o.view === "folder" && o.trail.length === 1 && items().length > 0)
+        go("folder-warm", () => o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id), () => folderShown(), () => counters())
+        go("scroll-list", () => startScroll(o.perfFlick()), () => !scrolling, () => frameStats() + " " + counters())
+        // Home, Shared and Favorites, cold then warm.
+        for (const pass of ["cold", "warm"])
+            for (const v of ["recent", "shared", "favorites"])
+                go(v + "-" + pass, () => o.open(v), () => settled() && o.view === v, () => "items=" + items().length)
+        // Libraries, and switching between two of them.
+        go("libraries-cold", () => o.open("libraries"), () => settled() && o.view === "libraries" && o.libraries.length > 0, () => "libraries=" + o.libraries.length)
+        go(null, () => { perf.libs = o.libraries.slice(0, 2) })
+        for (const pass of ["cold", "warm"])
+            for (const k of [0, 1])
+                go("library-" + k + "-" + pass, () => { const l = libs[k] || libs[0]; o.trail = []; o.openFolder(l.site + " · " + l.name, l.drive_id, "") },
+                   () => settled() && o.view === "folder" && o.here.drive_id === (libs[k] || libs[0]).drive_id, () => "items=" + items().length)
+        // Preview and Copy link in the test folder.
+        go(null, () => { o.open("myfiles") })
+        go(null, () => { if (settled() && items().length) o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id) }, () => folderShown())
+        go("preview-image", () => fa.actForTest(find("art-005.png"), "Preview"), () => { const p = o.previewForTest(); return p.item === "art-005.png" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
+        go(null, () => o.previewCloseForTest())
+        go("preview-text", () => fa.actForTest(find("readme-004.md"), "Preview"), () => { const p = o.previewForTest(); return p.item === "readme-004.md" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
+        go(null, () => o.previewCloseForTest())
+        go("share-link", () => fa.actForTest(find("note-001.txt"), "Copy link"), () => !!fa.linkForTest().share_id)
+        go(null, () => {
+            const l = fa.linkForTest(); fa.closeAllForTest()
+            if (l.share_id) backend.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
+        })
+        // Uploads (deleted again) and the 100 MB download.
+        if (files) {
+            for (const mb of [1, 100]) {
+                go("upload-" + mb + "MB", () => { backend.statusText = ""; o.upload(perfFolder.drive_id, perfFolder.id, files + "/upload-" + mb + ".bin") },
+                   () => String(backend.statusText).indexOf("upload-" + mb + ".bin") >= 0 && !!find("upload-" + mb + ".bin"))
+                go(null, () => o.deleteForTest("upload-" + mb + ".bin"), () => settled() && !find("upload-" + mb + ".bin"))
+            }
+        }
+        go("download-100MB", () => { backend.statusText = ""; o.download(JSON.stringify(find("large-100.bin"))) },
+           () => { const t = String(backend.statusText); return t.length > 0 && t.indexOf("...") < 0 })
+        // The attach picker: Home cold, My files, the test folder, Home warm.
+        go(null, () => { rail.current = "chat" })
+        go(null, () => { perf.channel = team(); if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
+        go("picker-home-cold", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-myfiles", () => picker().openForTest("myfiles"), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-folder", () => picker().pickForTest(folderName), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length >= 300 }, () => "rows=" + picker().stateForTest().rows.length)
+        go(null, () => picker().close())
+        go("picker-home-warm", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
+        go(null, () => picker().close())
+        // Search: the Move / Copy picker's folder search.
+        go(null, () => { rail.current = "onedrive"; o.open("myfiles") }, () => settled() && items().length > 0)
+        go(null, () => fa.actForTest(find(folderName), "Copy to"), () => { const p = fa.pickerStateForTest(); return !p.loading })
+        go("search", () => fa.pickerSearchForTest("Level", true), () => { const p = fa.pickerStateForTest(); return p.searching && !p.loading }, () => "hits=" + fa.pickerStateForTest().items.length)
+        go(null, () => fa.closeAllForTest())
+        // The channel's Files tab cold, its test folder, the tab warm.
+        go(null, () => { rail.current = "chat" })
+        go("channel-files-cold", () => { if (channel) conversation.tab = "Shared" }, () => !channel || cfSettled(), () => "items=" + (cf() ? cf().items.length : 0))
+        go("channel-folder", () => { const c = cf(); const f = c && c.items.find(i => i.name === folderName); if (f) c.open(f) },
+           () => !channel || (cfSettled() && cf().items.length >= 300), () => "items=" + (cf() ? cf().items.length : 0))
+        go(null, () => { if (channel) conversation.tab = conversation.tabNames[0] })
+        go(null, () => { const c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) backend.selectChat(c.id, c.name) })
+        go(null, () => { if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
+        go("channel-files-warm", () => { if (channel) conversation.tab = "Shared" }, () => !channel || (cfSettled() && cf().trail.length === 1), () => "items=" + (cf() ? cf().items.length : 0))
+        steps = s
+    }
+    function chatList() { return win.kChatList ? win.kChatList.chats : [] }
+
+    Timer {
+        interval: 20; repeat: true
+        running: !!perf.oneDrive && backend.signedIn && perf.index < perf.steps.length
+        onTriggered: {
+            if (perf.index < 0) {
+                if (backend.teamsJson.length < 3) return
+                perf.build()
+                perf.index = 0
+                perf.nextAt = Date.now() + 2000
+                return
+            }
+            const st = perf.steps[perf.index]
+            if (!perf.started) {
+                if (Date.now() < perf.nextAt) return
+                perf.started = true
+                perf.t0 = Date.now()
+                try { st.start() } catch (e) { perf.log("error", st.name || "-", e) }
+                return
+            }
+            const took = Date.now() - perf.t0
+            let done = false
+            try { done = !st.done || st.done() } catch (e) { done = false }
+            if (!done && took < 120000) return
+            if (st.name) perf.log(st.name, done ? Math.round(took) : "timeout", st.info())
+            perf.started = false
+            perf.index++
+            // Each action starts 1.5 s after the last settled, so one's
+            // follow-up requests don't slow the next.
+            perf.nextAt = Date.now() + 1500
+            if (perf.index >= perf.steps.length) {
+                perf.log("done")
+                if (Qt.application.arguments.indexOf("--drive-perf-stay") < 0) Qt.quit()
+            }
+        }
+    }
+}
