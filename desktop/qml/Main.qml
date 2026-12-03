@@ -694,7 +694,8 @@ Window {
         property var queue: []
         title: qsTr("Save as")
         fileMode: FileDialog.SaveFile
-        onAccepted: { backend.saveAsAnswer(pending, decodeURIComponent(String(selectedFile))); Qt.callLater(next) }
+        // (The file URL as it is: OST decodes it once, review M3a.)
+        onAccepted: { backend.saveAsAnswer(pending, String(selectedFile)); Qt.callLater(next) }
         onRejected: { backend.saveAsAnswer(pending, ""); Qt.callLater(next) }
         function ask(r) {
             pending = r.id
