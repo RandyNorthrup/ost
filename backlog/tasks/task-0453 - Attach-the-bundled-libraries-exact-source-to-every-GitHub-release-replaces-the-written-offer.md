@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T00:59:00Z'
-updated_date: '2026-12-03T00:59:00Z'
+updated_date: '2026-12-03T01:42:00Z'
 labels:
   - packaging
   - licensing
@@ -43,3 +43,15 @@ Built so far: BUNDLED-LIBRARIES.md (package, version, source package, source ver
 5. bundled-sources.yml (workflow_dispatch tag, attach): use the tag's own BUNDLED-LIBRARIES.md when present; otherwise rebuild it from the tag's release run: same base image digest, apt pinned to snapshot.ubuntu.com at the build's step times, the tag's build deps and .deb installed, map the AppImage's files, cross-check versions against the run log. Then fetch, pack, and (attach=true) upload + update SHA256SUMS.
 6. Dry run on the branch, check archive coverage, PR, CI, Codex.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- fetch-bundled-sources.sh: apt-get source first, Launchpad getPublishedSources/sourceFileUrls fallback; each file checked against the .dsc SHA-256; deterministic tar; split at 2000 MiB pieces when >= 2 GiB; any failure exits 1 with nothing written (tested locally: Launchpad path OK, bogus version -> exit 1, no archive).
+- bundled-libraries.sh: the file->package mapping moved out of build-appimage.sh (same logic) so the backfill can reuse it.
+- release.yml: bundled-sources job (after ubuntu) -> artifact -> release dist/SHA256SUMS/attestations/assets and the dry-run release-files; check-package-licenses.sh fails unless the archive has the .dsc of every source package the AppImage lists.
+- Backfill (-f source_for_tag=<tag>): first try on v0.4.1 failed because ca-certificates from today's archive pulled a newer libssl3t64 that conflicted with the snapshot's libssl-dev; now apt uses the runner's CA bundle (Acquire::https::CaInfo) and reads only snapshot.ubuntu.com.
+- v0.4.1 backfill dry run (run 47010692233) passed: 247 bundled packages verified (236 against the release run's Setting up lines, 11 from the same base image digest), 157 source packages all from apt/snapshot, archive 1,681,213,440 bytes (one file).
+- Not covered: the AppImage runtime (type2-runtime, static libfuse3/squashfuse) is not an Ubuntu package and not in BUNDLED-LIBRARIES.md.
+- PR #159.
+<!-- SECTION:NOTES:END -->
