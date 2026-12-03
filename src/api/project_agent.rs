@@ -165,8 +165,10 @@ pub async fn add_to_new_team(
         image,
         jiff::Timestamp::now(),
     );
+    // (The transfer client: provisioning can take longer than the API
+    // client's one-minute read timeout before it answers.)
     let r = client
-        .http()
+        .transfer()
         .post(format!("{base}/agents?agentType=0"))
         .bearer_auth(&token)
         .header("content-type", "application/json;charset=UTF-8")

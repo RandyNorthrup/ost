@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-network'
 created_date: '2026-12-03T01:50:00Z'
-updated_date: '2026-12-03T03:44:00Z'
+updated_date: '2026-12-03T04:43:00Z'
 labels:
   - performance
   - network
@@ -80,6 +80,8 @@ Left alone on purpose: calling signaling and Trouter clients (another agent is w
 CodeQL flagged a second http:// literal added to the plain-http test; the test is back as it was on main.
 
 Codex review (P2): Loop's forceRefresh went through access_token_expiring, which would hand back the kept token. Added oauth::access_token_fresh (mints a new token and replaces the kept one); loop_page::token uses it when forced. Clippy (workspace + desktop, -D warnings) and the token_cache tests pass on testpc1.
+
+Codex review (P2): Channel Agent provisioning (project_agent.rs) allows 180 s before answering; it now goes through the transfer client so the 60 s read timeout doesn't cut it short.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
