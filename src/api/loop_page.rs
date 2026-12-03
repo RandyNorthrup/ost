@@ -144,7 +144,12 @@ pub async fn token(scopes: &[String], force_refresh: bool) -> Result<(String, bo
     {
         return Ok((t, true));
     }
-    let (t, expires) = crate::auth::oauth::access_token_expiring(&scope).await?;
+    // (A forced refresh mints a new token: the kept one was refused.)
+    let (t, expires) = if force_refresh {
+        crate::auth::oauth::access_token_fresh(&scope).await?
+    } else {
+        crate::auth::oauth::access_token_expiring(&scope).await?
+    };
     if let Ok(mut c) = TOKENS.lock() {
         c.get_or_insert_with(HashMap::new).insert(
             scope,
