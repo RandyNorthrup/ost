@@ -3764,7 +3764,7 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         }
         assert!(tx.try_send(vec![1]).is_err());
         for _ in 0..DTLS_QUEUE {
-            io.read(&mut buf).unwrap();
+            assert_eq!(io.read(&mut buf).unwrap(), 1);
         }
         // The receive loop ended: an error, not an endless "would block".
         drop(tx);

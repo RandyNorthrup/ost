@@ -1473,7 +1473,7 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
         let v4 = parse_candidate("a=candidate:1 1 UDP 2130706431 10.0.0.1 21730 typ host").unwrap();
         assert_eq!(v4.socket_addr(), Some("10.0.0.1:21730".parse().unwrap()));
         assert_eq!(
-            select_remote_candidate(&[c.clone()]),
+            select_remote_candidate(std::slice::from_ref(&c)),
             Some("[2001:db8::7]:3478".parse().unwrap())
         );
         let named = IceCandidate {
@@ -1523,7 +1523,8 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
                 3,
             );
             peer.send_to(&check, from).await.unwrap();
-            let forged = build_binding_response(&txn, from, Some(b"not the password"));
+            let wrong = random_pwd();
+            let forged = build_binding_response(&txn, from, Some(wrong.as_bytes()));
             peer.send_to(&forged, from).await.unwrap();
             // Our answer to its check comes back signed with our password.
             let mut answered = false;
