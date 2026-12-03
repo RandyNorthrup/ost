@@ -267,7 +267,7 @@ pub async fn chat_meeting(client: &TeamsClient, thread: &str) -> Result<Option<T
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        thread
+        super::path_segment(thread)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -284,7 +284,7 @@ pub async fn thread_live_call(client: &TeamsClient, thread: &str) -> Result<Opti
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        thread
+        super::path_segment(thread)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -1301,7 +1301,7 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        thread
+        super::path_segment(thread)
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let ids: Vec<String> = v
@@ -1617,7 +1617,7 @@ pub async fn ensure_unique_chat(
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        id
+        super::path_segment(&id)
     );
     match client.chat_get(&url).await {
         Ok(_) => return Ok(id),
@@ -2041,7 +2041,11 @@ pub async fn send_message_with_client(
     message: &str,
 ) -> Result<()> {
     let base = client.chat_service_url();
-    let url = format!("{}/v1/users/ME/conversations/{}/messages", base, chat_id);
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages",
+        base,
+        super::path_segment(chat_id)
+    );
 
     let escaped = html_escape(message);
     let mut body = serde_json::json!({
@@ -2073,7 +2077,11 @@ pub async fn send_html_with_client(
         return Ok(());
     }
     let base = client.chat_service_url();
-    let url = format!("{}/v1/users/ME/conversations/{}/messages", base, chat_id);
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages",
+        base,
+        super::path_segment(chat_id)
+    );
     let mut body = serde_json::json!({
         "content": html,
         "messagetype": "RichText/Html",
@@ -2090,7 +2098,11 @@ pub async fn send_html_with_client(
 /// every few seconds while the compose box changes).
 pub async fn send_typing(client: &TeamsClient, chat_id: &str) -> Result<()> {
     let base = client.chat_service_url();
-    let url = format!("{}/v1/users/ME/conversations/{}/messages", base, chat_id);
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages",
+        base,
+        super::path_segment(chat_id)
+    );
     let mut body = serde_json::json!({
         "content": "",
         "messagetype": "Control/Typing",

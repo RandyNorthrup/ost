@@ -236,7 +236,7 @@ pub async fn invoke(
     let url = format!(
         "{}/v1/agents/{}/invoke",
         client.chat_service_url(),
-        t.bot_mri
+        super::path_segment(&t.bot_mri)
     );
     let b = body(t, name, text, &value, &display, &token);
     let mut headers = vec![("content-type", "application/json")];

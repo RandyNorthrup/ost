@@ -2,24 +2,12 @@
 //! link, save, pin, mark as unread and read receipts.
 
 use super::client::TeamsClient;
+use super::path_segment;
 use anyhow::{Context, Result};
 use std::collections::HashSet;
 
 /// Teams' deep-link base for a native client (`deepLinkDomains[0]`).
 pub const LINK_BASE: &str = "https://teams.microsoft.com";
-
-/// JavaScript's encodeURIComponent.
-fn enc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
 
 /// A chat message's link (495364 `v`).
 pub fn chat_message_link(
@@ -36,11 +24,11 @@ pub fn chat_message_link(
     match parent {
         Some(p) => format!(
             "{LINK_BASE}/l/message/{conv}/{message_id}?parentMessageId={p}&context={}",
-            enc(&ctx)
+            path_segment(&ctx)
         ),
         None => format!(
             "{LINK_BASE}/l/message/{conv}/{message_id}?context={}",
-            enc(&ctx)
+            path_segment(&ctx)
         ),
     }
 }
@@ -61,8 +49,8 @@ pub fn channel_message_link(
 ) -> String {
     let mut s = format!(
         "{LINK_BASE}/l/message/{channel}/{message_id}?tenantId={tenant}&groupId={group_id}&parentMessageId={parent}&teamName={}&channelName={}&createdTime={created_ms}",
-        enc(team_name),
-        enc(channel_name)
+        path_segment(team_name),
+        path_segment(channel_name)
     );
     if private_or_shared {
         s.push_str("&ngc=true");
@@ -129,12 +117,12 @@ pub async fn set_saved(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/rcmetadata/{}",
         client.chat_service_url(),
-        conv,
-        if reply_chain.is_empty() {
+        path_segment(conv),
+        path_segment(if reply_chain.is_empty() {
             message_id
         } else {
             reply_chain
-        }
+        })
     );
     let mid: i64 = message_id.parse().context("message id")?;
     client
@@ -234,7 +222,10 @@ async fn soft_delete_reminder(client: &TeamsClient, conv: &str, message_id: &str
         client
             .chat_request(
                 reqwest::Method::PUT,
-                &format!("{base}/messages/{id}/properties?name=isReminderDeleted"),
+                &format!(
+                    "{base}/messages/{}/properties?name=isReminderDeleted",
+                    path_segment(&id)
+                ),
                 &serde_json::json!({ "isReminderDeleted": "true" }),
             )
             .await?;
@@ -252,12 +243,12 @@ async fn put_rc_metadata(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/rcmetadata/{}",
         client.chat_service_url(),
-        conv,
-        if reply_chain.is_empty() {
+        path_segment(conv),
+        path_segment(if reply_chain.is_empty() {
             message_id
         } else {
             reply_chain
-        }
+        })
     );
     let mid: i64 = message_id.parse().context("message id")?;
     client
@@ -397,7 +388,7 @@ pub async fn rc_metadata(client: &TeamsClient, conv: &str) -> Result<RcMetadata>
     let url = format!(
         "{}/v1/users/ME/conversations/{}/rcmetadata?startTime=0&pageSize=200",
         client.chat_service_url(),
-        conv
+        path_segment(conv)
     );
     let resp = match client.chat_get(&url).await {
         Ok(r) => r,
@@ -451,9 +442,10 @@ pub async fn set_thread_horizon(
         .chat_request(
             reqwest::Method::PUT,
             &format!(
-                "{}/v1/users/ME/conversations/{}/rcmetadata/{root_id}",
+                "{}/v1/users/ME/conversations/{}/rcmetadata/{}",
                 client.chat_service_url(),
-                conv
+                path_segment(conv),
+                path_segment(root_id)
             ),
             &body,
         )
@@ -472,19 +464,22 @@ pub async fn set_following(
     let base = format!(
         "{}/v1/users/ME/conversations/{}",
         client.chat_service_url(),
-        conv
+        path_segment(conv)
     );
     client
         .chat_request(
             reqwest::Method::PUT,
-            &format!("{base}/rcmetadata/{root_id}"),
+            &format!("{base}/rcmetadata/{}", path_segment(root_id)),
             &serde_json::json!({ "f": if follow { 1 } else { 3 } }),
         )
         .await?;
     client
         .chat_request(
             reqwest::Method::PUT,
-            &format!("{base}/messages/{root_id}/properties?name=emotions"),
+            &format!(
+                "{base}/messages/{}/properties?name=emotions",
+                path_segment(root_id)
+            ),
             &serde_json::json!({ "emotions": { "key": "follow", "value": if follow { 1 } else { 0 } } }),
         )
         .await?;
@@ -530,7 +525,7 @@ pub async fn mark_unread(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=consumptionHorizonBookmark",
         client.chat_service_url(),
-        conv
+        path_segment(conv)
     );
     let cmid = match client_message_id.split_once('_') {
         Some((_, after)) => after,
@@ -554,7 +549,7 @@ pub async fn pinned_ids(client: &TeamsClient, conv: &str) -> Result<Vec<String>>
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        conv
+        path_segment(conv)
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
     Ok(pinned_from(&v))
@@ -596,7 +591,7 @@ pub async fn set_pinned(
     let url = format!(
         "{}/v1/threads/{}/properties?name=pinnedItems",
         client.chat_service_url(),
-        conv
+        path_segment(conv)
     );
     client
         .chat_request(
@@ -619,7 +614,7 @@ pub async fn readers(
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
-        conv
+        path_segment(conv)
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
@@ -685,7 +680,7 @@ pub async fn forward(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/forward",
         client.chat_service_url(),
-        source
+        path_segment(source)
     );
     let additional = serde_json::json!({
         "content": note_html,
@@ -940,8 +935,8 @@ pub async fn translate_with(
     let url = format!(
         "{}/api/v1/chats/{}/messages/languages/{}",
         client.chatsvcagg_url(),
-        conv,
-        lang
+        path_segment(conv),
+        path_segment(lang)
     );
     let request_id = uuid::Uuid::new_v4().to_string();
     let token = csa_token().await?;
@@ -1201,7 +1196,7 @@ pub async fn set_chat_topic(client: &TeamsClient, chat_id: &str, topic: &str) ->
     let url = format!(
         "{}/v1/threads/{}/properties?name=topic",
         client.chat_service_url(),
-        chat_id
+        path_segment(chat_id)
     );
     client
         .chat_request(
@@ -1337,7 +1332,7 @@ pub async fn set_chat_muted(client: &TeamsClient, chat_id: &str, muted: bool) ->
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=alerts",
         client.chat_service_url(),
-        chat_id
+        path_segment(chat_id)
     );
     client
         .chat_request(
@@ -1358,7 +1353,7 @@ pub async fn set_chat_hidden(client: &TeamsClient, chat_id: &str, hidden: bool) 
     let base = format!(
         "{}/v1/users/ME/conversations/{}/properties",
         client.chat_service_url(),
-        chat_id
+        path_segment(chat_id)
     );
     let (unpinned, history) = if hidden {
         (serde_json::json!(now), serde_json::json!(now.to_string()))
@@ -1391,7 +1386,7 @@ pub async fn clear_chat_history(client: &TeamsClient, chat_id: &str) -> Result<i
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=clearHistoryTime",
         client.chat_service_url(),
-        chat_id
+        path_segment(chat_id)
     );
     client
         .chat_request(
@@ -1408,8 +1403,8 @@ pub async fn leave_chat(client: &TeamsClient, chat_id: &str, my_mri: &str) -> Re
     let url = format!(
         "{}/v1/threads/{}/members/{}",
         client.chat_service_url(),
-        chat_id,
-        my_mri
+        path_segment(chat_id),
+        path_segment(my_mri)
     );
     client
         .chat_request(reqwest::Method::DELETE, &url, &serde_json::Value::Null)
@@ -1457,7 +1452,7 @@ pub async fn add_chat_members(
     let url = format!(
         "{}/v1/threads/{}/members",
         client.chat_service_url(),
-        chat_id
+        path_segment(chat_id)
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1509,7 +1504,11 @@ pub async fn add_call_invitee_to_chat(
     thread: &str,
     mri: &str,
 ) -> Result<bool> {
-    let base = format!("{}/v1/threads/{}", client.chat_service_url(), thread);
+    let base = format!(
+        "{}/v1/threads/{}",
+        client.chat_service_url(),
+        path_segment(thread)
+    );
     let v: serde_json::Value = client
         .chat_get(&format!("{base}?view=msnp24Equivalent"))
         .await?
@@ -1542,8 +1541,8 @@ pub async fn remove_chat_member(client: &TeamsClient, chat_id: &str, mri: &str) 
     let url = format!(
         "{}/v1/threads/{}/members/{}",
         client.chat_service_url(),
-        chat_id,
-        mri
+        path_segment(chat_id),
+        path_segment(mri)
     );
     client
         .chat_request(reqwest::Method::DELETE, &url, &serde_json::json!({}))

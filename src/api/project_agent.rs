@@ -213,7 +213,7 @@ pub async fn wait_for_welcome(client: &TeamsClient, channel: &str) -> Result<boo
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages?pageSize=10&view=msnp24Equivalent",
         client.chat_service_url(),
-        channel
+        super::path_segment(channel)
     );
     let start = std::time::Instant::now();
     while start.elapsed().as_secs() < limit {

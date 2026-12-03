@@ -258,11 +258,12 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
             Err(e) => Err(e.to_string()),
         }
     };
+    let seg = super::path_segment(id);
     let conv = get(format!(
-        "{base}/v1/users/ME/conversations/{id}?view=msnp24Equivalent"
+        "{base}/v1/users/ME/conversations/{seg}?view=msnp24Equivalent"
     ))
     .await;
-    let thread = get(format!("{base}/v1/threads/{id}?view=msnp24Equivalent")).await;
+    let thread = get(format!("{base}/v1/threads/{seg}?view=msnp24Equivalent")).await;
     let gone = |r: &Result<Option<serde_json::Value>, String>| matches!(r, Err(e) if e.contains("HTTP 404") || e.contains("HTTP 403"));
     let facts = match (&conv, &thread) {
         (Ok(Some(c)), t) => {
@@ -547,8 +548,8 @@ pub async fn mark_item_read(client: &TeamsClient, id: &str) -> Result<()> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=isread",
         client.chat_service_url(),
-        feed,
-        id
+        super::path_segment(&feed),
+        super::path_segment(id)
     );
     client
         .chat_request(

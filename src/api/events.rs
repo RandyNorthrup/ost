@@ -2142,7 +2142,10 @@ pub async fn townhall_apps(client: &TeamsClient, thread: &str) -> Result<Value> 
     let token = super::directory::middle_tier_token().await?;
     let installed: String = client
         .http()
-        .get(format!("{base}/beta/chats/{thread}/apps/chatentitlements"))
+        .get(format!(
+            "{base}/beta/chats/{}/apps/chatentitlements",
+            super::path_segment(thread)
+        ))
         .bearer_auth(token)
         .send()
         .await?
@@ -2190,7 +2193,10 @@ pub async fn townhall_app_install(client: &TeamsClient, thread: &str, app: &str)
     let token = super::directory::middle_tier_token().await?;
     client
         .http()
-        .post(format!("{base}/beta/chats/{thread}/apps/entitlements"))
+        .post(format!(
+            "{base}/beta/chats/{}/apps/entitlements",
+            super::path_segment(thread)
+        ))
         .bearer_auth(token)
         .header("x-client-ui-language", "en-us")
         .json(&def)

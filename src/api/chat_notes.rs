@@ -121,7 +121,7 @@ async fn thread(client: &TeamsClient, thread: &str) -> Result<Value> {
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        thread
+        super::path_segment(thread)
     );
     client
         .chat_get(&url)
