@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "request_ids.mjs" as RequestIds
 
 // An installed app's compose panel in place of "+" (measured on winpc
 // 2026-11-20, Power BI and Workflows in OST group test): 340 wide, at most
@@ -33,12 +34,18 @@ Popup {
     y: anchorItem ? anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - 8 : 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-    readonly property string reqId: "compose-app-panel"
+    // Per panel and per request: only the newest request of this panel is
+    // answered here (not another window's panel, nor an older query, review
+    // H7d).
+    readonly property string reqSeed: RequestIds.seed("compose-app-panel")
+    property int reqSeq: 0
+    property string reqId: ""
+    function nextReq() { reqId = reqSeed + (++reqSeq); return reqId }
     function ask(text) {
         if (!command) return
         root.loading = true; root.error = ""
         const param = ((command.parameters || [])[0] || {}).name || "query"
-        backend.composeAppRequest("invoke", reqId, JSON.stringify({ bot: app.botId, appId: app.id, kind: "query", command: command.id,
+        backend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "query", command: command.id,
             args: { text: text || "", parameter: param }, conversation: conversation }))
     }
     function openFor(a, cmd, anchor) {
@@ -48,13 +55,13 @@ Popup {
         if (cmd && (cmd.initialRun || true)) ask("")
         else if (!cmd && (a.commands || []).length === 0) {
             root.loading = true
-            backend.composeAppRequest("invoke", reqId, JSON.stringify({ bot: a.botId, appId: a.id, kind: "fetchCommands", command: "", args: {}, conversation: conversation }))
+            backend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: a.botId, appId: a.id, kind: "fetchCommands", command: "", args: {}, conversation: conversation }))
         }
     }
     Connections {
         target: backend
         function onComposeAppReply(id, json) {
-            if (id !== root.reqId || !root.opened) return
+            if (!RequestIds.isAnswerTo(id, root.reqId) || !root.opened) return
             root.loading = false
             let r = {}
             try { r = JSON.parse(json) } catch (e) {}

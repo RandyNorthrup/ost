@@ -726,24 +726,24 @@ fn publish(view: &str, error: Option<u8>) {
 /// Teams' checkRoomProximity: scan (up to 15 s) for the room's beacon and
 /// take its proximity code as the salt.
 async fn room_salt(room_mri: &str) -> Option<u16> {
-    crate::room_ble::set_remote_scanning(true);
+    // (Stopped when this ends, or when it's dropped midway: the connect
+    // timed out, review M7a.)
+    let _scan = crate::room_ble::ScanGuard::start(crate::room_ble::ScanFor::Remote);
     let started = std::time::Instant::now();
-    let found = loop {
+    loop {
         let (_, rooms) = crate::room_ble::snapshot();
         if let Some(code) = rooms
             .iter()
             .find(|b| b.mri.eq_ignore_ascii_case(room_mri))
             .and_then(|b| b.code)
         {
-            break Some(code);
+            return Some(code);
         }
         if started.elapsed() >= SCAN_TIMEOUT {
-            break None;
+            return None;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
-    };
-    crate::room_ble::set_remote_scanning(false);
-    found
+    }
 }
 
 /// Control Room System (Teams' createRoomRemoteSession): reach the room
@@ -784,10 +784,10 @@ pub fn open(room_mri: String, room_name: String, thread_id: String) {
 }
 
 async fn connect(room_mri: String, thread_id: String, generation: u64) -> Result<(), u8> {
-    let Some(salt) = room_salt(&room_mri).await else {
+    if room_salt(&room_mri).await.is_none() {
         tracing::info!("room remote: the room isn't nearby");
         return Err(rr::error::OUT_OF_PROXIMITY);
-    };
+    }
     let Some((surl, _)) = teams_cli::trouter::current_endpoint() else {
         return Err(rr::error::CONNECTION_FAILED);
     };
@@ -864,7 +864,9 @@ async fn connect(room_mri: String, thread_id: String, generation: u64) -> Result
         }
     }
     // Teams checks the room is still near, then pairs with its salt.
-    let Some(salt) = room_salt(&room_mri).await.or(Some(salt)) else {
+    // (Not near any more: Teams' out-of-proximity error, not the salt heard
+    // before, review M7a.)
+    let Some(salt) = room_salt(&room_mri).await else {
         return Err(rr::error::OUT_OF_PROXIMITY);
     };
     let details = serde_json::json!({

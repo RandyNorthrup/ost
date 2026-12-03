@@ -283,7 +283,8 @@ async fn check_proximity(id: &str, signature: Option<i64>) -> bool {
         None => return false,
     };
     let since = Instant::now();
-    crate::room_ble::set_companion_scanning(true);
+    // (Stopped when the check ends or is dropped midway, review M7a.)
+    let scan = crate::room_ble::ScanGuard::start(crate::room_ble::ScanFor::Companion);
     let deadline = since + Duration::from_secs(bt::PROXIMITY_SCAN_SECS);
     let found = loop {
         if let Some(c) = crate::room_ble::companions()
@@ -298,7 +299,7 @@ async fn check_proximity(id: &str, signature: Option<i64>) -> bool {
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    crate::room_ble::set_companion_scanning(false);
+    drop(scan);
     match found {
         Some(c) => {
             if let Some(salt) = c.salt {

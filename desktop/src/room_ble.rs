@@ -98,11 +98,60 @@ pub fn set_companion_scanning(on: bool) {
 
 fn spawn_scan() {
     crate::backend::runtime().spawn(async {
-        if let Err(e) = scan().await {
-            tracing::info!("Bluetooth discovery: {e}");
+        loop {
+            if let Err(e) = scan().await {
+                tracing::info!("Bluetooth discovery: {e}");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            if !scan_task_ended() {
+                return;
+            }
         }
-        SHARED.lock().unwrap_or_else(|e| e.into_inner()).task = false;
     });
+}
+
+/// The scan task stopped: it is cleared, unless scanning was asked for
+/// again meanwhile (that request saw the task still running and left the
+/// scan to it), when it scans again (true). (Review M7a.)
+fn scan_task_ended() -> bool {
+    let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    let again = s.scanning || s.companion_scans > 0 || s.remote_scans > 0;
+    if !again {
+        s.task = false;
+    }
+    again
+}
+
+/// Which proximity check a [`ScanGuard`] scans for.
+#[derive(Clone, Copy)]
+pub enum ScanFor {
+    /// A room remote's (set_remote_scanning).
+    Remote,
+    /// Better Together's (set_companion_scanning).
+    Companion,
+}
+
+/// Scanning for one proximity check, until dropped: a check cancelled
+/// midway (its connect timed out) still stops its scan (review M7a).
+pub struct ScanGuard(ScanFor);
+
+impl ScanGuard {
+    pub fn start(kind: ScanFor) -> Self {
+        match kind {
+            ScanFor::Remote => set_remote_scanning(true),
+            ScanFor::Companion => set_companion_scanning(true),
+        }
+        Self(kind)
+    }
+}
+
+impl Drop for ScanGuard {
+    fn drop(&mut self) {
+        match self.0 {
+            ScanFor::Remote => set_remote_scanning(false),
+            ScanFor::Companion => set_companion_scanning(false),
+        }
+    }
 }
 
 fn set_state(state: BleState) {
@@ -449,4 +498,53 @@ async fn register(
     )
     .await?;
     Ok(adapter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::Future;
+
+    fn counts() -> (u32, u32, bool) {
+        let s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        (s.remote_scans, s.companion_scans, s.task)
+    }
+
+    // One test: the counts are process-wide.
+    #[test]
+    fn a_cancelled_check_stops_its_scan_and_a_late_start_rescans() {
+        // A scan task is "running", so the guards start none of their own.
+        SHARED.lock().unwrap_or_else(|e| e.into_inner()).task = true;
+        let (remote, companion, _) = counts();
+        {
+            let _scan = ScanGuard::start(ScanFor::Remote);
+            let _phone = ScanGuard::start(ScanFor::Companion);
+            assert_eq!(counts(), (remote + 1, companion + 1, true));
+            // The task stopping now, with checks still running (they asked
+            // while it was stopping): it scans again for them.
+            assert!(scan_task_ended());
+            assert!(counts().2);
+        }
+        assert_eq!(counts(), (remote, companion, true));
+
+        // A check cancelled midway (its connect timed out: the future is
+        // dropped) stops its scan too.
+        let check = async {
+            let _scan = ScanGuard::start(ScanFor::Remote);
+            std::future::pending::<()>().await;
+        };
+        let mut check = Box::pin(check);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(check.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(counts().0, remote + 1);
+        drop(check);
+        assert_eq!(counts().0, remote);
+
+        // Nothing wants a scan: the task is cleared.
+        if remote == 0 && companion == 0 {
+            SHARED.lock().unwrap_or_else(|e| e.into_inner()).scanning = false;
+            assert!(!scan_task_ended());
+            assert!(!counts().2);
+        }
+    }
 }

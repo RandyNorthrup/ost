@@ -121,7 +121,7 @@ fn instance_socket() -> Option<std::path::PathBuf> {
 /// user can reach the socket (XDG_RUNTIME_DIR is theirs alone), and a link
 /// is read again here (teams_link::parse) before anything uses it.
 fn hand_over_to_running_instance(link: Option<&str>) -> bool {
-    use std::io::{BufRead, Write};
+    use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
     let Some(path) = instance_socket() else {
         return false;
@@ -141,8 +141,8 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
     };
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let mut line = String::new();
-            if std::io::BufReader::new(stream).read_line(&mut line).is_ok() {
+            let _ = stream.set_read_timeout(Some(INSTANCE_READ_TIMEOUT));
+            if let Some(line) = read_instance_line(stream) {
                 if line.trim() == "activate" {
                     tracing::info!("another launch asked for the window");
                     backend::request_activate();
@@ -254,10 +254,44 @@ fn link_argument(args: &[String]) -> Option<&str> {
 }
 
 /// Whether this launch keeps OST to one instance (and owns its socket): a
-/// plain launch, or one with just a Teams link. Test runs (harness flags,
-/// capture paths) start their own.
+/// plain launch, or one with just a Teams link, Qt's own options aside
+/// (`-platform wayland`, `-session …` from session restore: review M7). Test
+/// runs (harness flags, capture paths) start their own, and a test-harness
+/// build launched with any argument does (test labs run several at once).
 fn single_instance(args: &[String]) -> bool {
-    args.is_empty() || (args.len() == 1 && link_argument(args).is_some())
+    if cfg!(feature = "test-harness") && !args.is_empty() {
+        return args.len() == 1 && link_argument(args).is_some();
+    }
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match QT_OPTIONS.iter().find(|(o, _)| *o == args[i]) {
+            Some((_, true)) => i += 2,
+            Some((_, false)) => i += 1,
+            None => {
+                rest.push(args[i].clone());
+                i += 1;
+            }
+        }
+    }
+    rest.is_empty() || (rest.len() == 1 && link_argument(&rest).is_some())
+}
+
+/// The longest line another launch may send the running OST (a Teams link
+/// is far shorter), and how long it may take to send it: a client that
+/// stalls or sends without end can't hold up the socket (review M7).
+const INSTANCE_LINE_MAX: u64 = 16 * 1024;
+const INSTANCE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Read another launch's one line from `stream`, within the limits above;
+/// None if it didn't send a whole line in time.
+fn read_instance_line(stream: impl std::io::Read) -> Option<String> {
+    use std::io::BufRead;
+    let mut line = String::new();
+    std::io::BufReader::new(stream.take(INSTANCE_LINE_MAX))
+        .read_line(&mut line)
+        .ok()?;
+    line.ends_with('\n').then_some(line)
 }
 
 fn main() {
@@ -560,5 +594,52 @@ mod tests {
             link_argument(&args(&["--room", "msteams:/l/chat/19:a@thread.v2/x"])),
             Some("msteams:/l/chat/19:a@thread.v2/x")
         );
+        // Qt's own options don't make another instance (review M7), but in
+        // a test-harness build they do.
+        if cfg!(feature = "test-harness") {
+            assert!(!single_instance(&args(&["-platform", "wayland"])));
+            return;
+        }
+        assert!(single_instance(&args(&["-platform", "wayland"])));
+        assert!(single_instance(&args(&[
+            "-session",
+            "abc",
+            "-reverse",
+            "msteams:/l/chat/19:a@thread.v2/x"
+        ])));
+        assert!(!single_instance(&args(&[
+            "-platform",
+            "wayland",
+            "--nav-test"
+        ])));
+        assert!(!single_instance(&args(&[
+            "-platform",
+            "wayland",
+            "https://example.com/"
+        ])));
+    }
+
+    #[test]
+    fn another_launchs_line_is_capped() {
+        assert_eq!(
+            read_instance_line(&b"activate\n"[..]).as_deref(),
+            Some("activate\n")
+        );
+        assert_eq!(
+            read_instance_line(&b"link\tmsteams:/l/chat/x\nmore"[..]).as_deref(),
+            Some("link\tmsteams:/l/chat/x\n")
+        );
+        // Without its end, or longer than the cap: nothing.
+        assert_eq!(read_instance_line(&b"activ"[..]), None);
+        let long = format!("link\t{}\n", "a".repeat(INSTANCE_LINE_MAX as usize));
+        assert_eq!(read_instance_line(long.as_bytes()), None);
+        // A client that stalls: the socket's read timeout ends the read.
+        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+        b.set_read_timeout(Some(std::time::Duration::from_millis(50)))
+            .unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(read_instance_line(b), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        drop(a);
     }
 }

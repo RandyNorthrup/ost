@@ -4462,6 +4462,8 @@ Item {
         } else if (op === "attachFile" && !error && r.id) { attachments = attachments.concat([r]); markDirty() }
         else if (op === "deleteAttachment" && !error) { attachments = attachments.filter(a => a.id !== r.attachmentId); markDirty() }
         else if (op === "attachmentFile" && !error && r.path) { if (!r.download) backend.openLocalPath(r.path) }
+        // (Preview of a kind it won't open, a program or a page: why.)
+        else if (op === "attachmentFile" && error) backend.statusText = error
         else if ((op === "eventOptions" || op === "setEventOptions") && !error) {
             if (r.facilitator !== undefined && r.facilitator !== null) facilitatorOn = r.facilitator
             // (The dialog takes the options by name.)

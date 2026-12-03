@@ -328,3 +328,45 @@ test("without the origin check a foreign page would be answered (red check)", as
     await h.ask("authentication.getAuthToken", FOREIGN, { args: [{ resources: [FOREIGN] }] });
     assert.equal(h.requests.filter(q => q.kind === "sso").length, 1);
 });
+
+// The device store's cart (review H9): adding, updating, removing and the
+// status each answer [null, cart] with the change made (the handler once
+// named an undeclared `func`, so each threw and was never answered).
+test("the store's cart actions answer with the changed cart (H9)", async () => {
+    const cart = { id: "c1", cartInfo: { status: "Open", updatedAt: "" }, cartItems: [{ id: "i1", name: "Phone", quantity: 1 }] };
+    const h = await host({ cfg: { cart } });
+    const answer = async (func, args) => {
+        const r = await h.ask(func, APP, { args });
+        assert.equal(r.length, 1, func + " is answered");
+        return r[0].data.args;
+    };
+    let [err, c] = await answer("marketplace.addOrUpdateCartItems", [{ cartId: "c1", cartItems: [{ id: "i1", quantity: 2 }, { id: "i2", name: "Headset", quantity: 1 }] }]);
+    assert.equal(err, null);
+    assert.deepEqual(c.cartItems.map(i => [i.id, i.quantity]), [["i1", 2], ["i2", 1]]);
+    assert.equal(c.cartItems[0].name, "Phone", "an update keeps the item's other fields");
+    [err, c] = await answer("marketplace.removeCartItems", [{ cartId: "c1", cartItemIds: ["i1"] }]);
+    assert.equal(err, null);
+    assert.deepEqual(c.cartItems.map(i => i.id), ["i2"]);
+    [err, c] = await answer("marketplace.updateCartStatus", [{ cartId: "c1", cartStatus: "Processing" }]);
+    assert.equal(err, null);
+    assert.equal(c.cartInfo.status, "Processing");
+    assert.deepEqual(c.cartItems.map(i => i.id), ["i2"], "a status change keeps the items");
+    assert.equal(h.events.filter(e => e.name === "cart").length, 3, "each change goes back to the Store");
+    // Without a cart, Teams' error 100.
+    const none = await host();
+    const r = await none.ask("marketplace.addOrUpdateCartItems", APP, { args: [{ cartItems: [] }] });
+    assert.deepEqual(r.map(p => p.data.args), [[{ errorCode: 100 }]]);
+});
+
+// A configuration page setting up a new tab: its address must be one of
+// the app's too (the dialog adds the tab with these settings).
+test("a configuration page sets only an address on the app's domains", async () => {
+    const h = await host({ cfg: { frameContext: "settings" } });
+    const r = await h.ask("settings.setSettings", APP, { args: [{ entityId: "e", contentUrl: FOREIGN + "/tab" }] });
+    assert.deepEqual(r.map(p => p.data.args), [[false, { errorCode: 4000, message: "Url is invalid" }]]);
+    assert.equal(h.events.filter(e => e.name === "settings").length, 0);
+    const ok = await h.ask("settings.setSettings", APP, { args: [{ entityId: "e", contentUrl: VALID + "/tab" }] });
+    assert.deepEqual(ok.map(p => p.data.args), [[true]]);
+    assert.deepEqual(h.events.filter(e => e.name === "settings").map(e => e.data.contentUrl), [VALID + "/tab"]);
+    assert.equal(h.requests.filter(q => q.kind === "saveTab").length, 0, "the dialog saves it, not the page");
+});

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "profile_card.mjs" as ProfileCardJs
 
 // Teams' profile card (the live persona card), measured on winpc
 // 2026-11-10 with a colleague's card: an 840-wide sheet under the title
@@ -27,7 +28,8 @@ Popup {
     signal startChat(string mri, string name)
     signal startCall(string mri, string name, bool video)
     signal quickMessage(string mri, string name, string text)
-    readonly property var card: backend.profileCardJson ? JSON.parse(backend.profileCardJson) : ({})
+    // Only the card loaded for `who` (profile_card.mjs, review H7a).
+    readonly property var card: ProfileCardJs.cardFor(backend.profileCardJson, who)
     /// Someone on Teams free (8:live:…): Teams for personal use's card
     /// (measured on teams.live.com 2026-11-28): the header's Chat, Video
     /// call, Audio call, LinkedIn and More options (Block contact, for a

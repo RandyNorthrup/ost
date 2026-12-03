@@ -263,7 +263,8 @@ impl qobject::CameraFeed {
             return false;
         };
         let path = path.to_string();
-        let Ok(path) = std::ffi::CString::new(path.trim_start_matches("file://")) else {
+        let Ok(path) = std::ffi::CString::new(crate::link_gate::file_url_to_path_string(&path))
+        else {
             return false;
         };
         // SAFETY: as in show_in; `path` is a C string for the call.

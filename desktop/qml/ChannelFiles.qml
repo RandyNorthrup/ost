@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "channel_files.mjs" as ChannelFilesJs
 import QtQuick.Dialogs
 
 // A channel's Shared tab, as Teams shows it: the channel's folder in the
@@ -21,7 +22,10 @@ Item {
     /// The folders opened, from the channel's own: [{name, drive_id, id, web_url}].
     property var trail: []
     readonly property var here: trail.length ? trail[trail.length - 1] : null
-    readonly property var items: (reply.items || [])
+    // Only an answer for this channel (a load) or the folder open here (a
+    // change); another channel's late one is not shown (review H7c).
+    readonly property bool replyHere: ChannelFilesJs.replyIsHere(reply, channelId, here)
+    readonly property var items: replyHere ? (reply.items || []) : []
     property string error: ""
 
     function reset() { trail = []; error = ""; if (teamId && channelId) load(teamId, channelId, "", "") }
@@ -29,7 +33,7 @@ Item {
     onVisibleChanged: if (visible && !trail.length) reset()
     onReplyChanged: {
         const r = reply || {}
-        error = r.error || ""
+        error = replyHere ? (r.error || "") : ""
         if (r.root && r.channel === channelId) trail = [{ name: r.root.name || channelName, drive_id: r.root.drive_id, id: r.root.id, web_url: r.root.web_url, sp_site: r.root.sp_site, sp_list: r.root.sp_list, sp_item: r.root.sp_item }]
     }
     function open(it) {

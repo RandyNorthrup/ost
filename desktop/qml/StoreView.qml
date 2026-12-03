@@ -883,6 +883,8 @@ Item {
     function addFirstToCartForTest() { if (deviceDetails.d) root.addToCart(deviceDetails.d, 1) }
     function openCartForTest() { deviceDetails.close(); cartDialog.open() }
     function emptyCartForTest() { root.saveCart([]) }
+    function checkoutForTest() { cartDialog.close(); root.checkoutRequested(root.cart) }
+    function checkoutCartForTest() { return JSON.stringify(checkoutDialog.teamsCart) }
     function deviceFilterForTest() { filterPop.openDevices(devFilterBtn) }
     function appFilterForTest() { filterPop.openAt(filterBtn, root.filterGroups); return JSON.stringify(root.filterGroups.map(g => [g.title, g.options])) }
     function pickForTest(keys) { root.picked = keys; return root.filteredApps.length + "/" + root.pageApps.length }

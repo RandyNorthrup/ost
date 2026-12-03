@@ -65,9 +65,13 @@ pub struct Library {
 
 pub(crate) const SELECT: &str = "$select=id,name,size,folder,file,lastModifiedDateTime,lastModifiedBy,shared,webUrl,parentReference,remoteItem,sharepointIds,specialFolder";
 
-/// Graph ids for drives and items: letters, digits and `!-_.` only.
+/// Graph ids for drives and items: letters, digits and `!-_.` only, and
+/// never `.` or `..` (a path step: the id names a cache folder and a Graph
+/// path segment, review H17).
 fn check_id(id: &str) -> Result<&str> {
     if id.is_empty()
+        || id == "."
+        || id == ".."
         || id.len() > 200
         || !id
             .bytes()
@@ -1849,6 +1853,15 @@ mod tests {
         assert!(item_path("b!a-b_c", "01ABC").is_ok());
         assert!(item_path("", "../../me").is_err());
         assert!(item_path("b!x/../y", "1").is_err());
+        // A path step alone (review H17): `..` would leave the open-files
+        // cache folder and climb Graph's path.
+        for step in [".", ".."] {
+            assert!(check_id(step).is_err(), "{step}");
+            assert!(item_path("", step).is_err(), "{step}");
+            assert!(item_path(step, "1").is_err(), "{step}");
+        }
+        assert!(check_id("a.b").is_ok());
+        assert!(check_id("...").is_ok());
     }
 }
 
