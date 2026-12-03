@@ -540,6 +540,8 @@ Window {
     property alias kCallWindow: callWindow
     property alias kTitleBar: titleBar
     property alias kCalendar: calendarView
+    property alias kOneDrive: oneDrive
+    property alias kPreJoin: preJoin
     Loader {
         active: Qt.application.arguments.indexOf("--flyouts-test") >= 0
         source: "FlyoutsTest.qml"

@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Run OST's benchmark suite (docs/perf/benchmarks.md) and append JSON lines.
+
+Runs a test-harness build of ost-desktop with --perf-test on this machine
+(linuxlt, or WSL on a test PC) `--runs` times, each a separate launch, and
+turns its PERF lines into results:
+
+    {"client": "ost", "host": ..., "metric": ..., "run": i, "ms": ...,
+     "mode": "cold"|"warm", "load": ..., "ts": ...}
+
+RAM and CPU are sampled from /proc over the app's whole process tree
+(ost-desktop and its QtWebEngineProcess helpers) at the suite's markers:
+chats20_done (ram_20chats_mb), idle_sample/idle_end (idle_ram_mb,
+idle_cpu_pct), call_cpu_start/call_cpu_end (call_cpu_pct).
+
+    tools/perf/ost_bench.py BINARY OUT.jsonl [--runs 5] [--mode cold|warm]
+        [--suite chats,channel,...] [--host linuxlt] [--force]
+        [--timeout 900] [-- extra ost-desktop args]
+
+cold drops the page cache first (needs passwordless sudo); warm launches
+again right after the previous run quit (one unmeasured launch first).
+The machine's 1-minute load average must be under --max-load (1.5) before
+each run, unless --force; the load is recorded either way.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+CLK = os.sysconf("SC_CLK_TCK")
+PERF = re.compile(r"PERF (.*)$")
+
+
+def loadavg():
+    with open("/proc/loadavg") as f:
+        return float(f.read().split()[0])
+
+
+def tree(pid):
+    """pid and all its descendants."""
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        try:
+            with open(f"/proc/{p}/task/{p}/children") as f:
+                todo += [int(c) for c in f.read().split()]
+        except OSError:
+            pass
+    return out
+
+
+def pss_mb(pid):
+    total = 0
+    for p in tree(pid):
+        try:
+            with open(f"/proc/{p}/smaps_rollup") as f:
+                for line in f:
+                    if line.startswith("Pss:"):
+                        total += int(line.split()[1])
+        except OSError:
+            pass
+    return round(total / 1024, 1)
+
+
+def cpu_ticks(pid):
+    total = 0
+    for p in tree(pid):
+        try:
+            with open(f"/proc/{p}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            total += int(fields[11]) + int(fields[12])  # utime, stime
+        except (OSError, IndexError):
+            pass
+    return total
+
+
+def parse(line):
+    """A PERF line's (metric, value, extra) results."""
+    try:
+        w = shlex.split(line, posix=True) if '"' in line else line.split()
+    except ValueError:  # an unbalanced quote in a chat's name
+        w = line.split()
+    if not w:
+        return []
+    k = w[0]
+    num = lambda s: float(s) if re.fullmatch(r"-?\d+(\.\d+)?", s) else None
+    if k == "chatlist" and len(w) > 1:
+        return [("startup_chatlist", num(w[1]), {"chats": w[3] if len(w) > 3 else ""})]
+    if k == "interactive":
+        return [("startup_interactive", num(w[1]), {})]
+    if k in ("qml_ready", "first_frame"):
+        return [(k, num(w[1]), {})]
+    if k == "chat" and len(w) >= 5 and w[3] == "open":
+        return [(f"open_chat_{w[1]}", num(w[4]), {"name": w[2]})]
+    if k == "channel" and len(w) >= 4 and w[2] == "open":
+        return [("open_channel", num(w[3]), {"name": w[1]})]
+    if len(w) >= 2 and num(w[1]) is not None:
+        extra = dict(zip(w[2::2], w[3::2]))
+        return [(k, num(w[1]), extra)]
+    return []
+
+
+def run_once(args, i, mode, extra):
+    env = dict(os.environ)
+    env.setdefault("BROWSER", "/bin/true")
+    env["RUST_LOG"] = env.get("RUST_LOG", "warn,ost_net=debug")
+    load = loadavg()
+    if load > args.max_load and not args.force:
+        for _ in range(30):
+            time.sleep(20)
+            load = loadavg()
+            if load <= args.max_load:
+                break
+        else:
+            print(f"load {load} stays over {args.max_load}; skipping run {i}", file=sys.stderr)
+            return []
+    if mode == "cold":
+        subprocess.run(["sudo", "-n", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"], check=False)
+        time.sleep(2)
+    log_path = f"{args.out}.run{i}.{mode}.log"
+    t0 = int(time.time() * 1000)
+    cmd = [args.binary, "--perf-test", f"--perf-t0={t0}", f"--perf-suite={args.suite}"] + extra
+    with open(log_path, "w") as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+    results, marks = [], {}
+    pos = 0
+    deadline = time.time() + args.timeout
+    stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+    def add(metric, value, unit="ms", **more):
+        r = {"client": "ost", "host": args.host, "metric": metric, "run": i, unit: value,
+             "mode": mode, "load": load, "ts": stamp}
+        r.update(more)
+        results.append(r)
+
+    while proc.poll() is None and time.time() < deadline:
+        time.sleep(0.2)
+        with open(log_path, errors="replace") as f:
+            f.seek(pos)
+            chunk = f.read()
+            pos = f.tell()
+        for line in chunk.splitlines():
+            m = PERF.search(line)
+            if not m:
+                continue
+            body = m.group(1)
+            word = body.split()[0] if body.split() else ""
+            if word == "chats20_done":
+                add("ram_20chats_mb", pss_mb(proc.pid), unit="mb")
+            elif word == "idle_sample":
+                add("idle_ram_mb", pss_mb(proc.pid), unit="mb")
+                marks["idle"] = (time.time(), cpu_ticks(proc.pid))
+            elif word == "idle_end" and "idle" in marks:
+                t, c = marks.pop("idle")
+                add("idle_cpu_pct", round(100 * (cpu_ticks(proc.pid) - c) / CLK / (time.time() - t), 2), unit="pct")
+            elif word == "call_cpu_start":
+                marks["call"] = (time.time(), cpu_ticks(proc.pid))
+            elif word == "call_cpu_end" and "call" in marks:
+                t, c = marks.pop("call")
+                add("call_cpu_pct", round(100 * (cpu_ticks(proc.pid) - c) / CLK / (time.time() - t), 2), unit="pct")
+            for metric, value, more in parse(body):
+                if value is None:
+                    continue
+                if metric.startswith("startup_"):
+                    metric = metric.replace("startup_", f"startup_{mode}_")
+                add(metric, value, **{"detail": more} if more else {})
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    return results
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binary")
+    ap.add_argument("out")
+    ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--mode", choices=["cold", "warm"], default="cold")
+    ap.add_argument("--suite", default="chats,channel")
+    ap.add_argument("--host", default=os.uname().nodename)
+    ap.add_argument("--max-load", type=float, default=1.5)
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--timeout", type=int, default=900)
+    args, extra = ap.parse_known_args()
+    extra = [e for e in extra if e != "--"]
+    if args.mode == "warm":
+        run_once(args, -1, "warm", extra)  # the unmeasured launch that warms the caches
+    with open(args.out, "a") as out:
+        for i in range(args.runs):
+            for r in run_once(args, i, args.mode, extra):
+                out.write(json.dumps(r) + "\n")
+                print(json.dumps(r))
+            out.flush()
+            time.sleep(3 if args.mode == "warm" else 10)
+
+
+if __name__ == "__main__":
+    main()
