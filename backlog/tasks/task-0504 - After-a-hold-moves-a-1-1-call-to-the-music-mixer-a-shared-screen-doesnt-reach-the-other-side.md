@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T12:59:00Z'
-updated_date: '2026-12-03T19:07:00Z'
+updated_date: '2026-12-03T23:25:00Z'
 labels:
   - calling
 dependencies: []
@@ -43,4 +43,6 @@ Found in TASK-0480 (2026-12-03). A hold in a 1:1 call moves both sides' media to
 
 - b9 live (18:55-19:02 UTC): after Teams' Hold and Resume the mixer's newOffer (fromMixer, ngc-0.5: audio, camera, 9 slots, sharing, data) is answered as a meeting (MCP session up on the mixer); Teams then shared its window and OST asked for it by its roster source (MCP source request 425 -> ok), decoded its frames (1186x752) and give / take control ran on the mixer's data channel (request, Give control, call end mid-control). The 1:1 roster handler now asks for the share and watches it when the roster carries streams.
 - Still open (AC1): OST's own share after a hold doesn't reach Teams (Call health receives nothing). The mixer's acknowledgement of the move carries updateMediaDescriptions and controlVideoStreaming links; OST's placed 1:1 call doesn't take them (OutgoingCall::retarget isn't reached for it, and it only replaces a media descriptions link it already has), so the share is re-offered instead of described. Next step: take the moved leg's links for a 1:1 call and describe the share as in an invited meeting.
+
+- Codex review fix (not re-run live): a 1:1 call on the mixer also asks for the other person's camera by its roster video source and shows it from the receive slot (Backend callRemoteFrame; empty means the peer-to-peer "remote" frame).
 <!-- SECTION:NOTES:END -->
