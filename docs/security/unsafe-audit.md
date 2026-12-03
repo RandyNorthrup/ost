@@ -107,7 +107,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `ost_type_keys`, `ost_mouse_drag`, `ost_mouse_move` | GUI thread. The live KeyTyper. `utf8` is NUL-terminated. |
 | `ost_rich_*` | GUI thread. The live RichText. Every returned `char *` is freed once with `ost_rich_free`. |
 | `ost_video_update_node`, `ost_video_item_init` | The live VideoFrame. `update_node` is called on the render thread while the GUI thread waits, with Qt's old node and one frame reference, which it releases once. |
-| `ost_install_translator`, `ost_webengine_initialize`, `ost_enable_qml_debugging`, `ost_dev_qml_dir`, `ost_add_icon_provider`, `ost_install_qt_message_handler` | Main or GUI thread, at the point in start-up each needs (see `main.rs`). |
+| `ost_install_translator`, `ost_webengine_initialize`, `ost_enable_qml_debugging`, `ost_dev_qml_dir`, `ost_add_icon_provider`, `ost_install_qt_message_handler`, `ost_quit_web_begin`, `ost_quit_web_finish` | Main or GUI thread, at the point in start-up or shutdown each needs (see `main.rs`). The quit steps run after the event loop ends: `begin` while the engine is alive, `finish` once it is gone and the application is still alive. |
 
 ## Sanitizers
 

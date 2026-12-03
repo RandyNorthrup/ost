@@ -68,7 +68,7 @@ void noteWeb(QObject *o, QSet<QObject *> &seen, QList<QPointer<QObject>> &profil
 // Step 1, after the event loop has ended and before the QML engine is
 // destroyed. `views` gets how many web views there are, `profiles` how
 // many web profiles were closed.
-extern "C" void ost_quit_web_begin(void *engine, int *views, int *profiles)
+extern "C" void ost_quit_web_begin(void *engine, int *views, int *profiles) noexcept
 {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     quitViews.clear();
@@ -100,7 +100,7 @@ extern "C" void ost_quit_web_begin(void *engine, int *views, int *profiles)
 
 // Step 3, after the QML engine is destroyed and before the application
 // is. Returns how many views had outlived the engine.
-extern "C" int ost_quit_web_finish()
+extern "C" int ost_quit_web_finish() noexcept
 {
     int left = 0;
     for (const QPointer<QObject> &v : std::as_const(quitViews))
