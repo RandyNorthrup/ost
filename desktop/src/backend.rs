@@ -34000,7 +34000,7 @@ impl qobject::Backend {
             arg.to_string(),
         );
         // (Kept listings may show what changes.)
-        channel_files_kept().lock().unwrap().clear();
+        forget_kept_listings();
         self.as_mut().set_channel_files_busy(true);
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -34054,6 +34054,9 @@ impl qobject::Backend {
                 anyhow::Ok(json!({ "drive_id": drive, "item_id": item, "items": items }))
             }
             .await;
+            // (And again once it is done: a listing kept meanwhile may be
+            // from before the change.)
+            forget_kept_listings();
             let _ = qt.queue(move |mut this| {
                 this.as_mut().set_channel_files_busy(false);
                 // OneDrive's notices: "Added 1 shortcut to My files in
@@ -34729,7 +34732,7 @@ impl qobject::Backend {
                 anyhow::Ok(names.join(", "))
             }
             .await;
-            drive_kept().lock().unwrap().clear();
+            forget_kept_listings();
             let _ = qt.queue(move |mut this| match result {
                 Ok(names) => {
                     // Teams' toast for an upload done ("Uploaded <name>").
@@ -34752,7 +34755,7 @@ impl qobject::Backend {
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
     {
         // (Kept listings may show what changes.)
-        drive_kept().lock().unwrap().clear();
+        forget_kept_listings();
         self.as_mut().set_drive_busy(true);
         let qt = self.qt_thread();
         runtime().spawn(async move {
