@@ -240,20 +240,23 @@ pub async fn upload_for_chat(
     if meta.len() > MAX_FILE_BYTES {
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
-    let bytes = tokio::fs::read(path)
-        .await
-        .with_context(|| format!("Cannot read {}", path.display()))?;
+    let read = || async {
+        tokio::fs::read(path)
+            .await
+            .with_context(|| format!("Cannot read {}", path.display()))
+    };
     // A channel keeps its files in its own folder in the team's library,
     // which its members already reach (Teams shares it with no one).
     if let Some(channel) = super::channel_upload::channel_of(chat_id) {
+        let bytes = read().await?;
         return super::channel_upload::upload_for_channel(client, channel, &name, &bytes).await;
     }
     let item_path = format!("/me/drive/root:/{}/{}:", seg(CHAT_FILES_FOLDER), seg(&name));
-    let item: serde_json::Value = if bytes.len() <= SIMPLE_UPLOAD_MAX {
+    let item: serde_json::Value = if meta.len() <= SIMPLE_UPLOAD_MAX as u64 {
         client
             .graph_put_bytes(
                 &format!("{item_path}/content?@microsoft.graph.conflictBehavior=rename"),
-                bytes,
+                read().await?,
                 "application/octet-stream",
             )
             .await?
@@ -261,7 +264,8 @@ pub async fn upload_for_chat(
             .await
             .context("Upload reply")?
     } else {
-        upload_in_session(client, &item_path, bytes).await?
+        // Read from disk a chunk at a time (TASK-0470).
+        upload_file_in_session(client, &item_path, path).await?
     };
     let item_id = item["id"]
         .as_str()
@@ -401,23 +405,65 @@ pub fn shared_record(
     })
 }
 
-/// Upload larger files in chunks through a Graph upload session.
-pub(crate) async fn upload_in_session(
-    client: &TeamsClient,
-    item_path: &str,
-    bytes: Vec<u8>,
-) -> Result<serde_json::Value> {
-    upload_in_session_as(client, item_path, bytes, "rename").await
-}
-
-/// [`upload_in_session`] with Graph's conflict behaviour for a name that
-/// is taken ("rename", "fail" or "replace").
+/// Upload larger files in chunks through a Graph upload session, with
+/// Graph's conflict behaviour for a name that is taken ("rename", "fail"
+/// or "replace").
 pub(crate) async fn upload_in_session_as(
     client: &TeamsClient,
     item_path: &str,
     bytes: Vec<u8>,
     conflict: &str,
 ) -> Result<serde_json::Value> {
+    let total = bytes.len();
+    send_in_session(client, item_path, Chunks::Bytes(&bytes), total, conflict).await
+}
+
+/// [`upload_in_session_as`] of a file on disk (a taken name gets a
+/// numbered copy), read a chunk at a time (TASK-0470: a 100 MB upload
+/// held the whole file in memory).
+pub(crate) async fn upload_file_in_session(
+    client: &TeamsClient,
+    item_path: &str,
+    path: &Path,
+) -> Result<serde_json::Value> {
+    let file = tokio::fs::File::open(path)
+        .await
+        .with_context(|| format!("Cannot read {}", path.display()))?;
+    let total = usize::try_from(file.metadata().await?.len()).context("File too large")?;
+    send_in_session(client, item_path, Chunks::File(file), total, "rename").await
+}
+
+/// Where an upload's chunks come from.
+enum Chunks<'a> {
+    Bytes(&'a [u8]),
+    File(tokio::fs::File),
+}
+
+impl Chunks<'_> {
+    /// Bytes `start..end` (asked for in order).
+    async fn take(&mut self, start: usize, end: usize) -> Result<Vec<u8>> {
+        match self {
+            Chunks::Bytes(b) => Ok(b[start..end].to_vec()),
+            Chunks::File(f) => {
+                use tokio::io::AsyncReadExt;
+                let mut buf = vec![0; end - start];
+                f.read_exact(&mut buf).await.context("Reading the file")?;
+                Ok(buf)
+            }
+        }
+    }
+}
+
+async fn send_in_session(
+    client: &TeamsClient,
+    item_path: &str,
+    mut chunks: Chunks<'_>,
+    total: usize,
+    conflict: &str,
+) -> Result<serde_json::Value> {
+    if total == 0 {
+        bail!("The file is empty");
+    }
     let session: serde_json::Value = client
         .graph_post(
             &format!("{item_path}/createUploadSession"),
@@ -432,11 +478,13 @@ pub(crate) async fn upload_in_session_as(
         .context("No upload URL")?
         .to_string();
     // The upload URL is pre-authorised; it must not get a bearer token.
+    // One client for all the chunks (the transfer client: no read
+    // timeout for a slow chunk).
     let http = crate::auth::token_hosts::transfer_client();
-    let total = bytes.len();
     let mut start = 0;
     loop {
         let end = (start + CHUNK).min(total);
+        let body = chunks.take(start, end).await?;
         let resp = http
             .put(&url)
             .header("Content-Length", (end - start).to_string())
@@ -444,7 +492,7 @@ pub(crate) async fn upload_in_session_as(
                 "Content-Range",
                 format!("bytes {}-{}/{}", start, end - 1, total),
             )
-            .body(bytes[start..end].to_vec())
+            .body(body)
             .send()
             .await
             .context("Upload chunk failed")?;
@@ -459,25 +507,33 @@ pub(crate) async fn upload_in_session_as(
     }
 }
 
-/// The e-mail addresses of a chat's other members (for sharing a file).
+/// The e-mail addresses of a chat's other members (for sharing a file):
+/// their users, 20 to a Graph `$batch` (TASK-0470; they were one GET
+/// each, one after another, on every share into a group chat).
 pub(crate) async fn member_emails(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
     let oids = member_oids(client, chat_id).await?;
-    let mut emails = Vec::new();
-    for oid in oids.iter().take(50) {
-        if let Ok(r) = client
-            .graph_get(&format!("/users/{oid}?$select=mail,userPrincipalName"))
-            .await
-        {
-            let u: serde_json::Value = r.json().await.unwrap_or_default();
-            if let Some(m) = u["mail"]
+    let paths: Vec<String> = oids
+        .iter()
+        .take(50)
+        .map(|oid| format!("/users/{oid}?$select=mail,userPrincipalName"))
+        .collect();
+    Ok(emails_of(
+        &super::drive_speed::graph_gets(client, &paths).await,
+    ))
+}
+
+/// The addresses in these users (mail, else the sign-in name), in order.
+fn emails_of(users: &[Option<serde_json::Value>]) -> Vec<String> {
+    users
+        .iter()
+        .flatten()
+        .filter_map(|u| {
+            u["mail"]
                 .as_str()
                 .or_else(|| u["userPrincipalName"].as_str())
-            {
-                emails.push(m.to_string());
-            }
-        }
-    }
-    Ok(emails)
+        })
+        .map(str::to_string)
+        .collect()
 }
 
 /// The MRIs of a chat's other members: people only, of any kind of
@@ -770,6 +826,19 @@ fn create_unique(dir: &Path, name: &str) -> Result<(std::fs::File, PathBuf)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn member_emails_read_the_batch_in_order() {
+        let users = [
+            Some(
+                serde_json::json!({ "mail": "a@x.com", "userPrincipalName": "a@x.onmicrosoft.com" }),
+            ),
+            None,
+            Some(serde_json::json!({ "mail": null, "userPrincipalName": "c@x.onmicrosoft.com" })),
+            Some(serde_json::json!({})),
+        ];
+        assert_eq!(emails_of(&users), ["a@x.com", "c@x.onmicrosoft.com"]);
+    }
 
     #[test]
     fn group_calls_name_the_chat_as_last_read() {

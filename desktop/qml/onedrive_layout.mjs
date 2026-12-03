@@ -227,3 +227,32 @@ export function filesMetaLine(w) {
 export function filesExtended(w) {
     return w.slice(2).some(x => !(x > 0));
 }
+
+// Tiles (OneDrive's): 176 x 171 cells 8 apart, folders first and files
+// from a new row 40 below (TASK-0470: built as rows, so only the rows on
+// screen are made).
+export const TILE_WIDTH = 176;
+export const TILE_HEIGHT = 171;
+export const TILE_GAP = 8;
+export const TILE_GROUP_GAP = 40;
+/// How many tiles fit in a row `width` wide.
+export function tileColumns(width) {
+    return Math.max(1, Math.floor((width + TILE_GAP) / (TILE_WIDTH + TILE_GAP)));
+}
+/// The rows of tiles for `items` (folders first, as listed), `cols` to a
+/// row: [{items, top, height}] where `top` is the gap above the row's
+/// tiles (40 before the first files row after folders) and `height` the
+/// row's whole height (8 under it, but not under a group's last row).
+export function tileRows(items, cols) {
+    const n = Math.max(1, cols);
+    const groups = [items.filter(i => i.is_folder), items.filter(i => !i.is_folder)].filter(g => g.length > 0);
+    const out = [];
+    groups.forEach((g, gi) => {
+        for (let i = 0; i < g.length; i += n) {
+            const top = gi > 0 && i === 0 ? TILE_GROUP_GAP : 0;
+            const last = i + n >= g.length;
+            out.push({ items: g.slice(i, i + n), top: top, height: top + TILE_HEIGHT + (last ? 0 : TILE_GAP) });
+        }
+    });
+    return out;
+}

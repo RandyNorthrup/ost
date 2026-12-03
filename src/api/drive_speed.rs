@@ -105,6 +105,103 @@ pub async fn graph_gets(client: &TeamsClient, paths: &[String]) -> Vec<Option<Va
     .collect()
 }
 
+/// Listings kept to show again at once, newest last (TASK-0470): a folder,
+/// view or library opened before shows its last answer while OST asks
+/// again, as Teams' OneDrive does, and the answer replaces it only when
+/// the files differ.
+pub struct Kept {
+    cap: usize,
+    entries: std::collections::VecDeque<(String, String)>,
+}
+
+/// A listing larger than this isn't kept (a huge folder costs more to
+/// keep than to wait for).
+pub const KEPT_MAX_BYTES: usize = 4 << 20;
+
+impl Kept {
+    pub const fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            entries: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// The listing kept for `key` (now the most recently used).
+    pub fn get(&mut self, key: &str) -> Option<String> {
+        let i = self.entries.iter().position(|(k, _)| k == key)?;
+        let e = self.entries.remove(i)?;
+        let text = e.1.clone();
+        self.entries.push_back(e);
+        Some(text)
+    }
+
+    /// Keep `text` for `key`, dropping the least recently used beyond the
+    /// cap.
+    pub fn put(&mut self, key: &str, text: &str) {
+        self.forget(key);
+        if text.len() > KEPT_MAX_BYTES || self.cap == 0 {
+            return;
+        }
+        self.entries.push_back((key.to_string(), text.to_string()));
+        while self.entries.len() > self.cap {
+            self.entries.pop_front();
+        }
+    }
+
+    pub fn forget(&mut self, key: &str) {
+        self.entries.retain(|(k, _)| k != key);
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// The fields that word times relative to now ("3 minutes ago", "Mon",
+/// the "new" mark): they change on their own, so a fresh answer that
+/// differs only there shows the same files.
+const RELATIVE_FIELDS: &[&str] = &[
+    "modified_text",
+    "modified_title",
+    "time",
+    "time_text",
+    "shared_day",
+    "is_new",
+];
+
+/// A listing's signature without its relative times: two answers with
+/// the same signature show the same files.
+pub fn signature(v: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn walk(v: &Value, h: &mut std::collections::hash_map::DefaultHasher) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m {
+                    if RELATIVE_FIELDS.contains(&k.as_str()) {
+                        continue;
+                    }
+                    k.hash(h);
+                    walk(x, h);
+                }
+            }
+            Value::Array(a) => {
+                a.len().hash(h);
+                for x in a {
+                    walk(x, h);
+                }
+            }
+            other => other.to_string().hash(h),
+        }
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    walk(v, &mut h);
+    h.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +249,37 @@ mod tests {
         .await;
         assert_eq!(out, (0..50).map(|i| i * 2).collect::<Vec<_>>());
         assert_eq!(most.load(Ordering::SeqCst), 4, "four at once, no more");
+    }
+
+    #[test]
+    fn kept_listings_drop_the_least_recently_used() {
+        let mut k = Kept::new(2);
+        k.put("a", "A");
+        k.put("b", "B");
+        assert_eq!(k.get("a").as_deref(), Some("A"));
+        // "b" is now the least recently used.
+        k.put("c", "C");
+        assert_eq!(k.get("b"), None);
+        assert_eq!(k.get("a").as_deref(), Some("A"));
+        assert_eq!(k.get("c").as_deref(), Some("C"));
+        k.put("a", "A2");
+        assert_eq!(k.get("a").as_deref(), Some("A2"));
+        assert_eq!(k.len(), 2);
+        k.forget("a");
+        assert_eq!(k.get("a"), None);
+        k.put("big", &"x".repeat(KEPT_MAX_BYTES + 1));
+        assert_eq!(k.get("big"), None, "too large to keep");
+    }
+
+    #[test]
+    fn a_signature_ignores_relative_times_but_not_the_files() {
+        let a = json!({ "items": [{ "id": "1", "name": "a.txt", "modified": "2026-12-01T10:00:00Z", "modified_text": "3 minutes ago", "is_new": true }] });
+        let later = json!({ "items": [{ "id": "1", "name": "a.txt", "modified": "2026-12-01T10:00:00Z", "modified_text": "4 minutes ago", "is_new": false }] });
+        let renamed = json!({ "items": [{ "id": "1", "name": "b.txt", "modified": "2026-12-01T10:00:00Z", "modified_text": "4 minutes ago" }] });
+        let more = json!({ "items": [{ "id": "1", "name": "a.txt", "modified": "2026-12-01T10:00:00Z" }, { "id": "2" }] });
+        assert_eq!(signature(&a), signature(&later));
+        assert_ne!(signature(&a), signature(&renamed));
+        assert_ne!(signature(&a), signature(&more));
     }
 
     #[tokio::test]

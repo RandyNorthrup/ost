@@ -39,6 +39,7 @@ fn main() {
         "qml/RoomHome.qml",
         "qml/RoomAutoExit.qml",
         "qml/OneDriveView.qml",
+        "qml/ThumbFeed.qml",
         "qml/PeopleView.qml",
         "qml/PersonalPeopleView.qml",
         "qml/ChannelFiles.qml",

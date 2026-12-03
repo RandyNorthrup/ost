@@ -225,13 +225,9 @@ Popup {
         return rangeText(new Date(Math.min(...ms)), new Date(Math.max(...ms)))
     }
 
-    property var thumbs: ({})
-    property var thumbAsked: ({})
-    function wantThumb(it) {
-        if (!it.id || thumbAsked[it.id]) return
-        thumbAsked[it.id] = true
-        backend.driveAction(tag + "thumb", JSON.stringify(it), JSON.stringify({ size: "c400x400" }))
-    }
+    // The tiles' and Media's pictures: each answer reaches only the tiles
+    // showing that file (ThumbFeed, TASK-0470).
+    readonly property ThumbFeed thumbFeed: ThumbFeed { size: "c400x400" }
     function ask(op, args, item) { seq++; loading = true; backend.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
     function openPlace(key) {
         navOpen = false; place = key; trail = []; rows = []; people = []
@@ -309,7 +305,6 @@ Popup {
             if (!op.startsWith(dlg.tag)) return
             const v = result ? JSON.parse(result) : null
             if (op === dlg.tag + "quick_access") { if (!error) dlg.quickAccess = v || []; return }
-            if (op === dlg.tag + "thumb") { if (v && v.path) { const t = Object.assign({}, dlg.thumbs); t[v.id] = v.path; dlg.thumbs = t }; return }
             if (op.indexOf(dlg.tag + dlg.seq + ":") !== 0) return
             dlg.loading = false
             const kind = op.split(":").pop()
@@ -590,12 +585,17 @@ Popup {
                     Text { x: 4; y: 34; textFormat: Text.PlainText; text: tl.modelData.child_count || 0; font.family: theme.font; font.pixelSize: 12; color: "#8F3900" }
                     FluentIcon { visible: tl.modelData.sharing === "Shared"; x: 52; y: 33.2; size: 16; name: "people-16"; color: "#8F3900" }
                 }
+                property string thumb: ""
+                property var stopThumb: null
+                Component.onCompleted: if (!tl.modelData.is_folder) stopThumb = dlg.thumbFeed.watch(tl.modelData, p => tl.thumb = p)
+                Component.onDestruction: if (stopThumb) stopThumb()
                 Image {
                     visible: !tl.modelData.is_folder
                     x: 39.75; y: 8; width: 80; height: 72
                     fillMode: Image.PreserveAspectFit
-                    source: dlg.thumbs[tl.modelData.id] || ""
-                    Component.onCompleted: if (!tl.modelData.is_folder) dlg.wantThumb(tl.modelData)
+                    source: tl.thumb
+                    sourceSize: Qt.size(160, 144)
+                    asynchronous: true
                     FluentIcon { visible: parent.status !== Image.Ready; anchors.centerIn: parent; size: 32; name: dlg.typeIcon(tl.modelData.kind) }
                 }
                 Text {
@@ -838,7 +838,7 @@ Popup {
                         width: mt.modelData.w; height: mt.modelData.h
                         color: "#000000"
                         border.color: mt.sel ? theme.brand : "transparent"; border.width: 2
-                        Image { anchors.fill: parent; anchors.margins: mt.sel ? 4 : 0; fillMode: Image.PreserveAspectCrop; source: dlg.thumbs[mt.item.id] || ""; asynchronous: true }
+                        Image { anchors.fill: parent; anchors.margins: mt.sel ? 4 : 0; fillMode: Image.PreserveAspectCrop; source: mt.thumb; asynchronous: true; sourceSize: Qt.size(Math.ceil(mt.modelData.w * 2), Math.ceil(mt.modelData.h * 2)) }
                         // Videos: the play mark, with its length on hover or
                         // when picked.
                         Rectangle {
@@ -875,7 +875,15 @@ Popup {
                         text: mt.item.name || ""
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
-                    Component.onCompleted: dlg.wantThumb(item)
+                    // Its picture is asked for once it comes near the view
+                    // (a few screens of pictures, not the whole library).
+                    property string thumb: ""
+                    property var stopThumb: null
+                    readonly property bool near: mt.modelData.y + mt.modelData.h >= mediaFlick.contentY - mediaFlick.height
+                                                 && mt.modelData.y <= mediaFlick.contentY + 2 * mediaFlick.height
+                    onNearChanged: if (near && !stopThumb && !thumb) stopThumb = dlg.thumbFeed.watch(item, p => mt.thumb = p)
+                    Component.onCompleted: if (near) stopThumb = dlg.thumbFeed.watch(item, p => mt.thumb = p)
+                    Component.onDestruction: if (stopThumb) stopThumb()
                     HoverHandler { id: mtHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.toggle(mt.item) }
                     Accessible.role: Accessible.CheckBox

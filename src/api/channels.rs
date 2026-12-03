@@ -1051,12 +1051,28 @@ pub async fn people_names(
         .collect()
 }
 
+/// The roster's names, titles and locations from Graph's users: `users[k]`
+/// is member `at[k]`'s (None: Graph had none, the member keeps its own).
+fn with_users(out: &mut [RosterMember], at: &[usize], users: &[Option<serde_json::Value>]) {
+    for (&i, u) in at.iter().zip(users) {
+        let (Some(m), Some(u)) = (out.get_mut(i), u) else {
+            continue;
+        };
+        let s = |k: &str| u[k].as_str().unwrap_or_default().to_string();
+        m.name = s("displayName");
+        m.title = s("jobTitle");
+        m.location = s("officeLocation");
+    }
+}
+
 /// Manage team ▸ Members: owners and members and guests as Teams reads them
 /// (`…/threads/{team}/members?…&selectMemberRoles=Admin` and `User|Guest`),
 /// with names, titles and locations (Graph) and their tags (CSA memberTags).
 pub async fn team_roster(client: &TeamsClient, team_thread: &str) -> Result<Vec<RosterMember>> {
-    let mut out = Vec::new();
-    for roles in ["Admin", "User%7CGuest"] {
+    // Owners and the others at once, then everyone's name, title and
+    // location 20 to a Graph $batch (TASK-0470: up to 200 GETs, one after
+    // another, before).
+    let page = |roles: &'static str| async move {
         let url = format!(
             "{}/v1/threads/{}/members?view=msnp24Equivalent&pageSize=100&selectMemberRoles={roles}",
             client.chat_service_url(),
@@ -1068,24 +1084,28 @@ pub async fn team_roster(client: &TeamsClient, team_thread: &str) -> Result<Vec<
             .json()
             .await
             .context("Members")?;
-        out.extend(roster_from(&v));
-    }
-    for m in out.iter_mut() {
-        if let Some(oid) = crate::identity::work_object_id(&m.mri)
-            && uuid::Uuid::parse_str(oid).is_ok()
-            && let Ok(resp) = client
-                .graph_get(&format!(
-                    "/users/{oid}?$select=displayName,jobTitle,officeLocation"
-                ))
-                .await
-            && let Ok(u) = resp.json::<serde_json::Value>().await
-        {
-            let s = |k: &str| u[k].as_str().unwrap_or_default().to_string();
-            m.name = s("displayName");
-            m.title = s("jobTitle");
-            m.location = s("officeLocation");
-        }
-    }
+        anyhow::Ok(roster_from(&v))
+    };
+    let (owners, others) = tokio::join!(page("Admin"), page("User%7CGuest"));
+    let mut out = owners?;
+    out.extend(others?);
+    let wanted: Vec<(usize, String)> = out
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| {
+            let oid = crate::identity::work_object_id(&m.mri)?;
+            uuid::Uuid::parse_str(oid)
+                .is_ok()
+                .then(|| (i, oid.to_string()))
+        })
+        .collect();
+    let paths: Vec<String> = wanted
+        .iter()
+        .map(|(_, oid)| format!("/users/{oid}?$select=displayName,jobTitle,officeLocation"))
+        .collect();
+    let users = super::drive_speed::graph_gets(client, &paths).await;
+    let at: Vec<usize> = wanted.iter().map(|(i, _)| *i).collect();
+    with_users(&mut out, &at, &users);
     let ids: Vec<String> = out.iter().map(|m| m.mri.clone()).collect();
     if let Ok(tags) = super::teams::member_tags(client, team_thread, &ids).await {
         for m in out.iter_mut() {
@@ -3228,6 +3248,44 @@ pub async fn invitations(client: &TeamsClient) -> Result<Vec<ChannelInvitation>>
 #[cfg(test)]
 mod tests {
     use super::super::messages::MessageView;
+
+    #[test]
+    fn roster_names_come_from_the_batch_by_place() {
+        use super::{RosterMember, with_users};
+        let mut out = vec![
+            RosterMember {
+                mri: "8:orgid:a".into(),
+                ..Default::default()
+            },
+            RosterMember {
+                mri: "8:guest".into(),
+                name: "Kept".into(),
+                ..Default::default()
+            },
+            RosterMember {
+                mri: "8:orgid:c".into(),
+                ..Default::default()
+            },
+        ];
+        // Members 0 and 2 have work ids; Graph answered only the first.
+        let users = [
+            Some(
+                serde_json::json!({ "displayName": "Ann", "jobTitle": "Lead", "officeLocation": "HQ" }),
+            ),
+            None,
+        ];
+        with_users(&mut out, &[0, 2], &users);
+        assert_eq!(
+            (
+                out[0].name.as_str(),
+                out[0].title.as_str(),
+                out[0].location.as_str()
+            ),
+            ("Ann", "Lead", "HQ")
+        );
+        assert_eq!(out[1].name, "Kept");
+        assert_eq!(out[2].name, "");
+    }
 
     fn msg(id: &str, root: &str, who: &str, time: &str) -> MessageView {
         MessageView {

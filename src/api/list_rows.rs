@@ -759,14 +759,23 @@ pub async fn folder_place(
     drive_id: &str,
     item_id: &str,
 ) -> Result<(String, String, String)> {
-    if item_id.is_empty() {
-        let r = super::drive::root(client, drive_id).await?;
-        Ok((r.sp_site, r.sp_list, String::new()))
+    let here = if item_id.is_empty() {
+        super::drive::root(client, drive_id).await?
     } else {
-        let f = super::drive::item(client, drive_id, item_id).await?;
-        let p = server_path(&f.web_url);
-        Ok((f.sp_site, f.sp_list, p))
-    }
+        super::drive::item(client, drive_id, item_id).await?
+    };
+    Ok(place_of(&here, item_id.is_empty()))
+}
+
+/// [`folder_place`] from the folder's own item (`top`: the library's top,
+/// whose path is empty).
+pub fn place_of(here: &super::drive::DriveItem, top: bool) -> (String, String, String) {
+    let path = if top {
+        String::new()
+    } else {
+        server_path(&here.web_url)
+    };
+    (here.sp_site.clone(), here.sp_list.clone(), path)
 }
 
 /// RenderOptions as Teams' OneDrive list asks (its My files request,
