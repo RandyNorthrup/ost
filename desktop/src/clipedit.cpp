@@ -205,7 +205,11 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
     // Take from whichever stream is behind, so the file interleaves.
     while (!vdone || !adone) {
         bool takeVideo = !vdone && (adone || av_compare_ts(vlast, o.venc->time_base, alast, o.aenc->time_base) <= 0);
-        if (other)
+        // Used once: whatever the other stream gives (a frame, its end or
+        // nothing), the next turn is chosen as usual.
+        const bool switched = other;
+        other = false;
+        if (switched)
             takeVideo = !takeVideo;
         AVFilterContext *sink = takeVideo ? o.vsink : o.asink;
         r = av_buffersink_get_frame(sink, o.frame);
@@ -220,12 +224,11 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
             // Nothing from this stream just now: its frames may wait on the
             // other stream's, which is tried once. Both stalled (or the
             // other one is finished): the edit can't go on.
-            if (other || (takeVideo ? adone : vdone))
+            if (switched || (takeVideo ? adone : vdone))
                 return fail("Encoding: the edit stopped giving frames");
             other = true;
             continue;
         }
-        other = false;
         if (r < 0)
             return fail(err(r, "Reading the clips"));
         if (takeVideo) {
