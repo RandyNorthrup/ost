@@ -54,7 +54,7 @@ pub fn decompress_sdp(blob: &str) -> Result<String> {
         Ok(sdp) if sdp.starts_with("v=") => Ok(sdp),
         Ok(sdp) => anyhow::bail!(
             "Decompressed data does not look like SDP (starts with {:?})",
-            sdp.chars().take(20).collect::<String>()
+            crate::text::truncate_utf8(&sdp, 20)
         ),
         Err(e) => Err(e).context("Failed to decompress SDP blob"),
     }
