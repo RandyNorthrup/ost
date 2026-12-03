@@ -11402,10 +11402,7 @@ fn keep_on_disk(
 ) {
     let owner = client.self_mri().unwrap_or_default();
     let key = key.to_string();
-    let newest = timeline[timeline
-        .len()
-        .saturating_sub(crate::timeline_cache::KEEP_MESSAGES)..]
-        .to_vec();
+    let newest = crate::timeline_cache::kept_part(&key, timeline);
     tokio::task::spawn_blocking(move || {
         crate::timeline_cache::save(generation, &key, &owner, &newest)
     });
@@ -25612,6 +25609,7 @@ impl qobject::Backend {
         // The service's rows show at once (TASK-0496); the whole messages
         // and pictures replace those rows in place once read, so a later
         // page loaded meanwhile stays.
+        let fill_key = key.clone();
         let show = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>,
                          result: anyhow::Result<api::search::Page>| {
             let (key, mut shown) = (key.clone(), shown.clone());
@@ -25645,7 +25643,6 @@ impl qobject::Backend {
                     .set_search_page_json(QString::from(shown.to_string().as_str()));
             });
         };
-        let fill_key = key.clone();
         let show_filled = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>,
                                 page: api::search::Page| {
             let key = fill_key.clone();
