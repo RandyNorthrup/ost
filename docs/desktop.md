@@ -370,8 +370,12 @@ which `test-harness` turns on), and `OST_TEST_TOKEN_LIFETIME` (seconds:
 the longest any new token is taken to last, to see the tokens refresh
 across an expiry in a live check). The harness's own QML is left out of it
 altogether (`desktop/build.rs`): `HarnessScript.qml`, the only code that
-evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`), and the
-QtTest-driven checks (`KeysTest.qml` and the others). CI's "Release build
+evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`),
+`HarnessTimers.qml`, the timers that run the `--*-test` flags' steps (Main.qml
+creates them only in a test-harness build, in its own context, so they use
+its ids and properties directly), and the QtTest-driven checks
+(`KeysTest.qml` and the others). A new harness timer goes in
+`HarnessTimers.qml`, not Main.qml. CI's "Release build
 refuses test-harness flags" job checks both on every pull request.
 
 With a first argument that is a PNG path, it captures itself there (and to

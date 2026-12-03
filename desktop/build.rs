@@ -352,11 +352,13 @@ fn main() {
         "qml/VideoTileMenu.qml",
     ];
     // The test harness's own QML (docs/desktop.md "Test harness"): the
-    // script runners and the QtTest-driven checks. Only builds with the
-    // test-harness feature get them; release builds have none of their
-    // code (Main.qml loads them by name, so it finds nothing there).
+    // script runners, the timers that drive the --*-test runs and the
+    // QtTest-driven checks. Only builds with the test-harness feature get
+    // them; release builds have none of their code (Main.qml loads them by
+    // name, so it finds nothing there).
     let harness_qml = [
         "qml/HarnessScript.qml",
+        "qml/HarnessTimers.qml",
         "qml/KeysTest.qml",
         "qml/KbDialogTest.qml",
         "qml/MenuKeysTest.qml",
