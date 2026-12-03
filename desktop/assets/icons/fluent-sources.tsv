@@ -449,6 +449,7 @@ fmt-announcement-filled.svg	1.1.347	assets/Megaphone/SVG/ic_fluent_megaphone_20_
 fmt-announcement.svg	1.1.347	assets/Megaphone/SVG/ic_fluent_megaphone_20_regular.svg	-
 fmt-bold.svg	1.1.347	assets/Text Bold/SVG/ic_fluent_text_bold_20_regular.svg	frame 16 16 2 2 16 16
 fmt-bullets.svg	1.1.347	assets/Text Bullet List/SVG/ic_fluent_text_bullet_list_20_regular.svg	frame 16 16 2 1 16 16
+fmt-clear-format.svg	1.1.347	assets/Text Clear Formatting/SVG/ic_fluent_text_clear_formatting_20_regular.svg	frame 16 16 2 2 16 16
 fmt-code-block.svg	1.1.347	assets/Code Block/SVG/ic_fluent_code_block_20_regular.svg	-
 fmt-font-color.svg	1.1.347	assets/Text Color/SVG/ic_fluent_text_color_20_regular.svg	frame 16 16 2 2 16 16
 fmt-font-size.svg	1.1.347	assets/Text Font Size/SVG/ic_fluent_text_font_size_20_regular.svg	frame 16 16 2 2 16 16
@@ -458,6 +459,7 @@ fmt-inline-code.svg	1.1.330	assets/Code/SVG/ic_fluent_code_20_regular.svg	frame 
 fmt-italic.svg	1.1.347	assets/Text Italic/SVG/ic_fluent_text_italic_20_regular.svg	frame 16 16 2 2 16 16
 fmt-link.svg	1.1.347	assets/Link/SVG/ic_fluent_link_20_regular.svg	frame 16 16 2 2 16 16
 fmt-more.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	frame 16 16 2 2 16 16
+fmt-numbers.svg	1.1.347	assets/Text Number List LTR/SVG/ic_fluent_text_number_list_ltr_20_regular.svg	frame 16 16 2 2 16 16
 fmt-outdent.svg	1.1.347	assets/Text Indent Decrease/SVG/ic_fluent_text_indent_decrease_20_regular.svg	frame 16 16 2 2 16 16
 fmt-quote.svg	1.1.347	assets/Text Quote/SVG/ic_fluent_text_quote_20_regular.svg	frame 16 16 2 2 16 16
 fmt-redo.svg	1.1.347	assets/Arrow Redo/SVG/ic_fluent_arrow_redo_20_regular.svg	frame 16 16 2 2 16 16

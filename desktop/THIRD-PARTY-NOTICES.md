@@ -10801,7 +10801,7 @@ Paths are relative to desktop/assets.
 | Asset | Source | License |
 |---|---|---|
 | `icons/*.svg` named in `icons/fluent-sources.tsv` | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons): each one is an upstream SVG of a pinned release and commit (releases 1.1.135 to 1.1.347; most are 1.1.347), byte for byte or with only its size and viewBox or its fill colour changed, as `icons/fluent-sources.tsv` lists (`desktop/fluent_icons.py` checks every icon has a source and rebuilds them from upstream). An icon from a release before 1.1.347 is the drawing Teams still shows | MIT, see `icons/LICENSE` |
-| `icons/fmt-clear-format.svg`, `icons/fmt-discard.svg`, `icons/fmt-numbers.svg`, `icons/fmt-rule.svg`, `icons/call-recording-ring.svg`, `icons/flyout-mic-off-16.svg` | [Fluent UI](https://github.com/microsoft/fluentui) Northstar's RemoveFormat, TrashCan, NumberList, HorizontalRule, CallRecording and MicOff icons, as Teams draws them in its formatting bar, meeting bar and device flyout: their paths are those of `@fluentui/react-icons-northstar` 0.71.4 (microsoft/fluentui commit 461eb5e4be0dd97b55fec08589048f091a2d67a8). No Fluent UI System Icons file draws them the same | MIT, see `icons/LICENSE-fluentui` (its note on fonts and icons that Fluent UI React references points to Microsoft's Fluent UI assets licence) |
+| `icons/fmt-discard.svg`, `icons/fmt-rule.svg`, `icons/call-recording-ring.svg`, `icons/flyout-mic-off-16.svg` | [Fluent UI](https://github.com/microsoft/fluentui) Northstar's TrashCan, HorizontalRule, CallRecording and MicOff icons, as Teams draws them in its formatting bar, meeting bar and device flyout: their paths are those of `@fluentui/react-icons-northstar` 0.71.4 (microsoft/fluentui commit 461eb5e4be0dd97b55fec08589048f091a2d67a8). No Fluent UI System Icons file draws them the same | MIT, see `icons/LICENSE-fluentui` (its note on fonts and icons that Fluent UI React references points to Microsoft's Fluent UI assets licence) |
 | `icons/eyedropper-cursor.svg` | Green Screen's colour picker cursor as Teams draws it: an eyedropper like Fluent's, larger and with a white barrel. No Fluent UI System Icons file draws it the same; copied from the Teams client. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/ai-copilot.svg`, `icons/ai-facilitator.svg` | The Copilot and Facilitator glyphs of Teams' "Meeting AI" menu, copied from the Teams client so the menu looks the same. The Copilot mark is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11308,6 +11308,7 @@ icons/fmt-announcement-filled.svg: 1.1.347 assets/Megaphone/SVG/ic_fluent_megaph
 icons/fmt-announcement.svg: 1.1.347 assets/Megaphone/SVG/ic_fluent_megaphone_20_regular.svg
 icons/fmt-bold.svg: 1.1.347 assets/Text Bold/SVG/ic_fluent_text_bold_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-bullets.svg: 1.1.347 assets/Text Bullet List/SVG/ic_fluent_text_bullet_list_20_regular.svg (frame 16 16 2 1 16 16)
+icons/fmt-clear-format.svg: 1.1.347 assets/Text Clear Formatting/SVG/ic_fluent_text_clear_formatting_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-code-block.svg: 1.1.347 assets/Code Block/SVG/ic_fluent_code_block_20_regular.svg
 icons/fmt-font-color.svg: 1.1.347 assets/Text Color/SVG/ic_fluent_text_color_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-font-size.svg: 1.1.347 assets/Text Font Size/SVG/ic_fluent_text_font_size_20_regular.svg (frame 16 16 2 2 16 16)
@@ -11317,6 +11318,7 @@ icons/fmt-inline-code.svg: 1.1.330 assets/Code/SVG/ic_fluent_code_20_regular.svg
 icons/fmt-italic.svg: 1.1.347 assets/Text Italic/SVG/ic_fluent_text_italic_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-link.svg: 1.1.347 assets/Link/SVG/ic_fluent_link_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-more.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg (frame 16 16 2 2 16 16)
+icons/fmt-numbers.svg: 1.1.347 assets/Text Number List LTR/SVG/ic_fluent_text_number_list_ltr_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-outdent.svg: 1.1.347 assets/Text Indent Decrease/SVG/ic_fluent_text_indent_decrease_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-quote.svg: 1.1.347 assets/Text Quote/SVG/ic_fluent_text_quote_20_regular.svg (frame 16 16 2 2 16 16)
 icons/fmt-redo.svg: 1.1.347 assets/Arrow Redo/SVG/ic_fluent_arrow_redo_20_regular.svg (frame 16 16 2 2 16 16)
