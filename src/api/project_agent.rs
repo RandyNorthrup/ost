@@ -117,6 +117,11 @@ pub async fn add_to_new_team(
     group: &str,
     prompt: &str,
 ) -> Result<bool> {
+    // An AI agent: not while the organization's policy turns Copilot off.
+    anyhow::ensure!(
+        crate::policy::current().copilot_allowed(),
+        "Copilot is turned off by your organization"
+    );
     let mt = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;

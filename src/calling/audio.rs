@@ -231,8 +231,12 @@ fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
         tracing::info!("Chosen audio device is gone; using the default");
     }
     if input && mics_restricted() {
-        // (The system's default may not be one the policy allows.)
-        return endpoints(host, true).into_iter().next();
+        // The system's default when the policy allows it, else the first
+        // microphone it allows.
+        return default_devices()
+            .0
+            .and_then(|n| find_named(host, true, &n))
+            .or_else(|| endpoints(host, true).into_iter().next());
     }
     if input {
         host.default_input_device()
