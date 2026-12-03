@@ -400,7 +400,9 @@ pub fn configured_property(old: &serde_json::Value, settings: &serde_json::Value
 /// filled from the context's `sites` (Lists saves
 /// `https://{teamSiteDomain}{teamSitePath}/…`). The address is saved on the
 /// channel and every member's OST frames it as the app's own page, so a
-/// page elsewhere is refused (review M-02.2c).
+/// page elsewhere is refused (review M-02.2c). Only a site path
+/// placeholder may follow the host directly (its value starts with `/`);
+/// any other placeholder there could make the filled host another site's.
 pub fn content_url_allowed(
     url: &str,
     sites: &super::app_host::HostSites,
@@ -410,7 +412,11 @@ pub fn content_url_allowed(
         return false;
     };
     let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
-    let host = sites.fill(&rest[..end]);
+    let filled = sites.fill(&rest[..end]);
+    let host = ["{teamSitePath}", "{mySitePath}"]
+        .iter()
+        .find_map(|p| filled.strip_suffix(p))
+        .unwrap_or(&filled);
     if host.is_empty() || host.contains(['@', '{', '}', '%']) {
         return false;
     }
@@ -1804,9 +1810,11 @@ mod tests {
             team_site_domain: "contoso.sharepoint.com".into(),
             ..Default::default()
         };
-        let domains = vec!["*.onenote.com".to_string(), "{teamSiteDomain}".to_string()];
         // The app's valid domains (as Teams fills them from the context).
-        let domains: Vec<String> = domains.iter().map(|d| sites.fill(d)).collect();
+        let domains: Vec<String> = ["*.onenote.com", "{teamSiteDomain}"]
+            .iter()
+            .map(|d| sites.fill(d))
+            .collect();
         let ok = |u: &str| content_url_allowed(u, &sites, &domains);
         assert!(ok("https://www.onenote.com/teams/ChannelNotes?ui={locale}"));
         assert!(ok(
@@ -1821,6 +1829,10 @@ mod tests {
             "https://user@www.onenote.com/x",
             "https://evil.example\\@www.onenote.com/x",
             "https://{mySiteDomain}/x",
+            // A placeholder next to the host could fill in another site
+            // (a channel named ".evil.example").
+            "https://www.onenote.com{channelName}/x",
+            "https://{teamSiteDomain}{channelName}/x",
             "https://%77ww.onenote.com/x",
             "https:///x",
             "javascript:alert(1)",
