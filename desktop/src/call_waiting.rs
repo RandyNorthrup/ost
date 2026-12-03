@@ -1,0 +1,308 @@
+//! Call waiting (TASK-0502), as Teams desktop does it (measured 2026-12-03
+//! on testpc2, OST Test 2 in a 1:1 call and then in a Meet now meeting,
+//! called by a second person): the second call rings with the usual
+//! incoming-call toast ("<name> is calling you": Accept with video, Accept
+//! with audio, Decline call) over the call, which goes on as it was.
+//! - Accept puts the call on hold (the other side hears its hold; a meeting
+//!   shows "On hold" and Resume) and answers the second call.
+//! - Decline ends only the second call (its caller reaches voicemail).
+//! - Unanswered, it rings out: the call is untouched and Activity has the
+//!   missed call.
+//! - When the second call ends, the first stays on hold, with Resume.
+//!
+//! Teams opens the second call in a window of its own; OST's call window
+//! turns to it and comes back to the held call when it ends.
+
+use super::*;
+
+/// The call or meeting put on hold to answer a waiting call.
+pub(super) struct Held {
+    active: Option<ActiveCall>,
+    outgoing: Option<OutgoingCall>,
+    ui: Ui,
+}
+
+impl Held {
+    fn call_id(&self) -> Option<String> {
+        self.active
+            .as_ref()
+            .and_then(|c| c.call_id())
+            .or_else(|| self.outgoing.as_ref().map(|c| c.call_id().to_string()))
+    }
+}
+
+/// What the call window showed for the held call.
+#[derive(Clone, Default)]
+pub(super) struct Ui {
+    peer: QString,
+    peer_id: QString,
+    meeting: bool,
+    scheduled: bool,
+    meet_now: bool,
+    adhoc: bool,
+    group: bool,
+    has_audio: bool,
+    can_video: bool,
+    can_dtmf: bool,
+    can_share: bool,
+    thread: QString,
+    roster: Vec<teams_cli::calling::roster::Participant>,
+}
+
+/// Whether a second call can wait: we're in a call or meeting (not placing
+/// one or consulting), and nothing else rings or waits.
+fn can_wait(slot: &CallSlot) -> bool {
+    (slot.active.is_some() || slot.outgoing.is_some())
+        && slot.ringing.is_none()
+        && slot.cancel_placing.is_none()
+        && slot.consult.is_none()
+        && slot.waiting.is_none()
+        && slot.waiting_held.is_none()
+}
+
+/// The toast's text for the waiting call.
+fn toast_json(name: &str, id: &str, video: bool) -> String {
+    serde_json::json!({ "name": name, "id": id, "video": video }).to_string()
+}
+
+/// A call came while we're busy: ring it as the waiting call (Teams' toast
+/// over the call), when one can wait. Its end is already noted as not ours.
+pub(super) fn ring(
+    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    slot: &mut CallSlot,
+    call: IncomingCall,
+) {
+    if !can_wait(slot) {
+        return;
+    }
+    let (name, id, video, call_id) = (
+        call.caller_name(),
+        call.caller_id().unwrap_or_default(),
+        call.has_video(),
+        call.call_id(),
+    );
+    tracing::info!(video, "call waiting: a second call rings");
+    slot.waiting = Some(call);
+    let toast = toast_json(&name, &id, video);
+    let _ = qt.queue(move |mut this| {
+        this.as_mut()
+            .set_call_waiting_json(QString::from(toast.as_str()))
+    });
+    // Unanswered, it rings out (the service sends it to voicemail and
+    // Activity gets the missed call): the toast goes.
+    let qt = qt.clone();
+    runtime().spawn(async move {
+        tokio::time::sleep(RING_TIMEOUT).await;
+        let mut slot = call_slot().lock().await;
+        if slot.waiting.as_ref().map(|c| c.call_id()) == Some(call_id) {
+            slot.waiting = None;
+            drop(slot);
+            tracing::info!("call waiting: the second call rang out");
+            let _ = qt.queue(|mut this| this.as_mut().set_call_waiting_json(QString::default()));
+        }
+    });
+}
+
+/// A call ended that isn't the one in the window: the waiting call's (its
+/// caller gave up, or it was answered on another device) takes its toast
+/// down; the held call's (its other side hung up) is gone. Whether it was
+/// either.
+pub(super) fn ended(
+    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    slot: &mut CallSlot,
+    ended_id: Option<&str>,
+) -> bool {
+    let Some(id) = ended_id else {
+        return false;
+    };
+    if slot
+        .waiting
+        .as_ref()
+        .is_some_and(|c| c.call_id().as_deref() == Some(id))
+    {
+        slot.waiting = None;
+        tracing::info!("call waiting: the second call ended before it was answered");
+        let _ = qt.queue(|mut this| this.as_mut().set_call_waiting_json(QString::default()));
+        return true;
+    }
+    if slot
+        .waiting_held
+        .as_ref()
+        .is_some_and(|h| h.call_id().as_deref() == Some(id))
+    {
+        slot.waiting_held = None;
+        tracing::info!("call waiting: the held call ended");
+        return true;
+    }
+    false
+}
+
+/// The call in the window ended: back to the held one, still on hold
+/// (Teams keeps it so, with Resume). Whether there was one.
+pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut CallSlot) -> bool {
+    let Some(held) = slot.waiting_held.take() else {
+        return false;
+    };
+    tracing::info!(
+        meeting = held.ui.meeting,
+        "call waiting: back to the held call"
+    );
+    slot.active = held.active;
+    slot.outgoing = held.outgoing;
+    let ui = held.ui;
+    let _ = qt.queue(move |this| this.restore_held_call(ui));
+    true
+}
+
+impl qobject::Backend {
+    /// Answer the waiting call: the call or meeting goes on hold (a 1:1
+    /// call with the service's hold, so the other side hears it; a meeting
+    /// locally, as the service's hold is for 1:1 calls) and the window
+    /// turns to the second call.
+    pub fn accept_waiting_call(mut self: Pin<&mut Self>, with_video: bool) {
+        let r = self.rust();
+        let ui = Ui {
+            peer: r.call_peer.clone(),
+            peer_id: r.call_peer_id.clone(),
+            meeting: r.call_meeting,
+            scheduled: r.call_scheduled,
+            meet_now: r.call_meet_now,
+            adhoc: r.call_adhoc_meeting,
+            group: r.call_group,
+            has_audio: r.call_has_audio,
+            can_video: r.call_can_video,
+            can_dtmf: r.call_can_dtmf,
+            can_share: r.call_can_share,
+            thread: r.call_thread_id.clone(),
+            roster: r.roster.clone(),
+        };
+        // Our camera and screen don't go to the second call.
+        if r.call_sharing {
+            self.as_mut().toggle_share();
+        }
+        if self.rust().call_camera_on {
+            self.as_mut().toggle_camera();
+        }
+        self.as_mut().set_call_waiting_json(QString::default());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let mut slot = call_slot().lock().await;
+            let Some(call) = slot.waiting.take() else {
+                return;
+            };
+            let held = if ui.meeting {
+                if let Some(c) = slot.outgoing.as_ref() {
+                    c.set_held(true);
+                }
+                Ok(())
+            } else {
+                set_first_held(&mut slot, true).await
+            };
+            if let Err(e) = held {
+                tracing::warn!("call waiting: hold: {}", short_error(&e));
+            }
+            let id = call.call_id();
+            let (peer, peer_id, video) = (
+                call.caller_name(),
+                call.caller_id().unwrap_or_default(),
+                call.has_video(),
+            );
+            slot.waiting_held = Some(Held {
+                active: slot.active.take(),
+                outgoing: slot.outgoing.take(),
+                ui,
+            });
+            // Noted as not ours while it rang: it's ours now.
+            if let Some(id) = &id {
+                slot.unanswered_while_busy.retain(|u| u != id);
+            }
+            slot.ringing = Some(call);
+            drop(slot);
+            tracing::info!(
+                video = with_video,
+                "call waiting: answering the second call"
+            );
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().set_call_peer(QString::from(peer.as_str()));
+                this.as_mut()
+                    .set_call_peer_id(QString::from(peer_id.as_str()));
+                this.as_mut().set_call_video_offered(video);
+                this.as_mut().set_call_meeting(false);
+                this.as_mut().set_call_scheduled(false);
+                this.as_mut().set_call_meet_now(false);
+                this.as_mut().set_call_adhoc_meeting(false);
+                this.as_mut().set_call_group(false);
+                this.as_mut().set_call_held(false);
+                this.as_mut().set_call_held_by_peer(false);
+                this.as_mut().rust_mut().roster.clear();
+                this.as_mut().set_call_roster_json(QString::from("[]"));
+                this.as_mut().answer_rung(with_video);
+            });
+        });
+    }
+
+    /// Decline the waiting call; the call goes on.
+    pub fn decline_waiting_call(mut self: Pin<&mut Self>) {
+        self.as_mut().set_call_waiting_json(QString::default());
+        runtime().spawn(async {
+            let Some(call) = call_slot().lock().await.waiting.take() else {
+                return;
+            };
+            tracing::info!("call waiting: declined the second call");
+            let result = async { CallAuth::load().await?.decline(&call).await }.await;
+            if let Err(e) = result {
+                tracing::warn!("call waiting: decline failed: {}", short_error(&e));
+            }
+        });
+    }
+
+    /// The window shows the held call again, on hold.
+    fn restore_held_call(mut self: Pin<&mut Self>, ui: Ui) {
+        // What was the second call's goes with it.
+        teams_cli::calling::meeting_media::clear_control_role();
+        self.as_mut().rust_mut().presenting_viewing = None;
+        self.as_mut().rust_mut().presenting.control = Default::default();
+        self.as_mut().set_call_held_by_peer(false);
+        self.as_mut().set_call_e2ee(false);
+        self.as_mut().set_call_e2ee_numbers(QString::default());
+        self.as_mut().set_call_camera_on(false);
+        self.as_mut().set_call_sharing(false);
+        self.as_mut().set_call_peer(ui.peer);
+        self.as_mut().set_call_peer_id(ui.peer_id);
+        self.as_mut().set_call_meeting(ui.meeting);
+        self.as_mut().set_call_scheduled(ui.scheduled);
+        self.as_mut().set_call_meet_now(ui.meet_now);
+        self.as_mut().set_call_adhoc_meeting(ui.adhoc);
+        self.as_mut().set_call_group(ui.group);
+        self.as_mut().set_call_has_audio(ui.has_audio);
+        self.as_mut().set_call_can_video(ui.can_video);
+        self.as_mut().set_call_can_dtmf(ui.can_dtmf);
+        self.as_mut().set_call_can_share(ui.can_share);
+        self.as_mut().set_call_thread_id(ui.thread);
+        let json = serde_json::to_string(&ui.roster).unwrap_or_else(|_| "[]".into());
+        self.as_mut().rust_mut().roster = ui.roster;
+        self.as_mut()
+            .set_call_roster_json(QString::from(json.as_str()));
+        self.as_mut().set_call_held(true);
+        self.as_mut().set_call_state(QString::from("connected"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_call_waits_only_in_a_call() {
+        let slot = CallSlot::default();
+        assert!(
+            !can_wait(&slot),
+            "nothing to wait behind: it rings as usual"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&toast_json("OST Test 3", "8:orgid:x", true))
+                .unwrap(),
+            serde_json::json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true})
+        );
+    }
+}

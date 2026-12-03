@@ -38,6 +38,10 @@ pub struct Control {
     pub controller: String,
     pub request: String,
     pub controllable: Vec<String>,
+    /// A 1:1 call's other side's data source (its data line's SSRC): the
+    /// call's roster names no data sources there (TASK-0503).
+    #[serde(skip)]
+    pub peer_source: Option<u32>,
 }
 
 /// The injector's input channel, numbered so a session that failed to
@@ -221,7 +225,8 @@ async fn run_commands<F, Fut>(
     }
 }
 
-/// Tell the meeting's media control plane, in order (keys and clicks
+/// Tell the call's data channel (a meeting's media control plane or a 1:1
+/// call's channel), in order (keys and clicks
 /// must reach the presenter as they were made).
 fn command(c: ControlCommand) {
     type Queued = (tokio::time::Instant, ControlCommand);
@@ -230,12 +235,19 @@ fn command(c: ControlCommand) {
     let tx = QUEUE.get_or_init(|| {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Queued>();
         runtime().spawn(run_commands(rx, |cmd| async move {
-            match call_slot().lock().await.outgoing.as_ref() {
-                Some(call) => {
+            let slot = call_slot().lock().await;
+            // A call we placed or joined, or one we answered (1:1 calls run
+            // control on their own data channel, TASK-0503).
+            match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+                (Some(call), _) => {
                     call.screen_control(cmd);
                     Ok(())
                 }
-                None => Err(cmd),
+                (None, Some(call)) => {
+                    call.screen_control(cmd);
+                    Ok(())
+                }
+                (None, None) => Err(cmd),
             }
         }));
         tx
@@ -262,26 +274,62 @@ fn publish(mode: Mode, background: Option<Background>) {
     });
 }
 
-/// The MRIs whose data sources are in `sources`.
-fn mris(roster: &[teams_cli::calling::roster::Participant], sources: &[u32]) -> Vec<String> {
-    roster
-        .iter()
-        .filter(|p| {
-            p.data_sources
-                .iter()
-                .chain(p.share_data_source.iter())
-                .any(|d| sources.contains(&(*d as u32)))
-        })
-        .map(|p| p.id.clone())
-        .collect()
+/// Whose data sources (in a meeting, from the roster; in a 1:1 call, the
+/// other side's own, `peer`) give / take control talks to.
+struct Sources<'a> {
+    roster: &'a [teams_cli::calling::roster::Participant],
+    me: &'a str,
+    peer: Option<u32>,
 }
 
-/// A participant's data source for give / take control.
-fn source_of(roster: &[teams_cli::calling::roster::Participant], mri: &str) -> Option<u32> {
-    let p = roster.iter().find(|p| p.id.eq_ignore_ascii_case(mri))?;
-    p.share_data_source
-        .or_else(|| p.data_sources.first().copied())
-        .map(|s| s as u32)
+impl Sources<'_> {
+    /// The 1:1 call's other side: the roster's one who isn't us.
+    fn other(&self) -> Option<&teams_cli::calling::roster::Participant> {
+        let mut others = self
+            .roster
+            .iter()
+            .filter(|p| !p.id.eq_ignore_ascii_case(self.me));
+        let first = others.next()?;
+        others.next().is_none().then_some(first)
+    }
+
+    /// The MRIs whose data sources are in `sources`.
+    fn mris(&self, sources: &[u32]) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .roster
+            .iter()
+            .filter(|p| {
+                p.data_sources
+                    .iter()
+                    .chain(p.share_data_source.iter())
+                    .any(|d| sources.contains(&(*d as u32)))
+            })
+            .map(|p| p.id.clone())
+            .collect();
+        if let Some(peer) = self.peer.filter(|p| sources.contains(p))
+            && let Some(o) = self.other()
+            && !out.contains(&o.id)
+        {
+            out.push(o.id.clone());
+        }
+        out
+    }
+
+    /// A participant's data source.
+    fn source_of(&self, mri: &str) -> Option<u32> {
+        let p = self
+            .roster
+            .iter()
+            .find(|p| p.id.eq_ignore_ascii_case(mri))?;
+        p.share_data_source
+            .or_else(|| p.data_sources.first().copied())
+            .map(|s| s as u32)
+            .or_else(|| {
+                self.other()
+                    .filter(|o| o.id.eq_ignore_ascii_case(mri))
+                    .and(self.peer)
+            })
+    }
 }
 
 impl qobject::Backend {
@@ -468,7 +516,13 @@ impl qobject::Backend {
                 ControlCommand::Deny
             }
             "give" => {
-                let Some(to) = source_of(&self.rust().roster, &arg.to_string()) else {
+                let me = self.rust().user_mri.to_string();
+                let sources = Sources {
+                    roster: &self.rust().roster,
+                    me: &me,
+                    peer: self.rust().presenting.control.peer_source,
+                };
+                let Some(to) = sources.source_of(&arg.to_string()) else {
                     tracing::warn!("give control: no data source for them");
                     return;
                 };
@@ -575,10 +629,22 @@ impl qobject::Backend {
     /// (`ost/screenControl/`'s body).
     pub(super) fn screen_control_event(mut self: Pin<&mut Self>, body: serde_json::Value) {
         let roster = self.rust().roster.clone();
+        let me = self.rust().user_mri.to_string();
         let share_kind = self.rust().presenting.kind;
         let src = |v: &serde_json::Value| v.as_u64().map(|s| s as u32);
+        // A 1:1 call's other side, named by its data line.
+        if body.get("type").and_then(|t| t.as_str()) == Some("peer") {
+            self.as_mut().rust_mut().presenting.control.peer_source = src(&body["source"]);
+            return;
+        }
+        let peer = self.rust().presenting.control.peer_source;
+        let sources = Sources {
+            roster: &roster,
+            me: &me,
+            peer,
+        };
         let who = |s: Option<u32>| {
-            s.map(|s| mris(&roster, &[s]).into_iter().next().unwrap_or_default())
+            s.map(|s| sources.mris(&[s]).into_iter().next().unwrap_or_default())
                 .unwrap_or_default()
         };
         let kind = body
@@ -602,7 +668,7 @@ impl qobject::Backend {
                         .flatten()
                         .filter_map(src)
                         .collect();
-                    c.controllable = mris(&roster, &list);
+                    c.controllable = sources.mris(&list);
                 }
                 "request" => {
                     c.request = who(src(&body["source"]));

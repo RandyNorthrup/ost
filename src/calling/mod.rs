@@ -61,6 +61,7 @@ pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
 pub mod outgoing;
+pub mod p2p_data;
 pub mod phone_audio;
 #[cfg(feature = "video")]
 pub mod pixfmt;

@@ -423,6 +423,9 @@ pub(crate) async fn answer_renegotiation(
             }
         }
     } else {
+        // Teams desktop's 1:1 re-offers add a data line on a transport of
+        // its own (TASK-0503): ready it for the answer.
+        current.prepare_data_line(&offer).await;
         current.answer_reoffer(&offer)?
     };
     debug_dump("sdp-reanswer", &sdp);
@@ -1397,9 +1400,16 @@ impl ActiveCall {
         }
     }
 
-    /// Our data source id in a meeting we were invited into.
+    /// Our data source id in a meeting we were invited into, or in a 1:1
+    /// call once its data channel runs.
     pub fn data_source_id(&self) -> Option<u32> {
         self.webrtc.as_ref().and_then(|w| w.data_source_id())
+    }
+
+    /// Give / take control of a shared screen, on the call's data channel
+    /// (a 1:1 call's since TASK-0503); false when there is none.
+    pub fn screen_control(&self, c: super::meeting_media::ControlCommand) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.screen_control(c))
     }
 
     /// Join a content-sharing session someone in the call presents (from

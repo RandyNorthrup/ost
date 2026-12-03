@@ -83,28 +83,64 @@ impl DataSender {
 }
 
 /// Open the data channel `label` on stream `stream_id` (even when we are
-/// the DTLS client, RFC 8832 §6) as the SCTP client, on a thread of its
-/// own. Messages queued before the channel opens go once it does.
+/// the DTLS client, odd as its server: RFC 8832 §6) as the SCTP client, on
+/// a thread of its own. Messages queued before the channel opens go once
+/// it does. A channel the peer opens is acknowledged and read; when we are
+/// the DTLS server and the peer opens an even one, our messages go on it,
+/// as Teams only takes the DTLS client's (even) channel and ignores the
+/// odd one (calling-pluginless `onDataChannel`).
 pub fn open<T: Datagrams + Send + 'static>(
     transport: T,
     label: &str,
     stream_id: u16,
 ) -> (DataSender, tokio::sync::mpsc::UnboundedReceiver<DataEvent>) {
+    let (sender, events, pending) = later();
+    pending.start(transport, label, stream_id);
+    (sender, events)
+}
+
+/// A data channel whose transport comes later (its ICE and DTLS still to
+/// run): messages queue meanwhile; [`Pending::fail`] reports it closed.
+pub struct Pending {
+    out_rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    ev_tx: tokio::sync::mpsc::UnboundedSender<DataEvent>,
+}
+
+/// The ends of a data channel to be started with [`Pending::start`].
+pub fn later() -> (
+    DataSender,
+    tokio::sync::mpsc::UnboundedReceiver<DataEvent>,
+    Pending,
+) {
     let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
     let (ev_tx, ev_rx) = tokio::sync::mpsc::unbounded_channel();
-    let label = label.to_string();
-    let spawned = std::thread::Builder::new()
-        .name("ost-sctp".into())
-        .spawn(move || {
-            if let Err(e) = run(transport, &label, stream_id, &out_rx, &ev_tx) {
-                tracing::info!("Data channel {label:?} ended: {e:#}");
-            }
-            let _ = ev_tx.send(DataEvent::Closed);
-        });
-    if let Err(e) = spawned {
-        tracing::warn!("Data channel thread failed to start: {e}");
+    (DataSender(out_tx), ev_rx, Pending { out_rx, ev_tx })
+}
+
+impl Pending {
+    /// Run the channel over `transport` (see [`open`]).
+    pub fn start<T: Datagrams + Send + 'static>(self, transport: T, label: &str, stream_id: u16) {
+        let Pending { out_rx, ev_tx } = self;
+        let label = label.to_string();
+        let events = ev_tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ost-sctp".into())
+            .spawn(move || {
+                if let Err(e) = run(transport, &label, stream_id, &out_rx, &ev_tx) {
+                    tracing::info!("Data channel {label:?} ended: {e:#}");
+                }
+                let _ = ev_tx.send(DataEvent::Closed);
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("Data channel thread failed to start: {e}");
+            let _ = events.send(DataEvent::Closed);
+        }
     }
-    (DataSender(out_tx), ev_rx)
+
+    /// The transport never came up.
+    pub fn fail(self) {
+        let _ = self.ev_tx.send(DataEvent::Closed);
+    }
 }
 
 /// The DCEP DATA_CHANNEL_OPEN for a reliable, ordered channel.
@@ -117,6 +153,20 @@ pub fn dcep_open(label: &str) -> Vec<u8> {
     m.extend_from_slice(&0u16.to_be_bytes()); // protocol length
     m.extend_from_slice(label);
     m
+}
+
+/// The label of a DCEP DATA_CHANNEL_OPEN (RFC 8832 §5.1).
+fn dcep_label(open: &[u8]) -> Option<String> {
+    let len = u16::from_be_bytes([*open.get(8)?, *open.get(9)?]) as usize;
+    let label = open.get(12..12 + len)?;
+    Some(String::from_utf8_lossy(label).into_owned())
+}
+
+/// Whether our messages move to a channel the peer opened on `theirs`:
+/// when ours is odd (we are the DTLS server) and theirs even (the DTLS
+/// client's), the one channel Teams reads.
+fn takes_peer_stream(ours: u16, theirs: u16) -> bool {
+    ours % 2 == 1 && theirs % 2 == 0
 }
 
 fn run<T: Datagrams>(
@@ -143,6 +193,8 @@ fn run<T: Datagrams>(
     assocs.insert(ours, assoc);
     let mut active: Option<AssociationHandle> = None;
     let mut pending: Vec<Vec<u8>> = Vec::new();
+    // Where our messages go: our own stream, or the peer's even one.
+    let mut send_stream = stream_id;
     // One buffer for every record (a DTLS record is at most 16 KiB of
     // plaintext; room for any datagram), not a fresh one per read.
     let mut buf = vec![0u8; RECV_BUF];
@@ -189,7 +241,7 @@ fn run<T: Datagrams>(
         if let Some(a) = active.and_then(|h| assocs.get_mut(&h))
             && !pending.is_empty()
         {
-            let mut stream = a.stream(stream_id)?;
+            let mut stream = a.stream(send_stream)?;
             for m in pending.drain(..) {
                 let ppi = if m.is_empty() {
                     PayloadProtocolIdentifier::BinaryEmpty
@@ -232,11 +284,29 @@ fn run<T: Datagrams>(
                             let n = chunks.read(&mut buf)?;
                             buf.truncate(n);
                             match chunks.ppi {
-                                PayloadProtocolIdentifier::Dcep => {
-                                    if buf.first() == Some(&DCEP_ACK) {
+                                PayloadProtocolIdentifier::Dcep => match buf.first() {
+                                    Some(&DCEP_ACK) => {
                                         tracing::debug!("Data channel {label:?} acknowledged");
                                     }
-                                }
+                                    Some(&DCEP_OPEN) => {
+                                        let theirs = dcep_label(&buf).unwrap_or_default();
+                                        stream.write_sctp(
+                                            &Bytes::from(vec![DCEP_ACK]),
+                                            PayloadProtocolIdentifier::Dcep,
+                                        )?;
+                                        let adopt = takes_peer_stream(send_stream, id);
+                                        tracing::info!(
+                                            id,
+                                            label = %theirs,
+                                            adopt,
+                                            "Data channel {label:?}: the peer opened a channel"
+                                        );
+                                        if adopt {
+                                            send_stream = id;
+                                        }
+                                    }
+                                    _ => {}
+                                },
                                 PayloadProtocolIdentifier::BinaryEmpty
                                 | PayloadProtocolIdentifier::StringEmpty => {
                                     let _ = events.send(DataEvent::Message(Vec::new()));
@@ -317,6 +387,131 @@ mod tests {
             let _ = self.tx.send(packet.to_vec());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_dtls_server_sends_on_the_clients_even_channel() {
+        assert!(takes_peer_stream(1, 0));
+        assert!(takes_peer_stream(1, 2));
+        assert!(!takes_peer_stream(0, 1), "the client keeps its own");
+        assert!(!takes_peer_stream(0, 2));
+        assert!(!takes_peer_stream(1, 3), "an odd channel isn't Teams'");
+        assert_eq!(
+            dcep_label(&dcep_open("main-channel")).as_deref(),
+            Some("main-channel")
+        );
+        assert_eq!(dcep_label(&[3, 0]), None);
+    }
+
+    /// As the DTLS server (odd stream) our messages move to the channel a
+    /// Teams peer opens as the DTLS client (stream 0), which is the only
+    /// one it reads; its OPEN is acknowledged.
+    #[tokio::test]
+    async fn a_dtls_server_answers_on_the_peers_channel() {
+        let (a_tx, b_rx) = std::sync::mpsc::channel();
+        let (b_tx, a_rx) = std::sync::mpsc::channel();
+        let ours = Pipe { rx: a_rx, tx: a_tx };
+        let mut theirs = Pipe { rx: b_rx, tx: b_tx };
+        let (acked_tx, acked_rx) = std::sync::mpsc::channel::<bool>();
+
+        std::thread::spawn(move || {
+            let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5000);
+            let mut ep = Endpoint::new(
+                Arc::new(EndpointConfig::new()),
+                Some(Arc::new(ServerConfig::new())),
+            );
+            let mut assoc: Option<(AssociationHandle, sctp_proto::Association)> = None;
+            let mut opened = false;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut buf = vec![0u8; RECV_BUF];
+            while Instant::now() < deadline {
+                if let Ok(Some(n)) = theirs.recv(&mut buf) {
+                    let p = Bytes::copy_from_slice(&buf[..n]);
+                    match ep.handle(Instant::now(), remote, None, None, p) {
+                        Some((h, DatagramEvent::NewAssociation(a))) => assoc = Some((h, a)),
+                        Some((_, DatagramEvent::AssociationEvent(ev))) => {
+                            if let Some((_, a)) = assoc.as_mut() {
+                                a.handle_event(ev)
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                let Some((h, a)) = assoc.as_mut() else {
+                    continue;
+                };
+                let now = Instant::now();
+                if a.poll_timeout().is_some_and(|t| t <= now) {
+                    a.handle_timeout(now);
+                }
+                while let Some(ev) = a.poll() {
+                    match ev {
+                        Event::Connected if !opened => {
+                            opened = true;
+                            let mut s = a.open_stream(0, PayloadProtocolIdentifier::Dcep).unwrap();
+                            s.write_sctp(
+                                &Bytes::from(dcep_open("main-channel")),
+                                PayloadProtocolIdentifier::Dcep,
+                            )
+                            .unwrap();
+                            s.write_sctp(
+                                &Bytes::from(b"ready".to_vec()),
+                                PayloadProtocolIdentifier::Binary,
+                            )
+                            .unwrap();
+                        }
+                        Event::Stream(StreamEvent::Readable { id }) => {
+                            let mut s = a.stream(id).unwrap();
+                            while let Some(c) = s.read_sctp().unwrap() {
+                                let mut buf = vec![0u8; c.len()];
+                                let n = c.read(&mut buf).unwrap();
+                                buf.truncate(n);
+                                if c.ppi == PayloadProtocolIdentifier::Dcep {
+                                    if buf == [DCEP_ACK] {
+                                        let _ = acked_tx.send(id == 0);
+                                    }
+                                } else {
+                                    let reply = format!("got:{id}");
+                                    s.write_sctp(
+                                        &Bytes::from(reply.into_bytes()),
+                                        PayloadProtocolIdentifier::Binary,
+                                    )
+                                    .unwrap();
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                while a.accept_stream().is_some() {}
+                flush(a, &mut theirs, *h, &mut ep).unwrap();
+            }
+        });
+
+        let (sender, mut events) = open(ours, "main-channel", 1);
+        async fn next(
+            e: &mut tokio::sync::mpsc::UnboundedReceiver<DataEvent>,
+        ) -> Option<DataEvent> {
+            tokio::time::timeout(Duration::from_secs(5), e.recv())
+                .await
+                .unwrap()
+        }
+        assert_eq!(next(&mut events).await, Some(DataEvent::Open));
+        assert_eq!(
+            next(&mut events).await,
+            Some(DataEvent::Message(b"ready".to_vec()))
+        );
+        assert_eq!(
+            acked_rx.recv_timeout(Duration::from_secs(5)),
+            Ok(true),
+            "the peer's OPEN is acknowledged on its stream"
+        );
+        sender.send(b"late".to_vec());
+        assert_eq!(
+            next(&mut events).await,
+            Some(DataEvent::Message(b"got:0".to_vec())),
+            "our message went on the peer's even channel"
+        );
     }
 
     #[test]

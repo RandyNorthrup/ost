@@ -76,6 +76,31 @@ pub fn data_section(
     fingerprint: &str,
     ssrc: u32,
 ) -> String {
+    data_line(
+        port,
+        addr,
+        ufrag,
+        pwd,
+        fingerprint,
+        ssrc,
+        DATA_MID,
+        "actpass",
+    )
+}
+
+/// A data line with its own mid and DTLS role (`setup`): a meeting's
+/// (`data_section`) or the one a 1:1 call's re-offer asks for.
+#[allow(clippy::too_many_arguments)]
+pub fn data_line(
+    port: u16,
+    addr: &str,
+    ufrag: &str,
+    pwd: &str,
+    fingerprint: &str,
+    ssrc: u32,
+    mid: &str,
+    setup: &str,
+) -> String {
     let mut s = String::new();
     s.push_str(&format!("m=x-data {port} RTP/SAVP 127 126\r\n"));
     s.push_str(&format!("c=IN IP4 {addr}\r\n"));
@@ -87,8 +112,8 @@ pub fn data_section(
     s.push_str(&format!("a=ice-ufrag:{ufrag}\r\n"));
     s.push_str(&format!("a=ice-pwd:{pwd}\r\n"));
     s.push_str(&format!("a=fingerprint:{fingerprint}\r\n"));
-    s.push_str("a=setup:actpass\r\n");
-    s.push_str(&format!("a=mid:{DATA_MID}\r\n"));
+    s.push_str(&format!("a=setup:{setup}\r\n"));
+    s.push_str(&format!("a=mid:{mid}\r\n"));
     s.push_str("a=sendrecv\r\n");
     s.push_str("a=rtcp-mux\r\n");
     s.push_str("a=label:data\r\n");
@@ -279,7 +304,34 @@ impl MeetingVideo {
             ..Default::default()
         }));
         let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(run(sender, events, rx, state.clone(), on_layers));
+        let task = tokio::spawn(run(sender, events, rx, state.clone(), on_layers, None));
+        Self {
+            state,
+            commands,
+            task,
+        }
+    }
+
+    /// A 1:1 call's data channel (TASK-0503): Teams' clients run it between
+    /// themselves, with no media processor, so there is no `syn`/`ack`
+    /// and no heartbeat; we are `source_id` (our data line's SSRC) from
+    /// the start. Give / take control and real-time text run on it as in
+    /// a meeting.
+    pub fn start_peer(
+        sender: DataSender,
+        events: tokio::sync::mpsc::UnboundedReceiver<DataEvent>,
+        source_id: u32,
+    ) -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(run(
+            sender,
+            events,
+            rx,
+            state.clone(),
+            Box::new(|_, _| {}),
+            Some(source_id),
+        ));
         Self {
             state,
             commands,
@@ -532,12 +584,14 @@ async fn run(
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     state: Arc<Mutex<State>>,
     on_layers: LayerHandler,
+    peer: Option<u32>,
 ) {
     let mut session = Session::new();
     let mut tick = tokio::time::interval(HEARTBEAT);
     let mut control = super::screen_control::Session::new();
     let mut control_tick = tokio::time::interval(std::time::Duration::from_millis(500));
     let mut inputs_sent = 0u64;
+    let mut peer_logged = 0u32;
     let mut inputs_received = 0u64;
     let mut keys_received = 0u64;
     // What's in force on each receiving stream.
@@ -562,25 +616,37 @@ async fn run(
             ev = events.recv() => match ev {
                 Some(DataEvent::Open) => {
                     sent.clear();
-                    lock(&state).source_id = None;
-                    sender.send(session.syn());
+                    match peer {
+                        Some(id) => {
+                            // A 1:1 call: up at once, as ourselves.
+                            session.start_peer(id);
+                            lock(&state).source_id = Some(id);
+                            tracing::info!(id, "1:1 data channel up");
+                            take_up_control_role(&mut control, &mut session, &sender);
+                        }
+                        None => {
+                            lock(&state).source_id = None;
+                            sender.send(session.syn());
+                        }
+                    }
                 }
                 Some(DataEvent::Message(m)) => {
+                    if peer.is_some() && peer_logged < 40 {
+                        // What a 1:1 peer sends (input bytes stay out).
+                        peer_logged += 1;
+                        let id = super::datapacket::data_id(&m);
+                        let head: String = if id == Some(super::mcp::CONTROL_INPUT_DATA_ID) {
+                            String::new()
+                        } else {
+                            m.iter().take(48).map(|b| format!("{b:02x}")).collect()
+                        };
+                        tracing::info!(data_id = ?id, len = m.len(), %head, "1:1 data channel message");
+                    }
                     for inc in session.receive(&m) {
                         match inc {
                             Incoming::Ack { id } => {
                                 tracing::info!(id, "MCP session up");
-                                let role = *lock(control_role());
-                                let now = std::time::Instant::now();
-                                let outs = match role {
-                                    (Some(enabled), _) if control.role() != super::screen_control::Role::Sharer => control.start_sharing(enabled),
-                                    (None, Some(s)) if control.role() == super::screen_control::Role::None => control.start_viewing(s, now),
-                                    _ => Vec::new(),
-                                };
-                                if !outs.is_empty() {
-                                    tracing::info!(?role, "screen control: role taken up on the new session");
-                                    control_out(&mut session, &sender, outs);
-                                }
+                                take_up_control_role(&mut control, &mut session, &sender);
                                 lock(&state).source_id = session.source_id();
                                 sent.clear();
                                 send_requests(&mut session, &mut sent);
@@ -765,7 +831,8 @@ async fn run(
                 None => return,
             },
             _ = tick.tick() => {
-                if session.is_up() {
+                // Heartbeats are for a processor; a 1:1 peer has none.
+                if peer.is_none() && session.is_up() {
                     sender.send(session.heartbeat());
                 }
             }
@@ -776,6 +843,30 @@ async fn run(
                 }
             }
         }
+    }
+}
+
+/// A new session is up: give / take control takes up the role the call
+/// window set (we share, or watch someone's screen).
+fn take_up_control_role(
+    control: &mut super::screen_control::Session,
+    session: &mut Session,
+    sender: &DataSender,
+) {
+    let role = *lock(control_role());
+    let now = std::time::Instant::now();
+    let outs = match role {
+        (Some(enabled), _) if control.role() != super::screen_control::Role::Sharer => {
+            control.start_sharing(enabled)
+        }
+        (None, Some(s)) if control.role() == super::screen_control::Role::None => {
+            control.start_viewing(s, now)
+        }
+        _ => Vec::new(),
+    };
+    if !outs.is_empty() {
+        tracing::info!(?role, "screen control: role taken up on the new session");
+        control_out(session, sender, outs);
     }
 }
 

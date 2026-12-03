@@ -269,13 +269,27 @@ impl Session {
 
     /// The opening `syn`; a new data channel starts a new session.
     pub fn syn(&mut self) -> Vec<u8> {
+        self.reset();
+        self.frame(&json!({"type": "syn", "client_capabilities": CLIENT_CAPABILITIES}))
+    }
+
+    /// A 1:1 call's data channel runs between the two clients, with no
+    /// processor to name us: our data source is our data line's SSRC
+    /// (`a=x-ssrc-range`, which the call's roster lists as our data
+    /// stream's sourceId), and the session is up as soon as the channel is.
+    pub fn start_peer(&mut self, source_id: u32) {
+        self.reset();
+        self.id = source_id as i32;
+    }
+
+    /// A new data channel: a new session.
+    fn reset(&mut self) {
         self.id = UNASSIGNED_ID;
         self.seq = 0;
         self.rtt_seq = 0;
         self.sign_seq = 0;
         self.control_seq = (0, 0);
         self.packets = Depacketizer::new();
-        self.frame(&json!({"type": "syn", "client_capabilities": CLIENT_CAPABILITIES}))
     }
 
     pub fn heartbeat(&mut self) -> Vec<u8> {
