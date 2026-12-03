@@ -537,6 +537,7 @@ Item {
         printer.useOwnProfile()
         printer.pending = true
         printer.expectLoad = true
+        printWatchdog.restart()
         printer.loadHtml(d.html, /^https:\/\//.test(base) ? base : String(root.home))
     }
     signal pagePrinted(string filePath, bool success)
@@ -552,6 +553,8 @@ Item {
     // nothing it loads carries the apps' sign-in or keeps anything. Made
     // at the view's first print only.
     Component { id: printProfileMaker; WebEngineProfilePrototype {} }
+    // A print that never finished loading doesn't block the next ones.
+    Timer { id: printWatchdog; interval: 60000; onTriggered: { printer.pending = false; printer.expectLoad = false } }
     WebEngineView {
         id: printer
         property bool pending: false
