@@ -401,7 +401,7 @@ pub async fn compose_link(
         anyhow::ensure!(host.ends_with(".sharepoint.com"), "not SharePoint");
         let token =
             crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
-        let r = reqwest::Client::new()
+        let r = crate::auth::token_hosts::http_client()
             .post(format!(
                 "https://{host}/_api/v2.1/drives/{drive_id}/items/{item_id}/createLink"
             ))
@@ -755,7 +755,7 @@ pub async fn access(client: &TeamsClient, component_url: &str) -> Result<Value> 
         "The component's file"
     );
     let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
-    let v: Value = reqwest::Client::new()
+    let v: Value = crate::auth::token_hosts::http_client()
         .get(format!(
             "https://{host}/_api/v2.1/drives/{drive}/items/{id}/permissions"
         ))
@@ -908,7 +908,7 @@ pub async fn shared_locations(client: &TeamsClient, component_url: &str) -> Resu
         client.object_id().unwrap_or_default(),
         client.tenant_id().unwrap_or_default(),
     );
-    let v: Value = reqwest::Client::new()
+    let v: Value = crate::auth::token_hosts::http_client()
         .get(format!(
             "https://substrate.office.com/recommended/api/beta/loop/sharedlocations?fileId={}",
             urlencoding(&file_id)

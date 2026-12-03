@@ -241,7 +241,7 @@ async fn send(url: &str, body: Option<Value>, me: &Me, tenant: &str) -> Result<V
         .await
         .context("Suggestions token")?;
     let request_id = uuid::Uuid::new_v4().to_string();
-    let client = reqwest::Client::new();
+    let client = crate::auth::token_hosts::http_client();
     let mut req = match body {
         None => client.get(url),
         Some(b) => client.post(url).json(&b),

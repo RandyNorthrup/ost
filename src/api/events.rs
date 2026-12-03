@@ -435,7 +435,7 @@ async fn send(
 ) -> Result<reqwest::Response> {
     crate::auth::token_hosts::ensure(url, crate::auth::token_hosts::Audience::Teams)?;
     let t = token().await?;
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::http_client()
         .request(method, url)
         .bearer_auth(t)
         .header("content-type", "application/json")
@@ -1257,7 +1257,7 @@ pub async fn set_discoverable(client: &TeamsClient, id: &str, on: bool) -> Resul
         .unwrap_or_default()
         .to_string();
     let t = token().await?;
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::http_client()
         .patch(&base)
         .bearer_auth(t)
         .header("content-type", "application/json")
@@ -1744,7 +1744,7 @@ pub async fn join_details(link: &str) -> Result<String> {
         crate::auth::oauth::access_token_for("7557eb47-c689-4224-abcf-aef9bd7573df/.default")
             .await?;
     let link = link.replace("/19_meeting_", "/19:meeting_");
-    let v: Value = reqwest::Client::new()
+    let v: Value = crate::auth::token_hosts::http_client()
         .get(&link)
         .bearer_auth(token)
         .send()
@@ -1985,7 +1985,7 @@ async fn send_if_match(
 ) -> Result<Value> {
     crate::auth::token_hosts::ensure(url, crate::auth::token_hosts::Audience::Teams)?;
     let t = token().await?;
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::http_client()
         .request(method, url)
         .bearer_auth(t)
         .header("content-type", "application/json")
@@ -2229,7 +2229,7 @@ pub async fn add_session_recording(
     let id = event_path(id)?;
     let session = session_path(session)?;
     let t = token().await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .post(format!(
             "{}/events/{id}/sessions/{session}/recordings",
             regional_endpoint(client)
@@ -2312,7 +2312,7 @@ pub async fn extend_session_recording(
     let session = session_path(session)?;
     let recording = session_path(recording)?;
     let t = token().await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .patch(format!(
             "{}/events/{id}/sessions/{session}/recordings/{recording}",
             regional_endpoint(client)

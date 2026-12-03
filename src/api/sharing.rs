@@ -222,7 +222,7 @@ pub(crate) async fn send_text(
             .map(|(_, v)| *v)
             .unwrap_or("application/json;odata=verbose")
     };
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .request(method, url)
         .bearer_auth(token)
         .header("accept", pick("accept"))
@@ -573,7 +573,7 @@ pub async fn stop_sharing(item: &ItemRef) -> Result<()> {
 pub(crate) async fn delete(url: &str) -> Result<()> {
     let host = url.split('/').take(3).collect::<Vec<_>>().join("/");
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .delete(url)
         .bearer_auth(token)
         .header("accept", "application/json;odata=verbose")
@@ -611,7 +611,7 @@ pub(crate) async fn get_with(url: &str, headers: &[(&str, &str)]) -> Result<Valu
         .find(|(k, _)| k.eq_ignore_ascii_case("accept"))
         .map(|(_, v)| *v)
         .unwrap_or("application/json;odata=verbose");
-    let req = reqwest::Client::new()
+    let req = crate::auth::token_hosts::http_client()
         .get(url)
         .bearer_auth(token)
         .header("accept", accept);

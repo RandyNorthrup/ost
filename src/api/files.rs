@@ -240,7 +240,9 @@ pub async fn upload_for_chat(
     if meta.len() > MAX_FILE_BYTES {
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
-    let bytes = std::fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    let bytes = tokio::fs::read(path)
+        .await
+        .with_context(|| format!("Cannot read {}", path.display()))?;
     // A channel keeps its files in its own folder in the team's library,
     // which its members already reach (Teams shares it with no one).
     if let Some(channel) = super::channel_upload::channel_of(chat_id) {
@@ -430,7 +432,7 @@ pub(crate) async fn upload_in_session_as(
         .context("No upload URL")?
         .to_string();
     // The upload URL is pre-authorised; it must not get a bearer token.
-    let http = reqwest::Client::new();
+    let http = crate::auth::token_hosts::transfer_client();
     let total = bytes.len();
     let mut start = 0;
     loop {

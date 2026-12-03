@@ -20,7 +20,7 @@ const CHATSVCAGG: &str = "https://chatsvcagg.teams.microsoft.com";
 /// Authenticated client that handles both Graph (AAD) and Teams (Skype) APIs.
 pub struct TeamsClient {
     http: reqwest::Client,
-    config: Config,
+    config: std::sync::Arc<Config>,
 }
 
 impl TeamsClient {
@@ -102,14 +102,14 @@ impl TeamsClient {
     /// than its other tokens; see [`crate::auth::oauth::refresh_expired`]).
     pub async fn new() -> Result<Self> {
         let started = std::time::Instant::now();
-        let mut config = Config::load()?;
+        let mut config = Config::shared()?;
 
         if crate::auth::oauth::needs_refresh(&config) {
             if config.get_refresh_token().is_some() {
                 tracing::info!("Tokens missing or expired, refreshing...");
                 match crate::auth::oauth::refresh_expired().await {
                     Ok(true) => {
-                        config = Config::load()?;
+                        config = Config::shared()?;
                         tracing::info!("Token refreshed");
                     }
                     Ok(false) => {
@@ -389,8 +389,7 @@ impl TeamsClient {
         let token = self.graph_token()?;
         let url = format!("{}{}", GRAPH_BASE, path);
         token_hosts::ensure(&url, Audience::Graph)?;
-        let resp = self
-            .http
+        let resp = token_hosts::transfer_client()
             .put(&url)
             .bearer_auth(&token)
             .header("Content-Type", content_type)
@@ -503,9 +502,17 @@ impl TeamsClient {
             .map(|u| u.trim_end_matches('/').to_string())
     }
 
-    /// The shared HTTP client.
+    /// The shared HTTP client ([`token_hosts::http_client`]): a server that
+    /// goes quiet for a minute fails the request. Uploads use
+    /// [`Self::transfer`].
     pub fn http(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// The shared client for uploads and slow answers
+    /// ([`token_hosts::transfer_client`]): no read timeout.
+    pub fn transfer(&self) -> reqwest::Client {
+        token_hosts::transfer_client()
     }
 
     /// Chat service aggregator URL from region_gtms, falling back to default.
@@ -752,8 +759,7 @@ impl TeamsClient {
             id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
             "Unexpected media object id"
         );
-        let put = self
-            .http
+        let put = token_hosts::transfer_client()
             .put(format!("{base}/v1/objects/{id}/content/imgpsh"))
             .header("Authorization", &auth)
             .header(reqwest::header::USER_AGENT, UA)
@@ -814,8 +820,7 @@ impl TeamsClient {
             ("original", original),
             ("transcript_info", b"transcript_info".to_vec()),
         ] {
-            let put = self
-                .http
+            let put = token_hosts::transfer_client()
                 .put(format!("{base}/v1/objects/{id}/content/{content}"))
                 .header("Authorization", &auth)
                 .header(reqwest::header::USER_AGENT, UA)

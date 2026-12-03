@@ -7826,11 +7826,21 @@ const CHAT_LIMIT: usize = 50;
 const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
 const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// The engine runtime's worker threads: one per CPU, at least 4 (so a few
+/// slow tasks, a keyring read or a busy JSON parse, don't hold up the
+/// requests behind them) and at most 8 (TASK-0458; it was 2).
+fn engine_workers() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(4, 8)
+}
+
 pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(engine_workers())
             .enable_all()
             .build()
             .expect("failed to start the engine runtime")
@@ -8746,7 +8756,7 @@ fn load_editor_categories(lang: &str) {
     }
     let lang = lang.to_string();
     runtime().spawn(async move {
-        match api::editor::categories(&reqwest::Client::new(), &lang).await {
+        match api::editor::categories(&teams_cli::auth::token_hosts::http_client(), &lang).await {
             Ok(c) => {
                 editor_categories().lock().unwrap().insert(lang, c);
                 apply_editor_overrides();
@@ -11420,9 +11430,12 @@ async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     let members = api::chat_members(&client, thread).await?;
     // Everyone's presence, as Teams' people flyout shows it.
     let mris: Vec<String> = members.iter().map(|m| m.mri.clone()).collect();
-    let presence = teams_cli::api::presence::get_presences(&reqwest::Client::new(), &mris)
-        .await
-        .unwrap_or_default();
+    let presence = teams_cli::api::presence::get_presences(
+        &teams_cli::auth::token_hosts::http_client(),
+        &mris,
+    )
+    .await
+    .unwrap_or_default();
     let list: Vec<serde_json::Value> = members
         .iter()
         .map(|m| {
@@ -13028,8 +13041,11 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let personal =
-                teams_cli::auth::spa::is_personal_address(&reqwest::Client::new(), &address).await;
+            let personal = teams_cli::auth::spa::is_personal_address(
+                &teams_cli::auth::token_hosts::http_client(),
+                &address,
+            )
+            .await;
             match personal {
                 Ok(true) => {
                     let _ = qt.queue(move |mut this| {
@@ -13510,7 +13526,9 @@ impl qobject::Backend {
         let _ = runtime().block_on(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                teams_cli::api::presence::delete_endpoint(&reqwest::Client::new()),
+                teams_cli::api::presence::delete_endpoint(
+                    &teams_cli::auth::token_hosts::http_client(),
+                ),
             )
             .await
         });
@@ -14837,8 +14855,10 @@ impl qobject::Backend {
             let result = async {
                 let file =
                     |p: &str| std::path::PathBuf::from(p.strip_prefix("file://").unwrap_or(p));
-                let original = std::fs::read(file(&path)).context("Reading the recording")?;
-                let poster = std::fs::read(file(&thumb)).unwrap_or_default();
+                let original = tokio::fs::read(file(&path))
+                    .await
+                    .context("Reading the recording")?;
+                let poster = tokio::fs::read(file(&thumb)).await.unwrap_or_default();
                 let client = TeamsClient::new().await?;
                 let id = api::video_clips::upload(&client, &chat, original, poster).await?;
                 let base = client.ams_url().context("No media store address")?;
@@ -16271,7 +16291,12 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            match teams_cli::api::presence::get_presences(&reqwest::Client::new(), &mris).await {
+            match teams_cli::api::presence::get_presences(
+                &teams_cli::auth::token_hosts::http_client(),
+                &mris,
+            )
+            .await
+            {
                 Ok(found) => {
                     let _ = qt.queue(move |mut this| {
                         let mut map: serde_json::Map<String, serde_json::Value> =
@@ -20118,7 +20143,7 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             loop {
                 let (tx, rx) = tokio::sync::oneshot::channel::<Vec<String>>();
                 let _ = qt.queue(move |this| {
@@ -25350,7 +25375,7 @@ impl qobject::Backend {
         ));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             let loc = (!location.is_empty()).then_some(location.as_str());
             if let Err(e) = teams_cli::api::presence::set_work_location(&http, loc).await {
                 tracing::warn!("set work location failed: {}", short_error(&e));
@@ -28466,7 +28491,7 @@ impl qobject::Backend {
             _ => CallState::NotInCall,
         };
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             teams_cli::api::presence::set_call_state(&http, state).await;
         });
     }
@@ -31463,7 +31488,7 @@ impl qobject::Backend {
                         let host = u.host_str().unwrap_or_default().to_string();
                         anyhow::ensure!(u.scheme() == "https" && host.ends_with(".sharepoint.com"), "Not a file address");
                         let token = teams_cli::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
-                        let r = reqwest::Client::new().get(u).bearer_auth(token).send().await?;
+                        let r = teams_cli::auth::token_hosts::http_client().get(u).bearer_auth(token).send().await?;
                         anyhow::ensure!(r.status().is_success(), "The transcript answered {}", r.status());
                         Ok(json!({ "text": r.text().await? }))
                     }
@@ -34832,7 +34857,7 @@ impl qobject::Backend {
         let me = self.rust().my_mri.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             let sent =
                 teams_cli::api::presence::force_availability_until(&http, forced.as_deref(), until)
                     .await;
@@ -34886,7 +34911,7 @@ impl qobject::Backend {
         };
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             let result =
                 teams_cli::api::presence::publish_note(&http, &message, pinned, until.clone()).await;
             let _ = qt.queue(move |mut this| {
@@ -35301,7 +35326,7 @@ impl qobject::Backend {
                     return tfl_profile_card(&client, &mri).await;
                 }
                 let mut card = api::profile::profile_card(&client, &oid).await?;
-                let http = reqwest::Client::new();
+                let http = teams_cli::auth::token_hosts::http_client();
                 if let Ok(list) = teams_cli::api::presence::get_presences(&http, &[mri]).await
                     && let Some(p) = list.into_iter().next()
                 {
@@ -35957,7 +35982,7 @@ impl qobject::Backend {
     pub fn load_premium(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let (v, user, marks) = premium_view(&reqwest::Client::new()).await;
+            let (v, user, marks) = premium_view(&teams_cli::auth::token_hosts::http_client()).await;
             let _ = qt.queue(move |mut this| {
                 this.as_mut().keep_premium_marks(user, marks);
                 this.as_mut()
@@ -36000,7 +36025,7 @@ impl qobject::Backend {
             .set_premium_json(QString::from(v.to_string().as_str()));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             // Teams: acquire (the trial comes back setting up, state 0),
             // then ask for it until it is active (state 1), then refresh
             // the licence (authz).
@@ -36055,7 +36080,7 @@ impl qobject::Backend {
             .set_premium_json(QString::from(v.to_string().as_str()));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             // Then Teams' entry as it now stands (the licence asked again).
             let result = match api::premium::cancel(&http).await {
                 Ok(()) => {
@@ -36164,7 +36189,7 @@ impl qobject::Backend {
         ));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let http = reqwest::Client::new();
+            let http = teams_cli::auth::token_hosts::http_client();
             // Early access ▸ Public preview (where the tenant's update policy
             // allows it): the pre-release channel.
             let preview_allowed = match TeamsClient::new().await {

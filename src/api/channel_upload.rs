@@ -167,7 +167,7 @@ async fn call(
         bail!("Not a SharePoint address");
     }
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::transfer_client()
         .request(method, url)
         .bearer_auth(token)
         .header("accept", "application/json")

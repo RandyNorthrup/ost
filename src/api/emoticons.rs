@@ -447,20 +447,28 @@ pub async fn remote_image_file(
 }
 
 /// A client for third-party pictures: no cookies or credentials, and no
-/// redirect to plain http.
+/// redirect to plain http. One for the process, so its connections are
+/// kept (TASK-0458).
 fn anonymous_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::custom(|a| {
-            if a.previous().len() >= 10 {
-                a.error("too many redirects")
-            } else if a.url().scheme() == "https" {
-                a.follow()
-            } else {
-                a.stop()
-            }
-        }))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
+                .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::custom(|a| {
+                    if a.previous().len() >= 10 {
+                        a.error("too many redirects")
+                    } else if a.url().scheme() == "https" {
+                        a.follow()
+                    } else {
+                        a.stop()
+                    }
+                }))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        })
+        .clone()
 }
 
 /// An emoticon image on disk, downloading it the first time.

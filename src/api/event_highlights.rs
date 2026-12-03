@@ -150,7 +150,7 @@ pub async fn download(
     } else {
         format!("{base}/content")
     };
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(&url)
         .bearer_auth(token)
         .send()
@@ -209,7 +209,7 @@ async fn artifacts_v3_as(
     if !organizer.is_empty() {
         url.push_str(&format!("&organizerId={}", enc(organizer)));
     }
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(&url)
         .bearer_auth(&token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
@@ -253,7 +253,7 @@ pub async fn artifacts(region: &str, start_ms: i64) -> Result<Value> {
         f(start_ms - 12 * 3_600_000),
         f(start_ms + 12 * 3_600_000)
     );
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(&url)
         .bearer_auth(&token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
@@ -273,7 +273,7 @@ pub async fn artifacts(region: &str, start_ms: i64) -> Result<Value> {
 /// already there).
 pub async fn create(region: &str, thread: &str, organizer: &str, title: &str) -> Result<u16> {
     let token = token().await?;
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .post(format!("{}/spe/highlights", base(region)))
         .bearer_auth(token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
@@ -386,7 +386,7 @@ pub async fn video_duration(location: &str, drive_id: &str, item_id: &str) -> Re
     } else {
         anyhow::bail!("Not a file address")
     };
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(&url)
         .bearer_auth(token)
         .send()

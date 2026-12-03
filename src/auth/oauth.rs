@@ -17,7 +17,7 @@ const RECORDER_SCOPE: &str = "4580fd1d-e5a3-4f56-9ad1-aab0e3bf8f76/.default offl
 /// Build the Azure AD client from an AuthConfig
 fn build_client(auth_config: &AuthConfig) -> AadClient {
     AadClient::new(
-        reqwest::Client::new(),
+        crate::auth::token_hosts::http_client(),
         auth_config.client_id,
         auth_config.tenant,
     )
@@ -66,16 +66,50 @@ pub async fn access_token_for(scope: &str) -> Result<String> {
     Ok(access_token_expiring(scope).await?.0)
 }
 
+/// Tokens minted by [`access_token_expiring`], kept until they near expiry.
+static MINTED: super::token_cache::TokenCache<String> = super::token_cache::TokenCache::new();
+
+/// Tokens minted by [`brokered_tokens`] (the access and OpenID tokens).
+static BROKERED: super::token_cache::TokenCache<(String, Option<String>)> =
+    super::token_cache::TokenCache::new();
+
+/// Forget every token minted from the stored sign-in (sign-out, a new
+/// sign-in).
+pub fn forget_minted() {
+    MINTED.clear();
+    BROKERED.clear();
+}
+
+/// Who a minted token is for: the profile, how it signed in (the client
+/// the refresh token belongs to) and the account.
+fn identity_key(config: &Config) -> String {
+    let me = config.identity();
+    format!(
+        "{}\n{}\n{}\n{}",
+        crate::config::profile().unwrap_or_default(),
+        config.auth_flow.as_deref().unwrap_or_default(),
+        config.tenant_id().unwrap_or_default(),
+        me.map(|m| m.mri.as_str()).unwrap_or_default(),
+    )
+}
+
 /// [`access_token_for`] with the token's lifetime in seconds (when Azure AD
-/// gave one), for callers that keep it until it nears expiry.
+/// gave one; for a kept token, what it has left), for callers that keep
+/// it until it nears expiry. A token minted earlier for this scope and
+/// account is reused until five minutes before it expires.
 pub async fn access_token_expiring(scope: &str) -> Result<(String, Option<u64>)> {
-    let config = Config::load()?;
+    let config = Config::shared()?;
     let rt = config
         .get_refresh_token()
         .context("Not signed in (no refresh token)")?;
-    let client = stored_client(&config);
-    let full_scope = format!("{scope} offline_access");
-    acquire_token(&client, &rt, &full_scope, scope).await
+    let key = format!("{}\n{scope}", identity_key(&config));
+    MINTED
+        .get(&key, false, || async {
+            let client = stored_client(&config);
+            let full_scope = format!("{scope} offline_access");
+            acquire_token(&client, &rt, &full_scope, scope).await
+        })
+        .await
 }
 
 /// Store the primary (Skype-audience) AAD tokens.
@@ -432,14 +466,65 @@ pub async fn brokered_token(
 }
 
 /// [`brokered_token`] with the whole answer (the app's OpenID token too, for
-/// the account Teams returns with it).
+/// the account Teams returns with it; never a refresh token). A token
+/// minted earlier for this app, origin, scope, claims and account is
+/// reused until five minutes before it expires (`expires_in` is then what
+/// it has left).
 pub async fn brokered_tokens(
     app_client_id: &str,
     app_origin: &str,
     scope: &str,
     claims: Option<&str>,
 ) -> Result<TokenSet> {
-    let config = Config::load()?;
+    brokered_tokens_with(app_client_id, app_origin, scope, claims, false).await
+}
+
+/// [`brokered_tokens`], minting a new token even when one is kept (an app
+/// asked for a fresh one, `forceRefresh`).
+pub async fn brokered_tokens_fresh(
+    app_client_id: &str,
+    app_origin: &str,
+    scope: &str,
+    claims: Option<&str>,
+) -> Result<TokenSet> {
+    brokered_tokens_with(app_client_id, app_origin, scope, claims, true).await
+}
+
+async fn brokered_tokens_with(
+    app_client_id: &str,
+    app_origin: &str,
+    scope: &str,
+    claims: Option<&str>,
+    force: bool,
+) -> Result<TokenSet> {
+    let config = Config::shared()?;
+    let key = format!(
+        "{}\n{app_client_id}\n{app_origin}\n{scope}\n{}",
+        identity_key(&config),
+        claims.unwrap_or_default()
+    );
+    let ((access_token, id_token), expires_in) = BROKERED
+        .get(&key, force, || async {
+            let t = mint_brokered(&config, app_client_id, app_origin, scope, claims).await?;
+            Ok(((t.access_token, t.id_token), t.expires_in))
+        })
+        .await?;
+    Ok(TokenSet {
+        access_token,
+        refresh_token: None,
+        id_token,
+        expires_in,
+    })
+}
+
+/// One brokered token from Azure AD.
+async fn mint_brokered(
+    config: &Config,
+    app_client_id: &str,
+    app_origin: &str,
+    scope: &str,
+    claims: Option<&str>,
+) -> Result<TokenSet> {
     anyhow::ensure!(
         config.auth_flow.as_deref() == Some(super::TEAMS_WEB_FLOW),
         "Embedded apps' tokens need the browser sign-in"
@@ -451,8 +536,12 @@ pub async fn brokered_tokens(
         .tenant_id
         .clone()
         .unwrap_or_else(|| "organizations".into());
-    let client = AadClient::new(reqwest::Client::new(), app_client_id, &tenant)
-        .with_origin(Some(super::spa::ORIGIN));
+    let client = AadClient::new(
+        crate::auth::token_hosts::http_client(),
+        app_client_id,
+        &tenant,
+    )
+    .with_origin(Some(super::spa::ORIGIN));
     let full_scope = if scope.contains("openid") {
         scope.to_string()
     } else {
@@ -581,6 +670,8 @@ async fn store_personal_sign_in(
     // A refresh running meanwhile (it loaded the earlier session) must not
     // save over the new sign-in.
     let _one = REFRESHING.lock().await;
+    // Tokens minted from the earlier sign-in go.
+    forget_minted();
     let identity = tokens
         .id_token
         .as_deref()
@@ -698,6 +789,8 @@ async fn store_sign_in(
     tokens: &TokenSet,
     flow: Option<&str>,
 ) -> Result<Vec<&'static str>> {
+    // Tokens minted from the earlier sign-in go.
+    forget_minted();
     // Single load-mutate-save, so a partial failure never leaves half a login.
     let mut config = Config::load()?;
     config.auth_flow = flow.map(str::to_string);
@@ -760,6 +853,7 @@ pub fn has_credentials() -> bool {
 /// Forget all stored credentials.
 pub fn sign_out() -> Result<()> {
     super::broker::clear();
+    forget_minted();
     crate::api::loop_page::clear();
     let mut config = Config::load()?;
     config.clear_tokens();
@@ -769,6 +863,7 @@ pub fn sign_out() -> Result<()> {
 /// Clear stored credentials
 pub async fn logout() -> Result<()> {
     super::broker::clear();
+    forget_minted();
     crate::api::loop_page::clear();
     let mut config = Config::load()?;
     config.clear_tokens();

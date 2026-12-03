@@ -629,7 +629,9 @@ pub async fn upload_as(
             super::files::MAX_FILE_BYTES / 1024 / 1024
         );
     }
-    let bytes = std::fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    let bytes = tokio::fs::read(path)
+        .await
+        .with_context(|| format!("Cannot read {}", path.display()))?;
     if let Err(e) = ensure_file_site(client).await {
         tracing::warn!("personalFileSite: {e:#}");
     }
@@ -1010,7 +1012,7 @@ pub async fn shared_item(client: &TeamsClient, share_url: &str) -> Result<(Strin
 
 /// The bytes at a pre-authorised download address (no token goes with it).
 pub async fn download_from(url: &str) -> Result<Vec<u8>> {
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::plain_client()
         .get(url)
         .send()
         .await
@@ -1077,7 +1079,7 @@ pub async fn video_thumbnail(client: &TeamsClient, share_url: &str) -> Result<Ve
         .and_then(|u| u.as_str())
         .filter(|u| u.starts_with("https://"))
         .context("No thumbnail yet")?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::plain_client()
         .get(url)
         .send()
         .await

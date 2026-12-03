@@ -2207,7 +2207,7 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     } else {
         (data, String::new())
     };
-    let req = reqwest::Client::new()
+    let req = crate::auth::token_hosts::http_client()
         .post(format!(
             "https://outlook.office.com/owa/service.svc?action={action}&app=Calendar"
         ))
@@ -2303,7 +2303,7 @@ pub async fn ows(
         .unwrap_or_default();
     static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let session = SESSION.get_or_init(|| uuid::Uuid::new_v4().to_string());
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::http_client()
         .request(method.clone(), format!("https://outlook.office.com/{path}"))
         .bearer_auth(token)
         .header("x-anchormailbox", anchor)

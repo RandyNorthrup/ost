@@ -130,7 +130,7 @@ async fn exchange(aad_token: &str, personal: Option<AuthzKind>) -> Result<Exchan
 
     tracing::debug!("Exchanging AAD token for Skype token at {}", url);
 
-    let client = reqwest::Client::new();
+    let client = crate::auth::token_hosts::http_client();
     let mut req = client
         .post(url)
         .bearer_auth(aad_token)
