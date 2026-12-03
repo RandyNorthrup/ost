@@ -526,7 +526,8 @@ Item {
     function printHtml(json) {
         let d = {}
         try { d = JSON.parse(json) } catch (e) { return }
-        if (!d.html || printer.pending) return
+        if (!d.html || (printer && printer.pending)) return
+        printerLoader.active = true
         console.info("APPHOST " + root.appName + " print " + d.html.length)
         // The document is a frame's snapshot: it prints without running
         // its scripts (javascriptEnabled false), under an https base only,
@@ -554,39 +555,48 @@ Item {
     // at the view's first print only.
     Component { id: printProfileMaker; WebEngineProfilePrototype {} }
     // A print that never finished loading doesn't block the next ones.
-    Timer { id: printWatchdog; interval: 60000; onTriggered: { printer.pending = false; printer.expectLoad = false } }
-    WebEngineView {
-        id: printer
-        property bool pending: false
-        property var ownProfile: null
-        function useOwnProfile() {
-            if (ownProfile) return
-            ownProfile = printProfileMaker.createObject(root)
-            profile = ownProfile.instance()
-        }
-        // The one load printHtml started may begin; nothing after it.
-        property bool expectLoad: false
+    Timer { id: printWatchdog; interval: 60000; onTriggered: if (printer) { printer.pending = false; printer.expectLoad = false } }
+    // The printing view, made at the first print (TASK-0484).
+    readonly property var printer: printerLoader.item
+    Loader {
+        id: printerLoader
+        active: false
         visible: false
-        settings.javascriptEnabled: false
-        settings.javascriptCanOpenWindows: false
-        settings.localContentCanAccessRemoteUrls: false
-        settings.localContentCanAccessFileUrls: false
-        width: 816; height: 1056
-        onLoadingChanged: req => {
-            if (req.status === WebEngineView.LoadSucceededStatus || req.status === WebEngineView.LoadFailedStatus) expectLoad = false
-            if (pending && req.status === WebEngineView.LoadSucceededStatus) { pending = false; printToPdf(web.printTo()) }
-            else if (pending && req.status === WebEngineView.LoadFailedStatus) pending = false
+        sourceComponent: Component {
+            WebEngineView {
+                id: printer
+                property bool pending: false
+                property var ownProfile: null
+                function useOwnProfile() {
+                    if (ownProfile) return
+                    ownProfile = printProfileMaker.createObject(root)
+                    profile = ownProfile.instance()
+                }
+                // The one load printHtml started may begin; nothing after it.
+                property bool expectLoad: false
+                visible: false
+                settings.javascriptEnabled: false
+                settings.javascriptCanOpenWindows: false
+                settings.localContentCanAccessRemoteUrls: false
+                settings.localContentCanAccessFileUrls: false
+                width: 816; height: 1056
+                onLoadingChanged: req => {
+                    if (req.status === WebEngineView.LoadSucceededStatus || req.status === WebEngineView.LoadFailedStatus) expectLoad = false
+                    if (pending && req.status === WebEngineView.LoadSucceededStatus) { pending = false; printToPdf(web.printTo()) }
+                    else if (pending && req.status === WebEngineView.LoadFailedStatus) pending = false
+                }
+                // The snapshot itself only: no refresh to another page, no frames
+                // loading other sites.
+                onNavigationRequested: req => {
+                    if (req.isMainFrame && expectLoad) { expectLoad = false; return }
+                    if (!req.isMainFrame && /^about:(blank|srcdoc)$/.test(req.url.toString())) return
+                    req.reject()
+                }
+                onNewWindowRequested: req => {}
+                onPermissionRequested: p => p.deny()
+                onPdfPrintingFinished: (filePath, success) => root.printed(filePath, success)
+            }
         }
-        // The snapshot itself only: no refresh to another page, no frames
-        // loading other sites.
-        onNavigationRequested: req => {
-            if (req.isMainFrame && expectLoad) { expectLoad = false; return }
-            if (!req.isMainFrame && /^about:(blank|srcdoc)$/.test(req.url.toString())) return
-            req.reject()
-        }
-        onNewWindowRequested: req => {}
-        onPermissionRequested: p => p.deny()
-        onPdfPrintingFinished: (filePath, success) => root.printed(filePath, success)
     }
     // "Saved to Downloads" with Open, after a print (the PDF is never
     // opened without a click).
