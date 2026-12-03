@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T11:50:00Z'
-updated_date: '2026-12-03T14:05:00Z'
+updated_date: '2026-12-03T15:30:00Z'
 labels:
   - perf
   - calling
@@ -56,6 +56,8 @@ Review findings perf B2 and L4 (C-1) plus Q5's leftover. B2: the GUI thread took
   - A stray click: while picking a window in the share picker for the before run, another agent's (q17, test2) window came forward and the click landed on its chat list (Drafts). Later clicks went through a KWin keep-above + window-under-pointer check.
 
 - Codex review on 6e70db4c (3 findings, fixed in 3d432b19): the window-close cancel_prejoin now respects a pending preheat pick; hang_up takes the placing call's cancel when Leave is pressed (a call placed while it waits keeps its own; a finished placement falls through to hanging up); seed_roster publishes the joining call's ids before its roster, so content already shared builds its frame from the new call.
+
+- Codex review on e88a3b42 (2 more, fixed in 08e60685): each placement registers its cancel with a number and clears only its own when it finishes (place_and_show, group call / Meet now, meeting join and its retry); a picked preheat is not promoted when another call started while the pick ran (it is left instead). Clippy (with and without test-harness) and call_slot_tests pass on testpc1.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
