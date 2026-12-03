@@ -2754,11 +2754,11 @@ Rectangle {
             // and would paint over this one's hover bar (which sits on the
             // bubble's top edge, over the message above). Teams' bar is
             // always on top: raise the message while its bar shows.
-            z: actions.visible ? 2 : 1
-            function focusReactions() { actions.focusReactions() }
+            z: actions.shown ? 2 : 1
+            function focusReactions() { actions.made = true; actions.item.focusReactions() }
             // (A control or call row as shown, for the harness.)
             function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLabel.text, attendance: attendanceCard } }
-            readonly property bool reactionsFocused: actions.activeFocus
+            readonly property bool reactionsFocused: !!actions.item && actions.item.activeFocus
             // In channels every post is a left-aligned card, yours included.
             readonly property bool mine: modelData.mine && !root.postsLayout
             readonly property bool isCall: modelData.kind === "call"
@@ -2957,10 +2957,10 @@ Rectangle {
                 }
             }
 
-            AttendanceCard {
-                visible: msg.attendanceCard
+            Loader {
+                active: msg.attendanceCard
                 x: root.gutContent; y: msg.topPad + 28
-                onClicked: root.openAttendance(msg.modelData.call_id)
+                sourceComponent: AttendanceCard { onClicked: root.openAttendance(msg.modelData.call_id) }
             }
             Loader {
                 active: msg.recapCard
@@ -3169,11 +3169,14 @@ Rectangle {
                     name: "translate-16"; size: 16; color: theme.textSecondary
                     HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.translateMessage(msg.modelData.id, false) }
-                    ToolTip {
-                        visible: trHover.hovered; delay: 500
-                        y: -height - 4; padding: 8
-                        background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { textFormat: Text.PlainText; text: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    Loader {
+                        active: trHover.hovered
+                        sourceComponent: ToolTip {
+                            visible: true; delay: 500
+                            y: -height - 4; padding: 8
+                            background: FluentSurface { depth: 16; radius: 4 }
+                            contentItem: Text { textFormat: Text.PlainText; text: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        }
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated")
@@ -3190,7 +3193,7 @@ Rectangle {
                 MessageStatusIcons { anchors.verticalCenter: parent.verticalCenter; message: msg.modelData }
             }
             function editBoxForTest() { return editLoader.item }
-            function hoverBarForTest() { return actions }
+            function hoverBarForTest() { actions.made = true; return actions.item }
             Loader {
                 id: editLoader
                 active: msg.editingThis
@@ -3769,16 +3772,19 @@ Rectangle {
                         root.openMessageMenu(msg.modelData, bubble, true, ev.position.x, ev.position.y)
                     }
                 }
-                ForwardCard {
+                // (Made only for a forward, TASK-0457.)
+                Loader {
                     id: fwdCard
-                    visible: !!msg.modelData.forward
+                    active: !!msg.modelData.forward
                     x: bubble.pad; y: 14.7 + bubble.subjectH
+                    sourceComponent: ForwardCard {
                     forward: msg.modelData.forward || null
                     maxWidth: msg.maxBubble - 2 * bubble.pad
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.jumpToMessage(f.message_id)
                         else if (f.thread_id) backend.selectChat(f.thread_id, "")
+                    }
                     }
                 }
                 QuoteCard {
@@ -3932,9 +3938,11 @@ Rectangle {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Undo")
                 }
-                UrlPreviewCard {
-                    visible: !!bubble.urlPreview
+                // (Made only for a message with a preview, TASK-0457.)
+                Loader {
+                    active: !!bubble.urlPreview
                     x: bubble.pad; y: bubble.showBody ? body.y + bubble.bodyH + 6 : 8
+                    sourceComponent: UrlPreviewCard {
                     // Inside the bubble, as Teams keeps it in a narrow one.
                     width: Math.min(460, bubble.width - 2 * bubble.pad)
                     preview: bubble.urlPreview
@@ -3943,6 +3951,7 @@ Rectangle {
                     // Remove changes.)
                     removable: msg.mine && !msg.sendPending && !msg.sendFailed
                     onRemoveRequested: backend.removeUrlPreview(JSON.stringify(msg.modelData))
+                    }
                 }
                 // File cards (FileCard: Teams' card with its location, Share
                 // and More actions over the preview) and channel tab links.
@@ -4151,11 +4160,14 @@ Rectangle {
                 }
                 HoverHandler { id: selectHover; cursorShape: selectLayer.reason === "" || selectLayer.checked ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: root.toggleSelected(msg.modelData) }
-                ToolTip {
-                    visible: selectHover.hovered && selectLayer.reason !== "" && !selectLayer.checked; delay: 300
-                    x: selectHover.point.position.x + 15; y: selectHover.point.position.y + 15; padding: 8
-                    background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: selectLayer.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                Loader {
+                    active: selectHover.hovered && selectLayer.reason !== "" && !selectLayer.checked
+                    sourceComponent: ToolTip {
+                        visible: true; delay: 300
+                        x: selectHover.point.position.x + 15; y: selectHover.point.position.y + 15; padding: 8
+                        background: FluentSurface { depth: 16; radius: 4 }
+                        contentItem: Text { textFormat: Text.PlainText; text: selectLayer.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    }
                 }
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: qsTr("Select message")
@@ -4204,9 +4216,19 @@ Rectangle {
                 }
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Last reply %1").arg(root.stamp(msg.modelData.thread_last)); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
             }
-            HoverBar {
+            // (Made the first time it's wanted, then kept: most messages
+            // are never hovered, TASK-0457.)
+            Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
+                readonly property bool wanted: can && (msgHover.hovered || ((msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
+                readonly property bool shown: !!item && item.visible
+                property bool made: false
+                onWantedChanged: if (wanted) made = true
+                active: made || wanted
+                z: 5
+                sourceComponent: HoverBar {
+                id: bar
                 host: msgHost
                 message: msg.modelData
                 // A reply also sent to the channel: Reply in thread (its
@@ -4217,12 +4239,12 @@ Rectangle {
                 onThreadRequested: m => root.openThread(m.root_id || m.id)
                 onKeyboardDone: root.focusCompose()
                 onActiveFocusChanged: if (!activeFocus && root.forceBarId === msg.modelData.id) root.forceBarId = ""
-                visible: can && (msgHover.hovered || actions.hovered || ((msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
-                z: 5
+                visible: actions.can && (actions.wanted || bar.hovered)
                 y: bubble.y - height
                 // On the bubble's end edge, shifted back inside the list
                 // when it would cross its start (TASK-0475).
                 x: HoverPlace.barX(bubble.x, bubble.width, width, msg.width)
+                }
             }
             // The delivery option's badge: a 16 px red icon 4 from the bubble,
             // on its start side for your messages (measured), 12 down.
@@ -4251,12 +4273,15 @@ Rectangle {
                 x: bubble.x + bubble.width + 8
                 y: bubble.y + bubble.height - 14
                 HoverHandler { id: statusHover }
-                ToolTip {
-                    visible: statusHover.hovered; delay: 500
-                    y: statusIcon.height + 4
-                    padding: 8
-                    background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: statusIcon.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                Loader {
+                    active: statusHover.hovered
+                    sourceComponent: ToolTip {
+                        visible: true; delay: 500
+                        y: statusIcon.height + 4
+                        padding: 8
+                        background: FluentSurface { depth: 16; radius: 4 }
+                        contentItem: Text { textFormat: Text.PlainText; text: statusIcon.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    }
                 }
                 Accessible.name: tip
             }
@@ -4287,12 +4312,15 @@ Rectangle {
                                 ? backend.retryFailedMessage(msg.modelData.client_message_id)
                                 : backend.deleteFailedMessage(msg.modelData.client_message_id)
                         }
-                        ToolTip {
-                            visible: failHover.hovered; delay: 500
-                            y: parent.height + 4
-                            padding: 8
-                            background: FluentSurface { depth: 16; radius: 4 }
-                            contentItem: Text { textFormat: Text.PlainText; text: failBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        Loader {
+                            active: failHover.hovered
+                            sourceComponent: ToolTip {
+                                visible: true; delay: 500
+                                y: failBtn.height + 4
+                                padding: 8
+                                background: FluentSurface { depth: 16; radius: 4 }
+                                contentItem: Text { textFormat: Text.PlainText; text: failBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                            }
                         }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.name
