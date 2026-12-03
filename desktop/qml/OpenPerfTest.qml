@@ -136,7 +136,7 @@ Item {
     }
 
     Timer {
-        running: root.win && root.win.backendReady && root.phase < 4
+        running: root.win && root.win.backendReady && root.phase !== 4
         interval: 250; repeat: true
         onTriggered: {
             const be = root.win.kBackend, c = root.win.kConversation
