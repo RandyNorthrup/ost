@@ -48,6 +48,7 @@ pub(super) struct Ui {
     adhoc: bool,
     group: bool,
     has_audio: bool,
+    muted: bool,
     can_video: bool,
     can_dtmf: bool,
     can_share: bool,
@@ -149,7 +150,15 @@ pub(super) fn ended(
         .as_ref()
         .is_some_and(|h| h.call_id().as_deref() == Some(id))
     {
-        slot.waiting_held = None;
+        if let Some(held) = slot.waiting_held.take() {
+            // The call on now keeps the echo canceller and send estimate.
+            if let Some(c) = &held.active {
+                c.supersede_media();
+            }
+            if let Some(c) = &held.outgoing {
+                c.supersede_media();
+            }
+        }
         tracing::info!("call waiting: the held call ended");
         return true;
     }
@@ -195,6 +204,7 @@ impl qobject::Backend {
             adhoc: r.call_adhoc_meeting,
             group: r.call_group,
             has_audio: r.call_has_audio,
+            muted: r.call_muted,
             can_video: r.call_can_video,
             can_dtmf: r.call_can_dtmf,
             can_share: r.call_can_share,
@@ -225,6 +235,14 @@ impl qobject::Backend {
             };
             if let Err(e) = held {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));
+            }
+            // Whatever the service said, nothing of the first call is sent
+            // or played while the second is on (its media's own hold).
+            if let Some(c) = slot.active.as_ref() {
+                c.set_held(true);
+            }
+            if let Some(c) = slot.outgoing.as_ref() {
+                c.set_held(true);
             }
             let id = call.call_id();
             let (peer, peer_id, video) = (
@@ -301,6 +319,8 @@ impl qobject::Backend {
         self.as_mut().set_call_adhoc_meeting(ui.adhoc);
         self.as_mut().set_call_group(ui.group);
         self.as_mut().set_call_has_audio(ui.has_audio);
+        // The held call's own microphone (the second call's mute was its).
+        self.as_mut().set_call_muted(ui.muted);
         self.as_mut().set_call_can_video(ui.can_video);
         self.as_mut().set_call_can_dtmf(ui.can_dtmf);
         self.as_mut().set_call_can_share(ui.can_share);

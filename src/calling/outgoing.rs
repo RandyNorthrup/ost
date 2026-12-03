@@ -380,6 +380,10 @@ impl OutgoingCall {
             )
             .await?;
             self.resume_link = Some(resume);
+        } else if self.resume_link.is_none() && self.is_held() {
+            // Held only here (a meeting held for a call waiting: the
+            // service's hold is for 1:1 calls): resuming is ours alone.
+            tracing::info!("resuming a call held locally");
         } else {
             let (http, token, completion) =
                 (&self.http, &self.skype_token, cb("call/resumeCompletion/"));
@@ -2641,6 +2645,14 @@ impl OutgoingCall {
     /// Whether our media is held (nothing sent or played).
     pub fn is_held(&self) -> bool {
         self.media.as_ref().is_some_and(|m| m.is_held())
+    }
+
+    /// Another session takes over the call's echo canceller (this call is
+    /// dropped while another one runs): ending this one leaves it alone.
+    pub fn supersede_media(&self) {
+        if let Some(m) = &self.media {
+            m.supersede();
+        }
     }
 
     pub fn can_dtmf(&self) -> bool {
