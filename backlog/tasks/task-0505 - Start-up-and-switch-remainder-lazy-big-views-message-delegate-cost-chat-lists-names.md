@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T13:02:00Z'
-updated_date: '2026-12-03T19:21:00Z'
+updated_date: '2026-12-03T19:46:00Z'
 labels:
   - perf
   - desktop
@@ -42,3 +42,16 @@ Left from TASK-0484 (review batch Q17, perf C-2/L2). After TASK-0484 the main wi
 4. Keep group chats' members and profiles on disk by roster version (chat-names.json).
 5. Measure with --perf-startup / tools/perf before and after; run the harness checks.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+## Profile of current main (2026-12-03, qmlprofiler, linuxlt, harness debug build of 294dd1b9)
+- Creating 2.6 s, bindings 1.0 s at start. Main.qml's harness timers alone 373 ms of JS (createHarnessTimers). FluentIcon: 8,876 icons made at start (319 ms). SettingsView 236 ms, CalendarView 209 ms (+MeetingForm), PostThreads 184 ms, ComposeBoxes 172 ms, CallWindow 112 ms, SignIn's web view 90 ms, NewChat 66 ms, MessageHost popups (FunPicker 63 ms, ...), CloudAttach pickers 61 ms, ManageTeam 53 ms, ManageChannel 30 ms, StoreView 35 ms.
+
+## Done
+- LazyView (Main.qml inline component): CalendarView, SettingsView, CallWindow, PreJoin, NewChat, Followed threads' and Activity's PostThread, ManageTeam, ManageChannel, StoreView and the sign-in view are made when first shown or asked for (need<View>()); a holder is shown only once its view is made, so onVisibleChanged handlers run as before. The call and pre-join windows and Calendar are preloaded in the background (asynchronous Loader) 3 s after the chat list is in (--no-lazy-preload turns that off in harness builds). Harness code calls need<View>(); bindings read the nullable <view> property.
+- MessageHost's 14 popups and CloudAttach's 4 are made on first use (<name>Now()); bindings read <name>Obj.
+- Group chats' members (by roster version) and their short profiles kept in chat-names.json (profile config folder, 0600; removed at sign-out).
+- Ringers and the banner sound player made when first needed (a MediaPlayer opens the media backend and its file when made).
+<!-- SECTION:NOTES:END -->
