@@ -1,0 +1,90 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W6: Ctrl+Shift+M (OST's own mute shortcut), Ctrl+Alt+Left, Alt+Tab, then the Win key.
+
+## OST controller: Ctrl+Shift+M, Ctrl+Alt+Left, Alt+Tab
+08:15:55.179 KEY DOWN vk=0xA2 scan=0x1D injected
+08:15:55.202 HELD [0xA2]
+08:15:55.217 KEY DOWN vk=0xA0 scan=0x2A injected
+08:15:55.233 HELD [0xA0 0xA2]
+08:15:55.239 KEY DOWN vk=0x4D scan=0x32 injected
+08:15:55.247 CHAR U+000D '^'
+08:15:55.269 HELD [0x4D 0xA0 0xA2]
+08:15:55.363 KEY UP vk=0x4D scan=0x32 injected
+08:15:55.386 KEY UP vk=0xA0 scan=0x2A injected
+08:15:55.390 HELD [0xA2]
+08:15:55.428 KEY UP vk=0xA2 scan=0x1D injected
+08:15:55.452 HELD []
+08:15:56.375 KEY DOWN vk=0xA2 scan=0x1D injected
+08:15:56.380 HELD [0xA2]
+08:15:56.419 KEY DOWN vk=0xA4 scan=0x38 injected
+08:15:56.449 HELD [0xA2 0xA4]
+08:15:56.449 KEY DOWN vk=0x25 scan=0x4B injected ext
+08:15:56.487 HELD [0x25 0xA2 0xA4]
+08:15:56.552 KEY UP vk=0x25 scan=0x4B injected ext
+08:15:56.569 HELD [0xA2 0xA4]
+08:15:56.596 KEY UP vk=0xA4 scan=0x38 injected
+08:15:56.598 HELD [0xA2]
+08:15:56.637 KEY UP vk=0xA2 scan=0x1D injected
+08:15:56.666 HELD []
+08:15:57.565 KEY DOWN vk=0xA4 scan=0x38 injected alt
+08:15:57.571 HELD [0xA4]
+08:15:57.608 KEY UP vk=0xA4 scan=0x38 injected
+08:15:57.631 KEY UP vk=0xA2 scan=0x1D injected
+08:15:57.634 HELD []
+08:15:57.657 KEY UP vk=0xA0 scan=0x2A injected
+08:15:57.685 KEY UP vk=0xA4 scan=0x38 injected
+08:15:57.706 KEY UP vk=0x5B scan=0x5B injected
+
+## OST controller: Win (WSLg never gets it; only the focus-loss release arrives)
+08:16:26.644 MOUSE LDOWN 2498,724 injected
+08:16:26.666 HELD [0x01]
+08:16:26.770 MOUSE LUP 2498,724 injected
+08:16:26.786 HELD []
+08:16:27.462 KEY UP vk=0xA2 scan=0x1D injected
+08:16:27.490 KEY UP vk=0xA0 scan=0x2A injected
+08:16:27.511 KEY UP vk=0xA4 scan=0x38 injected
+08:16:27.532 KEY UP vk=0x5B scan=0x5B injected
+
+## Teams controller: Ctrl+Shift+M, Ctrl+Alt+Left, Alt+Tab
+08:17:14.620 KEY DOWN vk=0xA2 scan=0x1D injected
+08:17:14.644 HELD [0xA2]
+08:17:14.649 KEY DOWN vk=0xA0 scan=0x2A injected
+08:17:14.673 HELD [0xA0 0xA2]
+08:17:14.689 KEY DOWN vk=0x4D scan=0x32 injected
+08:17:14.693 CHAR U+000D '^'
+08:17:14.716 HELD [0x4D 0xA0 0xA2]
+08:17:14.755 KEY UP vk=0x4D scan=0x32 injected
+08:17:14.759 HELD [0xA0 0xA2]
+08:17:14.794 KEY UP vk=0xA0 scan=0x2A injected
+08:17:14.826 HELD [0xA2]
+08:17:14.837 KEY UP vk=0xA2 scan=0x1D injected
+08:17:14.856 HELD []
+08:17:15.787 KEY DOWN vk=0xA2 scan=0x1D injected
+08:17:15.816 HELD [0xA2]
+08:17:15.831 KEY DOWN vk=0xA4 scan=0x38 injected
+08:17:15.851 HELD [0xA2 0xA4]
+08:17:15.856 KEY DOWN vk=0x25 scan=0x4B injected ext
+08:17:15.879 HELD [0x25 0xA2 0xA4]
+08:17:15.979 KEY UP vk=0x25 scan=0x4B injected ext
+08:17:16.001 KEY UP vk=0xA4 scan=0x38 injected
+08:17:16.004 HELD [0xA2]
+08:17:16.024 KEY UP vk=0xA2 scan=0x1D injected
+08:17:16.048 HELD []
+08:17:16.962 KEY DOWN vk=0xA4 scan=0x38 injected alt
+08:17:16.982 HELD [0xA4]
+08:17:17.002 KEY UP vk=0xA2 scan=0x1D injected alt
+08:17:17.024 KEY UP vk=0xA0 scan=0x2A injected alt
+08:17:17.040 KEY UP vk=0xA4 scan=0x38 injected
+08:17:17.044 HELD []
+08:17:17.060 KEY UP vk=0x5B scan=0x5B injected
+
+## Teams controller: Win (Win down reaches the sharer; its Search opened)
+08:17:26.649 KEY DOWN vk=0x5B scan=0x5B injected
+08:17:26.681 HELD [0x5B]
+08:17:26.716 KEY UP vk=0xA2 scan=0x1D injected
+08:17:26.722 DEACTIVATED fg='Search'
+08:17:26.733 KEY UP vk=0xA0 scan=0x2A injected
+08:17:26.755 KEY UP vk=0xA4 scan=0x38 injected
+08:17:26.775 KEY UP vk=0x5B scan=0x5B injected
+08:17:26.803 HELD []

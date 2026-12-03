@@ -1,0 +1,112 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W12: network drop of the Windows sharer and freeze of the OST controller, both mid-control.
+
+## Sharer's Teams firewalled 08:00:36.5-08:01:05.1 (sharer clock); typed after = 'after drop'
+08:01:55.115 MOUSE LDOWN 823,641 injected
+08:01:55.313 ACTIVATED
+08:01:55.338 MOUSE LUP 823,641 injected
+08:01:55.639 KEY DOWN vk=0x41 scan=0x1E injected
+08:01:55.642 HELD [0x41]
+08:01:55.662 KEY UP vk=0x41 scan=0x1E injected
+08:01:55.664 CHAR U+0061 'a'
+08:01:55.710 KEY DOWN vk=0x46 scan=0x21 injected
+08:01:55.714 CHAR U+0066 'f'
+08:01:55.736 KEY UP vk=0x46 scan=0x21 injected
+08:01:55.737 HELD []
+08:01:55.778 KEY DOWN vk=0x54 scan=0x14 injected
+08:01:55.782 CHAR U+0074 't'
+08:01:55.810 HELD [0x54]
+08:01:55.818 KEY UP vk=0x54 scan=0x14 injected
+08:01:55.844 HELD []
+08:01:55.849 KEY DOWN vk=0x45 scan=0x12 injected
+08:01:55.851 CHAR U+0065 'e'
+08:01:55.875 HELD [0x45]
+08:01:55.885 KEY UP vk=0x45 scan=0x12 injected
+08:01:55.906 HELD []
+08:01:55.930 KEY DOWN vk=0x52 scan=0x13 injected
+08:01:55.932 CHAR U+0072 'r'
+08:01:55.953 HELD [0x52]
+08:01:55.954 KEY UP vk=0x52 scan=0x13 injected
+08:01:55.968 HELD []
+08:01:56.015 KEY DOWN vk=0x20 scan=0x39 injected
+08:01:56.017 CHAR U+0020 ' '
+08:01:56.030 HELD [0x20]
+08:01:56.037 KEY UP vk=0x20 scan=0x39 injected
+08:01:56.059 HELD []
+08:01:56.109 KEY DOWN vk=0x44 scan=0x20 injected
+08:01:56.110 CHAR U+0064 'd'
+08:01:56.123 HELD [0x44]
+08:01:56.131 KEY UP vk=0x44 scan=0x20 injected
+08:01:56.152 HELD []
+08:01:56.196 KEY DOWN vk=0x52 scan=0x13 injected
+08:01:56.199 CHAR U+0072 'r'
+08:01:56.214 HELD [0x52]
+08:01:56.239 KEY UP vk=0x52 scan=0x13 injected
+08:01:56.244 HELD []
+08:01:56.283 KEY DOWN vk=0x4F scan=0x18 injected
+08:01:56.287 CHAR U+006F 'o'
+08:01:56.307 KEY UP vk=0x4F scan=0x18 injected
+08:01:56.371 KEY DOWN vk=0x50 scan=0x19 injected
+08:01:56.374 CHAR U+0070 'p'
+08:01:56.392 HELD [0x50]
+08:01:56.397 KEY UP vk=0x50 scan=0x19 injected
+08:01:56.403 HELD []
+
+## OST controller stopped (SIGSTOP) 25 s at 08:02:16 (controller clock); typed after = 'after freeze'
+08:03:01.338 MOUSE LDOWN 823,641 injected
+08:03:01.341 HELD [0x01]
+08:03:01.550 MOUSE LUP 823,641 injected
+08:03:01.559 HELD []
+08:03:01.898 KEY DOWN vk=0x41 scan=0x1E injected
+08:03:01.901 KEY UP vk=0x41 scan=0x1E injected
+08:03:01.902 CHAR U+0061 'a'
+08:03:01.911 KEY DOWN vk=0x46 scan=0x21 injected
+08:03:01.913 CHAR U+0066 'f'
+08:03:01.925 HELD [0x46]
+08:03:01.950 KEY UP vk=0x46 scan=0x21 injected
+08:03:01.963 HELD []
+08:03:01.989 KEY DOWN vk=0x54 scan=0x14 injected
+08:03:01.990 CHAR U+0074 't'
+08:03:02.002 HELD [0x54]
+08:03:02.016 KEY UP vk=0x54 scan=0x14 injected
+08:03:02.040 HELD []
+08:03:02.086 KEY DOWN vk=0x45 scan=0x12 injected
+08:03:02.088 CHAR U+0065 'e'
+08:03:02.099 HELD [0x45]
+08:03:02.103 KEY UP vk=0x45 scan=0x12 injected
+08:03:02.131 HELD []
+08:03:02.153 KEY DOWN vk=0x52 scan=0x13 injected
+08:03:02.155 CHAR U+0072 'r'
+08:03:02.172 HELD [0x52]
+08:03:02.181 KEY UP vk=0x52 scan=0x13 injected
+08:03:02.186 HELD []
+08:03:02.232 KEY DOWN vk=0x20 scan=0x39 injected
+08:03:02.236 CHAR U+0020 ' '
+08:03:02.253 KEY UP vk=0x20 scan=0x39 injected
+08:03:02.319 KEY DOWN vk=0x46 scan=0x21 injected
+08:03:02.320 CHAR U+0066 'f'
+08:03:02.340 KEY UP vk=0x46 scan=0x21 injected
+08:03:02.383 KEY DOWN vk=0x52 scan=0x13 injected
+08:03:02.386 CHAR U+0072 'r'
+08:03:02.411 HELD [0x52]
+08:03:02.412 KEY UP vk=0x52 scan=0x13 injected
+08:03:02.442 HELD []
+08:03:02.481 KEY DOWN vk=0x45 scan=0x12 injected
+08:03:02.483 CHAR U+0065 'e'
+08:03:02.501 HELD [0x45]
+08:03:02.509 KEY UP vk=0x45 scan=0x12 injected
+08:03:02.536 HELD []
+08:03:02.546 KEY DOWN vk=0x45 scan=0x12 injected
+08:03:02.547 CHAR U+0065 'e'
+08:03:02.567 HELD [0x45]
+08:03:02.573 KEY UP vk=0x45 scan=0x12 injected
+08:03:02.600 HELD []
+08:03:02.623 KEY DOWN vk=0x5A scan=0x2C injected
+08:03:02.625 CHAR U+007A 'z'
+08:03:02.641 HELD [0x5A]
+08:03:02.646 KEY UP vk=0x5A scan=0x2C injected
+08:03:02.661 HELD []
+08:03:02.697 KEY DOWN vk=0x45 scan=0x12 injected
+08:03:02.699 CHAR U+0065 'e'
+08:03:02.718 KEY UP vk=0x45 scan=0x12 injected

@@ -9,10 +9,11 @@
 use anyhow::{Context, Result};
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::remote_desktop::{
-    Axis, DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions,
+    Axis, DeviceType, KeyState, NotifyPointerAxisOptions, RemoteDesktop, SelectDevicesOptions,
 };
 use ashpd::desktop::screencast::{Screencast, SelectSourcesOptions, SourceType};
 
+use super::screen_control::inject::{Scroll, forward_key, position, scroll};
 use super::screen_control::keys::evdev_from_vk;
 use super::screen_control::{KeyEvent, MouseEvent, mouse};
 use super::screencast::Source;
@@ -119,19 +120,28 @@ impl Injector {
         let s = &self.session;
         match m.kind {
             mouse::WHEEL => {
-                // Teams: +120 a notch up; the portal's steps go down.
-                let steps = -(m.wheel as i32) / 120;
-                if steps != 0 {
-                    self.proxy
-                        .notify_pointer_axis_discrete(s, Axis::Vertical, steps, Default::default())
-                        .await?;
+                let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+                match scroll(m.wheel, &desktop) {
+                    Some(Scroll::Discrete(steps)) => {
+                        self.proxy
+                            .notify_pointer_axis_discrete(
+                                s,
+                                Axis::Vertical,
+                                steps,
+                                Default::default(),
+                            )
+                            .await?;
+                    }
+                    Some(Scroll::Smooth(dy)) => {
+                        self.proxy
+                            .notify_pointer_axis(s, 0.0, dy, NotifyPointerAxisOptions::default())
+                            .await?;
+                    }
+                    None => {}
                 }
             }
             kind => {
-                let (x, y) = (
-                    m.x as f64 / 65535.0 * self.size.0,
-                    m.y as f64 / 65535.0 * self.size.1,
-                );
+                let (x, y) = position(m.x, m.y, self.size);
                 self.proxy
                     .notify_pointer_motion_absolute(s, self.stream, x, y, Default::default())
                     .await?;
@@ -166,6 +176,9 @@ impl Injector {
             tracing::debug!("remote control: no key for a code");
             return Ok(());
         };
+        if !forward_key(&self.keys, code, k.up) {
+            return Ok(());
+        }
         let state = if k.up {
             KeyState::Released
         } else {

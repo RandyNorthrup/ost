@@ -1,0 +1,222 @@
+2026-12-03T09:00:45.496331Z teams_cli::calling::screencast: screen capture started node=78
+2026-12-03T09:00:45.836182Z ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-03T09:00:45.942180Z teams_cli::calling::meeting_media: screen control received source=1278 action=0 reason=0
+2026-12-03T09:00:45.956602Z teams_cli::calling::meeting_media: screen control body={"sources":[],"type":"controllable"}
+2026-12-03T09:00:48.080728Z teams_cli::calling::meeting_media: screen control received source=1278 action=0 reason=0
+2026-12-03T09:00:48.081476Z teams_cli::calling::meeting_media: screen control sent to=1278 action=9 reason=0
+2026-12-03T09:00:48.081839Z teams_cli::calling::meeting_media: screen control body={"sources":[1278],"type":"controllable"}
+2026-12-03T09:00:48.213448Z teams_cli::calling::meeting_media: screen control received source=1278 action=11 reason=0
+2026-12-03T09:01:11.955423Z teams_cli::calling::meeting_media: screen control received source=1278 action=1 reason=0
+2026-12-03T09:01:11.955936Z teams_cli::calling::meeting_media: screen control body={"source":1278,"type":"request"}
+2026-12-03T09:01:12.944422Z teams_cli::calling::meeting_media: screen control sent to=1278 action=3 reason=0
+2026-12-03T09:01:13.063390Z teams_cli::calling::meeting_media: screen control received source=1278 action=5 reason=0
+2026-12-03T09:01:13.063927Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T09:01:13.065337Z ost_desktop::backend::presenting: screen control changed was="" now=controlled reason=0
+2026-12-03T09:01:31.135978Z ost_desktop::backend::presenting: remote control: Control wasn't allowed: Portal request was cancelled
+2026-12-03T09:01:31.136683Z teams_cli::calling::meeting_media: screen control sent to=1278 action=8 reason=5
+2026-12-03T09:01:31.138100Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T09:01:31.140025Z ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-03T09:01:31.252214Z teams_cli::calling::meeting_media: screen control received source=1278 action=5 reason=0
+2026-12-03T09:01:46.728555Z teams_cli::calling::meeting_media: screen control received source=1278 action=1 reason=0
+2026-12-03T09:01:46.729034Z teams_cli::calling::meeting_media: screen control body={"source":1278,"type":"request"}
+2026-12-03T09:02:00.529115Z teams_cli::calling::meeting_media: screen control sent to=1278 action=3 reason=0
+2026-12-03T09:02:00.649421Z teams_cli::calling::meeting_media: screen control received source=1278 action=5 reason=0
+2026-12-03T09:02:00.649968Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T09:02:00.651283Z ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T09:02:11.533947Z teams_cli::calling::remote_input: remote control allowed node=99 size=(1920.0, 1080.0) devices=DeviceType(3)
+2026-12-03T09:02:11.536277Z ost_desktop::backend::presenting: remote control: input before the desktop allowed it dropped stale=1
+2026-12-03T09:03:13.863178Z teams_cli::calling::remote_input: remote control: key played count=1
+2026-12-03T09:03:13.903116Z teams_cli::calling::remote_input: remote control: key played count=2
+2026-12-03T09:03:22.158983Z teams_cli::calling::remote_input: remote control: key played count=3
+2026-12-03T09:03:22.209909Z teams_cli::calling::remote_input: remote control: key played count=4
+2026-12-03T09:03:22.295792Z teams_cli::calling::remote_input: remote control: key played count=5
+2026-12-03T09:03:22.318932Z teams_cli::calling::remote_input: remote control: key played count=6
+2026-12-03T09:03:22.749899Z teams_cli::calling::remote_input: remote control: key played count=7
+2026-12-03T09:03:22.751974Z teams_cli::calling::remote_input: remote control: key played count=8
+2026-12-03T09:03:22.799353Z teams_cli::calling::remote_input: remote control: key played count=9
+2026-12-03T09:03:22.801229Z teams_cli::calling::remote_input: remote control: key played count=10
+2026-12-03T09:03:22.846390Z teams_cli::calling::remote_input: remote control: key played count=11
+2026-12-03T09:03:22.849433Z teams_cli::calling::remote_input: remote control: key played count=12
+2026-12-03T09:03:22.851295Z teams_cli::calling::remote_input: remote control: key played count=13
+2026-12-03T09:03:22.853507Z teams_cli::calling::remote_input: remote control: key played count=14
+2026-12-03T09:03:22.909392Z teams_cli::calling::remote_input: remote control: key played count=15
+2026-12-03T09:03:22.911447Z teams_cli::calling::remote_input: remote control: key played count=16
+2026-12-03T09:03:22.958697Z teams_cli::calling::remote_input: remote control: key played count=17
+2026-12-03T09:03:22.960962Z teams_cli::calling::remote_input: remote control: key played count=18
+2026-12-03T09:03:23.022145Z teams_cli::calling::remote_input: remote control: key played count=19
+2026-12-03T09:03:23.047369Z teams_cli::calling::remote_input: remote control: key played count=20
+2026-12-03T09:03:23.095936Z teams_cli::calling::remote_input: remote control: key played count=21
+2026-12-03T09:03:23.117076Z teams_cli::calling::remote_input: remote control: key played count=22
+2026-12-03T09:03:23.184180Z teams_cli::calling::remote_input: remote control: key played count=23
+2026-12-03T09:03:23.210045Z teams_cli::calling::remote_input: remote control: key played count=24
+2026-12-03T09:03:23.250185Z teams_cli::calling::remote_input: remote control: key played count=25
+2026-12-03T09:03:23.297480Z teams_cli::calling::remote_input: remote control: key played count=26
+2026-12-03T09:03:23.334205Z teams_cli::calling::remote_input: remote control: key played count=27
+2026-12-03T09:03:23.360311Z teams_cli::calling::remote_input: remote control: key played count=28
+2026-12-03T09:03:23.423032Z teams_cli::calling::remote_input: remote control: key played count=29
+2026-12-03T09:03:23.450248Z teams_cli::calling::remote_input: remote control: key played count=30
+2026-12-03T09:03:23.496727Z teams_cli::calling::remote_input: remote control: key played count=31
+2026-12-03T09:03:23.517397Z teams_cli::calling::remote_input: remote control: key played count=32
+2026-12-03T09:03:23.578374Z teams_cli::calling::remote_input: remote control: key played count=33
+2026-12-03T09:03:23.600748Z teams_cli::calling::remote_input: remote control: key played count=34
+2026-12-03T09:03:23.646781Z teams_cli::calling::remote_input: remote control: key played count=35
+2026-12-03T09:03:23.648636Z teams_cli::calling::remote_input: remote control: key played count=36
+2026-12-03T09:03:23.687773Z teams_cli::calling::remote_input: remote control: key played count=37
+2026-12-03T09:03:23.690405Z teams_cli::calling::remote_input: remote control: key played count=38
+2026-12-03T09:03:23.735227Z teams_cli::calling::remote_input: remote control: key played count=39
+2026-12-03T09:03:23.755926Z teams_cli::calling::remote_input: remote control: key played count=40
+2026-12-03T09:03:24.074533Z teams_cli::calling::remote_input: remote control: key played count=50
+2026-12-03T09:03:25.730775Z teams_cli::calling::remote_input: remote control: key played count=100
+2026-12-03T09:06:13.904858Z teams_cli::calling::meeting_media: screen control sent to=1278 action=8 reason=5
+2026-12-03T09:06:13.905398Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T09:06:13.920123Z ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-03T09:06:13.920827Z ost_desktop::backend::presenting: remote control session ended
+2026-12-03T09:06:14.019697Z teams_cli::calling::meeting_media: screen control received source=1278 action=5 reason=0
+2026-12-03T09:09:09.473931Z teams_cli::calling::meeting_media: screen control received source=1704 action=0 reason=0
+2026-12-03T09:09:09.474592Z teams_cli::calling::meeting_media: screen control sent to=1704 action=9 reason=0
+2026-12-03T09:09:09.474972Z teams_cli::calling::meeting_media: screen control body={"sources":[1278,1704],"type":"controllable"}
+2026-12-03T09:09:35.468951Z teams_cli::calling::meeting_media: screen control received source=1704 action=1 reason=0
+2026-12-03T09:09:35.470832Z teams_cli::calling::meeting_media: screen control body={"source":1704,"type":"request"}
+2026-12-03T09:09:46.721363Z teams_cli::calling::meeting_media: screen control sent to=1704 action=3 reason=0
+2026-12-03T09:09:46.848627Z teams_cli::calling::meeting_media: screen control received source=1704 action=5 reason=0
+2026-12-03T09:09:46.849170Z teams_cli::calling::meeting_media: screen control body={"controller":1704,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T09:09:46.851588Z ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T09:10:04.975957Z teams_cli::calling::remote_input: remote control allowed node=99 size=(1920.0, 1080.0) devices=DeviceType(3)
+2026-12-03T09:11:03.080361Z teams_cli::calling::remote_input: remote control: key played count=1
+2026-12-03T09:11:03.083305Z teams_cli::calling::remote_input: remote control: key played count=2
+2026-12-03T09:11:03.102535Z teams_cli::calling::remote_input: remote control: key played count=3
+2026-12-03T09:11:03.121332Z teams_cli::calling::remote_input: remote control: key played count=4
+2026-12-03T09:11:08.514910Z teams_cli::calling::remote_input: remote control: key played count=5
+2026-12-03T09:11:08.624606Z teams_cli::calling::remote_input: remote control: key played count=6
+2026-12-03T09:11:08.626684Z teams_cli::calling::remote_input: remote control: key played count=7
+2026-12-03T09:11:08.645957Z teams_cli::calling::remote_input: remote control: key played count=8
+2026-12-03T09:11:09.703812Z teams_cli::calling::remote_input: remote control: key played count=9
+2026-12-03T09:11:09.729517Z teams_cli::calling::remote_input: remote control: key played count=10
+2026-12-03T09:11:09.755498Z teams_cli::calling::remote_input: remote control: key played count=11
+2026-12-03T09:11:09.777005Z teams_cli::calling::remote_input: remote control: key played count=12
+2026-12-03T09:11:09.798469Z teams_cli::calling::remote_input: remote control: key played count=13
+2026-12-03T09:11:09.820853Z teams_cli::calling::remote_input: remote control: key played count=14
+2026-12-03T09:11:09.844315Z teams_cli::calling::remote_input: remote control: key played count=15
+2026-12-03T09:11:09.888776Z teams_cli::calling::remote_input: remote control: key played count=16
+2026-12-03T09:11:09.928546Z teams_cli::calling::remote_input: remote control: key played count=17
+2026-12-03T09:11:09.967224Z teams_cli::calling::remote_input: remote control: key played count=18
+2026-12-03T09:11:10.000332Z teams_cli::calling::remote_input: remote control: key played count=19
+2026-12-03T09:11:10.040929Z teams_cli::calling::remote_input: remote control: key played count=20
+2026-12-03T09:11:10.082756Z teams_cli::calling::remote_input: remote control: key played count=21
+2026-12-03T09:11:10.109180Z teams_cli::calling::remote_input: remote control: key played count=22
+2026-12-03T09:11:10.173645Z teams_cli::calling::remote_input: remote control: key played count=23
+2026-12-03T09:11:10.193574Z teams_cli::calling::remote_input: remote control: key played count=24
+2026-12-03T09:11:10.261863Z teams_cli::calling::remote_input: remote control: key played count=25
+2026-12-03T09:11:10.276678Z teams_cli::calling::remote_input: remote control: key played count=26
+2026-12-03T09:11:10.322553Z teams_cli::calling::remote_input: remote control: key played count=27
+2026-12-03T09:11:10.343013Z teams_cli::calling::remote_input: remote control: key played count=28
+2026-12-03T09:11:10.402538Z teams_cli::calling::remote_input: remote control: key played count=29
+2026-12-03T09:11:10.406666Z teams_cli::calling::remote_input: remote control: key played count=30
+2026-12-03T09:11:10.428802Z teams_cli::calling::remote_input: remote control: key played count=31
+2026-12-03T09:11:10.456817Z teams_cli::calling::remote_input: remote control: key played count=32
+2026-12-03T09:11:10.476523Z teams_cli::calling::remote_input: remote control: key played count=33
+2026-12-03T09:11:10.503768Z teams_cli::calling::remote_input: remote control: key played count=34
+2026-12-03T09:11:10.525440Z teams_cli::calling::remote_input: remote control: key played count=35
+2026-12-03T09:11:10.542282Z teams_cli::calling::remote_input: remote control: key played count=36
+2026-12-03T09:11:10.568494Z teams_cli::calling::remote_input: remote control: key played count=37
+2026-12-03T09:11:10.593393Z teams_cli::calling::remote_input: remote control: key played count=38
+2026-12-03T09:11:10.617360Z teams_cli::calling::remote_input: remote control: key played count=39
+2026-12-03T09:11:10.656868Z teams_cli::calling::remote_input: remote control: key played count=40
+2026-12-03T09:11:10.877065Z teams_cli::calling::remote_input: remote control: key played count=50
+2026-12-03T09:11:32.183121Z teams_cli::calling::meeting_media: screen control received source=1278 action=1 reason=0
+2026-12-03T09:11:32.183611Z teams_cli::calling::meeting_media: screen control body={"source":1278,"type":"request"}
+2026-12-03T09:11:46.119738Z teams_cli::calling::meeting_media: screen control sent to=1704 action=7 reason=5
+2026-12-03T09:11:46.120274Z teams_cli::calling::meeting_media: screen control body={"controller":1704,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T09:11:46.120908Z teams_cli::calling::meeting_media: screen control sent to=1278 action=3 reason=0
+2026-12-03T09:11:46.122772Z ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-03T09:11:46.128571Z ost_desktop::backend::presenting: remote control session ended
+2026-12-03T09:11:46.236358Z teams_cli::calling::meeting_media: screen control received source=1278 action=5 reason=0
+2026-12-03T09:11:46.236922Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T09:11:46.259779Z ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T09:12:07.467387Z teams_cli::calling::remote_input: remote control allowed node=99 size=(1920.0, 1080.0) devices=DeviceType(3)
+2026-12-03T09:12:31.804640Z teams_cli::calling::remote_input: remote control: key played count=1
+2026-12-03T09:12:31.824140Z teams_cli::calling::remote_input: remote control: key played count=2
+2026-12-03T09:12:31.863356Z teams_cli::calling::remote_input: remote control: key played count=3
+2026-12-03T09:12:31.889437Z teams_cli::calling::remote_input: remote control: key played count=4
+2026-12-03T09:12:31.962557Z teams_cli::calling::remote_input: remote control: key played count=5
+2026-12-03T09:12:31.964966Z teams_cli::calling::remote_input: remote control: key played count=6
+2026-12-03T09:12:32.026189Z teams_cli::calling::remote_input: remote control: key played count=7
+2026-12-03T09:12:32.063740Z teams_cli::calling::remote_input: remote control: key played count=8
+2026-12-03T09:12:32.104539Z teams_cli::calling::remote_input: remote control: key played count=9
+2026-12-03T09:12:32.127860Z teams_cli::calling::remote_input: remote control: key played count=10
+2026-12-03T09:12:32.168379Z teams_cli::calling::remote_input: remote control: key played count=11
+2026-12-03T09:12:32.220784Z teams_cli::calling::remote_input: remote control: key played count=12
+2026-12-03T09:12:32.242930Z teams_cli::calling::remote_input: remote control: key played count=13
+2026-12-03T09:12:32.281238Z teams_cli::calling::remote_input: remote control: key played count=14
+2026-12-03T09:12:32.328748Z teams_cli::calling::remote_input: remote control: key played count=15
+2026-12-03T09:12:32.375245Z teams_cli::calling::remote_input: remote control: key played count=16
+2026-12-03T09:12:32.398628Z teams_cli::calling::remote_input: remote control: key played count=17
+2026-12-03T09:12:32.442642Z teams_cli::calling::remote_input: remote control: key played count=18
+2026-12-03T09:12:32.484153Z teams_cli::calling::remote_input: remote control: key played count=19
+2026-12-03T09:12:32.532353Z teams_cli::calling::remote_input: remote control: key played count=20
+2026-12-03T09:12:32.551318Z teams_cli::calling::remote_input: remote control: key played count=21
+2026-12-03T09:12:32.603262Z teams_cli::calling::remote_input: remote control: key played count=22
+2026-12-03T09:12:32.622609Z teams_cli::calling::remote_input: remote control: key played count=23
+2026-12-03T09:12:32.687331Z teams_cli::calling::remote_input: remote control: key played count=24
+2026-12-03T09:12:32.712030Z teams_cli::calling::remote_input: remote control: key played count=25
+2026-12-03T09:12:32.752210Z teams_cli::calling::remote_input: remote control: key played count=26
+2026-12-03T09:12:32.820097Z teams_cli::calling::remote_input: remote control: key played count=27
+2026-12-03T09:12:32.843277Z teams_cli::calling::remote_input: remote control: key played count=28
+2026-12-03T09:12:32.861914Z teams_cli::calling::remote_input: remote control: key played count=29
+2026-12-03T09:12:32.911414Z teams_cli::calling::remote_input: remote control: key played count=30
+2026-12-03T09:12:32.957239Z teams_cli::calling::remote_input: remote control: key played count=31
+2026-12-03T09:12:32.964568Z teams_cli::calling::remote_input: remote control: key played count=32
+2026-12-03T09:12:33.000380Z teams_cli::calling::remote_input: remote control: key played count=33
+2026-12-03T09:12:33.002244Z teams_cli::calling::remote_input: remote control: key played count=34
+2026-12-03T09:12:33.043592Z teams_cli::calling::remote_input: remote control: key played count=35
+2026-12-03T09:12:33.045511Z teams_cli::calling::remote_input: remote control: key played count=36
+2026-12-03T09:12:33.061962Z teams_cli::calling::remote_input: remote control: key played count=37
+2026-12-03T09:12:33.069256Z teams_cli::calling::remote_input: remote control: key played count=38
+2026-12-03T09:12:33.110499Z teams_cli::calling::remote_input: remote control: key played count=39
+2026-12-03T09:12:33.113589Z teams_cli::calling::remote_input: remote control: key played count=40
+2026-12-03T09:13:25.497593Z teams_cli::calling::remote_input: remote control: key played count=50
+2026-12-03T09:13:48.070210Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T09:13:48.070966Z teams_cli::calling::meeting_media: screen control body={"sources":[],"type":"controllable"}
+2026-12-03T09:13:48.075164Z ost_desktop::backend::presenting: remote control session ended
+2026-12-03T09:13:48.097149Z ost_desktop::backend::presenting: screen control changed was="none" now=none reason=5
+2026-12-03T09:13:49.044967Z teams_cli::calling::meeting_media: screen control received source=1278 action=7 reason=6
+2026-12-03T09:14:42.698104Z teams_cli::calling::screencast: screen capture started node=115
+2026-12-03T09:14:43.007786Z ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-03T09:14:43.012684Z teams_cli::calling::meeting_media: screen control body={"sources":[],"type":"controllable"}
+2026-12-03T09:14:43.264070Z teams_cli::calling::meeting_media: screen control received source=1704 action=0 reason=0
+2026-12-03T09:14:43.264734Z teams_cli::calling::meeting_media: screen control sent to=1704 action=9 reason=0
+2026-12-03T09:14:43.265161Z teams_cli::calling::meeting_media: screen control body={"sources":[1704],"type":"controllable"}
+2026-12-03T09:14:50.488647Z teams_cli::calling::meeting_media: screen control received source=1278 action=0 reason=0
+2026-12-03T09:14:50.489295Z teams_cli::calling::meeting_media: screen control sent to=1278 action=9 reason=0
+2026-12-03T09:14:50.489696Z teams_cli::calling::meeting_media: screen control body={"sources":[1278,1704],"type":"controllable"}
+2026-12-03T09:14:50.637228Z teams_cli::calling::meeting_media: screen control received source=1278 action=11 reason=0
+2026-12-03T09:14:58.100603Z teams_cli::calling::meeting_media: screen control received source=1278 action=1 reason=0
+2026-12-03T09:14:58.101128Z teams_cli::calling::meeting_media: screen control body={"source":1278,"type":"request"}
+2026-12-03T09:15:14.446083Z teams_cli::calling::meeting_media: screen control sent to=1278 action=3 reason=0
+2026-12-03T09:15:14.572418Z teams_cli::calling::meeting_media: screen control received source=1278 action=5 reason=0
+2026-12-03T09:15:14.573426Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T09:15:14.575461Z ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T09:15:26.593625Z teams_cli::calling::remote_input: remote control allowed node=99 size=(1280.0, 720.0) devices=DeviceType(3)
+2026-12-03T09:15:26.596494Z ost_desktop::backend::presenting: remote control: input before the desktop allowed it dropped stale=1
+2026-12-03T09:17:03.688937Z teams_cli::calling::meeting_media: screen control body={"controller":1278,"inControl":false,"reason":5,"type":"changed"}
+2026-12-03T09:17:03.689612Z teams_cli::calling::meeting_media: screen control body={"sources":[1704],"type":"controllable"}
+2026-12-03T09:17:03.814329Z ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-03T09:17:03.836086Z ost_desktop::backend::presenting: remote control session ended
+2026-12-03T09:38:01.160296Z teams_cli::calling::screencast: screen capture started node=95
+2026-12-03T09:38:01.979415Z ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-03T09:38:01.980574Z teams_cli::calling::meeting_media: screen control body={"sources":[],"type":"controllable"}
+2026-12-03T09:38:02.609106Z teams_cli::calling::meeting_media: screen control received source=1704 action=0 reason=0
+2026-12-03T09:38:02.609840Z teams_cli::calling::meeting_media: screen control sent to=1704 action=9 reason=0
+2026-12-03T09:38:02.610206Z teams_cli::calling::meeting_media: screen control body={"sources":[1704],"type":"controllable"}
+2026-12-03T09:38:02.650139Z teams_cli::calling::meeting_media: screen control received source=2130 action=0 reason=0
+2026-12-03T09:38:02.650862Z teams_cli::calling::meeting_media: screen control sent to=2130 action=9 reason=0
+2026-12-03T09:38:02.651228Z teams_cli::calling::meeting_media: screen control body={"sources":[1704,2130],"type":"controllable"}
+2026-12-03T09:38:02.781450Z teams_cli::calling::meeting_media: screen control received source=2130 action=11 reason=0
+2026-12-03T09:38:15.060762Z teams_cli::calling::meeting_media: screen control received source=2130 action=1 reason=0
+2026-12-03T09:38:15.061313Z teams_cli::calling::meeting_media: screen control body={"source":2130,"type":"request"}
+2026-12-03T09:38:21.442348Z teams_cli::calling::meeting_media: screen control sent to=2130 action=3 reason=0
+2026-12-03T09:38:21.572370Z teams_cli::calling::meeting_media: screen control received source=2130 action=5 reason=0
+2026-12-03T09:38:21.572924Z teams_cli::calling::meeting_media: screen control body={"controller":2130,"inControl":true,"reason":0,"type":"changed"}
+2026-12-03T09:38:21.574323Z ost_desktop::backend::presenting: screen control changed was="" now=controlled reason=0
+2026-12-03T09:38:33.152136Z teams_cli::calling::remote_input: remote control allowed node=215 size=(1920.0, 1080.0) devices=DeviceType(3)
+2026-12-03T09:38:33.152995Z ost_desktop::backend::presenting: remote control: input before the desktop allowed it dropped stale=1

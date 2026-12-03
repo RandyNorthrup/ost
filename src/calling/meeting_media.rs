@@ -678,6 +678,13 @@ async fn run(
                 }
                 Some(DataEvent::Closed) | None => {
                     tracing::info!("MCP data channel closed");
+                    // Give / take control can't go on without the channel:
+                    // the sharer stops taking input, the viewer's Take
+                    // control goes back.
+                    let outs = control.channel_lost();
+                    if !outs.is_empty() {
+                        control_out(&mut session, &sender, outs);
+                    }
                     return;
                 }
             },
@@ -958,5 +965,299 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
             (8160, 1003, 15)
         );
         assert!(video_control_requests(r#"{"callAgentPath":"call/end/"}"#).is_empty());
+    }
+
+    /// Give / take control end to end through two media control planes
+    /// and a local fake media processor (the "peer" that relays the data
+    /// channel, as Teams' does): handshake, request, accept, input, a
+    /// stranger's forged messages and input, take back, input after it,
+    /// give without a request, and the channel dropping mid-control.
+    #[tokio::test]
+    async fn control_cycle_through_a_fake_media_processor() {
+        use super::super::datapacket::{self, Depacketizer};
+        use super::super::mcp::{self, Header, PROCESSOR_ID};
+        use super::super::screen_control::{
+            INPUT_DATA_ID, KeyEvent, Message, PROTOCOL_DATA_ID, action, reason,
+        };
+        use crate::event_hub::Event;
+        use serde_json::{Value, json};
+        use tokio::sync::broadcast::Receiver;
+
+        const SHARER: u32 = 4242;
+        const VIEWER: u32 = 4343;
+        const STRANGER: u32 = 4444;
+
+        /// One participant's end of the fake processor.
+        struct Link {
+            id: u32,
+            out: std::sync::mpsc::Receiver<Vec<u8>>,
+            events: tokio::sync::mpsc::UnboundedSender<DataEvent>,
+        }
+        /// Relay what each sent: syn gets the ack naming them; control
+        /// packets go to their recipient, as the processor does.
+        fn pump(links: &[Link]) {
+            for l in links {
+                while let Ok(p) = l.out.try_recv() {
+                    if let Some((_, msgs)) = mcp::decode(&p) {
+                        if msgs.iter().any(|m| m["type"] == "syn") {
+                            let ack = mcp::encode(
+                                Header {
+                                    seq: 0,
+                                    from: PROCESSOR_ID,
+                                    to: l.id as i32,
+                                },
+                                &json!({"type": "ack"}),
+                            );
+                            let _ = l.events.send(DataEvent::Message(ack));
+                        }
+                        continue;
+                    }
+                    let Some(m) = Depacketizer::new().push(&p) else {
+                        continue;
+                    };
+                    assert_eq!(m.source_id, l.id, "sent as itself");
+                    for to in links.iter().filter(|t| m.recipients.contains(&t.id)) {
+                        let _ = to.events.send(DataEvent::Message(p.clone()));
+                    }
+                }
+            }
+        }
+        /// A packet from someone else in the meeting, straight to `to`.
+        fn forged(from: u32, data_id: u8, payload: &[u8], to: &Link) {
+            let p = datapacket::packetize(data_id, 0, from, &[to.id], payload);
+            let _ = to.events.send(DataEvent::Message(p));
+        }
+        fn body(e: &Event, path: &str) -> Option<Value> {
+            let v: Value = serde_json::from_str(&e.json).ok()?;
+            (v["callAgentPath"] == path).then(|| v["body"].clone())
+        }
+        fn control(e: &Event) -> Option<Value> {
+            body(e, "ost/screenControl/")
+        }
+        fn input(e: &Event) -> Option<Value> {
+            body(e, "ost/controlInput/")
+        }
+        /// Pump until an event matches, keeping everything seen.
+        async fn until(
+            links: &[Link],
+            hub: &mut Receiver<Event>,
+            seen: &mut Vec<Event>,
+            what: &str,
+            want: impl Fn(&Event) -> bool,
+        ) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                pump(links);
+                while let Ok(e) = hub.try_recv() {
+                    let hit = want(&e);
+                    seen.push(e);
+                    if hit {
+                        return;
+                    }
+                }
+                assert!(std::time::Instant::now() < deadline, "never saw: {what}");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+        /// Pump for a while (what should not happen has had its chance).
+        async fn settle(links: &[Link], hub: &mut Receiver<Event>, seen: &mut Vec<Event>) {
+            for _ in 0..40 {
+                pump(links);
+                while let Ok(e) = hub.try_recv() {
+                    seen.push(e);
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+        fn changed(controller: Value, in_control: bool) -> impl Fn(&Event) -> bool {
+            move |e| {
+                control(e).is_some_and(|b| {
+                    b["type"] == "changed"
+                        && b["controller"] == controller
+                        && b["inControl"] == in_control
+                })
+            }
+        }
+        fn ended(controller: Value, why: u8) -> impl Fn(&Event) -> bool {
+            move |e| {
+                control(e).is_some_and(|b| {
+                    b["type"] == "changed"
+                        && b["controller"] == controller
+                        && b["inControl"] == false
+                        && b["reason"] == why
+                })
+            }
+        }
+        fn input_from(source: u32) -> impl Fn(&Event) -> bool {
+            move |e| input(e).is_some_and(|b| b["source"] == source)
+        }
+        fn key(code: u8, up: bool) -> Vec<u8> {
+            KeyEvent {
+                code,
+                up,
+                repeat: false,
+            }
+            .encode()
+        }
+
+        clear_control_role();
+        let mut hub = crate::event_hub::subscribe();
+        let mut seen = Vec::new();
+        let start = || {
+            let (tx, out) = std::sync::mpsc::channel();
+            let (events, erx) = tokio::sync::mpsc::unbounded_channel();
+            let v = MeetingVideo::start(
+                Vec::new(),
+                None,
+                DataSender::for_test(tx),
+                erx,
+                Box::new(|_, _| {}),
+            );
+            (v, out, events)
+        };
+        let (sharer, out, events) = start();
+        let sharer_link = Link {
+            id: SHARER,
+            out,
+            events,
+        };
+        let (viewer, out, events) = start();
+        let viewer_link = Link {
+            id: VIEWER,
+            out,
+            events,
+        };
+        let links = [sharer_link, viewer_link];
+        let (sharer_link, viewer_link) = (&links[0], &links[1]);
+        for l in &links {
+            l.events.send(DataEvent::Open).unwrap();
+        }
+        // Both sessions up (the processor named them) before the roles.
+        for _ in 0..400 {
+            pump(&links);
+            if sharer.source_id() == Some(SHARER) && viewer.source_id() == Some(VIEWER) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            (sharer.source_id(), viewer.source_id()),
+            (Some(SHARER), Some(VIEWER))
+        );
+
+        // The handshake: the sharer lists the viewer, the viewer may ask.
+        sharer.screen_control(ControlCommand::Sharing {
+            on: true,
+            enabled: true,
+        });
+        viewer.screen_control(ControlCommand::Viewing(Some(SHARER)));
+        until(&links, &mut hub, &mut seen, "controllable", |e| {
+            control(e)
+                .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))
+        })
+        .await;
+        until(&links, &mut hub, &mut seen, "capable", |e| {
+            control(e).is_some_and(|b| b["type"] == "capable" && b["capable"] == true)
+        })
+        .await;
+
+        // Request, the sharer's card, Give control (accept), the Ack.
+        viewer.screen_control(ControlCommand::Request);
+        until(&links, &mut hub, &mut seen, "request", |e| {
+            control(e).is_some_and(|b| b["type"] == "request" && b["source"] == VIEWER)
+        })
+        .await;
+        sharer.screen_control(ControlCommand::Accept);
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "viewer controls",
+            changed(Value::Null, true),
+        )
+        .await;
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "sharer controlled",
+            changed(json!(VIEWER), true),
+        )
+        .await;
+
+        // The viewer's input reaches the sharer's injector.
+        viewer.screen_control(ControlCommand::Input(key(b'A', false)));
+        until(&links, &mut hub, &mut seen, "key down", |e| {
+            input(e).is_some_and(|b| b["source"] == VIEWER && b["bytes"] == json!([0, 1, 65]))
+        })
+        .await;
+
+        // A stranger can't end the viewer's control or type on the
+        // sharer's screen.
+        for a in [action::TERMINATE, action::TERMINATE_NO_ACK] {
+            let m = Message::new(a, reason::SHARER_TERMINATED).encode();
+            forged(STRANGER, PROTOCOL_DATA_ID, &m, viewer_link);
+        }
+        forged(STRANGER, INPUT_DATA_ID, &key(b'Z', false), sharer_link);
+        viewer.screen_control(ControlCommand::Input(key(b'A', true)));
+        until(&links, &mut hub, &mut seen, "key up", |e| {
+            input(e).is_some_and(|b| b["source"] == VIEWER && b["bytes"] == json!([0, 17, 65]))
+        })
+        .await;
+        assert!(!seen.iter().any(input_from(STRANGER)), "a stranger's input");
+        assert!(
+            !seen.iter().any(changed(Value::Null, false)),
+            "a stranger ended the viewer's control"
+        );
+
+        // Take back: both sides out; later input goes nowhere, whether the
+        // viewer sends it or it arrives anyway.
+        sharer.screen_control(ControlCommand::Terminate);
+        let taken = ended(Value::Null, reason::SHARER_TERMINATED);
+        until(&links, &mut hub, &mut seen, "taken back", taken).await;
+        assert!(seen.iter().any(changed(json!(VIEWER), false)));
+        let before = seen.len();
+        viewer.screen_control(ControlCommand::Input(key(b'B', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'B', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input after take back"
+        );
+
+        // The sharer gives control without a request; a stranger can't
+        // end it from the sharer's side either.
+        sharer.screen_control(ControlCommand::Give(VIEWER));
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "given",
+            changed(Value::Null, true),
+        )
+        .await;
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "sharer given",
+            changed(json!(VIEWER), true),
+        )
+        .await;
+        let m = Message::new(action::TERMINATE, reason::VIEWER_TERMINATED).encode();
+        forged(STRANGER, PROTOCOL_DATA_ID, &m, sharer_link);
+        let before = seen.len();
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(!seen[before..].iter().any(changed(json!(VIEWER), false)));
+
+        // The channel drops mid-control: the sharer stops taking input
+        // (its injector ends), the viewer's control ends.
+        sharer_link.events.send(DataEvent::Closed).unwrap();
+        viewer_link.events.send(DataEvent::Closed).unwrap();
+        let lost = ended(json!(VIEWER), reason::DATA_CHANNEL_ERROR);
+        until(&links, &mut hub, &mut seen, "sharer: channel lost", lost).await;
+        let lost = ended(Value::Null, reason::DATA_CHANNEL_ERROR);
+        until(&links, &mut hub, &mut seen, "viewer: channel lost", lost).await;
+        clear_control_role();
     }
 }

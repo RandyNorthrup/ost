@@ -1,0 +1,43 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W9: the controller holds Shift+K; the Windows user takes back (or a key press of the Windows user takes it back) mid-hold.
+
+## OST controller: after Take back (Terminate 5 at 07:10:02 in the controller's log) Shift and K stay held
+07:10:03.060 MOUSE LDOWN 672,30 injected
+07:10:03.062 DEACTIVATED fg='OST TEST 469 remote control certification | Secure Coast Network Solutions | ost-test2@scnetsolutions.com | Microsoft Teams | Pinned window'
+07:10:03.081 HELD [0x01 0x4B 0xA0]
+07:10:03.117 MOUSE LUP 672,30 injected
+07:10:03.148 HELD [0x4B 0xA0]
+07:10:44.827 KEY UP vk=0x4B scan=0x25 injected
+07:10:44.867 HELD [0xA0]
+07:10:44.868 KEY UP vk=0xA0 scan=0x2A injected
+07:10:44.929 HELD []
+
+## Teams controller: K stays held after the take back too
+07:58:24.763 KEY DOWN vk=0xA4 scan=0x00 injected alt
+07:58:24.765 KEY UP vk=0xA4 scan=0x00 injected
+07:58:24.778 DEACTIVATED fg='Meeting compact view | OST TEST 469 remote control certification | Secure Coast Network Solutions | ost-test2@scnetsolutions.com | Microsoft Teams'
+07:58:25.158 KEY DOWN vk=0xA2 scan=0x1D injected
+07:58:25.173 HELD [0x4B 0xA0 0xA2]
+07:58:25.201 KEY DOWN vk=0xA0 scan=0x2A injected
+07:58:25.247 KEY DOWN vk=0x20 scan=0x39 injected
+07:58:25.265 HELD [0x20 0x4B 0xA0 0xA2]
+07:58:25.340 KEY UP vk=0x20 scan=0x39 injected
+07:58:25.363 HELD [0x4B 0xA0 0xA2]
+07:58:25.387 KEY UP vk=0xA0 scan=0x2A injected
+07:58:25.393 HELD [0x4B 0xA2]
+07:58:25.435 KEY UP vk=0xA2 scan=0x1D injected
+07:58:25.452 HELD [0x4B]
+07:58:35.755 MOUSE LDOWN 681,27 injected
+07:58:35.786 HELD [0x01 0x4B]
+07:58:35.801 MOUSE LUP 681,27 injected
+07:58:35.821 HELD [0x4B]
+
+## Focus loss on the OST controller: Teams' four modifiers and the held K are let go
+07:02:08.404 KEY UP vk=0xA2 scan=0x1D injected
+07:02:08.420 KEY UP vk=0xA0 scan=0x2A injected
+07:02:08.442 KEY UP vk=0xA4 scan=0x38 injected
+07:02:08.463 KEY UP vk=0x5B scan=0x5B injected
+07:02:08.473 HELD [0x4B]
+07:02:08.485 KEY UP vk=0x4B scan=0x25 injected
+07:02:08.534 HELD []

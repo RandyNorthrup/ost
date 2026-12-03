@@ -1,0 +1,145 @@
+RC PROBE log on the Windows sharer (testpc2, Teams desktop 26304.1216.5450.4710),
+sharer clock (UTC). 'injected' = played by Teams' injector for the controller.
+W8: double-click, right-click, drag-select (100 px drag on a text line), wheel 3 down 3 up, then a tilt wheel right and left.
+
+## OST controller (second run on a fresh probe)
+07:32:16.858 MOUSE LDOWN 273,305 injected
+07:32:16.865 HELD [0x01]
+07:32:16.896 MOUSE LUP 273,305 injected
+07:32:16.927 HELD []
+07:32:17.020 MOUSE LDOWN 273,305 injected
+07:32:17.031 MOUSE LUP 273,305 injected
+07:32:17.034 DOUBLECLICK sel='gamma '
+07:32:17.034 SELECTION len=6 'gamma '
+07:32:17.051 SEL start=362 len=6 'gamma '
+07:32:18.010 MOUSE RDOWN 419,323 injected
+07:32:18.051 HELD [0x02]
+07:32:18.151 MOUSE RUP 419,323 injected
+07:32:18.176 HELD []
+07:32:19.113 KEY DOWN vk=0x1B scan=0x01 injected
+07:32:19.118 SELECTION len=6 'gamma '
+07:32:19.121 HELD [0x1B]
+07:32:19.150 KEY UP vk=0x1B scan=0x01 injected
+07:32:19.183 HELD []
+07:32:19.870 MOUSE LDOWN 115,342 injected
+07:32:19.931 SCROLL firstchar=84 line=1
+07:32:19.931 HELD [0x01]
+07:32:19.994 SEL start=861 len=520 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:19.994 SCROLL firstchar=602 line=3
+07:32:20.057 SEL start=861 len=1040 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.058 SCROLL firstchar=1120 line=5
+07:32:20.113 SEL start=861 len=2083 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.113 SCROLL firstchar=2156 line=9
+07:32:20.181 SEL start=861 len=2605 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.181 SCROLL firstchar=2675 line=11
+07:32:20.248 SEL start=861 len=3649 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.248 SCROLL firstchar=3715 line=15
+07:32:20.303 SEL start=861 len=3912 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.303 SCROLL firstchar=3975 line=16
+07:32:20.368 SEL start=861 len=4694 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.369 SCROLL firstchar=4755 line=19
+07:32:20.429 SEL start=861 len=5738 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.430 SCROLL firstchar=5795 line=23
+07:32:20.490 SEL start=861 len=6260 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.490 SCROLL firstchar=6315 line=25
+07:32:20.558 SEL start=861 len=6783 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.559 SCROLL firstchar=6835 line=27
+07:32:20.619 SEL start=861 len=7305 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.621 SCROLL firstchar=7355 line=29
+07:32:20.683 SEL start=861 len=8089 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.683 SCROLL firstchar=8135 line=32
+07:32:20.744 SEL start=861 len=8871 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.744 SCROLL firstchar=8915 line=35
+07:32:20.807 SEL start=861 len=9394 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.807 SCROLL firstchar=9435 line=37
+07:32:20.869 SEL start=861 len=10438 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.869 SCROLL firstchar=10475 line=41
+07:32:20.927 SEL start=861 len=10960 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.927 SCROLL firstchar=10995 line=43
+07:32:20.992 SEL start=861 len=11482 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:20.992 SCROLL firstchar=11515 line=45
+07:32:21.054 SEL start=861 len=12527 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:21.055 SCROLL firstchar=12555 line=49
+07:32:21.116 SEL start=861 len=13049 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:21.116 SCROLL firstchar=13075 line=51
+07:32:21.266 MOUSE LUP 556,342 injected
+07:32:21.270 SELECTION len=13049 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:32:21.302 HELD []
+07:32:22.763 MOUSE WHEEL -120 556,315 injected
+07:32:22.804 SCROLL firstchar=13855 line=54
+07:32:23.115 MOUSE WHEEL -120 556,315 injected
+07:32:23.176 SCROLL firstchar=14635 line=57
+07:32:23.970 MOUSE WHEEL 120 556,315 injected
+07:32:23.998 SCROLL firstchar=13855 line=54
+07:32:24.334 MOUSE WHEEL 120 556,315 injected
+07:32:24.369 SCROLL firstchar=13075 line=51
+
+## OST controller, drag again in the middle of the box
+07:33:19.701 MOUSE LDOWN 418,641 injected
+07:33:19.754 HELD [0x01]
+07:33:19.843 MOUSE LUP 418,641 injected
+07:33:19.879 HELD []
+07:33:20.590 MOUSE LDOWN 115,323 injected
+07:33:20.642 HELD [0x01]
+07:33:20.702 SEL start=13335 len=2 'li'
+07:33:20.765 SEL start=13335 len=7 'line 52'
+07:33:20.814 SEL start=13335 len=9 'line 52 a'
+07:33:20.886 SEL start=13335 len=11 'line 52 alp'
+07:33:20.948 SEL start=13335 len=13 'line 52 alpha'
+07:33:21.009 SEL start=13335 len=18 'line 52 alpha beta'
+07:33:21.073 SEL start=13335 len=20 'line 52 alpha beta g'
+07:33:21.128 SEL start=13335 len=24 'line 52 alpha beta gamma'
+07:33:21.194 SEL start=13335 len=26 'line 52 alpha beta gamma d'
+07:33:21.261 SEL start=13335 len=29 'line 52 alpha beta gamma delt'
+07:33:21.321 SEL start=13335 len=31 'line 52 alpha beta gamma delta '
+07:33:21.378 SEL start=13335 len=35 'line 52 alpha beta gamma delta epsi'
+07:33:21.447 SEL start=13335 len=37 'line 52 alpha beta gamma delta epsilo'
+07:33:21.509 SEL start=13335 len=40 'line 52 alpha beta gamma delta epsilon z'
+07:33:21.571 SEL start=13335 len=44 'line 52 alpha beta gamma delta epsilon zeta '
+07:33:21.634 SEL start=13335 len=46 'line 52 alpha beta gamma delta epsilon zeta et'
+07:33:21.695 SEL start=13335 len=48 'line 52 alpha beta gamma delta epsilon zeta eta '
+07:33:21.756 SEL start=13335 len=53 'line 52 alpha beta gamma delta epsilon zeta eta theta'
+07:33:21.819 SEL start=13335 len=55 'line 52 alpha beta gamma delta epsilon zeta eta theta i'
+07:33:21.971 MOUSE LUP 556,323 injected
+07:33:21.974 SELECTION len=55 'line 52 alpha beta gamma delta epsilon zeta eta theta i'
+
+## Teams controller
+07:45:29.277 MOUSE MOVE 274,305 injected
+07:45:29.279 MOUSE LDOWN 274,305 injected
+07:45:29.294 MOUSE LUP 274,305 injected
+07:45:29.667 MOUSE LDOWN 274,305 injected
+07:45:29.673 MOUSE LUP 274,305 injected
+07:45:30.350 MOUSE MOVE 421,323 injected
+07:45:30.433 MOUSE RDOWN 421,323 injected
+07:45:30.453 HELD [0x02]
+07:45:30.572 MOUSE RUP 421,323 injected
+07:45:30.578 HELD []
+07:45:31.545 KEY DOWN vk=0x1B scan=0x01 injected
+07:45:31.579 ACTIVATED
+07:45:31.594 KEY UP vk=0x1B scan=0x01 injected
+07:45:32.364 MOUSE MOVE 116,341 injected
+07:45:32.369 MOUSE LDOWN 116,341 injected
+07:45:32.396 SCROLL firstchar=84 line=1
+07:45:32.397 HELD [0x01]
+07:45:32.433 MOUSE MOVE 133,341 injected
+07:45:32.461 SEL start=861 len=520 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:45:32.461 SCROLL firstchar=602 line=3
+07:45:34.536 MOUSE MOVE 555,316 injected
+07:45:34.558 SEL start=861 len=314 'line 04 alpha beta gamma delta epsilon zeta eta theta iota k...'
+07:45:34.825 MOUSE WHEEL -120 555,316 injected
+07:45:34.853 SCROLL firstchar=1379 line=6
+07:45:35.653 SCROLL firstchar=2156 line=9
+07:45:35.822 MOUSE WHEEL -120 555,316 injected
+07:45:35.849 SCROLL firstchar=2935 line=12
+07:45:36.054 MOUSE WHEEL 120 555,316 injected
+07:45:36.068 SCROLL firstchar=2156 line=9
+07:45:36.429 MOUSE WHEEL 120 555,316 injected
+07:45:36.439 SCROLL firstchar=1379 line=6
+07:45:36.817 MOUSE WHEEL 120 555,316 injected
+07:45:36.844 SCROLL firstchar=602 line=3
+07:45:37.528 MOUSE WHEEL 120 555,316 injected
+07:45:37.572 SCROLL firstchar=0 line=0
+07:45:37.975 MOUSE WHEEL 120 555,316 injected
+07:45:38.682 SEL start=398 len=463 'ota kappa lambda mu nu xi omicron pi rho sigma tau upsilon p...'
+07:45:38.691 MOUSE MOVE 421,288 injected
+07:45:38.693 MOUSE LDOWN 421,288 injected
