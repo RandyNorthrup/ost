@@ -56,6 +56,7 @@ pub mod meeting_media;
 pub mod meeting_notes;
 pub mod meeting_options;
 pub mod meeting_timer;
+pub mod mic_queue;
 pub mod much;
 pub mod muted_speech;
 pub mod network_quality;

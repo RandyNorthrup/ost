@@ -505,6 +505,45 @@ pub fn resample(samples: &[i16], src_rate: u32, dst_rate: u32) -> Vec<i16> {
     out
 }
 
+/// How far ahead of the speaker paced audio is queued: under the 200 ms
+/// the playback keeps (it drops anything older).
+pub(crate) const PACER_LEAD: std::time::Duration = std::time::Duration::from_millis(80);
+
+/// Paces 20 ms frames to real time: [`Pacer::frame`] waits until another
+/// frame may be queued without getting more than [`PACER_LEAD`] ahead.
+/// For anything that writes a sound to [`AudioPlayback`] faster than it
+/// plays (a test sound, a chime), which would otherwise lose all but its
+/// last 200 ms.
+pub(crate) struct Pacer {
+    start: std::time::Instant,
+    sent: u32,
+}
+
+impl Pacer {
+    pub(crate) fn new() -> Self {
+        Pacer {
+            start: std::time::Instant::now(),
+            sent: 0,
+        }
+    }
+
+    /// When the audio queued so far will have played.
+    pub(crate) fn queued_until(&self) -> std::time::Instant {
+        self.start + std::time::Duration::from_millis(20) * self.sent
+    }
+
+    /// Wait until one more frame may be queued.
+    pub(crate) fn frame(&mut self) {
+        let ahead = self
+            .queued_until()
+            .saturating_duration_since(std::time::Instant::now());
+        if ahead > PACER_LEAD {
+            thread::sleep(ahead - PACER_LEAD);
+        }
+        self.sent += 1;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // AudioCapture
 // ---------------------------------------------------------------------------
@@ -763,6 +802,8 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
     let mut dump = crate::dev_env("OST_DUMP_MIC").and_then(|p| std::fs::File::create(p).ok());
     tracing::info!(channels = config.channels, rate = device_rate, buffer = ?config.buffer_size, "audio capture config");
     let mut logged = 0u32;
+    // Callbacks seen (the first few may carry a prefill, not a period).
+    let mut callbacks = 0u32;
     let mut acc = Vec::<i16>::with_capacity(frame_device_samples * 2);
     let stream = match device.build_input_stream(
         config,
@@ -781,7 +822,9 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
                     (f.iter().map(|&x| i32::from(x)).sum::<i32>() / channels as i32) as i16
                 }));
             }
+            let mut burst = 0usize;
             while acc.len() >= frame_device_samples {
+                burst += 1;
                 let chunk: Vec<i16> = acc.drain(..frame_device_samples).collect();
                 let peak = chunk
                     .iter()
@@ -840,6 +883,12 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
                 MIC_OUT_PEAK
                     .fetch_max(out_peak * 100 / 32768, std::sync::atomic::Ordering::Relaxed);
                 let _ = frame_tx.try_send(frame);
+            }
+            // The device's period in frames: the call's queue keeps that
+            // many (super::mic_queue).
+            callbacks = callbacks.saturating_add(1);
+            if callbacks > 25 && burst > 0 {
+                super::mic_queue::note_device_burst(burst);
             }
         },
         move |err| {
@@ -1106,6 +1155,19 @@ fn rms_level(samples: &[i16]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paces_frames_to_real_time() {
+        use std::time::Duration;
+        // 25 frames (500 ms) take at least 500 ms less the lead.
+        let t = std::time::Instant::now();
+        let mut p = Pacer::new();
+        for _ in 0..25 {
+            p.frame();
+        }
+        assert!(t.elapsed() >= Duration::from_millis(500) - PACER_LEAD - Duration::from_millis(20));
+        assert!(p.queued_until() >= t + Duration::from_millis(500));
+    }
 
     #[test]
     fn stream_resampler_keeps_duration_across_blocks() {

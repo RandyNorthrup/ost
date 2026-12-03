@@ -178,6 +178,33 @@ impl Spatializer {
     /// interleaved left/right.
     pub fn process(&mut self, mono: &[i16], azimuth: Option<f32>) -> Vec<[i16; 2]> {
         let target = azimuth.unwrap_or(0.0).clamp(-1.0, 1.0);
+        // Centred and staying there (spatial audio off, or a voice in the
+        // middle): both ears hear the input as it is (unit gains, no
+        // delay), so skip the per-sample math and keep the history only.
+        if target == 0.0 && self.azimuth == 0.0 {
+            self.remember(mono);
+            return mono.iter().map(|&s| [s, s]).collect();
+        }
+        self.place(mono, target)
+    }
+
+    /// Keep the last samples for the far ear's delay, as `place` does.
+    fn remember(&mut self, mono: &[i16]) {
+        let hist = self.history.len();
+        if mono.len() >= hist {
+            for (h, &s) in self.history.iter_mut().zip(&mono[mono.len() - hist..]) {
+                *h = f32::from(s);
+            }
+        } else {
+            self.history.copy_within(mono.len().., 0);
+            for (h, &s) in self.history[hist - mono.len()..].iter_mut().zip(mono) {
+                *h = f32::from(s);
+            }
+        }
+    }
+
+    /// The full path: gliding from the current azimuth to `target`.
+    fn place(&mut self, mono: &[i16], target: f32) -> Vec<[i16; 2]> {
         let start = self.azimuth;
         let n = mono.len().max(1);
         let hist = self.history.len();
@@ -251,6 +278,48 @@ mod tests {
                 - energy(&tone(960).iter().map(|&x| [x, x]).collect::<Vec<_>>(), 0))
             .abs()
                 < 1.0
+        );
+    }
+
+    /// Centred audio takes the fast path, which gives exactly what the
+    /// full path does (the input on both ears) and keeps the same history,
+    /// so a glide away from the centre afterwards is unchanged too.
+    #[test]
+    fn centred_fast_path_matches_the_full_path() {
+        let mut seed = 0x2545_f491u32;
+        let mut noise = |n: usize| -> Vec<i16> {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    seed as i16
+                })
+                .collect()
+        };
+        let mut fast = Spatializer::new(48_000);
+        let mut full = Spatializer::new(48_000);
+        // Frames longer and shorter than the history, and the extremes.
+        let mut frames = vec![vec![i16::MIN, i16::MAX, 0, -1, 1], noise(960), noise(7)];
+        frames.extend((0..5).map(|_| noise(960)));
+        for f in &frames {
+            let a = fast.process(f, None);
+            assert_eq!(a, f.iter().map(|&s| [s, s]).collect::<Vec<_>>());
+            assert_eq!(a, full.place(f, 0.0));
+            assert_eq!(fast.history, full.history);
+        }
+        // Then a glide to the left: the same from either.
+        for _ in 0..3 {
+            let f = noise(960);
+            assert_eq!(fast.process(&f, Some(-0.7)), full.place(&f, -0.7));
+        }
+        // And back to the centre: the glide runs the full path once.
+        let f = noise(960);
+        assert_eq!(fast.process(&f, None), full.place(&f, 0.0));
+        let f = noise(960);
+        assert_eq!(
+            fast.process(&f, None),
+            f.iter().map(|&s| [s, s]).collect::<Vec<_>>()
         );
     }
 

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use super::audio::{AudioCapture, AudioPlayback};
+use super::audio::{AudioCapture, AudioPlayback, Pacer};
 
 /// Teams' test sound on its public CDN.
 pub const TONE_URL: &str =
@@ -63,41 +63,6 @@ pub fn parse_wav(bytes: &[u8]) -> Option<Vec<[i16; 2]>> {
         at += 8 + len + (len & 1);
     }
     None
-}
-
-/// How far ahead of the speaker the steps queue audio: under the 200 ms
-/// the playback keeps (it drops anything older).
-const LEAD: Duration = Duration::from_millis(80);
-
-/// Paces 20 ms frames to real time: [`Pacer::frame`] waits until another
-/// frame may be queued without getting more than [`LEAD`] ahead.
-struct Pacer {
-    start: std::time::Instant,
-    sent: u32,
-}
-
-impl Pacer {
-    fn new() -> Self {
-        Pacer {
-            start: std::time::Instant::now(),
-            sent: 0,
-        }
-    }
-
-    /// When the audio queued so far will have played.
-    fn queued_until(&self) -> std::time::Instant {
-        self.start + Duration::from_millis(20) * self.sent
-    }
-
-    fn frame(&mut self) {
-        let ahead = self
-            .queued_until()
-            .saturating_duration_since(std::time::Instant::now());
-        if ahead > LEAD {
-            thread::sleep(ahead - LEAD);
-        }
-        self.sent += 1;
-    }
 }
 
 /// A running step; dropping it stops it.
@@ -325,18 +290,6 @@ mod tests {
         let take = take.expect("played back after the pause");
         assert_eq!(take.len(), PREROLL_FRAMES + 20 + PAUSE_FRAMES);
         assert_eq!(g.state(), Monitor::Listening);
-    }
-
-    #[test]
-    fn paces_frames_to_real_time() {
-        // 25 frames (500 ms) take at least 500 ms less the lead.
-        let t = std::time::Instant::now();
-        let mut p = Pacer::new();
-        for _ in 0..25 {
-            p.frame();
-        }
-        assert!(t.elapsed() >= Duration::from_millis(500) - LEAD - Duration::from_millis(20));
-        assert!(p.queued_until() >= t + Duration::from_millis(500));
     }
 
     #[test]

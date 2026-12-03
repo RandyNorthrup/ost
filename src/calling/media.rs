@@ -326,6 +326,8 @@ async fn send_loop(
     let mut interval = time::interval(Duration::from_millis(rtp::PACKET_INTERVAL_MS));
 
     let has_mic = mic_rx.is_some();
+    // Only fresh frames (super::mic_queue).
+    let mut mic = mic_rx.map(super::mic_queue::MicQueue::new);
     tracing::info!(
         "Media send loop started (SSRC: {:#010x}, mic: {})",
         ssrc,
@@ -336,11 +338,11 @@ async fn send_loop(
         interval.tick().await;
 
         // Try to get a frame from the microphone; fall back to silence.
-        let payload = if let Some(ref rx) = mic_rx {
-            match rx.try_recv() {
+        let payload = if let Some(q) = mic.as_mut() {
+            match q.next() {
                 // Muted: drain the frame so capture doesn't back up, send silence.
-                Ok(_) if muted.load(Ordering::Relaxed) => rtp::silence_payload(),
-                Ok(samples) => {
+                Some(_) if muted.load(Ordering::Relaxed) => rtp::silence_payload(),
+                Some(samples) => {
                     let mut encoded = Vec::with_capacity(samples.len());
                     for &s in &samples {
                         encoded.push(rtp::linear_to_ulaw(s));
@@ -349,7 +351,7 @@ async fn send_loop(
                     encoded.resize(rtp::SAMPLES_PER_PACKET, 0xFF);
                     encoded
                 }
-                Err(_) => rtp::silence_payload(),
+                None => rtp::silence_payload(),
             }
         } else {
             rtp::silence_payload()

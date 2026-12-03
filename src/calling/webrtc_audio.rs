@@ -2863,6 +2863,9 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut video_meta = std::collections::HashMap::<u32, (u32, String)>::new();
     #[cfg(feature = "video")]
     let mut video_meta_lines = 0u32;
+    // Read once per call, not per video packet.
+    #[cfg(feature = "video")]
+    let video_meta_on = std::env::var_os("OST_VIDEO_META").is_some();
     let mut spatializer = super::spatial::Spatializer::new(super::audio_codec::CALL_RATE);
     let mut much = super::much::MuchMixer::new(super::audio_codec::CALL_RATE);
     let pt = ctx.much_pt.load(Ordering::Relaxed);
@@ -3057,7 +3060,7 @@ async fn recv_loop(ctx: RecvCtx) {
                     // OST_VIDEO_META=1: each video stream's header extensions
                     // and NAL types (SEI/PACSI bytes, never the picture) when
                     // they change (protocol research).
-                    if std::env::var_os("OST_VIDEO_META").is_some() && video_meta_lines < 3000 {
+                    if video_meta_on && video_meta_lines < 3000 {
                         let meta = rtp::h264_metadata(&plain);
                         let shape: String = meta
                             .split(' ')
@@ -3335,6 +3338,9 @@ async fn forward_video(
 }
 
 async fn send_loop(mut ctx: SendCtx) {
+    // Only fresh microphone frames: what the mic heard while the call
+    // connected is dropped, and at most a few frames wait (mic_queue).
+    let mut mic = ctx.mic_rx.take().map(super::mic_queue::MicQueue::new);
     let r = random_u64();
     let (mut seq, mut ts) = (r as u16, (r >> 16) as u32);
     let mut tick = tokio::time::interval(Duration::from_millis(rtp::PACKET_INTERVAL_MS));
@@ -3351,7 +3357,7 @@ async fn send_loop(mut ctx: SendCtx) {
     );
     loop {
         tick.tick().await;
-        let frame = ctx.mic_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        let frame = mic.as_mut().and_then(|q| q.next());
         if tone.is_none()
             && let Some((_, rx)) = ctx.dtmf.as_mut()
             && let Ok(event) = rx.try_recv()
@@ -3448,6 +3454,20 @@ async fn send_loop(mut ctx: SendCtx) {
                 .and_then(|c| c.protect_rtcp(&sr).ok());
             if let Some(p) = protected {
                 let _ = ctx.socket.send_to(&p, to).await;
+            }
+        }
+        if seq % 250 == 0
+            && let Some(q) = mic.as_mut()
+        {
+            let r = q.take_report();
+            if r.dropped > 0 {
+                tracing::info!(
+                    peak = r.peak,
+                    dropped = r.dropped,
+                    "microphone queue cut to the newest frames"
+                );
+            } else {
+                tracing::debug!(peak = r.peak, waiting = q.waiting(), "microphone queue");
             }
         }
         seq = seq.wrapping_add(1);

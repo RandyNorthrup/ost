@@ -21,23 +21,21 @@ const CHANNEL_RELIABLE: u8 = 0x00;
 /// The most SCTP user data we hand DTLS in one record; leaves room for
 /// DTLS, UDP/IP and TURN headers under a 1280-byte path MTU.
 const SCTP_MTU: u32 = 1200;
+/// The receive buffer: as large as any UDP datagram.
+const RECV_BUF: usize = 65536;
 
 /// What carries the SCTP packets: one DTLS application-data record each.
 pub trait Datagrams {
-    /// The next record's payload, waiting a little; `Ok(None)` when none
-    /// came; an error once the session is gone.
-    fn recv(&mut self) -> std::io::Result<Option<Vec<u8>>>;
+    /// The next record's payload into `buf` (its length), waiting a
+    /// little; `Ok(None)` when none came; an error once the session is gone.
+    fn recv(&mut self, buf: &mut [u8]) -> std::io::Result<Option<usize>>;
     fn send(&mut self, packet: &[u8]) -> std::io::Result<()>;
 }
 
 impl<S: std::io::Read + std::io::Write> Datagrams for openssl::ssl::SslStream<S> {
-    fn recv(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        let mut buf = vec![0u8; 65536];
-        match self.ssl_read(&mut buf) {
-            Ok(n) => {
-                buf.truncate(n);
-                Ok(Some(buf))
-            }
+    fn recv(&mut self, buf: &mut [u8]) -> std::io::Result<Option<usize>> {
+        match self.ssl_read(buf) {
+            Ok(n) => Ok(Some(n)),
             Err(e) if e.code() == openssl::ssl::ErrorCode::WANT_READ => Ok(None),
             Err(e) if e.code() == openssl::ssl::ErrorCode::ZERO_RETURN => Err(std::io::Error::new(
                 std::io::ErrorKind::ConnectionAborted,
@@ -145,11 +143,15 @@ fn run<T: Datagrams>(
     assocs.insert(ours, assoc);
     let mut active: Option<AssociationHandle> = None;
     let mut pending: Vec<Vec<u8>> = Vec::new();
+    // One buffer for every record (a DTLS record is at most 16 KiB of
+    // plaintext; room for any datagram), not a fresh one per read.
+    let mut buf = vec![0u8; RECV_BUF];
 
     loop {
         // In: one DTLS record (waits briefly when there's none).
-        if let Some(packet) = transport.recv()? {
-            match endpoint.handle(Instant::now(), remote, None, None, Bytes::from(packet)) {
+        if let Some(n) = transport.recv(&mut buf)? {
+            let packet = Bytes::copy_from_slice(&buf[..n.min(buf.len())]);
+            match endpoint.handle(Instant::now(), remote, None, None, packet) {
                 Some((h, DatagramEvent::NewAssociation(a))) => {
                     tracing::debug!("Data channel {label:?}: the peer opened an association");
                     assocs.insert(h, a);
@@ -300,9 +302,13 @@ mod tests {
     }
 
     impl Datagrams for Pipe {
-        fn recv(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+        fn recv(&mut self, buf: &mut [u8]) -> std::io::Result<Option<usize>> {
             match self.rx.recv_timeout(Duration::from_millis(5)) {
-                Ok(p) => Ok(Some(p)),
+                Ok(p) => {
+                    let n = p.len().min(buf.len());
+                    buf[..n].copy_from_slice(&p[..n]);
+                    Ok(Some(n))
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(None),
                 Err(_) => Err(std::io::ErrorKind::BrokenPipe.into()),
             }
@@ -342,9 +348,11 @@ mod tests {
             );
             let mut assoc: Option<(AssociationHandle, sctp_proto::Association)> = None;
             let deadline = Instant::now() + Duration::from_secs(10);
+            let mut buf = vec![0u8; RECV_BUF];
             while Instant::now() < deadline {
-                if let Ok(Some(p)) = theirs.recv() {
-                    match ep.handle(Instant::now(), remote, None, None, Bytes::from(p)) {
+                if let Ok(Some(n)) = theirs.recv(&mut buf) {
+                    let p = Bytes::copy_from_slice(&buf[..n]);
+                    match ep.handle(Instant::now(), remote, None, None, p) {
                         Some((h, DatagramEvent::NewAssociation(a))) => assoc = Some((h, a)),
                         Some((_, DatagramEvent::AssociationEvent(ev))) => {
                             if let Some((_, a)) = assoc.as_mut() {

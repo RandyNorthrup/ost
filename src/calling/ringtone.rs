@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::audio::AudioPlayback;
+use super::audio::{AudioPlayback, Pacer};
 
 /// Sample rate of the playback frames.
 const RATE: f32 = 8000.0;
@@ -49,13 +49,18 @@ impl Ringtone {
         if main.is_none() && second.is_none() {
             return None;
         }
+        let cycle = Arc::new(ring_cycle());
         for (playback, tx) in [main, second].into_iter().flatten() {
             let flag = stop.clone();
+            let cycle = cycle.clone();
             std::thread::spawn(move || {
                 let _playback = playback;
+                // In real time: the playback keeps only its last 200 ms.
+                let mut pace = Pacer::new();
                 while !flag.load(Ordering::Relaxed) {
-                    for frame in ring_cycle() {
-                        if flag.load(Ordering::Relaxed) || tx.send(frame).is_err() {
+                    for frame in cycle.iter() {
+                        pace.frame();
+                        if flag.load(Ordering::Relaxed) || tx.send(frame.clone()).is_err() {
                             return;
                         }
                     }
@@ -81,7 +86,11 @@ pub fn chime() {
     };
     std::thread::spawn(move || {
         let _playback = playback;
+        // In real time: queued all at once, the playback would keep only
+        // the last 200 ms (the silent tail).
+        let mut pace = Pacer::new();
         for frame in pattern_frames(&CHIME_MS) {
+            pace.frame();
             if tx.send(frame).is_err() {
                 return;
             }
