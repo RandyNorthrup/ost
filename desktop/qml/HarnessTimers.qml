@@ -4954,9 +4954,9 @@ QtObject {
                 conversation.openPostView(post.id); break
             }
             case 5: { view = conversation.postViewForTest(); log("view", !!view); if (!view) { Qt.quit(); return } view.composeForTest().attachRequested(view.composeForTest().attachButton()); break }
-            case 7: { const m = view.cloudAttachForTest().menu; log("menu", m.stateForTest()); cap("menu"); break }
-            case 8: { const ca = view.cloudAttachForTest(); ca.closeMenu(); ca.picker.entry = "home"; ca.picker.open(); break }
-            case 10: { const p = view.cloudAttachForTest().picker; log("picker", p.stateForTest()); cap("picker"); p.close(); break }
+            case 7: { const m = view.cloudAttachForTest().attachMenuNow(); log("menu", m.stateForTest()); cap("menu"); break }
+            case 8: { const ca = view.cloudAttachForTest(); ca.closeMenu(); ca.cloudPickerNow().entry = "home"; ca.cloudPickerNow().open(); break }
+            case 10: { const p = view.cloudAttachForTest().cloudPickerNow(); log("picker", p.stateForTest()); cap("picker"); p.close(); break }
             case 11: Qt.quit(); return
             }
             step++
@@ -5017,7 +5017,7 @@ QtObject {
             const v = conversation
             const cap = tag => (window.contentItem.parent || window.contentItem).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PFILES", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const picker = v.cloudAttachForTest().personalPickerView
+            const picker = v.cloudAttachForTest().personalPickerNow()
             const files = () => v.messages.reduce((a, m) => a.concat((m.files || []).map(f => ({ name: f.name, share: f.share_url, preview: !!f.preview_url, local: !!f.preview_local, w: f.preview_width, h: f.preview_height }))), [])
             switch (step) {
             case 0: { const c = chatList.chats.find(c => c.name === who); backend.selectChat(c.id, c.name); break }

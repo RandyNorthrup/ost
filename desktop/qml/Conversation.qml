@@ -5978,8 +5978,8 @@ Rectangle {
     function copyLinkStateForTest() { return cardActions.copyLinkStateForTest() }
     function closeCopyLinkForTest() { cardActions.closeCopyLinkForTest() }
     function closeCardShareForTest() { cardShare.close() }
-    function attachMenuForTest() { return cloudAttach.menu }
-    function cloudPickerForTest() { return cloudAttach.picker }
+    function attachMenuForTest() { return cloudAttach.attachMenuNow() }
+    function cloudPickerForTest() { return cloudAttach.cloudPickerNow() }
     function cloudForTest() { return cloudAttach.stateForTest() }
     function cloudAttachForTest() { return cloudAttach }
     function addFiles(urls) {

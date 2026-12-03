@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T13:02:00Z'
-updated_date: '2026-12-03T18:23:00Z'
+updated_date: '2026-12-03T19:21:00Z'
 labels:
   - perf
   - desktop
@@ -32,3 +32,13 @@ Left from TASK-0484 (review batch Q17, perf C-2/L2). After TASK-0484 the main wi
 - [ ] #3 Group chats' generated names show without member reads on a start where their rosters are unchanged
 - [ ] #4 Before/after numbers recorded with --open-perf-startup on linuxlt
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Profile start-up (qmlprofiler, OST_QML_DEBUG) on linuxlt with current main.
+2. Make CalendarView, SettingsView, CallWindow, PreJoin, NewChat, the two PostThreads and ManageTeam LazyViews (made on first show or first call; callers go through need*()); preload the call and pre-join windows and Calendar in the background after start.
+3. MessageHost popups made on first use (<name>Now()).
+4. Keep group chats' members and profiles on disk by roster version (chat-names.json).
+5. Measure with --perf-startup / tools/perf before and after; run the harness checks.
+<!-- SECTION:PLAN:END -->

@@ -73,33 +73,50 @@ Item {
     /// Teams' Attach popover over `anchor` (alignEnd: a suggested reply's
     /// Share a file).
     function openMenu(anchor, alignEnd) {
-        attachMenu.anchorItem = anchor
-        attachMenu.channel = ca.channel
-        attachMenu.chatId = ca.chatId
-        attachMenu.context = ca.context
-        attachMenu.alignEnd = !!alignEnd
-        attachMenu.open()
+        attachMenuNow().anchorItem = anchor
+        attachMenuNow().channel = ca.channel
+        attachMenuNow().chatId = ca.chatId
+        attachMenuNow().context = ca.context
+        attachMenuNow().alignEnd = !!alignEnd
+        attachMenuNow().open()
     }
-    function closeMenu() { attachMenu.close() }
-    readonly property alias menu: attachMenu
-    readonly property alias picker: cloudPicker
-    AttachMenu {
-        id: attachMenu
-        onAttachCloud: { if (backend.personalAccount) { personalPicker.open(); return } cloudPicker.entry = "home"; cloudPicker.open() }
-        onBrowseChannels: { cloudPicker.entry = { team: ca.teamName, team_id: ca.teamId, channel_id: ca.chatId }; cloudPicker.open() }
-        onUpload: ca.uploadRequested()
-        onPicked: f => ca.attach([f])
+    function closeMenu() { if (attachMenuObj) attachMenuObj.close() }
+    // (The popups are made on first use, TASK-0505: these are null until
+    // then; <name>Now() makes one.)
+    readonly property var menu: attachMenuObj
+    readonly property var picker: cloudPickerObj
+    Component {
+        id: attachMenuC
+        AttachMenu {
+            id: attachMenu
+            onAttachCloud: { if (backend.personalAccount) { personalPickerNow().open(); return } cloudPickerNow().entry = "home"; cloudPickerNow().open() }
+            onBrowseChannels: { cloudPickerNow().entry = { team: ca.teamName, team_id: ca.teamId, channel_id: ca.chatId }; cloudPickerNow().open() }
+            onUpload: ca.uploadRequested()
+            onPicked: f => ca.attach([f])
+        }
     }
-    CloudPicker {
-        id: cloudPicker
-        onAttached: files => ca.attach(files)
+    property var attachMenuObj: null
+    function attachMenuNow() { if (!attachMenuObj) attachMenuObj = attachMenuC.createObject(ca); return attachMenuObj }
+    Component {
+        id: cloudPickerC
+        CloudPicker {
+            id: cloudPicker
+            onAttached: files => ca.attach(files)
+        }
     }
+    property var cloudPickerObj: null
+    function cloudPickerNow() { if (!cloudPickerObj) cloudPickerObj = cloudPickerC.createObject(ca); return cloudPickerObj }
     // A personal account's OneDrive (Teams free's picker).
-    PersonalCloudPicker {
-        id: personalPicker
-        onAttached: files => ca.attach(files)
+    Component {
+        id: personalPickerC
+        PersonalCloudPicker {
+            id: personalPicker
+            onAttached: files => ca.attach(files)
+        }
     }
-    readonly property alias personalPickerView: personalPicker
+    property var personalPickerObj: null
+    function personalPickerNow() { if (!personalPickerObj) personalPickerObj = personalPickerC.createObject(ca); return personalPickerObj }
+    readonly property var personalPickerView: personalPickerObj
 
     // Link settings.
     property string linkKey: ""
@@ -119,7 +136,7 @@ Item {
     function openLoopLink(box, fileRef, name, scope, edit) {
         loopBox = box
         linkKey = ""
-        linkDialog.openLinkSettings(fileRef, name, "loop", scope, edit, "", "", [0, 2])
+        linkDialogNow().openLinkSettings(fileRef, name, "loop", scope, edit, "", "", [0, 2])
     }
     function openLink(key) {
         loopBox = null
@@ -127,41 +144,46 @@ Item {
         if (!c || !c.file) return
         linkKey = key
         const ch = choiceFrom(c)
-        linkDialog.openLinkSettings({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id }, c.name, c.kind, ch.scope, ch.edit, ch.expiration || "", ch.password || "")
+        linkDialogNow().openLinkSettings({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id }, c.name, c.kind, ch.scope, ch.edit, ch.expiration || "", ch.password || "")
     }
     /// The card's line for a choice, as Teams words it.
     function lineFor(scope, edit) {
         const can = edit ? "edit" : "view"
         if (scope === 3) return "People with existing access can use the link"
         if (scope === 0) return "Anyone with the link can " + can
-        if (scope === 1) return "People in " + (linkDialog.info ? linkDialog.info.tenant : "your organization") + " with the link can " + can
+        if (scope === 1) return "People in " + (linkDialogNow().info ? linkDialogNow().info.tenant : "your organization") + " with the link can " + can
         if (scope === 4) return "People currently in this chat with the link can " + can
         return "Specific people with the link can " + can
     }
-    OneDriveShare {
-        id: linkDialog
-        onLinkChosen: (scope, edit, expiration, password) => {
-            if (ca.loopBox) {
-                const box = ca.loopBox
-                ca.loopBox = null
-                box.applyLoopLink(scope, edit, expiration, password, ca.lineFor(scope, edit))
-                return
+    Component {
+        id: linkDialogC
+        OneDriveShare {
+            id: linkDialog
+            onLinkChosen: (scope, edit, expiration, password) => {
+                if (ca.loopBox) {
+                    const box = ca.loopBox
+                    ca.loopBox = null
+                    box.applyLoopLink(scope, edit, expiration, password, ca.lineFor(scope, edit))
+                    return
+                }
+                const key = ca.linkKey
+                const c = ca.pending.find(x => x.key === key)
+                if (!c || !c.file) return
+                const line = ca.lineFor(scope, edit)
+                if (scope === 3) {
+                    // Existing access: no link; the file's own address goes.
+                    ca.update(key, { link: { scope: scope, edit: edit }, file: Object.assign({}, c.file, { share_url: c.file.object_url, share_id: "", scope: "existingAccess", link_description: line }) })
+                    return
+                }
+                ca.update(key, { linking: true, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
+                backend.driveAction(ca.tag + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
+                    scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
             }
-            const key = ca.linkKey
-            const c = ca.pending.find(x => x.key === key)
-            if (!c || !c.file) return
-            const line = ca.lineFor(scope, edit)
-            if (scope === 3) {
-                // Existing access: no link; the file's own address goes.
-                ca.update(key, { link: { scope: scope, edit: edit }, file: Object.assign({}, c.file, { share_url: c.file.object_url, share_id: "", scope: "existingAccess", link_description: line }) })
-                return
-            }
-            ca.update(key, { linking: true, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
-            backend.driveAction(ca.tag + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
-                scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
         }
     }
-    function linkDialogForTest() { return linkDialog }
+    property var linkDialogObj: null
+    function linkDialogNow() { if (!linkDialogObj) linkDialogObj = linkDialogC.createObject(ca); return linkDialogObj }
+    function linkDialogForTest() { return linkDialogNow() }
     /// Tests: the picked files.
     function stateForTest() {
         return pending.map(c => ({ name: c.name, loading: !!c.loading, linking: !!c.linking, link: c.file ? c.file.link_description : "", thumb: !!c.thumbnail,
