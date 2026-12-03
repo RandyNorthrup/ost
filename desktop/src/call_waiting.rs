@@ -56,6 +56,9 @@ pub(super) struct Ui {
     roster: Vec<teams_cli::calling::roster::Participant>,
     /// A 1:1 call's other side's data source (give / take control).
     peer_source: Option<u32>,
+    /// Recording and transcription of the held call, as it stands when it
+    /// comes back.
+    processing: teams_cli::calling::roster::Processing,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -64,12 +67,30 @@ fn can_wait(slot: &CallSlot) -> bool {
     (slot.active.is_some() || slot.outgoing.is_some())
         && slot.ringing.is_none()
         && cancel_placing().is_none()
-        && slot.consult.is_none()
         && slot.waiting.is_none()
         && slot.waiting_held.is_none()
-        // Back from a breakout room into the main meeting's lobby: its
-        // admission takes over the window (and the call slot).
-        && slot.lobby_return.is_none()
+        && switch_blocked(slot).is_none()
+}
+
+/// What keeps the window from turning to a waiting call (checked when it
+/// rings and again, under the call lock, when it's accepted):
+/// - a consult, placed or on (its media isn't held with the call);
+/// - a breakout room (its main meeting, held, is left with the room);
+/// - the way back from one, in the main meeting's lobby (its admission
+///   takes the window over).
+fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
+    if slot.consult.is_some()
+        || slot.cancel_consult.is_some()
+        || slot.consult_state != teams_cli::calling::consult::Consult::Idle
+    {
+        Some("a consult call")
+    } else if slot.held_main.is_some() {
+        Some("a breakout room")
+    } else if slot.lobby_return.is_some() {
+        Some("back to a meeting's lobby")
+    } else {
+        None
+    }
 }
 
 /// The toast's text for the waiting call.
@@ -272,7 +293,12 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     // Invitations still on their way were for the second call.
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
     let _ = qt.queue(|mut this| this.as_mut().forget_invites());
-    let ui = held.ui;
+    let mut ui = held.ui;
+    ui.processing = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+        (Some(c), _) => c.processing(),
+        (None, Some(c)) => c.processing(),
+        _ => Default::default(),
+    };
     let _ = qt.queue(move |this| this.restore_held_call(ui));
     true
 }
@@ -300,17 +326,17 @@ impl qobject::Backend {
             thread: r.call_thread_id.clone(),
             roster: r.roster.clone(),
             peer_source: r.presenting.control.peer_source,
+            processing: Default::default(),
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
-            // Waiting for the main meeting's lobby (it rang before we left a
-            // breakout room): the admission would take the window over the
-            // second call; it goes on ringing.
-            if slot.lobby_return.is_some() {
+            // Something began after it rang that the switch would break:
+            // it goes on ringing.
+            if let Some(why) = switch_blocked(&slot) {
                 if let Some(c) = slot.waiting.as_ref() {
-                    tracing::info!("call waiting: not now, back to a meeting's lobby");
+                    tracing::info!(why, "call waiting: not now");
                     let toast = toast_json(
                         &c.caller_name(),
                         &c.caller_id().unwrap_or_default(),
@@ -486,6 +512,7 @@ impl qobject::Backend {
             .set_call_roster_json(QString::from(json.as_str()));
         // A meeting asks for its videos and presentation again (they were
         // let go while it was held).
+        self.as_mut().show_processing(ui.processing);
         if ui.meeting {
             self.as_mut().apply_roster(Vec::new());
         }
