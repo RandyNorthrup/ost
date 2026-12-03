@@ -763,14 +763,13 @@ mod tests {
             "{waited:?}"
         );
         // The input was tried once, then dropped.
-        let tries = tries.lock().unwrap();
-        assert_eq!(
-            tries
-                .iter()
-                .filter(|c| matches!(c, ControlCommand::Input(_)))
-                .count(),
-            1
-        );
+        let inputs = tries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| matches!(c, ControlCommand::Input(_)))
+            .count();
+        assert_eq!(inputs, 1);
 
         // A call appearing within the wait still gets the command.
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
