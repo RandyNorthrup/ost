@@ -2095,10 +2095,10 @@ Window {
         }
         else if (name === "RecordingButton") {
             if (recording) stopRecordingAsk.open()
-            else recordStart.ask(transcribing ? "recording" : "recordingAndTranscription")
+            else recordingConsent.beforeStart(() => recordStart.ask(transcribing ? "recording" : "recordingAndTranscription"))
         } else if (name === "TranscriptButton") {
             if (transcribing) stopTranscriptAsk.open()
-            else recordStart.ask("transcription")
+            else recordingConsent.beforeStart(() => recordStart.ask("transcription"))
         }
     }
     // Teams' alerts when the recorder refuses (10 s, as the lock notices).
@@ -6763,6 +6763,17 @@ Window {
         onDismissed: { if (recording) win.recordingWaitingClosed = true; else win.greenRoomAlertClosed = true }
         onEndedChanged: if (ended) win.greenRoomAlertClosed = false
     }
+    // The recording notice and its consent prompt (TASK-0513).
+    RecordingConsent {
+        id: recordingConsent
+        visible: win.meeting && !win.streaming && !win.breakoutAlert && !greenRoomAlert.visible
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+    }
+    function recordingConsentForTest() { return recordingConsent.stateForTest() }
+    function recordingConsentAnswerForTest(agree) { recordingConsent.answerForTest(agree) }
+    function recordingConsentContinueForTest(go) { recordingConsent.continueForTest(go) }
     ConfirmDialog {
         id: requestControlDialog
         title: qsTr("Request control?")
