@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T12:59:00Z'
-updated_date: '2026-12-03T20:44:00Z'
+updated_date: '2026-12-03T23:25:00Z'
 labels:
   - calling
 dependencies: []
@@ -45,4 +45,6 @@ Found in TASK-0481 (2026-12-03). Teams desktop (ost-test1 on testpc1, in a 1:1 c
 - Not run live: Accept while in a meeting (implemented as a local hold of the meeting, as the breakout code does, since the service's hold is for 1:1 calls; Teams desktop shows the meeting "On hold" with Resume). Differences: OST has one call window (Teams opens the second call in its own); an unanswered waiting toast goes at OST's 60 s ring time, Teams' when the caller reaches voicemail (about 30 s).
 
 - Codex review fixes (after the live run): the first call is held locally whatever the hold request says; its camera and screen stop under the call lock; a held meeting lets go of its videos and presentation (asked again on the way back); its mic state and give / take control peer come back with it; a failed answer goes back to it; its re-offers are answered by its own media; its end is matched by call id or callback tag; the echo canceller survives either call ending; a call held only locally resumes locally. These came after the b11 live run and were not re-run live.
+
+- After review (not re-run live): no switch while consulting, in a breakout room or returning from one; the held call keeps its roster, recorder state, recording consent (its gate holds again on return, TASK-0513), control peer, chat thread and its own re-offers, captions and real-time text; a held call's received video isn't published; parking or transferring the second call returns to the held one. Still to do live: the meeting case (Accept over a meeting) and a re-run of the 1:1 case on the final build.
 <!-- SECTION:NOTES:END -->
