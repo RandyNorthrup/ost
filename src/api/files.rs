@@ -405,62 +405,30 @@ pub fn shared_record(
     })
 }
 
-/// Upload larger files in chunks through a Graph upload session, with
-/// Graph's conflict behaviour for a name that is taken ("rename", "fail"
-/// or "replace").
-pub(crate) async fn upload_in_session_as(
-    client: &TeamsClient,
-    item_path: &str,
-    bytes: Vec<u8>,
-    conflict: &str,
-) -> Result<serde_json::Value> {
-    let total = bytes.len();
-    send_in_session(client, item_path, Chunks::Bytes(&bytes), total, conflict).await
-}
-
-/// [`upload_in_session_as`] of a file on disk (a taken name gets a
-/// numbered copy), read a chunk at a time (TASK-0470: a 100 MB upload
-/// held the whole file in memory).
+/// Upload a larger file from disk in chunks through a Graph upload session
+/// (a taken name gets a numbered copy). The file is read a chunk at a
+/// time (TASK-0470: a 100 MB upload held the whole file in memory).
 pub(crate) async fn upload_file_in_session(
     client: &TeamsClient,
     item_path: &str,
     path: &Path,
 ) -> Result<serde_json::Value> {
-    let file = tokio::fs::File::open(path)
+    upload_file_in_session_as(client, item_path, path, "rename").await
+}
+
+/// [`upload_file_in_session`] with Graph's conflict behaviour for a name
+/// that is taken ("rename", "fail" or "replace").
+pub(crate) async fn upload_file_in_session_as(
+    client: &TeamsClient,
+    item_path: &str,
+    path: &Path,
+    conflict: &str,
+) -> Result<serde_json::Value> {
+    use tokio::io::AsyncReadExt;
+    let mut file = tokio::fs::File::open(path)
         .await
         .with_context(|| format!("Cannot read {}", path.display()))?;
     let total = usize::try_from(file.metadata().await?.len()).context("File too large")?;
-    send_in_session(client, item_path, Chunks::File(file), total, "rename").await
-}
-
-/// Where an upload's chunks come from.
-enum Chunks<'a> {
-    Bytes(&'a [u8]),
-    File(tokio::fs::File),
-}
-
-impl Chunks<'_> {
-    /// Bytes `start..end` (asked for in order).
-    async fn take(&mut self, start: usize, end: usize) -> Result<Vec<u8>> {
-        match self {
-            Chunks::Bytes(b) => Ok(b[start..end].to_vec()),
-            Chunks::File(f) => {
-                use tokio::io::AsyncReadExt;
-                let mut buf = vec![0; end - start];
-                f.read_exact(&mut buf).await.context("Reading the file")?;
-                Ok(buf)
-            }
-        }
-    }
-}
-
-async fn send_in_session(
-    client: &TeamsClient,
-    item_path: &str,
-    mut chunks: Chunks<'_>,
-    total: usize,
-    conflict: &str,
-) -> Result<serde_json::Value> {
     if total == 0 {
         bail!("The file is empty");
     }
@@ -484,7 +452,10 @@ async fn send_in_session(
     let mut start = 0;
     loop {
         let end = (start + CHUNK).min(total);
-        let body = chunks.take(start, end).await?;
+        let mut body = vec![0; end - start];
+        file.read_exact(&mut body)
+            .await
+            .context("Reading the file")?;
         let resp = http
             .put(&url)
             .header("Content-Length", (end - start).to_string())
