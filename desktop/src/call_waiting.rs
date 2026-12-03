@@ -224,19 +224,26 @@ fn held_owns(held: &Held, json: &str, delta: &[teams_cli::calling::roster::Parti
     }
 }
 
-/// A recording consent update while a call is held for a waiting one: the
-/// held meeting's (the call shown, a 1:1 call answered, has none). Whether
-/// it was applied there.
+/// A recording consent update of the held meeting (call waiting): by its
+/// callback tag, or untagged when the call shown has no consent of its own
+/// (a 1:1 call answered; a group call answered is a placed call and gets
+/// its own). Applied to the held meeting; whether it was its.
 pub(super) fn held_recording_consent(slot: &mut CallSlot, v: &serde_json::Value) -> bool {
+    let shown_has_consent = slot.outgoing.is_some();
     let Some(held) = slot.waiting_held.as_mut() else {
         return false;
     };
-    if let Some(c) = held.outgoing.as_mut()
-        && c.apply_recording_consent(v)
-    {
+    let Some(c) = held.outgoing.as_mut() else {
+        return false;
+    };
+    let mine = match v.get("callTag").and_then(|t| t.as_str()) {
+        Some(t) => c.call_tag() == t,
+        None => !shown_has_consent,
+    };
+    if mine && c.apply_recording_consent(v) {
         tracing::info!("call waiting: the held meeting's recording consent changed");
     }
-    true
+    mine
 }
 
 /// A roster update's recorder state (recording, transcript) of the held
