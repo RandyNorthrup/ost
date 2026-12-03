@@ -139,6 +139,10 @@ pub fn srtp(data: &[u8]) {
         return;
     }
     let mut tx = SrtpStreams::new(&a, &b).expect("keys");
+    // Per SSRC, the newest RTP sequence number sent: a packet ahead of it
+    // (by less than half the number space) is fresh and must open. One
+    // behind it, or a repeat, may rightly be refused as a replay.
+    let mut newest: std::collections::HashMap<u32, u16> = Default::default();
     for (i, p) in packets(rest).into_iter().enumerate() {
         let sealed = if rtcp {
             tx.protect_rtcp(p)
@@ -163,8 +167,22 @@ pub fn srtp(data: &[u8]) {
         } else {
             rx.unprotect(&sealed)
         };
-        if let Ok(plain) = opened {
-            assert_eq!(plain, p, "SRTP round trip");
+        // SRTCP indexes only go up, so every packet is fresh; an RTP one is
+        // when its sequence number is ahead of the stream's newest.
+        let fresh = rtcp || {
+            let ssrc = u32::from_be_bytes([p[8], p[9], p[10], p[11]]);
+            let seq = u16::from_be_bytes([p[2], p[3]]);
+            let ahead = newest
+                .get(&ssrc)
+                .is_none_or(|&n| (1..0x8000).contains(&seq.wrapping_sub(n)));
+            if ahead {
+                newest.insert(ssrc, seq);
+            }
+            ahead
+        };
+        match opened {
+            Ok(plain) => assert_eq!(plain, p, "SRTP round trip"),
+            Err(e) => assert!(!fresh, "a fresh protected packet didn't open: {e:#}"),
         }
     }
 }

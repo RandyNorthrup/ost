@@ -77,7 +77,7 @@ TARGETS = {
     ),
     "calendar": (
         ["src/api/calendar.rs"],
-        lambda t: t.lstrip().startswith(("{", "[")) or "teams.microsoft.com" in t,
+        lambda t: t.lstrip().startswith(("{", "[", "https://teams.")),
     ),
     "redact": (
         ["src/redact.rs", "src/auth/tokens.rs"],
