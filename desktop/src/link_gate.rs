@@ -502,6 +502,8 @@ mod tests {
     /// QML never hands a link to Qt directly: every one goes through
     /// backend.openExternal (or openLocalPath for OST's own files).
     #[test]
+    // A scan of every QML file's source, no unsafe code: hours under Miri.
+    #[cfg_attr(miri, ignore = "scans megabytes of QML: hours under Miri")]
     fn qml_opens_links_only_through_the_gate() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
         let mut checked = 0;
