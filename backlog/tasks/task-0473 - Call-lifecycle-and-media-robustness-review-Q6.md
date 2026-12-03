@@ -1,11 +1,11 @@
 ---
 id: TASK-0473
 title: Call lifecycle and media robustness (review Q6)
-status: In Progress
+status: Done
 assignee:
   - '@claude-q6'
 created_date: '2026-12-03T07:22:00Z'
-updated_date: '2026-12-03T10:09:00Z'
+updated_date: '2026-12-03T10:43:00Z'
 labels:
   - calling
   - review
@@ -57,3 +57,23 @@ Verified review findings (overall batch 9, perf B4/M-2/C-9/B2, #161 leftovers): 
 - Harness --share-cycle added (docs/desktop.md).
 - PR #178.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Call lifecycle and media robustness from the review (Q6): overall batch 9, perf B4/M-2/C-9/B2 and the #161 leftovers. PR #178.
+
+Changes:
+- calling::task_guard (AbortOnDrop, TaskSet): a WebRTC session's tasks, its ICE check loop and the media starts that run during accept are aborted with their owner.
+- ScreenCapture keeps its runtime Handle and closes the portal session there, also when dropped off the runtime.
+- resume_with keeps the resume link until the resume succeeds (incoming and outgoing); a media session moved by a re-offer takes the offer's hold.
+- ICE: one reader (check_candidate answers signed peer checks, takes responses by transaction id with integrity), no responder task; MESSAGE-INTEGRITY compared in constant time; incoming checks answered only when signed with our password; legacy media loops drop unsolicited STUN; IPv6 candidates via SocketAddr::new (legacy media picks IPv4 only, its socket is IPv4).
+- SRTP: SDES lines with UNENCRYPTED_SRTCP, UNENCRYPTED_SRTP or UNAUTHENTICATED_SRTP refused; an evicted stream returning at ROC 0 documented as safe.
+- DtlsIo reports a closed channel as an error; DTLS queue bounded; 64 KiB receive buffer; FU-A capped at 4 MiB; TURN binds the server's family, resolves IPv6 literals, takes answers only from the server; WAV profiles with impossible rates refused.
+- Avatar lip-sync inference on its own thread; system sound atomics and stale-link cleanup; PipeWire queries bounded by a timer and core errors.
+- Harness --share-cycle.
+
+Tests: unit tests for every guard; calling:: 521 passed and ost-vfx avatar/voice_isolation 8 passed on linuxlt; CI green. Live on linuxlt: OST Test 2 calling OST Test 3 with virtual mics: ICE/DTLS direct and to a Teams relay, hold/resume, share/stop/share (restore token)/stop with no portal session left.
+
+Follow-ups: TASK-0474 (M8 d/g in vfx/src/lib.rs, owned by Q9), TASK-0480 (sharing after hold/resume ends the call; pre-existing).
+<!-- SECTION:FINAL_SUMMARY:END -->
