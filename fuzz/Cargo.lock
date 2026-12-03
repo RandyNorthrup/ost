@@ -2579,6 +2579,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
+ "getrandom 0.4.3",
  "libfuzzer-sys",
  "serde_json",
  "teams-cli",
@@ -3887,6 +3888,8 @@ dependencies = [
  "tokio-stream",
  "tokio-tungstenite",
  "toml",
+ "tower-layer",
+ "tower-service",
  "tracing",
  "tracing-subscriber",
  "unicode-width",
