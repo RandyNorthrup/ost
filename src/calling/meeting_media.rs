@@ -657,10 +657,13 @@ async fn run(
                         // What a 1:1 peer sends (input bytes stay out).
                         peer_logged += 1;
                         let id = super::datapacket::data_id(&m);
-                        let head: String = if id == Some(super::mcp::CONTROL_INPUT_DATA_ID) {
-                            String::new()
-                        } else {
+                        // Only give / take control's protocol messages are
+                        // shown: input may be typed secrets, real-time text
+                        // is someone's words.
+                        let head: String = if id == Some(super::mcp::CONTROL_DATA_ID) {
                             m.iter().take(48).map(|b| format!("{b:02x}")).collect()
+                        } else {
+                            String::new()
                         };
                         tracing::info!(data_id = ?id, len = m.len(), %head, "1:1 data channel message");
                     }
