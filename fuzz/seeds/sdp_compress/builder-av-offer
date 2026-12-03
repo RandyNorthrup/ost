@@ -1,0 +1,40 @@
+v=0
+o=- 0 0 IN IP4 192.168.1.100
+s=session
+c=IN IP4 192.168.1.100
+b=CT:99980
+t=0 0
+a=x-mediabw:main-video send=12000;recv=12000
+m=audio 20000 RTP/SAVP 0
+a=x-ssrc-range:2000-2000
+a=rtcp-fb:* x-message app send:dsh recv:dsh
+a=rtcp-rsize
+a=mid:0
+a=rtpmap:0 PCMU/8000
+a=ptime:20
+a=sendrecv
+a=rtcp-mux
+a=label:main-audio
+a=x-source:main-audio
+a=ice-ufrag:auFr
+a=ice-pwd:audioPassword123456789==
+a=candidate:1 1 UDP 2113929727 192.168.1.100 20000 typ host
+a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:5YgdLx0jA0j9Zuc15U0EFQIpcgI6rNfHd4ugek9o|2^31
+m=video 20002 RTP/SAVP 122 121 123
+a=mid:1
+a=rtpmap:122 X-H264UC/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:121 x-rtvc1/90000
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli
+a=rtcp-rsize
+a=x-ssrc-range:1000-1099
+a=x-caps:121 263:320:240:15.0:250000:1;4359:176:144:15.0:100000:1
+a=sendrecv
+a=rtcp-mux
+a=label:main-video
+a=x-source:main-video
+a=ice-ufrag:viFr
+a=ice-pwd:videoPassword123456789==
+a=candidate:1 1 UDP 2113929727 192.168.1.100 20000 typ host
+a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:WqimldrVOYalT6s1nLaTSO5knieXQrzyiAH45MfQ|2^31

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@q21-fuzz-agent'
 created_date: '2026-12-03T02:22:00Z'
-updated_date: '2026-12-03T02:22:00Z'
+updated_date: '2026-12-03T02:34:00Z'
 labels:
   - security
   - testing
@@ -28,3 +28,14 @@ Q21 of the enterprise-grade review: libFuzzer targets (cargo-fuzz, nightly only)
 - [ ] #5 A scheduled fuzz workflow (weekly and workflow_dispatch) runs every target for a few minutes and uploads crashes as artifacts
 - [ ] #6 docs/fuzzing.md explains how to run the fuzzers locally
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. fuzz/ crate (own workspace): target bodies in fuzz/src/lib.rs, one fuzz_targets/ binary each; the desktop's link modules compiled in by #[path]
+2. teams-cli `fuzzing` feature: cfg-gated `fuzzing` hook modules (calendar.rs, turn.rs) for private parsers; public entry points everywhere else, so files owned by other batches stay untouched
+3. Seeds: unit-test literals and json! values (fuzz/seeds_from_tests.py) plus packets from the test builders (fuzz/tests/write_seeds.rs)
+4. fuzz/run.sh (fork mode, keeps going after findings) and .github/workflows/fuzz.yml (weekly + workflow_dispatch, 4 shards)
+5. 35-minute run of every target on hosted runners; minimize and triage findings; fix those in unowned files with unit tests, report the rest for routing
+6. docs/fuzzing.md
+<!-- SECTION:PLAN:END -->

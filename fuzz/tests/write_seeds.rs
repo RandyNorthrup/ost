@@ -31,6 +31,13 @@ fn framed<'a>(packets: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
     out
 }
 
+/// A target's mode byte, then its input.
+fn with_mode(mode: u8, rest: &[u8]) -> Vec<u8> {
+    let mut out = vec![mode];
+    out.extend_from_slice(rest);
+    out
+}
+
 fn keys(n: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: [n; 16],
@@ -86,7 +93,10 @@ fn write_builder_seeds() {
             "response-integrity",
             ice::build_binding_response(&txn, addr, Some(b"remote-ice-password")),
         ),
-        ("response-v6", ice::build_binding_response(&txn, addr6, None)),
+        (
+            "response-v6",
+            ice::build_binding_response(&txn, addr6, None),
+        ),
     ];
     for (name, p) in &stun {
         write("stun", name, p);
@@ -124,7 +134,11 @@ fn write_builder_seeds() {
         one[0] |= 4; // a new picture where it starts
         depack.push(one);
     }
-    write("h264_fua", "black-iframe", &framed(fua.iter().map(Vec::as_slice)));
+    write(
+        "h264_fua",
+        "black-iframe",
+        &framed(fua.iter().map(Vec::as_slice)),
+    );
     write(
         "h264_depacketizer",
         "black-iframe",
@@ -138,26 +152,27 @@ fn write_builder_seeds() {
         ssrc: 0x1234,
         last_rtp_timestamp: 1600,
     };
-    let recv = rtcp::RtpRecvStats {
-        packets_received: 10,
-        highest_seq: 10,
-        ..Default::default()
-    };
+    let mut recv = rtcp::RtpRecvStats::default();
+    recv.packets_received = 10;
+    recv.highest_seq = 10;
     let sr = rtcp::build_sender_report(&send, &recv, 0x5678, "ost@fuzz");
     let rr = rtcp::build_receiver_report(0x1234, &recv, 0x5678, "ost@fuzz");
     let mut rec = twcc::Recorder::new();
     let start = Instant::now();
-    for (i, seq) in [0u16, 1, 2, 4, 5, 9, 10, 11, 12, 19].into_iter().enumerate() {
+    for (i, seq) in [0u16, 1, 2, 4, 5, 9, 10, 11, 12, 19]
+        .into_iter()
+        .enumerate()
+    {
         rec.record(seq, start + std::time::Duration::from_millis(i as u64 * 7));
     }
     let fb = rec.feedback(0x1111, 0x2222).expect("feedback");
     for (name, p) in [("sr", &sr), ("rr", &rr), ("twcc", &fb)] {
-        write("rtcp", name, &[[20u8].as_slice(), p].concat());
+        write("rtcp", name, &with_mode(20, p));
     }
     write(
         "rtcp",
         "compound",
-        &[[20u8].as_slice(), &framed([sr.as_slice(), fb.as_slice()])].concat(),
+        &with_mode(20, &framed([sr.as_slice(), fb.as_slice()])),
     );
 
     // TWCC recorder: sequence numbers in order, with a gap and a wrap.
@@ -184,7 +199,11 @@ fn write_builder_seeds() {
         .into_iter()
         .map(|p| tx.protect(p).unwrap())
         .collect();
-    write("srtp", "srtp-in", &[[0u8].as_slice(), &framed(sealed.iter().map(Vec::as_slice))].concat());
+    write(
+        "srtp",
+        "srtp-in",
+        &with_mode(0, &framed(sealed.iter().map(Vec::as_slice))),
+    );
     let sealed_rtcp: Vec<Vec<u8>> = [&sr, &rr]
         .into_iter()
         .map(|p| tx.protect_rtcp(p).unwrap())
@@ -192,16 +211,19 @@ fn write_builder_seeds() {
     write(
         "srtp",
         "srtcp-in",
-        &[[2u8].as_slice(), &framed(sealed_rtcp.iter().map(Vec::as_slice))].concat(),
+        &with_mode(2, &framed(sealed_rtcp.iter().map(Vec::as_slice))),
     );
     write(
         "srtp",
         "rtp-round-trip",
-        &[[1u8].as_slice(), &framed([plain.as_slice(), twcc_rtp.as_slice(), ext.as_slice()])].concat(),
+        &with_mode(
+            1,
+            &framed([plain.as_slice(), twcc_rtp.as_slice(), ext.as_slice()]),
+        ),
     );
     write(
         "srtp",
         "rtcp-round-trip",
-        &[[3u8].as_slice(), &framed([sr.as_slice(), rr.as_slice(), fb.as_slice()])].concat(),
+        &with_mode(3, &framed([sr.as_slice(), rr.as_slice(), fb.as_slice()])),
     );
 }
