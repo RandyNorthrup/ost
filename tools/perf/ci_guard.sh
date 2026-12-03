@@ -10,14 +10,14 @@
 # The limits are generous on purpose (a debug build on a 4-core hosted
 # runner): they catch a startup that got several times slower (something
 # heavy moved onto the UI thread, a QML import cycle), not noise.
-# PERF_GUARD_QML_READY_MS (default 120000) and PERF_GUARD_FIRST_FRAME_MS
-# (default 150000) override them. Main.qml took about 20 s to create in a
-# release build on a quiet 8-thread laptop and 50 s in a debug build on a
-# loaded one (2026-12-03): lower the limits as TASK-0491 makes it faster.
+# PERF_GUARD_QML_READY_MS (default 60000) and PERF_GUARD_FIRST_FRAME_MS
+# (default 65000) override them. They are about 2.5 times CI's first runs
+# (2026-12-03: qml_ready 23.3-24.2 s, first_frame 24.2-25.1 s); lower them
+# as TASK-0491 makes the startup faster.
 set -eu
 bin=${1:?usage: ci_guard.sh <ost-desktop built with --features test-harness>}
-qml_limit=${PERF_GUARD_QML_READY_MS:-120000}
-frame_limit=${PERF_GUARD_FIRST_FRAME_MS:-150000}
+qml_limit=${PERF_GUARD_QML_READY_MS:-60000}
+frame_limit=${PERF_GUARD_FIRST_FRAME_MS:-65000}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 qml=""; frame=""
