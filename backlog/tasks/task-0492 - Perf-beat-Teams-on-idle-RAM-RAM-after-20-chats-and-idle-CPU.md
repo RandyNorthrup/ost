@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T19:21:00Z'
+updated_date: '2026-12-03T20:06:00Z'
 labels:
   - perf
 dependencies: []
@@ -35,3 +35,13 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 3. Fix: lazy views (fewer QML objects), idle polling (account hub, harness pauses).
 4. Re-measure; update docs/perf/benchmarks.md.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+## Findings (2026-12-03 evening, linuxlt)
+- Current main's idle RAM is far below the baseline's 2.5 GB already (#189, #190): a release harness build of 294dd1b9 holds ~790 MB PSS in ost-desktop and ~850 MB for the tree 75 s after start.
+- smaps of ost-desktop: [heap] ~335 MB, anonymous mappings ~205 MB, the binary's pages ~110 MB, the V4 JS heap 45 MB. heaptrack (live at 150 s): QML object creation 278 MB, decoded pictures 114 MB, scene graph 26 MB, V4 9 MB.
+- Idle CPU (qmlprofiler over 60 s of an idle window): PerfTest's 10 ms wait poll ran for the whole idle measurement (110 ms of JS a minute plus 100 wake-ups a second and the GC they cause), the account hub re-read every account's files every 5 s (77 ms a minute), Calendar's 30 s clock 19 ms. perf of the same window: V4 GC marking and JS lookups on top.
+- Teams desktop's private working set on testpc1 swings 130-760 MB while idle (Windows trims it; private bytes stay 1.2-1.3 GB): the sample now records private bytes too.
+<!-- SECTION:NOTES:END -->
