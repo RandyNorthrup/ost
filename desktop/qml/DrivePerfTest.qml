@@ -129,8 +129,10 @@ Item {
                 go("library-" + k + "-" + pass, () => { const l = libs[k] || libs[0]; o.trail = []; o.openFolder(l.site + " · " + l.name, l.drive_id, "") },
                    () => settled() && o.view === "folder" && o.here.drive_id === (libs[k] || libs[0]).drive_id, () => "items=" + items().length)
         // Preview and Copy link in the test folder.
-        go(null, () => { o.open("myfiles") })
-        go(null, () => { if (settled() && items().length) o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id) }, () => folderShown())
+        // (Back into the test folder: My files first, then the folder once
+        // My files is in.)
+        go(null, () => { o.open("myfiles") }, () => settled() && o.view === "folder" && o.trail.length === 1 && items().length > 0)
+        go(null, () => o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id), () => folderShown())
         go("preview-image", () => fa.actForTest(find("art-005.png"), "Preview"), () => { const p = o.previewForTest(); return p.item === "art-005.png" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
         go(null, () => o.previewCloseForTest())
         go("preview-text", () => fa.actForTest(find("note-001.txt"), "Preview"), () => { const p = o.previewForTest(); return p.item === "note-001.txt" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
