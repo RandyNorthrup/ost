@@ -1,11 +1,11 @@
 ---
 id: TASK-0461
 title: 'Call audio: no microphone backlog at call start, and cheaper audio paths (B3)'
-status: In Progress
+status: Done
 assignee:
   - '@claude-b3'
 created_date: '2026-12-03T01:56:00Z'
-updated_date: '2026-12-03T03:12:00Z'
+updated_date: '2026-12-03T04:55:00Z'
 labels:
   - performance
   - calling
@@ -31,13 +31,13 @@ An external performance review (rows H-6, H-5, M-3 and C-8, batch B3) found:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 At runtime the microphone queue depth when a WebRTC call starts sending is logged, and the end-to-end mic latency is measured before and after on a test call between test accounts with virtual mics
-- [ ] #2 When a call starts sending, frames queued during setup are dropped; while it runs at most about 3 frames (one device period if larger) wait, oldest dropped first
-- [ ] #3 The data channel's DTLS reads reuse one buffer instead of zeroing 64 KiB every 20 ms
-- [ ] #4 OST_VIDEO_META is read once per call, not per video packet
-- [ ] #5 Centred audio (spatial audio off) skips the spatializer's per-sample math and gives exactly the input on both channels
-- [ ] #6 chime() and the ring are paced to real time so the whole chime plays
-- [ ] #7 Unit tests cover the queue cap and start drain, and the spatial fast path equal to the full path
+- [x] #1 At runtime the microphone queue depth when a WebRTC call starts sending is logged, and the end-to-end mic latency is measured before and after on a test call between test accounts with virtual mics
+- [x] #2 When a call starts sending, frames queued during setup are dropped; while it runs at most about 3 frames (one device period if larger) wait, oldest dropped first
+- [x] #3 The data channel's DTLS reads reuse one buffer instead of zeroing 64 KiB every 20 ms
+- [x] #4 OST_VIDEO_META is read once per call, not per video packet
+- [x] #5 Centred audio (spatial audio off) skips the spatializer's per-sample math and gives exactly the input on both channels
+- [x] #6 chime() and the ring are paced to real time so the whole chime plays
+- [x] #7 Unit tests cover the queue cap and start drain, and the spatial fast path equal to the full path
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,4 +60,31 @@ Live check (2026-12-02/03): 1:1 OST call, OST Test 2 (caller, A) to OST Test 3 (
 - After (this branch): A to B 128 ms median (128 to 178, 28 chirps), B to A 223 ms median (193 to 223, 28 chirps). The log at send start: callee "microphone backlog at send start (dropped) frames=38 ms=760", caller frames=9 ms=180. During the call the queue peak was 1 to 2 frames, with no cuts.
 - On testpc2 (load average 10 to 17, builds running): after build, start drops of 46 frames (920 ms) and 12 frames (240 ms); the first 10 chirps each way were 42 to 157 ms and 13 to 288 ms. After that the recorder overran under the load and the numbers are unusable. That run logged cuts of 1 to 3 frames on late ticks, so the queue now allows one more frame per missed tick (tokio's interval sends the missed ticks at once).
 - More before/after runs on testpc1 were not possible: another agent (h05) started profile test3 on testpc1, and later on testpc2, during this work, and two OSTs on one profile collide.
+
+- Codex (PR #170) P2: skipping the first 25 callbacks hid a long device period early in a fresh process. The period now counts from the first callback, clamped to 10 frames (7e29dbad).
+- clippy should_implement_trait: MicQueue::next renamed to pop.
+- Tests (build box): calling::mic_queue, spatial, datachannel, audio::tests, ringtone: 20 passed. Workspace clippy and desktop test-harness clippy are clean.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Removes a microphone backlog that persisted for the whole WebRTC call, plus four smaller call-audio costs from the performance review (batch B3: H-6, H-5, M-3, C-8). PR #170.
+
+Cause (H-6): the call opened the microphone before ICE and DTLS, into a 50-frame (1 s) queue. send_loop only started once the call was up and took one 20 ms frame per tick, so whatever the mic heard during setup waited in front of everything said for the rest of the call. When the queue was full, the newest frames were dropped.
+
+Changes:
+- New src/calling/mic_queue.rs: MicQueue drops the setup backlog at the first take (and logs it), then keeps at most 3 frames waiting, oldest dropped first. A longer device period (at most 10 frames) widens the limit, and so does a sender catching up on missed ticks. Used by the WebRTC send_loop and the SDES send_loop. The peak and any cuts are logged every 5 s.
+- datachannel.rs: Datagrams::recv fills one buffer owned by the SCTP loop instead of zeroing 64 KiB every 20 ms.
+- webrtc_audio.rs: OST_VIDEO_META is read once per call, not per video packet.
+- spatial.rs: centred audio takes a fast path that is bit-identical to the full path, with the same history.
+- ringtone.rs: chime() and the ring are paced to real time (Pacer moved to audio.rs), so the whole chime plays instead of its last 200 ms of silence.
+
+Measured mouth-to-ear latency: a 1:1 OST call, OST Test 2 (A) to OST Test 3 (B) on testpc1, virtual mics, chirps timed on one clock.
+- Before (origin/main 6a611f67): call 1, 1412 ms (A to B) and 1076 ms (B to A); call 2, 215 ms and 332 ms. The backlog depends on how long setup takes, then stays for the whole call.
+- After: 128 ms and 223 ms medians (28 chirps each way). The log showed 760 ms and 180 ms of stale audio dropped at send start, and a peak of 1 to 2 frames in the queue during the call.
+
+Tests: mic_queue (setup drain, cap with oldest dropped first, steady state, catching up, device periods); spatial fast path equal to the full path; Pacer; data channel exchange.
+
+Not verified: Bluetooth and USB devices; the chime by ear.
+<!-- SECTION:FINAL_SUMMARY:END -->
