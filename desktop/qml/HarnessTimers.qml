@@ -18390,31 +18390,31 @@ QtObject {
         property int ticks: 0
         property string last: ""
         onTriggered: {
-            const s = callWindow.recordingConsentForTest()
+            const s = needCallWindow().recordingConsentForTest()
             s.muted = backend.callMuted
             s.byMeeting = backend.callMutedByMeeting
             s.camera = backend.callCameraOn
             const j = JSON.stringify(s)
             if (j !== last) { console.warn("RC", phase, j); last = j }
-            const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rc-" + n + ".png")))
+            const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rc-" + n + ".png")))
             ticks++
             if (phase === 0 && s.notice) { grab("notice"); phase = 1; ticks = 0 }
             else if (phase === 1 && s.required && ticks >= 3) { backend.toggleMute(); phase = 2; ticks = 0 }
             else if (phase === 2 && s.dialog && ticks >= 1) { grab("dialog"); phase = 3; ticks = 0 }
-            else if (phase === 3 && ticks >= 2) { callWindow.recordingConsentAnswerForTest(false); phase = 4; ticks = 0 }
+            else if (phase === 3 && ticks >= 2) { needCallWindow().recordingConsentAnswerForTest(false); phase = 4; ticks = 0 }
             else if (phase === 4 && ticks >= 3) { grab("declined"); backend.toggleCamera(); phase = 5; ticks = 0 }
-            else if (phase === 5 && ticks >= 2) { console.warn("RC camera asked", s.dialog, s.pending); callWindow.recordingConsentAnswerForTest(false); phase = 6; ticks = 0 }
+            else if (phase === 5 && ticks >= 2) { console.warn("RC camera asked", s.dialog, s.pending); needCallWindow().recordingConsentAnswerForTest(false); phase = 6; ticks = 0 }
             else if (phase === 6 && ticks >= 3) { backend.toggleMute(); phase = 7; ticks = 0 }
-            else if (phase === 7 && ticks >= 2) { console.warn("RC mic asked again", s.dialog); callWindow.recordingConsentAnswerForTest(true); phase = 8; ticks = 0 }
+            else if (phase === 7 && ticks >= 2) { console.warn("RC mic asked again", s.dialog); needCallWindow().recordingConsentAnswerForTest(true); phase = 8; ticks = 0 }
             else if (phase === 8 && ticks >= 6) { grab("agreed"); console.warn("RC agreed", j); phase = 9; ticks = 0 }
             // Once Teams stops its recording, start one here: the starter is
             // asked "First we'll need everyone to agree" first; then stop it.
-            else if (phase === 9 && !s.notice && backend.callRecordingState === "" && ticks >= 3) { callWindow.recordControl("RecordingButton"); phase = 10; ticks = 0 }
+            else if (phase === 9 && !s.notice && backend.callRecordingState === "" && ticks >= 3) { needCallWindow().recordControl("RecordingButton"); phase = 10; ticks = 0 }
             else if (phase === 10 && ticks >= 1) { console.warn("RC starter asked", s.starter); grab("starter"); phase = 11; ticks = 0 }
-            else if (phase === 11 && ticks >= 2) { callWindow.recordingConsentContinueForTest(true); phase = 12; ticks = 0 }
-            else if (phase === 12 && ticks >= 2) { callWindow.confirmRecordDialogForTest(); phase = 13; ticks = 0 }
+            else if (phase === 11 && ticks >= 2) { needCallWindow().recordingConsentContinueForTest(true); phase = 12; ticks = 0 }
+            else if (phase === 12 && ticks >= 2) { needCallWindow().confirmRecordDialogForTest(); phase = 13; ticks = 0 }
             else if (phase === 13 && s.notice && ticks >= 8) { grab("self-notice"); console.warn("RC self", j); phase = 14; ticks = 0 }
-            else if (phase === 14 && ticks >= 10) { callWindow.recorderCommand("stopRecording", "", false); phase = 15; ticks = 0 }
+            else if (phase === 14 && ticks >= 10) { needCallWindow().recorderCommand("stopRecording", "", false); phase = 15; ticks = 0 }
         }
     },
 
