@@ -37,6 +37,15 @@ impl Held {
     }
 }
 
+/// The call brought back from hold when the second call ended.
+pub(super) struct Restored {
+    at: std::time::Instant,
+    /// Its call id.
+    call: Option<String>,
+    /// Its other side (`8:orgid:…`, lowercase), for a 1:1 call.
+    peer: String,
+}
+
 /// What the call window showed for the held call.
 #[derive(Clone, Default)]
 pub(super) struct Ui {
@@ -153,6 +162,7 @@ pub(super) fn ended(
     slot: &mut CallSlot,
     ended_id: Option<&str>,
     tag: Option<&str>,
+    sender: Option<&str>,
 ) -> bool {
     // The held call's end: by its call id, or a held placed call's or
     // meeting's callback tag (its conversation's end may name no call id).
@@ -176,13 +186,22 @@ pub(super) fn ended(
     let Some(id) = ended_id else {
         // The second call's conversation ends too, untagged and with no
         // call id (live: conversationEnd "all participants left the
-        // audio-video modality"): just after going back to the held call,
-        // that's the second call's, not the held one's.
-        if tag.is_none()
-            && slot
-                .waiting_restored_at
-                .is_some_and(|t| t.elapsed() < SECOND_CALL_ENDS)
-        {
+        // audio-video modality", its transaction's sender us): just after
+        // going back to the held call, while it's still the call, that's
+        // the second call's, unless its sender is the held call's other
+        // side (they hung up).
+        let current = slot
+            .active
+            .as_ref()
+            .and_then(|c| c.call_id())
+            .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string()));
+        let second_calls = slot.waiting_restored.as_ref().is_some_and(|r| {
+            r.at.elapsed() < SECOND_CALL_ENDS
+                && r.call.is_some()
+                && r.call == current
+                && !sender.is_some_and(|s| !r.peer.is_empty() && s.eq_ignore_ascii_case(&r.peer))
+        });
+        if tag.is_none() && second_calls {
             tracing::info!("call waiting: the second call's conversation ended");
             return true;
         }
@@ -344,7 +363,15 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     if let Some(id) = held.second {
         slot.left_calls.push(id);
     }
-    slot.waiting_restored_at = Some(std::time::Instant::now());
+    slot.waiting_restored = Some(Restored {
+        at: std::time::Instant::now(),
+        call: slot
+            .active
+            .as_ref()
+            .and_then(|c| c.call_id())
+            .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string())),
+        peer: held.ui.peer_id.to_string().to_ascii_lowercase(),
+    });
     // Invitations still on their way were for the second call.
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
     let _ = qt.queue(|mut this| this.as_mut().forget_invites());

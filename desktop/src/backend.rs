@@ -4802,9 +4802,9 @@ struct CallSlot {
     /// call or meeting, and the call or meeting put on hold to answer it.
     waiting: Option<IncomingCall>,
     waiting_held: Option<call_waiting::Held>,
-    /// When the window went back to the held call (the second call's late
-    /// ends are its own).
-    waiting_restored_at: Option<std::time::Instant>,
+    /// The window went back to the held call: when, and that call (the
+    /// second call's late ends are its own).
+    waiting_restored: Option<call_waiting::Restored>,
 }
 
 /// How many calls that rang while busy are remembered.
@@ -13047,7 +13047,14 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let tag = serde_json::from_str::<serde_json::Value>(json)
             .ok()
             .and_then(|v| v["callTag"].as_str().map(str::to_string));
-        if call_waiting::ended(qt, &mut slot, ended_id.as_deref(), tag.as_deref()) {
+        let sender = teams_cli::calling::incoming::end_sender(json);
+        if call_waiting::ended(
+            qt,
+            &mut slot,
+            ended_id.as_deref(),
+            tag.as_deref(),
+            sender.as_deref(),
+        ) {
             return;
         }
         if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
