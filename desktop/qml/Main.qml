@@ -572,7 +572,7 @@ Window {
         onLoaded: item.win = window
     }
     Loader {
-        active: Qt.application.arguments.some(a => a.startsWith("--open-perf"))
+        active: backend.testHarness() && Qt.application.arguments.some(a => a.startsWith("--open-perf"))
         source: "OpenPerfTest.qml"
         onLoaded: item.win = window
     }
