@@ -3,7 +3,9 @@
 # run has replaced, older runs of a check on the same branch, and runs from
 # branches that are merged or closed.
 # It never deletes a Release run, a run that is still going, or the newest run
-# of each workflow on main and on each open pull request.
+# of each workflow on main and on each open pull request. An open pull
+# request's earlier passing runs are kept for 48 hours (the merge gate may need
+# the last full CI run when the newest commit skipped the build jobs).
 name: Prune workflow runs
 
 on:
@@ -38,7 +40,12 @@ jobs:
             --jq '.workflow_runs[] | [.id, (.workflow_id|tostring), .head_branch // "", .status, .conclusion // "", .created_at, .path, (.head_repository.full_name // ""), .event, ([.pull_requests[]?.number|tostring]|join(","))] | @tsv' > runs.tsv
           python3 - <<'EOF'
           import csv, os, datetime
-          cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+          now = datetime.datetime.now(datetime.timezone.utc)
+          cutoff = (now - datetime.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+          # A superseded run of an open PR stays 48 h: when the newest commit only
+          # touches files that skip the build jobs, the merge gate relies on the
+          # last full run of an earlier commit.
+          keep_open_pr = (now - datetime.timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
           repo = os.environ["REPO"]
           prs = list(csv.reader(open("open-prs.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE))
           open_nums = {n for n, _, _ in prs}
@@ -73,6 +80,8 @@ jobs:
               if concl == "cancelled":
                   out.append(rid)
               elif newest[(wf, c)] != rid:
+                  if c[0] == "pr" and live(c) and concl == "success" and r[5] > keep_open_pr:
+                      continue                     # an open PR's earlier passing run, kept for the merge gate
                   out.append(rid)                  # a newer run of this workflow exists for the same PR or branch
               elif not live(c):
                   out.append(rid)                  # its PR or branch is merged, closed or gone
