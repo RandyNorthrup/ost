@@ -8036,13 +8036,19 @@ fn graphics_data_uri(path: &std::path::Path, sticker: bool) -> anyhow::Result<(S
 /// Where downloads go: Settings ▸ Files and links' location, else
 /// $XDG_DOWNLOAD_DIR, else ~/Downloads.
 fn download_dir() -> Option<std::path::PathBuf> {
-    // The folder the organization's policy sets is made when it's missing.
-    if setting_locked("downloadDir")
-        && let Some(dir) = load_settings().get("downloadDir").and_then(|d| d.as_str())
-        && !std::path::Path::new(dir).is_dir()
-        && let Err(e) = std::fs::create_dir_all(dir)
-    {
-        tracing::warn!("the download folder the policy sets: {e}");
+    // The folder the organization's policy sets, made when it's missing;
+    // never another one (no download when it can't be made).
+    if setting_locked("downloadDir") {
+        let dir = load_settings()
+            .get("downloadDir")
+            .and_then(|d| d.as_str().map(std::path::PathBuf::from))?;
+        if !dir.is_dir()
+            && let Err(e) = std::fs::create_dir_all(&dir)
+        {
+            tracing::warn!("the download folder the policy sets: {e}");
+            return None;
+        }
+        return Some(dir);
     }
     if let Some(dir) = load_settings()
         .get("downloadDir")
