@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T22:01:00Z'
+updated_date: '2026-12-03T22:49:00Z'
 labels:
   - perf
 dependencies: []
@@ -51,6 +51,8 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 - idle_cpu_pct: 1.24% before, 0.13% after, against Teams desktop 2.20%.
 - AC #1 not met on this metric. Teams' idle working set is trimmed by Windows and by Teams itself, while its private bytes stay at 1.2-1.3 GB. OST's number is PSS, and Linux doesn't trim a running app's resident set. Against Teams' untrimmed working set (630-760 MB) OST is about level. Against its private bytes, OST's anonymous memory (about 490 MB for the tree) is under half. Getting under a trimmed 230 MB would mean paging OST's own heap out, which isn't a saving. Next: compare like with like (private memory on both sides), or measure Teams' working set before Windows trims it.
 - AC #2 met against the baseline's Teams number (same Teams version). It wasn't re-measured today: open20 found 18 of 20 chats with messages.
+
+Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3). RAM after 20 chats 1206 to 1081 MB, below the baseline's 1139 MB for Teams desktop (AC #2). Idle RAM 889 to 667 MB PSS, above Teams desktop's trimmed private working set (median 232 MB). AC #1 stays open until the metric compares private memory on both sides.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
