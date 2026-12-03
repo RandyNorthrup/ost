@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-chatlist'
 created_date: '2026-12-03T01:48:00Z'
-updated_date: '2026-12-03T08:26:00Z'
+updated_date: '2026-12-03T09:09:00Z'
 labels:
   - performance
   - chat-list
@@ -75,6 +75,8 @@ After-runs on linuxlt (fc271e81 built there, ost-test1 = spatest, 406 conversati
 Codex (PR #171) found that a refresh of the earlier session could save over a browser sign-in's renewed tokens (store_sign_in didn't take REFRESHING). Fixed in src/auth/oauth.rs, the same lock store_personal_sign_in already took. CI is green and Codex is clean at fc271e81.
 
 Tests: api::chat::name_cache_tests (5), presence_watch::tests (3), backend::settings_cache_tests (1) and the updated backend::presence_watch_tests all pass on testpc2 and in CI.
+
+- Codex (2nd round): a start-up load finishing after a failed renewal signed the account out could set signed_in again; the overview result is now dropped when has_credentials went false meanwhile (2a09a535).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
