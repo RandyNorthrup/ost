@@ -12765,6 +12765,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let mut slot = call_slot().lock().await;
         slot.active = None;
         slot.outgoing = None;
+        // A call answered over another: back to the held one, the code
+        // said in the status line.
+        if call_waiting::restore(qt, &mut slot) {
+            drop(slot);
+            let _ = qt.queue(move |mut this| {
+                let text = format!("{}: {code}", tr("Call is parked"));
+                this.as_mut().set_status_text(QString::from(text.as_str()));
+            });
+            return;
+        }
         drop(slot);
         // Teams keeps the call window on "Call is parked" with the code.
         let _ = qt.queue(move |mut this| {
@@ -12798,11 +12808,20 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 slot.consult_tag = None;
                 let consult = slot.consult.take();
                 publish_consult(qt, &slot);
+                // A call answered over another: back to the held one.
+                let restored = call_waiting::restore(qt, &mut slot);
                 drop(slot);
                 if let Some(call) = consult {
                     runtime().spawn(async move {
                         let _ = call.hang_up().await;
                     });
+                }
+                if restored {
+                    let _ = qt.queue(|mut this| {
+                        this.as_mut()
+                            .set_status_text(QString::from(tr("Call has been transferred")));
+                    });
+                    return;
                 }
                 let _ = qt.queue(|mut this| {
                     this.as_mut()
