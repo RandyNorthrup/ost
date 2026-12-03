@@ -984,29 +984,35 @@ async fn graph_display_names(
     client: &TeamsClient,
     people: &[(String, String)],
 ) -> std::collections::HashMap<String, std::result::Result<String, bool>> {
-    use futures::StreamExt;
-    let batches = people.chunks(20).map(|chunk| async move {
-        let body = serde_json::json!({ "requests": chunk.iter().enumerate().map(|(i, (_, oid))| serde_json::json!({
-            "id": i.to_string(),
-            "method": "GET",
-            "url": format!("/users/{oid}?$select=displayName"),
-        })).collect::<Vec<_>>() });
-        let reply: Option<serde_json::Value> = match client.graph_post("/$batch", &body).await {
-            Ok(r) => r.json().await.ok(),
-            Err(e) => {
-                tracing::debug!("people's names from Graph: {e:#}");
-                None
-            }
-        };
-        batch_names(chunk, reply.as_ref())
-    });
-    futures::stream::iter(batches)
-        .buffer_unordered(4)
-        .collect::<Vec<_>>()
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
+    let chunks: Vec<&[(String, String)]> = people.chunks(20).collect();
+    let mut out = std::collections::HashMap::new();
+    for group in chunks.chunks(4) {
+        let replies = futures::future::join_all(group.iter().map(|c| graph_batch(client, c))).await;
+        for (chunk, reply) in group.iter().zip(replies) {
+            out.extend(batch_names(chunk, reply.as_ref()));
+        }
+    }
+    out
+}
+
+/// One Graph `$batch` of `GET /users/{oid}?$select=displayName` for these
+/// people ((MRI, oid)), asked with the ids "0", "1", …; None if it failed.
+async fn graph_batch(
+    client: &TeamsClient,
+    chunk: &[(String, String)],
+) -> Option<serde_json::Value> {
+    let body = serde_json::json!({ "requests": chunk.iter().enumerate().map(|(i, (_, oid))| serde_json::json!({
+        "id": i.to_string(),
+        "method": "GET",
+        "url": format!("/users/{oid}?$select=displayName"),
+    })).collect::<Vec<_>>() });
+    match client.graph_post("/$batch", &body).await {
+        Ok(r) => r.json().await.ok(),
+        Err(e) => {
+            tracing::debug!("people's names from Graph: {e:#}");
+            None
+        }
+    }
 }
 
 /// One Graph `$batch` reply's names for `chunk` ((MRI, oid), asked with

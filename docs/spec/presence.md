@@ -559,6 +559,11 @@ For a forced status, Never (the 9999 date) means **no**
   the machine state.
 
 ## OST status against this spec
+- OST's presence poll (TASK-0455): every 60 s it asks `getpresence` about the
+  1:1 chats' people, you, and the 300 people views asked about most recently
+  (`loadPresences`: channel posts' authors and the like), each once, in
+  requests of at most 200 sent at once. The chat list is published again only
+  when someone's availability or note changed.
 - [ ] Endpoint body sends `activityReporting: "Transport"`. OST sends only
   id/activity/availability/deviceType (src/api/presence.rs:122-127).
 - [ ] Publish the real state:
