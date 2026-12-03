@@ -13405,18 +13405,27 @@ Window {
     }
 
     // --share-cycle (with a call test that stays, e.g. --remote-hangup):
-    // 30 s after the call connects, share a window, stop, share again and
-    // stop, 15 s apart (the desktop's picker asks each time unless
-    // OST_SCREENCAST_RESTORE names a kept source); SHARE lines.
+    // 35 s after the call connects, share a window; 15 s after it is
+    // shared, stop; 10 s after it stopped, share again; 15 s later stop
+    // (the desktop's picker asks unless OST_SCREENCAST_RESTORE names a
+    // kept source). A step that doesn't happen within 2 minutes ends the
+    // cycle. SHARE lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--share-cycle") >= 0 && backend.callState === "connected" && step < 6
-        interval: 15000; repeat: true
-        property int step: 0
+        id: shareCycle
+        running: Qt.application.arguments.indexOf("--share-cycle") >= 0 && backend.callState === "connected" && phase < 4
+        interval: 5000; repeat: true
+        property int phase: 0
+        property int waited: 0
+        property int held: 0
+        function next() { phase++; waited = 0; held = 0; console.warn("SHARE phase", phase, "sharing", backend.callSharing) }
         onTriggered: {
-            console.warn("SHARE step", step, "sharing", backend.callSharing)
-            if (step === 2 || step === 4) backend.startShare("window")
-            else if ((step === 3 || step === 5) && backend.callSharing) backend.toggleShare()
-            step++
+            waited += 5
+            const sharing = backend.callSharing
+            if (waited > 120) { console.warn("SHARE gave up in phase", phase, "sharing", sharing); phase = 4; return }
+            // Phase 0: the call settles; 2: the share stopped. 1 and 3: shared.
+            if (phase === 1 || phase === 3 ? sharing : !sharing) held += 5
+            if (phase === 0 && held >= 35 || phase === 2 && held >= 10) { backend.startShare("window"); next() }
+            else if ((phase === 1 || phase === 3) && held >= 15) { backend.toggleShare(); next() }
         }
     }
 
