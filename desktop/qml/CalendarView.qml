@@ -804,7 +804,7 @@ Item {
             const s = evStart(e), en = evEnd(e)
             if (en <= d0 || s >= d1) continue
             // (By the wall clock: 10:00 is 600 on a DST day too.)
-            const a = LocalDate.minuteOfDay(s, d0), b = LocalDate.minuteOfDay(en, d0)
+            const span = LocalDate.spanOfDay(s, en, d0), a = span[0], b = span[1]
             list.push({ ev: e, s: a, e: Math.max(b, a + 15), lane: 0, lanes: 1 })
         }
         list.sort((x, y) => x.s - y.s || x.e - y.e)

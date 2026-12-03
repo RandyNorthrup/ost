@@ -66,6 +66,17 @@ for (const [y, m, d] of DST_DAYS) {
     assert.ok(!L.fullDayOrMore(new Date(y, m, d, 10), new Date(y, m, d + 1, 9, 59)), ymd(day0));
 }
 
+// An event inside the repeated hour of Los Angeles' fall-back day (01:45
+// daylight to 01:15 standard time, 30 minutes): 30 minutes long in the
+// grid here too, wherever here is.
+{
+    const s = new Date(Date.UTC(2026, 10, 1, 8, 45)), en = new Date(Date.UTC(2026, 10, 1, 9, 15));
+    const [a, b] = L.spanOfDay(s, en, new Date(s.getFullYear(), s.getMonth(), s.getDate()));
+    assert.equal(b - a, 30, `${a}-${b}`);
+    // An ordinary event: its wall-clock minutes.
+    assert.deepEqual(L.spanOfDay(new Date(2026, 2, 8, 10), new Date(2026, 2, 8, 11, 30), new Date(2026, 2, 8)), [600, 690]);
+}
+
 // Month grids' week rows (weeks from Sunday), DST months among them.
 for (const [y, m, weeks] of [[2026, 1, 4], [2026, 2, 5], [2026, 3, 5], [2026, 7, 6], [2026, 9, 5], [2026, 10, 5], [2027, 0, 6]]) {
     assert.equal(L.monthWeeks(new Date(y, m, 1), 0), weeks, `${y}-${m + 1}`);

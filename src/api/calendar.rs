@@ -491,15 +491,31 @@ fn on_series_day(
     tz: &jiff::tz::TimeZone,
 ) -> Option<(jiff::ZonedDateTime, jiff::ZonedDateTime)> {
     let wall = fs.timestamp().to_zoned_datetime(tz.clone());
-    let day = master.to_zoned_datetime(tz.clone()).date();
-    let dt = day.to_datetime(wall.time());
-    // (A time the day's DST change skips: the moment it would have been.)
-    let start = crate::clock::earliest(tz, dt).or_else(|| {
-        tz.to_ambiguous_timestamp(dt)
-            .compatible()
-            .ok()
-            .map(|t| t.to_zoned_datetime(tz.clone()))
-    })?;
+    let master = master.to_zoned_datetime(tz.clone());
+    let dt = master.date().to_datetime(wall.time());
+    let start = match tz.to_ambiguous_timestamp(dt).offset() {
+        // A time the day's fall-back change repeats: the reading at the
+        // series' own offset (a series that starts in the repeated hour's
+        // second pass stays there), else the earlier one.
+        jiff::tz::AmbiguousOffset::Fold { before, after } => {
+            let o = if after == master.offset() {
+                after
+            } else {
+                before
+            };
+            o.to_timestamp(dt)
+                .ok()
+                .map(|t| t.to_zoned_datetime(tz.clone()))
+        }
+        // A time the day's spring-forward change skips: the moment it
+        // would have been.
+        _ => crate::clock::earliest(tz, dt).or_else(|| {
+            tz.to_ambiguous_timestamp(dt)
+                .compatible()
+                .ok()
+                .map(|t| t.to_zoned_datetime(tz.clone()))
+        }),
+    }?;
     let end = start
         .timestamp()
         .checked_add(fe.duration_since(fs))
@@ -6065,6 +6081,38 @@ mod older_tests {
     /// A series whose first date is the spring-forward day itself, edited
     /// to a time that day skips: the moment it would have been (02:30 is
     /// 03:30 daylight time), as Outlook moves it.
+    /// A series whose first start is in the second pass of the hour the
+    /// fall-back day repeats (01:30 standard time) keeps it: a subject-only
+    /// edit from a later week sends only the subject.
+    #[test]
+    fn a_series_in_the_repeated_hour_keeps_its_pass() {
+        for (offset, utc) in [("-08:00", "09:30"), ("-07:00", "08:30")] {
+            let form = super::MeetingForm {
+                start: "2026-11-08T01:30:00-08:00".into(),
+                end: "2026-11-08T02:00:00-08:00".into(),
+                time_zone: "PacificSt".into(),
+                ..Default::default()
+            };
+            let master = serde_json::json!({ "startTime": format!("2026-11-01T{utc}:00+00:00") });
+            let f = super::on_series_date(&form, &master).unwrap();
+            assert_eq!(f.start, format!("2026-11-01T01:30:00{offset}"));
+            let cur = serde_json::json!({
+                "subject": "Early", "isAllDay": false, "showAs": "busy", "type": "seriesMaster",
+                "start": { "dateTime": format!("2026-11-01T{utc}:00.0000000"), "timeZone": "UTC" },
+                "end": { "dateTime": format!("2026-11-01T{}:00.0000000", if utc == "09:30" { "10:00" } else { "09:00" }), "timeZone": "UTC" },
+                "location": { "displayName": "" }, "attendees": []
+            });
+            let mut form = form.clone();
+            form.subject = "Early 2".into();
+            form.show_as = "Busy".into();
+            let r =
+                super::update_event_request("M/1=", &cur, &form, "Pacific Standard Time").unwrap();
+            let ups = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
+            assert_eq!(ups.len(), 1, "{offset}: {ups:?}");
+            assert_eq!(ups[0]["Path"]["FieldURI"], "Subject");
+        }
+    }
+
     #[test]
     fn a_series_time_the_first_day_skips() {
         let form = super::MeetingForm {
