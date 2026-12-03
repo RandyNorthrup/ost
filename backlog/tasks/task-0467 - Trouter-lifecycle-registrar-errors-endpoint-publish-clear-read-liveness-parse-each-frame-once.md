@@ -3,11 +3,11 @@ id: TASK-0467
 title: >-
   Trouter lifecycle: registrar errors, endpoint publish/clear, read-liveness,
   parse each frame once
-status: In Progress
+status: Done
 assignee:
   - '@claude-q5'
 created_date: '2026-12-03T04:18:00Z'
-updated_date: '2026-12-03T08:51:00Z'
+updated_date: '2026-12-03T10:15:00Z'
 labels:
   - trouter
   - review-fix
@@ -32,15 +32,16 @@ Built so far: PR #167 added the 16 MiB gunzip cap, chat_event_json depth limit, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An initial registrar failure ends the session with an error so the socket reconnects with backoff instead of staying deaf
-- [ ] #2 The call and Better Together endpoints are published only after registration succeeds and are cleared when that socket's session ends
-- [ ] #3 A missing or expired Skype token triggers a refresh before reconnecting
-- [ ] #4 The user.activity ack matches only its own id
-- [ ] #5 Registrations are refreshed before their TTL only when that comes before the session rotation (no dead timer)
-- [ ] #6 Each Trouter data frame is JSON-parsed once and gunzipped at most once; handlers receive its url and body
-- [ ] #7 A socket that receives nothing for ~90 s is treated as dead and reconnected
-- [ ] #8 Every connect_async call has a timeout
-- [ ] #9 Unit tests cover single parse, the read-liveness deadline on a silent socket, and registrar error propagation
+- [x] #1 An initial registrar failure ends the session with an error so the socket reconnects with backoff instead of staying deaf
+- [x] #2 The call and Better Together endpoints are published only after registration succeeds and are cleared when that socket's session ends
+- [x] #3 A missing or expired Skype token triggers a refresh before reconnecting
+- [x] #4 The user.activity ack matches only its own id
+- [x] #5 Registrations are refreshed before their TTL only when that comes before the session rotation (no dead timer)
+- [x] #6 Each Trouter data frame is JSON-parsed once and gunzipped at most once; handlers receive its url and body
+- [x] #7 A socket that receives nothing for ~90 s is treated as dead and reconnected
+- [x] #8 Every connect_async call has a timeout
+- [x] #9 Unit tests cover single parse, the read-liveness deadline on a silent socket, and registrar error propagation
+- [x] #10 The Trouter session URL and registrar receive the Skype token only at Microsoft service addresses, and the socket opens only over https/wss (PR #166 threat model)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -65,4 +66,26 @@ Built so far: PR #167 added the 16 MiB gunzip cap, chat_event_json depth limit, 
 - Unit tests: 40 trouter::/event_hub:: tests pass on testpc2.
 - Live check 1 (testpc2, test3, offscreen) caught a real regression: the work negotiate names https://communications.svc.cloud.microsoft/registrar/noam/v3/registrations, not in the Teams token allowlist, so every session failed registration and reconnected with backoff. Fixed: the registrar check also accepts https hosts under the .microsoft TLD (Microsoft-owned). The network-plumbing batch may want this host in token_hosts too.
 - Live check 2: registration (CDL, SkypeSpacesWeb, NextGenCalling + CDL 1.9 re-registration) succeeded, Trouter connected once and stayed up; user.activity acks 6:::1+[] / 6:::2+[] matched; the server answers each 30 s heartbeat with 8::, so the 90 s read-liveness window is three missed rounds and never fired.
+
+- Live check 3: a note-to-self sent as test3 from the CLI arrived as a gzip 3::: data frame, was answered with status 200, decoded once, and the desktop logged "chat push chats=1 new=0".
+- Clippy (workspace, and desktop with test-harness) clean on testpc2; CI Build and test passed on the first push.
+- Not done here (other batches): parse callTag once in backend.rs on_call_event; Trouter's bare reqwest::Client::new() (no request timeouts) belongs to the network plumbing batch.
+- Latent, pre-existing: if another select! arm fires while recv() is awaiting its reply send, that frame is dropped (the send is not cancel-safe). The window is tiny; not changed here.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Trouter lifecycle and push hot path (review batch Q5: H11.1-H11.5, perf C-10 Trouter part, PR #166 threat-model items). PR #176.
+
+Changes:
+- An initial registrar failure now ends the session, so the socket reconnects with backoff instead of reporting a deaf socket as connected. One register_endpoint handles connect and TTL refresh, and the refresh timer is armed only when the TTL ends before the 1 h rotation.
+- The call and Better Together endpoints are published after registration and withdrawn when their session ends (compare-and-clear guard), on both the chat and personal calling sockets.
+- A missing Skype token is refreshed too (is_none_or). The user.activity ack match is strict.
+- A 3::: frame is decoded once in TrouterSocket::recv (DataFrame: id, url, body, body JSON), and the reply and every handler read it: 2 JSON parses and 1 gunzip per gzip frame, down from about 9-15 and 6. event_hub::ChatPush parses a chat push once for start_push.
+- recv_live(90 s) is a read-liveness deadline on the handshake and both loops. The server answers each 30 s heartbeat with 8::.
+- connect_with_timeout (20 s) wraps every connect_async.
+- token_hosts check on the socket.io session URL and the registrar URL; the registrar check also accepts https hosts under .microsoft (communications.svc.cloud.microsoft, found live). Non-https/wss Trouter sockets are refused.
+
+Tests: single parse (counted through a local WebSocket server), silent-socket deadline, pings keep it alive, registrar 500 and refused host, endpoint withdrawal, ack match, wss-only, ChatPush equals the free functions. Live on testpc2 (test3): registration, a stable connection, and a real chat push handled.
+<!-- SECTION:FINAL_SUMMARY:END -->
