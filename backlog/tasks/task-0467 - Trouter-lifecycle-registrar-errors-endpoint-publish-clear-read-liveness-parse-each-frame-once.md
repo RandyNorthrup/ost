@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q5'
 created_date: '2026-12-03T04:18:00Z'
-updated_date: '2026-12-03T04:35:00Z'
+updated_date: '2026-12-03T08:51:00Z'
 labels:
   - trouter
   - review-fix
@@ -56,3 +56,13 @@ Built so far: PR #167 added the 16 MiB gunzip cap, chat_event_json depth limit, 
 8. Coordinator add-on: token_hosts check on the socket.io session URL and registrar URL; refuse non-https/wss Trouter sockets.
 9. Unit tests; build/test on testpc; live check on testpc with test3.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-checked on main 86aa17b0: H11.1, H11.2, H11.3, H11.5 and C-10 still present; H11.4 (gunzip cap, wrapper depth) already fixed by PR #167, kept.
+- Coordinator add-on (PR #166 threat model): token_hosts check before the socket.io session GET and the registrar POSTs; Trouter WebSocket refused unless https/wss at an allowlisted host.
+- Unit tests: 40 trouter::/event_hub:: tests pass on testpc2.
+- Live check 1 (testpc2, test3, offscreen) caught a real regression: the work negotiate names https://communications.svc.cloud.microsoft/registrar/noam/v3/registrations, not in the Teams token allowlist, so every session failed registration and reconnected with backoff. Fixed: the registrar check also accepts https hosts under the .microsoft TLD (Microsoft-owned). The network-plumbing batch may want this host in token_hosts too.
+- Live check 2: registration (CDL, SkypeSpacesWeb, NextGenCalling + CDL 1.9 re-registration) succeeded, Trouter connected once and stayed up; user.activity acks 6:::1+[] / 6:::2+[] matched; the server answers each 30 s heartbeat with 8::, so the 90 s read-liveness window is three missed rounds and never fired.
+<!-- SECTION:NOTES:END -->

@@ -56,8 +56,9 @@ pub fn current_endpoint() -> Option<(String, String)> {
 }
 
 /// How long a socket may bring in nothing (no frame, no ping) before it is
-/// taken for half-open and reconnected. We heartbeat every 30 s and the
-/// server answers, so this is three missed rounds.
+/// taken for half-open and reconnected. We heartbeat (`2::`) every 30 s and
+/// the server answers each with `8::` (seen live 2026-12-03), so this is
+/// three missed rounds.
 const READ_IDLE: Duration = Duration::from_secs(90);
 
 /// How long a session runs before it is replaced by a fresh one (new
