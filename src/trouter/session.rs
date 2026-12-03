@@ -200,6 +200,8 @@ pub async fn get_session_id(
         .context("Empty session response")?
         .to_string();
 
-    tracing::info!("Got socket.io session ID: {}", session_id);
+    // The id is the socket's credential (it is in the WebSocket's path):
+    // never logged.
+    tracing::info!("Got a socket.io session ID");
     Ok(session_id)
 }

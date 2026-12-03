@@ -309,9 +309,9 @@ pub async fn send(
     chain_id: &str,
     body: &Value,
 ) -> Result<()> {
-    if !command_url.starts_with("https://") {
-        bail!("No recorder command URL");
-    }
+    // The recorder token (and for captions and Copilot our Skype token)
+    // goes only to a Teams service address.
+    crate::auth::token_hosts::ensure(command_url, crate::auth::token_hosts::Audience::Teams)?;
     let mut req = http.post(command_url);
     if let Some(t) = skype_token {
         req = req.header("X-Skypetoken", t);
@@ -432,21 +432,32 @@ impl Tracker {
     }
 }
 
-/// The recorder's command URL in a roster update or join response, if a
-/// participant's endpoint carries one.
+/// The recorder's command URL in a roster update or join response, if the
+/// recorder's endpoint carries one. Only the recorder (a `28:` bot
+/// participant) names it, and only a Teams service address is taken: any
+/// participant can put an `endpointMetadata.commandUrl` on its own
+/// endpoint, and our tokens go to this address.
 pub fn command_url(json: &Value) -> Option<String> {
     let participants = json
         .pointer("/body/participants")
         .or_else(|| json.pointer("/roster/participants"))?
         .as_object()?;
-    participants.values().find_map(|p| {
-        p.get("endpoints")?.as_object()?.values().find_map(|ep| {
-            ep.pointer("/endpointMetadata/commandUrl")
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("https://"))
-                .map(str::to_string)
+    participants
+        .iter()
+        .filter(|(id, _)| id.starts_with("28:"))
+        .find_map(|(_, p)| {
+            p.get("endpoints")?.as_object()?.values().find_map(|ep| {
+                ep.pointer("/endpointMetadata/commandUrl")
+                    .and_then(Value::as_str)
+                    .filter(|u| {
+                        crate::auth::token_hosts::allowed(
+                            u,
+                            crate::auth::token_hosts::Audience::Teams,
+                        )
+                    })
+                    .map(str::to_string)
+            })
         })
-    })
 }
 
 #[cfg(test)]
@@ -460,7 +471,7 @@ mod tests {
             json!({
                 "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5": {"state": "active", "version": version,
                     "endpoints": {"e1": {"endpointMetadata": {
-                        "commandUrl": "https://recorder.example/cmd",
+                        "commandUrl": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/x/v2/oncommand/1",
                         "processingModes": {"closedCaptions": {"state": captions, "userId": "8:orgid:room"}}}}}}
             })
         };
@@ -692,5 +703,63 @@ mod tests {
             Some("https://api.flightproxy.teams.microsoft.com/api/v2/ep/x/v2/oncommand/1")
         );
         assert_eq!(command_url(&json!({"body": {"participants": {}}})), None);
+    }
+
+    #[test]
+    fn a_participant_cannot_offer_its_own_command_url() {
+        // Anyone in the meeting can put a commandUrl on its endpoint; only
+        // the recorder bot's, on a Teams service host, is taken.
+        let roster = |id: &str, url: &str| {
+            json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+                id: {"endpoints": {"e": {"endpointMetadata": {"commandUrl": url}}}}
+            }}})
+        };
+        let teams = "https://api.flightproxy.teams.microsoft.com/api/v2/ep/x/v2/oncommand/1";
+        assert_eq!(command_url(&roster("8:orgid:guest", teams)), None);
+        assert_eq!(command_url(&roster("8:live:someone", teams)), None);
+        assert_eq!(
+            command_url(&roster("8:orgid:guest", "https://evil.example/cmd")),
+            None
+        );
+        for foreign in [
+            "https://evil.example/cmd",
+            "https://teams.microsoft.com.evil.example/cmd",
+            "http://api.flightproxy.teams.microsoft.com/cmd",
+            "https://user@api.flightproxy.teams.microsoft.com/cmd",
+        ] {
+            assert_eq!(command_url(&roster("28:bdd", foreign)), None, "{foreign}");
+        }
+        assert_eq!(
+            command_url(&roster("28:bdd", teams)).as_deref(),
+            Some(teams)
+        );
+
+        // A later roster update with a participant's own URL doesn't
+        // replace the recorder's.
+        let mut t = Tracker::from_join(&json!({"roster": {"participants": {
+            "28:bdd": {"endpoints": {"e": {"endpointMetadata": {"commandUrl": teams}}}}
+        }}}));
+        t.apply(&roster("8:orgid:guest", "https://evil.example/cmd"));
+        assert_eq!(t.url.as_deref(), Some(teams));
+        // Nor does it make one up when there is no recorder.
+        let mut none = Tracker::default();
+        none.apply(&roster("8:orgid:guest", "https://evil.example/cmd"));
+        assert!(!none.has_recorder());
+    }
+
+    #[tokio::test]
+    async fn send_refuses_a_foreign_address_before_any_request() {
+        let http = reqwest::Client::new();
+        let err = send(
+            &http,
+            "https://evil.example/cmd",
+            "recorder-token",
+            Some("skype-token"),
+            "chain",
+            &json!({}),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("Refusing to send credentials"));
     }
 }

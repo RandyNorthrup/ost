@@ -40,28 +40,50 @@ pub struct Control {
     pub controllable: Vec<String>,
 }
 
+/// The injector's input channel, numbered so a session that failed to
+/// start clears only its own slot.
+type InjectorSlot = Option<(u64, tokio::sync::mpsc::UnboundedSender<Vec<u8>>)>;
+
 /// The remote control portal's session while someone controls our screen:
 /// the controller's events, in order.
-fn injector() -> &'static std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>> {
-    static I: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>> =
-        std::sync::Mutex::new(None);
+fn injector() -> &'static std::sync::Mutex<InjectorSlot> {
+    static I: std::sync::Mutex<InjectorSlot> = std::sync::Mutex::new(None);
     &I
+}
+
+/// Someone controls our screen now (the control plane's "changed" with
+/// them in control): only then is input played. Cleared at once on take
+/// back, when they release it and when sharing stops.
+static CONTROL_GRANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Note whether control of our screen is granted; when it isn't, the
+/// injector stops, letting go of any key or button the controller held.
+fn set_control_granted(granted: bool) {
+    CONTROL_GRANTED.store(granted, std::sync::atomic::Ordering::SeqCst);
+    if !granted {
+        stop_injector();
+    }
 }
 
 /// Start the injector (the portal asks the person once) unless running.
 fn start_injector(kind: teams_cli::calling::screencast::Source) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut slot = injector().lock().unwrap_or_else(|e| e.into_inner());
     if slot.is_some() {
         return;
     }
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
-    *slot = Some(tx);
+    *slot = Some((id, tx));
     runtime().spawn(async move {
         let mut inj = match teams_cli::calling::remote_input::Injector::start(kind).await {
             Ok(i) => i,
             Err(e) => {
                 tracing::warn!("remote control: {}", short_error(&e));
-                *injector().lock().unwrap_or_else(|e| e.into_inner()) = None;
+                let mut slot = injector().lock().unwrap_or_else(|e| e.into_inner());
+                if slot.as_ref().is_some_and(|(i, _)| *i == id) {
+                    *slot = None;
+                }
                 return;
             }
         };
@@ -75,13 +97,20 @@ fn start_injector(kind: teams_cli::calling::screencast::Source) {
     });
 }
 
+/// End the injector's session: its channel closes, and the session lets
+/// go of anything held before it ends (`Injector::stop`).
 fn stop_injector() {
     *injector().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// The controller's event for the injector (dropped until it's ready).
+/// The controller's event for the injector: played only while control of
+/// our screen is granted (dropped before the injector is ready, and after
+/// take back or release).
 pub fn control_input(bytes: Vec<u8>) {
-    if let Some(tx) = injector()
+    if !CONTROL_GRANTED.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    if let Some((_, tx)) = injector()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
@@ -318,7 +347,7 @@ impl qobject::Backend {
                 on: false,
                 enabled: false,
             });
-            stop_injector();
+            set_control_granted(false);
             teams_cli::calling::webrtc_video::set_screen_motion(false);
             self.as_mut().rust_mut().presenting.optimize = false;
             let mut rust = self.as_mut().rust_mut();
@@ -355,7 +384,11 @@ impl qobject::Backend {
                 self.as_mut().rust_mut().presenting.control.state = "none".into();
                 ControlCommand::CancelRequest
             }
-            "release" | "takeBack" => ControlCommand::Terminate,
+            "release" | "takeBack" => {
+                // No more of their input, and nothing left held.
+                set_control_granted(false);
+                ControlCommand::Terminate
+            }
             "accept" => {
                 if let Some(kind) = self.rust().presenting.kind {
                     start_injector(kind);
@@ -508,6 +541,7 @@ impl qobject::Backend {
                         };
                         notice = Some((n.into(), String::new()));
                     } else {
+                        set_control_granted(in_control);
                         c.state = if in_control { "controlled" } else { "none" }.into();
                         c.controller = if in_control {
                             controller.clone()
@@ -576,5 +610,42 @@ impl qobject::Backend {
             tracing::info!(?viewing, "screen control: watching");
             command(ControlCommand::Viewing(viewing));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    /// Input is played only while control is granted; take back ends the
+    /// injector's session (which lets go of held keys) and later input,
+    /// from the network or a late controller, goes nowhere.
+    #[test]
+    fn no_input_after_take_back() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        *injector().lock().unwrap() = Some((u64::MAX, tx));
+
+        // The injector is up (accepted or given) but control isn't
+        // granted yet: dropped.
+        CONTROL_GRANTED.store(false, Ordering::SeqCst);
+        control_input(vec![0, 65, 0]);
+        assert!(rx.try_recv().is_err());
+
+        // Granted: played.
+        CONTROL_GRANTED.store(true, Ordering::SeqCst);
+        control_input(vec![1, 0, 0]);
+        assert_eq!(rx.try_recv().unwrap(), vec![1, 0, 0]);
+
+        // Taken back (what "takeBack", "release" and a "changed" with the
+        // controller out of control do): the session ends and later
+        // input goes nowhere.
+        set_control_granted(false);
+        assert!(injector().lock().unwrap().is_none());
+        control_input(vec![0, 65, 0]);
+        assert_eq!(
+            rx.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
+        );
     }
 }

@@ -5,6 +5,16 @@
 use anyhow::{Context, Result};
 
 use super::CallNotification;
+
+/// Refuse a call-controller link that isn't one of Teams' services before
+/// a Skype or IC3 token is attached to it. The links arrive in pushes
+/// (`callInvitation`, `callAcceptance`, a conversation's reply).
+fn ensure_service_link(url: &str, what: &str) -> Result<()> {
+    if !super::incoming::is_service_link(url) {
+        anyhow::bail!("{what}: not a Teams service link");
+    }
+    Ok(())
+}
 use uuid;
 
 /// What OST's calling stack supports (Teams' `ClientEndpointCapabilities`):
@@ -462,6 +472,7 @@ pub async fn accept_call_with(
         .acceptance
         .as_ref()
         .context("No acceptance URL in links")?;
+    ensure_service_link(acceptance_url, "Call acceptance")?;
 
     let modalities: &[&str] = if video {
         &["Audio", "Video"]
@@ -517,6 +528,7 @@ pub async fn send_media_answer(
         .media_answer
         .as_ref()
         .context("No mediaAnswer URL in links")?;
+    ensure_service_link(media_answer_url, "Media answer")?;
 
     let payload = serde_json::json!({
         "mediaContent": {
@@ -605,6 +617,7 @@ pub async fn acknowledge_call_acceptance(
     acknowledgement_url: &str,
     params: &ConversationCallParams<'_>,
 ) -> Result<serde_json::Value> {
+    ensure_service_link(acknowledgement_url, "Call acceptance acknowledgement")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
 
     tracing::info!(
@@ -657,6 +670,7 @@ pub async fn register_cc_callbacks(
     call_leg_url: &str,
     params: &ConversationCallParams<'_>,
 ) -> Result<()> {
+    ensure_service_link(call_leg_url, "Call leg")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
 
     let payload = serde_json::json!({
@@ -2080,6 +2094,7 @@ pub async fn leave_conversation(
     params: &ConversationCallParams<'_>,
     code: u16,
 ) -> Result<()> {
+    ensure_service_link(leave_url, "Leave")?;
     let payload = leave_payload(params, code);
     let resp = http
         .post(leave_url)
@@ -2148,6 +2163,7 @@ pub async fn end_call(
         .as_ref()
         .context("No links in callInvitation")?;
     let end_url = links.end.as_ref().context("No end URL in links")?;
+    ensure_service_link(end_url, "Call end")?;
 
     tracing::info!("Ending call -> POST {}", end_url);
 
@@ -2263,6 +2279,36 @@ mod preheat_tests {
 
 #[cfg(test)]
 mod tests {
+    /// An invitation's links that aren't Teams' services get no token:
+    /// each send fails before any request.
+    #[tokio::test]
+    async fn foreign_call_links_get_no_token() {
+        let n: super::CallNotification = serde_json::from_value(serde_json::json!({
+            "callInvitation": {"links": {
+                "acceptance": "https://evil.example/acceptance",
+                "mediaAnswer": "http://cc.skype.com/mediaAnswer",
+                "end": "https://teams.microsoft.com.evil.example/end"
+            }}
+        }))
+        .unwrap();
+        let http = reqwest::Client::new();
+        let refused = |e: anyhow::Error| e.to_string().contains("not a Teams service link");
+        assert!(refused(
+            super::accept_call_with(&http, "tok", &n, false, false)
+                .await
+                .unwrap_err()
+        ));
+        assert!(refused(
+            super::send_media_answer(&http, "tok", &n, "v=0")
+                .await
+                .unwrap_err()
+        ));
+        assert!(refused(
+            super::end_call(&http, "tok", &n).await.unwrap_err()
+        ));
+        assert!(super::ensure_service_link("https://cc-uswe-01.cc.skype.com/cc/v1/x", "x").is_ok());
+    }
+
     /// A channel's Meet now has the service post the meeting; a reply's
     /// (keyed by its post) doesn't, as Teams' createCallConfiguration
     /// (TASK-0424).

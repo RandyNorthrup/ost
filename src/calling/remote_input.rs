@@ -162,7 +162,8 @@ impl Injector {
 
     async fn key(&mut self, k: KeyEvent) -> Result<()> {
         let Some(code) = evdev_from_vk(k.code) else {
-            tracing::debug!(vk = k.code, "remote control: no key for this code");
+            // Which key isn't logged (a controller may type a password).
+            tracing::debug!("remote control: no key for a code");
             return Ok(());
         };
         let state = if k.up {
