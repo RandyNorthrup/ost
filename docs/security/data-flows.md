@@ -1,0 +1,202 @@
+# Personal data flows
+
+This lists what personal data OST keeps on the device, where it keeps it,
+with what file permissions and for how long, and what OST sends where. It
+is built from the code at OST 0.4.2 (commit `6a611f67`); `path:line`
+citations are as of that commit. [PRIVACY.md](../../PRIVACY.md) is the
+user-facing summary of the same facts.
+
+Paths use the XDG defaults: `~/.config` for `$XDG_CONFIG_HOME`,
+`~/.local/state`, `~/.local/share` and `~/.cache`. In the Flatpak, all of
+them are under `~/.var/app/io.github.RandyNorthrup.ost/`.
+
+## Categories of personal data
+
+| Category | Examples | Whose |
+|---|---|---|
+| Credentials | Refresh, access, Skype, IC3 and Graph tokens; Microsoft sign-in cookies | The user's |
+| Identity | UPN, display name, object id, tenant id, licences | The user's and their other signed-in accounts' |
+| Communications | Message text and HTML, drafts, unsent messages, chat ids | The user's and the people they talk to |
+| People data | Names, profile pictures, presence, "top people" | Colleagues and contacts |
+| Content | Message images, shared files, recordings, clips, thumbnails | Anyone who shared them |
+| Device and usage | Device endpoint id, Wi-Fi network name (work location), call and sign-in states in the log | The user's |
+| Media | Microphone, camera and screen during calls | The user's |
+
+## Stored on the device
+
+"Umask" means the file is created with the process's default mode (0644
+under the usual umask 022). Whether other local users can read it then
+depends on the folder's mode, which is listed where it matters.
+
+### Credentials
+
+| Where | What | Protection | Removed |
+|---|---|---|---|
+| Secret Service: service `ost`, account `teams-tokens[:<profile>]` (`src/config/mod.rs:110-144`) | All tokens, as one entry | The keyring's own encryption and unlock | At sign-out (`src/config/mod.rs:715-726`; `src/auth/oauth.rs:757-763`) |
+| Flatpak: `config/teams-cli/tokens.sealed` (`src/config/portal_secret.rs:26`) | All tokens | AES-256-CTR plus HMAC-SHA-256 under a key derived from a Secret-portal secret (`src/config/portal_secret.rs:94-173`); file 0600 via `write_private` (`src/config/portal_secret.rs:194-199`) | At sign-out |
+| `~/.config/teams-cli/config.toml`, only with **Stay signed in without a keyring** or `OST_NO_KEYRING=1` (`src/config/mod.rs:43-47,148-150`) | All tokens, unencrypted | 0600, atomic (`src/config/mod.rs:753-781`) | At sign-out |
+| Memory only, when there is no keyring and no opt-in (`src/config/mod.rs:577-588`) | All tokens | Process memory | When OST quits |
+| Brokered tokens for embedded apps (`src/auth/broker.rs:26-28`) | Per-app NAA tokens | Process memory only | At sign-out or quit |
+| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8949-8988`) | Microsoft sign-in cookies; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies are kept too (`ForcePersistentCookies`, `desktop/qml/Main.qml:55`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9003-9022,13379-13399`). `teams-cli logout` doesn't (`src/auth/oauth.rs:766-774`). |
+
+### Configuration and account state (`~/.config/teams-cli/`, `profiles/<name>/` for another account)
+
+| File | Personal data | Mode | Written | Retention |
+|---|---|---|---|---|
+| `config.toml` | Tenant, name, sign-in address, service endpoints, licences (`src/config/mod.rs:361-373`) | 0600, atomic | On save | Tokens cleared at sign-out; the rest stays |
+| `accounts.json` | UPN, name, object id, presence and organization of each signed-in account | 0600 (`src/config/mod.rs:875-916`) | Sign-in, presence changes | The account's entry is removed at sign-out (`desktop/src/backend.rs:13354`) |
+| `hub.json`, `hub-pins.json` | Unread counts, recent chats, pinned accounts | 0600 (`src/config/mod.rs:962-971,1007-1014`) | When they change | Kept |
+| `topn-people.json` | Microsoft's "top people" list: colleagues' names | Umask (`src/api/search.rs:1362-1367,1431-1438`) | On refresh | Kept |
+| `calling-endpoint-id` | A random id for this device's calls | Umask (`src/trouter/registrar.rs:80-96`) | Once | Kept |
+
+The folder itself is made 0700 when `config.toml` is saved
+(`src/config/mod.rs:517-518,832-841`). `accounts.json`, `hub.json` and
+`hub-pins.json` create it with the umask's mode if they get there first
+(`src/config/mod.rs:913,968,1011`).
+
+### Desktop settings (`~/.config/ost/`)
+
+| File | Contents | Mode | Retention |
+|---|---|---|---|
+| `desktop.json` | OST's settings, paired Better Together phones (`BTPairedDevices`, `desktop/src/better_together.rs:31`), app device permissions (`appDevicePermissions`) | 0600 in a 0700 folder (`desktop/src/backend.rs:12136-12176`) | Kept |
+| `ddv.json` | Diagnostic Data Viewer state and connection string | Umask (`src/api/ddv.rs:84-91`), in the 0700 folder | Kept; the connection lasts 24 hours (`src/api/ddv.rs:24`) |
+
+### State (`~/.local/state/ost/`)
+
+| File | Personal data | Mode | Retention |
+|---|---|---|---|
+| `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:299-319`) | Truncated at each start. With **Extended diagnostics data**, appended across starts and rotated once to `.previous.log` above 64 MB, so up to about 128 MB (`desktop/src/main.rs:100-105,309-316`) |
+| `drafts.json` | Unsent drafts (HTML) per chat | 0600; folder set to 0700 (`desktop/src/backend.rs:12121-12134`) | Until sent or cleared; kept after sign-out |
+| `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:29-46`) | Umask (`src/api/outbox.rs:907-916`) | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept (`src/api/outbox.rs:211,888-890`) |
+| `chat-requests.json` | Chat ids and the user's answers to chat requests | Umask (`desktop/src/backend.rs:8263-8277`) | Kept |
+| `downloads.json` | Names and paths of files downloaded with OST | Umask (`src/api/downloads.rs:31-48`) | The last 200 (`src/api/downloads.rs:29,62`) |
+
+The folder becomes 0700 only when drafts are first saved
+(`desktop/src/backend.rs:12124-12129`). Until then the log creates it with
+the umask's mode (`desktop/src/main.rs:299`), so the umask-mode files above
+can be readable by other local users (threat model TB6, M-09).
+
+### Cache (`~/.cache/ost/`)
+
+The folder is set to 0700 whenever OST writes a cached image or picture
+(`desktop/src/backend.rs:11662-11675,11940,12629-12637`). Files inside are
+0600 or umask; the 0700 folder keeps both private.
+
+| Folder | Contents | Retention |
+|---|---|---|
+| `images/` | Inline message images (0600, `desktop/src/backend.rs:11920-11951`), recording thumbnails, app icons | No eviction |
+| `photos/` | Profile pictures (0600), refetched after 24 hours (`desktop/src/backend.rs:12492,12511-12516`) | No eviction |
+| `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host) and emoji (`src/api/emoticons.rs:396-438`) | No eviction |
+| `thumbs/`, `preview/`, `sitelogos/` | File thumbnails and previews (`src/api/drive.rs:995,1084,1420`) | No eviction |
+| `open/<id>/` | Full copies of OneDrive or SharePoint files opened in a desktop app (`src/api/drive.rs:1433-1456`) | No eviction |
+| `attachments/` | Meeting invitation attachments opened with Preview (`desktop/src/backend.rs:34200-34212`) | No eviction |
+| Clips, shared videos, music, backgrounds, translated strings, feature settings, models | As named | No eviction; models are checked against a pinned SHA-256 (`src/calling/sign_detection.rs:32,193-203`; `src/calling/voice_isolation.rs:30,145`) |
+| `feedback/<time>/` | Feedback reports: details file (0600, in a 0700 folder; `desktop/src/backend.rs:8914-8942`), screenshots, optional masked log tail | Never cleaned |
+
+No cache has a size limit or expiry (perf review H-3). Everything in
+`~/.cache/ost` can be deleted safely; OST fetches what it needs again.
+
+### Other places
+
+| Where | Contents | Mode | Retention |
+|---|---|---|---|
+| Downloads folder (`downloadDir`, else `$XDG_DOWNLOAD_DIR`, else `~/Downloads`; `desktop/src/backend.rs:7417-7432`) | Downloaded files; printed pages as PDF; profile exports (`desktop/src/backend.rs:36084`) | Umask | The user's |
+| `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds the user added (`desktop/src/video_effects.rs:120-126,205-235`) | Not verified (written by C++) | The user's |
+| `~/.config/autostart/ost-desktop.desktop` | Only while **Auto-start OST** is on (`desktop/src/backend.rs:12459-12485`) | Umask | Removed when turned off |
+| `~/.local/share/applications/io.github.RandyNorthrup.ost.desktop` | Only for builds not installed by a package, and not in the Flatpak or Snap (`desktop/src/launcher_badge.rs:262-316`) | Umask | Kept |
+| `~/Desktop/OST Support Logs <time>/` | Collect Support Files: copies of the log (keeping 0600) and `version.txt` (`desktop/src/backend.rs:28321-28352`) | Folder umask | Never cleaned |
+| `~/.local/share/ost/hfp-calls/` | Only after the headset setup: what it changed | Umask | Removed by `--uninstall` |
+| `/tmp/ost-branding-*.jpg` | Cropped event branding pictures (`desktop/qml/EventsView.qml:3879-3883`) | Umask | Never deleted |
+| `$TMPDIR/ost-graphics/` | Stock event pictures (`src/api/event_form.rs:1108-1126`) | Umask | Not deleted |
+| `$TMPDIR/ost-exclude-<pid>.js` | KWin script with a window title, for about a second (`desktop/src/backend.rs:38007-38036`) | Umask | Deleted after use |
+| `$XDG_RUNTIME_DIR/ost-desktop[-<profile>].sock`, `ost-hid-control` | Single-instance socket; headset control PID (`desktop/src/backend.rs:84-99`; `src/calling/hid_telephony.rs:1085-1105`) | In the 0700 runtime folder | Until logout |
+| `teams-cli call-test` only: `/tmp/received_audio.*`, `/tmp/add_recorder_response.json`, raw Trouter frames | Received call audio and call data (`src/calling/call_test.rs:631,1128`; `src/calling/recording.rs:184,611,619`) | Umask, fixed names | Never deleted |
+
+With `HOME` unset, the log, state files and uploads fall back to `$TMPDIR`
+(`desktop/src/main.rs:84-96`; `desktop/src/backend.rs:8292-8299`).
+
+## What the log keeps
+
+- **File log:** fixed at `info` in every build (`desktop/src/main.rs:338`).
+  Every line passes the Personal redaction before it is written: tokens,
+  `Authorization` and cookie headers, client secrets, signed-address
+  parameters, sign-in codes, meeting passcodes and sharing links; and also
+  e-mail addresses and UPNs, phone numbers, and names and message text in
+  JSON fields (`desktop/src/main.rs:325-337`; `src/redact.rs`).
+- **stderr:**
+  - Defaults to `warn`, but `RUST_LOG` can raise it in release builds
+    (`desktop/src/main.rs:324`).
+  - It gets the same Personal redaction when it isn't a terminal, which is
+    the case when OST is started from the desktop and the journal keeps
+    stderr. At a terminal only credentials are removed (`desktop/src/main.rs:70-80`).
+- **Known exceptions:** the Trouter session id and the WebSocket URL are
+  logged at INFO (`src/trouter/session.rs:203`, `src/trouter/websocket.rs:27`;
+  being fixed in TASK-0460).
+
+## Sent off the device
+
+### To Microsoft, for the signed-in account
+
+All over HTTPS, WSS or DTLS-SRTP. A token is attached only after
+`token_hosts::allowed` passes, except for the gaps listed in the threat
+model (TB1).
+
+| Destination | What | When |
+|---|---|---|
+| `login.microsoftonline.com`, `login.microsoft.com`, `login.live.com` | Sign-in, token refresh, NAA brokered tokens | Sign-in; then as tokens expire |
+| `teams.microsoft.com`, `teams.cloud.microsoft`, `teams.live.com`, `*.teams.office.com`, `*.skype.com` (`src/auth/token_hosts.rs:30-40`) | Chats, messages, presence, calendar, calls, settings, read receipts; the user's own messages and reactions | While OST runs |
+| `*.trouter.teams.microsoft.com`, `*.trouter.io` | Push channel registration (device endpoint id) | While OST runs |
+| `graph.microsoft.com`, `substrate.office.com`, `outlook.office.com`, `*.sharepoint.com`, `*.officeapps.live.com` | Files, search, people, calendar, Office viewers | On use |
+| `urlp.sfbassets.com` | Link-preview pictures through Teams' preview service (`src/auth/token_hosts.rs:44`) | When a preview shows |
+| `api.flightproxy.teams.microsoft.com` and the media relays Teams hands out | TURN credentials (with the Skype token, `src/calling/turn.rs:65,107-128`); call audio, video and screen share | During calls |
+| `augloop.office.com` | Draft text for **Write with Copilot** (`src/api/compose_copilot.rs:1-20`) | Only when the user asks |
+| Copilot, Loop, Whiteboard and other Microsoft 365 web apps | Whatever the user does in them; Microsoft's web code can send its usual web telemetry | On use |
+| Microsoft content networks (`statics.teams.cdn.office.net`, `*.onecdn.static.microsoft`, `res.cdn.office.net`) | Requests for Teams' own pictures, strings and emoji | On use |
+
+### To others
+
+| Destination | What is sent | When | Can be avoided |
+|---|---|---|---|
+| `api.github.com` | IP address and `User-Agent: ost/<version>` (`src/api/updates.rs:18-27`) | 20 seconds after start, then every 24 hours (`desktop/qml/Main.qml:2851-2856`) | No setting turns it off ([hardening.md](hardening.md#updates)) |
+| Any https host named by a card, connector card or bot | IP address and the request, with no cookies or tokens (`src/api/emoticons.rs:432-464`) | When a message with a card picture is shown | No |
+| Any http(s) host named in message markup (H-05, H-04) | IP address and request | When the message, banner or preview is shown | Being fixed (TASK-0459); see the threat model, TB2 |
+| `media*.giphy.com` | IP address; the GIF requested | When the GIF picker is open or a GIF shows | **Optional connected experiences** off |
+| `huggingface.co`, `github.com` | IP address; model download | First use of sign language detection or voice isolation | Don't use those features |
+| Third-party Teams app publishers' sites | Whatever the app's pages load; TeamsJS context (UPN, object id, tenant id) and brokered tokens for that app (threat model, TB3) | When the user opens the app | Organization app policies ([hardening.md](hardening.md#web-apps-and-tabs)) |
+| A Diagnostic Data Viewer address the user enters | Update-check and feedback events | 24 hours after the user turns it on (`src/api/ddv.rs:24,108-146`) | Off by default |
+| `github.com` (in the user's browser) | Feedback title, text and the contact answer, in the issue form's address | Only when the user submits feedback that way | The "Copy text" option sends nothing until the user pastes it |
+| Bluetooth (local radio) | Room mode advertises a beacon (`desktop/src/room_ble.rs:346-371`); proximity checks scan | Room mode; Better Together and room proximity checks | Room mode is opt-in |
+
+### To local desktop services
+
+| Service | What | Where |
+|---|---|---|
+| Notification server | Sender name as the title, message preview as the body | `desktop/src/backend.rs:20245-20259,20575-20583` |
+| Session bus (any client) | Unread count through the Unity launcher entry's `Query` | `desktop/src/launcher_badge.rs:48-65` |
+| NetworkManager | Reads the Wi-Fi network name and access point for work location | `desktop/src/work_location.rs:34-126` |
+| logind | Reads the lock state (away when the screen locks) | `desktop/src/lock_watch.rs:10-33` |
+
+## Retention and deletion
+
+- **Sign-out removes:**
+  - the tokens;
+  - the account's `accounts.json` entry;
+  - the account's web profile, before WebEngine next starts
+    (`desktop/src/backend.rs:13353-13413`, `9003-9022`).
+- **Removing an added account** also deletes its profile folder, web
+  storage and its own state files (`desktop/src/backend.rs:9028-9056`).
+- **Sign-out leaves:**
+  - `~/.cache/ost`;
+  - `drafts.json`, `outbox.json`, `chat-requests.json` and
+    `downloads.json`;
+  - `hub.json`, `topn-people.json` and `calling-endpoint-id`;
+  - the log;
+  - support bundles on the Desktop;
+  - feedback folders;
+  - the `/tmp` files above.
+- **Removing everything:** delete the folders listed above, and the `ost`
+  entry in the keyring (Seahorse, KWalletManager or `secret-tool clear
+  service ost username teams-tokens`).
+- **Nothing is kept on any OST project server.** OST has none. Data sent
+  to Microsoft is governed by your organization's Microsoft 365 retention
+  policies.

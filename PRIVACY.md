@@ -13,14 +13,18 @@ Microsoft are listed below.
 **Microsoft, for your account** (all over HTTPS):
 
 - Teams and Skype services: `teams.microsoft.com`, `teams.cloud.microsoft`,
-  `teams.live.com`, `*.trouter.teams.microsoft.com` (notifications),
-  `*.skype.com` (registrar, chat, presence, calls), `ic3.teams.office.com`,
-  `config.teams.microsoft.com` (Teams' feature settings).
+  `teams.live.com`, `*.trouter.teams.microsoft.com` and `*.trouter.io`
+  (notifications), `*.skype.com` (registrar, chat, presence, calls),
+  `ic3.teams.office.com`, `config.teams.microsoft.com` (Teams' feature
+  settings), `urlp.sfbassets.com` (link-preview pictures, through Teams'
+  preview service).
 - Sign-in: `login.microsoftonline.com`, `login.microsoft.com`.
 - Microsoft Graph: `graph.microsoft.com`.
 - Microsoft 365: `substrate.office.com` (search), `outlook.office.com`,
   your organization's `*.sharepoint.com` (files, OneDrive),
-  `*.officeapps.live.com` (Office viewers), Loop, Whiteboard and Copilot.
+  `*.officeapps.live.com` (Office viewers), Loop, Whiteboard and Copilot
+  (Write with Copilot sends your draft to `augloop.office.com`, only when
+  you ask it to).
 - Microsoft's content networks for Teams' own resources:
   `statics.teams.cdn.office.net` (backgrounds, Teams' translated strings),
   `teams.public.onecdn.static.microsoft` (emoji), `res.public.onecdn.static.microsoft`
@@ -30,7 +34,10 @@ Microsoft are listed below.
 
 The Microsoft 365 web apps that OST shows inside its window (as Teams does)
 run Microsoft's own web code, which can send Microsoft its usual web-app
-telemetry. OST neither adds to it nor blocks it.
+telemetry. OST neither adds to it nor blocks it. Other Teams apps and tabs
+you open (from your organization or the Teams store) load their
+publisher's own site, which gets what Teams gives an app: your name,
+sign-in address and organization id, and a sign-in for that app.
 
 **Others:**
 
@@ -51,6 +58,14 @@ telemetry. OST neither adds to it nor blocks it.
 - **The Diagnostic Data Viewer**, only when you turn it on, streams to the
   address you enter: over plain HTTP only to this device (a loopback
   address), otherwise only to an `https://` address.
+- **Card pictures**: a card a bot, connector or person sends can name a
+  picture on any `https://` site. OST loads it when the message shows,
+  without any sign-in or cookies, so that site sees your IP address.
+- **Pictures in message text**: in a few places (notification banners, the
+  chat list's previews and some cards) OST currently draws text from other
+  people as formatted text, so a picture address typed into a message is
+  loaded from its site when the message arrives. This is a bug being fixed;
+  see the [threat model](docs/security/threat-model.md#tb2-other-teams-users-and-their-messages-cards-and-files).
 
 Links to other sites (LinkedIn, Clipchamp, app publishers' pages) open in
 your browser.
@@ -87,7 +102,10 @@ left in that file move to the keyring once it works.
 
 OST sends a token only over HTTPS and only to the Microsoft service it is
 for; pictures from other sites (in cards and link previews) load without
-any sign-in.
+any sign-in. A few call-related addresses that Teams' services hand out
+(the meeting recorder's command address, some call-controller links,
+Trouter's session request) don't get this check yet; fixes are in
+progress (see the [threat model](docs/security/threat-model.md#tb1-microsoft-services-over-tls)).
 
 Signing in also leaves Microsoft's sign-in cookies in OST's web profile
 (`~/.local/share/OST/QtWebEngine/ost-apps`, `ost-apps-<profile>` for
@@ -101,25 +119,43 @@ When it was your only account, OST restarts and deletes it before the web
 profile opens again; when other accounts stay signed in, the account's
 window closes and its web profile is deleted as it quits (an added
 account's whole profile folder goes with it). It leaves the caches, the
-drafts and the log on your computer; delete the folders below to remove
-them.
+drafts, unsent messages, chat request answers, the list of downloads, the
+account switcher's recent chats, Teams' "top people" list, the log,
+support and feedback folders, and the temporary files listed below; delete
+them to remove them. Signing out with `teams-cli logout` (the terminal
+client) deletes the tokens but not yet the web profile.
 
 ## What OST stores on your computer
 
-Everything is in your home folder, and readable only by you where the
-content is personal:
+Almost everything is in your home folder. Most personal files are
+readable only by you; the exceptions are listed after the table.
 
 | Where | What |
 | --- | --- |
-| `~/.config/teams-cli/` | `config.toml` (your tenant, name, sign-in address, service endpoints and licenses; the tokens only if you chose **Stay signed in without a keyring**), `accounts.json` (your signed-in accounts), `hub.json` and `hub-pins.json` (each account's unread counts and recent chats, for the account switcher), `calling-endpoint-id` (a random ID for this device's calls). Other accounts are in `profiles/<name>/`. |
+| `~/.config/teams-cli/` | `config.toml` (your tenant, name, sign-in address, service endpoints and licenses; the tokens only if you chose **Stay signed in without a keyring**), `accounts.json` (your signed-in accounts), `hub.json` and `hub-pins.json` (each account's unread counts and recent chats, for the account switcher), `topn-people.json` (Teams' list of the people you work with most), `calling-endpoint-id` (a random ID for this device's calls), `tokens.sealed` (Flatpak only). Other accounts are in `profiles/<name>/`. |
 | `~/.config/ost/` | `desktop.json` (OST's settings), `ddv.json` (Diagnostic Data Viewer). |
 | `~/.config/autostart/ost-desktop.desktop` | Only while **Auto-start OST** is on. |
-| `~/.local/state/ost/` | The log (`ost-desktop.log`), unsent drafts and messages (`drafts.json`, `outbox.json`), and the list of files you downloaded with OST (`downloads.json`). |
-| `~/.cache/ost/` | Message images, profile pictures, video clips, recordings, file thumbnails and previews, emoji, Teams' translated strings and feature settings, call backgrounds, downloaded models, and feedback reports. Safe to delete; OST fetches what it needs again. |
+| `~/.local/state/ost/` | The log (`ost-desktop.log`), unsent drafts and messages (`drafts.json`, `outbox.json`), your answers to chat requests (`chat-requests.json`), and the list of files you downloaded with OST (`downloads.json`, the last 200). |
+| `~/.cache/ost/` | Message images, profile pictures, card pictures, video clips, recordings, file thumbnails and previews, copies of files you opened in a desktop app, meeting attachments you previewed, emoji, Teams' translated strings and feature settings, call backgrounds, downloaded models, and feedback reports. Nothing is deleted automatically. Safe to delete; OST fetches what it needs again. |
 | `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds you added. |
 | `~/.local/share/ost/hfp-calls/` | Only after the Bluetooth headset setup: what it changed, for `--uninstall`. |
 | `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]`, `~/.cache/OST/QtWebEngine/ost-apps[-<profile>]` | The web profile: cookies, site storage and cache of the sign-in and the embedded Microsoft 365 apps. Removed when you sign out. |
 | Your Downloads folder | Files you download (Settings can change the folder). |
+| `~/Desktop/OST Support Logs <time>/` | Only after Help ▸ Collect Support Files: a copy of the log. |
+| `~/.local/share/applications/io.github.RandyNorthrup.ost.desktop` | Only when OST wasn't installed from a package (and not in the Flatpak): its launcher entry, so the launcher can show the unread count. |
+| `/tmp/ost-branding-*.jpg`, `/tmp/ost-graphics/` | Event branding pictures: the crops you make, and the stock pictures OST downloads for event forms. They aren't deleted until the system clears `/tmp`. |
+
+These files are currently created with your default file mode (usually
+readable by other users of the computer) instead of yours only:
+`outbox.json`, `chat-requests.json`, `downloads.json`, `topn-people.json`,
+`calling-endpoint-id`, `ddv.json`, the `/tmp` pictures, and the
+non-private files inside `~/.cache/ost`. `~/.cache/ost`, `~/.config/ost`
+and `~/.config/teams-cli` are made readable only by you, which covers what
+is inside them. `~/.local/state/ost` is made readable only by you once OST
+first saves a draft; until then `outbox.json` there can be read by other
+users. A fix is planned (see the
+[threat model](docs/security/threat-model.md#tb6-the-local-file-system)). On a
+computer you share with other users, a umask of 077 avoids it.
 
 The protocol research variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`,
 `OST_DUMP_MIC`, `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`) only work in
@@ -145,8 +181,9 @@ The log file (mode 0600) gets both, and so does what OST writes to stderr
 (its own log lines and the interface's messages) when it was started from
 the desktop, where the session's journal keeps it; run from a terminal,
 stderr loses the credentials but keeps the names. The log is rewritten each
-time OST starts (with **Extended diagnostics data** on, it keeps up to 64 MB
-across starts).
+time OST starts. With **Extended diagnostics data** on, it keeps adding to
+it across starts; above 64 MB it's moved to `ost-desktop.previous.log` and
+a new one begins, so up to about 128 MB in all.
 Help ▸ **Collect Support Files** copies it to a folder on your Desktop;
 feedback that shares log lines also masks every quoted value, ids and
 addresses' queries (see below). Look through the log before you send it to
@@ -186,7 +223,9 @@ its manifest (`desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml`):
 - **System bus names**, to read: logind (away when the screen locks),
   NetworkManager (work location from the Wi-Fi network's name), BlueZ (a
   Bluetooth scan for nearby Teams Rooms while the pre-join screen looks for
-  them; nothing is paired or changed).
+  them; nothing is paired or changed). In room mode (OST running as a Teams
+  Rooms device, which you turn on), OST also advertises a Bluetooth beacon
+  through BlueZ so that nearby Teams clients can find the room.
 
 The KDE runtime adds read access to KDE's global settings (`kdeglobals`:
 theme, fonts) and the bus names KDE apps use to follow settings changes and
