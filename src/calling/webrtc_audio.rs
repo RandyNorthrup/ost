@@ -3396,6 +3396,13 @@ async fn recv_loop(ctx: RecvCtx) {
                             seen.1 = shape;
                         }
                     }
+                    // On hold (also locally, for a call waiting): nothing of
+                    // its video reaches the frames shown (they're the call
+                    // in the window's). The gap makes the decoder ask for a
+                    // keyframe once it's back.
+                    if ctx.held.load(Ordering::Relaxed) {
+                        continue;
+                    }
                     if let Ok(pkt) = rtp::decode(&plain) {
                         let kind = if stream.rx.key() == "share" {
                             super::call_health::Kind::ShareRecv
