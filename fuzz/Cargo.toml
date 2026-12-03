@@ -20,6 +20,11 @@ members = ["."]
 # desktop/packaging/debian/control).
 video = ["teams-cli/video"]
 
+# desktop/src/teams_link.rs, compiled in here, names the desktop's
+# test-harness feature; cargo-fuzz passes --cfg fuzzing.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("test-harness"))', "cfg(fuzzing)"] }
+
 [dependencies]
 libfuzzer-sys = "0.4"
 teams-cli = { path = "..", features = ["fuzzing"] }

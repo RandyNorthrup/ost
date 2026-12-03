@@ -11,11 +11,13 @@ builders instead (`fuzz/tests/write_seeds.rs`).
     python3 fuzz/seeds_from_tests.py            # from the repository root
 """
 
+import base64
 import hashlib
 import json
 import os
 import re
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEEDS = os.path.join(ROOT, "fuzz", "seeds")
@@ -220,6 +222,19 @@ def main():
                 name = "test-" + hashlib.sha1(data).hexdigest()[:12]
                 with open(os.path.join(out, name), "wb") as f:
                     f.write(data)
+        if target == "sdp_compress":
+            # The SDP fixtures as Teams sends them: base64 of raw DEFLATE
+            # with the preset dictionary (sdp_compress.rs).
+            with open(os.path.join(ROOT, "src/calling/sdp_dictionary.bin"), "rb") as f:
+                zdict = f.read()
+            for data in sorted(seen):
+                if not data.startswith(b"v="):
+                    continue
+                c = zlib.compressobj(wbits=-15, zdict=zdict)
+                blob = base64.b64encode(c.compress(data) + c.flush())
+                name = "test-" + hashlib.sha1(blob).hexdigest()[:12]
+                with open(os.path.join(out, name), "wb") as f:
+                    f.write(blob)
         print(f"{target}: {len(seen)}")
         total += len(seen)
     print(f"total: {total}", file=sys.stderr)
