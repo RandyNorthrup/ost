@@ -1,9 +1,11 @@
 ---
 id: TASK-0491
 title: 'Perf: beat Teams on startup (cold and warm, to chat list and interactive)'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@perf-agent'
 created_date: '2026-12-03T12:06:00Z'
+updated_date: '2026-12-03T18:23:00Z'
 labels:
   - perf
 dependencies: []

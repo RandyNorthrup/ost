@@ -532,8 +532,8 @@ Rectangle {
     function openChatMenuForTest() { chatMenu.open() }
     function tabDropdownForTest() { tabDropdownMenu.open(); return tabDropdownMenu }
     function tabDropdownShownForTest() { return tabDropdown.visible }
-    function funPickerForTest() { return msgHost.emojiPicker }
-    function customEmojiAddForTest() { return msgHost.customEmojiAdd }
+    function funPickerForTest() { return msgHost.emojiPickerNow() }
+    function customEmojiAddForTest() { return msgHost.customEmojiAddNow() }
     function composeMediaForTest() { return compose.mediaInUse() }
     function closeChatMenuForTest() { chatMenu.close() }
     function toggleFind() { root.finding = !root.finding; if (root.finding) root.tab = "" }
@@ -1101,11 +1101,11 @@ Rectangle {
         const i = root.listRows.findIndex(m => m.id === id)
         if (i >= 0) list.positionViewAtIndex(i, ListView.Center)
     }
-    function tonesForTest(id) { msgHost.reactionPicker.tonesForTest(id) }
-    function customizeForTest() { msgHost.customizeReactions.open() }
-    function customizeSlotForTest(i) { msgHost.customizeReactions.pickForTest(i) }
-    function customizeToneForTest(t) { msgHost.customizeReactions.setTone(t) }
-    function closeCustomizeForTest() { msgHost.customizeReactions.close() }
+    function tonesForTest(id) { msgHost.reactionPickerNow().tonesForTest(id) }
+    function customizeForTest() { msgHost.customizeReactionsNow().open() }
+    function customizeSlotForTest(i) { msgHost.customizeReactionsNow().pickForTest(i) }
+    function customizeToneForTest(t) { msgHost.customizeReactionsNow().setTone(t) }
+    function closeCustomizeForTest() { msgHost.customizeReactionsNow().close() }
     // Test hook: the in-place editor, while one is open.
     function editBoxForTest() {
         for (let i = 0; i < list.count; i++) {
@@ -1134,9 +1134,9 @@ Rectangle {
     /// Start an @mention of a bot just added here (Teams puts "@{bot}" in
     /// the compose box).
     function mentionBot(name, mri) { compose.focusEditor(); compose.insertMentionOf({ mri: mri, name: name }) }
-    function closePickerForTest() { msgHost.reactionPicker.close() }
-    function closeMessageMenuForTest() { msgHost.messageMenu.close() }
-    function messageMenuForTest() { return msgHost.messageMenu }
+    function closePickerForTest() { msgHost.reactionPickerNow().close() }
+    function closeMessageMenuForTest() { msgHost.messageMenuNow().close() }
+    function messageMenuForTest() { return msgHost.messageMenuNow() }
     function messageMenuItemsForTest(m, rightClick, context) { return msgHost.messageMenuItems(m, rightClick, context) }
     /// A message's hover bar, while its delegate exists.
     function hoverBarForTest(id) {
@@ -1146,13 +1146,13 @@ Rectangle {
         }
         return null
     }
-    function forwardDialogForTest() { return msgHost.forwardDialog }
-    function reportDialogForTest() { return msgHost.reportDialog }
+    function forwardDialogForTest() { return msgHost.forwardDialogNow() }
+    function reportDialogForTest() { return msgHost.reportDialogNow() }
     function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") }
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
     function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
-    function openEmojiForTest() { msgHost.emojiPicker.open() }
+    function openEmojiForTest() { msgHost.emojiPickerNow().open() }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
     function sendForTest() { root.sendCompose() }
@@ -4244,7 +4244,7 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                readonly property bool wanted: can && (msgHover.hovered || ((msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
+                readonly property bool wanted: can && (msgHover.hovered || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true

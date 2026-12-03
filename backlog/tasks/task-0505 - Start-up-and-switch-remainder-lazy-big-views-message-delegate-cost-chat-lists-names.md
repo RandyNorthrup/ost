@@ -3,9 +3,11 @@ id: TASK-0505
 title: >-
   Start-up and switch, remainder: lazy big views, message delegate cost, chat
   list's names
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@perf-agent'
 created_date: '2026-12-03T13:02:00Z'
+updated_date: '2026-12-03T18:23:00Z'
 labels:
   - perf
   - desktop

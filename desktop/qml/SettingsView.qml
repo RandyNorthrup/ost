@@ -3341,7 +3341,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "mic-off-20"; title: qsTr("Muted notification")
                 subtitle: qsTr("Show the 'You're muted' notification when audio is detected while your microphone is off.")
-                trailing: Component { SettingsParts.Toggle { on: backend.setting("showMutedNotice") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { backend.setSetting("showMutedNotice", v ? "true" : "false"); on = v; callWindow.showMutedNotice = v } } }
+                trailing: Component { SettingsParts.Toggle { on: backend.setting("showMutedNotice") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { backend.setSetting("showMutedNotice", v ? "true" : "false"); on = v; if (callWindow) callWindow.showMutedNotice = v } } }
             }
             // Teams' "Turn on single pointer controls" (measured on winpc
             // 2026-11-16, after Muted notification; clientPreferences
@@ -3560,7 +3560,7 @@ Rectangle {
                     SettingsParts.SwitchRow {
                         id: spatialRow
                         readonly property bool capable: root.page === "devices" && backend.spatialAudioCapable()
-                        readonly property bool inOneToOne: backend.callState === "connected" && !callWindow.meeting
+                        readonly property bool inOneToOne: backend.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")
                         link: qsTr("Learn more")
@@ -5942,7 +5942,6 @@ Rectangle {
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
-    Component.onCompleted: backend.loadReadReceipts()
     function setPropForTest(name, path, value) { setProp(name, path, value) }
     /// The Video settings card in view, its camera list open.
     function openCameraListForTest() {

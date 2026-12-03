@@ -42,7 +42,13 @@ Item {
     // and with them the flyout's rows; TASK-0484.)
     property string accountsText: ""
     property string pinnedText: ""
+    // (And read only when its files changed: reading and parsing them
+    // every 5 s took the GUI thread ~40 ms each time; TASK-0492.)
+    property string stamp: ""
     function refresh() {
+        const st = backend.hubStamp()
+        if (st === stamp) return
+        stamp = st
         const a = backend.otherAccountsHubJson(), p = backend.pinnedOrgsJson()
         if (a !== accountsText) { accountsText = a; try { accounts = JSON.parse(a) } catch (e) { accounts = [] } }
         if (p !== pinnedText) { pinnedText = p; try { pinned = JSON.parse(p) } catch (e) { pinned = [] } }
