@@ -34,7 +34,7 @@ impl PresenceWatch {
     /// The lowercase keys of the `n` most recently asked-about people.
     fn newest(&self, n: usize) -> Vec<String> {
         let mut all: Vec<(&String, u64)> = self.asked.iter().map(|(k, (t, _))| (k, *t)).collect();
-        all.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        all.sort_unstable_by_key(|&(_, t)| std::cmp::Reverse(t));
         all.into_iter().take(n).map(|(k, _)| k.clone()).collect()
     }
 
