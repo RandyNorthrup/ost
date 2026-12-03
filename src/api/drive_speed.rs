@@ -204,11 +204,32 @@ impl Kept {
 pub struct DiskKept {
     dir: std::path::PathBuf,
     cap: usize,
+    /// Bumped by [`DiskKept::clear`], under the same lock as every write:
+    /// a write asked for before a clear (a sign-out) never lands after it.
+    generation: std::sync::Mutex<u64>,
 }
 
 impl DiskKept {
     pub fn new(dir: std::path::PathBuf, cap: usize) -> Self {
-        Self { dir, cap }
+        Self {
+            dir,
+            cap,
+            generation: std::sync::Mutex::new(0),
+        }
+    }
+
+    /// Where the store stands: take it when a write is decided, and hand
+    /// it to [`DiskKept::put_at`].
+    pub fn generation(&self) -> u64 {
+        *self.generation.lock().unwrap()
+    }
+
+    /// [`DiskKept::put`], unless the store was cleared since `generation`.
+    pub fn put_at(&self, generation: u64, key: &str, text: &str) {
+        let now = self.generation.lock().unwrap();
+        if *now == generation {
+            self.write(key, text);
+        }
     }
 
     fn path(&self, key: &str) -> std::path::PathBuf {
@@ -238,6 +259,11 @@ impl DiskKept {
     /// Keep `text` for `key` (keys never hold a newline), then drop the
     /// oldest files beyond the cap.
     pub fn put(&self, key: &str, text: &str) {
+        let _now = self.generation.lock().unwrap();
+        self.write(key, text);
+    }
+
+    fn write(&self, key: &str, text: &str) {
         if key.contains('\n') || text.len() > KEPT_MAX_BYTES {
             return;
         }
@@ -257,6 +283,8 @@ impl DiskKept {
 
     /// Forget them all (after a change, or a sign-out).
     pub fn clear(&self) {
+        let mut generation = self.generation.lock().unwrap();
+        *generation += 1;
         for (p, _) in self.files() {
             let _ = std::fs::remove_file(p);
         }
@@ -423,6 +451,13 @@ mod tests {
         }
         d.clear();
         assert!(d.get(r#"["8:orgid:me","folder","",""]"#).is_none());
+        // A write decided before a clear (a sign-out) doesn't land after it.
+        let before = d.generation();
+        d.clear();
+        d.put_at(before, "late", "L");
+        assert!(d.get("late").is_none());
+        d.put_at(d.generation(), "now", "N");
+        assert_eq!(d.get("now").unwrap().0, "N");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

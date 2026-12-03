@@ -8735,6 +8735,14 @@ fn picker_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
     &KEPT
 }
 
+/// The age [`kept_get`] gives a listing read from disk: never fresh.
+const FROM_DISK: std::time::Duration = std::time::Duration::MAX;
+
+/// Whether a kept listing came from disk (an earlier session).
+fn is_from_disk(age: std::time::Duration) -> bool {
+    age == FROM_DISK
+}
+
 /// The kept listings on disk (TASK-0511): owner-only files under OST's
 /// cache folder, so a fresh start shows the places opened last time at
 /// once, as Teams does, and revalidates them.
@@ -8760,7 +8768,7 @@ fn kept_get(
     // is asked again.)
     listings_disk()?
         .get(&format!("{kind}:{key}"))
-        .map(|(text, _)| (text, std::time::Duration::MAX))
+        .map(|(text, _)| (text, FROM_DISK))
 }
 
 /// Keep a fresh listing in memory and on disk, unless the listings were
@@ -8773,12 +8781,19 @@ fn kept_put(
     key: &str,
     text: &str,
 ) {
-    if !mem.lock().unwrap().put_since(epoch, key, text) {
-        return;
-    }
-    if let Some(d) = listings_disk() {
+    // The disk store's generation is read while the memory store is held:
+    // a sign-out clears memory, then disk, so a write decided before it
+    // carries the old generation and is refused (DiskKept::put_at).
+    let generation = {
+        let mut m = mem.lock().unwrap();
+        if !m.put_since(epoch, key, text) {
+            return;
+        }
+        listings_disk().map(|d| d.generation())
+    };
+    if let (Some(d), Some(generation)) = (listings_disk(), generation) {
         let (k, t) = (format!("{kind}:{key}"), text.to_string());
-        let write = move || d.put(&k, &t);
+        let write = move || d.put_at(generation, &k, &t);
         match tokio::runtime::Handle::try_current() {
             Ok(h) => {
                 h.spawn_blocking(write);
@@ -15050,6 +15065,9 @@ impl qobject::Backend {
                 .set_status_text(QString::from(short_error(&e).as_str()));
             return;
         }
+        // The kept OneDrive and channel Files listings go with the account,
+        // on disk too, on every way out below (TASK-0511).
+        forget_kept_listings_everywhere();
         // Other accounts stay signed in, as Teams: this account's window
         // closes (an added account's profile is removed once it has; the
         // first account's web storage goes at its next start).
@@ -15093,10 +15111,8 @@ impl qobject::Backend {
         self.as_mut().set_messages_json(QString::from("[]"));
         self.as_mut().set_messages_cached(false);
         // The messages kept from chats' last visits (shown again when one
-        // reopens) go with the account, as do the kept OneDrive and
-        // channel Files listings, on disk too (TASK-0511).
+        // reopens) go with the account.
         server_timelines().lock().unwrap().clear();
-        forget_kept_listings_everywhere();
         older_pages().lock().unwrap().clear();
         read_at_open().lock().unwrap().clear();
         self.as_mut().set_current_chat_id(QString::default());
@@ -34428,6 +34444,9 @@ impl qobject::Backend {
         let fresh = kept
             .as_ref()
             .is_some_and(|(_, age)| *age < api::drive_speed::KEPT_FRESH);
+        // (One from an earlier session: its relative times, "Yesterday",
+        // are old, so the fresh answer always replaces it.)
+        let from_disk = kept.as_ref().is_some_and(|(_, age)| is_from_disk(*age));
         let shown = kept.map(|(text, _)| text);
         match &shown {
             Some(text) => {
@@ -34474,8 +34493,12 @@ impl qobject::Backend {
             // The kept listing stays when the answer shows the same files
             // (or fails).
             let unchanged = shown.as_deref().is_some_and(|t| match &result {
-                Ok(v) => serde_json::from_str::<serde_json::Value>(t)
-                    .is_ok_and(|k| api::drive_speed::signature(&k) == api::drive_speed::signature(v)),
+                Ok(v) => {
+                    !from_disk
+                        && serde_json::from_str::<serde_json::Value>(t).is_ok_and(|k| {
+                            api::drive_speed::signature(&k) == api::drive_speed::signature(v)
+                        })
+                }
                 Err(e) => {
                     tracing::warn!("channel files: {}", short_error(e));
                     true
@@ -34891,7 +34914,12 @@ impl qobject::Backend {
                 .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
                 .map(|v| api::drive_speed::signature(&v));
             let unchanged = match &result {
-                Ok(v) => shown_sig == Some(api::drive_speed::signature(v)),
+                // (One shown from an earlier session is always replaced:
+                // its relative times are old.)
+                Ok(v) => {
+                    !age.is_some_and(is_from_disk)
+                        && shown_sig == Some(api::drive_speed::signature(v))
+                }
                 Err(e) => {
                     if shown.is_some() {
                         tracing::warn!("OneDrive {view}: {}", short_error(e));
@@ -35469,10 +35497,13 @@ impl qobject::Backend {
             && matches!(kind.as_str(), "attach_recent" | "folders" | "attach_place"))
         .then(|| json!([self.rust().my_mri, kind, item.drive_id, item.id, args]).to_string());
         let picker_epoch = picker_kept().lock().unwrap().epoch();
-        let picker_shown = picker_key
+        let picker_hit = picker_key
             .as_deref()
-            .and_then(|k| kept_get(picker_kept(), "p", k))
-            .map(|(text, _)| text);
+            .and_then(|k| kept_get(picker_kept(), "p", k));
+        let picker_from_disk = picker_hit
+            .as_ref()
+            .is_some_and(|(_, age)| is_from_disk(*age));
+        let picker_shown = picker_hit.map(|(text, _)| text);
         if let Some(text) = &picker_shown {
             self.as_mut().drive_action_done(
                 QString::from(op.as_str()),
@@ -35983,8 +36014,12 @@ impl qobject::Backend {
                 kept_put(picker_kept(), "p", picker_epoch, k, &v.to_string());
             }
             let unchanged = picker_shown.as_deref().is_some_and(|t| match &result {
-                Ok(v) => serde_json::from_str::<serde_json::Value>(t)
-                    .is_ok_and(|k| api::drive_speed::signature(&k) == api::drive_speed::signature(v)),
+                Ok(v) => {
+                    !picker_from_disk
+                        && serde_json::from_str::<serde_json::Value>(t).is_ok_and(|k| {
+                            api::drive_speed::signature(&k) == api::drive_speed::signature(v)
+                        })
+                }
                 Err(_) => true,
             });
             if unchanged {
