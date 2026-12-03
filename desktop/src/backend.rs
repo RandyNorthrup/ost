@@ -9997,15 +9997,18 @@ mod kept_timelines_tests {
 
     #[test]
     fn lru_touch_keeps_the_most_recent() {
+        let none = |_: &str| false;
         let mut order = std::collections::VecDeque::new();
         for k in ["a", "b", "c"] {
-            assert!(lru_touch(&mut order, k, 3).is_empty());
+            assert!(lru_touch(&mut order, k, 3, &none).is_empty());
         }
         // "a" used again: "b" is now the oldest.
-        assert!(lru_touch(&mut order, "a", 3).is_empty());
-        assert_eq!(lru_touch(&mut order, "d", 3), ["b"]);
+        assert!(lru_touch(&mut order, "a", 3, &none).is_empty());
+        assert_eq!(lru_touch(&mut order, "d", 3, &none), ["b"]);
         assert_eq!(order, ["d", "a", "c"]);
-        assert_eq!(lru_touch(&mut order, "e", 1), ["d", "a", "c"]);
+        // A window still shows "c": it stays, the others beyond go.
+        assert_eq!(lru_touch(&mut order, "e", 1, &|k| k == "c"), ["d", "a"]);
+        assert_eq!(order, ["e", "c"]);
     }
 
     #[test]
@@ -10015,6 +10018,14 @@ mod kept_timelines_tests {
             id: id.into(),
             ..Default::default()
         };
+        // A thread window opened first stays while it's open.
+        let window = format!("{};messageid=1", key(99));
+        shown_timelines().lock().unwrap().insert(window.clone());
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(window.clone(), vec![view("1")]);
+        keep_timeline(&window);
         for i in 0..=KEPT_TIMELINES {
             server_timelines()
                 .lock()
@@ -10032,6 +10043,7 @@ mod kept_timelines_tests {
         }
         let t = server_timelines().lock().unwrap();
         let o = older_pages().lock().unwrap();
+        assert!(t.contains_key(&window));
         assert!(t.contains_key(&key(0)) && o.contains_key(&key(0)));
         assert!(!t.contains_key(&key(1)) && !o.contains_key(&key(1)));
         for i in 2..=KEPT_TIMELINES {
@@ -10054,29 +10066,47 @@ fn older_pages() -> &'static std::sync::Mutex<HashMap<String, OlderPages>> {
 const KEPT_TIMELINES: usize = 32;
 
 /// `key` moved to the front of `order` (most recent first); the keys
-/// beyond `cap` are removed and returned, oldest last.
-fn lru_touch(order: &mut std::collections::VecDeque<String>, key: &str, cap: usize) -> Vec<String> {
+/// beyond `cap` are removed and returned, oldest last, except those
+/// `shown` (an open window's), which stay at the back.
+fn lru_touch(
+    order: &mut std::collections::VecDeque<String>,
+    key: &str,
+    cap: usize,
+    shown: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
     if let Some(i) = order.iter().position(|k| k == key) {
         order.remove(i);
     }
     order.push_front(key.to_string());
     let keep = cap.max(1);
-    if order.len() > keep {
-        order.split_off(keep).into()
-    } else {
-        Vec::new()
+    if order.len() <= keep {
+        return Vec::new();
     }
+    let (stay, dropped): (Vec<String>, Vec<String>) =
+        order.split_off(keep).into_iter().partition(|k| shown(k));
+    order.extend(stay);
+    dropped
+}
+
+/// The timelines on screen (the open chat's and each thread or pop-out
+/// window's), which are never dropped: those views are redrawn from
+/// `server_timelines` (`refresh_thread_windows`, `chat_of`).
+fn shown_timelines() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static SHOWN: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    SHOWN.get_or_init(Default::default)
 }
 
 /// Note `key`'s timeline as just loaded, and drop the timelines and older
-/// pages of the chats beyond `KEPT_TIMELINES` (perf review H-3: they were
-/// kept for every chat opened since start-up).
+/// pages of the chats beyond `KEPT_TIMELINES` that aren't on screen (perf
+/// review H-3: they were kept for every chat opened since start-up).
 fn keep_timeline(key: &str) {
     static ORDER: OnceLock<std::sync::Mutex<std::collections::VecDeque<String>>> = OnceLock::new();
+    let shown = shown_timelines().lock().unwrap().clone();
     let dropped = lru_touch(
         &mut ORDER.get_or_init(Default::default).lock().unwrap(),
         key,
         KEPT_TIMELINES,
+        &|k| shown.contains(k),
     );
     if dropped.is_empty() {
         return;
@@ -24727,6 +24757,13 @@ impl qobject::Backend {
 
     /// thread_windows_json from the loaded threads and what is being sent.
     fn refresh_thread_windows(mut self: Pin<&mut Self>) {
+        // What's on screen keeps its timeline (keep_timeline).
+        {
+            let mut shown = shown_timelines().lock().unwrap();
+            shown.clear();
+            shown.extend(self.rust().thread_windows.iter().cloned());
+            shown.insert(self.rust().current_chat_id.to_string());
+        }
         let mut all = serde_json::Map::new();
         for thread in self.rust().thread_windows.clone() {
             let timeline = server_timelines()
