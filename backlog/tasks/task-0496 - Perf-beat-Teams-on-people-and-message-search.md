@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T19:45:00Z'
+updated_date: '2026-12-03T20:34:00Z'
 labels:
   - perf
 dependencies: []
@@ -48,15 +48,17 @@ Suspected cause: the first search of a session opens two new TCP+TLS connections
   Suggestions and search requests are now timed (ost_net).
 - After: search_people 51 ms (A/B, load 1.1-2.6); search_messages 567 ms, against main's 651 ms at load 2.3-8.6.
 - --search-test and --search-steps gave the same results before and after.
+
+- Clean A/B (batch ab3, load 0.45-0.99, final build): people 463 -> 50 ms, messages 707 -> 499 ms.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-search_people takes 51 ms and search_messages 567 ms (medians of 5 cold launches on linuxlt, A/B with main's 511/651 ms). Teams desktop took 529/583 ms and Teams web 472/740 ms the same day. The message search margin over Teams desktop is small: the Substrate query itself takes about 470-670 ms, and Teams sends the same request.
+search_people takes 50 ms and search_messages 499 ms. These are medians of 5 cold launches on linuxlt at load 0.45-0.99, A/B with main's 463/707 ms. Teams desktop took 529/583 ms and Teams web 472/740 ms the same day.
 
 Changes:
 - Matching top people show while the suggestions load.
-- Message search shows the service's rows before reading whole messages.
+- Message search shows the service's rows before reading whole messages, which then replace those rows in place.
 - The search request starts before the view switch.
 <!-- SECTION:FINAL_SUMMARY:END -->

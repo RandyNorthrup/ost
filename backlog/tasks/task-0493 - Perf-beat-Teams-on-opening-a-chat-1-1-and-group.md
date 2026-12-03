@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T19:44:00Z'
+updated_date: '2026-12-03T20:34:00Z'
 labels:
   - perf
 dependencies: []
@@ -47,12 +47,14 @@ Suspected cause (ost_net log, tools/perf/explain.py): each open has users/ME/dra
   select_chat shows them at once and loads the page again. The scheduled messages (drafts) are asked for once the messages are in.
 - After (A/B interleaved with main, load 1.1-2.6): 1:1 203 ms, group 165 ms. Loaded (2.3-8.6): 266/318 ms, against main's 811/825 ms.
 - Harness checks gave the same results before and after: --open-perf with keyed and own (delegates kept, view kept, send/edit/delete, Last read line).
+
+- Clean A/B (batch ab3, load 0.45-0.99, final build): 1:1 531 -> 272 ms, group 609 -> 119 ms.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-open_chat_1to1 takes 203 ms and open_chat_group 165 ms (medians of 5 cold launches on linuxlt, A/B with main). Teams web took 462/444 ms and Teams desktop 626/551 ms the same day; main took 690/757 ms.
+open_chat_1to1 takes 272 ms and open_chat_group 119 ms. These are medians of 5 cold launches on linuxlt at load 0.45-0.99, A/B with main's 531/609 ms. Teams web took 462/444 ms and Teams desktop 626/551 ms the same day.
 
 Changes:
 - Conversation timelines are kept on disk and shown on the first open of a session while the page loads again (desktop/src/timeline_cache.rs, select_chat).

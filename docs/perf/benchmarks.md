@@ -152,22 +152,32 @@ The six interaction rows OST lost, measured again on main after #171, #182, #187
 
 | Metric | OST before | OST after | Teams desktop | Teams web | Winner |
 |---|---|---|---|---|---|
-| `open_chat_1to1` | 690 ms (978 ms) | **203 ms** (216 ms) | 626 ms (704 ms) | 462 ms (581 ms) | OST, −259 ms (−56%) |
-| `open_chat_group` | 757 ms (875 ms) | **165 ms** (192 ms) | 551 ms (822 ms) | 444 ms (558 ms) | OST, −279 ms (−63%) |
-| `open_channel` | 1.07 s (1.51 s) | **234 ms** (279 ms) | 368 ms (668 ms) | 395 ms (478 ms) | OST, −134 ms (−36%) |
-| `open_thread` | 1.44 s (2.08 s) | **339 ms** (410 ms) | 394 ms (416 ms) | 449 ms (667 ms) | OST, −55 ms (−14%) |
-| `search_people` | 511 ms (602 ms) | **51 ms** (69 ms) | 529 ms (717 ms) | 472 ms (713 ms) | OST, −421 ms (−89%) |
-| `search_messages` | 651 ms (723 ms) ‡ | **567 ms** (738 ms) ‡ | 583 ms (731 ms) | 740 ms (1.21 s) | OST, −16 ms (−3%) ‡ |
+| `open_chat_1to1` | 531 ms (2.02 s) | **272 ms** (304 ms) | 626 ms (704 ms) | 462 ms (581 ms) | OST, −190 ms (−41%) |
+| `open_chat_group` | 609 ms (1.00 s) | **119 ms** (126 ms) | 551 ms (822 ms) | 444 ms (558 ms) | OST, −325 ms (−73%) |
+| `open_channel` | 962 ms (1.24 s) | **206 ms** (238 ms) | 368 ms (668 ms) | 395 ms (478 ms) | OST, −162 ms (−44%) |
+| `open_thread` | 1.25 s (1.37 s) | **333 ms** (423 ms) | 394 ms (416 ms) | 449 ms (667 ms) | OST, −61 ms (−15%) |
+| `search_people` | 463 ms (640 ms) | **50 ms** (52 ms) | 529 ms (717 ms) | 472 ms (713 ms) | OST, −422 ms (−89%) |
+| `search_messages` | 707 ms (7.46 s) | **499 ms** (635 ms) | 583 ms (731 ms) | 740 ms (1.21 s) | OST, −84 ms (−14%) |
 
 How it was measured:
 - Each cell is the median of 5 runs, then the p90 (the slowest run).
-- **OST before** is main `1beddc40` (release + `test-harness`), **OST after** is this branch. Each OST run is a cold launch (page cache dropped) on linuxlt as ost-test1 (`spatest`), with `--perf-suite=chats,channel,thread,search`.
-- Before and after ran in alternation, one launch each, so both saw the same load. linuxlt's 1-minute load was 1.1–2.6 for the opens (batch `ab1`).
+- **OST before** is main `1beddc40` (release + `test-harness`). **OST after** is this branch.
+- Each OST run is a cold launch (page cache dropped) on linuxlt as ost-test1 (`spatest`), with `--perf-suite=chats,channel,thread,search`.
+- Before and after ran in alternation, one launch each, so both saw the same load. linuxlt's 1-minute load was 0.45–0.99 (batch `ab3`, 12:25 UTC), under the 1.5 limit.
 - The after build had one unmeasured launch first. It filled the new timeline cache, as any earlier session of a returning user does. Teams' own caches were warm too.
 - **Teams desktop:** testpc1, Windows 11, 5 runs per metric at 18–24% CPU, 09:57–10:07 UTC.
-- **Teams web:** Chrome on linuxlt, 5 runs per metric at load 1.0–2.3, 11:05 UTC. It was 0.44–1.2 s at load 2–8 and 0.8–2.3 s at load 11–17 the same day.
-- **‡ `search_messages`:** these are batch `ab2`, at load 2.3–8.6, because the search request now starts before the view switch, and batch `ab1` was built without that change. In `ab1` (load 1.1–2.6) the branch took 688 ms against main's 753 ms. The search itself is one Substrate query, the same one Teams sends, so about 500 ms of it is the service. The margin over Teams desktop is within the noise between machines.
-- With the load at 2.3–8.6 (`ab2`), the after build took 266 ms, 318 ms, 510 ms, 732 ms and 122 ms for the other rows. Main took 811 ms, 825 ms, 1.05 s, 1.28 s and 576 ms.
+- **Teams web:** Chrome on linuxlt, 5 runs per metric at load 1.0–2.3, 11:05 UTC. The same day it was 0.44–1.2 s at load 2–8, and 0.8–2.3 s at load 11–17.
+- **`search_messages`:** the search itself is one Substrate query (`searchservice/api/v2/query`, 470–670 ms), the same one Teams sends.
+- **Two more A/B batches agree** (same before and after builds, except where noted):
+
+  | Metric | `ab1`, load 1.1–2.6: main → branch | `ab2`, load 2.3–8.6: main → branch |
+  |---|---|---|
+  | `open_chat_1to1` | 690 → 203 ms | 811 → 266 ms |
+  | `open_chat_group` | 757 → 165 ms | 825 → 318 ms |
+  | `open_channel` | 1.07 s → 234 ms | 1.05 s → 510 ms |
+  | `open_thread` | 1.44 s → 339 ms | 1.28 s → 732 ms |
+  | `search_people` | 511 → 51 ms | 576 → 122 ms |
+  | `search_messages` | 753 → 688 ms (built before the search request moved ahead of the view switch) | 651 → 567 ms |
 - Raw runs, each with its load: `docs/perf/results/2026-12-03-opens/`.
 
 The behaviour harnesses gave the same results before and after:
@@ -182,7 +192,7 @@ The behaviour harnesses gave the same results before and after:
 - **Send to delivered.** OST takes 623 ms, against Teams desktop's 1.07 s and Teams web's 2.66 s. OST shows the message as delivered once the POST returns its server id. Teams waits for its own pipeline to confirm.
 - **Calendar week.** OST takes 171 ms, against Teams web's 258 ms and Teams desktop's 370 ms. OST preloads the week at sign-in, so switching to Calendar only draws it. Teams' Calendar is outlook.office.com in an iframe.
 - **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
-- **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in about 0.2 s, against 0.44–0.63 s for Teams. A channel opens in 0.23 s, against 0.37–0.40 s. A post's thread opens in 0.34 s, against 0.39–0.45 s. People suggestions show in 51 ms, against 0.47–0.53 s. See the rerun above.
+- **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in 0.12–0.27 s, against 0.44–0.63 s for Teams. A channel opens in 0.21 s, against 0.37–0.40 s. A post's thread opens in 0.33 s, against 0.39–0.45 s. People suggestions show in 50 ms, against 0.47–0.53 s. Message results show in 0.50 s, against 0.58–0.74 s. See the rerun above.
 - **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 174 MB installed, without the distribution's Qt. Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage (277 MB) is about the size of Teams' download.
 
 ## Where OST loses and why
