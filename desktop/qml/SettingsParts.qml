@@ -336,6 +336,7 @@ Item {
         border.color: ih.hovered ? theme.pick("#C7C7C7", "#5C5C5C", "#1AEBFF") : theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         FluentSurface { anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
         Image {
+            asynchronous: true
             x: 12.7; y: 14.7; width: 140; height: ir.imageHeight
             source: ir.image
             sourceSize: Qt.size(280, ir.imageHeight * 2)

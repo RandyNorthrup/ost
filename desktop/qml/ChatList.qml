@@ -1176,6 +1176,7 @@ Rectangle {
                 topPadding: 40
                 spacing: 0
                 Image {
+                    asynchronous: true
                     x: (list.width - width) / 2; width: 200; height: 204
                     source: "../assets/illustrations/all-caught-up.svg"
                     sourceSize: Qt.size(400, 408)

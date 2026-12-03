@@ -400,10 +400,13 @@ Rectangle {
     function tabLabel(i) {
         const n = tabNames[i] || ""
         if (i < 0 || i >= builtInTabCount) return n
-        return ({ Conversation: qsTr("Conversation"), Posts: qsTr("Posts"), Shared: qsTr("Shared"), Chat: qsTr("Chat"), Notes: qsTr("Notes"),
-                  Recap: qsTr("Recap"), Storyline: qsTr("Storyline"), Attendance: qsTr("Attendance"), "Breakout Rooms": qsTr("Breakout Rooms"),
-                  "Q&A": qsTr("Q&A"), "Meeting Whiteboard": qsTr("Meeting Whiteboard"), Files: qsTr("Files"), Photos: qsTr("Photos") })[n] || n
+        return builtInTabLabels[n] || n
     }
+    // (Made once, not per call: a switch measured thousands of calls;
+    // TASK-0484.)
+    readonly property var builtInTabLabels: ({ Conversation: qsTr("Conversation"), Posts: qsTr("Posts"), Shared: qsTr("Shared"), Chat: qsTr("Chat"), Notes: qsTr("Notes"),
+                  Recap: qsTr("Recap"), Storyline: qsTr("Storyline"), Attendance: qsTr("Attendance"), "Breakout Rooms": qsTr("Breakout Rooms"),
+                  "Q&A": qsTr("Q&A"), "Meeting Whiteboard": qsTr("Meeting Whiteboard"), Files: qsTr("Files"), Photos: qsTr("Photos") })
     function tabLabelOf(name) { const i = tabNames.indexOf(name); return i >= 0 ? tabLabel(i) : name }
     readonly property var tabNames: isChannel ? (channelTabs.length ? channelTabs.map((t, i) => i === 0 && threadsLayout ? "Conversation" : t.name) : [threadsLayout ? "Conversation" : "Posts", "Shared"])
         // Teams (worker Ct): Storyline only in 1:1 chats (and your own
@@ -5485,7 +5488,10 @@ Rectangle {
         FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
         // The chat's roster (thread members), you first; channels fall back
         // to the people seen in the posts.
-        readonly property var members: {
+        // (Listed only while it shows: its rows were made again for every
+        // chat switch with the list hidden; TASK-0484.)
+        readonly property var members: visible ? rosterMembers() : []
+        function rosterMembers() {
             const roster = root.chatMembers
             if (roster.length > 0) {
                 const me = roster.filter(m => m.me).map(m => ({ name: m.name || root.myName, mri: m.mri, me: true }))
@@ -5592,12 +5598,12 @@ Rectangle {
         FluentIcon { x: 21.6; anchors.verticalCenter: parent.verticalCenter; name: "person-arrow-left-20"; size: 20; color: theme.onFill(leaveRow, theme.textStrong) }
         Text { x: 57.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Leave"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(leaveRow, theme.text) }
         HoverHandler { id: leaveHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { participants.visible = false; memberRemoveDialog.startLeave(participants.members.find(m => m.me)) } }
+        TapHandler { onTapped: { const me = participants.rosterMembers().find(m => m.me); participants.visible = false; memberRemoveDialog.startLeave(me) } }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Leave")
     }
     function openAddPeople() {
-        addPeople.members = participants.members.map(m => m.mri)
+        addPeople.members = participants.rosterMembers().map(m => m.mri)
         addPeople.start()
     }
     AddPeopleDialog {

@@ -122,7 +122,7 @@ Rectangle {
     property bool ring: true
     readonly property bool hc: theme.highContrast && !square && ring
     readonly property real hcInset: hc && !meeting ? 2 : 0
-    color: hc ? "#000000" : meeting ? "#C5CBFA" : phone ? "#48D1CC" : pic.shown ? photoBackground : group ? "#949494" : colorful ? fluentColors[0] : swatches[hue]
+    color: hc ? "#000000" : meeting ? "#C5CBFA" : phone ? "#48D1CC" : picShown ? photoBackground : group ? "#949494" : colorful ? fluentColors[0] : swatches[hue]
     border.color: hc ? "#FFFFFF" : "transparent"
     border.width: hc ? (meeting ? 0.67 : 2) : 0
 
@@ -136,82 +136,101 @@ Rectangle {
         return (words[0][0] + words[words.length - 1][0]).toUpperCase()
     }
 
-    // The picture: loaded by a hidden Image, then drawn clipped to the
-    // avatar's shape on a canvas (no shaders, so it looks the same on
-    // every renderer).
-    Image {
-        id: src
-        visible: false
-        source: root.photo
-        asynchronous: true
-        // Decode at the canvas' resolution (sharp, and no full-size copies kept).
-        sourceSize.width: Math.ceil(pic.width * Math.max(1, Screen.devicePixelRatio))
-        sourceSize.height: Math.ceil(pic.height * Math.max(1, Screen.devicePixelRatio))
-        // The pixels reach the canvas a moment after Ready; paint again then.
-        onStatusChanged: { pic.requestPaint(); if (status === Image.Ready) repaint.restart() }
-    }
-    // Until then the initials stay: a picture that has just loaded can't
-    // be drawn yet, and Teams shows the initials until the picture is in
-    // (a person just picked in Add members showed a blank circle).
-    Timer { id: repaint; interval: 50; onTriggered: { pic.requestPaint(); pic.drawn = true } }
-    onPhotoChanged: pic.drawn = false
-    // Painted at twice the avatar's size and scaled down, so the picture
-    // (often Teams' small initials image) stays sharp on scaled screens
-    // where a canvas the avatar's size would be stretched and blurred. At a
-    // device pixel ratio of 2 or more the canvas is already made at the
-    // screen's ratio: no oversampling there (it was 4x the pixels again;
-    // TASK-0484).
-    Canvas {
-        id: pic
-        readonly property real oversample: Screen.devicePixelRatio >= 2 ? 1 : 2
-        x: root.hcInset; y: root.hcInset
-        width: (root.width - 2 * root.hcInset) * oversample; height: (root.height - 2 * root.hcInset) * oversample
-        scale: 1 / oversample
-        transformOrigin: Item.TopLeft
-        smooth: true
-        antialiasing: true
-        visible: !root.meeting && root.photo.length > 0 && src.status === Image.Ready
-        property bool drawn: false
-        readonly property bool shown: visible && drawn
-        onVisibleChanged: requestPaint()
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            if (src.status !== Image.Ready) return
-            ctx.beginPath()
-            if (root.square) {
-                ctx.roundedRect(0, 0, width, height, root.squareRadius * oversample, root.squareRadius * oversample)
-            } else {
-                ctx.arc(width / 2, height / 2, width / 2, 0, 2 * Math.PI)
+    // (Made only for an avatar with a picture: TASK-0484.)
+    readonly property bool picShown: !!photoLoader.item && photoLoader.item.shown
+    Loader {
+        id: photoLoader
+        anchors.fill: parent
+        active: root.photo.length > 0
+        sourceComponent: Item {
+            readonly property bool shown: pic.shown
+            // The picture: loaded by a hidden Image, then drawn clipped to the
+            // avatar's shape on a canvas (no shaders, so it looks the same on
+            // every renderer).
+            Image {
+                id: src
+                visible: false
+                source: root.photo
+                asynchronous: true
+                // Decode at the canvas' resolution (sharp, and no full-size copies kept).
+                sourceSize.width: Math.ceil(pic.width * Math.max(1, Screen.devicePixelRatio))
+                sourceSize.height: Math.ceil(pic.height * Math.max(1, Screen.devicePixelRatio))
+                // The pixels reach the canvas a moment after Ready; paint again then.
+                onStatusChanged: { pic.requestPaint(); if (status === Image.Ready) repaint.restart() }
             }
-            ctx.closePath()
-            ctx.clip()
-            ctx.drawImage(src, 0, 0, width, height)
+            // Until then the initials stay: a picture that has just loaded can't
+            // be drawn yet, and Teams shows the initials until the picture is in
+            // (a person just picked in Add members showed a blank circle).
+            Timer { id: repaint; interval: 50; onTriggered: { pic.requestPaint(); pic.drawn = true } }
+            Connections { target: root; function onPhotoChanged() { pic.drawn = false } }
+            // Painted at twice the avatar's size and scaled down, so the picture
+            // (often Teams' small initials image) stays sharp on scaled screens
+            // where a canvas the avatar's size would be stretched and blurred. At a
+            // device pixel ratio of 2 or more the canvas is already made at the
+            // screen's ratio: no oversampling there (it was 4x the pixels again;
+            // TASK-0484).
+            Canvas {
+                id: pic
+                readonly property real oversample: Screen.devicePixelRatio >= 2 ? 1 : 2
+                x: root.hcInset; y: root.hcInset
+                width: (root.width - 2 * root.hcInset) * oversample; height: (root.height - 2 * root.hcInset) * oversample
+                scale: 1 / oversample
+                transformOrigin: Item.TopLeft
+                smooth: true
+                antialiasing: true
+                visible: !root.meeting && root.photo.length > 0 && src.status === Image.Ready
+                property bool drawn: false
+                readonly property bool shown: visible && drawn
+                onVisibleChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    if (src.status !== Image.Ready) return
+                    ctx.beginPath()
+                    if (root.square) {
+                        ctx.roundedRect(0, 0, width, height, root.squareRadius * oversample, root.squareRadius * oversample)
+                    } else {
+                        ctx.arc(width / 2, height / 2, width / 2, 0, 2 * Math.PI)
+                    }
+                    ctx.closePath()
+                    ctx.clip()
+                    ctx.drawImage(src, 0, 0, width, height)
+                }
+            }
         }
     }
 
-    FluentIcon {
-        visible: root.meeting
+    // The glyphs and the presence badge are made only when shown: an
+    // avatar is made per message, row and person, and these hidden parts
+    // were most of each (TASK-0484).
+    Loader {
+        active: root.meeting
         anchors.centerIn: parent
-        name: root.meetingIcon; size: root.meetingGlyph
-        color: root.hc ? "#FFFFFF" : "#5B5FC7"
+        sourceComponent: FluentIcon {
+            name: root.meetingIcon; size: root.meetingGlyph
+            color: root.hc ? "#FFFFFF" : "#5B5FC7"
+        }
     }
-    FluentIcon {
-        visible: root.group && !root.meeting && !pic.shown
+    Loader {
+        active: root.group && !root.meeting && !root.picShown
         anchors.centerIn: parent
-        name: root.size > 24 ? "people-team-20" : "people-team-16"
-        size: Math.round(root.size * 0.55)
-        color: "white"
+        sourceComponent: FluentIcon {
+            name: root.size > 24 ? "people-team-20" : "people-team-16"
+            size: Math.round(root.size * 0.55)
+            color: "white"
+        }
     }
-    FluentIcon {
-        visible: root.phone && !root.meeting
+    Loader {
+        active: root.phone && !root.meeting
         anchors.centerIn: parent
-        name: "person-20"
-        size: Math.round(root.size * 20 / 32)
-        color: "#FFFFFF"
+        sourceComponent: FluentIcon {
+            name: "person-20"
+            size: Math.round(root.size * 20 / 32)
+            color: "#FFFFFF"
+        }
     }
     Text {
-        visible: !pic.shown && !root.group && !root.meeting && !root.phone
+        visible: !root.picShown && !root.group && !root.meeting && !root.phone
         anchors.centerIn: parent
         textFormat: Text.PlainText
         text: root.initialsText || (root.colorful && root.size <= 16 ? root.initials(root.name).charAt(0) : root.initials(root.name))
@@ -222,10 +241,15 @@ Rectangle {
     }
 
     // Presence badge, flush with the avatar's bottom-right corner.
-    PresenceBadge {
-        presence: root.presence
-        total: root.size >= 96 ? 28 : root.size >= 64 ? 20 : root.size >= 56 ? 16
+    Loader {
+        id: badgeLoader
+        readonly property int total: root.size >= 96 ? 28 : root.size >= 64 ? 20 : root.size >= 56 ? 16
             : root.size >= 40 ? 12 : root.size >= 28 ? 10 : 6
+        active: root.presence.length > 0
         x: root.width - total; y: root.height - total
+        sourceComponent: PresenceBadge {
+            presence: root.presence
+            total: badgeLoader.total
+        }
     }
 }

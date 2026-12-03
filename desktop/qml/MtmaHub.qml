@@ -38,9 +38,14 @@ Item {
     property string filter: ""      // "mention" | "tagMention" | "followed"
     property var hiddenOrgs: []     // the Orgs filter's unticked ones (profiles)
     property var collapsed: []      // accordions closed (profiles)
+    // (Taken only when it changed: every 5 s the lists were made again,
+    // and with them the flyout's rows; TASK-0484.)
+    property string accountsText: ""
+    property string pinnedText: ""
     function refresh() {
-        try { accounts = JSON.parse(backend.otherAccountsHubJson()) } catch (e) { accounts = [] }
-        try { pinned = JSON.parse(backend.pinnedOrgsJson()) } catch (e) { pinned = [] }
+        const a = backend.otherAccountsHubJson(), p = backend.pinnedOrgsJson()
+        if (a !== accountsText) { accountsText = a; try { accounts = JSON.parse(a) } catch (e) { accounts = [] } }
+        if (p !== pinnedText) { pinnedText = p; try { pinned = JSON.parse(p) } catch (e) { pinned = [] } }
         // (an open org flyout follows its account's latest summary)
         if (flyout.tenant) {
             const t = pinned.find(p => p.upn === flyout.tenant.upn)
@@ -344,7 +349,10 @@ Item {
         onTenantChanged: tenantMenu.close()
         modal: false; focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        // (Its rows are made the first time it opens: TASK-0484.)
+        property bool built: false
         function openBeside() {
+            if (!built) { built = true; list.forceLayout() }
             const p = root.mapToItem(root.Window.contentItem, 0, 0)
             x = p.x + root.width + 2
             open()
@@ -434,7 +442,7 @@ Item {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                model: flyout.tenant ? [flyout.tenant] : root.hubAccounts.filter(a => root.hiddenOrgs.indexOf(a.profile) < 0)
+                model: !flyout.built ? [] : flyout.tenant ? [flyout.tenant] : root.hubAccounts.filter(a => root.hiddenOrgs.indexOf(a.profile) < 0)
                 delegate: Column {
                     id: acct
                     required property var modelData
@@ -575,6 +583,7 @@ Item {
                 visible: !flyout.tenant && list.count === 0
                 y: flyout.listTop; width: parent.width; height: 362.67
                 Image {
+                    asynchronous: true
                     x: (parent.width - 100) / 2; y: 53.33; width: 100; height: 100; sourceSize: Qt.size(200, 200)
                     source: "../assets/illustrations/search-exclamation-l-standard.svg"
                 }

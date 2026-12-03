@@ -21219,24 +21219,26 @@ Window {
     // The browser sign-in's silent renewal (Teams on the web's MSAL does the
     // same in a hidden frame): at start, then every 12 hours, well inside
     // its refresh token's 24 hours.
-    WebEngineView {
+    // (The view is made for the first renewal, and kept: TASK-0484.)
+    Loader {
         id: renewView
         visible: false
         width: 1; height: 1
-        // The shared profile exists once everything is complete (WebApp).
-        property bool ready: false
-        Component.onCompleted: { profile = webAppsProfile.instance(); ready = true }
-        // Nothing loads (no renderer) until a renewal; about:blank after one
-        // (TASK-0484).
+        active: used || !!backend.renewPage
         property bool used: false
-        url: ready && backend.renewPage ? backend.renewPage : used ? "about:blank" : ""
-        onUrlChanged: if (url.toString() !== "") used = true
-        onNavigationRequested: req => {
-            const u = req.url.toString()
-            if (backend.signInNavigated(u, true)) req.reject()
-            else if (u.indexOf("https://") !== 0 && u !== "about:blank") req.reject()
+        onLoaded: used = true
+        sourceComponent: WebEngineView {
+            // The shared profile exists once everything is complete (WebApp).
+            property bool ready: false
+            Component.onCompleted: { profile = webAppsProfile.instance(); ready = true }
+            url: ready && backend.renewPage ? backend.renewPage : "about:blank"
+            onNavigationRequested: req => {
+                const u = req.url.toString()
+                if (backend.signInNavigated(u, true)) req.reject()
+                else if (u.indexOf("https://") !== 0 && u !== "about:blank") req.reject()
+            }
+            onPermissionRequested: p => p.deny()
         }
-        onPermissionRequested: p => p.deny()
     }
     Timer {
         interval: 12 * 3600 * 1000; repeat: true

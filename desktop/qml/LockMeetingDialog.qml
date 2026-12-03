@@ -28,6 +28,7 @@ Popup {
         color: theme.text
     }
     Image {
+        asynchronous: true
         x: 24.67; y: 95.66; width: 380.66; height: 204.01
         source: "../assets/dialogs/meeting-lock-background.svg"
         sourceSize: Qt.size(width * 2, height * 2)

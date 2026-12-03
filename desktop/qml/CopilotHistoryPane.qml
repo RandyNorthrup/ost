@@ -74,6 +74,7 @@ Rectangle {
             Item {
                 width: parent.width; height: 215
                 Image {
+                    asynchronous: true
                     x: (parent.width - 192) / 2; y: 23; width: 192; height: 192
                     source: "../assets/illustrations/copilot-history-empty.svg"
                     sourceSize: Qt.size(384, 384)

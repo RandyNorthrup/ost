@@ -544,6 +544,7 @@ Rectangle {
         y: 118
         width: Math.min(parent.width - 40, 240)
         Image {
+            asynchronous: true
             anchors.horizontalCenter: parent.horizontalCenter
             width: 220; height: 220; sourceSize: Qt.size(440, 440)
             source: "../assets/illustrations/calendar-clock-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg"

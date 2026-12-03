@@ -50,6 +50,7 @@ Item {
         visible: view.loaded && view.requests.length === 0
         anchors.fill: parent
         Image {
+            asynchronous: true
             x: (parent.width - width) / 2; y: 70.3
             width: 245; height: 228.4
             source: "../assets/illustrations/pending-requests.svg"

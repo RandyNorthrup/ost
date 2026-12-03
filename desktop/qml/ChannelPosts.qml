@@ -1475,6 +1475,7 @@ Item {
         width: Math.min(450, list.width - 32)
         spacing: 10
         Image {
+            asynchronous: true
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
             sourceSize: Qt.size(512, 512)

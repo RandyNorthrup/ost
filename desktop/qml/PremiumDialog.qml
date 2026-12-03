@@ -296,7 +296,7 @@ Popup {
         visible: root.page === "pending"
         anchors.fill: parent
         CloseButton { usable: false }
-        Image { x: 204; y: 128; width: 192; height: 192; source: "../assets/dialogs/premium-loading.svg"; sourceSize: Qt.size(384, 384); smooth: true }
+        Image { asynchronous: true; x: 204; y: 128; width: 192; height: 192; source: "../assets/dialogs/premium-loading.svg"; sourceSize: Qt.size(384, 384); smooth: true }
         Text {
             width: root.width; y: 353; horizontalAlignment: Text.AlignHCenter
             text: qsTr("Getting your trial ready...")
@@ -444,7 +444,7 @@ Popup {
                 y: sectionTop - 63.33; width: 586
                 height: col.y + col.height
                 Rectangle { visible: sec.shaded; y: -16; width: 586; height: sec.height + 32; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
-                Image { x: sec.pictureLeft ? 0 : 346; y: col.y + sec.pictureDy; width: 240; height: 192; source: "../assets/dialogs/" + sec.picture; sourceSize: Qt.size(480, 384); fillMode: Image.PreserveAspectFit; smooth: true }
+                Image { asynchronous: true; x: sec.pictureLeft ? 0 : 346; y: col.y + sec.pictureDy; width: 240; height: 192; source: "../assets/dialogs/" + sec.picture; sourceSize: Qt.size(480, 384); fillMode: Image.PreserveAspectFit; smooth: true }
                 Column {
                     id: col
                     x: sec.pictureLeft ? 264 : 24; width: 298
@@ -502,7 +502,7 @@ Popup {
         anchors.fill: parent
         DialogButton { x: 32; y: 32; width: 32; height: 21.33; kind: "subtle"; icon: "arrow-left-20"; label: ""; onClicked: root.page = root.backTo; Accessible.name: qsTr("Back to Premium home") }
         CloseButton {}
-        Image { x: 200; y: 90; width: 200; height: 200; source: "../assets/dialogs/premium-cancel.svg"; sourceSize: Qt.size(400, 400); smooth: true }
+        Image { asynchronous: true; x: 200; y: 90; width: 200; height: 200; source: "../assets/dialogs/premium-cancel.svg"; sourceSize: Qt.size(400, 400); smooth: true }
         Text {
             x: 22; y: 322; width: 556; horizontalAlignment: Text.AlignHCenter
             text: qsTr("Are you sure you want to cancel your trial?")
