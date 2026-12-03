@@ -534,9 +534,9 @@ mod tests {
         assert_eq!(card["manager"]["name"], "Boss");
         assert_eq!(card["reports"][0]["name"], "Report");
         assert_eq!(card["schedule"]["view"], "00");
-        let posted = fake.posted.lock().unwrap();
+        let schedules = fake.posted.lock().unwrap()[0]["schedules"].clone();
         assert_eq!(
-            posted[0]["schedules"],
+            schedules,
             serde_json::json!(["them@contoso.com", "me@contoso.com"])
         );
         // Not a user id: refused before any request.

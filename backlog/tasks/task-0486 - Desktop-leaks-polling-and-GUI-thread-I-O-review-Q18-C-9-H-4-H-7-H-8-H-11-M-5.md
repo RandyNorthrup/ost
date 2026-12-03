@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T11:36:00Z'
-updated_date: '2026-12-03T11:52:00Z'
+updated_date: '2026-12-03T13:08:00Z'
 labels:
   - perf
   - review
@@ -45,3 +45,14 @@ Perf review batch Q18 (perf-verified rows C-9 recap windows, H-4 GUI-thread I/O,
 3. Baseline (origin/main) and new harness builds; idle CPU 10 min each on linuxlt, then 20 message notifications (OST_SYSTEM_NOTIFICATIONS=1) and thread/D-Bus connection counts.
 4. PR, CI, Codex.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-checked on main: the H-4 settings cache and the MtmaHub timer gating were already done (with_settings cache; MtmaHub timer runs only while shown), so they are not repeated here.
+- Live (linuxlt, KDE Plasma 6.6, OST_SYSTEM_NOTIFICATIONS=1; baseline = a ghbuild harness binary of main from 2026-12-03 ~11:50 UTC, same profile as the new ghbuild binary):
+  - 20 message notifications (OST Test 3 -> ost-test1): baseline threads 74 -> 114 and session-bus connections 5 -> 25; new build threads 74 -> 89, connections 5 -> 6 (the one shared connection).
+  - Click: KDE InvokeAction(id, "default") on the new build's notification opened the chat (messages loaded, marked read) through the shared listener.
+  - Idle CPU, side by side, signed out, offscreen, 10 min: baseline 0.91 s (0.15%), new 0.53 s (0.09%).
+  - Signed in (sequential, ost-test1, 10 min): baseline 1.38%, new 3.84%, but the new run had 4 incoming calls and 65 chat pushes from other agents' tests on the shared account, so it is not comparable. A side-by-side on-screen run favoured whichever window was underneath (base 0.17%, new 0.78%, new window on top).
+<!-- SECTION:NOTES:END -->
