@@ -134,7 +134,7 @@ fn dcep_label(open: &[u8]) -> Option<String> {
 /// when ours is odd (we are the DTLS server) and theirs even (the DTLS
 /// client's), the one channel Teams reads.
 fn takes_peer_stream(ours: u16, theirs: u16) -> bool {
-    ours % 2 == 1 && theirs % 2 == 0
+    !ours.is_multiple_of(2) && theirs.is_multiple_of(2)
 }
 
 fn run<T: Datagrams>(

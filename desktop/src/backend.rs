@@ -16198,9 +16198,13 @@ impl qobject::Backend {
                 Err(e) => {
                     let msg = short_error(&e);
                     tracing::warn!("answer failed: {msg}");
+                    // A waiting call answered over a call: back to that call.
+                    let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().set_status_text(QString::from(msg.as_str()));
-                        this.as_mut().end_call_ui();
+                        if !restored {
+                            this.as_mut().end_call_ui();
+                        }
                     });
                 }
             }

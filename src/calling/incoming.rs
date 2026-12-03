@@ -1586,6 +1586,10 @@ impl ActiveCall {
             )
             .await?;
             self.resume_link = Some(resume);
+        } else if self.resume_link.is_none() && self.is_held() {
+            // Held only here (a call waiting's hold the service refused):
+            // resuming is ours alone.
+            tracing::info!("resuming a call held locally");
         } else {
             let completion = me.callback("call/resumeCompletion/");
             resume_with(&mut self.resume_link, |link| async move {
@@ -1671,6 +1675,19 @@ impl ActiveCall {
     /// The other side has the call on hold.
     pub fn is_held_by_peer(&self) -> bool {
         self.webrtc.as_ref().is_some_and(|w| w.is_held_by_peer())
+    }
+
+    /// Whether our media is held (nothing sent or played).
+    pub fn is_held(&self) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.is_held())
+    }
+
+    /// Another session takes over the call's echo canceller (this call is
+    /// dropped while another one runs): ending this one leaves it alone.
+    pub fn supersede_media(&self) {
+        if let Some(w) = &self.webrtc {
+            w.supersede();
+        }
     }
 
     /// Answer the other side's re-offer (`call/mediaRenegotiation`: hold,
