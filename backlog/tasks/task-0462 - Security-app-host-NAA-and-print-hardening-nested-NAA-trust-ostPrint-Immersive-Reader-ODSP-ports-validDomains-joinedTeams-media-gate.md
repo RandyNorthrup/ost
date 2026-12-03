@@ -3,11 +3,11 @@ id: TASK-0462
 title: >-
   Security: app host, NAA and print hardening (nested NAA trust, ostPrint,
   Immersive Reader/ODSP ports, validDomains, joinedTeams, media gate)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T02:14:00Z'
-updated_date: '2026-12-03T03:35:00Z'
+updated_date: '2026-12-03T07:41:00Z'
 labels:
   - security
 dependencies: []
@@ -29,7 +29,7 @@ Review batch 6 (security-verified.md): H-01, H-06, H-08, M-02.2/.3 and the L-03 
 - [x] #6 startTask dialog URLs and saveTab contentUrl must be in the app's validDomains
 - [x] #7 joinedTeams is answered only for full-trust apps and teams.fullTrust is advertised only to them
 - [x] #8 The media gate reads a per-view constant baked into its script instead of a page-writable global
-- [ ] #9 Tests cover each behaviour change; a normal app (Forms or Polls) still works live
+- [x] #9 Tests cover each behaviour change; a normal app (Forms or Polls) still works live
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -42,3 +42,32 @@ Review batch 6 (security-verified.md): H-01, H-06, H-08, M-02.2/.3 and the L-03 
 5. L-03: media gate opened by a per-run key baked into the gate and the view's own script.
 6. Tests: JS (app_host, media_gate), Rust unit tests; live check on testpc2 (test3): Notes (deep NAA), Planner, Shifts.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- All items reproduced on main at 6a611f67 (none already fixed).
+- H-01: Teams was measured minting NAA tokens for untrusted nested frames (Office add-ins at *.resources.office.net in the Notes tab, docs/spec/app-host.md), so the gate (`api::app_host::nested_naa_tokens_allowed`) also lets a Microsoft-owned app's nested frames on Microsoft service hosts mint; any other untrusted nested frame gets API_CONTRACT_VIOLATION "The origin is not trusted.".
+- M-02.3: Shifts (42f6c1da) is Microsoft-owned but not flagged isFullTrust and calls getUserJoinedTeams as it starts; with full-trust-only it showed "There was an error getting your teams" (live, testpc2). joinedTeams and teams.fullTrust are now for full-trust or Microsoft-owned apps (`joined_teams_allowed`); third-party apps get none.
+- L-03: the profile-wide gate runs before a view's scripts (Qt runs profile scripts first), so instead of a per-view copy of the gate, the gate carries a per-run random key (backend media_gate_script) and the view's own script (media_allow_script) opens it with that key; the decision lives in the gate's closure.
+- saveTab: the backend check fills missing {teamSiteDomain}/{mySiteDomain} from the tenant's SharePoint hosts and allows only {teamSitePath}/{mySitePath} right after the host.
+- Not changed: tab_add::add_app_tab (a new tab from a configuration page) doesn't check validDomains either; it is user-driven and outside M-02.2c.
+- Risk: the off-the-record printer loses images or frames that need the apps' sign-in cookies.
+- Tests: node --test desktop/tests/*.test.mjs (77 pass, new cases red-checked against the old JS); cargo test --lib broker:: app_host:: tab_add:: (39 pass), cargo test -p ost-desktop ka_plan_slot media_gate_key (2 pass), workspace clippy clean (testpc1).
+- Live (testpc2/testpc1 WSLg, OST Test 3, test-harness build of this branch): Notes tab in OST layout test (OneNote, deep NAA) framed, initialize, appLoaded, success, notebook open for editing, reload/expand/pop-out ok; Planner (My tasks) and Shifts (Welcome to Shifts) from the app bar load as before.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Hardened OST's app host against the review's batch 6 findings (H-01, H-06, H-08, M-02.2/.3, L-03 media gate).
+
+Changes:
+- NAA: frames nested in an app get tokens only from a trusted origin (or Microsoft service hosts in Microsoft apps, as Teams does for Office add-ins); deepNaa defaults off.
+- Print: ostPrint only from the app's own pages, 3 s apart, with the sender's origin as base; the printer view has its own off-the-record profile and can't navigate; the PDF is offered ("Saved … to Downloads", Open) instead of opened.
+- Immersive Reader: explicit target origin, origin check, https-only subframes. ODSP Copilot pane: origin check, port bound once, host page anchored to mySite; odsp_token_resource limited to the tenant's SharePoint hosts and the by-type services; at most 2 knowledge-agent plans at once.
+- validDomains checks for startTask dialog URLs and saved tab addresses (JS and backend); joinedTeams/teams.fullTrust for full-trust or Microsoft-owned apps only.
+- Media gate: opened by a per-run key baked into OST's scripts, not a page-writable global.
+
+Tests: node --test desktop/tests (77), Rust unit tests for broker, app_host, tab_add, plan slots and the gate key; clippy clean; live on WSLg (OST Test 3): Notes (deep NAA), Planner, Shifts.
+<!-- SECTION:FINAL_SUMMARY:END -->
