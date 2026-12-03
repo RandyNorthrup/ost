@@ -341,7 +341,7 @@ async fn send_loop(
 
         // Try to get a frame from the microphone; fall back to silence.
         let payload = if let Some(q) = mic.as_mut() {
-            match q.next_behind(behind) {
+            match q.pop_behind(behind) {
                 // Muted: drain the frame so capture doesn't back up, send silence.
                 Some(_) if muted.load(Ordering::Relaxed) => rtp::silence_payload(),
                 Some(samples) => {
