@@ -337,6 +337,30 @@ impl qobject::Backend {
                 c.show_share(None);
                 let _ = c.show_videos(&[]);
             }
+            // Give / take control ends there: nobody of the first call
+            // controls our screen (or is controlled by us) from now on.
+            if first {
+                use teams_cli::calling::meeting_media::ControlCommand;
+                for c in [
+                    ControlCommand::Sharing {
+                        on: false,
+                        enabled: false,
+                    },
+                    ControlCommand::Viewing(None),
+                ] {
+                    if let Some(call) = slot.active.as_ref() {
+                        call.screen_control(c.clone());
+                    }
+                    if let Some(call) = slot.outgoing.as_ref() {
+                        call.screen_control(c);
+                    }
+                }
+                super::presenting::set_control_granted(false);
+                super::presenting::stop_injector();
+                teams_cli::calling::meeting_media::clear_control_role();
+            }
+            // Invitations still on their way were for the first call.
+            CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
             let id = call.call_id();
             let (peer, peer_id, video) = (
                 call.caller_name(),

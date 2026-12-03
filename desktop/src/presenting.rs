@@ -62,7 +62,7 @@ static CONTROL_GRANTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Note whether control of our screen is granted; when it isn't, the
 /// injector stops, letting go of any key or button the controller held.
-fn set_control_granted(granted: bool) {
+pub(super) fn set_control_granted(granted: bool) {
     CONTROL_GRANTED.store(granted, std::sync::atomic::Ordering::SeqCst);
     if !granted {
         stop_injector();
@@ -120,7 +120,7 @@ fn start_injector(kind: teams_cli::calling::screencast::Source) {
 
 /// End the injector's session: its channel closes, and the session lets
 /// go of anything held before it ends (`Injector::stop`).
-fn stop_injector() {
+pub(super) fn stop_injector() {
     *injector().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
