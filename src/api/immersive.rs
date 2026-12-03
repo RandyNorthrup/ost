@@ -90,7 +90,7 @@ async fn worlds(method: reqwest::Method, path: &str, body: Option<&Value>) -> Re
         .chars()
         .take(16)
         .collect();
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::http_client()
         .request(method, format!("{}{path}", endpoint()))
         .bearer_auth(token)
         .header("Content-Type", "application/json")

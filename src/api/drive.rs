@@ -599,7 +599,7 @@ pub async fn photos(client: &TeamsClient) -> Result<Vec<(DriveItem, serde_json::
     let url = format!(
         "{site}/_api/v2.1/drives/me/items/root/items?%24filter=photo+ne+null+and+photo%2FtakenDateTime+ge+1900-01-01T00%3A00%3A00.000Z&orderby=photo%2FtakenDateTime+desc&select=createdBy%2CcreatedDateTime%2CcTag%2Cdescription%2CdriveId%2Cfile%2CfileSystemInfo%2Cid%2Cimage%2ClastModifiedDateTime%2Clocation%2Cname%2CparentReference%2Cphoto%2Cshared%2CsharepointIds%2Csize%2Cvideo%2CwebUrl&top=100"
     );
-    let v: serde_json::Value = reqwest::Client::new()
+    let v: serde_json::Value = crate::auth::token_hosts::http_client()
         .get(url)
         .bearer_auth(token)
         .send()
@@ -864,7 +864,7 @@ pub async fn upload(
     if meta.len() > MAX_FILE_BYTES {
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
-    let bytes = std::fs::read(path)?;
+    let bytes = tokio::fs::read(path).await?;
     let parent = if folder_id.is_empty() && drive_id.is_empty() {
         "/me/drive/root".to_string()
     } else if folder_id.is_empty() {
@@ -1403,7 +1403,7 @@ pub async fn location_picture(
     );
     let phost = url.split('/').take(3).collect::<Vec<_>>().join("/");
     let token = crate::auth::oauth::access_token_for(&format!("{phost}/.default")).await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .get(&url)
         .bearer_auth(token)
         .send()

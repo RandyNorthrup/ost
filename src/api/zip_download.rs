@@ -114,7 +114,7 @@ pub async fn download(items: &[DriveItem], dir: &Path, name: Option<&str>) -> Re
         ("notificationUrl", String::new()),
     ];
     let cs: String = url::form_urlencoded::byte_serialize(stack.as_bytes()).collect();
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::transfer_client()
         .post(format!(
             "{}/transform/zip?cs={cs}",
             media.trim_end_matches('/')

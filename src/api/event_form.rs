@@ -966,7 +966,7 @@ const HUBBLE: &str = "https://hubblecontent.osi.office.net";
 const HUBBLE_CDN: &str = "https://cdn.hubblecontent.osi.office.net/";
 
 async fn hubble_get(url: &str) -> Result<Value> {
-    Ok(reqwest::Client::new()
+    Ok(crate::auth::token_hosts::plain_client()
         .get(url)
         .header("user-agent", OWA_USER_AGENT)
         .header("accept", "application/json")
@@ -1098,7 +1098,7 @@ pub async fn graphics_file(url: &str) -> Result<std::path::PathBuf> {
     if !url.starts_with(HUBBLE_CDN) {
         bail!("Not a stock picture");
     }
-    let bytes = reqwest::Client::new()
+    let bytes = crate::auth::token_hosts::plain_client()
         .get(url)
         .send()
         .await?
@@ -1181,7 +1181,7 @@ async fn owa_upload(action: &str, request: &Value, bytes: Vec<u8>) -> Result<Val
             }
         })
         .collect();
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::transfer_client()
         .post(format!(
             "https://outlook.office.com/owa/service.svc/{action}"
         ))
@@ -1295,7 +1295,7 @@ pub async fn find_meeting_times(req: &Value) -> Result<Value> {
         .and_then(|c| c.object_id())
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
-    let mut http = reqwest::Client::new()
+    let mut http = crate::auth::token_hosts::http_client()
         .post("https://outlook.office.com/SchedulingB2/api/v1.0/me/findmeetingtimes")
         .bearer_auth(token)
         .header("x-anchormailbox", anchor)

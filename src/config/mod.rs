@@ -4,13 +4,15 @@ use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::auth::{StoredToken, TokenStore};
 use crate::identity::{AccountIdentity, tenant_id_from_jwt};
 
 /// Application configuration
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Config {
     /// Stored AAD access token (audience: api.spaces.skype.com)
     pub access_token: Option<StoredToken>,
@@ -264,6 +266,7 @@ fn memory_get(account: &str) -> Option<Secrets> {
 }
 
 fn memory_set(account: &str, secrets: Option<Secrets>) {
+    invalidate_cache();
     let mut m = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
     m.retain(|(a, _)| a != account);
     if let Some(s) = secrets {
@@ -285,6 +288,127 @@ pub fn token_storage() -> TokenStorage {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .unwrap_or(TokenStorage::Keyring)
+}
+
+/// What a kept config was read from: the file's modification time, size
+/// and inode (a save replaces the file, so its inode changes too), or
+/// None when there was no file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FileStamp(Option<(Option<std::time::SystemTime>, u64, u64)>);
+
+impl FileStamp {
+    fn of(path: &Path) -> Self {
+        Self(fs::metadata(path).ok().map(|m| {
+            #[cfg(unix)]
+            let inode = std::os::unix::fs::MetadataExt::ino(&m);
+            #[cfg(not(unix))]
+            let inode = 0;
+            (m.modified().ok(), m.len(), inode)
+        }))
+    }
+}
+
+/// One kept config: which profile it is (the file, keyring account and
+/// keyring setting) and the file it was read from.
+struct Kept {
+    path: PathBuf,
+    account: String,
+    no_keyring: bool,
+    stamp: FileStamp,
+    config: Arc<Config>,
+}
+
+/// The config read last, kept until its file changes or it is invalidated
+/// (TASK-0458): `Config::load` used to read config.toml, parse it and ask
+/// the keyring (several D-Bus calls) on every call, hundreds of times a
+/// minute.
+struct ConfigCache {
+    kept: std::sync::Mutex<Option<Kept>>,
+    /// Bumped by [`ConfigCache::invalidate`]: a read that started before
+    /// is not kept.
+    generation: AtomicU64,
+    /// Reads of the file and the keyring (for the log and tests).
+    reads: AtomicU64,
+}
+
+static CACHE: ConfigCache = ConfigCache::new();
+
+/// Forget the kept config: the next load reads the file and the keyring
+/// again. Called whenever this run writes a config file or changes where
+/// the tokens are.
+pub fn invalidate_cache() {
+    CACHE.invalidate();
+}
+
+/// Invalidates the kept config when dropped (after a write, even a failed
+/// one).
+struct InvalidateOnDrop;
+
+impl Drop for InvalidateOnDrop {
+    fn drop(&mut self) {
+        invalidate_cache();
+    }
+}
+
+impl ConfigCache {
+    const fn new() -> Self {
+        Self {
+            kept: std::sync::Mutex::new(None),
+            generation: AtomicU64::new(0),
+            reads: AtomicU64::new(0),
+        }
+    }
+
+    fn invalidate(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *self.kept.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The kept config for this profile when its file hasn't changed;
+    /// otherwise read it (no lock held meanwhile) and keep it, unless the
+    /// file changed while it was read or the cache was invalidated.
+    fn load<'s>(
+        &self,
+        path: &Path,
+        store: &dyn Fn() -> Option<&'s dyn SecretStore>,
+        no_keyring: bool,
+        account: &str,
+    ) -> Result<Arc<Config>> {
+        let before = FileStamp::of(path);
+        let generation = self.generation.load(Ordering::SeqCst);
+        if let Some(k) = self.kept.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            && k.path == path
+            && k.account == account
+            && k.no_keyring == no_keyring
+            && k.stamp == before
+        {
+            return Ok(k.config.clone());
+        }
+        let started = std::time::Instant::now();
+        let config = Arc::new(Config::load_locked(path, store, no_keyring, account, None)?);
+        let n = self.reads.fetch_add(1, Ordering::Relaxed) + 1;
+        tracing::debug!(
+            target: crate::net::TARGET,
+            read = n,
+            us = started.elapsed().as_micros() as u64,
+            "config read from the file and the keyring"
+        );
+        // (A load that moved the tokens wrote the file: kept from the next
+        // load on, which finds nothing to move.)
+        if FileStamp::of(path) == before {
+            let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+            if self.generation.load(Ordering::SeqCst) == generation {
+                *kept = Some(Kept {
+                    path: path.to_path_buf(),
+                    account: account.to_string(),
+                    no_keyring,
+                    stamp: before,
+                    config: config.clone(),
+                });
+            }
+        }
+        Ok(config)
+    }
 }
 
 /// Settings ▸ Accounts' "Stay signed in without a keyring": the opt-in to
@@ -374,24 +498,28 @@ impl Config {
     }
 
     /// Load configuration from disk, and the tokens from the keyring (or
-    /// this run's memory, or the file when opted in).
+    /// this run's memory, or the file when opted in). A copy of
+    /// [`Config::shared`]: the file and the keyring are read again only
+    /// when the file changed (or this run saved).
     pub fn load() -> Result<Self> {
-        let started = std::time::Instant::now();
+        Ok((*Self::shared()?).clone())
+    }
+
+    /// The configuration, shared: read from disk and the keyring once,
+    /// then kept until config.toml changes on disk (its modification time,
+    /// size or inode) or this run saves it or moves its tokens
+    /// ([`invalidate_cache`]). No lock is held while the file or the
+    /// keyring is read, so a keyring waiting on its unlock prompt doesn't
+    /// hold up a caller that finds the config kept.
+    pub fn shared() -> Result<Arc<Self>> {
         let path = Self::config_path()?;
         let keyring = LazyKeyring::new();
-        let r = Self::load_locked(
+        CACHE.load(
             &path,
             &|| keyring.get(),
             keyring_disabled(),
             &keyring_account(),
-            None,
-        );
-        tracing::debug!(
-            target: crate::net::TARGET,
-            us = started.elapsed().as_micros() as u64,
-            "Config::load read the file and the keyring"
-        );
-        r
+        )
     }
 
     /// `load_locked` with a given store (tests).
@@ -729,6 +857,7 @@ impl TokenStore for Config {
             tracing::warn!("Could not remove tokens from the keyring: {e}");
         }
         memory_set(&keyring_account(), None);
+        invalidate_cache();
         self.forget_account();
     }
 }
@@ -756,9 +885,11 @@ impl Config {
 /// Write a file readable only by its owner, atomically and without a
 /// window in which it is readable by others: a fresh temporary file
 /// created 0600 (never an existing one, whose mode would stay), synced,
-/// then renamed over the old file.
+/// then renamed over the old file. The kept config is read again after
+/// (whatever the file: the config, its sealed tokens, the accounts).
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
+    let _fresh = InvalidateOnDrop;
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -1283,6 +1414,8 @@ mod storage_tests {
     struct FakeStore {
         working: bool,
         value: RefCell<Option<String>>,
+        /// How many times it was read.
+        gets: std::cell::Cell<usize>,
     }
 
     impl FakeStore {
@@ -1290,12 +1423,14 @@ mod storage_tests {
             Self {
                 working,
                 value: RefCell::new(None),
+                gets: std::cell::Cell::new(0),
             }
         }
     }
 
     impl SecretStore for FakeStore {
         fn get(&self) -> std::result::Result<Option<String>, String> {
+            self.gets.set(self.gets.get() + 1);
             if !self.working {
                 return Err("no Secret Service".into());
             }
@@ -1335,6 +1470,117 @@ mod storage_tests {
 
     fn on_disk(path: &std::path::Path) -> String {
         fs::read_to_string(path).unwrap()
+    }
+
+    /// A profile signed in with its tokens in a (fake) keyring, and a
+    /// cache of its own (tests run side by side; the process' cache is
+    /// shared).
+    fn kept_profile(name: &str) -> (PathBuf, String, FakeStore, ConfigCache) {
+        let path = dir(name);
+        let account = format!("test-{name}-{}", uuid::Uuid::new_v4());
+        let store = FakeStore::new(true);
+        signed_in()
+            .save_to(&path, Some(&store), false, &account)
+            .unwrap();
+        (path, account, store, ConfigCache::new())
+    }
+
+    /// TASK-0458: the config is read from the file and the keyring once,
+    /// then kept while the file stays as it was.
+    #[test]
+    fn a_kept_config_is_not_read_again() {
+        let (path, account, store, cache) = kept_profile("kept");
+        let first = cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        let again = cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert_eq!(store.gets.get(), 1, "the keyring was read again");
+        assert!(Arc::ptr_eq(&first, &again));
+        assert_eq!(again.refresh_token.as_deref(), Some("refresh-secret"));
+        // Another profile (keyring account) isn't served this one's.
+        let other = format!("{account}-other");
+        let theirs = cache.load(&path, &|| Some(&store), false, &other).unwrap();
+        assert_eq!(store.gets.get(), 2);
+        assert!(!Arc::ptr_eq(&first, &theirs));
+    }
+
+    /// A save (here or by another run) replaces the file, so the next load
+    /// reads the new one.
+    #[test]
+    fn a_changed_file_is_read_again() {
+        let (path, account, store, cache) = kept_profile("changed");
+        let first = cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        let mut next = (*first).clone();
+        next.refresh_token = Some("rotated-secret".into());
+        next.tenant_id = Some("new-tenant".into());
+        next.save_to(&path, Some(&store), false, &account).unwrap();
+        let back = cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert_eq!(store.gets.get(), 2);
+        assert_eq!(back.refresh_token.as_deref(), Some("rotated-secret"));
+        assert_eq!(back.tenant_id.as_deref(), Some("new-tenant"));
+        // A file written in place (same inode) with other contents counts
+        // too: its size or time changed.
+        let text = on_disk(&path).replace("new-tenant", "other-tenant-id");
+        fs::write(&path, text).unwrap();
+        let back = cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert_eq!(back.tenant_id.as_deref(), Some("other-tenant-id"));
+        // Signed out elsewhere: the file goes.
+        fs::remove_file(&path).unwrap();
+        memory_set(&account, None);
+        let gone = cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert!(gone.refresh_token.is_none());
+    }
+
+    /// Invalidating forgets the kept config; a read that was under way
+    /// when it was invalidated isn't kept either.
+    #[test]
+    fn an_invalidated_config_is_read_again() {
+        let (path, account, store, cache) = kept_profile("invalidated");
+        cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        cache.invalidate();
+        cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert_eq!(store.gets.get(), 2);
+        // Invalidated while the keyring was being read: not kept.
+        cache.invalidate();
+        let opening = || {
+            cache.invalidate();
+            Some(&store as &dyn SecretStore)
+        };
+        cache.load(&path, &opening, false, &account).unwrap();
+        cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert_eq!(store.gets.get(), 4, "a read under way was kept");
+        cache
+            .load(&path, &|| Some(&store), false, &account)
+            .unwrap();
+        assert_eq!(store.gets.get(), 4);
+    }
+
+    /// Writing any config file through write_private (a save) forgets the
+    /// process' kept config.
+    #[test]
+    fn a_write_invalidates_the_process_cache() {
+        let before = CACHE.generation.load(Ordering::SeqCst);
+        let (path, account, store, _) = kept_profile("write");
+        signed_in()
+            .save_to(&path, Some(&store), false, &account)
+            .unwrap();
+        assert!(CACHE.generation.load(Ordering::SeqCst) > before);
     }
 
     #[test]

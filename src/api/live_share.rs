@@ -37,7 +37,7 @@ pub async fn redeem(url: &str) -> Result<serde_json::Value> {
     let host = sp_host(url).context("Not a SharePoint or OneDrive file")?;
     let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
     let select = "id,file,webDavUrl,sharepointIds,size,name,@content.downloadUrl,etag,webUrl,OpenWith,officeBundle,currentUserRole";
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .get(format!(
             "https://{host}/_api/v2.0/shares/{}/driveItem?select={select}",
             share_token(url)
@@ -179,7 +179,7 @@ pub async fn snap_url(file: &PptFile, call_id: &str) -> Result<String> {
     });
     let mut last = String::new();
     for attempt in 0..3 {
-        let resp = reqwest::Client::new()
+        let resp = crate::auth::token_hosts::plain_client()
             .post(format!(
                 "https://{region}.snap.officeapps.live.com/GetDownloadUrl.ashx"
             ))
@@ -236,7 +236,7 @@ pub async fn recent_docs(client: &TeamsClient, excel: bool) -> Result<Vec<serde_
     };
     let mru = async {
         let token = crate::auth::oauth::access_token_for("https://api.office.net/.default").await?;
-        let v: serde_json::Value = reqwest::Client::new()
+        let v: serde_json::Value = crate::auth::token_hosts::http_client()
             .get(format!("https://ocws.officeapps.live.com/ocs/v2/recent/docs?sort=date&show=12&apps={app}&exts={exts}"))
             .bearer_auth(token)
             .header("X-Office-Platform", "Microsoft Teams")

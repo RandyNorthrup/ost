@@ -11,6 +11,8 @@
 //! addresses) is fetched without credentials, or not at all.
 
 use anyhow::{Result, bail};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 /// Which token a request carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,21 +185,86 @@ pub fn redirect_policy() -> reqwest::redirect::Policy {
     })
 }
 
-/// An HTTP client for token-bearing requests (see [`redirect_policy`]).
-/// The HTTP client every Teams, Graph and middle-tier request goes through.
-/// It only speaks https: a request (or a redirect) to an http:// address
-/// fails before anything is sent, so no token, mail address or directory id
-/// can leave in cleartext even if a caller builds a URL from a server-provided
-/// endpoint without checking its scheme. Local helpers that serve
-/// http://127.0.0.1 (live streaming, the diagnostics viewer) build their own
-/// clients.
-pub fn http_client() -> reqwest::Client {
+/// How long a shared client waits for a connection (TCP and TLS) before
+/// giving up.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long [`http_client`] waits for a server that has gone quiet: for
+/// the answer's headers once the request is sent, then between pieces of
+/// its body. A stalled connection fails instead of hanging; uploads and
+/// slow answers use [`transfer_client`].
+pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long an idle kept connection stays open for the next request.
+const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The settings every shared client has: the connect timeout, kept
+/// connections (with HTTP/2 where the server offers it, through ALPN) and
+/// the connection log ([`crate::net::ConnectionLog`]).
+fn shared_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .pool_idle_timeout(POOL_IDLE_TIMEOUT)
+        .connector_layer(crate::net::ConnectionLog)
+}
+
+/// The token clients' settings: https only, and [`redirect_policy`].
+fn token_builder() -> reqwest::ClientBuilder {
+    shared_builder()
         .https_only(true)
         .redirect(redirect_policy())
-        .connector_layer(crate::net::ConnectionLog)
-        .build()
-        .expect("the https-only Teams HTTP client")
+}
+
+/// The HTTP client every Teams, Graph and middle-tier request goes through,
+/// and any other request that carries a token. It only speaks https: a
+/// request (or a redirect) to an http:// address fails before anything is
+/// sent, so no token, mail address or directory id can leave in cleartext
+/// even if a caller builds a URL from a server-provided endpoint without
+/// checking its scheme. Local helpers that serve http://127.0.0.1 (live
+/// streaming, the diagnostics viewer) build their own clients.
+///
+/// One client for the whole process (a clone shares it): its connections
+/// and TLS sessions are kept and reused, so a request to a host asked
+/// before needs no new handshake. A server that goes quiet for
+/// [`READ_TIMEOUT`] fails the request; uploads use [`transfer_client`].
+pub fn http_client() -> reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            token_builder()
+                .read_timeout(READ_TIMEOUT)
+                .build()
+                .expect("the https-only Teams HTTP client")
+        })
+        .clone()
+}
+
+/// [`http_client`] without its read timeout, for requests that send or
+/// wait long: uploads (the answer comes only once the whole body is sent)
+/// and answers that take a while to start. A dead connection still ends
+/// (TCP keepalive).
+pub fn transfer_client() -> reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            token_builder()
+                .build()
+                .expect("the https-only Teams transfer client")
+        })
+        .clone()
+}
+
+/// A shared client for requests that carry no token (public pictures and
+/// stock content, pre-authorised download addresses): kept connections and
+/// the connect and read timeouts, with reqwest's usual redirects.
+pub fn plain_client() -> reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            shared_builder()
+                .read_timeout(READ_TIMEOUT)
+                .build()
+                .expect("the plain HTTP client")
+        })
+        .clone()
 }
 
 #[cfg(test)]
@@ -206,13 +273,16 @@ mod tests {
 
     #[tokio::test]
     async fn the_teams_client_refuses_plain_http() {
-        // Refused by the client itself: nothing is resolved or sent.
-        let err = http_client()
-            .get("http://teams.microsoft.com/api/mt/part/amer-03/beta/me")
-            .send()
-            .await
-            .expect_err("an http:// request must fail");
-        assert!(err.is_builder(), "refused before sending, got {err}");
+        // Refused by the client itself: nothing is resolved or sent. The
+        // upload client too (TASK-0458), and a second call's shared client.
+        for client in [http_client(), transfer_client(), http_client()] {
+            let err = client
+                .get("http://teams.microsoft.com/api/mt/part/amer-03/beta/me")
+                .send()
+                .await
+                .expect_err("an http:// request must fail");
+            assert!(err.is_builder(), "refused before sending, got {err}");
+        }
     }
 
     #[test]

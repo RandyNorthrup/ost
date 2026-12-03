@@ -581,7 +581,7 @@ pub async fn post_query(
         .await
         .context("Search token")?;
     let request_id = uuid::Uuid::new_v4().to_string();
-    let mut req = reqwest::Client::new()
+    let mut req = crate::auth::token_hosts::http_client()
         .post(url)
         .bearer_auth(token)
         .header("x-client-flights", flights)

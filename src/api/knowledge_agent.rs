@@ -273,7 +273,7 @@ async fn sp_text(url: &str, accept: &str, max: u64) -> Result<String> {
         bail!("Not a SharePoint address");
     }
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .get(url)
         .bearer_auth(token)
         .header("accept", accept)

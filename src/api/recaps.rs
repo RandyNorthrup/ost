@@ -36,7 +36,7 @@ async fn get(url: &str) -> Result<Value> {
         super::meeting_notes::RESOURCE
     ))
     .await?;
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(url)
         .bearer_auth(token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
@@ -79,7 +79,7 @@ pub async fn podcast_consume(region: &str, query: &str) -> Result<Option<Value>>
         super::meeting_notes::RESOURCE
     ))
     .await?;
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(format!("{}/{query}", base(region)))
         .bearer_auth(token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
@@ -358,7 +358,7 @@ pub async fn catch_up_range(start: &str, end: &str) -> Result<Value> {
         crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
     let body = catch_up_body_range(start, end);
     let id = uuid::Uuid::new_v4().to_string();
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .post("https://substrate.office.com/search/api/v1/recommendations?setflight=AiTasksV2,AiNotesV2,AllowResultsWithoutMeeting,PeopleMentionsV2")
         .bearer_auth(token)
         .header("client-request-id", &id)
@@ -985,7 +985,7 @@ pub async fn share_access(
         super::meeting_notes::RESOURCE
     ))
     .await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .post(format!("{}/recapSharing", base(region)))
         .bearer_auth(token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
@@ -1096,7 +1096,7 @@ pub async fn transcript(client: &TeamsClient, drive_id: &str, item_id: &str) -> 
         .context("The recording's site")?;
     anyhow::ensure!(host.ends_with(".sharepoint.com"), "The recording's site");
     let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
-    let http = reqwest::Client::new();
+    let http = crate::auth::token_hosts::http_client();
     let list: Value = http
         .get(format!(
             "https://{host}/_api/v2.1/drives/{drive_id}/items/{item_id}/media/transcripts"
@@ -1187,7 +1187,7 @@ pub async fn file_info(client: &TeamsClient, drive_id: &str, item_id: &str) -> R
     if host.ends_with(".sharepoint.com") {
         let token =
             crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
-        let v: Value = reqwest::Client::new()
+        let v: Value = crate::auth::token_hosts::http_client()
             .get(format!("https://{host}/_api/v2.1/drives/{drive_id}/items/{item_id}?$select=id,expiration,permissions&$expand=permissions"))
             .bearer_auth(token)
             .send()
@@ -1252,7 +1252,7 @@ pub async fn set_expiration(site: &str, path: &str, date: Option<&str>) -> Resul
         site.trim_end_matches('/'),
         enc(&quoted)
     );
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .post(url)
         .bearer_auth(token)
         .header("accept", "application/json;odata=nometadata")
@@ -1314,7 +1314,7 @@ pub async fn mentions(oid: &str, tid: &str, entity_id: &str) -> Result<Value> {
 pub async fn catch_up(oid: &str, tid: &str, entity_id: &str) -> Result<Value> {
     let token =
         crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         // (Teams 26304 on winpc sends the V3 notes and tasks flights.)
         .post("https://substrate.office.com/search/api/v1/recommendations/?&setflight=AiTasksV3,AiNotesV3,PeopleMentionsV2")
         .bearer_auth(token)

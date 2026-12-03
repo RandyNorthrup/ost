@@ -164,7 +164,7 @@ pub async fn get_or_create(m: &Meeting) -> Result<String> {
         "This call isn't a meeting with notes"
     );
     let token = crate::auth::oauth::access_token_for(&format!("{RESOURCE}/.default")).await?;
-    let http = reqwest::Client::new();
+    let http = crate::auth::token_hosts::http_client();
     let body = request_body(m);
     for attempt in 0..=RETRIES {
         let resp = http
@@ -322,7 +322,7 @@ async fn collab_send(
     body: &Value,
 ) -> Result<reqwest::Response> {
     let token = crate::auth::oauth::access_token_for(&format!("{RESOURCE}/.default")).await?;
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .request(method, url)
         .bearer_auth(&token)
         .header("content-type", "application/json;charset=UTF-8")
@@ -386,7 +386,7 @@ pub async fn read_notes(
         &["readcollabobject", "V2", &who, ical_uid, thread],
         &[],
     )?;
-    let r = reqwest::Client::new()
+    let r = crate::auth::token_hosts::http_client()
         .get(url)
         .bearer_auth(&token)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())

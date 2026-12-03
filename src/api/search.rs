@@ -424,7 +424,7 @@ pub async fn communities(keywords: &str) -> Result<Vec<CommunityHit>> {
     let token =
         crate::auth::oauth::access_token_for("https://web.yammer.com/teams/.default").await?;
     let body = serde_json::json!({ "query": COMMUNITY_SEARCH, "operationName": "CommunitySearchTeams", "variables": { "query": keywords } });
-    let reply: serde_json::Value = reqwest::Client::new()
+    let reply: serde_json::Value = crate::auth::token_hosts::http_client()
         .post("https://www.yammer.com/graphql")
         .bearer_auth(token)
         .header("content-type", "application/json")
@@ -639,7 +639,7 @@ pub async fn in_suggestions(keyword: &str) -> Result<serde_json::Value> {
         "AppName": "Microsoft Teams",
         "LogicalId": uuid::Uuid::new_v4().to_string(),
     });
-    let v = reqwest::Client::new()
+    let v = crate::auth::token_hosts::http_client()
         .post(
             "https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat",
         )
@@ -663,7 +663,7 @@ pub async fn in_suggestions(keyword: &str) -> Result<serde_json::Value> {
 pub async fn recipients(keyword: &str, my_oid: &str) -> Result<Vec<serde_json::Value>> {
     let token =
         crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
-    let reply: serde_json::Value = reqwest::Client::new()
+    let reply: serde_json::Value = crate::auth::token_hosts::http_client()
         .post(
             "https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat",
         )
@@ -843,7 +843,7 @@ pub async fn new_chat_suggestions(
         crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
     // Teams' flights for this call (captured on winpc 2026-11-21): with
     // EnableSelfSuggestion Substrate lists you too ("OST Test 1 (You)").
-    let reply: serde_json::Value = reqwest::Client::new()
+    let reply: serde_json::Value = crate::auth::token_hosts::http_client()
         .post(
             "https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat",
         )
@@ -1408,7 +1408,7 @@ pub async fn top_n_reply(account: &str) -> Result<serde_json::Value> {
             crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
         let mut body = zero_state_body();
         body["Scenario"]["Name"] = serde_json::json!(scenario);
-        let reply: serde_json::Value = reqwest::Client::new()
+        let reply: serde_json::Value = crate::auth::token_hosts::http_client()
             .post(format!(
                 "https://substrate.office.com/search/api/v1/suggestions?scenario={scenario}"
             ))

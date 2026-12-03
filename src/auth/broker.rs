@@ -304,14 +304,18 @@ pub async fn execute(request: &str, origin: &str, trusted: bool) -> String {
                 .flatten();
             let (access, id, left) = match cached {
                 Some(t) => t,
-                None => match super::oauth::brokered_tokens(
-                    &client_id,
-                    origin,
-                    &scope,
-                    claims.as_deref(),
-                )
-                .await
-                {
+                None => match if force_refresh {
+                    super::oauth::brokered_tokens_fresh(
+                        &client_id,
+                        origin,
+                        &scope,
+                        claims.as_deref(),
+                    )
+                    .await
+                } else {
+                    super::oauth::brokered_tokens(&client_id, origin, &scope, claims.as_deref())
+                        .await
+                } {
                     Ok(t) => {
                         let left = t.expires_in.unwrap_or(3600);
                         let id = t.id_token.clone().unwrap_or_default();
