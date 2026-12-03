@@ -3,11 +3,11 @@ id: TASK-0456
 title: >-
   Robustness: no panics on UTF-8 or slice edges in network input (quotes,
   percent-decoding, Retry-After, log truncation)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:48:00Z'
-updated_date: '2026-12-03T02:08:00Z'
+updated_date: '2026-12-03T03:18:00Z'
 labels:
   - robustness
   - security
@@ -29,13 +29,13 @@ Also audit other byte-index slices on network strings.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A chat message with an unclosed blockquote and multi-byte text loads without a panic, and its quote keeps all its text
-- [ ] #2 One shared percent decoder (lenient and strict) replaces every copy; "%aé" no longer panics anywhere
-- [ ] #3 Retry-After of any size (1e20, u64::MAX) neither panics nor overflows
-- [ ] #4 Log truncation of service bodies uses one shared truncate_utf8 at every listed site
-- [ ] #5 TUI search bar renders at widths 3 and 4 without a panic
-- [ ] #6 Other byte-index slices on network strings found by an audit are fixed or listed in the PR
-- [ ] #7 Each fixed panic has a unit test with the input that used to panic
+- [x] #1 A chat message with an unclosed blockquote and multi-byte text loads without a panic, and its quote keeps all its text
+- [x] #2 One shared percent decoder (lenient and strict) replaces every copy; "%aé" no longer panics anywhere
+- [x] #3 Retry-After of any size (1e20, u64::MAX) neither panics nor overflows
+- [x] #4 Log truncation of service bodies uses one shared truncate_utf8 at every listed site
+- [x] #5 TUI search bar renders at widths 3 and 4 without a panic
+- [x] #6 Other byte-index slices on network strings found by an audit are fixed or listed in the PR
+- [x] #7 Each fixed panic has a unit test with the input that used to panic
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -61,4 +61,26 @@ Also audit other byte-index slices on network strings.
 - floor_char_boundary: std (stable since 1.91; CI clippy runs 1.93).
 - Not touched (another agent owns the file): src/calling/sdp_compress.rs:57 `&sdp[..sdp.len().min(20)]`, the same H1d pattern.
 - Lib tests on testpc1: 1259 passed.
+
+- Also fixed in the audit: incoming.rs call-refusal body (String::truncate(300)), list_rows.rs serverurl.progid u[1..], video_effects.rs parse_hex, calendar.rs recurrence date d[..10]. Each has a test with the input that used to panic.
+- Desktop tests on testpc1 (video_effects, teams_link, link_gate): 25 passed. PR #163 CI green at cd3d874c (clippy, build and test, CodeQL).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Panics on network input, from the verified review batch 2 (H1a to H1d, H18), are fixed. PR #163.
+
+Changes:
+- New src/text.rs: `percent_decode` (lenient), `percent_decode_strict` and `truncate_utf8` (str::floor_char_boundary), with tests.
+- H1a (high): an unclosed `<blockquote>` in a chat message no longer panics in split_flow (strip_suffix), and the quote keeps all its text. Before, the panic ended the chat load task, so the chat never finished loading; on the Qt thread (roamed drafts) it would have aborted the app.
+- H1b: 14 private percent decoders, plus the ones in find.rs and tab_add.rs, now use the shared decoder. "%aé" no longer panics, and names with a literal "&" are no longer cut short (the form_urlencoded copies did that).
+- H1c: Retry-After uses try_from_secs_f64, capped at a day (chat_sync adds the wait to an Instant). Outbox uses saturating_mul.
+- H1d: every listed log site, plus recorder.rs, uses truncate_utf8. editor.rs:334 is unchanged (refuted).
+- H18: the TUI search bar returns early when it has no width left.
+- Audit fixes: incoming.rs, list_rows.rs, video_effects.rs, calendar.rs.
+
+Left over: src/calling/sdp_compress.rs:57 `&sdp[..sdp.len().min(20)]` is the same H1d pattern, in a file another agent owns.
+
+Tests: lib 1259 passed and desktop filtered 25 passed on testpc1; CI green on PR #163.
+<!-- SECTION:FINAL_SUMMARY:END -->
