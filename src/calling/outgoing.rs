@@ -2957,7 +2957,10 @@ impl OutgoingCall {
         if self.streaming && self.leave_link.is_some() {
             return self.leave().await;
         }
-        if let Some(leg) = &self.call_leg {
+        // The leg and end links come in the callee's answer; our Skype
+        // token goes only to Teams' services.
+        let service = |l: &&String| super::incoming::is_service_link(l);
+        if let Some(leg) = self.call_leg.as_ref().filter(service) {
             let body = serde_json::json!({
                 "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" }
             });
@@ -2975,7 +2978,12 @@ impl OutgoingCall {
             }
             tracing::info!("callLeg end returned {}, trying end link", resp.status());
         }
-        let url = self.end_url.clone().context("No way to end this call")?;
+        let url = self
+            .end_url
+            .as_ref()
+            .filter(service)
+            .cloned()
+            .context("No way to end this call")?;
         let resp = self
             .http
             .post(&url)
@@ -3871,7 +3879,8 @@ fn end_late_leg(
                 continue;
             };
             tracing::info!("a failed join's call was answered late; hanging it up");
-            let ended = match (&late.call_leg, &late.end) {
+            let service = |l: &&String| super::incoming::is_service_link(l);
+            let ended = match (late.call_leg.as_ref().filter(service), late.end.as_ref().filter(service)) {
                 (Some(leg), _) => http
                     .delete(leg)
                     .header("X-Skypetoken", &skype_token)

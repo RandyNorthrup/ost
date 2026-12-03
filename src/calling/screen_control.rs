@@ -765,6 +765,11 @@ impl Session {
 
     /// A protocol message from data source `from`.
     pub fn receive(&mut self, from: u32, m: &Message, now: Instant) -> Vec<Out> {
+        // A viewer talks only to the sharer it watches: anyone else in the
+        // meeting could otherwise say we were given control, or end it.
+        if self.role == Role::Viewer && self.sharer != Some(from) {
+            return Vec::new();
+        }
         let ack = || Out::Send {
             to: from,
             message: Message::new(action::ACK, reason::NONE),
@@ -827,7 +832,13 @@ impl Session {
                         reason: m.terminated_reason,
                     }]
                 }
-                (_, State::WaitingForTerminateAck) => {
+                // The ack of our terminate, from the one we sent it to (a
+                // viewer hears only from its sharer, checked above).
+                (Role::Sharer, State::WaitingForTerminateAck) if self.controller == Some(from) => {
+                    self.reset();
+                    Vec::new()
+                }
+                (Role::Viewer, State::WaitingForTerminateAck) => {
                     self.reset();
                     Vec::new()
                 }
@@ -1303,5 +1314,35 @@ mod tests {
             reason: reason::SHARER_TERMINATED
         }));
         assert_eq!(sharer.controller(), None);
+    }
+
+    /// Only the sharer we watch can give us control or end it; another
+    /// participant's GIVE_CONTROL or TERMINATE changes nothing.
+    #[test]
+    fn a_viewer_hears_only_its_sharer() {
+        let now = Instant::now();
+        let mut viewer = Session::new();
+        viewer.start_viewing(10, now);
+        let give = Message::new(action::GIVE_CONTROL, reason::NONE);
+        assert!(viewer.receive(30, &give, now).is_empty());
+        assert_eq!(viewer.state(), State::None);
+        assert_eq!(viewer.controlled_sharer(), None);
+
+        // The sharer's own gives it; a stranger can't take it away.
+        assert!(!viewer.receive(10, &give, now).is_empty());
+        assert_eq!(viewer.state(), State::LocalControlling);
+        for a in [action::TERMINATE, action::TERMINATE_NO_ACK] {
+            let end = Message::new(a, reason::SHARER_TERMINATED);
+            assert!(viewer.receive(30, &end, now).is_empty());
+            assert_eq!(viewer.state(), State::LocalControlling);
+        }
+        assert_eq!(viewer.controlled_sharer(), Some(10));
+        // Nor fake the sharer's answer to a request.
+        let mut asking = Session::new();
+        asking.start_viewing(10, now);
+        asking.request(now);
+        let accept = Message::new(action::ACCEPT_REQUEST, reason::NONE);
+        assert!(asking.receive(30, &accept, now).is_empty());
+        assert_eq!(asking.state(), State::RequestSent);
     }
 }

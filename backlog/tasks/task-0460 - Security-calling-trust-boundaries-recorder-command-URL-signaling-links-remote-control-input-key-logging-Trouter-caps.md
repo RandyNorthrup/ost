@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:55:00Z'
-updated_date: '2026-12-03T01:55:00Z'
+updated_date: '2026-12-03T02:03:00Z'
 labels:
   - security
   - calling
@@ -49,3 +49,15 @@ A security review (verified on 7b54ab60, re-checked on main 6a611f67) found that
 6. meeting_media.rs: one log predicate, never key bytes; session.rs/websocket.rs: no session id at INFO.
 7. Unit tests; fmt; CI.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-checked on main 6a611f67: none of recorder.rs, signaling.rs, outgoing.rs, trouter/, presenting.rs, screen_control.rs, meeting_media.rs changed since the 7b54ab60 snapshot; every finding still applied.
+- recorder.rs: command_url takes the URL only from a 28: participant and only when token_hosts::allowed(Teams) (the real one is api.flightproxy.teams.microsoft.com); send() calls token_hosts::ensure before any token is attached.
+- signaling.rs: ensure_service_link before acceptance, mediaAnswer, acknowledgement, callLeg (register_cc_callbacks), leave and end; outgoing.rs hang_up and end_late_leg skip a callLeg/end link that is not a service link.
+- trouter/mod.rs: is_internal_call_event drops a pushed call event whose top-level callAgentPath is under ost/, or whose text names an ost/ callAgentPath anywhere (the desktop matches the path as text, so a nested one would also dispatch). gunzip_base64 stops at 16 MiB; chat_event_json unwraps at most 2 cp/gp layers.
+- presenting.rs: CONTROL_GRANTED gates control_input; set by the control plane's "changed" for our screen, cleared (with stop_injector, whose Injector::stop releases held keys and buttons) on takeBack/release, on control ended and when sharing stops. The injector slot is numbered so a failed start clears only its own session. Trade-off: the portal now asks again on the next give after a take back (it used to stay open for the whole share).
+- screen_control.rs: a viewer ignores every message not from the sharer it watches; the sharer takes a terminate ack only from the controller.
+- meeting_media.rs: logs_input_bytes = !key && (n <= 5 || n % 50 == 0) on both sides; keys get a count-only line. remote_input.rs no longer logs the VK of an unmapped key. trouter session.rs/websocket.rs: the socket.io session id is no longer logged (websocket logs only the host).
+<!-- SECTION:NOTES:END -->

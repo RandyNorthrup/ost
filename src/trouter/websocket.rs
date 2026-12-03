@@ -24,7 +24,14 @@ impl TrouterSocket {
             .replace("https://", "wss://")
             .replace("http://", "ws://");
 
-        tracing::info!("Connecting WebSocket to {}", ws_url);
+        // Only the host: the path carries the socket.io session id.
+        tracing::info!(
+            host = url::Url::parse(&ws_url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default(),
+            "Connecting WebSocket"
+        );
 
         let (stream, response) = connect_async(&ws_url)
             .await

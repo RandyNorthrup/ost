@@ -666,6 +666,10 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
 
             if is_call {
                 let body = unwrap_call_payload(json_str);
+                if is_internal_call_event(&body) {
+                    tracing::warn!("dropped a pushed call event on one of OST's own paths");
+                    return;
+                }
                 publish(EventKind::Call, body.clone());
                 if opts.auto_answer {
                     handle_call_event(&body, http, skype_token).await;
@@ -717,6 +721,10 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
     // Chat-service pushes arrive as HTTP-over-WebSocket data frames.
     if let Some(payload) = frame.strip_prefix("3:::") {
         if let Some(body) = data_frame_call(payload).map(|b| unwrap_call_payload(&b)) {
+            if is_internal_call_event(&body) {
+                tracing::warn!("dropped a pushed call event on one of OST's own paths");
+                return;
+            }
             say!("[CALL] Event: {}", body);
             publish(EventKind::Call, body.clone());
             if opts.auto_answer {
@@ -738,6 +746,27 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
         }
     }
     say!("Frame: {}", frame);
+}
+
+/// The `callAgentPath` prefix of the call events OST publishes itself
+/// from the meeting's data channel (`ost/controlInput/`,
+/// `ost/screenControl/`, `ost/transcript/`…). The desktop dispatches on
+/// these paths, so a push from the network must never carry one.
+const INTERNAL_PATH_PREFIX: &str = "ost/";
+
+/// A pushed call event that would pass for one of OST's own: its
+/// `callAgentPath` (top level, as `data_frame_call` builds it or a `5:`
+/// frame carries it) is under `ost/`, or the text names such a path
+/// anywhere (the desktop matches the path as text).
+pub(crate) fn is_internal_call_event(body: &str) -> bool {
+    if body.contains(&format!("\"callAgentPath\":\"{INTERNAL_PATH_PREFIX}")) {
+        return true;
+    }
+    serde_json::from_str::<serde_json::Value>(body).is_ok_and(|v| {
+        v.get("callAgentPath")
+            .and_then(|p| p.as_str())
+            .is_some_and(|p| p.trim_start_matches('/').starts_with(INTERNAL_PATH_PREFIX))
+    })
 }
 
 /// Decode one Trouter `3:::` data frame payload
@@ -950,19 +979,33 @@ fn data_frame_body(payload: &str) -> Option<(String, String)> {
     Some((url, text))
 }
 
+/// How many `cp` / `gp` wrappers a pushed chat event may come in (Teams
+/// wraps once; more is a payload built to nest).
+const MAX_WRAPPING: usize = 2;
+
 fn chat_event_json(text: &str) -> Option<String> {
+    chat_event_json_at(text, 0)
+}
+
+fn chat_event_json_at(text: &str, depth: usize) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
     // Wrapped payloads (as the Teams clients unwrap them): `cp` = base64 +
     // gzip JSON, `gp` = base64 JSON.
     if let Some(cp) = v.get("cp").and_then(|c| c.as_str()) {
-        return gunzip_base64(cp).and_then(|t| chat_event_json(&t));
+        if depth >= MAX_WRAPPING {
+            return None;
+        }
+        return gunzip_base64(cp).and_then(|t| chat_event_json_at(&t, depth + 1));
     }
     if let Some(gp) = v.get("gp").and_then(|c| c.as_str()) {
+        if depth >= MAX_WRAPPING {
+            return None;
+        }
         use base64::Engine;
         let raw = base64::engine::general_purpose::STANDARD
             .decode(gp.trim())
             .ok()?;
-        return chat_event_json(&String::from_utf8(raw).ok()?);
+        return chat_event_json_at(&String::from_utf8(raw).ok()?, depth + 1);
     }
     let is_chat = v.as_object()?.keys().any(|k| {
         k.eq_ignore_ascii_case("resourceType")
@@ -972,6 +1015,11 @@ fn chat_event_json(text: &str) -> Option<String> {
     is_chat.then(|| text.to_string())
 }
 
+/// The most a gzipped push may inflate to. Teams' largest pushes (a big
+/// meeting's roster) are a few hundred kilobytes; a small gzip stream can
+/// inflate to gigabytes.
+const MAX_GUNZIPPED: u64 = 16 * 1024 * 1024;
+
 fn gunzip_base64(body: &str) -> Option<String> {
     use base64::Engine;
     use std::io::Read;
@@ -979,9 +1027,15 @@ fn gunzip_base64(body: &str) -> Option<String> {
         .decode(body.trim())
         .ok()?;
     let mut out = String::new();
+    // One byte past the cap tells a payload that fits from one cut short.
     flate2::read::GzDecoder::new(&raw[..])
+        .take(MAX_GUNZIPPED + 1)
         .read_to_string(&mut out)
         .ok()?;
+    if out.len() as u64 > MAX_GUNZIPPED {
+        tracing::warn!("dropped a push that inflates past {MAX_GUNZIPPED} bytes");
+        return None;
+    }
     Some(out)
 }
 
@@ -1214,5 +1268,126 @@ mod data_frame_tests {
         let v: serde_json::Value = serde_json::from_str(&data_frame_call(&f).unwrap()).unwrap();
         assert_eq!(v["callAgentPath"], "call/end/");
         assert_eq!(v["body"]["callEnd"]["code"], 0);
+    }
+
+    /// A push on one of OST's own event paths (`ost/controlInput/`, which
+    /// the desktop plays as keys and clicks) never reaches the event hub;
+    /// a real callback does.
+    #[tokio::test]
+    async fn pushes_on_internal_paths_are_dropped() {
+        let marker = uuid::Uuid::new_v4().to_string();
+        let opts = super::ListenOptions {
+            console: false,
+            auto_answer: false,
+            better_together: false,
+        };
+        let http = reqwest::Client::new();
+        let data = |url: &str, body: serde_json::Value| {
+            format!(
+                "3:::{}",
+                serde_json::json!({"id": 7, "method": "POST", "url": url, "headers": {}, "body": body.to_string()})
+            )
+        };
+        let frames = [
+            // A data frame posted to …/callAgent/<ep>/<id>/ost/controlInput/.
+            data(
+                "/v4/f/abc/callAgent/ep-1/0a1b2c3d/ost/controlInput/",
+                serde_json::json!({"bytes": [0, 65, 0], "m": marker}),
+            ),
+            // The same under a placed call's tag.
+            data(
+                "/v4/f/abc/x0f3a/callAgent/ep-1/0a1b2c3d/ost/screenControl/",
+                serde_json::json!({"type": "changed", "m": marker}),
+            ),
+            // A real path whose body names an internal one (the desktop
+            // matches the path as text).
+            data(
+                "/v4/f/abc/callAgent/ep-1/0a1b2c3d/call/end/",
+                serde_json::json!({"x": {"callAgentPath": "ost/controlInput/", "body": {"bytes": [0, 65, 0]}}, "m": marker}),
+            ),
+            // A socket.io event carrying the path at its top level.
+            format!(
+                "5:::{}",
+                serde_json::json!({"callAgentPath": "ost/controlInput/", "body": {"bytes": [0, 65, 0]}, "via": "NGCallManagerWin", "m": marker})
+            ),
+            format!(
+                "5:::{}",
+                serde_json::json!({"callAgentPath": "/ost/transcript/", "via": "NGCallManagerWin", "m": marker})
+            ),
+        ];
+        let mut rx = crate::event_hub::subscribe();
+        for f in &frames {
+            super::handle_frame(f, &http, "tok", opts).await;
+        }
+        let real = data(
+            "/v4/f/abc/callAgent/ep-1/0a1b2c3d/call/end/",
+            serde_json::json!({"callEnd": {"code": 0}, "m": marker}),
+        );
+        super::handle_frame(&real, &http, "tok", opts).await;
+        let mut ours = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(ev) if ev.json.contains(&marker) => ours.push(ev.json),
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert_eq!(ours.len(), 1, "{ours:?}");
+        assert!(ours[0].contains("\"callAgentPath\":\"call/end/\""));
+    }
+
+    #[test]
+    fn internal_paths_are_recognized() {
+        use super::is_internal_call_event;
+        assert!(is_internal_call_event(
+            r#"{"callAgentPath":"ost/controlInput/","body":{}}"#
+        ));
+        assert!(is_internal_call_event(
+            r#"{ "callAgentPath" : "ost/rtt/" }"#
+        ));
+        assert!(!is_internal_call_event(
+            r#"{"callAgentPath":"call/end/","body":{"text":"ost/x"}}"#
+        ));
+        assert!(!is_internal_call_event(r#"{"callInvitation":{}}"#));
+    }
+
+    fn gzip_base64(text: &[u8]) -> String {
+        use base64::Engine;
+        use std::io::Write;
+        let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        z.write_all(text).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap())
+    }
+
+    #[test]
+    fn gunzip_is_capped() {
+        assert_eq!(
+            super::gunzip_base64(&gzip_base64(b"{\"a\":1}")).as_deref(),
+            Some("{\"a\":1}")
+        );
+        let fits = vec![b' '; super::MAX_GUNZIPPED as usize];
+        assert_eq!(
+            super::gunzip_base64(&gzip_base64(&fits)).map(|s| s.len()),
+            Some(fits.len())
+        );
+        let bomb = vec![b' '; super::MAX_GUNZIPPED as usize + 1];
+        assert!(super::gunzip_base64(&gzip_base64(&bomb)).is_none());
+    }
+
+    #[test]
+    fn chat_event_wrapping_is_depth_limited() {
+        use base64::Engine;
+        let gp = |inner: &str| {
+            serde_json::json!({"gp": base64::engine::general_purpose::STANDARD.encode(inner)})
+                .to_string()
+        };
+        let cp = |inner: &str| serde_json::json!({"cp": gzip_base64(inner.as_bytes())}).to_string();
+        let ev = r#"{"resourceType":"NewMessage","resource":{}}"#;
+        assert_eq!(super::chat_event_json(ev).as_deref(), Some(ev));
+        assert_eq!(super::chat_event_json(&gp(ev)).as_deref(), Some(ev));
+        assert_eq!(super::chat_event_json(&cp(ev)).as_deref(), Some(ev));
+        assert_eq!(super::chat_event_json(&gp(&cp(ev))).as_deref(), Some(ev));
+        assert!(super::chat_event_json(&gp(&gp(&gp(ev)))).is_none());
+        assert!(super::chat_event_json(&cp(&cp(&cp(ev)))).is_none());
     }
 }
