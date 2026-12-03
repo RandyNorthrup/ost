@@ -6065,7 +6065,7 @@ Window {
         onManageChannel: id => window.openManageChannel(id)
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         myName: backend.userName
-        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !needManageChannel().visible && !manageTeamHolder.visible && !yourTeams.visible && !window.teamPage)
+        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannelHolder.visible && !manageTeamHolder.visible && !yourTeams.visible && !window.teamPage)
             || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
