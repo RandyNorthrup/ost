@@ -185,6 +185,7 @@ The behaviour harnesses gave the same results before and after:
 - `--post-view-test`: the post view and its pop-out.
 - `--search-test=ost te`: the same suggestions. Only the service's order of two files differed.
 - `--search-steps=focus|type:perf|enter|esc`: the same states.
+
 ### Rerun after TASK-0491, TASK-0492 and TASK-0505: start-up, memory and idle CPU (2026-12-03, evening)
 
 **Builds and runs:**

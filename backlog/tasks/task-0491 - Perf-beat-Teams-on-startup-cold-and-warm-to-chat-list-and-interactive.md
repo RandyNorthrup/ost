@@ -1,11 +1,11 @@
 ---
 id: TASK-0491
 title: 'Perf: beat Teams on startup (cold and warm, to chat list and interactive)'
-status: In Progress
+status: Done
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:06:00Z'
-updated_date: '2026-12-03T21:02:00Z'
+updated_date: '2026-12-03T22:06:00Z'
 labels:
   - perf
 dependencies: []
@@ -39,3 +39,32 @@ Built so far: TASK-0455 (#171) chat-list loading; TASK-0484 (in progress on task
 4. Check compiled QML (qmlcachegen/AOT) is used.
 5. Re-measure; update docs/perf/benchmarks.md.
 <!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST now shows the chat list about 3x sooner than Teams desktop, cold and warm.
+
+Measured on linuxlt with release + test-harness builds, ost-test1, before and after alternating, 5 runs each, load 0.1-0.6 (`docs/perf/results/2026-12-03-evening/`):
+
+| | before (main 294dd1b9) | after (#203) | Teams desktop (testpc1, loaded) |
+|---|---|---|---|
+| startup_cold_chatlist | 8.24 s | 1.99 s | 6.11 s |
+| startup_cold_interactive | 8.27 s | 2.06 s | 7.06 s |
+| startup_warm_chatlist | 12.88 s | 1.56 s | 8.19 s |
+| startup_warm_interactive | 12.93 s | 1.62 s | 9.21 s |
+| qml_ready (cold) | 4.21 s | 1.57 s | |
+
+Changes:
+- Main.qml makes nothing off-screen at start (TASK-0505):
+  - views and windows are made on first use or preloaded in the background;
+  - MessageHost's and CloudAttach's popups are made on first use;
+  - the sign-in web view is made only when nobody is signed in;
+  - media players are made on first use.
+- The chat list kept from the last run (chat-list.json, owner-only, the same account only, removed at sign-out by the shared sign-out) shows at once, until the service's list replaces it.
+- Group chats' members and names are kept by roster version, so a start whose rosters are unchanged makes no member reads.
+- Benchmark runs (only --perf-* flags) don't make the harness's ~400 timers.
+- The QML was already compiled ahead of time (qmlcachegen, bytecode plus AOT C++). Checked with qt.qml.diskcache logging: only the .mjs modules compile at run time.
+
+Checks (after build): --menu-keys-test 0 failures, --flyouts-test 0 failures, --cal-test and --chatlist-menu-test the same lines as before, the echo-bot call with the call window made on the call, and --preheat-test (pre-join, join, leave). PERF lazy_made [] in every run.
+<!-- SECTION:FINAL_SUMMARY:END -->

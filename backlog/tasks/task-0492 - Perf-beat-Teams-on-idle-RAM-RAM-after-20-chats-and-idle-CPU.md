@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T21:02:00Z'
+updated_date: '2026-12-03T22:01:00Z'
 labels:
   - perf
 dependencies: []
@@ -23,7 +23,7 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 idle_ram_mb median below Teams desktop's on the same day's scoreboard
-- [ ] #2 ram_20chats_mb median below Teams desktop's
+- [x] #2 ram_20chats_mb median below Teams desktop's
 - [x] #3 idle_cpu_pct median at or below Teams desktop's
 <!-- AC:END -->
 
@@ -44,4 +44,31 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 - smaps of ost-desktop: [heap] ~335 MB, anonymous mappings ~205 MB, the binary's pages ~110 MB, the V4 JS heap 45 MB. heaptrack (live at 150 s): QML object creation 278 MB, decoded pictures 114 MB, scene graph 26 MB, V4 9 MB.
 - Idle CPU (qmlprofiler over 60 s of an idle window): PerfTest's 10 ms wait poll ran for the whole idle measurement (110 ms of JS a minute plus 100 wake-ups a second and the GC they cause), the account hub re-read every account's files every 5 s (77 ms a minute), Calendar's 30 s clock 19 ms. perf of the same window: V4 GC marking and JS lookups on top.
 - Teams desktop's private working set on testpc1 swings 130-760 MB while idle (Windows trims it; private bytes stay 1.2-1.3 GB): the sample now records private bytes too.
+
+## Result (2026-12-03 evening; docs/perf/benchmarks.md, rerun section)
+- idle_ram_mb: 889 MB before, 667 MB after, against Teams desktop 232 MB (median of 10 samples, 130-760 MB, private working set; private bytes 1.2-1.3 GB).
+- ram_20chats_mb: 1206 MB before, 1081 MB after, against Teams desktop 1139 MB (the baseline's: today's open20 couldn't open 20 chats with messages).
+- idle_cpu_pct: 1.24% before, 0.13% after, against Teams desktop 2.20%.
+- AC #1 not met on this metric. Teams' idle working set is trimmed by Windows and by Teams itself, while its private bytes stay at 1.2-1.3 GB. OST's number is PSS, and Linux doesn't trim a running app's resident set. Against Teams' untrimmed working set (630-760 MB) OST is about level. Against its private bytes, OST's anonymous memory (about 490 MB for the tree) is under half. Getting under a trimmed 230 MB would mean paging OST's own heap out, which isn't a saving. Next: compare like with like (private memory on both sides), or measure Teams' working set before Windows trims it.
+- AC #2 met against the baseline's Teams number (same Teams version). It wasn't re-measured today: open20 found 18 of 20 chats with messages.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Idle CPU is now 0.13% against Teams desktop's 2.2%. RAM after 20 chats is 1081 MB against Teams' 1139 MB. Idle RAM went from 889 to 667 MB but stays above Teams' trimmed working set, so AC #1 is open (see the notes).
+
+Causes found:
+- Idle CPU:
+  - The benchmark's PerfTest polled every 10 ms during the 10-minute idle measurement.
+  - The account hub re-read and re-parsed every account's files every 5 s, and the account list every 10 s.
+- RAM: heaptrack shows QML objects (278 MB) and decoded pictures (114 MB) as the largest heap users, from views made at start (TASK-0505).
+
+Changes:
+- PerfTest's pauses are one-shot timers.
+- The hub and the account list read only when their files change (backend.hubStamp()).
+- Lazy views and popups, and media players made on first use (TASK-0505).
+- Teams' private bytes are now logged in its idle sample.
+
+Measured on linuxlt, release builds, 5 runs each: idle 889 → 667 MB and 1.24% → 0.13%; 20 chats 1206 → 1081 MB.
+<!-- SECTION:FINAL_SUMMARY:END -->
