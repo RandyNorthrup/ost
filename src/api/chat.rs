@@ -3226,8 +3226,8 @@ mod name_cache_tests {
     fn kept_names_round_trip_for_the_same_account_only() {
         // (Ids of this test's own: the caches are shared.)
         let chat = "19:keptnamestest0001@thread.v2";
-        let who = "8:orgid:22222222-2222-2222-2222-000000000001";
-        let me = "8:orgid:22222222-2222-2222-2222-00000000000f";
+        let who = "8:orgid:45454545-4545-4545-4545-000000000001";
+        let me = "8:orgid:45454545-4545-4545-4545-00000000000f";
         let dir = std::env::temp_dir().join(format!(
             "ost-kept-names-{}-{}",
             std::process::id(),
