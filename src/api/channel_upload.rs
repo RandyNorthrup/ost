@@ -546,4 +546,14 @@ mod tests {
             "/shares/u!aHR0cHM6Ly9zY25ldHNvbHV0aW9ucy5zaGFyZXBvaW50LmNvbS9zaXRlcy9PU1RUZXN0VGVhbS9TaGFyZWQlMjBEb2N1bWVudHMvT1NUJTIwdGVzdCUyMGNoYW5uZWwlMjAyL09TVC1URVNULTQyMS10ZWFtcy1wb3N0LnR4dA/driveItem/thumbnails/0/c960x540/content"
         );
     }
+
+    #[tokio::test]
+    async fn an_upload_session_is_only_for_https_sites() {
+        // (Refused before any token is minted.)
+        let t = Target {
+            site_url: "http://example.sharepoint.com/sites/x".into(),
+            folder: "/sites/x/Shared Documents".into(),
+        };
+        assert!(Session::open(&t).await.is_err());
+    }
 }
