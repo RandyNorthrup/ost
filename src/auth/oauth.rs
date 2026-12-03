@@ -926,10 +926,16 @@ fn drop_earlier_sign_in(config: &mut Config) {
 /// Save a new sign-in as a new session (a refresh or mint of the earlier
 /// one saves nothing after it), then forget every token kept from the
 /// earlier one: minted, the broker's embedded-app tokens (another
-/// account's, review H3.4) and Loop's.
+/// account's, review H3.4) and Loop's. Called with [`REFRESHING`] held: a
+/// `refresh()` that waited behind the sign-in (its service refused an
+/// earlier session's token) uses the sign-in's new tokens instead of
+/// refreshing them again.
 fn commit_sign_in(config: &Config) -> Result<()> {
     let saved = SESSION.renew(|| config.save());
     forget_session_tokens();
+    if saved.is_ok() {
+        REFRESHING.renewed();
+    }
     saved
 }
 
@@ -1309,6 +1315,84 @@ mod serialization_tests {
                 .unwrap()
         );
         assert_eq!(saved.load(Ordering::SeqCst), 1);
+    }
+
+    /// TASK-0455/#171 with review H3.4: the start's chat-list load runs
+    /// beside the browser sign-in's silent renewal, which stores its tokens
+    /// under the refresh lock as a new session. While the sign-in holds
+    /// the lock:
+    /// - a `refresh()` queued behind it uses the sign-in's tokens (no
+    ///   second refresh);
+    /// - a renewal queued behind it reads the new session, so it saves;
+    /// - a mint that asked in the earlier session is refused, and a
+    ///   refresh of the earlier session saves nothing over the sign-in.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn work_queued_behind_a_sign_in_keeps_to_the_new_session() {
+        let refreshes = Arc::new(Refreshes::new());
+        let session = Arc::new(Session::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let earlier = session.current();
+        let (signed_in, sign_in_done) = tokio::sync::oneshot::channel::<()>();
+        let sign_in = {
+            let (refreshes, session) = (refreshes.clone(), session.clone());
+            tokio::spawn(async move {
+                let _one = refreshes.lock().await;
+                // (redeeming the code, minting the other audiences)
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                // commit_sign_in
+                session.renew(|| Ok(())).unwrap();
+                refreshes.renewed();
+                signed_in.send(()).unwrap();
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        // A service refused the earlier session's token: refresh().
+        let forced = {
+            let (refreshes, calls) = (refreshes.clone(), calls.clone());
+            tokio::spawn(async move {
+                refreshes
+                    .coalesced(|| async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Ok(true)
+                    })
+                    .await
+            })
+        };
+        // refresh_expired: the session is read once it has the lock.
+        let expired = {
+            let (refreshes, session) = (refreshes.clone(), session.clone());
+            tokio::spawn(async move {
+                let _one = refreshes.lock().await;
+                let started = session.current();
+                session.commit(started, || Ok(()))
+            })
+        };
+        // A rotating mint that asked before the sign-in (mint_rotating).
+        let mint = {
+            let (refreshes, session) = (refreshes.clone(), session.clone());
+            tokio::spawn(async move {
+                let _one = refreshes.lock().await;
+                session.current() == earlier
+            })
+        };
+        sign_in.await.unwrap();
+        sign_in_done.await.unwrap();
+        assert!(forced.await.unwrap().unwrap());
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "refreshed the new sign-in again"
+        );
+        assert!(
+            expired.await.unwrap().unwrap(),
+            "the queued renewal didn't save"
+        );
+        assert!(
+            !mint.await.unwrap(),
+            "the earlier session's mint went ahead"
+        );
+        // A refresh of the earlier session finishing now saves nothing.
+        assert!(!session.commit(earlier, || Ok(())).unwrap());
     }
 
     /// A refresh that finds the sign-in ended signs out only the session it
