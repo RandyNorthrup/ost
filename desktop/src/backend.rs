@@ -6428,14 +6428,7 @@ struct CallIds {
 impl CallIds {
     fn of(slot: &CallSlot) -> Self {
         Self {
-            placed: slot.outgoing.as_ref().map(|c| {
-                (
-                    c.call_id().to_string(),
-                    c.thread().to_string(),
-                    c.participant_id().to_string(),
-                    c.endpoint_id().unwrap_or_default().to_string(),
-                )
-            }),
+            placed: slot.outgoing.as_ref().map(placed_ids),
             answered: slot.active.as_ref().and_then(|c| c.call_id()),
             held_main: slot
                 .held_main
@@ -6476,6 +6469,27 @@ fn publish_call_ids(ids: CallIds) {
     if let Some(qt) = QT_THREAD.get() {
         let _ = qt.queue(move |mut this| this.as_mut().rust_mut().call_ids = ids);
     }
+}
+
+/// Publish a call that is joining (not in the slot yet) as the placed
+/// call; the next release of the slot publishes what it really holds.
+fn publish_placed_ahead(call: &OutgoingCall) {
+    let mut ids = last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    ids.placed = Some(placed_ids(call));
+    publish_call_ids(ids);
+}
+
+/// A placed call's (id, thread, participant id, endpoint id).
+fn placed_ids(c: &OutgoingCall) -> (String, String, String, String) {
+    (
+        c.call_id().to_string(),
+        c.thread().to_string(),
+        c.participant_id().to_string(),
+        c.endpoint_id().unwrap_or_default().to_string(),
+    )
 }
 
 /// The Qt thread (set by `start`), to catch it taking the call slot.
@@ -12746,6 +12760,10 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
 }
 
 async fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing::OutgoingCall) {
+    // The joined call's ids reach the window before its roster (content
+    // already shared there builds its frame from them), ahead of the
+    // call being stored.
+    publish_placed_ahead(call);
     // The join response's roster first: it has everyone's streams.
     let joined = call.joined_roster();
     let own_server_muted = call
@@ -18079,7 +18097,11 @@ impl qobject::Backend {
 
     pub fn hang_up(mut self: Pin<&mut Self>) {
         self.as_mut().end_call_ui();
-        runtime().spawn(async {
+        // The call being placed as Leave is pressed: its cancel is taken
+        // now, so a call placed while this waits for the call slot keeps
+        // its own.
+        let placing = cancel_placing().take();
+        runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
             slot.superseded_untagged = false;
             slot.replaced_peer = None;
@@ -18117,11 +18139,12 @@ impl qobject::Backend {
                     }
                 });
             }
-            let cancel = cancel_placing().take();
-            if let Some(cancel) = cancel {
-                let _ = cancel.send(());
-                tracing::info!("outgoing call cancelled");
-                return;
+            if let Some(cancel) = placing {
+                if cancel.send(()).is_ok() {
+                    tracing::info!("outgoing call cancelled");
+                    return;
+                }
+                // Placed meanwhile: it is hung up below.
             }
             if let Some(call) = slot.outgoing.take() {
                 drop(slot);
@@ -19916,6 +19939,11 @@ impl qobject::Backend {
     }
 
     pub fn cancel_prejoin(self: Pin<&mut Self>) {
+        // Join now closed the window and is still looking at the preheat
+        // (pick_prejoin_preheat): the window closing is the join.
+        if self.rust().prejoin_picking {
+            return;
+        }
         runtime().spawn(async {
             let mut slot = call_slot().lock().await;
             // Join now is waiting for it: the window closing is the join.
