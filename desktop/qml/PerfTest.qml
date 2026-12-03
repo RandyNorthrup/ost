@@ -567,7 +567,9 @@ Item {
             if (!ok) { endCall(done); return }
             later(2000, () => {
                 log("call_cpu_start")
-                later(15000, () => { log("call_cpu_end"); endCall(done) })
+                // (3 s for the runner to read the end counters before
+                // hanging up changes them.)
+                later(15000, () => { log("call_cpu_end"); later(3000, () => endCall(done)) })
             })
         })
     }
@@ -595,7 +597,9 @@ Item {
         log("idle_start")
         later(Number(arg("--perf-idle-secs", "600")) * 1000, () => {
             log("idle_sample")
-            later(60000, () => { log("idle_end"); done() })
+            // (3 s for the runner to read the end counters before the app
+            // and its helpers quit.)
+            later(60000, () => { log("idle_end"); later(3000, done) })
         })
     }
 
