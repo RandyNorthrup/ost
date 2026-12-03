@@ -15,6 +15,104 @@ extern "C" void ost_webengine_initialize()
     QtWebEngineQuick::initialize();
 }
 
+#include <QtCore/QList>
+#include <QtCore/QSet>
+#include <QtGui/QGuiApplication>
+#include <QtQml/QQmlApplicationEngine>
+
+// Quitting in order (TASK-0510). A WebEngineView's runJavaScript (and
+// printToPdf) reply calls qmlEngine(view)->toScriptValue(result), and Qt
+// WebEngine delivers the replies still queued in Chromium whenever a web
+// profile goes (~ProfileAdapter flushes Chromium's UI messages) and when
+// the application goes. Destroying the QML engine deleted the main
+// window, which first ends the QML context of everything in it and then
+// deletes its children: the shared web profile (Main.qml's
+// WebEngineProfilePrototype) went before the views, its flush delivered a
+// reply to a view whose context had ended, and qmlEngine() was null: a
+// segfault at 0x10 in QJSEngine::create (libQt6Qml), on 1 in 3 to 1 in 20
+// quits. OST's views poll their pages with runJavaScript (the video
+// filter host every 250 ms, Loop, Copilot, web apps), so a reply is often
+// on its way as OST quits. So the quit goes in order:
+//  1. (the QML engine still alive) the deleteLater()s pending when the
+//     event loop ended are done, and the web profiles are deleted, which
+//     closes every page on them (Qt WebEngine releases a profile's views
+//     first, as it does when the engine deletes the profile) and delivers
+//     Chromium's pending replies while QML can still take them;
+//  2. the QML engine goes (no profile is left to flush in between);
+//  3. views that outlived it are deleted, so none is left when the
+//     application goes and Qt WebEngine flushes for the last time.
+namespace {
+QList<QPointer<QObject>> quitViews;
+
+void noteWeb(QObject *o, QSet<QObject *> &seen, QList<QPointer<QObject>> &profiles)
+{
+    if (!o || seen.contains(o))
+        return;
+    seen.insert(o);
+    if (o->inherits("QQuickWebEngineView"))
+        quitViews.append(o);
+    // A WebEngineProfilePrototype owns the profile it makes (deleting the
+    // profile itself would leave it a dangling pointer).
+    else if (o->inherits("QQuickWebEngineProfilePrototype"))
+        profiles.append(o);
+    for (QObject *c : o->children())
+        noteWeb(c, seen, profiles);
+    // Items shown in another item (a Loader's, a window's) are its child
+    // items, not always its QObject children.
+    if (auto *item = qobject_cast<QQuickItem *>(o))
+        for (QQuickItem *c : item->childItems())
+            noteWeb(c, seen, profiles);
+}
+} // namespace
+
+// Step 1, after the event loop has ended and before the QML engine is
+// destroyed. `views` gets how many web views there are, `profiles` how
+// many web profiles were closed.
+extern "C" void ost_quit_web_begin(void *engine, int *views, int *profiles)
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    quitViews.clear();
+    QList<QPointer<QObject>> prototypes;
+    QSet<QObject *> seen;
+    auto *e = static_cast<QQmlApplicationEngine *>(engine);
+    noteWeb(e, seen, prototypes);
+    for (QObject *o : e->rootObjects())
+        noteWeb(o, seen, prototypes);
+    // Windows made from script (pop-outs, app windows) have no parent.
+    for (QWindow *w : QGuiApplication::allWindows()) {
+        noteWeb(w, seen, prototypes);
+        if (auto *qw = qobject_cast<QQuickWindow *>(w))
+            noteWeb(qw->contentItem(), seen, prototypes);
+    }
+    int closed = 0;
+    for (const QPointer<QObject> &p : std::as_const(prototypes))
+        if (p) {
+            ++closed;
+            delete p.data();
+        }
+    // Pages and adapters that handed to deleteLater().
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (views)
+        *views = int(quitViews.size());
+    if (profiles)
+        *profiles = closed;
+}
+
+// Step 3, after the QML engine is destroyed and before the application
+// is. Returns how many views had outlived the engine.
+extern "C" int ost_quit_web_finish()
+{
+    int left = 0;
+    for (const QPointer<QObject> &v : std::as_const(quitViews))
+        if (v) {
+            ++left;
+            delete v.data();
+        }
+    quitViews.clear();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return left;
+}
+
 // Type text into the window of `item` (a KeyTyper) as real key presses:
 // what has focus there (a web view) gets them as typing.
 extern "C" void ost_type_keys(void *item, const char *utf8)

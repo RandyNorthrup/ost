@@ -36,6 +36,17 @@ use tracing_subscriber::EnvFilter;
 unsafe extern "C" {
     /// QtWebEngineQuick::initialize() (src/webengine.cpp).
     fn ost_webengine_initialize();
+    /// Quitting, before the QML engine goes: pending deleteLater()s done,
+    /// the web views counted and the web profiles (their pages with them)
+    /// closed (src/webengine.cpp).
+    fn ost_quit_web_begin(
+        engine: *mut core::ffi::c_void,
+        views: *mut core::ffi::c_int,
+        profiles: *mut core::ffi::c_int,
+    );
+    /// Quitting, after the QML engine went and before the application
+    /// goes: the web views still there are deleted; returns how many.
+    fn ost_quit_web_finish() -> core::ffi::c_int;
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
@@ -622,7 +633,28 @@ fn main() {
     }
     // Tear down our own Qt objects while the application still exists: the
     // QML engine (windows, Backend and its callbacks) first, then the app.
+    // Web profiles and the application each deliver Chromium's queued
+    // replies as they go, so the profiles go while QML can still take
+    // them, and no web view outlives the engine (src/webengine.cpp,
+    // TASK-0510).
+    let (mut views, mut profiles) = (0, 0);
+    if let Some(e) = engine.as_mut() {
+        // SAFETY: on the GUI thread, after the event loop ended, with the
+        // engine and the application alive; the engine's pointer and two
+        // locals that outlive the call are passed.
+        unsafe {
+            ost_quit_web_begin(
+                e.get_unchecked_mut() as *mut QQmlApplicationEngine as *mut core::ffi::c_void,
+                &mut views,
+                &mut profiles,
+            )
+        };
+    }
     drop(engine);
+    // SAFETY: on the GUI thread, the engine gone and the application still
+    // alive.
+    let left = unsafe { ost_quit_web_finish() };
+    tracing::info!(views, profiles, left, "quit: web views and profiles closed");
     drop(app);
     // The first account signed out while others stay signed in: its web
     // storage goes now that Qt WebEngine has closed it (not at its next
