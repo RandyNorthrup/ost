@@ -1,0 +1,1 @@
+<st<!--x-->yle>p{background:url(https://e.example/s)}</style><table background="https://e.example/t"><tr><td style="background-image:url(file:///etc/x)" onclick="x">a</td></tr></table><img src="https://e.example/i"><a href="javascript:alert(1)">j</a><svg><image href="https://e.example/v"/></svg>
