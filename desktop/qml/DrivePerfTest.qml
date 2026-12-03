@@ -6,7 +6,8 @@ import QtQuick
 // three large files; the same in a channel's files). Logs one line per
 // action, never a file name:
 //   DPERF <action> <ms> [key=value …]
-// Actions, in order: root (My files) cold, the test folder cold in Tiles
+// A folder counts as shown at Graph's first page (200 rows; TASK-0468
+// pages past it). Actions, in order: root (My files) cold, the test folder cold in Tiles
 // with its first screen of thumbnails and all of them while scrolling,
 // root and the folder warm in List, scrolling the list, Recent / Shared /
 // Favorites cold then warm, Libraries and two libraries cold then warm,
@@ -42,7 +43,7 @@ Item {
     function find(name) { return items().find(i => i.name === name) }
     function pictures() { return items().filter(i => /^art-\d+\.png$/.test(i.name)) }
     function thumbsIn(list) { return list.filter(i => !!oneDrive.perfThumb(i.id)).length }
-    function folderShown() { return settled() && oneDrive.view === "folder" && oneDrive.here.name === folderName && items().length >= 300 }
+    function folderShown() { return settled() && oneDrive.view === "folder" && oneDrive.here.name === folderName && items().length >= 200 }
     property var perfFolder: null
     property var libs: []
     property var uploaded: null
@@ -153,7 +154,7 @@ Item {
         go(null, () => { perf.channel = team(); if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
         go("picker-home-cold", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go("picker-myfiles", () => picker().openForTest("myfiles"), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
-        go("picker-folder", () => picker().pickForTest(folderName), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length >= 300 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-folder", () => picker().pickForTest(folderName), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length >= 200 }, () => "rows=" + picker().stateForTest().rows.length)
         go(null, () => picker().close())
         go("picker-home-warm", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go(null, () => picker().close())
@@ -166,7 +167,7 @@ Item {
         go(null, () => { rail.current = "chat" })
         go("channel-files-cold", () => { if (channel) conversation.tab = "Shared" }, () => !channel || cfSettled(), () => "items=" + (cf() ? cf().items.length : 0))
         go("channel-folder", () => { const c = cf(); const f = c && c.items.find(i => i.name === folderName); if (f) c.open(f) },
-           () => !channel || (cfSettled() && cf().items.length >= 300), () => "items=" + (cf() ? cf().items.length : 0))
+           () => !channel || (cfSettled() && cf().items.length >= 200), () => "items=" + (cf() ? cf().items.length : 0))
         go(null, () => { if (channel) conversation.tab = conversation.tabNames[0] })
         go(null, () => { const c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) backend.selectChat(c.id, c.name) })
         go(null, () => { if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
@@ -197,7 +198,7 @@ Item {
             const took = Date.now() - perf.t0
             let done = false
             try { done = !st.done || st.done() } catch (e) { done = false }
-            if (!done && took < 120000) return
+            if (!done && took < 60000) return
             if (st.name) perf.log(st.name, done ? Math.round(took) : "timeout", st.info())
             perf.started = false
             perf.index++
