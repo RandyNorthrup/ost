@@ -55,6 +55,109 @@ pub fn current_endpoint() -> Option<(String, String)> {
         .clone()
 }
 
+/// How long a socket may bring in nothing (no frame, no ping) before it is
+/// taken for half-open and reconnected. We heartbeat every 30 s and the
+/// server answers, so this is three missed rounds.
+const READ_IDLE: Duration = Duration::from_secs(90);
+
+/// How long a session runs before it is replaced by a fresh one (new
+/// session, new registrations, current tokens).
+const SESSION_MAX_AGE: Duration = Duration::from_secs(3600);
+
+/// This session's endpoints, published for call signalling and Better
+/// Together once the socket is registered, and withdrawn when the session
+/// ends (unless a newer session has replaced them): a call placed while the
+/// socket reconnects must not name a callback nobody listens on.
+struct PublishedEndpoints {
+    call: Option<(String, String)>,
+    better_together: Option<(String, String)>,
+}
+
+type EndpointSlot = std::sync::Mutex<Option<(String, String)>>;
+
+impl PublishedEndpoints {
+    fn publish(call: Option<(String, String)>, better_together: Option<(String, String)>) -> Self {
+        if let Some(c) = &call {
+            *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
+        }
+        if let Some(b) = &better_together {
+            *BETTER_TOGETHER.lock().unwrap_or_else(|e| e.into_inner()) = Some(b.clone());
+        }
+        Self {
+            call,
+            better_together,
+        }
+    }
+}
+
+impl Drop for PublishedEndpoints {
+    fn drop(&mut self) {
+        fn withdraw(slot: &EndpointSlot, ours: &Option<(String, String)>) {
+            let mut cur = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if ours.is_some() && *cur == *ours {
+                *cur = None;
+            }
+        }
+        withdraw(&CURRENT_ENDPOINT, &self.call);
+        withdraw(&BETTER_TOGETHER, &self.better_together);
+    }
+}
+
+/// Whether `text` is the socket.io ack of our event `id` (`6:::<id>` or
+/// `6:::<id>+[...]`; `6:::<id>0+...` acks another event).
+fn is_ack_of(text: &str, id: u32) -> bool {
+    text.strip_prefix("6:::")
+        .and_then(|r| r.strip_prefix(id.to_string().as_str()))
+        .is_some_and(|r| r.is_empty() || r.starts_with('+'))
+}
+
+/// The config to connect with, its Skype token renewed first when it has
+/// lapsed or is missing and a refresh token can renew it.
+async fn config_with_live_token() -> Result<Config> {
+    let config = Config::load().context("Failed to load config")?;
+    if config.get_skype_token().is_none_or(|t| t.is_expired())
+        && config.get_refresh_token().is_some()
+    {
+        tracing::info!("Skype token expired or missing; refreshing before connecting");
+        // (a personal account renews just its 8-hour Skype token)
+        crate::auth::oauth::refresh_expired()
+            .await
+            .context("Token refresh failed")?;
+        return Config::load().context("Failed to load config");
+    }
+    Ok(config)
+}
+
+/// Register this socket at its registrar so chat pushes and calls reach
+/// it: a personal account at Teams free's, a work account at the one the
+/// session names (with the Better Together transport when asked).
+async fn register_endpoint(
+    http: &reqwest::Client,
+    skype_token: &str,
+    personal: bool,
+    registrar_url: Option<&str>,
+    surl: &str,
+    epid: &str,
+    better_together: bool,
+) -> Result<()> {
+    if personal {
+        return registrar::register_personal(http, skype_token, surl, epid).await;
+    }
+    let registrar_url = registrar_url.unwrap_or_else(|| {
+        tracing::warn!("Trouter session named no registrar; using the default one");
+        crate::api::better_together::REGISTRAR_URL
+    });
+    registrar::register_all(
+        http,
+        skype_token,
+        registrar_url,
+        surl,
+        Some(epid),
+        better_together.then_some(surl),
+    )
+    .await
+}
+
 /// Reason the inner connection loop exited.
 enum DisconnectReason {
     /// Clean shutdown (Ctrl+C). Do not reconnect.
@@ -157,10 +260,8 @@ where
     let mut backoff = 1u64;
     loop {
         let started = Instant::now();
-        let result = calling_session(opts, shutdown).await;
-        // Calls can't reach a socket that's gone.
-        *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        match result {
+        // (the session withdraws its call endpoint when it ends)
+        match calling_session(opts, shutdown).await {
             Ok(DisconnectReason::Shutdown) => return Ok(()),
             Ok(DisconnectReason::Error(e)) | Err(e) => {
                 if started.elapsed() >= Duration::from_secs(60) {
@@ -193,15 +294,7 @@ where
     S: Fn() -> F,
     F: std::future::Future<Output = ()>,
 {
-    let mut config = Config::load().context("Failed to load config")?;
-    if config.get_skype_token().is_some_and(|t| t.is_expired())
-        && config.get_refresh_token().is_some()
-    {
-        crate::auth::oauth::refresh_expired()
-            .await
-            .context("Token refresh failed")?;
-        config = Config::load().context("Failed to load config")?;
-    }
+    let config = config_with_live_token().await?;
     let token = config
         .get_skype_token()
         .filter(|t| !t.is_expired())
@@ -212,28 +305,27 @@ where
     let session_id = session::get_session_id(&session, &token, &epid).await?;
     let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
     let frame = ws
-        .recv_frame()
+        .recv_live(READ_IDLE)
         .await?
         .context("Connection closed before handshake")?;
-    if !frame.starts_with("1::") {
+    if !frame.text.starts_with("1::") {
         tracing::warn!("Calling socket: expected 1:: handshake");
     }
     registrar::register_personal_calling(&http, &token, &session.surl, &epid)
         .await
         .context("Calling registration failed")?;
-    *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) =
-        Some((session.surl.clone(), epid.clone()));
+    let _published = PublishedEndpoints::publish(Some((session.surl.clone(), epid.clone())), None);
     tracing::info!("Calling Trouter connected (personal)");
 
     let mut heartbeat = time::interval(Duration::from_secs(30));
     heartbeat.tick().await;
     let re_register = Duration::from_secs(registrar::PERSONAL_TTL_SECS.saturating_sub(30));
     let mut re_register_deadline = Box::pin(time::sleep(re_register));
-    let mut session_deadline = Box::pin(time::sleep(Duration::from_secs(3600)));
+    let mut session_deadline = Box::pin(time::sleep(SESSION_MAX_AGE));
     let reason = loop {
         tokio::select! {
-            frame = ws.recv_frame() => match frame {
-                Ok(Some(text)) => handle_frame(&text, &http, &token, opts).await,
+            frame = ws.recv_live(READ_IDLE) => match frame {
+                Ok(Some(frame)) => handle_frame(&frame, &http, &token, opts).await,
                 Ok(None) => break DisconnectReason::Error(anyhow::anyhow!("WebSocket closed by server")),
                 Err(e) => break DisconnectReason::Error(e.context("WebSocket recv error")),
             },
@@ -275,17 +367,7 @@ where
 {
     // Reload config each attempt so we pick up refreshed tokens; renew them
     // first if the Skype token has lapsed (long-running hosts outlive it).
-    let mut config = Config::load().context("Failed to load config")?;
-    if config.get_skype_token().is_some_and(|t| t.is_expired())
-        && config.get_refresh_token().is_some()
-    {
-        tracing::info!("Skype token expired; refreshing before reconnecting");
-        // (a personal account renews just its 8-hour Skype token)
-        crate::auth::oauth::refresh_expired()
-            .await
-            .context("Token refresh failed")?;
-        config = Config::load().context("Failed to load config")?;
-    }
+    let config = config_with_live_token().await?;
 
     let skype_token = config
         .get_skype_token()
@@ -313,12 +395,6 @@ where
         session::WORK_HOST
     };
     let (session, epid) = session::negotiate_at(&http, skype_token_str, host).await?;
-    // A personal account's calls come to its calling socket
-    // ([`calling_session`]), whose endpoint call signalling names.
-    if !personal {
-        *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((session.surl.clone(), epid.clone()));
-    }
 
     // 2. Get socket.io session ID (authenticated via X-Skypetoken header)
     let session_id = session::get_session_id(&session, skype_token_str, &epid).await?;
@@ -328,47 +404,47 @@ where
 
     // 4. Wait for handshake frame (1::)
     let frame = ws
-        .recv_frame()
+        .recv_live(READ_IDLE)
         .await?
         .context("Connection closed before handshake")?;
 
-    if !frame.starts_with("1::") {
-        tracing::warn!("Expected 1:: handshake, got: {}", frame);
+    if !frame.text.starts_with("1::") {
+        tracing::warn!("Expected 1:: handshake, got: {}", frame.text);
     } else {
         tracing::info!("Received handshake frame");
     }
 
-    // 5. Register with registrar
+    // 5. Register with registrar. Nothing is pushed to an unregistered
+    //    socket, so a failure ends the session and the caller reconnects
+    //    with backoff (instead of reporting a deaf socket as connected).
     let registrar_ttl_secs: u64 = if personal {
         registrar::PERSONAL_TTL_SECS
     } else {
         86400
     };
-    if personal {
-        if let Err(e) =
-            registrar::register_personal(&http, skype_token_str, &session.surl, &epid).await
-        {
-            tracing::warn!("Initial registrar registration failed: {:#}", e);
-        }
-    } else if let Some(ref reg_url) = session.registrar_url
-        && let Err(e) = registrar::register_all(
-            &http,
-            skype_token_str,
-            reg_url,
-            &session.surl,
-            Some(&epid),
-            opts.better_together.then_some(session.surl.as_str()),
-        )
-        .await
-    {
-        tracing::warn!("Initial registrar registration failed: {:#}", e);
-    }
-    if opts.better_together {
-        *BETTER_TOGETHER.lock().unwrap_or_else(|e| e.into_inner()) = Some((
-            session.surl.clone(),
-            session.registrar_url.clone().unwrap_or_default(),
-        ));
-    }
+    register_endpoint(
+        &http,
+        skype_token_str,
+        personal,
+        session.registrar_url.as_deref(),
+        &session.surl,
+        &epid,
+        opts.better_together,
+    )
+    .await
+    .context("Initial registrar registration failed")?;
+    // Registered: call signalling may name this socket now (until the
+    // session ends). A personal account's calls come to its calling socket
+    // ([`calling_session`]), whose endpoint call signalling names instead.
+    let _published = PublishedEndpoints::publish(
+        (!personal).then(|| (session.surl.clone(), epid.clone())),
+        opts.better_together.then(|| {
+            (
+                session.surl.clone(),
+                session.registrar_url.clone().unwrap_or_default(),
+            )
+        }),
+    );
     // Publish the endpoint to the presence service: users with no active
     // endpoint show as Offline and are never rung.
     if let Err(e) = crate::api::presence::publish_endpoint(&http, &epid).await {
@@ -401,15 +477,16 @@ where
     presence_heartbeat.tick().await; // the first tick is immediate
     heartbeat.tick().await; // skip first immediate tick
 
-    // Re-register 30s before TTL expires.
-    let re_register_interval = Duration::from_secs(registrar_ttl_secs.saturating_sub(30));
-    let mut re_register_deadline = Box::pin(time::sleep(re_register_interval));
-
     // Force full reconnect after 1 hour to refresh the session.
     // The session TTL is typically ~589000s but rotating more frequently
     // keeps tokens and registrations fresh.
-    let session_max_age = Duration::from_secs(3600);
-    let mut session_deadline = Box::pin(time::sleep(session_max_age));
+    let mut session_deadline = Box::pin(time::sleep(SESSION_MAX_AGE));
+
+    // Re-register 30s before TTL expires. Usually the hourly rotation
+    // re-registers first, but it waits while a call is on
+    // ([`defer_rotation`]), so a session can outlive its registrations.
+    let re_register_interval = Duration::from_secs(registrar_ttl_secs.saturating_sub(30));
+    let mut re_register_deadline = Box::pin(time::sleep(re_register_interval));
 
     // Stability threshold: reset backoff after 60s of successful connection.
     // We communicate this via the return value — the caller checks timing.
@@ -425,13 +502,13 @@ where
     let mut cdl_reregistered = false;
     let disconnect_reason = loop {
         tokio::select! {
-            frame = ws.recv_frame() => {
+            frame = ws.recv_live(READ_IDLE) => {
                 match frame {
-                    Ok(Some(text)) => {
+                    Ok(Some(frame)) => {
                         // On the first message_loss after connect, re-register
                         // the chat (CDL) entry with the 1.9 template, as the
                         // Teams clients do. (eisbaw/ost#88)
-                        if !personal && !cdl_reregistered && text.contains("trouter.message_loss") {
+                        if !personal && !cdl_reregistered && frame.text.contains("trouter.message_loss") {
                             cdl_reregistered = true;
                             if let Some(ref reg_url) = session.registrar_url {
                                 let (h, tok, reg, surl, ep) = (
@@ -454,11 +531,11 @@ where
                         }
                         // socket.io ack of a user.activity report: "6:::<id>+[...]".
                         if let Some((id, _)) = awaiting_ack
-                            && text.starts_with(&format!("6:::{id}"))
+                            && is_ack_of(&frame.text, id)
                         {
                             awaiting_ack = None;
                         }
-                        handle_frame(&text, &http, skype_token_str, opts).await
+                        handle_frame(&frame, &http, skype_token_str, opts).await
                     }
                     Ok(None) => {
                         break DisconnectReason::Error(anyhow::anyhow!("WebSocket closed by server"));
@@ -521,31 +598,21 @@ where
             }
             _ = &mut re_register_deadline => {
                 tracing::info!("Re-registering with registrar (TTL refresh)");
-                if personal {
-                    let (h, tok, surl, ep) = (
-                        http.clone(),
-                        skype_token_str.to_string(),
-                        session.surl.clone(),
-                        epid.clone(),
-                    );
-                    tokio::spawn(async move {
-                        if let Err(e) = registrar::register_personal(&h, &tok, &surl, &ep).await {
-                            tracing::warn!("Re-registration failed: {:#}", e);
-                        }
-                    });
-                } else if let Some(ref reg_url) = session.registrar_url {
-                    let http2 = http.clone();
-                    let tok = skype_token_str.to_string();
-                    let surl = session.surl.clone();
-                    let reg = reg_url.clone();
-                    let ep = epid.clone();
-                    let btt = opts.better_together.then(|| session.surl.clone());
-                    tokio::spawn(async move {
-                        if let Err(e) = registrar::register_all(&http2, &tok, &reg, &surl, Some(&ep), btt.as_deref()).await {
-                            tracing::warn!("Re-registration failed: {:#}", e);
-                        }
-                    });
-                }
+                let (h, tok, reg, surl, ep, btt) = (
+                    http.clone(),
+                    skype_token_str.to_string(),
+                    session.registrar_url.clone(),
+                    session.surl.clone(),
+                    epid.clone(),
+                    opts.better_together,
+                );
+                tokio::spawn(async move {
+                    if let Err(e) =
+                        register_endpoint(&h, &tok, personal, reg.as_deref(), &surl, &ep, btt).await
+                    {
+                        tracing::warn!("Re-registration failed: {:#}", e);
+                    }
+                });
                 // Reset the timer for another cycle.
                 re_register_deadline = Box::pin(time::sleep(re_register_interval));
             }
@@ -632,13 +699,19 @@ fn dump_frame(frame: &str) {
 }
 
 /// Handle an incoming socket.io frame.
-async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, opts: ListenOptions) {
+async fn handle_frame(
+    frame: &websocket::Frame,
+    http: &reqwest::Client,
+    skype_token: &str,
+    opts: ListenOptions,
+) {
     use crate::event_hub::{EventKind, publish};
     // Stdout output belongs to the CLI only.
     macro_rules! say {
         ($($t:tt)*) => { if opts.console { println!($($t)*); } };
     }
-    dump_frame(frame);
+    let text = frame.text.as_str();
+    dump_frame(text);
     // socket.io framing:
     // 1:: — handshake (handled above)
     // 2:: — heartbeat ping (server)
@@ -646,26 +719,26 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
     // 5:X::{json} — event
     // 6:X+::{json} — ack event
 
-    if frame.starts_with("2::") {
+    if text.starts_with("2::") {
         tracing::debug!("Heartbeat ping from server");
         return;
     }
 
-    if frame.starts_with("5:::") || frame.starts_with("5:") {
+    if text.starts_with("5:") {
         // Socket.IO v1 event frame: 5:ACK_ID:ENDPOINT:JSON
-        // Ack (6:ID::) is sent automatically by recv_frame() in websocket.rs.
+        // Ack (6:ID::) is sent automatically by recv() in websocket.rs.
         // Here we just extract the JSON payload after the `::` separator.
-        let after_5 = &frame[2..]; // skip "5:"
+        let after_5 = &text[2..]; // skip "5:"
         let json_str = after_5
             .find("::")
             .map(|pos| &after_5[pos + 2..])
             .filter(|s| s.starts_with('{'));
 
         if let Some(json_str) = json_str {
-            let is_call = frame.contains("NGCallManagerWin");
+            let is_call = text.contains("NGCallManagerWin");
             let prefix = if is_call {
                 "[CALL]"
-            } else if frame.contains("SkypeSpacesWeb") {
+            } else if text.contains("SkypeSpacesWeb") {
                 "[CALL-INFO]"
             } else {
                 "[MSG]"
@@ -673,8 +746,8 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
             say!("{} Event: {}", prefix, json_str);
 
             if is_call {
-                let body = unwrap_call_payload(json_str);
-                if is_internal_call_event(&body) {
+                let (body, internal) = socket_call_event(json_str);
+                if internal {
                     tracing::warn!("dropped a pushed call event on one of OST's own paths");
                     return;
                 }
@@ -686,50 +759,52 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
                 publish(EventKind::Chat, ev);
             }
         } else {
-            say!("Frame: {}", frame);
+            say!("Frame: {}", text);
         }
         return;
     }
 
-    if frame.starts_with("6:") {
-        if let Some(json_start) = frame.find(":::{") {
-            let json_str = &frame[json_start + 3..];
+    if text.starts_with("6:") {
+        if let Some(json_start) = text.find(":::{") {
+            let json_str = &text[json_start + 3..];
             say!("Ack: {}", json_str);
         } else {
-            say!("Ack frame: {}", frame);
+            say!("Ack frame: {}", text);
         }
         return;
     }
 
-    // Room remote session messages (to the links a session was accepted
-    // or started with), acknowledged at once.
-    if let Some((url, body)) = room_remote_frame(frame) {
-        tracing::info!("room remote message received");
-        publish(
-            EventKind::RoomRemote,
-            serde_json::json!({ "url": url, "body": body }).to_string(),
-        );
-        return;
-    }
-
-    // Better Together commands from the user's other Teams devices, once
-    // acknowledged (the socket answered them already).
-    if let Some((status, _)) = better_together_ack(frame) {
-        if status == crate::api::better_together::STATUS_OK
-            && let Some((_, body)) = frame.strip_prefix("3:::").and_then(data_frame_body)
-        {
-            tracing::info!("Better Together command received");
-            publish(EventKind::BetterTogether, body);
-        } else {
-            tracing::info!(status, "Better Together command turned down");
+    // Chat-service pushes, call callbacks, room remote and Better Together
+    // messages arrive as HTTP-over-WebSocket data frames, decoded once by
+    // the socket.
+    if let Some(data) = &frame.data {
+        // Room remote session messages (to the links a session was accepted
+        // or started with), acknowledged at once.
+        if let Some((url, body)) = room_remote_frame(data) {
+            tracing::info!("room remote message received");
+            publish(
+                EventKind::RoomRemote,
+                serde_json::json!({ "url": url, "body": body }).to_string(),
+            );
+            return;
         }
-        return;
-    }
 
-    // Chat-service pushes arrive as HTTP-over-WebSocket data frames.
-    if let Some(payload) = frame.strip_prefix("3:::") {
-        if let Some(body) = data_frame_call(payload).map(|b| unwrap_call_payload(&b)) {
-            if is_internal_call_event(&body) {
+        // Better Together commands from the user's other Teams devices, once
+        // acknowledged (the socket answered them already).
+        if let Some((status, _)) = better_together_ack(data) {
+            if status == crate::api::better_together::STATUS_OK
+                && let Some(body) = &data.body
+            {
+                tracing::info!("Better Together command received");
+                publish(EventKind::BetterTogether, body.clone());
+            } else {
+                tracing::info!(status, "Better Together command turned down");
+            }
+            return;
+        }
+
+        if let Some((body, internal)) = data_frame_call(data) {
+            if internal {
                 tracing::warn!("dropped a pushed call event on one of OST's own paths");
                 return;
             }
@@ -740,20 +815,118 @@ async fn handle_frame(frame: &str, http: &reqwest::Client, skype_token: &str, op
             }
             return;
         }
-        if let Some(ev) = data_frame_event(payload) {
+        if let Some(ev) = data_frame_event(data) {
             say!("[CHAT] Event: {}", ev);
             publish(EventKind::Chat, ev);
             return;
         }
-    }
-
-    if let Some(payload) = frame.strip_prefix("3:::") {
         // Unrecognised push: log only where it was sent, never its body.
-        if let Some((url, _)) = data_frame_body(payload) {
-            tracing::info!(%url, "unhandled data frame");
+        if data.body.is_some() {
+            tracing::info!(url = %data.url, "unhandled data frame");
         }
     }
-    say!("Frame: {}", frame);
+    say!("Frame: {}", text);
+}
+
+/// A `3:::` data frame: Trouter's HTTP-over-WebSocket request (`{id,
+/// method, url, headers, body}`), parsed and decoded once when it arrives.
+pub(crate) struct DataFrame {
+    /// The request id our reply names.
+    pub(crate) id: Option<i64>,
+    /// Where the request was sent (empty when it names nowhere).
+    pub(crate) url: String,
+    /// The decoded body text. `body` sits top-level or under `data`
+    /// depending on the Trouter version; it is an object, plain JSON text,
+    /// or base64 + gzip (`X-Microsoft-Skype-Content-Encoding: gzip`, also
+    /// tried when the plain body isn't JSON).
+    pub(crate) body: Option<String>,
+    /// `body` parsed, when it is JSON.
+    pub(crate) json: Option<serde_json::Value>,
+}
+
+impl DataFrame {
+    /// Decode a data frame's payload (the text after `3:::`); None when it
+    /// isn't a JSON object.
+    pub(crate) fn parse(payload: &str) -> Option<Self> {
+        use serde_json::{Map, Value};
+        fn take(m: &mut Map<String, Value>, name: &str) -> Option<Value> {
+            let key = m.keys().find(|k| k.eq_ignore_ascii_case(name))?.clone();
+            m.remove(&key)
+        }
+        let Value::Object(mut obj) = parse_json(payload)? else {
+            return None;
+        };
+        let id = obj.get("id").and_then(|i| i.as_i64());
+        let mut data = match take(&mut obj, "data") {
+            Some(Value::Object(d)) => Some(d),
+            _ => None,
+        };
+        let body_val =
+            take(&mut obj, "body").or_else(|| data.as_mut().and_then(|d| take(d, "body")));
+        let url = take(&mut obj, "url")
+            .or_else(|| data.as_mut().and_then(|d| take(d, "url")))
+            .and_then(|u| match u {
+                Value::String(s) => Some(s),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let gzip_header = obj
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("headers"))
+            .and_then(|(_, h)| h.as_object())
+            .is_some_and(|h| {
+                h.iter().any(|(k, v)| {
+                    k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")
+                        && v.as_str()
+                            .is_some_and(|s| s.to_ascii_lowercase().contains("gzip"))
+                })
+            });
+        let (body, json) = match body_val {
+            Some(Value::Object(o)) => {
+                let v = Value::Object(o);
+                (Some(v.to_string()), Some(v))
+            }
+            Some(Value::String(s)) => decode_body(s, gzip_header),
+            _ => (None, None),
+        };
+        Some(Self {
+            id,
+            url,
+            body,
+            json,
+        })
+    }
+}
+
+/// A data frame's string body as text and JSON: plain JSON as it is,
+/// otherwise (or when the header says so) base64 + gzip, inflated once.
+fn decode_body(body: String, gzip_header: bool) -> (Option<String>, Option<serde_json::Value>) {
+    if !gzip_header && let Some(v) = parse_json(&body) {
+        return (Some(body), Some(v));
+    }
+    match gunzip_base64(&body) {
+        Some(text) => {
+            let json = parse_json(&text);
+            (Some(text), json)
+        }
+        None => (None, None),
+    }
+}
+
+/// Every JSON parse of pushed text goes through here (tests count them).
+fn parse_json(text: &str) -> Option<serde_json::Value> {
+    #[cfg(test)]
+    test_counts::PARSES.with(|c| c.set(c.get() + 1));
+    serde_json::from_str(text).ok()
+}
+
+#[cfg(test)]
+mod test_counts {
+    use std::cell::Cell;
+    thread_local! {
+        pub(super) static PARSES: Cell<usize> = const { Cell::new(0) };
+        pub(super) static GUNZIPS: Cell<usize> = const { Cell::new(0) };
+    }
 }
 
 /// The `callAgentPath` prefix of the call events OST publishes itself
@@ -781,97 +954,139 @@ fn rotation_waits_for(call: crate::api::presence::CallState) -> bool {
     call != crate::api::presence::CallState::NotInCall
 }
 
+/// The text names an internal path anywhere (the desktop matches the path
+/// as text).
+fn names_internal_path(text: &str) -> bool {
+    text.contains(&format!("\"callAgentPath\":\"{INTERNAL_PATH_PREFIX}"))
+}
+
+fn is_internal_path(path: &str) -> bool {
+    path.trim_start_matches('/')
+        .starts_with(INTERNAL_PATH_PREFIX)
+}
+
+/// [`is_internal_call_event`] for an event already parsed.
+fn is_internal_value(text: &str, v: &serde_json::Value) -> bool {
+    names_internal_path(text)
+        || v.get("callAgentPath")
+            .and_then(|p| p.as_str())
+            .is_some_and(is_internal_path)
+}
+
 /// A pushed call event that would pass for one of OST's own: its
 /// `callAgentPath` (top level, as `data_frame_call` builds it or a `5:`
 /// frame carries it) is under `ost/`, or the text names such a path
 /// anywhere (the desktop matches the path as text).
 pub(crate) fn is_internal_call_event(body: &str) -> bool {
-    if body.contains(&format!("\"callAgentPath\":\"{INTERNAL_PATH_PREFIX}")) {
-        return true;
+    names_internal_path(body) || parse_json(body).is_some_and(|v| is_internal_value(body, &v))
+}
+
+/// A `5:` frame's call event, unwrapped ([`unwrap_call_payload`]), and
+/// whether it is on one of OST's own paths.
+fn socket_call_event(json: &str) -> (String, bool) {
+    let Some(v) = parse_json(json) else {
+        return (json.to_string(), names_internal_path(json));
+    };
+    match unwrap_call_value(&v) {
+        Some(inner) => {
+            let internal = is_internal_call_event(&inner);
+            (inner, internal)
+        }
+        None => (json.to_string(), is_internal_value(json, &v)),
     }
-    serde_json::from_str::<serde_json::Value>(body).is_ok_and(|v| {
-        v.get("callAgentPath")
-            .and_then(|p| p.as_str())
-            .is_some_and(|p| p.trim_start_matches('/').starts_with(INTERNAL_PATH_PREFIX))
-    })
 }
 
-/// Decode one Trouter `3:::` data frame payload
-/// (`{id, method, url, headers, body}`) into the pushed chat-service
-/// event JSON. Only chat-service events (`resourceType` / `resource` /
-/// `eventMessages`) are returned; anything else is None.
-pub fn data_frame_event(payload: &str) -> Option<String> {
-    let (_, body) = data_frame_body(payload)?;
-    chat_event_json(&body)
+/// The pushed chat-service event JSON a data frame carries. Only
+/// chat-service events (`resourceType` / `resource` / `eventMessages`) are
+/// returned; anything else is None.
+pub(crate) fn data_frame_event(data: &DataFrame) -> Option<String> {
+    chat_event_in(data.json.as_ref()?, data.body.as_deref()?, 0)
 }
 
-/// Decode a `3:::` data frame carrying call signalling (an invitation or
-/// another call-controller callback) into its JSON body.
-pub fn data_frame_call(payload: &str) -> Option<String> {
-    let (url, body) = data_frame_body(payload)?;
+/// The call event a data frame carries (an invitation or another
+/// call-controller callback, unwrapped), and whether it is on one of OST's
+/// own paths.
+pub(crate) fn data_frame_call(data: &DataFrame) -> Option<(String, bool)> {
+    let body = data.body.as_deref()?;
+    let url = data.url.as_str();
     // Callbacks we registered for a call (`…/callAgent/<ep>/<id>/call/end/`
     // and friends) carry call-state changes; tag them with their path.
     if let Some(i) = url.find("/callAgent/") {
         let path = url[i + "/callAgent/".len()..]
             .splitn(3, '/')
             .nth(2)
-            .unwrap_or_default()
-            .to_string();
-        let body: serde_json::Value =
-            serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+            .unwrap_or_default();
         // A placed call's callbacks carry its tag (`…/x<tag>/callAgent/…`).
         let tag = url[..i]
             .rsplit('/')
             .next()
             .and_then(|seg| seg.strip_prefix('x'))
             .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_hexdigit()));
-        let mut v = serde_json::json!({ "callAgentPath": path, "body": body });
+        // The body as it came (it parsed, so it is JSON), not re-serialized.
+        let body_json = if data.json.is_some() { body } else { "null" };
+        let mut v = format!(
+            "{{\"callAgentPath\":{},\"body\":{body_json}",
+            serde_json::Value::from(path)
+        );
         if let Some(t) = tag {
-            v["callTag"] = serde_json::json!(t);
+            v.push_str(&format!(",\"callTag\":\"{t}\""));
         }
-        return Some(v.to_string());
+        v.push('}');
+        let internal = is_internal_path(path) || names_internal_path(&v);
+        return Some((v, internal));
     }
+    let json = data.json.as_ref();
     let is_call = url.contains("NGCallManagerWin")
         || body.contains("\"callInvitation\"")
-        || is_call_controller_event(&body);
-    is_call.then_some(body)
+        || json.is_some_and(is_call_controller_event);
+    if !is_call {
+        return None;
+    }
+    Some(match json {
+        Some(v) => match unwrap_call_value(v) {
+            Some(inner) => {
+                let internal = is_internal_call_event(&inner);
+                (inner, internal)
+            }
+            None => (body.to_string(), is_internal_value(body, v)),
+        },
+        None => (body.to_string(), names_internal_path(body)),
+    })
 }
 
 /// A call controller's wrapped notification (`{evt, gp}` or `{evt, cp}`):
 /// how an incoming call reaches a personal account's calling socket (posted
 /// to the socket's own path, `…/v4/f/<id>/`, for its `SkypeSpacesWeb`
 /// registration; captured from Teams for personal use 2026-11-28).
-fn is_call_controller_event(body: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(body).is_ok_and(|v| {
-        v.get("evt").is_some_and(|e| e.is_u64())
-            && (v.get("gp").is_some_and(|p| p.is_string())
-                || v.get("cp").is_some_and(|p| p.is_string()))
-    })
+fn is_call_controller_event(v: &serde_json::Value) -> bool {
+    v.get("evt").is_some_and(|e| e.is_u64())
+        && (v.get("gp").is_some_and(|p| p.is_string())
+            || v.get("cp").is_some_and(|p| p.is_string()))
 }
 
 /// Call-controller events wrap the notification as `{callId, callerId,
 /// evt, cp}` with `cp` = base64 + gzip JSON (or `gp` = base64 JSON).
 /// Return the inner notification, or the input unchanged.
 pub fn unwrap_call_payload(json: &str) -> String {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-        return json.to_string();
-    };
+    parse_json(json)
+        .and_then(|v| unwrap_call_value(&v))
+        .unwrap_or_else(|| json.to_string())
+}
+
+/// [`unwrap_call_payload`] for an event already parsed: the inner
+/// notification, if it is wrapped.
+fn unwrap_call_value(v: &serde_json::Value) -> Option<String> {
     if let Some(cp) = v.get("cp").and_then(|c| c.as_str())
         && let Some(inner) = gunzip_base64(cp)
     {
-        return inner;
+        return Some(inner);
     }
-    if let Some(gp) = v.get("gp").and_then(|c| c.as_str()) {
-        use base64::Engine;
-        if let Some(inner) = base64::engine::general_purpose::STANDARD
-            .decode(gp.trim())
-            .ok()
-            .and_then(|raw| String::from_utf8(raw).ok())
-        {
-            return inner;
-        }
-    }
-    json.to_string()
+    let gp = v.get("gp").and_then(|c| c.as_str())?;
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(gp.trim())
+        .ok()
+        .and_then(|raw| String::from_utf8(raw).ok())
 }
 
 /// The body the Teams client returns in its Trouter reply to a pushed
@@ -879,60 +1094,61 @@ pub fn unwrap_call_payload(json: &str) -> String {
 /// Controller waits for this acknowledgement in the reply itself and ends
 /// the call with 408/10056 after 30 s without it, even when the same
 /// acknowledgement is also POSTed to the acceptance's link.
-pub(crate) fn sync_reply(frame: &str) -> Option<(u16, String)> {
-    if let Some(ack) = better_together_ack(frame) {
+pub(crate) fn sync_reply(data: &DataFrame) -> Option<(u16, String)> {
+    if let Some(ack) = better_together_ack(data) {
         return Some(ack);
     }
-    sync_reply_body(frame).map(|b| (200, b))
+    sync_reply_body(data).map(|b| (200, b))
 }
 
 /// A message to one of our room remote session links (SlimCore's
 /// session callbacks): its path and JSON body.
-fn room_remote_frame(frame: &str) -> Option<(String, serde_json::Value)> {
-    let payload = frame.strip_prefix("3:::")?;
-    let (url, body) = data_frame_body(payload)?;
-    let ours = crate::api::room_remote::is_session_path(&url)
-        || (crate::api::better_together::is_trouter_url(&url)
-            && crate::api::room_remote::is_session_message(&body));
+fn room_remote_frame(data: &DataFrame) -> Option<(String, serde_json::Value)> {
+    let body = data.body.as_deref()?;
+    let url = data.url.as_str();
+    let ours = crate::api::room_remote::is_session_path(url)
+        || (crate::api::better_together::is_trouter_url(url)
+            && crate::api::room_remote::is_session_message(body));
     if !ours {
         return None;
     }
-    let body = serde_json::from_str(&body).unwrap_or(serde_json::Value::String(body));
-    Some((url, body))
+    let body = data
+        .json
+        .clone()
+        .unwrap_or_else(|| serde_json::Value::String(body.to_string()));
+    Some((url.to_string(), body))
 }
 
 /// Teams' acknowledgement of a Better Together command, sent in the
 /// Trouter reply (SlimCore's sendIncomingCommandResponse).
-fn better_together_ack(frame: &str) -> Option<(u16, String)> {
-    let payload = frame.strip_prefix("3:::")?;
-    let (url, body) = data_frame_body(payload)?;
-    if crate::api::room_remote::is_session_path(&url)
-        || (crate::api::better_together::is_trouter_url(&url)
-            && crate::api::room_remote::is_session_message(&body))
+fn better_together_ack(data: &DataFrame) -> Option<(u16, String)> {
+    let body = data.body.as_deref()?;
+    let url = data.url.as_str();
+    if crate::api::room_remote::is_session_path(url)
+        || (crate::api::better_together::is_trouter_url(url)
+            && crate::api::room_remote::is_session_message(body))
     {
-        return Some(crate::api::room_remote::acknowledgement(&url, &body));
+        return Some(crate::api::room_remote::acknowledgement(url, body));
     }
-    if !crate::api::better_together::is_trouter_url(&url) {
+    if !crate::api::better_together::is_trouter_url(url) {
         return None;
     }
     let own = Some(registrar::calling_registration_id().to_string());
     Some(crate::api::better_together::acknowledgement(
-        &body,
+        body,
         own.as_deref(),
     ))
 }
 
-pub(crate) fn sync_reply_body(frame: &str) -> Option<String> {
-    let payload = frame.strip_prefix("3:::")?;
-    let (url, body) = data_frame_body(payload)?;
+pub(crate) fn sync_reply_body(data: &DataFrame) -> Option<String> {
+    let url = data.url.as_str();
     if !url.trim_end_matches('/').ends_with("call/acceptance") {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_str(&body).ok()?;
-    v.get("callAcceptance")?;
+    data.json.as_ref()?.get("callAcceptance")?;
     let endpoint_id = url.split("/callAgent/").nth(1)?.split('/').next()?;
     let (surl, _) = current_endpoint()?;
-    Some(acceptance_ack_body(&tagged_base(&surl, &url), endpoint_id).to_string())
+    Some(acceptance_ack_body(&tagged_base(&surl, url), endpoint_id).to_string())
 }
 
 /// The callback base a pushed request came to: ours, plus the call's own
@@ -968,44 +1184,6 @@ pub(crate) fn acceptance_ack_body(surl: &str, endpoint_id: &str) -> serde_json::
     })
 }
 
-/// The request URL and decoded body text of a `3:::` data frame. `body`
-/// sits top-level or under `data` depending on the Trouter version; it is
-/// an object, plain JSON text, or base64 + gzip
-/// (`X-Microsoft-Skype-Content-Encoding: gzip`, also tried when the plain
-/// body isn't JSON).
-fn data_frame_body(payload: &str) -> Option<(String, String)> {
-    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-    let obj = v.as_object()?;
-    let field = |m: &serde_json::Map<String, serde_json::Value>, name: &str| {
-        m.iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.clone())
-    };
-    let data = field(obj, "data").and_then(|d| d.as_object().cloned());
-    let body_val = field(obj, "body").or_else(|| data.as_ref().and_then(|d| field(d, "body")))?;
-    let url = field(obj, "url")
-        .or_else(|| data.as_ref().and_then(|d| field(d, "url")))
-        .and_then(|u| u.as_str().map(str::to_string))
-        .unwrap_or_default();
-    if body_val.is_object() {
-        return Some((url, body_val.to_string()));
-    }
-    let body = body_val.as_str()?;
-    let gzip_header = field(obj, "headers")
-        .and_then(|h| h.as_object().cloned())
-        .is_some_and(|h| {
-            h.iter().any(|(k, v)| {
-                k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")
-                    && v.as_str()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains("gzip"))
-            })
-        });
-    let plain = (!gzip_header && serde_json::from_str::<serde_json::Value>(body).is_ok())
-        .then(|| body.to_string());
-    let text = plain.or_else(|| gunzip_base64(body))?;
-    Some((url, text))
-}
-
 /// How many `cp` / `gp` wrappers a pushed chat event may come in (Teams
 /// wraps once; more is a payload built to nest).
 const MAX_WRAPPING: usize = 2;
@@ -1015,7 +1193,12 @@ fn chat_event_json(text: &str) -> Option<String> {
 }
 
 fn chat_event_json_at(text: &str, depth: usize) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    chat_event_in(&parse_json(text)?, text, depth)
+}
+
+/// The chat-service event in `text` (already parsed as `v`), unwrapping
+/// `cp` / `gp` wrappers up to [`MAX_WRAPPING`] deep.
+fn chat_event_in(v: &serde_json::Value, text: &str, depth: usize) -> Option<String> {
     // Wrapped payloads (as the Teams clients unwrap them): `cp` = base64 +
     // gzip JSON, `gp` = base64 JSON.
     if let Some(cp) = v.get("cp").and_then(|c| c.as_str()) {
@@ -1050,6 +1233,8 @@ const MAX_GUNZIPPED: u64 = 16 * 1024 * 1024;
 fn gunzip_base64(body: &str) -> Option<String> {
     use base64::Engine;
     use std::io::Read;
+    #[cfg(test)]
+    test_counts::GUNZIPS.with(|c| c.set(c.get() + 1));
     let raw = base64::engine::general_purpose::STANDARD
         .decode(body.trim())
         .ok()?;
@@ -1139,7 +1324,20 @@ async fn report_activity(
 
 #[cfg(test)]
 mod data_frame_tests {
-    use super::{acceptance_ack_body, data_frame_event, sync_reply_body};
+    use super::acceptance_ack_body;
+    use super::websocket::Frame;
+
+    // The decoders as the socket feeds them: one data frame payload.
+    fn data_frame_event(payload: &str) -> Option<String> {
+        super::DataFrame::parse(payload).and_then(|d| super::data_frame_event(&d))
+    }
+    fn data_frame_call(payload: &str) -> Option<String> {
+        super::DataFrame::parse(payload).and_then(|d| super::data_frame_call(&d).map(|(b, _)| b))
+    }
+    fn sync_reply_body(frame: &str) -> Option<String> {
+        super::DataFrame::parse(frame.strip_prefix("3:::")?)
+            .and_then(|d| super::sync_reply_body(&d))
+    }
 
     fn frame(body: &str, headers: serde_json::Value) -> String {
         serde_json::json!({"id": 7, "method": "POST", "url": "/v4/f/x/messaging",
@@ -1241,7 +1439,6 @@ mod data_frame_tests {
 
     #[test]
     fn data_frame_call_invitations_are_recognised() {
-        use super::data_frame_call;
         let inv = r#"{"callInvitation":{"links":{"acceptance":"https://cc/a"}}}"#;
         let by_url = serde_json::json!({"id": 3, "method": "POST",
             "url": "/v4/f/x/NGCallManagerWin", "headers": {}, "body": inv})
@@ -1269,7 +1466,6 @@ mod data_frame_tests {
 
     #[test]
     fn a_placed_calls_callbacks_carry_its_tag() {
-        use super::data_frame_call;
         let f = serde_json::json!({"id": 5, "method": "POST",
             "url": "/v4/f/abc/x0f3a9b2c4d5e/callAgent/ep-1/0a1b2c3d/conversation/conversationEnd/", "headers": {},
             "body": r#"{"code":0,"subCode":5012}"#})
@@ -1287,7 +1483,6 @@ mod data_frame_tests {
 
     #[test]
     fn call_agent_callbacks_are_tagged_with_their_path() {
-        use super::data_frame_call;
         let f = serde_json::json!({"id": 4, "method": "POST",
             "url": "/v4/f/abc/callAgent/ep-1/0a1b2c3d/call/end/", "headers": {},
             "body": r#"{"callEnd":{"code":0}}"#})
@@ -1344,13 +1539,13 @@ mod data_frame_tests {
         ];
         let mut rx = crate::event_hub::subscribe();
         for f in &frames {
-            super::handle_frame(f, &http, "tok", opts).await;
+            super::handle_frame(&Frame::new(f.clone()), &http, "tok", opts).await;
         }
         let real = data(
             "/v4/f/abc/callAgent/ep-1/0a1b2c3d/call/end/",
             serde_json::json!({"callEnd": {"code": 0}, "m": marker}),
         );
-        super::handle_frame(&real, &http, "tok", opts).await;
+        super::handle_frame(&Frame::new(real), &http, "tok", opts).await;
         let mut ours = Vec::new();
         loop {
             match rx.try_recv() {
@@ -1416,6 +1611,138 @@ mod data_frame_tests {
         assert_eq!(super::chat_event_json(&gp(&cp(ev))).as_deref(), Some(ev));
         assert!(super::chat_event_json(&gp(&gp(&gp(ev)))).is_none());
         assert!(super::chat_event_json(&cp(&cp(&cp(ev)))).is_none());
+    }
+
+    fn reset_counts() {
+        super::test_counts::PARSES.with(|c| c.set(0));
+        super::test_counts::GUNZIPS.with(|c| c.set(0));
+    }
+
+    fn counts() -> (usize, usize) {
+        (
+            super::test_counts::PARSES.with(|c| c.get()),
+            super::test_counts::GUNZIPS.with(|c| c.get()),
+        )
+    }
+
+    /// A pushed data frame is parsed once and inflated once on its way in
+    /// (the socket's reply, then every handler): its payload and its
+    /// gzipped body, one JSON parse each, for a chat push and a call
+    /// callback alike. The socket still answers the request.
+    #[tokio::test]
+    async fn a_data_frame_is_parsed_once() {
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let marker = uuid::Uuid::new_v4().to_string();
+        let gzip = serde_json::json!({"X-Microsoft-Skype-Content-Encoding": "gzip"});
+        let chat = serde_json::json!({"id": 41, "method": "POST", "url": "/v4/f/abc/messaging",
+            "headers": gzip, "body": gzip_base64(serde_json::json!({"eventMessages": [
+                {"resourceType": "NewMessage", "resource": {"id": "1", "content": marker}}
+            ]}).to_string().as_bytes())});
+        let call = serde_json::json!({"id": 42, "method": "POST",
+            "url": "/v4/f/abc/callAgent/ep-1/0a1b2c3d/call/rosterUpdate/",
+            "headers": gzip, "body": gzip_base64(serde_json::json!({
+                "participants": [{"id": "8:orgid:a"}], "m": marker
+            }).to_string().as_bytes())});
+        let frames = [format!("3:::{chat}"), format!("3:::{call}")];
+        let (replies_tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let to_send = frames.clone();
+        let url = super::websocket::tests::local_server(move |mut ws| async move {
+            for f in to_send {
+                ws.send(Message::text(f)).await.unwrap();
+                if let Some(Ok(Message::Text(reply))) = ws.next().await {
+                    let _ = replies_tx.send(reply.to_string());
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        })
+        .await;
+        let mut sock = super::websocket::tests::connect_local(&url).await;
+        let mut rx = crate::event_hub::subscribe();
+        let http = reqwest::Client::new();
+        let opts = super::ListenOptions {
+            console: false,
+            auto_answer: false,
+            better_together: false,
+        };
+        for id in [41, 42] {
+            reset_counts();
+            let frame = sock.recv().await.unwrap().unwrap();
+            super::handle_frame(&frame, &http, "tok", opts).await;
+            assert_eq!(counts(), (2, 1), "frame {id}: (JSON parses, gunzips)");
+            assert_eq!(
+                replies.recv().await.unwrap(),
+                format!("3:::{{\"id\":{id},\"status\":200}}")
+            );
+        }
+        let mut got = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(ev) if ev.json.contains(&marker) => got.push(ev),
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].kind, crate::event_hub::EventKind::Chat);
+        assert_eq!(got[1].kind, crate::event_hub::EventKind::Call);
+        let call: serde_json::Value = serde_json::from_str(&got[1].json).unwrap();
+        assert_eq!(call["callAgentPath"], "call/rosterUpdate/");
+        assert_eq!(call["body"]["m"], marker.as_str());
+    }
+
+    #[test]
+    fn activity_acks_match_their_own_id_only() {
+        assert!(super::is_ack_of("6:::1", 1));
+        assert!(super::is_ack_of("6:::1+[{\"ok\":true}]", 1));
+        assert!(!super::is_ack_of("6:::10+[]", 1));
+        assert!(!super::is_ack_of("6:::12", 1));
+        assert!(!super::is_ack_of("5:1+::{}", 1));
+        assert!(super::is_ack_of("6:::10+[]", 10));
+    }
+
+    /// A session's endpoints are withdrawn when it ends, but never a newer
+    /// session's.
+    #[test]
+    fn endpoints_are_withdrawn_with_their_session() {
+        let ep = |n: &str| Some((format!("https://t.example/v4/f/{n}/"), format!("epid-{n}")));
+        let current = || super::current_endpoint();
+        let bt = || {
+            super::BETTER_TOGETHER
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+        };
+        let first = super::PublishedEndpoints::publish(ep("a"), ep("a"));
+        assert_eq!(current(), ep("a"));
+        assert_eq!(bt(), ep("a"));
+        drop(first);
+        assert_eq!(current(), None);
+        assert_eq!(bt(), None);
+        // A reconnect published its own before the old session let go.
+        let old = super::PublishedEndpoints::publish(ep("b"), None);
+        let new = super::PublishedEndpoints::publish(ep("c"), None);
+        drop(old);
+        assert_eq!(current(), ep("c"));
+        drop(new);
+        assert_eq!(current(), None);
+    }
+
+    /// The registration a session starts with reports its failure (the
+    /// session then ends and reconnects) instead of swallowing it: here a
+    /// registrar the Skype token may not go to, so nothing is sent. (A
+    /// registrar turning the registration down is the registrar module's
+    /// `a_refused_registration_is_an_error`.)
+    #[tokio::test]
+    async fn a_failed_registration_reaches_the_session() {
+        let (url, hits) = super::registrar::tests::http_server(201).await;
+        let http = reqwest::Client::new();
+        let surl = "https://t.example/v4/f/a/";
+        let err = super::register_endpoint(&http, "tok", false, Some(&url), surl, "ep", false)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("registrar"), "{err:#}");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }
 

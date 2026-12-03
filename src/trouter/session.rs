@@ -168,6 +168,10 @@ pub async fn get_session_id(
     epid: &str,
 ) -> Result<String> {
     let url = session.session_url(epid);
+    // The socket's address comes from the negotiate reply: the Skype token
+    // goes only to a Microsoft service address over https.
+    crate::auth::token_hosts::ensure(&url, crate::auth::token_hosts::Audience::Teams)
+        .context("Trouter socket.io session")?;
 
     tracing::info!("Getting socket.io session ID...");
     tracing::debug!("Session URL: {}", url);

@@ -13876,12 +13876,14 @@ impl qobject::Backend {
                     on_call_event(&qt, &ev.json).await;
                     continue;
                 }
+                // (parsed once for everything read from it below)
+                let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
                 // A call started or ended in one of our chats: maybe on
                 // another device of ours (the banner).
-                if teams_cli::event_hub::call_activity(&ev.json) {
+                if push.call_activity() {
                     let _ = qt.queue(|mut this| this.as_mut().other_device_calls_changed());
                 }
-                for m in teams_cli::event_hub::message_events(&ev.json) {
+                for m in push.message_events() {
                     let qt2 = qt.clone();
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().typer_posted(&m);
@@ -13889,19 +13891,19 @@ impl qobject::Backend {
                         this.as_mut().maybe_notify(m, qt2)
                     });
                 }
-                for t in teams_cli::event_hub::typing_events(&ev.json) {
+                for t in push.typing_events() {
                     let _ = qt.queue(move |mut this| this.as_mut().on_typing(t));
                 }
                 // A personal account's Activity thread, first named by the
                 // push that makes it.
-                for id in teams_cli::event_hub::notification_streams(&ev.json) {
+                for id in push.notification_streams() {
                     api::activity::note_personal_stream(&id);
                 }
-                let ids = teams_cli::event_hub::conversation_ids(&ev.json);
+                let ids = push.conversation_ids();
                 if ids.is_empty() {
                     continue;
                 }
-                let unread = teams_cli::event_hub::unread_conversation_ids(&ev.json, &me);
+                let unread = push.unread_conversation_ids(&me);
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
                 let _ = qt.queue(move |mut this| this.as_mut().on_chat_push(ids, unread));
             }

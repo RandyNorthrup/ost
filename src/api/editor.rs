@@ -495,7 +495,7 @@ async fn connect(
     )?;
     req.headers_mut()
         .insert("Origin", "https://teams.microsoft.com".parse()?);
-    let (ws, _) = tokio_tungstenite::connect_async(req).await?;
+    let (ws, _) = crate::trouter::websocket::connect_with_timeout(req).await?;
     let mut s = Session {
         ws,
         n: 0,

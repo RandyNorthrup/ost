@@ -1688,7 +1688,7 @@ pub async fn custom_summary(
     )?;
     req.headers_mut()
         .insert("Origin", "https://teams.microsoft.com".parse()?);
-    let (mut ws, _) = tokio_tungstenite::connect_async(req)
+    let (mut ws, _) = crate::trouter::websocket::connect_with_timeout(req)
         .await
         .context("Copilot's hub")?;
     ws.send(Message::text("{\"protocol\":\"json\",\"version\":1}\u{1e}"))

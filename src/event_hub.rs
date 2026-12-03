@@ -7,6 +7,7 @@
 
 use std::sync::OnceLock;
 
+use serde_json::Value;
 use tokio::sync::broadcast;
 
 /// What a pushed event is about.
@@ -56,13 +57,13 @@ pub fn subscribe() -> broadcast::Receiver<Event> {
 /// event or an `eventMessages` batch, and reads the id from
 /// `resource.conversationLink` (`…/conversations/<id>`), `resourceLink`, or
 /// `resource.id` for conversation updates.
-pub fn conversation_ids(json: &str) -> Vec<String> {
+fn conversation_ids_in(events: &[Value]) -> Vec<String> {
     let mut ids = Vec::new();
-    for ev in chat_events(json) {
-        if is_control(&ev) {
+    for ev in events {
+        if is_control(ev) {
             continue;
         }
-        if let Some(id) = event_conversation_id(&ev)
+        if let Some(id) = event_conversation_id(ev)
             && !ids.contains(&id)
         {
             ids.push(id);
@@ -76,14 +77,14 @@ pub fn conversation_ids(json: &str) -> Vec<String> {
 /// does. Conversation and thread updates (a chat hidden or shown by any of
 /// your clients, members, read horizons) and your own messages (sent from
 /// another device) leave the unread state alone. Ids as `conversation_ids`.
-pub fn unread_conversation_ids(json: &str, me: &str) -> Vec<String> {
+fn unread_conversation_ids_in(events: &[Value], me: &str) -> Vec<String> {
     let mut ids = Vec::new();
-    for ev in chat_events(json) {
+    for ev in events {
         let new_message = ev
             .get("resourceType")
             .and_then(|t| t.as_str())
             .is_some_and(|t| t == "NewMessage");
-        if !new_message || is_control(&ev) || is_read_horizon(&ev) {
+        if !new_message || is_control(ev) || is_read_horizon(ev) {
             continue;
         }
         let from = ev
@@ -94,7 +95,7 @@ pub fn unread_conversation_ids(json: &str, me: &str) -> Vec<String> {
         if !me.is_empty() && from.eq_ignore_ascii_case(me) {
             continue;
         }
-        if let Some(id) = event_conversation_id(&ev)
+        if let Some(id) = event_conversation_id(ev)
             && !ids.contains(&id)
         {
             ids.push(id);
@@ -104,15 +105,109 @@ pub fn unread_conversation_ids(json: &str, me: &str) -> Vec<String> {
 }
 
 /// The events of a chat-service push: a single event or an
-/// `eventMessages` batch.
-fn chat_events(json: &str) -> Vec<serde_json::Value> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+/// `eventMessages` batch (none when it isn't JSON).
+fn chat_events(json: &str) -> Vec<Value> {
+    let Ok(mut v) = serde_json::from_str::<Value>(json) else {
         return Vec::new();
     };
-    match v.get("eventMessages").and_then(|e| e.as_array()) {
-        Some(list) => list.clone(),
+    match v.get_mut("eventMessages").map(Value::take) {
+        Some(Value::Array(list)) => list,
+        Some(other) => {
+            // (not a batch after all: the event as it came)
+            v["eventMessages"] = other;
+            vec![v]
+        }
         None => vec![v],
     }
+}
+
+/// A chat-service push, parsed once for everything read from it (each
+/// free function below parses its argument anew).
+pub struct ChatPush {
+    events: Vec<Value>,
+}
+
+impl ChatPush {
+    pub fn parse(json: &str) -> Self {
+        Self {
+            events: chat_events(json),
+        }
+    }
+
+    /// [`conversation_ids`].
+    pub fn conversation_ids(&self) -> Vec<String> {
+        conversation_ids_in(&self.events)
+    }
+
+    /// [`unread_conversation_ids`].
+    pub fn unread_conversation_ids(&self, me: &str) -> Vec<String> {
+        unread_conversation_ids_in(&self.events, me)
+    }
+
+    /// [`notification_streams`].
+    pub fn notification_streams(&self) -> Vec<String> {
+        notification_streams_in(&self.events)
+    }
+
+    /// [`call_activity`].
+    pub fn call_activity(&self) -> bool {
+        call_activity_in(&self.events)
+    }
+
+    /// [`message_events`].
+    pub fn message_events(&self) -> Vec<PushedMessage> {
+        message_events_in(&self.events)
+    }
+
+    /// [`typing_events`].
+    pub fn typing_events(&self) -> Vec<Typing> {
+        typing_events_in(&self.events)
+    }
+}
+
+/// The conversation ids a chat-service event changed. Handles a single
+/// event or an `eventMessages` batch, and reads the id from
+/// `resource.conversationLink` (`…/conversations/<id>`), `resourceLink`, or
+/// `resource.id` for conversation updates.
+pub fn conversation_ids(json: &str) -> Vec<String> {
+    ChatPush::parse(json).conversation_ids()
+}
+
+/// The conversations a chat-service event brought a new message to from
+/// someone other than `me` (an MRI): the ones it makes unread, as Teams
+/// does. Conversation and thread updates (a chat hidden or shown by any of
+/// your clients, members, read horizons) and your own messages (sent from
+/// another device) leave the unread state alone. Ids as `conversation_ids`.
+pub fn unread_conversation_ids(json: &str, me: &str) -> Vec<String> {
+    ChatPush::parse(json).unread_conversation_ids(me)
+}
+
+/// The conversations a push names as Activity threads (Teams free's feed,
+/// threadType `streamofnotifications`, made when the first activity
+/// comes).
+pub fn notification_streams(json: &str) -> Vec<String> {
+    ChatPush::parse(json).notification_streams()
+}
+
+/// Whether a chat-service push says a call started or ended in a chat
+/// (a NewMessage of type `Event/Call`: a meeting or call starting, or its
+/// `<ended/>` record). Your call on another device starts and ends with
+/// one, so the user call store is worth reading again then (Teams hears
+/// of it as SlimCore's pushed ActiveCallStart / ActiveCallEnd).
+pub fn call_activity(json: &str) -> bool {
+    ChatPush::parse(json).call_activity()
+}
+
+/// New user messages (text and rich text) in a chat-service event; typing
+/// and other control messages, edits and system events are skipped.
+pub fn message_events(json: &str) -> Vec<PushedMessage> {
+    ChatPush::parse(json).message_events()
+}
+
+/// Typing indicators in a chat-service event (`Control/Typing` and
+/// `Control/ClearTyping` messages).
+pub fn typing_events(json: &str) -> Vec<Typing> {
+    ChatPush::parse(json).typing_events()
 }
 
 /// Someone read the chat (`ThreadActivity/MemberConsumptionHorizonUpdate`,
@@ -127,9 +222,9 @@ fn is_read_horizon(ev: &serde_json::Value) -> bool {
 /// The conversations a push names as Activity threads (Teams free's feed,
 /// threadType `streamofnotifications`, made when the first activity
 /// comes).
-pub fn notification_streams(json: &str) -> Vec<String> {
+fn notification_streams_in(events: &[Value]) -> Vec<String> {
     let mut ids = Vec::new();
-    for ev in chat_events(json) {
+    for ev in events {
         let Some(r) = ev.get("resource") else {
             continue;
         };
@@ -143,7 +238,7 @@ pub fn notification_streams(json: &str) -> Vec<String> {
         if !kind.is_some_and(|k| k.eq_ignore_ascii_case("streamofnotifications")) {
             continue;
         }
-        let id = event_conversation_id(&ev)
+        let id = event_conversation_id(ev)
             .or_else(|| r.get("id").and_then(|i| i.as_str()).map(str::to_string));
         if let Some(id) = id.filter(|i| i.starts_with("19:"))
             && !ids.contains(&id)
@@ -194,15 +289,8 @@ fn event_conversation_id(ev: &serde_json::Value) -> Option<String> {
 /// `<ended/>` record). Your call on another device starts and ends with
 /// one, so the user call store is worth reading again then (Teams hears
 /// of it as SlimCore's pushed ActiveCallStart / ActiveCallEnd).
-pub fn call_activity(json: &str) -> bool {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-        return false;
-    };
-    let events: Vec<&serde_json::Value> = match v.get("eventMessages").and_then(|e| e.as_array()) {
-        Some(list) => list.iter().collect(),
-        None => vec![&v],
-    };
-    events.into_iter().any(|ev| {
+fn call_activity_in(events: &[Value]) -> bool {
+    events.iter().any(|ev| {
         ev.get("resourceType").and_then(|t| t.as_str()) == Some("NewMessage")
             && ev
                 .pointer("/resource/messagetype")
@@ -251,16 +339,9 @@ fn mentions_of(props: Option<&serde_json::Value>) -> Vec<String> {
 
 /// New user messages (text and rich text) in a chat-service event; typing
 /// and other control messages, edits and system events are skipped.
-pub fn message_events(json: &str) -> Vec<PushedMessage> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
-    };
-    let events: Vec<&serde_json::Value> = match v.get("eventMessages").and_then(|e| e.as_array()) {
-        Some(list) => list.iter().collect(),
-        None => vec![&v],
-    };
+fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
     events
-        .into_iter()
+        .iter()
         .filter_map(|ev| {
             if ev.get("resourceType")?.as_str()? != "NewMessage" {
                 return None;
@@ -343,16 +424,9 @@ pub struct Typing {
 
 /// Typing indicators in a chat-service event (`Control/Typing` and
 /// `Control/ClearTyping` messages).
-pub fn typing_events(json: &str) -> Vec<Typing> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
-    };
-    let events: Vec<&serde_json::Value> = match v.get("eventMessages").and_then(|e| e.as_array()) {
-        Some(list) => list.iter().collect(),
-        None => vec![&v],
-    };
+fn typing_events_in(events: &[Value]) -> Vec<Typing> {
     events
-        .into_iter()
+        .iter()
         .filter_map(|ev| {
             let r = ev.get("resource")?;
             let kind = r.get("messagetype")?.as_str()?;
@@ -555,6 +629,43 @@ mod tests {
         let chat = r#"{"resourceType":"NewMessage","resource":{"messagetype":"RichText/Html","conversationLink":"https://x/v1/users/ME/conversations/19:uni01_x@thread.v2","threadtype":"chat"}}"#;
         assert!(notification_streams(chat).is_empty());
         assert!(notification_streams("not json").is_empty());
+    }
+
+    /// One parse of a push answers every question the free functions do.
+    #[test]
+    fn a_parsed_push_reads_as_the_free_functions() {
+        let batch = r#"{"eventMessages":[
+            {"resourceType":"NewMessage","resource":{"messagetype":"Control/Typing","from":"https://x/v1/users/ME/contacts/8:orgid:them","conversationLink":"https://x/v1/users/ME/conversations/19:t@thread.v2"}},
+            {"resourceType":"NewMessage","resource":{"id":"5","messagetype":"RichText/Html","content":"<p>hi</p>","from":"https://x/v1/users/ME/contacts/8:orgid:them","conversationLink":"https://x/v1/users/ME/conversations/19:new@thread.v2"}},
+            {"resourceType":"NewMessage","resource":{"messagetype":"Event/Call","content":"<ended/>","conversationLink":"https://x/v1/users/ME/conversations/19:new@thread.v2"}}]}"#;
+        for json in [
+            batch,
+            "not json",
+            r#"{"eventMessages":"x","resourceType":"NewMessage"}"#,
+        ] {
+            let push = ChatPush::parse(json);
+            assert_eq!(push.conversation_ids(), conversation_ids(json));
+            assert_eq!(
+                push.unread_conversation_ids("8:orgid:me"),
+                unread_conversation_ids(json, "8:orgid:me")
+            );
+            assert_eq!(push.notification_streams(), notification_streams(json));
+            assert_eq!(push.call_activity(), call_activity(json));
+            assert_eq!(push.message_events(), message_events(json));
+            assert_eq!(push.typing_events(), typing_events(json));
+        }
+        let push = ChatPush::parse(batch);
+        assert!(push.call_activity());
+        assert_eq!(push.message_events()[0].text, "hi");
+        assert_eq!(push.typing_events().len(), 1);
+        assert_eq!(
+            push.unread_conversation_ids("8:orgid:me"),
+            vec!["19:new@thread.v2"]
+        );
+        // A non-array `eventMessages` is one event, kept whole.
+        let odd = ChatPush::parse(r#"{"eventMessages":"x","resourceType":"NewMessage"}"#);
+        assert_eq!(odd.events.len(), 1);
+        assert_eq!(odd.events[0]["eventMessages"], "x");
     }
 
     #[test]

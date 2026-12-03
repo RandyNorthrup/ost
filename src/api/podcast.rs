@@ -298,7 +298,7 @@ pub(crate) async fn run_op_with(
     )?;
     req.headers_mut()
         .insert("Origin", "https://teams.microsoft.com".parse()?);
-    let (mut ws, _) = tokio_tungstenite::connect_async(req)
+    let (mut ws, _) = crate::trouter::websocket::connect_with_timeout(req)
         .await
         .context("AugLoop")?;
     let group = uuid::Uuid::new_v4().simple().to_string();
