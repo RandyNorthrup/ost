@@ -17,6 +17,7 @@ let
     qtmultimedia
     qtwebengine
     qtwebchannel
+    qtpositioning
     qtsvg
     qtwayland
     qtimageformats
@@ -55,6 +56,8 @@ pkgs.mkShell {
   buildInputs = with pkgs; [
     # Qt 6 and the modules the desktop app uses (one prefix, above)
     qt
+    # OpenGL (libGLX, libOpenGL), which Qt's link names.
+    libGL
 
     # Media and devices
     ffmpeg
