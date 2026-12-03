@@ -1107,7 +1107,8 @@ mod tests {
 
     #[test]
     fn auth_tags_are_checked_whole() {
-        let key = [7u8; 20];
+        let mut key = [0u8; 20];
+        getrandom::fill(&mut key).unwrap();
         let tag = compute_auth_tag(&key, b"abc", 5);
         assert!(auth_tag_matches(&key, &[b"abc", &5u32.to_be_bytes()], &tag));
         assert!(auth_tag_matches(
