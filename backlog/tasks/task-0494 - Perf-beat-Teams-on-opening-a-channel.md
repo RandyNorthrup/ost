@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T19:44:00Z'
+updated_date: '2026-12-03T20:34:00Z'
 labels:
   - perf
 dependencies: []
@@ -46,12 +46,14 @@ Suspected cause: 10-16 requests per open summing 2.6-6.3 s, with graph …/teams
 - Fix: the disk timeline cache (TASK-0493); listRows empty for a posts channel (ChannelPosts draws it); ThreadsPane.threads only for a Threads channel.
 - After: 234 ms (A/B, load 1.1-2.6); 510 ms at load 2.3-8.6, against main's 1.05 s.
 - The post view harness gave the same results before and after.
+
+- Clean A/B (batch ab3, load 0.45-0.99, final build): 962 -> 206 ms.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-open_channel takes 234 ms (median of 5 cold launches on linuxlt, A/B with main's 1.07 s). Teams desktop took 368 ms and Teams web 395 ms the same day.
+open_channel takes 206 ms. This is the median of 5 cold launches on linuxlt at load 0.45-0.99, A/B with main's 962 ms. Teams desktop took 368 ms and Teams web 395 ms the same day.
 
 Changes:
 - The channel's kept timeline shows at once.

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@perfbeat'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T19:44:00Z'
+updated_date: '2026-12-03T20:34:00Z'
 labels:
   - perf
 dependencies: []
@@ -45,16 +45,18 @@ Suspected cause: the thread view (PostThread -> backend open_thread_window) fetc
   - threads are kept on disk too.
 - After: 339 ms (A/B, load 1.1-2.6); 732 ms at load 2.3-8.6, against main's 1.28 s. Under load most of the open is PostThread's own QML creation (about 280 ms unloaded).
 - --post-view-test gave the same results before and after.
+
+- Clean A/B (batch ab3, load 0.45-0.99, final build): 1.25 s -> 333 ms.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-open_thread takes 339 ms (median of 5 cold launches on linuxlt, A/B with main's 1.44 s). Teams desktop took 394 ms and Teams web 449 ms the same day.
+open_thread takes 333 ms. This is the median of 5 cold launches on linuxlt at load 0.45-0.99, A/B with main's 1.25 s. Teams desktop took 394 ms and Teams web 449 ms the same day.
 
 Changes:
-- A post's thread shows the replies already loaded with the channel (or kept on disk) at once.
+- A post's thread shows the replies already loaded with the channel (or kept on disk, its post always kept) at once.
 - The thread loads in one request round.
 
-Left: PostThread creates its compose box and menus eagerly (about 280 ms of QML); under heavy load that is most of the open.
+Left: PostThread creates its compose box and menus eagerly (about 280 ms of QML). Under heavy load that is most of the open.
 <!-- SECTION:FINAL_SUMMARY:END -->
