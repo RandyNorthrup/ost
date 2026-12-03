@@ -17126,8 +17126,14 @@ impl qobject::Backend {
         // Copy link is one round trip (TASK-0511). No link is made ahead.
         let share_kind = op.rsplit(':').next().unwrap_or_default().to_string();
         let info_key = json!([self.rust().my_mri, item.site, item.list, item.item]).to_string();
-        if matches!(share_kind.as_str(), "info" | "prefetch_info")
-            && let Some((text, age)) = share_info_kept().lock().unwrap().get(&info_key)
+        // (The lock is let go before the answer: the dialog asks for the
+        // link from inside it.)
+        let cached = if matches!(share_kind.as_str(), "info" | "prefetch_info") {
+            share_info_kept().lock().unwrap().get(&info_key)
+        } else {
+            None
+        };
+        if let Some((text, age)) = cached
             && age < SHARE_INFO_FOR
         {
             if share_kind == "info" {
