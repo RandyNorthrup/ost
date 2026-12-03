@@ -10251,6 +10251,9 @@ pub fn wipe_web_storage_if_signed_out() {
         return;
     };
     remove_web_storage(&web_storage_dirs());
+    // A sign-out made elsewhere (`teams-cli logout`) leaves the kept
+    // timelines too: they go here, before anything can show them.
+    crate::timeline_cache::clear();
     let _ = std::fs::remove_file(marker);
 }
 
