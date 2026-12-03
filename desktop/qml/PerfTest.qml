@@ -311,19 +311,39 @@ Item {
         if (!c) { log("send_delivered none"); done(); return }
         const runs = Number(arg("--perf-send-runs", "5"))
         let i = 0
+        // Every test message is deleted, a late one (the outbox retries a
+        // send for minutes) once it arrives: up to 5 minutes after the runs.
+        let pending = []
+        const sentOf = nonce => messages().find(m => (m.text || "").indexOf(nonce) >= 0 && m.mine && !m.send_state && /^\d+$/.test(m.id))
+        const sweep = () => {
+            pending = pending.filter(nonce => {
+                const m = sentOf(nonce)
+                if (m) be.deleteMessage(m.id)
+                return !m
+            })
+        }
+        const cleanup = () => {
+            const until = Date.now() + 300000
+            const poll = () => {
+                sweep()
+                if (!pending.length) { done(); return }
+                if (Date.now() > until) { log("send_cleanup_left", pending.length, "nonces", pending.join(",")); done(); return }
+                later(2000, poll)
+            }
+            poll()
+        }
         openTimed(c.id, c.name, () => {
             const one = () => {
-                if (i >= runs) { done(); return }
+                if (i >= runs) { cleanup(); return }
                 const nonce = Math.random().toString(36).slice(2, 10)
                 const text = "OST perf " + nonce
-                const sent = () => messages().find(m => (m.text || "").indexOf(nonce) >= 0 && m.mine && !m.send_state && /^\d+$/.test(m.id))
+                pending.push(nonce)
                 const start = Date.now()
                 be.sendMessage(text)
-                timed(start, sent, 30000, (ms, ok) => {
+                timed(start, () => !!sentOf(nonce), 30000, (ms, ok) => {
                     log("send_delivered", ok ? ms : "timeout", "run", i)
-                    const m = sent()
                     later(2000, () => {
-                        if (m) be.deleteMessage(m.id)
+                        sweep()
                         i++
                         later(3000, one)
                     })

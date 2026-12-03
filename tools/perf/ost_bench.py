@@ -43,16 +43,24 @@ def loadavg():
 
 
 def tree(pid):
-    """pid and all its descendants."""
+    """pid and all its descendants, from every process's parent pid (a
+    helper started by a worker thread isn't in the main thread's
+    /proc/<pid>/task/<pid>/children)."""
+    kids = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/stat") as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        kids.setdefault(ppid, []).append(int(d))
     out, todo = [], [pid]
     while todo:
         p = todo.pop()
         out.append(p)
-        try:
-            with open(f"/proc/{p}/task/{p}/children") as f:
-                todo += [int(c) for c in f.read().split()]
-        except OSError:
-            pass
+        todo += kids.get(p, [])
     return out
 
 
@@ -112,7 +120,7 @@ def parse(line):
         return [(f"open_chat_{w[1]}", num(w[4]), {"name": w[2]})]
     if k == "channel" and len(w) >= 4 and w[2] == "open":
         return [("open_channel", num(w[3]), {"name": w[1]})]
-    if k.endswith(("_done", "_incomplete")) or k.startswith(("seed300", "unseed300", "unmeeting")) or k in ("receive_chat", "receive_ids"):
+    if k.endswith(("_done", "_incomplete")) or k.startswith("send_cleanup") or k.startswith(("seed300", "unseed300", "unmeeting")) or k in ("receive_chat", "receive_ids"):
         return []  # markers and setup steps, not measurements
     if len(w) >= 2 and num(w[1]) is not None:
         extra = dict(zip(w[2::2], w[3::2]))
