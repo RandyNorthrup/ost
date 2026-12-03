@@ -97,16 +97,14 @@ impl qobject::Backend {
     /// meeting held while we're in one of its breakout rooms) and the chat
     /// of the call we're in.
     fn own_calls(self: Pin<&Self>) -> (Vec<String>, Vec<String>) {
-        let (placed, answered, held) = runtime().block_on(async {
-            let slot = call_slot().lock().await;
-            (
-                slot.outgoing.as_ref().map(|c| c.call_id().to_string()),
-                slot.active.as_ref().and_then(|c| c.call_id()),
-                slot.held_main
-                    .as_ref()
-                    .map(|(c, _, _)| c.call_id().to_string()),
-            )
-        });
+        // Mirrored from the call slot: a request in flight under its lock
+        // doesn't hold up the window.
+        let calls = &self.rust().call_ids;
+        let (placed, answered, held) = (
+            calls.placed.as_ref().map(|(id, _, _, _)| id.clone()),
+            calls.answered.clone(),
+            calls.held_main.clone(),
+        );
         let own_thread = if self.rust().call_state.is_empty() {
             String::new()
         } else {

@@ -215,13 +215,7 @@ impl qobject::Backend {
     }
 
     pub fn current_call_id(&self) -> QString {
-        let id = runtime().block_on(async {
-            let slot = call_slot().lock().await;
-            slot.outgoing
-                .as_ref()
-                .map(|c| c.call_id().to_string())
-                .unwrap_or_default()
-        });
+        let (id, _) = self.rust().call_ids.placed_id_thread();
         QString::from(id.as_str())
     }
 
@@ -233,13 +227,7 @@ impl qobject::Backend {
         initiator: bool,
         extra: &QString,
     ) -> QString {
-        let (call_id, thread) = runtime().block_on(async {
-            let slot = call_slot().lock().await;
-            slot.outgoing
-                .as_ref()
-                .map(|c| (c.call_id().to_string(), c.thread().to_string()))
-                .unwrap_or_default()
-        });
+        let (call_id, thread) = self.rust().call_ids.placed_id_thread();
         let extra: serde_json::Value = serde_json::from_str(&extra.to_string()).unwrap_or_default();
         let pairs: Vec<(String, String)> = extra
             .as_object()
@@ -334,20 +322,8 @@ impl qobject::Backend {
             .get("timeLineMappings")
             .cloned()
             .unwrap_or_else(|| serde_json::json!([]));
-        let (call_id, participant, endpoint, thread) = runtime().block_on(async {
-            let slot = call_slot().lock().await;
-            slot.outgoing
-                .as_ref()
-                .map(|c| {
-                    (
-                        c.call_id().to_string(),
-                        c.participant_id().to_string(),
-                        c.endpoint_id().unwrap_or_default().to_string(),
-                        c.thread().to_string(),
-                    )
-                })
-                .unwrap_or_default()
-        });
+        let (call_id, thread, participant, endpoint) =
+            self.rust().call_ids.placed.clone().unwrap_or_default();
         let wac = st(&c, "wacUrl");
         let (pods_region, wac_region) =
             api::live_share::wac_region(&wac).unwrap_or_else(|| ("usc".into(), "usc".into()));

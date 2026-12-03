@@ -4368,6 +4368,11 @@ pub struct BackendRust {
     other_device_calls: Vec<api::active_calls::UserCall>,
     other_device_dismissed: HashSet<String>,
     other_device_reading: bool,
+    /// Join now (or as an attendee) is looking at the preheated call.
+    prejoin_picking: bool,
+    /// The calls' ids, mirrored from the call slot (the Qt thread never
+    /// takes its lock).
+    call_ids: CallIds,
     /// The phone "Call me" put in the meeting (for Disconnect).
     phone_mri: String,
     call_notes_url: QString,
@@ -4660,8 +4665,6 @@ struct CallSlot {
     /// The callback tags of the calls we moved out of: their events
     /// (their conversation ending as we leave) are theirs.
     left_tags: Vec<String>,
-    /// Withdraws the call being placed (still ringing the callee).
-    cancel_placing: Option<tokio::sync::oneshot::Sender<()>>,
     /// rosterUpdates that came while a meeting was still joining (no call
     /// here yet), with when and their call's callback tag: our own mute in
     /// those of the joined call is applied once the join shows
@@ -5924,6 +5927,55 @@ fn event_json(e: &teams_cli::calling::live_event::LiveEvent, busy: &str, failed:
 
 /// Leave the meeting we moved out of (its media is already off).
 /// Leave a preheated call, or withdraw it while it's being placed.
+/// What Join now finds of the pre-join's preheated call.
+enum PrejoinPick {
+    /// Still being placed: wait for it and join that.
+    Placing,
+    /// Up, for this meeting: promote it (with the breakout rooms its
+    /// updates assigned us).
+    Preheated(OutgoingCall, Option<String>),
+    /// None, or not this meeting's (withdrawn): join afresh.
+    Fresh,
+}
+
+/// Look at the preheat for Join now on `url`, under the call slot's lock.
+/// Still being placed: Teams never leaves and rejoins (it promotes its
+/// preheated call), so it is marked as joining and waited for. Leaving
+/// instead ended a town hall for its streaming attendees when we were its
+/// only presenter: the service closes the conversation once no non-hidden
+/// participant is left (conversationEnd subCode 5020, "This conversation
+/// has ended as there are no non-hidden participants in the incoming
+/// roster.", seen 2026-11-19). Up (Teams leaves it after a minute) and for
+/// this meeting: taken to be promoted.
+async fn pick_prejoin_preheat(url: &str) -> PrejoinPick {
+    let mut slot = call_slot().lock().await;
+    if let Some(p) = slot.preheat.as_mut()
+        && p.url == url
+        && p.call.is_none()
+        && p.cancel.is_some()
+    {
+        p.joining = true;
+        return PrejoinPick::Placing;
+    }
+    match slot.preheat.take() {
+        Some(mut p) if p.url == url && p.call.is_some() => {
+            p.stop.notify_one();
+            match p.call.take() {
+                Some(c) => PrejoinPick::Preheated(c, p.breakout.take()),
+                None => PrejoinPick::Fresh,
+            }
+        }
+        Some(p) => {
+            // Not up yet, or another meeting's: withdraw it and join
+            // afresh.
+            p.stop.notify_one();
+            dispose_preheat(p);
+            PrejoinPick::Fresh
+        }
+        None => PrejoinPick::Fresh,
+    }
+}
+
 fn dispose_preheat(mut p: Preheat) {
     if let Some(cancel) = p.cancel.take() {
         let _ = cancel.send(());
@@ -6290,9 +6342,228 @@ async fn captions_pref(on: bool) -> anyhow::Result<()> {
     }
 }
 
-fn call_slot() -> &'static tokio::sync::Mutex<CallSlot> {
-    static SLOT: OnceLock<tokio::sync::Mutex<CallSlot>> = OnceLock::new();
+/// An answered call's requests carry a [`CallAuth`] (the Skype token,
+/// refreshed when it expired): loaded before the call slot is locked, so a
+/// token refresh doesn't hold the slot (review L4). None while the slot's
+/// call is one we placed or joined.
+async fn answered_call_auth() -> Option<anyhow::Result<CallAuth>> {
+    let answered = call_slot().lock().await.active.is_some();
+    if answered {
+        Some(CallAuth::load().await)
+    } else {
+        None
+    }
+}
+
+/// [`answered_call_auth`]'s auth, or loaded now when the call changed
+/// between the two locks.
+async fn auth_or_load(pre: Option<anyhow::Result<CallAuth>>) -> anyhow::Result<CallAuth> {
+    match pre {
+        Some(auth) => auth,
+        None => CallAuth::load().await,
+    }
+}
+
+fn call_slot() -> &'static CallSlotLock {
+    static SLOT: OnceLock<CallSlotLock> = OnceLock::new();
     SLOT.get_or_init(Default::default)
+}
+
+/// The call slot's lock. Background tasks hold it while they talk to the
+/// call service, so the Qt thread never takes it (review C-1/B2: a
+/// `block_on` here froze the window for as long as a request was in
+/// flight): what the window needs of the calls is mirrored on the
+/// Backend ([`CallIds`]) each time a holder lets go.
+#[derive(Default)]
+struct CallSlotLock(tokio::sync::Mutex<CallSlot>);
+
+impl CallSlotLock {
+    /// Lock the slot. Taken on the Qt thread, it says so (a harness run's
+    /// log shows every such path; [`GUI_THREAD_SLOT_LOCKS`] counts them).
+    #[track_caller]
+    fn lock(&self) -> impl std::future::Future<Output = CallSlotGuard<'_>> {
+        note_gui_thread_slot_lock(std::panic::Location::caller());
+        async move { CallSlotGuard(self.0.lock().await) }
+    }
+}
+
+/// The locked call slot: letting go publishes the calls' ids to the window.
+struct CallSlotGuard<'a>(tokio::sync::MutexGuard<'a, CallSlot>);
+
+impl std::ops::Deref for CallSlotGuard<'_> {
+    type Target = CallSlot;
+    fn deref(&self) -> &CallSlot {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for CallSlotGuard<'_> {
+    fn deref_mut(&mut self) -> &mut CallSlot {
+        &mut self.0
+    }
+}
+
+impl Drop for CallSlotGuard<'_> {
+    fn drop(&mut self) {
+        publish_call_ids(CallIds::of(&self.0));
+    }
+}
+
+/// The ids of this app's calls that the Qt thread reads (the other-device
+/// banner, a shared board's or PowerPoint Live's frame, answering a group
+/// chat's call), mirrored from the call slot.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct CallIds {
+    /// The call we placed or joined: (call id, thread, participant id,
+    /// endpoint id).
+    placed: Option<(String, String, String, String)>,
+    /// The call we answered.
+    answered: Option<String>,
+    /// The main meeting held while we're in one of its breakout rooms.
+    held_main: Option<String>,
+    /// The ringing call's group chat, when a group chat's call rings.
+    ringing_group: Option<String>,
+}
+
+impl CallIds {
+    fn of(slot: &CallSlot) -> Self {
+        Self {
+            placed: slot.outgoing.as_ref().map(|c| {
+                (
+                    c.call_id().to_string(),
+                    c.thread().to_string(),
+                    c.participant_id().to_string(),
+                    c.endpoint_id().unwrap_or_default().to_string(),
+                )
+            }),
+            answered: slot.active.as_ref().and_then(|c| c.call_id()),
+            held_main: slot
+                .held_main
+                .as_ref()
+                .map(|(c, _, _)| c.call_id().to_string()),
+            ringing_group: slot
+                .ringing
+                .as_ref()
+                .and_then(|c| c.group_thread().map(str::to_string)),
+        }
+    }
+
+    /// The placed call's id and thread ("" without one).
+    fn placed_id_thread(&self) -> (String, String) {
+        self.placed
+            .as_ref()
+            .map(|(id, thread, _, _)| (id.clone(), thread.clone()))
+            .unwrap_or_default()
+    }
+}
+
+/// The ids last published, to queue only changes.
+fn last_call_ids() -> &'static std::sync::Mutex<CallIds> {
+    static LAST: OnceLock<std::sync::Mutex<CallIds>> = OnceLock::new();
+    LAST.get_or_init(Default::default)
+}
+
+/// Mirror the calls' ids on the Backend (Qt thread), when they changed.
+/// Queued in order with what the slot's holder queued before letting go.
+fn publish_call_ids(ids: CallIds) {
+    {
+        let mut last = last_call_ids().lock().unwrap_or_else(|e| e.into_inner());
+        if *last == ids {
+            return;
+        }
+        *last = ids.clone();
+    }
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(move |mut this| this.as_mut().rust_mut().call_ids = ids);
+    }
+}
+
+/// The Qt thread (set by `start`), to catch it taking the call slot.
+static GUI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
+
+/// How often the Qt thread took the call slot (should stay 0).
+static GUI_THREAD_SLOT_LOCKS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn note_gui_thread_slot_lock(at: &std::panic::Location<'_>) {
+    if GUI_THREAD.get() == Some(&std::thread::current().id()) {
+        GUI_THREAD_SLOT_LOCKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        tracing::warn!(at = %at, "the Qt thread took the call slot (it waits on any request in flight)");
+    }
+}
+
+/// Test harness (`OST_GUI_STALL_WATCH=1`): how long the Qt thread takes to
+/// run a queued closure, sampled every 10 ms. Each wait over 50 ms is
+/// logged ("gui stall"), and every 10 s a summary (samples, the longest
+/// wait, waits over 16 ms and over 50 ms), to measure the window's stalls.
+fn spawn_gui_stall_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    #[derive(Default)]
+    struct Stats {
+        samples: AtomicU64,
+        max_ms: AtomicU64,
+        over_16: AtomicU64,
+        over_50: AtomicU64,
+        /// A sample is queued and not run yet (one at a time, so a stall
+        /// is one long sample).
+        pending: std::sync::atomic::AtomicBool,
+    }
+    let stats = Arc::new(Stats::default());
+    let _ = std::thread::Builder::new()
+        .name("gui-stall-watch".into())
+        .spawn(move || {
+            let mut since = std::time::Instant::now();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                if stats.pending.swap(true, Ordering::Relaxed) {
+                    continue;
+                }
+                let sent = std::time::Instant::now();
+                let st = stats.clone();
+                if qt
+                    .queue(move |_| {
+                        let ms = sent.elapsed().as_millis() as u64;
+                        st.pending.store(false, Ordering::Relaxed);
+                        st.samples.fetch_add(1, Ordering::Relaxed);
+                        st.max_ms.fetch_max(ms, Ordering::Relaxed);
+                        if ms > 16 {
+                            st.over_16.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if ms > 50 {
+                            st.over_50.fetch_add(1, Ordering::Relaxed);
+                            tracing::warn!(ms, "gui stall");
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                if since.elapsed() >= std::time::Duration::from_secs(10) {
+                    since = std::time::Instant::now();
+                    tracing::info!(
+                        samples = stats.samples.swap(0, Ordering::Relaxed),
+                        max_ms = stats.max_ms.swap(0, Ordering::Relaxed),
+                        over_16ms = stats.over_16.swap(0, Ordering::Relaxed),
+                        over_50ms = stats.over_50.swap(0, Ordering::Relaxed),
+                        slot_locks_on_gui = GUI_THREAD_SLOT_LOCKS.load(Ordering::Relaxed),
+                        "gui stall watch"
+                    );
+                }
+            }
+        });
+}
+
+/// Withdraws the call being placed (still ringing the callee or joining).
+/// Apart from the call slot so the Qt thread can set it without waiting;
+/// held only to put or take the sender, never across an await.
+fn cancel_placing() -> std::sync::MutexGuard<'static, Option<tokio::sync::oneshot::Sender<()>>> {
+    static CANCEL: OnceLock<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>> =
+        OnceLock::new();
+    CANCEL
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 /// A scheduled meeting's notes we claimed through Teams' collab object
@@ -10852,14 +11123,24 @@ async fn ensure_recorder(meeting: &teams_cli::calling::recorder::Meeting) -> any
     anyhow::bail!("The meeting's recorder didn't join")
 }
 
+/// A call event's callback tag (`callTag`), if it has one.
+fn event_call_tag(json: &str) -> Option<String> {
+    if !json.contains("\"callTag\"") {
+        return None;
+    }
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v["callTag"].as_str().map(str::to_string))
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
+    // The event's callback tag, parsed once: which of our calls (the
+    // consult, one we moved out of, the preheat, the kept or held main
+    // meeting, the lobby return) it belongs to.
+    let call_tag = event_call_tag(json);
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
-    if json.contains("\"callTag\"")
-        && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string))
-    {
+    if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
         if slot.consult_tag.as_deref() == Some(tag.as_str()) {
             if teams_cli::calling::incoming::is_call_end_event(json) {
@@ -10871,10 +11152,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     // An event for a call we moved out of (a meeting left for a breakout
     // room, or the room left for the meeting) is that call's, not ours.
-    if json.contains("\"callTag\"")
-        && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string))
+    if let Some(tag) = call_tag.clone()
         && call_slot().lock().await.left_tags.contains(&tag)
     {
         tracing::debug!(event = %json.chars().take(300).collect::<String>(), "event of a call we moved out of");
@@ -10882,11 +11160,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     // The pre-join's preheated call: its watcher (preheat_for_prejoin)
     // reads its events; it isn't a call of ours until Join now.
-    if json.contains("\"callTag\"")
-        && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string))
-    {
+    if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
         if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
             if json.contains("breakoutDetails")
@@ -10904,11 +11178,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     // The main meeting's conversation we keep while in a breakout room:
     // its updates (its meeting code, our assignments) and its end.
-    if json.contains("\"callTag\"")
-        && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string))
-    {
+    if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
         if slot.kept_main.as_ref().is_some_and(|k| k.call_tag() == tag) {
             if teams_cli::calling::incoming::is_call_end_event(json) {
@@ -10932,11 +11202,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     // The main meeting we're going back to, held in its lobby while we
     // stay in the room: let in, it takes over and the room is left (Teams
     // leaves the room once the main meeting's call is connected).
-    if json.contains("\"callTag\"")
-        && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string))
-    {
+    if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
         if let Some((pending, _, _)) = slot
             .lobby_return
@@ -10994,11 +11260,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     // The held main meeting's events: its rooms (managed from the room
     // too) and its end; the room's window shows nothing else of it.
-    if json.contains("\"callTag\"")
-        && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string))
-    {
+    if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
         if slot
             .held_main
@@ -11951,10 +12213,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
             return;
         };
+        let auth = answered_call_auth().await;
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
         let result = match (slot.active.as_mut(), slot.outgoing.as_mut()) {
-            (Some(call), _) => match CallAuth::load().await {
+            (Some(call), _) => match auth_or_load(auth).await {
                 Ok(auth) => call.answer_renegotiation(&auth, &event).await,
                 Err(e) => Err(e),
             },
@@ -12400,9 +12663,7 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str)
         // Only a placed call's (tagged) updates: the replay matches them
         // to the call that joined.
         if json.contains("\"conversation/rosterUpdate")
-            && let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
-                .ok()
-                .and_then(|v| v["callTag"].as_str().map(str::to_string))
+            && let Some(tag) = event_call_tag(json)
         {
             let now = std::time::Instant::now();
             slot.early_rosters
@@ -13975,6 +14236,10 @@ impl qobject::Backend {
 
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
+        let _ = GUI_THREAD.set(std::thread::current().id());
+        if cfg!(feature = "test-harness") && std::env::var_os("OST_GUI_STALL_WATCH").is_some() {
+            spawn_gui_stall_watch(self.qt_thread());
+        }
         // Teams' regional formats for text the engine formats.
         api::regional::set_current(regional_in_effect().1.clone());
         // The machine's lock state feeds presence, as Teams' host does.
@@ -14849,26 +15114,25 @@ impl qobject::Backend {
         // the last one's running captions aren't this one's).
         self.as_mut().reset_captions();
         self.as_mut().show_processing(Default::default());
-        let group = runtime().block_on(async {
-            let mut slot = call_slot().lock().await;
-            let thread = slot
-                .ringing
-                .as_ref()
-                .filter(|_| !room)
-                .and_then(|c| c.group_thread().map(str::to_string));
-            if thread.is_some()
-                && let Some(rung) = slot.ringing.take()
-            {
-                // The invitation we didn't answer ends once we've joined:
-                // that end isn't ours.
-                if let Some(id) = rung.call_id() {
-                    slot.left_calls.push(id);
-                }
-                slot.group_invite_at = Some(std::time::Instant::now());
-            }
-            thread
-        });
+        // The ringing call's group chat, mirrored from the call slot (the
+        // Qt thread doesn't wait on its lock).
+        let group = self.rust().call_ids.ringing_group.clone().filter(|_| !room);
         if let Some(thread) = group {
+            let rung_thread = thread.clone();
+            runtime().spawn(async move {
+                let mut slot = call_slot().lock().await;
+                if slot.ringing.as_ref().and_then(|c| c.group_thread())
+                    == Some(rung_thread.as_str())
+                    && let Some(rung) = slot.ringing.take()
+                {
+                    // The invitation we didn't answer ends once we've
+                    // joined: that end isn't ours.
+                    if let Some(id) = rung.call_id() {
+                        slot.left_calls.push(id);
+                    }
+                    slot.group_invite_at = Some(std::time::Instant::now());
+                }
+            });
             let name = self
                 .rust()
                 .chats
@@ -15241,9 +15505,10 @@ impl qobject::Backend {
             .set_status_text(QString::from(tr("Parking...")));
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let auth = answered_call_auth().await;
             let slot = call_slot().lock().await;
             let result = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                (Some(call), _) => match CallAuth::load().await {
+                (Some(call), _) => match auth_or_load(auth).await {
                     Ok(auth) => call.park(&auth).await,
                     Err(e) => Err(e),
                 },
@@ -15293,7 +15558,7 @@ impl qobject::Backend {
         self.as_mut().set_call_state(QString::from("calling"));
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        runtime().block_on(async { call_slot().lock().await.cancel_placing = Some(cancel_tx) });
+        *cancel_placing() = Some(cancel_tx);
         runtime().spawn(async move {
             let unpark = matches!(placement, Placement::Unpark(_));
             let result = match placement {
@@ -15308,7 +15573,7 @@ impl qobject::Backend {
                 Placement::Attendant => outgoing::call_personal_attendant(cancel_rx).await,
             };
             let mut slot = call_slot().lock().await;
-            slot.cancel_placing = None;
+            cancel_placing().take();
             match result {
                 Ok(mut call) => {
                     let has_audio = call.has_audio();
@@ -15615,7 +15880,7 @@ impl qobject::Backend {
         self.as_mut().set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        runtime().block_on(async { call_slot().lock().await.cancel_placing = Some(cancel_tx) });
+        *cancel_placing() = Some(cancel_tx);
         // A reply's Meet Now: the meeting in that post's thread.
         let reply_root = std::mem::take(&mut self.as_mut().rust_mut().meet_now_root);
         let call_kind = match kind {
@@ -15639,7 +15904,7 @@ impl qobject::Backend {
                 }
             };
             let mut slot = call_slot().lock().await;
-            slot.cancel_placing = None;
+            cancel_placing().take();
             match result {
                 Ok(call) => {
                     let has_audio = call.has_audio();
@@ -17505,7 +17770,7 @@ impl qobject::Backend {
         tracing::info!("join meeting");
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        runtime().block_on(async { call_slot().lock().await.cancel_placing = Some(cancel_tx) });
+        *cancel_placing() = Some(cancel_tx);
         let mut call_tag = outgoing::new_call_tag();
         let undo = self.as_mut().rust_mut().move_undo.take();
         // A participant moving from the main meeting into one of its
@@ -17567,12 +17832,12 @@ impl qobject::Backend {
                 }
                 call_tag = outgoing::new_call_tag();
                 let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
-                call_slot().lock().await.cancel_placing = Some(retry_tx);
+                *cancel_placing() = Some(retry_tx);
                 let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio };
                 result = outgoing::join_meeting_with(&link, &call_tag, how, retry_rx).await;
             }
             let mut slot = call_slot().lock().await;
-            slot.cancel_placing = None;
+            cancel_placing().take();
             // Not back after all: we keep the main meeting's conversation.
             if result.is_err()
                 && let Some(k) = kept
@@ -17852,7 +18117,8 @@ impl qobject::Backend {
                     }
                 });
             }
-            if let Some(cancel) = slot.cancel_placing.take() {
+            let cancel = cancel_placing().take();
+            if let Some(cancel) = cancel {
                 let _ = cancel.send(());
                 tracing::info!("outgoing call cancelled");
                 return;
@@ -19472,16 +19738,27 @@ impl qobject::Backend {
         if !self.rust().call_state.is_empty() {
             return;
         }
+        if self.rust().prejoin_picking {
+            return;
+        }
         // Teams joins anew with joinEventAsAttendee: the preheated call
-        // (joined as a presenter) goes.
-        runtime().block_on(async {
-            if let Some(p) = call_slot().lock().await.preheat.take() {
+        // (joined as a presenter) goes first (off the Qt thread: the call
+        // slot's lock may be held across a request).
+        self.as_mut().rust_mut().prejoin_picking = true;
+        let qt = self.qt_thread();
+        let (j, t) = (join_url.clone(), title.clone());
+        runtime().spawn(async move {
+            let preheat = call_slot().lock().await.preheat.take();
+            if let Some(p) = preheat {
                 p.stop.notify_one();
                 dispose_preheat(p);
             }
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().rust_mut().prejoin_picking = false;
+                JOIN_AS_ATTENDEE.store(true, std::sync::atomic::Ordering::SeqCst);
+                this.as_mut().join_meeting(&j, &t);
+            });
         });
-        JOIN_AS_ATTENDEE.store(true, std::sync::atomic::Ordering::SeqCst);
-        self.as_mut().join_meeting(join_url, title);
     }
 
     pub fn join_meeting_from_prejoin(
@@ -19494,81 +19771,87 @@ impl qobject::Backend {
         if !self.rust().call_state.is_empty() {
             return;
         }
-        let url = join_url.to_string();
-        // The preheat is still being placed: Teams never leaves and rejoins
-        // (it promotes its preheated call), so wait for it and join that.
-        // Leaving instead ended a town hall for its streaming attendees
-        // when we were its only presenter: the service closes the
-        // conversation once no non-hidden participant is left
-        // (conversationEnd subCode 5020, "This conversation has ended as
-        // there are no non-hidden participants in the incoming roster.",
-        // seen 2026-11-19).
-        let placing = runtime().block_on(async {
-            let mut slot = call_slot().lock().await;
-            match slot.preheat.as_mut() {
-                Some(p) if p.url == url && p.call.is_none() && p.cancel.is_some() => {
-                    p.joining = true;
-                    true
-                }
-                _ => false,
-            }
-        });
-        if placing {
-            tracing::info!("join meeting: waiting for the preheated call");
-            let qt = self.qt_thread();
-            let (j, t) = (join_url.clone(), title.clone());
-            runtime().spawn(async move {
-                let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-                loop {
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    let mut slot = call_slot().lock().await;
-                    let still = slot
-                        .preheat
-                        .as_ref()
-                        .is_some_and(|p| p.url == url && p.call.is_none() && p.cancel.is_some());
-                    if !still {
-                        break;
-                    }
-                    if tokio::time::Instant::now() >= deadline {
-                        // Too slow: withdraw it and join afresh.
-                        if let Some(p) = slot.preheat.take() {
-                            p.stop.notify_one();
-                            dispose_preheat(p);
-                        }
-                        break;
-                    }
-                }
-                let _ = qt
-                    .queue(move |this| this.join_meeting_from_prejoin(&j, &t, mic_on, with_audio));
-            });
+        if self.rust().prejoin_picking {
             return;
         }
-        // The preheated call, if it is still up (Teams leaves it after a
-        // minute) and for this meeting.
-        let preheated = runtime().block_on(async {
-            let mut slot = call_slot().lock().await;
-            match slot.preheat.take() {
-                Some(mut p) if p.url == url && p.call.is_some() => {
-                    p.stop.notify_one();
-                    p.call.take().map(|c| (c, p.breakout.take()))
-                }
-                Some(p) => {
-                    // Not up yet, or another meeting's: withdraw it and
-                    // join afresh.
-                    p.stop.notify_one();
-                    dispose_preheat(p);
-                    None
-                }
-                None => None,
-            }
+        // What the preheat is (still being placed, up, or not this
+        // meeting's) is read under the call slot's lock, off the Qt thread.
+        self.as_mut().rust_mut().prejoin_picking = true;
+        let url = join_url.to_string();
+        let qt = self.qt_thread();
+        let (j, t) = (join_url.clone(), title.clone());
+        runtime().spawn(async move {
+            let pick = pick_prejoin_preheat(&url).await;
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().rust_mut().prejoin_picking = false;
+                this.join_meeting_picked(&j, &t, mic_on, with_audio, pick);
+            });
         });
-        let Some((mut call, breakout)) = preheated else {
-            // No preheat to promote (Add this device, which Teams doesn't
-            // preheat): a fresh join, held from its start when it's
-            // without the computer's audio.
-            JOIN_WITHOUT_AUDIO.store(!with_audio, std::sync::atomic::Ordering::SeqCst);
-            self.join_meeting(join_url, title);
-            return;
+    }
+
+    /// Join now while the preheated call is still being placed: wait (up
+    /// to 15 s) for it, then Join now again.
+    fn wait_for_preheat(
+        self: Pin<&mut Self>,
+        join_url: &QString,
+        title: &QString,
+        mic_on: bool,
+        with_audio: bool,
+    ) {
+        tracing::info!("join meeting: waiting for the preheated call");
+        let qt = self.qt_thread();
+        let url = join_url.to_string();
+        let (j, t) = (join_url.clone(), title.clone());
+        runtime().spawn(async move {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                let mut slot = call_slot().lock().await;
+                let still = slot
+                    .preheat
+                    .as_ref()
+                    .is_some_and(|p| p.url == url && p.call.is_none() && p.cancel.is_some());
+                if !still {
+                    break;
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    // Too slow: withdraw it and join afresh.
+                    if let Some(p) = slot.preheat.take() {
+                        p.stop.notify_one();
+                        dispose_preheat(p);
+                    }
+                    break;
+                }
+            }
+            let _ =
+                qt.queue(move |this| this.join_meeting_from_prejoin(&j, &t, mic_on, with_audio));
+        });
+    }
+
+    /// Join now, once [`pick_prejoin_preheat`] has looked at the preheat.
+    fn join_meeting_picked(
+        mut self: Pin<&mut Self>,
+        join_url: &QString,
+        title: &QString,
+        mic_on: bool,
+        with_audio: bool,
+        pick: PrejoinPick,
+    ) {
+        let url = join_url.to_string();
+        let (mut call, breakout) = match pick {
+            PrejoinPick::Placing => {
+                self.wait_for_preheat(join_url, title, mic_on, with_audio);
+                return;
+            }
+            PrejoinPick::Preheated(call, breakout) => (call, breakout),
+            PrejoinPick::Fresh => {
+                // No preheat to promote (Add this device, which Teams
+                // doesn't preheat): a fresh join, held from its start when
+                // it's without the computer's audio.
+                JOIN_WITHOUT_AUDIO.store(!with_audio, std::sync::atomic::Ordering::SeqCst);
+                self.join_meeting(join_url, title);
+                return;
+            }
         };
         let Some(link) = outgoing::MeetingLink::parse(&url) else {
             return;
@@ -20003,10 +20286,11 @@ impl qobject::Backend {
         self.as_mut().set_call_held(held);
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let auth = answered_call_auth().await;
             let mut guard = call_slot().lock().await;
             let slot = &mut *guard;
             let result = match (slot.active.as_mut(), slot.outgoing.as_mut()) {
-                (Some(call), _) => match CallAuth::load().await {
+                (Some(call), _) => match auth_or_load(auth).await {
                     Ok(auth) => call.hold(&auth, held).await,
                     Err(e) => Err(e),
                 },
@@ -20496,9 +20780,10 @@ impl qobject::Backend {
         let target = teams_cli::identity::user_mri(&oid.to_string());
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let auth = answered_call_auth().await;
             let slot = call_slot().lock().await;
             let result = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                (Some(call), _) => match CallAuth::load().await {
+                (Some(call), _) => match auth_or_load(auth).await {
                     Ok(auth) => call.transfer(&auth, &target, None).await,
                     Err(e) => Err(e),
                 },
@@ -20599,6 +20884,7 @@ impl qobject::Backend {
         use teams_cli::calling::consult::{Action, Event};
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let auth = answered_call_auth().await;
             let mut slot = call_slot().lock().await;
             let (next, action) = slot.consult_state.step(Event::Transfer);
             if action != Action::SendTransfer {
@@ -20613,7 +20899,7 @@ impl qobject::Backend {
                 .and_then(|c| c.replace_link().map(str::to_string));
             tracing::info!(replaces = replaces.is_some(), "consult transfer");
             let result = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                (Some(call), _) => match CallAuth::load().await {
+                (Some(call), _) => match auth_or_load(auth).await {
                     Ok(auth) => call.transfer(&auth, &target, replaces.as_deref()).await,
                     Err(e) => Err(e),
                 },
@@ -20639,6 +20925,13 @@ impl qobject::Backend {
         let first_name = self.rust().call_peer.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // Who we are and the chat service's client (a token refresh,
+            // the config's keyring read) before the call slot is locked.
+            let my_mri = teams_cli::config::Config::load()
+                .ok()
+                .and_then(|c| c.self_mri())
+                .context("Not signed in");
+            let client = TeamsClient::new().await;
             let mut slot = call_slot().lock().await;
             let (next, action) = slot.consult_state.step(Event::Merge);
             if action != Action::SendMerge {
@@ -20666,14 +20959,10 @@ impl qobject::Backend {
                         .cloned()
                 });
             let result = async {
-                let my_mri = teams_cli::config::Config::load()
-                    .ok()
-                    .and_then(|c| c.self_mri())
-                    .context("Not signed in")?;
                 // Teams' getCallingConversationWith: the chat of everyone
                 // in both calls, which the merged call takes as its group.
-                let members = vec![my_mri, first_peer.clone(), target.mri.clone()];
-                let client = TeamsClient::new().await?;
+                let members = vec![my_mri?, first_peer.clone(), target.mri.clone()];
+                let client = client?;
                 let thread = api::create_group_chat(&client, &members, "").await?;
                 let consult = consult_call.as_ref().context("No consult call")?;
                 tracing::info!(silent = first_leg.is_some(), "merging the held person in");
@@ -20855,6 +21144,7 @@ impl qobject::Backend {
                     thread
                 };
                 let people = std::slice::from_ref(&mri);
+                let auth = answered_call_auth().await;
                 let mut guard = call_slot().lock().await;
                 let slot = &mut *guard;
                 if CALL_GENERATION.load(Ordering::SeqCst) != generation {
@@ -20862,7 +21152,7 @@ impl qobject::Backend {
                 }
                 match (slot.active.as_mut(), slot.outgoing.as_mut()) {
                     (Some(call), _) => {
-                        let auth = CallAuth::load().await?;
+                        let auth = auth_or_load(auth).await?;
                         call.invite_people(&auth, &thread, people).await?
                     }
                     (None, Some(call)) => call.invite_people(&thread, people).await?,
@@ -39739,5 +40029,99 @@ mod web_storage_tests {
             web_storage_dirs_in([Some("/d".into()), None], "ost-apps"),
             vec![std::path::PathBuf::from("/d/OST/QtWebEngine/ost-apps")]
         );
+    }
+}
+
+/// The call slot as the Qt thread sees it (review C-1/B2, TASK-0489).
+#[cfg(test)]
+mod call_slot_tests {
+    use super::*;
+
+    /// The Qt thread taking the call slot is caught and counted; any other
+    /// thread isn't.
+    #[test]
+    fn slot_locks_on_the_qt_thread_are_caught() {
+        let gui = std::thread::spawn(|| {
+            let _ = GUI_THREAD.set(std::thread::current().id());
+            let before = GUI_THREAD_SLOT_LOCKS.load(std::sync::atomic::Ordering::SeqCst);
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            rt.block_on(async {
+                let _slot = call_slot().lock().await;
+            });
+            GUI_THREAD_SLOT_LOCKS.load(std::sync::atomic::Ordering::SeqCst) - before
+        });
+        assert_eq!(gui.join().unwrap(), 1);
+        let before = GUI_THREAD_SLOT_LOCKS.load(std::sync::atomic::Ordering::SeqCst);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let _slot = call_slot().lock().await;
+        });
+        assert_eq!(
+            GUI_THREAD_SLOT_LOCKS.load(std::sync::atomic::Ordering::SeqCst),
+            before
+        );
+    }
+
+    /// Letting go of the slot publishes its calls' ids (none here).
+    #[test]
+    fn letting_go_publishes_the_ids() {
+        *last_call_ids().lock().unwrap() = CallIds {
+            answered: Some("stale".into()),
+            ..Default::default()
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let slot = call_slot().lock().await;
+            assert_eq!(CallIds::of(&slot), CallIds::default());
+        });
+        assert_eq!(*last_call_ids().lock().unwrap(), CallIds::default());
+    }
+
+    #[test]
+    fn placed_call_id_and_thread() {
+        assert_eq!(
+            CallIds::default().placed_id_thread(),
+            (String::new(), String::new())
+        );
+        let ids = CallIds {
+            placed: Some(("c1".into(), "19:m@thread.v2".into(), "p".into(), "e".into())),
+            ..Default::default()
+        };
+        assert_eq!(
+            ids.placed_id_thread(),
+            ("c1".into(), "19:m@thread.v2".into())
+        );
+    }
+
+    /// The Qt thread puts and takes the placing call's cancel without the
+    /// call slot.
+    #[test]
+    fn cancel_placing_is_apart_from_the_slot() {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        *cancel_placing() = Some(tx);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let _slot = rt.block_on(call_slot().lock());
+        let cancel = cancel_placing().take();
+        assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
+        assert!(rx.try_recv().is_ok());
+    }
+
+    #[test]
+    fn call_tag_is_read_once_from_the_event() {
+        assert_eq!(
+            event_call_tag(r#"{"callTag":"0f3a","callAgentPath":"call/end/"}"#).as_deref(),
+            Some("0f3a")
+        );
+        assert_eq!(event_call_tag(r#"{"callAgentPath":"call/end/"}"#), None);
+        assert_eq!(event_call_tag(r#"{"callTag":1}"#), None);
+        assert_eq!(event_call_tag("not json \"callTag\""), None);
     }
 }
