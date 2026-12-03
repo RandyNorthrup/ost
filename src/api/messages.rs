@@ -3248,7 +3248,8 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         text
     };
     // Which mention ids (`itemid`) are you, from properties.mentions.
-    let my_mentions = my_mention_ids(props, me);
+    let mentions = mentions_of(props);
+    let my_mentions = my_mention_ids(&mentions, me);
     let cards = if deleted { Vec::new() } else { cards };
     // What Immersive Reader reads: the raw message with each card's
     // placeholder replaced by the card as text (Teams' reader content).
@@ -3308,7 +3309,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         flow_text(&head)
     };
     let (edit_html, edit_media) = if mine && !deleted {
-        edit_form(&marked, &pic_tags, &mention_list(props))
+        edit_form(&marked, &pic_tags, &mention_list(&mentions))
     } else {
         (String::new(), Vec::new())
     };
@@ -3326,7 +3327,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         mention_kind: if deleted {
             String::new()
         } else {
-            mention_kind(!my_mentions.is_empty(), &mention_types(props), mine).to_string()
+            mention_kind(!my_mentions.is_empty(), &mention_types(&mentions), mine).to_string()
         },
         html: if deleted {
             String::new()
@@ -3529,16 +3530,19 @@ pub fn sanitize_html(html: &str) -> String {
     sanitize_html_marking(html, &[])
 }
 
+/// A message's `properties.mentions` (a JSON array, usually sent as a
+/// string), read once for the helpers below; null when it has none.
+fn mentions_of(props: Option<&serde_json::Value>) -> serde_json::Value {
+    match props.and_then(|p| p.get("mentions")) {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+        Some(v) => v.clone(),
+        None => serde_json::Value::Null,
+    }
+}
+
 /// The `itemid`s of a message's mentions that name `me`, from
-/// `properties.mentions` (a JSON array, usually sent as a string).
-fn my_mention_ids(props: Option<&serde_json::Value>, me: &str) -> Vec<String> {
-    let Some(raw) = props.and_then(|p| p.get("mentions")) else {
-        return Vec::new();
-    };
-    let list = match raw {
-        serde_json::Value::String(s) => serde_json::from_str(s).unwrap_or_default(),
-        v => v.clone(),
-    };
+/// its mentions (`mentions_of`).
+fn my_mention_ids(list: &serde_json::Value, me: &str) -> Vec<String> {
     list.as_array()
         .into_iter()
         .flatten()
@@ -3562,14 +3566,7 @@ fn my_mention_ids(props: Option<&serde_json::Value>, me: &str) -> Vec<String> {
 }
 
 /// The kinds of mention in a message (`mentionType`s), each once.
-fn mention_types(props: Option<&serde_json::Value>) -> Vec<String> {
-    let Some(raw) = props.and_then(|p| p.get("mentions")) else {
-        return Vec::new();
-    };
-    let list: serde_json::Value = match raw {
-        serde_json::Value::String(s) => serde_json::from_str(s).unwrap_or_default(),
-        v => v.clone(),
-    };
+fn mention_types(list: &serde_json::Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in list.as_array().into_iter().flatten() {
         if let Some(t) = m.get("mentionType").and_then(|t| t.as_str())
@@ -4322,14 +4319,7 @@ pub fn edit_form(
 }
 
 /// The message's mentions in order (`itemid`), as (mri, mentionType).
-fn mention_list(props: Option<&serde_json::Value>) -> Vec<(String, String)> {
-    let Some(raw) = props.and_then(|p| p.get("mentions")) else {
-        return Vec::new();
-    };
-    let list: serde_json::Value = match raw {
-        serde_json::Value::String(s) => serde_json::from_str(s).unwrap_or_default(),
-        v => v.clone(),
-    };
+fn mention_list(list: &serde_json::Value) -> Vec<(String, String)> {
     let mut out: Vec<(i64, String, String)> = list
         .as_array()
         .into_iter()
@@ -5764,6 +5754,15 @@ pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<C
 }
 
 pub async fn my_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<u64>> {
+    Ok(conversation_state(client, chat_id).await?.1)
+}
+
+/// A conversation's facts and your read position, from one read of it
+/// (the same reply carries both: a chat's open asks once, TASK-0457).
+pub async fn conversation_state(
+    client: &TeamsClient,
+    chat_id: &str,
+) -> Result<(ConversationFacts, Option<u64>)> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
@@ -5775,12 +5774,13 @@ pub async fn my_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Opti
         .json()
         .await
         .context("Conversation reply")?;
-    Ok(read_position(
+    let position = read_position(
         v.pointer("/properties/consumptionhorizon")
             .and_then(|h| h.as_str()),
         v.pointer("/properties/consumptionHorizonBookmark")
             .and_then(|h| h.as_str()),
-    ))
+    );
+    Ok((ConversationFacts::from_reply(&v), position))
 }
 
 /// Your read position: the consumption horizon, unless Mark as unread

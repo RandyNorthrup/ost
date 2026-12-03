@@ -263,11 +263,11 @@ Rectangle {
     // newest message is focused and its hover bar shown with the first
     // quick reaction focused. Returns the message's id ("" for none).
     function reactToLatest() {
-        if (!list.visible || !list.model || !list.model.findIndex) return ""
-        const i = list.model.findIndex(m => m.kind !== "call" && m.kind !== "event" && !m.deleted && !m.scheduled_at)
+        if (!list.visible) return ""
+        const i = root.listRows.findIndex(m => m.kind !== "call" && m.kind !== "event" && !m.deleted && !m.scheduled_at)
         if (i < 0) return ""
         list.positionViewAtIndex(i, ListView.Contain)
-        const id = list.model[i].id
+        const id = root.listRows[i].id
         forceBarId = id
         Qt.callLater(() => { const it = list.itemAtIndex(i); if (it && it.focusReactions) it.focusReactions() })
         return id
@@ -1057,7 +1057,7 @@ Rectangle {
     readonly property string watchKey: root.watchTarget && !root.inThisCall && !root.pane
         ? root.chatId + "|" + root.watchTarget.url : ""
     onWatchKeyChanged: watchTimer.restart()
-    Component.onCompleted: { if (!root.pane) watchTimer.restart(); loadWindowChat() }
+    Component.onCompleted: { if (!root.pane) watchTimer.restart(); loadWindowChat(); syncRows() }
     Timer {
         id: watchTimer; interval: 300
         onTriggered: if (!root.pane) root.watchKey
@@ -1092,7 +1092,7 @@ Rectangle {
     readonly property var cardKinds: ["application/vnd.microsoft.card.adaptive", "application/vnd.microsoft.card.hero", "application/vnd.microsoft.card.thumbnail",
         "application/vnd.microsoft.teams.card.list", "application/vnd.microsoft.teams.card.o365connector", "application/vnd.microsoft.card.fluidEmbedCard"]
     function jumpToMessage(id) {
-        const i = (list.model || []).findIndex(m => m.id === id)
+        const i = root.listRows.findIndex(m => m.id === id)
         if (i >= 0) list.positionViewAtIndex(i, ListView.Center)
     }
     function tonesForTest(id) { msgHost.reactionPicker.tonesForTest(id) }
@@ -1339,6 +1339,11 @@ Rectangle {
     // list's delegates made since its model last changed, and the first
     // frame after it, for the main conversation only.
     property bool perfTimed: false
+    // Showing the messages kept from the last visit while they load
+    // (backend.messagesCached for the main conversation).
+    property bool messagesStale: false
+    // A thread pane's replies (its "{N} replies" divider).
+    readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
     readonly property bool perfOn: perfTimed && backend.perfEnabled()
     property int perfDelegates: 0
     property double perfModelAt: 0
@@ -2571,15 +2576,93 @@ Rectangle {
     // when there's more than fits) or the newest.
     readonly property bool landOnLastRead: { const s = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}; const m = (((s.props || {}).userPersonalSettings || {}).messagingSettings || {}); return m.navigateToLastReadMessage !== false }
     property bool landing: false
-    ListView {
+    // An open lands once its messages are in (not the cached ones shown
+    // while they load: their "Last read" line is from the last visit).
+    function land() {
+        if (!root.landing || list.count === 0 || root.messagesStale) return
+        root.landing = false
+        if (!root.landOnLastRead) return
+        const i = root.listRows.findIndex(m => m.lastRead === true)
+        if (i >= 0) Qt.callLater(() => list.positionViewAtIndex(i, ListView.End))
+    }
+    onMessagesStaleChanged: land()
+    // The list's rows (newest first), as annotate() makes them, and the
+    // ListView's model kept in step with them by key (TASK-0457): an
+    // update inserts, removes and changes only the rows that changed, so
+    // the other messages' delegates (heavy) stay as they are. A new chat
+    // starts the model afresh.
+    readonly property var listRows: {
+        const t = root.perfOn ? Date.now() : 0
+        const out = root.annotate((root.threadsLayout ? root.threadStarters(root.messages) : root.messages).concat(root.scheduledItems))
+        if (root.perfOn) backend.perfMark("qml: annotate", Date.now() - t, out.length)
+        return out
+    }
+    onListRowsChanged: syncRows()
+    ListModel { id: rowModel }
+    // Each row's message by its key, changed in place (never reassigned
+    // but on a fresh start) so delegates read it without depending on it.
+    property var rowStore: ({})
+    property var rowKeys: []
+    property var rowJson: []
+    property string rowsChat: ""
+    function syncRows() {
+        const next = root.listRows
+        const t = root.perfOn ? Date.now() : 0
+        // Keys: a message's id (a repeated one numbered, so keys stay unique).
+        const seen = {}
+        const keys = next.map(m => { const k = String(m.id); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? k + "#" + seen[k] : k })
+        const json = next.map(m => JSON.stringify(m))
+        const wasAtNewest = list.count === 0 || list.atYEnd
+        let fresh = root.rowsChat !== root.chatId || root.rowKeys.length === 0 || next.length === 0
+        const oldKeys = root.rowKeys.slice(), oldJson = root.rowJson.slice()
+        if (!fresh) {
+            // Rows that went, then the ones left must be in the same order.
+            const want = {}
+            keys.forEach((k, i) => want[k] = i)
+            for (let i = oldKeys.length - 1; i >= 0; i--) if (want[oldKeys[i]] === undefined) { rowModel.remove(i); delete root.rowStore[oldKeys[i]]; oldKeys.splice(i, 1); oldJson.splice(i, 1) }
+            for (let i = 1; i < oldKeys.length && !fresh; i++) fresh = want[oldKeys[i]] < want[oldKeys[i - 1]]
+        }
+        let changed = 0, added = 0, ownAdded = false
+        if (fresh) {
+            rowModel.clear()
+            const store = {}
+            keys.forEach((k, i) => store[k] = next[i])
+            root.rowStore = store
+            rowModel.append(keys.map(k => ({ rowKey: k, rowRev: 0 })))
+            added = keys.length
+        } else {
+            for (let i = 0; i < next.length; i++) {
+                if (i < oldKeys.length && oldKeys[i] === keys[i]) {
+                    if (oldJson[i] === json[i]) continue
+                    root.rowStore[keys[i]] = next[i]
+                    rowModel.setProperty(i, "rowRev", rowModel.get(i).rowRev + 1)
+                    changed++
+                } else {
+                    root.rowStore[keys[i]] = next[i]
+                    rowModel.insert(i, { rowKey: keys[i], rowRev: 0 })
+                    oldKeys.splice(i, 0, keys[i]); oldJson.splice(i, 0, json[i])
+                    ownAdded = ownAdded || (i === 0 && next[i].mine === true)
+                    added++
+                }
+            }
+        }
+        root.rowKeys = keys
+        root.rowJson = json
+        root.rowsChat = root.chatId
+        // A new chat starts at its newest message; a new one keeps the
+        // view at the newest if it was there, and your own always shows.
+        if (fresh && list.keepId === "") list.positionViewAtBeginning()
+        else if (added > 0 && (wasAtNewest || ownAdded) && list.keepId === "") list.positionViewAtBeginning()
+        if (root.perfOn) {
+            backend.perfMark(fresh ? "qml: rows set afresh" : "qml: rows updated (changed)", Date.now() - t, fresh ? added : changed)
+            root.perfDelegates = 0
+            root.perfModelAt = Date.now()
+        }
+        list.rowsSynced()
+    }
         id: list
         visible: root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
-        onCountChanged: if (root.landing && count > 0) {
-            root.landing = false
-            if (!root.landOnLastRead) return
-            const i = model.findIndex(m => m.lastRead === true)
-            if (i >= 0) Qt.callLater(() => list.positionViewAtIndex(i, ListView.End))
-        }
+        onCountChanged: root.land()
         // Read-only (a lobby's view): the messages start at the top, as
         // Teams' waiting-side Lobby pane lists them. A chat request's
         // preview ends over its Block / Accept bar.
@@ -2629,16 +2712,10 @@ Rectangle {
                 }
             }
         }
-        model: {
-            const t = root.perfOn ? Date.now() : 0
-            const out = root.annotate((root.threadsLayout ? root.threadStarters(root.messages) : root.messages).concat(root.scheduledItems))
-            if (root.perfOn) {
-                backend.perfMark("qml: annotate", Date.now() - t, out.length)
-                root.perfDelegates = 0
-                root.perfModelAt = Date.now()
-            }
-            return out
-        }
+        model: rowModel
+        // (No current item to follow: an update keeps the view where it is.)
+        currentIndex: -1
+        highlightFollowsCurrentItem: false
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         // Scrolling up to the oldest messages loads the page before them (as
@@ -2649,24 +2726,29 @@ Rectangle {
         onContentYChanged: {
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && backend.messagesHasOlder && !backend.messagesLoadingOlder && keepId === "") {
-                const m = model[i]
+                const m = root.listRows[i]
                 const item = itemAtIndex(i)
                 if (m && item) { keepId = m.id; keepOffset = item.y - contentY }
                 backend.loadOlderMessages()
             }
         }
-        onModelChanged: if (keepId !== "") Qt.callLater(() => {
-            const i = model.findIndex(m => m.id === keepId)
+        function rowsSynced() { if (keepId !== "") Qt.callLater(() => {
+            const i = root.listRows.findIndex(m => m.id === keepId)
             if (i >= 0) {
                 positionViewAtIndex(i, ListView.Beginning)
                 const item = itemAtIndex(i)
                 if (item) contentY = item.y - keepOffset
             }
             keepId = ""
-        })
+        }) }
         delegate: Item {
             id: msg
-            required property var modelData
+            // The row's message (root.rowStore[rowKey]), read again only
+            // when that row changes (rowRev): an update leaves the other
+            // rows' delegates as they are.
+            required property string rowKey
+            required property int rowRev
+            readonly property var modelData: { rowRev; return root.rowStore[rowKey] || ({}) }
             Component.onCompleted: if (root.perfOn) root.perfDelegates++
             // The list grows upward, so the message above is created later
             // and would paint over this one's hover bar (which sits on the
@@ -2721,7 +2803,7 @@ Rectangle {
             // A thread pane's "{N} replies" divider under its first message
             // (Teams: a 28 tall item, the 12 px label 12 down).
             readonly property real repliesDivH: root.threadPane && root.threadRepliesDivider && modelData.id === root.threadRoot && repliesCount > 0 ? 28 : 0
-            readonly property int repliesCount: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
+            readonly property int repliesCount: root.threadReplies
             // A reply also sent to the channel: "Replied in thread: {first
             // message}" in the channel, "Also sent to channel" in the thread.
             readonly property bool scheduledMsg: !!modelData.scheduled_at
@@ -3628,6 +3710,9 @@ Rectangle {
                                 source: pic.fun ? "" : (pic.modelData.local_path || "")
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
+                                // Decoded no larger than it can show (the
+                                // widest bubble, 900), not at full size.
+                                sourceSize.width: Math.ceil(Math.min(pic.w0, 900) * Screen.devicePixelRatio)
                             }
                             AnimatedImage {
                                 id: funImage
@@ -4628,7 +4713,7 @@ Rectangle {
         if (root.messages.length === 0) return
         if (root.postsLayout) { if (channelPosts.showPost(seekId)) { seekId = ""; return } }
         else {
-            const i = (list.model || []).findIndex(m => m.id === seekId)
+            const i = root.listRows.findIndex(m => m.id === seekId)
             if (i >= 0) { list.positionViewAtIndex(i, ListView.Center); seekId = ""; return }
         }
         if (backend.messagesHasOlder && seekTries < 40) {
