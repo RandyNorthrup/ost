@@ -1,6 +1,7 @@
 // Where the message hover bar goes (desktop/qml/hover_bar.js, TASK-0475),
 // with Node's own test runner: `node --test desktop/tests/`. The cases are
-// what Teams desktop showed on 2026-12-03 (ost-test1's chat with OST Test 3).
+// what Teams desktop showed on 2026-12-03 (ost-test1's chat with OST Test
+// 3, on winpc: testpc1 and testpc2 were in another agent's meeting test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -28,10 +29,16 @@ test("your short message's bar still ends with the bubble (room on its left)", (
     assert.equal(barX(920, 40, BAR, 1000), 960 - BAR);
 });
 
-test("a short incoming message's bar starts at the bubble, not under the sidebar", () => {
-    // The reported bug: right-aligned it would start at 64 + 40 - BAR < 0.
+test("a short incoming message's bar starts at the list's edge, not under the sidebar", () => {
+    // The reported bug: end-aligned it would start at 64 + 40 - BAR < 0.
+    // Teams shifts it to start exactly at the list's start (its "ok" from
+    // OST Test 3: bar at the chat pane's left border, full width and in a
+    // half-screen window).
     assert.ok(64 + 40 - BAR < 0);
-    assert.equal(barX(64, 40, BAR, 1000), 64);
+    assert.equal(barX(64, 40, BAR, 1000), 0);
+    // Just narrow enough to fit: unchanged.
+    assert.equal(barX(64, BAR - 64, BAR, 1000), 0);
+    assert.equal(barX(64, BAR - 60, BAR, 1000), 4);
 });
 
 test("the bar never leaves the list on either side", () => {
@@ -51,9 +58,8 @@ test("a narrow list keeps the bar's start (reactions) in view", () => {
     assert.equal(barX(0, 180, BAR, 200), 0);
 });
 
-test("a message starting near the list's end shifts back inside", () => {
-    // Start-aligned would run past the list's end: kept inside instead.
-    assert.equal(barX(200, 30, BAR, 400), 400 - BAR);
+test("a message running past the list's end keeps the bar inside", () => {
+    assert.equal(barX(200, 300, BAR, 400), 400 - BAR);
 });
 
 test("channel posts and replies (anchor at 0) stay inside their card", () => {

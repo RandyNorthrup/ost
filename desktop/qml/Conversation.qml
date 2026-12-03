@@ -4109,7 +4109,8 @@ Rectangle {
                 visible: can && (msgHover.hovered || actions.hovered || ((msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
                 z: 5
                 y: bubble.y - height
-                // On the bubble's end edge, kept inside the list (TASK-0475).
+                // On the bubble's end edge, shifted back inside the list
+                // when it would cross its start (TASK-0475).
                 x: HoverPlace.barX(bubble.x, bubble.width, width, msg.width)
             }
             // The delivery option's badge: a 16 px red icon 4 from the bubble,
