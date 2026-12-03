@@ -1522,14 +1522,22 @@ const SITE_LOGO_KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 
 
 /// Where a site's logo is cached (`sitelogos` in OST's cache).
 fn site_logo_file(web: &str) -> Result<PathBuf> {
-    let name: String = web
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
     Ok(super::disk_cache::base()
         .context("No cache folder")?
         .join("sitelogos")
-        .join(format!("{name}.img")))
+        .join(site_logo_name(web)))
+}
+
+/// A site logo's file name: the address made safe, and a hash of the
+/// address itself (sites whose addresses differ only in punctuation, such
+/// as `team-a` and `team_a`, get files of their own).
+fn site_logo_name(web: &str) -> String {
+    let name: String = web
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .take(120)
+        .collect();
+    format!("{name}-{}.img", super::disk_cache::tag(web))
 }
 
 /// Open in app: a copy of the file in OST's cache (replaced each time), for
@@ -1948,6 +1956,17 @@ mod paging_tests {
         let all = all_pages(first, GRAPH_V1, MAX_PAGES, |p| pages.get(p)).await;
         assert_eq!(all.len(), 200);
         assert_eq!(pages.asked.borrow().len(), 1);
+    }
+
+    #[test]
+    fn site_logos_are_cached_per_site() {
+        let a = site_logo_name("https://x.sharepoint.com/sites/team-a");
+        let b = site_logo_name("https://x.sharepoint.com/sites/team_a");
+        assert_ne!(a, b);
+        assert!(a.starts_with("https___x_sharepoint_com_sites_team_a-"));
+        assert_eq!(a, site_logo_name("https://x.sharepoint.com/sites/team-a"));
+        // A long address still makes a short enough file name.
+        assert!(site_logo_name(&"https://x/".repeat(100)).len() < 140);
     }
 
     #[test]
