@@ -76,13 +76,28 @@ fn file_name(key: &str) -> String {
     format!("{h:016x}.json")
 }
 
-/// The stored form of a timeline: its newest messages, without what only
-/// held for the visit that loaded them (the "Last read" line, Undo).
+/// What is kept of `key`'s timeline: its newest `KEEP_MESSAGES` messages,
+/// a post thread's post among them even when it is older (the thread's
+/// view is drawn from its post).
+pub fn kept_part(key: &str, timeline: &[MessageView]) -> Vec<MessageView> {
+    let mut from = timeline.len().saturating_sub(KEEP_MESSAGES);
+    let mut out = Vec::new();
+    if let Some((_, root)) = key.split_once(";messageid=")
+        && let Some(post) = timeline[..from].iter().find(|m| m.id == root)
+    {
+        out.push(post.clone());
+        from += 1;
+    }
+    out.extend_from_slice(&timeline[from..]);
+    out
+}
+
+/// The stored form of a timeline: what is kept of it (`kept_part`),
+/// without what only held for the visit that loaded them (the "Last read"
+/// line, Undo).
 fn stored(key: &str, owner: &str, timeline: &[MessageView]) -> Stored {
-    let from = timeline.len().saturating_sub(KEEP_MESSAGES);
-    let messages = timeline[from..]
-        .iter()
-        .cloned()
+    let messages = kept_part(key, timeline)
+        .into_iter()
         .map(|mut m| {
             m.first_unread = false;
             m.undoable = false;
@@ -261,6 +276,25 @@ mod tests {
         save_at(&d, generation(), "k", "me", &[msg("1")]);
         assert!(load_in(&d, "k", "me").is_some());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_long_threads_post_is_kept_with_its_newest_replies() {
+        let key = "19:c@thread.tacv2;messageid=0";
+        let thread: Vec<_> = (0..150).map(|i| msg(&i.to_string())).collect();
+        let kept = kept_part(key, &thread);
+        assert_eq!(kept.len(), KEEP_MESSAGES);
+        assert_eq!(kept[0].id, "0");
+        assert_eq!(kept[1].id, "51");
+        assert_eq!(kept.last().unwrap().id, "149");
+        // Kept again (the write after keep_on_disk's): the same.
+        let again = kept_part(key, &kept);
+        assert_eq!(
+            again.iter().map(|m| &m.id).collect::<Vec<_>>(),
+            kept.iter().map(|m| &m.id).collect::<Vec<_>>()
+        );
+        // A chat keeps only its newest.
+        assert_eq!(kept_part("19:a@thread.v2", &thread)[0].id, "50");
     }
 
     #[test]
