@@ -100,7 +100,7 @@ Lower is better for every metric.
 | `download_mb` | 45 MB (45 MB) n=1 | 274 MB (274 MB) n=1 | – | OST | −229 MB (−83%) |
 | `first_frame` | 20.61 s (22.50 s) n=5 | – | – | – | – |
 | `qml_ready` | 19.67 s (21.42 s) n=5 | – | – | – | – |
-| `scrollback_all` | – | 2.33 s (2.35 s) n=5 † | 2.28 s (2.78 s) n=5 † | Teams web | – |
+| `scrollback_all` | 696 ms (696 ms) n=1 † | 2.33 s (2.35 s) n=5 † | 2.28 s (2.78 s) n=5 † | OST | −1.58 s (−69%) |
 
 How to read it:
 - Each cell is the median, then the p90 in brackets, then the number of runs. Lower is better.
@@ -119,7 +119,7 @@ Environment:
 | Driven by | `tools/perf/ost_bench.py` (PerfTest.qml) | `tools/perf/teams_desktop.sh` + `teams_cdp.mjs` (WebView2 DevTools) | `tools/perf/teams_web.sh` + `teams_cdp.mjs` |
 
 Not measured, or measured differently:
-- **`scrollback_200`:** no ost-test1 chat has 200 messages. The 1:1 with OST Test 2 had its history removed in November and holds 55. Teams' `scrollback_all` times scrolling back to that chat's first message. OST loads all 55 with the chat (its first page is 200 messages), so its scroll back costs no request. The OST harness now logs `scrollback_all` too, but the baseline build predates that.
+- **`scrollback_200`:** no ost-test1 chat has 200 messages. The 1:1 with OST Test 2 had its history removed in November and holds 55. Teams' `scrollback_all` times scrolling back to that chat's first message. OST loads all 55 with the chat (its first page is 200 messages), so its scroll back costs no request: one run took 0.70 s, at load 18.
 - **`switch_teams`:** both clients show channels inside Chat in this tenant (the unified view). Teams' number times Calendar → Chat until the "Teams and channels" section is laid out. OST's harness measures the Teams app only in the separate-view layout, so it logged "n/a unified".
 - **`receive_latency`:** OST only, and loaded (load 13.9). Teams' side wasn't measured.
 - **`call_cpu_pct`:**
@@ -151,6 +151,7 @@ Rerun with `tools/perf/README.md`'s commands once they merge.
 - **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
 - **Send to delivered.** OST takes 623 ms, against Teams desktop's 1.07 s and Teams web's 2.66 s. OST shows the message as delivered once the POST returns its server id. Teams waits for its own pipeline to confirm.
 - **Calendar week.** OST takes 171 ms, against Teams web's 258 ms and Teams desktop's 370 ms. OST preloads the week at sign-in, so switching to Calendar only draws it. Teams' Calendar is outlook.office.com in an iframe.
+- **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
 - **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 174 MB installed, without the distribution's Qt. Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage (277 MB) is about the size of Teams' download.
 
 ## Where OST loses and why
