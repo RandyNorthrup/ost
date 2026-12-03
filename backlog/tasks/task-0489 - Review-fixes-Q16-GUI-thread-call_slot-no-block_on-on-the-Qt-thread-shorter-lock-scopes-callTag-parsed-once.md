@@ -3,11 +3,11 @@ id: TASK-0489
 title: >-
   Review fixes Q16: GUI-thread call_slot (no block_on on the Qt thread), shorter
   lock scopes, callTag parsed once
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T11:50:00Z'
-updated_date: '2026-12-03T13:48:00Z'
+updated_date: '2026-12-03T14:05:00Z'
 labels:
   - perf
   - calling
@@ -23,11 +23,11 @@ Review findings perf B2 and L4 (C-1) plus Q5's leftover. B2: the GUI thread took
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 No GUI-thread code path takes call_slot(): call ids, thread and preheat/ringing facts the QML needs are mirrored on BackendRust via qt.queue
-- [ ] #2 Taking call_slot() on the Qt thread logs a warning (harness check), with a unit test
-- [ ] #3 Lock scopes no longer await work that doesn't need the call (CallAuth::load, TeamsClient::new, chat creation, consult/kept hang-ups); the rest is listed in a follow-up task
-- [ ] #4 on_call_event parses callTag once
-- [ ] #5 Live 1:1 call and test meeting on linuxlt: share start/stop, hold/resume, roster, lobby, other-device banner; GUI stall measured before/after
+- [x] #1 No GUI-thread code path takes call_slot(): call ids, thread and preheat/ringing facts the QML needs are mirrored on BackendRust via qt.queue
+- [x] #2 Taking call_slot() on the Qt thread logs a warning (harness check), with a unit test
+- [x] #3 Lock scopes no longer await work that doesn't need the call (CallAuth::load, TeamsClient::new, chat creation, consult/kept hang-ups); the rest is listed in a follow-up task
+- [x] #4 on_call_event parses callTag once
+- [x] #5 Live 1:1 call and test meeting on linuxlt: share start/stop, hold/resume, roster, lobby, other-device banner; GUI stall measured before/after
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -54,4 +54,37 @@ Review findings perf B2 and L4 (C-1) plus Q5's leftover. B2: the GUI thread took
   - Qt thread slot locks (after): 0 in every run (slot_locks_on_gui=0; no "Qt thread took the call slot" line).
   - GUI stalls during calls (queue-latency sampler, 10 ms): before and after are within noise on this machine (100% CPU from other agents' runs; e.g. 1:1 hold call max 159-319 ms after vs 528 ms-2.5 s before, meetings 0.5-6 s spikes in both at window creation). The 11 sites only stall when the Qt thread hits the lock while a request holds it, which these runs rarely line up; the structural guarantee is the zero count.
   - A stray click: while picking a window in the share picker for the before run, another agent's (q17, test2) window came forward and the click landed on its chat list (Drafts). Later clicks went through a KWin keep-above + window-under-pointer check.
+
+- Codex review on 6e70db4c (3 findings, fixed in 3d432b19): the window-close cancel_prejoin now respects a pending preheat pick; hang_up takes the placing call's cancel when Leave is pressed (a call placed while it waits keeps its own; a finished placement falls through to hanging up); seed_roster publishes the joining call's ids before its roster, so content already shared builds its frame from the new call.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The Qt thread no longer waits on the global call_slot() lock (review perf B2), lock scopes stop holding it while they load auth (part of L4), and on_call_event parses callTag once (Q5 leftover).
+
+Changes (desktop/src/backend.rs, content_share.rs, other_device.rs):
+- CallSlotLock wraps the slot. lock() (#[track_caller]) warns and counts when it is taken on the Qt thread. The guard's Drop publishes a CallIds snapshot (the placed call's id/thread/participant/endpoint, the answered id, the held main id, the ringing group chat) to BackendRust.call_ids through qt.queue, only when it changed.
+- All 11 GUI-thread block_on(call_slot().lock()) sites are gone:
+  - the banner's own_calls, current_call_id, the board frame URL and PowerPoint Live's config read the mirror;
+  - accept_call decides the group branch from it;
+  - cancel_placing has its own std mutex;
+  - Join now / Preview as attendee pick the preheat in a task and continue on the Qt thread (with a prejoin_picking guard).
+- L4 within these files: an answered call's CallAuth (and any token refresh) is loaded before the lock for hold, park, transfer, consult transfer, invite and renegotiation answers; the merge's config and TeamsClient are loaded before the lock too.
+- The remaining network awaits under the lock are methods of OutgoingCall/ActiveCall in outgoing.rs/incoming.rs, which TASK-0478/0480 own. They are left to TASK-0490 (a prepare/send split plus a per-call operation queue).
+- event_call_tag: callTag is parsed once in on_call_event (and in own_server_mute).
+- Harness: OST_GUI_STALL_WATCH=1 logs the Qt thread's queue latency (stalls over 50 ms, 10 s summaries, slot locks taken on the GUI thread).
+
+Tests:
+- call_slot_tests: a GUI-thread lock is counted (and others aren't); letting go publishes the ids; the placed call's id/thread; cancel_placing is independent of the slot; event_call_tag. CI's cargo test -p ost-desktop passed.
+- Live on linuxlt (after vs. a main build with the same stall logger):
+  - 1:1 call: share start/stop x2, hold/resume, tones.
+  - Test meeting: lobby wait, lobby poll and admit, Mute all / lower hands / lock / roles, preheated Join now (both paths).
+  - Other-device banner.
+  - The Qt thread took the slot 0 times in every after-run.
+  - GUI stall numbers were within noise on a machine at 100% CPU from other agents.
+
+Risks / follow-ups:
+- TASK-0490 (L4 remainder).
+- Sharing after hold/resume still ends a 1:1 call (OfferContentTypeNotConsistent, TASK-0480, same on main).
+<!-- SECTION:FINAL_SUMMARY:END -->
