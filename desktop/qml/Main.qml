@@ -13437,6 +13437,16 @@ Window {
         }
     }
 
+    // --hangup-after=<s> (with a call test that stays, e.g. --remote-hangup
+    // or --hold-test): leave the call <s> seconds after it connects, then
+    // quit. CALL lines.
+    Timer {
+        readonly property int after: parseInt((Qt.application.arguments.find(a => a.startsWith("--hangup-after=")) || "--hangup-after=0").slice(15)) || 0
+        running: after > 0 && backend.callState === "connected"
+        interval: after * 1000
+        onTriggered: { console.warn("CALL leaving after", after, "s; sharing", backend.callSharing, "can share", backend.callCanShare); backend.hangUp(); quitTimer.start() }
+    }
+
     // --hold-test: in a call, hold and resume, send dial-pad tones, and
     // capture when the other side holds; stays until they hang up.
     Connections {

@@ -13,7 +13,8 @@ run says so and isn't counted as passed.
 | Windows 11 Teams desktop sharing, OST controlling (the primary case) | **Pass**, behaviour and latency match Teams desktop as the controller; OST is better on three points (drag release, sideways scroll, no NUL characters) |
 | OST sharing (Linux, KDE Plasma Wayland), Teams and OST controlling | **Pass** with two rows not runnable here (more than one monitor, X11); OST releases held keys on take back, which Teams on Windows doesn't |
 | Security rows | Pass (live where it can be forged, unit and CI tests where it can't) |
-| 1:1 call, lobby, Windows 10, X11, room remote | See the rows: not all could run |
+| 1:1 call with Teams desktop (W17, O9) | Audio and screen sharing **pass** both ways (after the TASK-0478 fix); give/take control **not available**: Teams turns Give control off and offers no Request control, because OST turns down the call's data line (TASK-0503) |
+| Lobby, Windows 10, X11, room remote | See the rows: not all could run |
 
 ## Environments
 
@@ -77,7 +78,7 @@ were run with Teams desktop on testpc1 as the controller (column "Teams").
 | W15a | The share ends mid-control | **Pass**: OST ends control at once (TerminateNoAck, Take control gone) | — | w15-ends.log |
 | W15b | The Windows sharer leaves the meeting mid-control | **Pass**: control ends, Take control gone | — | w15-ends.log |
 | W16 | Hand-over: the Teams controller has control, OST requests, the Windows user gives | **Pass**: OST controls; the Teams controller's button returns to Take control | — | w16-handover.log |
-| W17 | 1:1 call (OST calls Teams desktop on testpc2) | **Not certified**: the call connected without audio (DTLS handshake timed out after ICE connected) and Share was unavailable, so remote control in 1:1 calls couldn't be tried | — | w17-1to1.log |
+| W17 | 1:1 call (OST calls Teams desktop on testpc2): the Windows user shares, OST controls | First run: the call connected without audio (DTLS timed out), no Share, and Leave failed. **Cause found and fixed (TASK-0478)**: Teams desktop sends an early media answer as soon as it rings; OST took it as the answer after 20 s, ran DTLS against a Teams that does none before its user accepts, and had none of the call's links (leg, end, renegotiation). Re-run 2026-12-03 on the fix (OST Test 3 on linuxlt and under WSL on testpc1, Teams accepting 28 s after it rings): audio, Leave ends the call. Teams shared its screen (Generic Non-PnP Monitor) and OST showed it. **Control: not available in a 1:1 call**: Teams' presenter toolbar has Give control disabled (UI Automation: IsEnabled false). Teams' re-offers carry a data line (`m=x-data`, rtp sctp) that remote control runs over; OST turns it down in 1:1 calls (in meetings the media processor's data channel carries it). TASK-0503 | Teams to Teams: not compared (one Teams per PC here) | w17-1to1.log, w17-1to1-fixed.log, w17-1to1-share-control.txt |
 | W18 | Lobby | **Pass** on a fresh session: OST, the organizer, showed "Waiting in the lobby / OST Test 2 [Deny] [Admit]", admitted, and the admitted user then shared and was controlled (O rows). Earlier in the run OST missed a lobby entry after an hour in the meeting: its Trouter session had rotated and the call's events went to the old address (fixed, B13) | — | — |
 | W19 | Request alerts while Teams shares a whole screen | Teams showed no request alert for either controller (its presenting status suppresses it): control there was given from the toolbar | the same | — |
 | W20 | Windows 10 (winpc) | Not run: winpc is extra coverage only and Windows 11 passed | — | — |
@@ -102,6 +103,7 @@ now fully available to tests; no other person's work was on it.
 | O5b | More than one monitor on the OST sharer | **Not run**: linuxlt has one monitor. KDE's "Share virtual screen" makes a screen inside a window, which the RemoteDesktop session doesn't target (see Known limits) | — |
 | O6 | X11 | **Not run**: no X11 session with a RemoteDesktop portal was available (linuxlt runs Plasma on Wayland; the test PCs' WSLg has no portal backend). OST's injector only uses the portal, so on X11 it works where the desktop's portal offers RemoteDesktop (GNOME and KDE do on X11) | — |
 | O7 | OST sharing a **window** | As designed: a window share answers AvailableNack SharerControlDisabled (no Take control for viewers), since Wayland gives no window position | spec |
+| O9 | 1:1 call: OST shares, Teams desktop (testpc2) views and controls | Share **passes**: OST shared Laptop screen (KDE portal) and Teams showed it. **Control not available**: Teams' view of the shared screen has only Zoom out / Zoom in, no Request control, for the same reason as W17 (TASK-0503) | w17-1to1-share-control.txt |
 | O8 | Wheel on the KDE sharer | **Fixed (B3)**. Before: three notches from either controller scrolled one line (a real wheel: twelve). KDE's portal measured directly: `NotifyPointerAxis(dy = -10)` three times scrolls twelve lines down, exactly a real wheel's three clicks; `NotifyPointerAxisDiscrete` moves a fraction of a line. OST now plays a notch on KDE as `dy = -10` (`inject::KDE_WHEEL_CLICK`). End to end on the final build: three notches up from the OST controller arrived as three wheel events and scrolled twelve lines, as three clicks of a real wheel do | o8-wheel.txt |
 
 ### S. Security
@@ -147,9 +149,10 @@ Each is fixed in this branch and covered by a test where it can be.
 - **OST as the sharer asks the desktop's RemoteDesktop permission for every grant** (after a take back, a hand-over or a new controller): the injector session ends with control, by design (TASK-0460). Teams on Windows doesn't ask.
 - **OST as the sharer controls the screen the RemoteDesktop dialog gives it**: on KDE that is the session's screen; with more than one monitor (or KDE's "virtual screen" share) the shared screen and the controlled one can differ. Only a screen can be controlled; a window share answers AvailableNack SharerControlDisabled (Wayland gives no window position).
 - **Teams shows no request alert while it shares a whole screen** (its Presenting status): give control from its toolbar there.
-- **1:1 calls**: not certified (TASK-0478: the call to Teams desktop on the LAN had no media).
+- **1:1 calls**: audio and sharing work with Teams desktop (TASK-0478 fixed the call that had no media when Teams was answered after 20 s); give and take control don't: Teams needs the call's data line, which OST turns down in 1:1 calls (TASK-0503).
+- **A hold in a 1:1 call** moves it to Teams' music mixer for good; sharing after it ended the call (TASK-0480, fixed: our re-offers keep the mixer's content type), and the shared screen still doesn't reach the other side then (TASK-0504). Evidence: b-hold-then-share.txt.
 - **Letters as keysyms on the Linux sharer (B14)** came from the code review after the live runs; the O rows above ran with letters by position on a US layout. A live re-run needed linuxlt, which another agent was using for a camera test by then, so it wasn't repeated. The portal call (`NotifyKeyboardKeysym`) is the one KDE and GNOME document for this.
-- **A second call ringing out during a meeting** replaced the meeting window with "Call ended" (the meeting went on unseen): TASK-0481. It isn't remote control, but it takes the Take control button away until OST restarts.
+- **A second call ringing out during a meeting** replaced the meeting window with "Call ended" (the meeting went on unseen): fixed in TASK-0481 (a call, placed call or meeting counts as busy; the second call isn't shown and its end is its own; Activity gets the missed call). Teams desktop also rings it with a toast meanwhile (call waiting), which OST doesn't yet: TASK-0502.
 - **A Trouter reconnect forced by the network** (not the hourly rotation) during a call still moves the session to a new address; Teams desktop re-registers its call callbacks then, OST doesn't yet.
 
 ## Automated coverage

@@ -1633,6 +1633,11 @@ pub struct WebRtcAudioSession {
     local_sdp: std::sync::Mutex<(String, u64)>,
     /// The other side put the call on hold.
     held_by_peer: AtomicBool,
+    /// The content type of the call's last SDP offer (ours start as
+    /// [`signaling::OFFER_CONTENT_TYPE`]; a hold's music mixer offers
+    /// `application/sdp-ngc-0.5`): our re-offers use it, or the call
+    /// controller ends the call (OfferContentTypeNotConsistent, TASK-0480).
+    offer_content_type: std::sync::Mutex<String>,
     /// A new session took over the call (the media moved): ending this one
     /// leaves the call's echo canceller and send estimate to it.
     superseded: AtomicBool,
@@ -1861,6 +1866,26 @@ impl WebRtcAudioSession {
             .as_ref()
             .map(|v| v.screen_control(c))
             .is_some()
+    }
+
+    /// The content type our re-offers carry: the one the call's offers
+    /// last used.
+    pub fn offer_content_type(&self) -> String {
+        self.offer_content_type
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// An offer in this call used `content_type`: ours follow it.
+    pub fn set_offer_content_type(&self, content_type: &str) {
+        let t = content_type.trim();
+        if !t.is_empty() {
+            *self
+                .offer_content_type
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = t.to_string();
+        }
     }
 
     /// Whether the other side holds us, from an offer this session didn't
@@ -2783,6 +2808,9 @@ impl WebRtcAudioSession {
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
             held_by_peer: AtomicBool::new(false),
+            offer_content_type: std::sync::Mutex::new(
+                super::signaling::OFFER_CONTENT_TYPE.to_string(),
+            ),
             superseded: AtomicBool::new(false),
             e2ee: AtomicBool::new(false),
             security_numbers,
@@ -2882,6 +2910,8 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut rr_logged = std::time::Instant::now() - Duration::from_secs(10);
     let mut bwe_logged = std::time::Instant::now() - Duration::from_secs(10);
     let mut announced = std::collections::HashSet::<SocketAddr>::new();
+    let mut dtls_seen = false;
+    let mut unsigned_logged = 0u8;
     // Video streams seen, and streams nothing took, noted once each
     // (diagnostics).
     let mut noted = std::collections::HashSet::<(u32, u8)>::new();
@@ -2913,15 +2943,24 @@ async fn recv_loop(ctx: RecvCtx) {
                 // Either their check reached us or ours was answered: this
                 // address works.
                 // Every working address is reported once (ICE picks the best).
-                if ((signed && ice::check_is_from(data, &ctx.remote_ufrag))
-                    || ctx.pending.answered(data, &ctx.remote_pwd))
+                let theirs = signed && ice::check_is_from(data, &ctx.remote_ufrag);
+                if ice::is_stun_request(data) && !signed && unsigned_logged < 3 {
+                    unsigned_logged += 1;
+                    tracing::info!(%from, len, "ICE: a check we didn't answer (not signed with our password)");
+                }
+                if (theirs || ctx.pending.answered(data, &ctx.remote_pwd))
                     && announced.len() < 8
                     && announced.insert(from)
                 {
+                    tracing::info!(%from, their_check = theirs, "ICE: a path answered");
                     let _ = ctx.peer_tx.try_send(from);
                 }
             }
             20..=63 => {
+                if !dtls_seen {
+                    dtls_seen = true;
+                    tracing::info!(%from, len, "first DTLS datagram from the peer");
+                }
                 // Full: dropped (DTLS retransmits); gone: the session ended.
                 let _ = ctx.dtls_tx.try_send(data.to_vec());
             }
@@ -3514,12 +3553,17 @@ struct DtlsIo {
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     /// How long a read waits for a datagram.
     wait: Duration,
+    /// Datagrams read and written so far (a handshake that times out says
+    /// whether anything came from the peer at all).
+    reads: u32,
+    writes: u32,
 }
 
 impl std::io::Read for DtlsIo {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self.rx.recv_timeout(self.wait) {
             Ok(pkt) => {
+                self.reads = self.reads.saturating_add(1);
                 let n = pkt.len().min(buf.len());
                 buf[..n].copy_from_slice(&pkt[..n]);
                 Ok(n)
@@ -3541,6 +3585,7 @@ impl std::io::Write for DtlsIo {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         // Non-blocking send on the shared tokio socket; a full buffer drops
         // the datagram and DTLS retransmits.
+        self.writes = self.writes.saturating_add(1);
         match self.socket.try_send_to(buf, self.peer) {
             Ok(n) => Ok(n),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(buf.len()),
@@ -3582,7 +3627,10 @@ fn dtls_handshake(
         peer,
         rx,
         wait: Duration::from_millis(200),
+        reads: 0,
+        writes: 0,
     };
+    tracing::info!(client, %peer, "DTLS handshake starting");
     let deadline = std::time::Instant::now() + DTLS_TIMEOUT;
     let mut attempt = if client {
         ssl.connect(io)
@@ -3594,7 +3642,13 @@ fn dtls_handshake(
             Ok(s) => break s,
             Err(HandshakeError::WouldBlock(mid)) => {
                 if std::time::Instant::now() > deadline {
-                    bail!("DTLS handshake timed out");
+                    let io = mid.get_ref();
+                    bail!(
+                        "DTLS handshake timed out (as the {}, {} datagrams from the peer, {} sent)",
+                        if client { "client" } else { "server" },
+                        io.reads,
+                        io.writes
+                    );
                 }
                 // Let OpenSSL retransmit its flight if its timer expired.
                 // SAFETY: the pointer is the live SSL owned by `mid`.
@@ -3750,6 +3804,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             peer,
             rx,
             wait: Duration::from_millis(5),
+            reads: 0,
+            writes: 0,
         };
         let mut buf = [0u8; 16];
         // Nothing yet: try again.

@@ -1,0 +1,35 @@
+# TASK-0480 on main: OST Test 2 calls OST Test 3 (both OST, linuxlt); the callee holds and resumes; the caller shares a window.
+# Call controller events, decoded from the caller's Trouter dumps (no SDP bodies):
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp" mediaAnswer.mediaContent.blob=<sdp 1894 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaContent.newOffer=false mediaAnswer.callModalities=["audio"]
+call/acceptance/ callAcceptance.mediaContent.contentType="application/sdp" callAcceptance.mediaContent.blob=<sdp 1894 bytes> callAcceptance.mediaContent.escalationOccurring=false callAcceptance.mediaContent.newOffer=false
+call/mediaRenegotiation/ mediaNegotiation.mediaContent.contentType="application/sdp-ngc-0.5" mediaNegotiation.mediaContent.blob=<sdp 32686 bytes> mediaNegotiation.mediaContent.escalationOccurring=true mediaNegotiation.mediaContent.newOffer=true mediaNegotiatio
+call/mediaRenegotiation/ mediaNegotiation.mediaContent.contentType="application/sdp-ngc-0.5" mediaNegotiation.mediaContent.blob=<sdp 3055 bytes> mediaNegotiation.mediaContent.escalationOccurring=false mediaNegotiation.mediaContent.newOffer=false mediaNegotiati
+call/rejection/ mediaNegotiationFailure.code=410 mediaNegotiationFailure.subCode=301028 mediaNegotiationFailure.phrase="InternalDiagCode: OfferContentTypeNotConsistent, InternalErrorPhrase: NA"
+call/end/ callEnd.code=410 callEnd.subCode=301028 callEnd.phrase="OfferContentTypeNotConsistent"
+
+# Fixed build: OST Test 3 (linuxlt) calls OST Test 2 (OST under WSL on testpc1, --hold-test); hold, resume, share, stop, share, stop
+2026-12-03T12:38:27.430041Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=true
+2026-12-03T12:38:28.678124Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-03T12:38:28.788389Z  INFO teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=false
+2026-12-03T12:38:28.926140Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+qml: SHARE phase 1 sharing false
+2026-12-03T12:39:12.144996Z  INFO teams_cli::calling::incoming: Re-offer: HTTP 202 Accepted
+qml: SHARE phase 2 sharing true
+2026-12-03T12:39:25.264006Z  INFO teams_cli::calling::incoming: Re-offer: HTTP 202 Accepted
+qml: SHARE phase 3 sharing false
+2026-12-03T12:39:41.185973Z  INFO teams_cli::calling::incoming: Re-offer: HTTP 202 Accepted
+qml: SHARE phase 4 sharing true
+2026-12-03T12:39:55.264548Z  INFO teams_cli::calling::incoming: Re-offer: HTTP 202 Accepted
+qml: CALL leaving after 120 s; sharing false can share true
+2026-12-03T12:40:20.294501Z  INFO teams_cli::calling::outgoing: hung up the call leg tag=061ff7a68104 status=202 Accepted
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp-ngc-1.0" mediaAnswer.mediaContent.blob=<sdp 2952 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaCont
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp" mediaAnswer.mediaContent.blob=<sdp 1891 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaContent.newO
+call/mediaRenegotiation/ mediaNegotiation.mediaContent.contentType="application/sdp-ngc-0.5" mediaNegotiation.mediaContent.blob=<sdp 32626 bytes> mediaNegotiation.mediaContent.escalationOccurring=true
+call/mediaRenegotiation/ mediaNegotiation.mediaContent.contentType="application/sdp-ngc-0.5" mediaNegotiation.mediaContent.blob=<sdp 3045 bytes> mediaNegotiation.mediaContent.escalationOccurring=false
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp-ngc-0.5" mediaAnswer.mediaContent.blob=<sdp 1725 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaCont
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp-ngc-0.5" mediaAnswer.mediaContent.blob=<sdp 1725 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaCont
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp-ngc-0.5" mediaAnswer.mediaContent.blob=<sdp 1725 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaCont
+call/mediaAnswer/ mediaAnswer.mediaContent.contentType="application/sdp-ngc-0.5" mediaAnswer.mediaContent.blob=<sdp 1725 bytes> mediaAnswer.mediaContent.escalationOccurring=false mediaAnswer.mediaCont
+
+# Left open (new task): after the hold the call stays on the music mixer (its answers are fromMixer); the share it accepts
+# isn't shown on the other side, in OST (testpc1) or in Teams desktop (testpc2: OST held/resumed, then shared).

@@ -296,6 +296,39 @@ fn reanswer_content_type(neg: &serde_json::Value) -> String {
     str_at(neg, "/mediaContent/contentType").unwrap_or_else(|| "application/sdp".into())
 }
 
+/// The content type an offer in the call came in, when it says: a call's
+/// offers must keep to one, so ours follow the last (a hold's music mixer
+/// offers `application/sdp-ngc-0.5` where calls start with
+/// `application/sdp-ngc-1.0`, and a later re-offer of ours in 1.0 ends the
+/// call with OfferContentTypeNotConsistent, TASK-0480).
+fn offered_content_type(neg: &serde_json::Value) -> Option<String> {
+    str_at(neg, "/mediaContent/contentType").filter(|t| !t.trim().is_empty())
+}
+
+/// Our re-offer's body (Teams' `mediaNegotiation`), in the call's offer
+/// content type.
+fn reoffer_body(
+    sender: serde_json::Value,
+    links: serde_json::Value,
+    sdp: &str,
+    modalities: serde_json::Value,
+    content_type: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "mediaNegotiation": {
+            "callModalities": modalities,
+            "sender": sender,
+            "links": links,
+            "mediaContent": {
+                "blob": sdp,
+                "contentType": content_type,
+                "newOffer": false,
+                "escalationOccurring": false,
+            },
+        }
+    })
+}
+
 /// Answer a re-offer from the other side. A plain re-offer (the same
 /// media, directions changed) gets our earlier SDP mirrored. A new offer
 /// (`newOffer`: Teams moving the call onto a media processor, as its Hold
@@ -393,6 +426,10 @@ pub(crate) async fn answer_renegotiation(
         current.answer_reoffer(&offer)?
     };
     debug_dump("sdp-reanswer", &sdp);
+    let content_type = reanswer_content_type(neg);
+    // The type this offer came in: our own offers in the call follow it.
+    let offered_type = offered_content_type(neg);
+    tracing::info!(%content_type, new_offer, "answering a re-offer");
     // A meeting's answers say what the call carries, as Teams' do (the
     // processor's offers name nothing).
     let modalities = match neg.get("callModalities") {
@@ -404,7 +441,7 @@ pub(crate) async fn answer_renegotiation(
     };
     let mut answer = serde_json::json!({
         "callModalities": modalities,
-        "mediaContent": { "blob": sdp, "contentType": reanswer_content_type(neg) },
+        "mediaContent": { "blob": sdp, "contentType": content_type },
     });
     if let Some((sender, ack)) = me {
         answer["sender"] = sender;
@@ -442,6 +479,9 @@ pub(crate) async fn answer_renegotiation(
         // The offer that moved the media may itself hold us (sendonly or
         // inactive audio): the new session knows it, as a re-answer would.
         fresh.set_held_by_peer(webrtc_audio::offer_holds(&offer));
+        if let Some(t) = &offered_type {
+            fresh.set_offer_content_type(t);
+        }
         if let Some(map) = map {
             fresh.set_mid_map(map);
         }
@@ -458,6 +498,9 @@ pub(crate) async fn answer_renegotiation(
             old.supersede();
         }
         *session = Some(fresh);
+    }
+    if let (Some(s), Some(t)) = (session.as_ref(), &offered_type) {
+        s.set_offer_content_type(t);
     }
     Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer()))
 }
@@ -488,26 +531,16 @@ pub(crate) async fn request_reoffer(
     cb: impl Fn(&str) -> String,
     sdp: &str,
     modalities: serde_json::Value,
+    content_type: &str,
 ) -> Result<()> {
     if !is_service_link(link) {
         anyhow::bail!("The renegotiation link isn't a Teams service");
     }
-    let body = serde_json::json!({
-        "mediaNegotiation": {
-            "callModalities": modalities,
-            "sender": sender,
-            "links": {
-                "mediaAnswer": cb("call/mediaAnswer/"),
-                "rejection": cb("call/rejection/"),
-            },
-            "mediaContent": {
-                "blob": sdp,
-                "contentType": signaling::OFFER_CONTENT_TYPE,
-                "newOffer": false,
-                "escalationOccurring": false,
-            },
-        }
+    let links = serde_json::json!({
+        "mediaAnswer": cb("call/mediaAnswer/"),
+        "rejection": cb("call/rejection/"),
     });
+    let body = reoffer_body(sender, links, sdp, modalities, content_type);
     cc_request(
         http,
         skype_token,
@@ -1730,6 +1763,7 @@ impl ActiveCall {
             |p| me.callback(p),
             &sdp,
             share_modalities(share, camera),
+            &w.offer_content_type(),
         )
         .await;
         if sent.is_err() {
@@ -3010,6 +3044,33 @@ mod tests {
         assert!(meeting_start(&n.replace("HuddleMeetingStart", "MeetingStartFromLobby")).is_none());
         assert!(meeting_start(&n.replace("\"callId\":\"1478\"", "\"callId\":\"\"")).is_none());
         assert!(meeting_start(r#"{"callInvitation":{}}"#).is_none());
+    }
+
+    #[test]
+    fn reoffers_follow_the_calls_last_offer_content_type() {
+        // TASK-0480 (OST Test 2 calling OST Test 3, 2026-12-03): the
+        // callee's hold moved the call to the music mixer, whose offers came
+        // in application/sdp-ngc-0.5; our share re-offer in sdp-ngc-1.0 then
+        // ended the call (410/301028 OfferContentTypeNotConsistent).
+        let mixer = serde_json::json!({"mediaContent":{"contentType":"application/sdp-ngc-0.5","blob":"v=0","newOffer":true,"fromMixer":true}});
+        let t = offered_content_type(&mixer).unwrap();
+        assert_eq!(t, "application/sdp-ngc-0.5");
+        let body = reoffer_body(
+            serde_json::json!({}),
+            serde_json::json!({}),
+            "v=0",
+            serde_json::json!(["Audio", "ScreenSharer"]),
+            &t,
+        );
+        assert_eq!(
+            body.pointer("/mediaNegotiation/mediaContent/contentType")
+                .and_then(|v| v.as_str()),
+            Some("application/sdp-ngc-0.5")
+        );
+        // An offer that names no type leaves ours as it was.
+        assert!(
+            offered_content_type(&serde_json::json!({"mediaContent":{"blob":"v=0"}})).is_none()
+        );
     }
 
     #[test]

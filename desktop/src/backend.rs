@@ -4698,6 +4698,58 @@ struct CallSlot {
     /// A participant's main meeting held under a room that couldn't be
     /// joined: its breakout state (assignments, room), restored on Resume.
     held_breakout: Option<(String, String)>,
+    /// Calls that rang while we were busy (in a call or meeting, or
+    /// placing one) and weren't shown, by call id: their end is theirs, not
+    /// the end of the call we're in (TASK-0481). The newest few.
+    unanswered_while_busy: std::collections::VecDeque<String>,
+}
+
+/// How many calls that rang while busy are remembered.
+const UNANSWERED_WHILE_BUSY: usize = 16;
+
+impl CallSlot {
+    /// In a call or meeting, placing or joining one, or one is ringing:
+    /// another incoming call doesn't take the call window.
+    fn busy(&self) -> bool {
+        self.ringing.is_some()
+            || self.active.is_some()
+            || self.outgoing.is_some()
+            || self.cancel_placing.is_some()
+            || self.consult.is_some()
+            || self.moved_from.is_some()
+            || self.held_main.is_some()
+            || self.lobby_return.is_some()
+    }
+
+    /// Whether a call end (its call id, whether it carries a placed call's
+    /// tag) is that of a call that rang while we were busy. By its id; or
+    /// an untagged end while no answered call is on and none rings: a
+    /// placed call's or meeting's own events carry their tag.
+    fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
+        if let Some(id) = call_id
+            && self.unanswered_while_busy.iter().any(|u| u == id)
+        {
+            return self.ringing.as_ref().and_then(|c| c.call_id()).as_deref() != Some(id);
+        }
+        !tagged
+            && self.ringing.is_none()
+            && self.active.is_none()
+            && !self.unanswered_while_busy.is_empty()
+    }
+
+    /// A call that rang while busy: its end is noted, not acted on.
+    fn note_unanswered(&mut self, call_id: Option<String>) {
+        let Some(id) = call_id.filter(|i| !i.is_empty()) else {
+            return;
+        };
+        if self.unanswered_while_busy.contains(&id) {
+            return;
+        }
+        self.unanswered_while_busy.push_back(id);
+        while self.unanswered_while_busy.len() > UNANSWERED_WHILE_BUSY {
+            self.unanswered_while_busy.pop_front();
+        }
+    }
 }
 
 /// Teams' preheated pre-join call (Teams on the web, 2026-11-16): joined
@@ -6724,6 +6776,38 @@ fn media_allow_source(key: &str) -> String {
         "typeof window.__ostMediaAllow === \"function\" && window.__ostMediaAllow({});",
         serde_json::to_string(key).unwrap_or_default()
     )
+}
+
+#[cfg(test)]
+mod unanswered_while_busy_tests {
+    use super::*;
+
+    #[test]
+    fn a_call_ringing_while_busy_ends_without_ending_ours() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.busy());
+        // Placing a call, or in a meeting (a placed call): busy.
+        let (cancel, _rx) = tokio::sync::oneshot::channel();
+        slot.cancel_placing = Some(cancel);
+        assert!(slot.busy());
+        slot.note_unanswered(Some("second".into()));
+        slot.note_unanswered(Some("second".into()));
+        assert_eq!(slot.unanswered_while_busy.len(), 1);
+        // Its end, by id or untagged, is its own.
+        assert!(slot.ends_unanswered_call(Some("second"), false));
+        assert!(slot.ends_unanswered_call(None, false));
+        // The meeting's own (tagged) end isn't.
+        assert!(!slot.ends_unanswered_call(None, true));
+        assert!(!slot.ends_unanswered_call(Some("meeting"), true));
+        // Only the newest few are kept.
+        for i in 0..UNANSWERED_WHILE_BUSY {
+            slot.note_unanswered(Some(format!("c{i}")));
+        }
+        assert_eq!(slot.unanswered_while_busy.len(), UNANSWERED_WHILE_BUSY);
+        assert!(!slot.unanswered_while_busy.contains(&"second".to_string()));
+        // Nothing noted: an untagged end is left to the usual handling.
+        assert!(!CallSlot::default().ends_unanswered_call(None, false));
+    }
 }
 
 #[cfg(test)]
@@ -11433,8 +11517,19 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     if let Some(call) = IncomingCall::parse(json) {
         tracing::debug!(payload = %json.chars().take(6000).collect::<String>(), "incoming call payload");
         let mut slot = call_slot().lock().await;
-        if slot.ringing.is_some() || slot.active.is_some() {
-            tracing::info!("second incoming call while busy; ignoring");
+        // Already ringing, in a call or in a meeting (a placed call or a
+        // join): the call we're in keeps its window; the one ringing now
+        // isn't shown, and Teams' activity feed reports it missed if
+        // nobody answers it elsewhere (TASK-0481).
+        if slot.busy() {
+            let id = call.call_id();
+            let again = id
+                .as_ref()
+                .is_some_and(|i| slot.unanswered_while_busy.contains(i));
+            if !again {
+                tracing::info!("second incoming call while busy; ignoring");
+            }
+            slot.note_unanswered(id);
             return;
         }
         let peer = call.caller_name();
@@ -11638,7 +11733,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     .and_then(|c| c.as_str())
                     .map(str::to_string)
             });
-        if let Some(id) = ended_id {
+        if let Some(id) = ended_id.clone() {
             let mut slot = call_slot().lock().await;
             if slot.moved_from.as_ref().is_some_and(|c| c.call_id() == id) {
                 slot.moved_from = None;
@@ -11673,14 +11768,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 return;
             }
         }
-        // Denied, not let in, or removed: Teams keeps the window on its
-        // retry screen saying so.
-        let reason = teams_cli::calling::incoming::end_reason(json);
-        if let Some(r) = reason {
-            tracing::info!(reason = r.key(), "call ended for a reason");
-            let _ =
-                qt.queue(move |mut this| this.as_mut().set_call_end_reason(QString::from(r.key())));
-        }
         let mut slot = call_slot().lock().await;
         // After a transfer or park replaced the answered call, every
         // untagged end (its call/end, then its conversation's end) is that
@@ -11704,6 +11791,19 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 return;
             }
             slot.superseded_untagged = false;
+        }
+        // A call that rang while we were busy ended (its caller gave up,
+        // or it was answered elsewhere): the call we're in goes on.
+        if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
+            tracing::info!("a call that rang while we were busy ended");
+            return;
+        }
+        // Denied, not let in, or removed: Teams keeps the window on its
+        // retry screen saying so.
+        if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
+            tracing::info!(reason = r.key(), "call ended for a reason");
+            let _ =
+                qt.queue(move |mut this| this.as_mut().set_call_end_reason(QString::from(r.key())));
         }
         let was_ringing = slot.ringing.take().is_some();
         // The other side ended it: drop media without signalling an end.
