@@ -126,6 +126,10 @@ Popup {
     function startRecording(noScreenForTest) {
         // Screen recording starts once a screen or window is picked.
         if (screenMode && !screen.active && !noScreenForTest) { waitingForScreen = true; screen.active = true; return }
+        // The microphone opens on a worker: start once it is open, so the
+        // clip's first words aren't silence.
+        if (!framesReady) prepareFrames()
+        if (frames.micOpening) { waitingForMic = true; return }
         shots = []
         thumbPath = ""
         recordedMs = 0
@@ -135,7 +139,6 @@ Popup {
         // Everything records what the picture shows (with its backdrop,
         // effects and drawings), as Stream records its canvas; so pausing
         // keeps sound and picture together.
-        if (!framesReady) prepareFrames()
         if (!frames.start(file)) { console.warn("RECORDER couldn't start"); return }
         recordingFile = file
         framesReady = false
@@ -144,6 +147,12 @@ Popup {
         firstFrame.restart()
     }
     property bool waitingForScreen: false
+    property bool waitingForMic: false
+    function startAfterMic() {
+        if (!waitingForMic || frames.micOpening) return
+        waitingForMic = false
+        if (opened) startRecording()
+    }
     // Record audio's session is set up while it shows (its microphone
     // open), so recording starts at once.
     property bool framesReady: false
@@ -666,6 +675,8 @@ Popup {
             // inside its own recorder's signal.)
             onStopped: path => Qt.callLater(rec.recorded, path)
             onFailed: m => { console.warn("RECORDER error", m); rec.stage = "setup" }
+            // (Later: this may come from inside a prepare.)
+            onMicOpeningChanged: if (!micOpening && rec.waitingForMic) Qt.callLater(rec.startAfterMic)
             Component.onDestruction: release()
         }
     }
