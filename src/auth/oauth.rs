@@ -98,13 +98,24 @@ fn identity_key(config: &Config) -> String {
 /// it until it nears expiry. A token minted earlier for this scope and
 /// account is reused until five minutes before it expires.
 pub async fn access_token_expiring(scope: &str) -> Result<(String, Option<u64>)> {
+    access_token_with(scope, false).await
+}
+
+/// [`access_token_expiring`], minting a new token even when one is kept
+/// (the caller's service refused it, or an embedded page asked for a fresh
+/// one, as Loop's `forceRefresh`); the new one replaces the kept one.
+pub async fn access_token_fresh(scope: &str) -> Result<(String, Option<u64>)> {
+    access_token_with(scope, true).await
+}
+
+async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u64>)> {
     let config = Config::shared()?;
     let rt = config
         .get_refresh_token()
         .context("Not signed in (no refresh token)")?;
     let key = format!("{}\n{scope}", identity_key(&config));
     MINTED
-        .get(&key, false, || async {
+        .get(&key, force, || async {
             let client = stored_client(&config);
             let full_scope = format!("{scope} offline_access");
             acquire_token(&client, &rt, &full_scope, scope).await

@@ -112,14 +112,9 @@ mod tests {
 
     /// A mint that counts its calls and answers "token-<n>" lasting
     /// `lifetime` seconds.
-    fn minter(
-        calls: &AtomicUsize,
-        lifetime: Option<u64>,
-    ) -> impl Future<Output = Result<(String, Option<u64>)>> + '_ {
-        async move {
-            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-            Ok((format!("token-{n}"), lifetime))
-        }
+    async fn minter(calls: &AtomicUsize, lifetime: Option<u64>) -> Result<(String, Option<u64>)> {
+        let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+        Ok((format!("token-{n}"), lifetime))
     }
 
     #[tokio::test]
