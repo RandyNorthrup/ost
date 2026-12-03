@@ -332,6 +332,13 @@ impl Decoder {
 mod tests {
     use super::*;
 
+    /// Held by the tests that encode Opus: `music_mode_sends_at_music_quality`
+    /// turns the process-wide music mode on, and an encoder made meanwhile in
+    /// another test sends music-sized packets (opus_round_trip failed CI
+    /// this way, 2026-12-03).
+    #[cfg(feature = "audio")]
+    static OPUS_MODE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn picks_opus_from_teams_offer() {
         let section = "m=audio 48340 RTP/SAVP 105 111 97 9 0 8 13 110 126\r\na=rtpmap:105 CN/48000\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:110 telephone-event/48000\r\na=rtpmap:126 telephone-event/8000\r\n";
@@ -375,6 +382,7 @@ mod tests {
     #[cfg(feature = "audio")]
     #[test]
     fn opus_round_trip() {
+        let _mode = OPUS_MODE.lock().unwrap_or_else(|e| e.into_inner());
         let mut enc = Encoder::new(Codec::Opus(111));
         let mut dec = Decoder::new(Some(111));
         let tone: Vec<i16> = (0..FRAME * 20)
@@ -399,6 +407,7 @@ mod tests {
     #[cfg(feature = "audio")]
     #[test]
     fn music_mode_sends_at_music_quality() {
+        let _mode = OPUS_MODE.lock().unwrap_or_else(|e| e.into_inner());
         // A rich signal: music mode spends far more bits on it.
         let sig: Vec<i16> = (0..FRAME * 50)
             .map(|i| {
