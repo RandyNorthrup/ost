@@ -1,11 +1,11 @@
 ---
 id: TASK-0468
 title: 'Review fixes Q8: caching, pagination and streamed downloads'
-status: In Progress
+status: Done
 assignee:
   - '@claude-q8'
 created_date: '2026-12-03T04:19:00Z'
-updated_date: '2026-12-03T08:15:00Z'
+updated_date: '2026-12-03T09:46:00Z'
 labels:
   - review
   - perf
@@ -59,4 +59,36 @@ Built so far: personal_files picker already follows Graph nextLink (up to 10 pag
   - "35 global caches without sign-out reset" (M5 tail): verified false for sign-out (sign-out restarts OST).
 
 - testpc1 (-j 6): lib clippy -D warnings clean; 91 touched lib tests pass (15 new in disk_cache/paging_tests); desktop clippy --features test-harness --all-targets clean; work_location tests pass.
+
+- PR #173. Codex findings (refetch swept pictures; site-logo file name collisions) fixed in a23c8843, threads resolved; CI green at a23c8843.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed review batch Q8 (overall M5a/c/d/f/g, perf B10 C-9 downloads and H-3 disk caches).
+
+Changes:
+- New src/api/disk_cache.rs:
+  - chunked streaming to files (`stream_to_path` / `stream_into` / `read_prefix`);
+  - `fresh`, `touch` and `tag` for cached files;
+  - an LRU size sweeper over the re-fetchable cache folders (512 MiB cap, keeps files used in the last hour, started from main.rs: 2 min after start, then every 6 h);
+  - `FetchMap`: a failed fetch is retried with back-off, and a file the sweeper removed is fetched again.
+- Downloads stream to disk instead of holding the body in memory: OneDrive download, Open in app and preview, attachments, zips, meeting recordings and personal videos. Text previews read only their first 1 MiB.
+- `drive::all_pages` follows `@odata.nextLink` on the same Graph base, up to 50 pages, for folder children, Recordings and the recycle bin.
+- Failures are no longer cached:
+  - chat-list older slices are cached only when every slice was read;
+  - emoticon, card, custom emoji and category pictures retry after a failure;
+  - work location retries a failed network change after 60 s.
+- thumbs and sitelogos read the cache before fetching:
+  - thumbs are keyed by the item version (when unknown, reused for 1 h);
+  - logos are reused for 1 day and keyed by a hash of the site address.
+
+Tests: disk_cache (streaming a 256 MiB body with at most one chunk held, a 64 MiB body over local HTTP, a broken body, prefix reads, sweeper LRU order, freshness, FetchMap), drive paging_tests (nextLink, page limit, foreign links, a failed later page, thumb and logo names), and work_location retry.
+
+Listed for other owners:
+- calendar.rs pagination and time zone: #169;
+- LRU cap on server_timelines and older_pages: inside load_messages;
+- personal upload buffering: the OneDrive agent;
+- work_location D-Bus reuse: Q18.
+<!-- SECTION:FINAL_SUMMARY:END -->
