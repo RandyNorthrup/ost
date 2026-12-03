@@ -8,7 +8,12 @@ Each line is one run: {"client": "ost"|"teams-desktop"|"teams-web", "host",
 client's median and p90 (nearest rank), the winner (lower is better) and
 OST's gap to the best Teams client. OST's open_chat_0/1 are the 1:1 and the
 group chat (the order of --perf-chats).
+
+Runs taken on a loaded machine (a numeric "load" over --max-load, or a load
+note saying "forced", or Windows CPU over 15%) are used only where a client
+has no clean run of that metric; such cells are marked †.
 """
+import re
 
 import argparse
 import json
@@ -53,13 +58,26 @@ def unit_of(metric):
     return "ms"
 
 
+def is_loaded(load, max_load):
+    if isinstance(load, (int, float)):
+        return load > max_load
+    if isinstance(load, str):
+        if "forced" in load:
+            return True
+        cpu = re.search(r"cpu_pct=([0-9.]+)", load)
+        return bool(cpu) and float(cpu.group(1)) > 15
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
+    ap.add_argument("--max-load", type=float, default=1.5)
     ap.add_argument("--client-label", action="append", default=[],
                     help="client=label for the table header, e.g. ost=OST (linuxlt)")
     args = ap.parse_args()
     data = defaultdict(list)
+    loaded = defaultdict(list)
     for path in args.files:
         with open(path) as f:
             for line in f:
@@ -70,7 +88,12 @@ def main():
                 m = RENAME.get(r["metric"], r["metric"])
                 v = r.get("ms", r.get("mb", r.get("pct")))
                 if isinstance(v, (int, float)):
-                    data[(r["client"], m)].append(float(v))
+                    (loaded if is_loaded(r.get("load"), args.max_load) else data)[(r["client"], m)].append(float(v))
+    marked = set()
+    for k, xs in loaded.items():
+        if k not in data:
+            data[k] = xs
+            marked.add(k)
     labels = {"ost": "OST", "teams-desktop": "Teams desktop", "teams-web": "Teams web"}
     for cl in args.client_label:
         k, v = cl.split("=", 1)
@@ -87,11 +110,11 @@ def main():
             xs = data.get((c, m), [])
             if xs:
                 meds[c] = statistics.median(xs)
-                cells.append(f"{fmt(meds[c], u)} ({fmt(p90(xs), u)}) n={len(xs)}")
+                cells.append(f"{fmt(meds[c], u)} ({fmt(p90(xs), u)}) n={len(xs)}" + (" †" if (c, m) in marked else ""))
             else:
                 cells.append("–")
         winner, gap = "–", "–"
-        if meds:
+        if len(meds) > 1:
             best = min(meds, key=meds.get)
             winner = labels[best]
             teams = [meds[c] for c in ("teams-desktop", "teams-web") if c in meds]

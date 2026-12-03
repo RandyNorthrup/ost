@@ -1,0 +1,376 @@
+{"client":"teams-desktop","host":"testpc1","metric":"install_mb","run":1,"mb":372.5,"load":"","ts":"2026-12-03T08:41:35.275Z","note":"MSTeams package folder (WindowsApps), C:\\Program"}
+{"client":"teams-desktop","host":"testpc1","metric":"download_mb","run":1,"mb":274.2,"load":"","ts":"2026-12-03T08:41:35.937Z","note":"MSTeams-x64.msix via go.microsoft.com/fwlink/?linkid=2196106"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":1,"ms":2990,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:02:50.362Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":2,"ms":1586,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:02:56.391Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":3,"ms":1646,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:02.828Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":4,"ms":1730,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:08.909Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":5,"ms":1460,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:14.709Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":1,"ms":3271,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:22.435Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":2,"ms":1910,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:28.726Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":3,"ms":1524,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:35.221Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_1to1","run":1,"ms":10010,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:03:37.709Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":4,"ms":1421,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:41.020Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_1to1","run":2,"ms":661,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:03:42.743Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":5,"ms":1399,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:47.050Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_1to1","run":3,"ms":626,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:03:47.758Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_1to1","run":4,"ms":554,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:03:53.400Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":1,"ms":2401,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:03:54.235Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_1to1","run":5,"ms":536,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:03:58.315Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":2,"ms":1274,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:04:01.979Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":1,"error":"click: no element for __ost.chatRow(\"OST group test\")","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:02.452Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":2,"error":"click: no element for __ost.chatRow(\"OST group test\")","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:06.784Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":3,"ms":1312,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:04:09.205Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":3,"error":"click: no element for __ost.chatRow(\"OST group test\")","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:10.883Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":4,"error":"click: no element for __ost.chatRow(\"OST group test\")","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:14.989Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":4,"ms":1037,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:04:15.957Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":5,"error":"click: no element for __ost.chatRow(\"OST group test\")","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:19.383Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":5,"ms":1096,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:04:23.687Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_channel","run":1,"ms":850,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:24.581Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_channel","run":2,"ms":447,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:29.624Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_channel","run":3,"ms":375,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:34.512Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":1,"ms":1508,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:04:36.715Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_channel","run":4,"ms":406,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:39.787Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_channel","run":5,"ms":409,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:45.116Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":2,"ms":1204,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:04:50.174Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_thread","run":1,"ms":1094,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:04:56.250Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":3,"ms":1242,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:05:03.242Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_thread","run":2,"ms":758,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:05:07.176Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":4,"ms":1320,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:05:16.652Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_thread","run":3,"ms":484,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:05:17.880Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_thread","run":4,"ms":865,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:05:28.632Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":5,"ms":1314,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:05:29.997Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":1,"ms":1065,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:05:39.414Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_thread","run":5,"ms":605,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:05:39.455Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":2,"ms":668,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:05:46.766Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_people","run":1,"ms":648,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:05:46.955Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_people","run":2,"ms":517,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:05:53.536Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":3,"ms":734,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:05:53.890Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_people","run":3,"ms":638,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:00.678Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":4,"ms":672,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:06:01.809Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_people","run":4,"ms":492,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:07.017Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":5,"ms":764,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:06:09.587Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_people","run":5,"ms":446,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:13.412Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":1,"ms":2086,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:06:20.396Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_messages","run":1,"ms":944,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:22.568Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_messages","run":2,"ms":669,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:33.838Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":2,"ms":1171,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:06:34.096Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_messages","run":3,"ms":745,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:45.218Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":3,"ms":1168,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:06:47.371Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_messages","run":4,"ms":971,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:06:56.760Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":4,"ms":1027,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:07:00.688Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"search_messages","run":5,"ms":868,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:07:08.725Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":5,"ms":974,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:07:13.808Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"calendar_week","run":1,"ms":1327,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:07:18.618Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":1,"ms":1619,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:07:24.316Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"calendar_week","run":2,"ms":389,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:07:25.596Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"calendar_week","run":3,"ms":370,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:07:32.410Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":2,"ms":1282,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:07:35.153Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"calendar_week","run":4,"ms":295,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:07:39.095Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":3,"ms":1138,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:07:45.183Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"calendar_week","run":5,"ms":309,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:07:45.805Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":4,"ms":1256,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:07:56.415Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":5,"ms":943,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:08:07.148Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":1,"ms":2363,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:08:26.790Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":2,"ms":854,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:08:45.011Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":1,"error":"timeout waiting in frame /sharepoint\\.com\\/.*filebrowser\\.aspx/","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:09:00.563Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":3,"ms":695,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:09:01.912Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":4,"ms":642,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:09:19.754Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":5,"ms":718,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:09:37.433Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":1,"ms":1238,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:09:58.917Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":2,"error":"timeout waiting in frame /sharepoint\\.com\\/.*filebrowser\\.aspx/","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:10:15.784Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":2,"ms":718,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:10:21.520Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":3,"ms":637,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:10:41.446Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":4,"ms":576,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:11:00.956Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":5,"ms":566,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:11:20.874Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":3,"error":"timeout waiting in frame /sharepoint\\.com\\/.*filebrowser\\.aspx/","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:11:30.465Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":1,"ms":989,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:11:36.530Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":2,"ms":1097,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:11:49.867Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":3,"ms":1572,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:12:03.472Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":4,"ms":1696,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:12:17.215Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":5,"ms":684,"load":"linuxlt load1=8.88 forced","ts":"2026-12-03T10:12:33.590Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":4,"error":"timeout waiting in frame /sharepoint\\.com\\/.*filebrowser\\.aspx/","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:12:45.445Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":5,"error":"timeout waiting in frame /sharepoint\\.com\\/.*filebrowser\\.aspx/","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:14:01.266Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":1,"error":"folder 'OST perf 300' not in My files","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:14:22.492Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":2,"error":"folder 'OST perf 300' not in My files","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:14:43.372Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":3,"error":"folder 'OST perf 300' not in My files","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:15:03.942Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":4,"error":"folder 'OST perf 300' not in My files","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:15:23.135Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":5,"error":"folder 'OST perf 300' not in My files","load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:15:41.990Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"send_delivered","run":1,"ms":1314,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:15:58.275Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_chatlist","run":1,"ms":22049,"note":"page timeOrigin-t0=1641ms","load":"linuxlt load1=3.87 forced, page cache dropped","ts":"2026-12-03T10:16:04.687Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_interactive","run":1,"ms":25495,"load":"linuxlt load1=3.87 forced, page cache dropped","ts":"2026-12-03T10:16:04.687Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"send_delivered","run":2,"ms":1291,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:16:12.062Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"send_delivered","run":3,"ms":1069,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:16:25.631Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"send_delivered","run":4,"ms":883,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:16:38.421Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"send_delivered","run":5,"ms":927,"load":"testpc1 cpu_pct=23.3 free_ram_mb=822 vmmemWSL_cpu_s_in_10s=2.3 forced","ts":"2026-12-03T10:16:51.630Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_chatlist","run":2,"ms":16078,"note":"page timeOrigin-t0=1228ms","load":"linuxlt load1=12.06 forced, page cache dropped","ts":"2026-12-03T10:16:56.966Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_interactive","run":2,"ms":18923,"load":"linuxlt load1=12.06 forced, page cache dropped","ts":"2026-12-03T10:16:56.966Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_chatlist","run":3,"ms":18085,"note":"page timeOrigin-t0=1744ms","load":"linuxlt load1=11.11 forced, page cache dropped","ts":"2026-12-03T10:17:50.954Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_interactive","run":3,"ms":20290,"load":"linuxlt load1=11.11 forced, page cache dropped","ts":"2026-12-03T10:17:50.955Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_chatlist","run":4,"ms":18014,"note":"page timeOrigin-t0=1675ms","load":"linuxlt load1=11.48 forced, page cache dropped","ts":"2026-12-03T10:18:44.541Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_interactive","run":4,"ms":20721,"load":"linuxlt load1=11.48 forced, page cache dropped","ts":"2026-12-03T10:18:44.542Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_chatlist","run":5,"ms":15228,"note":"page timeOrigin-t0=1272ms","load":"linuxlt load1=11.26 forced, page cache dropped","ts":"2026-12-03T10:19:34.983Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_cold_interactive","run":5,"ms":17766,"load":"linuxlt load1=11.26 forced, page cache dropped","ts":"2026-12-03T10:19:34.983Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":1,"ms":1786,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:19:42.652Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":2,"ms":1011,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:19:48.971Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":3,"ms":1022,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:19:55.295Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":4,"ms":1064,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:20:01.699Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"open_chat_group","run":5,"ms":1004,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:20:08.453Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":1,"ms":516,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:20:22.475Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":2,"ms":529,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:20:40.047Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":3,"ms":546,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:20:56.777Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":4,"ms":449,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:21:13.557Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_root","run":5,"ms":433,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:21:29.689Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":1,"ms":681,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:21:50.730Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":2,"ms":631,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:22:11.584Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":3,"ms":624,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:22:32.165Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":4,"ms":753,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:22:52.937Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"onedrive_folder300","run":5,"ms":628,"load":"testpc1 cpu_pct=98.6 free_ram_mb=467 vmmemWSL_cpu_s_in_10s=100.7 forced","ts":"2026-12-03T10:23:13.631Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":1,"ms":9549,"note":"page timeOrigin-t0=3730ms","load":"testpc1 cpu_pct=99.7 free_ram_mb=2930 vmmemWSL_cpu_s_in_10s=101.9 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:25:06.698Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":1,"ms":12832,"load":"testpc1 cpu_pct=99.7 free_ram_mb=2930 vmmemWSL_cpu_s_in_10s=101.9 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:25:06.698Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_chatlist","run":1,"ms":5265,"note":"page timeOrigin-t0=336ms","load":"linuxlt load1=5.23 forced","ts":"2026-12-03T10:26:05.337Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_interactive","run":1,"ms":6235,"load":"linuxlt load1=5.23 forced","ts":"2026-12-03T10:26:05.338Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_chatlist","run":2,"ms":5101,"note":"page timeOrigin-t0=315ms","load":"linuxlt load1=4.75 forced","ts":"2026-12-03T10:26:39.665Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_interactive","run":2,"ms":5707,"load":"linuxlt load1=4.75 forced","ts":"2026-12-03T10:26:39.665Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":2,"ms":10037,"note":"page timeOrigin-t0=3919ms; CDP attached after the chat list was shown (upper bound)","load":"testpc1 cpu_pct=97.1 free_ram_mb=1491 vmmemWSL_cpu_s_in_10s=98.8 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:27:03.239Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":2,"ms":11521,"note":"page timeOrigin-t0=3919ms; CDP attached after the chat list was shown (upper bound)","load":"testpc1 cpu_pct=97.1 free_ram_mb=1491 vmmemWSL_cpu_s_in_10s=98.8 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:27:03.239Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_chatlist","run":3,"ms":5491,"note":"page timeOrigin-t0=301ms","load":"linuxlt load1=3.74 forced","ts":"2026-12-03T10:27:12.576Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_interactive","run":3,"ms":6252,"load":"linuxlt load1=3.74 forced","ts":"2026-12-03T10:27:12.577Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_chatlist","run":4,"ms":5605,"note":"page timeOrigin-t0=324ms","load":"linuxlt load1=3.97 forced","ts":"2026-12-03T10:27:45.230Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_interactive","run":4,"ms":6520,"load":"linuxlt load1=3.97 forced","ts":"2026-12-03T10:27:45.230Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_chatlist","run":5,"ms":5194,"note":"page timeOrigin-t0=309ms","load":"linuxlt load1=4.09 forced","ts":"2026-12-03T10:28:19.225Z"}
+{"client":"teams-web","host":"linuxlt","metric":"startup_warm_interactive","run":5,"ms":6336,"load":"linuxlt load1=4.09 forced","ts":"2026-12-03T10:28:19.225Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":3,"ms":12348,"note":"page timeOrigin-t0=5319ms","load":"testpc1 cpu_pct=93.1 free_ram_mb=869 vmmemWSL_cpu_s_in_10s=82.2 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:29:05.406Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":3,"ms":14037,"load":"testpc1 cpu_pct=93.1 free_ram_mb=869 vmmemWSL_cpu_s_in_10s=82.2 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:29:05.407Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":1,"ms":16.67,"note":"frames=9 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:33.576Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":1,"ms":33.33,"note":"frames=9 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:33.576Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":1,"pct":44.44,"note":"frames=9 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:33.576Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":2,"ms":33.32,"note":"frames=5 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:40.675Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":2,"ms":66.65,"note":"frames=5 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:40.675Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":2,"pct":80,"note":"frames=5 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:40.675Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":3,"ms":33.32,"note":"frames=5 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:46.860Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":3,"ms":116.63,"note":"frames=5 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:46.860Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":3,"pct":60,"note":"frames=5 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:46.860Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":4,"ms":33.32,"note":"frames=6 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:54.505Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":4,"ms":49.98,"note":"frames=6 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:54.505Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":4,"pct":83.33,"note":"frames=6 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:30:54.505Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":5,"ms":33.32,"note":"frames=7 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:00.997Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":5,"ms":33.33,"note":"frames=7 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:00.997Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":5,"pct":85.71,"note":"frames=7 px=831","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:00.998Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":1,"ms":3671,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:13.513Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":2,"ms":2218,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:24.796Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":3,"ms":2767,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:35.521Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":4,"ms":2028,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:47.410Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":5,"ms":1874,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:31:58.677Z"}
+{"client":"teams-web","host":"linuxlt","metric":"scrollback_all","run":1,"ms":2481,"note":"history exhausted after 30 older messages (< 200)","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:32:18.994Z"}
+{"client":"teams-web","host":"linuxlt","metric":"scrollback_all","run":2,"ms":2780,"note":"history exhausted after 30 older messages (< 200)","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:32:39.473Z"}
+{"client":"teams-web","host":"linuxlt","metric":"scrollback_all","run":3,"ms":2224,"note":"history exhausted after 30 older messages (< 200)","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:32:59.183Z"}
+{"client":"teams-web","host":"linuxlt","metric":"scrollback_all","run":4,"ms":2277,"note":"history exhausted after 30 older messages (< 200)","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:33:21.613Z"}
+{"client":"teams-web","host":"linuxlt","metric":"scrollback_all","run":5,"ms":2149,"note":"history exhausted after 30 older messages (< 200)","load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:33:42.517Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":1,"ms":3830,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:34:09.573Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":2,"ms":2893,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:34:37.813Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":3,"ms":2784,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:35:06.149Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":4,"ms":2780,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:35:37.631Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":5,"ms":2471,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:36:05.826Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":1,"ms":6646,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:36:32.929Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":2,"ms":5261,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:37:00.027Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":3,"ms":4562,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:37:24.044Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":4,"ms":4134,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:37:48.859Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":5,"ms":4065,"load":"linuxlt load1=7.67 forced","ts":"2026-12-03T10:38:14.059Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":4,"ms":6161,"note":"page timeOrigin-t0=2168ms","load":"testpc1 cpu_pct=47.9 free_ram_mb=864 vmmemWSL_cpu_s_in_10s=27.4 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:38:55.296Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":4,"ms":7181,"load":"testpc1 cpu_pct=47.9 free_ram_mb=864 vmmemWSL_cpu_s_in_10s=27.4 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:38:55.296Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":5,"ms":5276,"note":"page timeOrigin-t0=1873ms","load":"testpc1 cpu_pct=30.2 free_ram_mb=6455 vmmemWSL_cpu_s_in_10s=10.3 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:40:43.789Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":5,"ms":6197,"load":"testpc1 cpu_pct=30.2 free_ram_mb=6455 vmmemWSL_cpu_s_in_10s=10.3 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T10:40:43.790Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":1,"ms":11310,"note":"page timeOrigin-t0=2854ms","load":"testpc1 cpu_pct=86.6 free_ram_mb=5061 vmmemWSL_cpu_s_in_10s=81.9 forced","ts":"2026-12-03T10:41:37.913Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":1,"ms":14014,"load":"testpc1 cpu_pct=86.6 free_ram_mb=5061 vmmemWSL_cpu_s_in_10s=81.9 forced","ts":"2026-12-03T10:41:37.914Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":2,"ms":10957,"note":"page timeOrigin-t0=4077ms","load":"testpc1 cpu_pct=94.9 free_ram_mb=2593 vmmemWSL_cpu_s_in_10s=91.5 forced","ts":"2026-12-03T10:42:31.027Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":2,"ms":12588,"load":"testpc1 cpu_pct=94.9 free_ram_mb=2593 vmmemWSL_cpu_s_in_10s=91.5 forced","ts":"2026-12-03T10:42:31.028Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":3,"ms":9794,"note":"page timeOrigin-t0=3012ms","load":"testpc1 cpu_pct=87.3 free_ram_mb=3771 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:43:22.608Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":3,"ms":11414,"load":"testpc1 cpu_pct=87.3 free_ram_mb=3771 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:43:22.608Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":4,"ms":9578,"note":"page timeOrigin-t0=2743ms","load":"testpc1 cpu_pct=85.7 free_ram_mb=3691 vmmemWSL_cpu_s_in_10s=83.1 forced","ts":"2026-12-03T10:44:13.366Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":4,"ms":11095,"load":"testpc1 cpu_pct=85.7 free_ram_mb=3691 vmmemWSL_cpu_s_in_10s=83.1 forced","ts":"2026-12-03T10:44:13.366Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":5,"ms":9705,"note":"page timeOrigin-t0=2784ms","load":"testpc1 cpu_pct=86.2 free_ram_mb=3109 vmmemWSL_cpu_s_in_10s=83.4 forced","ts":"2026-12-03T10:45:04.786Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":5,"ms":11274,"load":"testpc1 cpu_pct=86.2 free_ram_mb=3109 vmmemWSL_cpu_s_in_10s=83.4 forced","ts":"2026-12-03T10:45:04.786Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p50","run":1,"ms":22.7,"note":"frames=10 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:32.026Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p90","run":1,"ms":30.8,"note":"frames=10 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:32.027Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_jank","run":1,"pct":40,"note":"frames=10 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:32.027Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p50","run":2,"ms":26.1,"note":"frames=8 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:37.898Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p90","run":2,"ms":31.9,"note":"frames=8 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:37.898Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_jank","run":2,"pct":62.5,"note":"frames=8 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:37.898Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p50","run":3,"ms":21.5,"note":"frames=11 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:43.757Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p90","run":3,"ms":31.1,"note":"frames=11 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:43.757Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_jank","run":3,"pct":18.18,"note":"frames=11 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:43.757Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p50","run":4,"ms":26.1,"note":"frames=9 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:49.576Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p90","run":4,"ms":30.8,"note":"frames=9 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:49.576Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_jank","run":4,"pct":55.56,"note":"frames=9 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:49.576Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p50","run":5,"ms":31.4,"note":"frames=8 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:55.333Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_p90","run":5,"ms":32.1,"note":"frames=8 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:55.333Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"chatlist_scroll_jank","run":5,"pct":87.5,"note":"frames=8 px=918","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:45:55.333Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"switch_teams","run":1,"ms":723,"load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:46:03.607Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"switch_teams","run":2,"ms":595,"load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:46:11.771Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"switch_teams","run":3,"ms":617,"load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:46:20.038Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"switch_teams","run":4,"ms":688,"load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:46:28.796Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"switch_teams","run":5,"ms":638,"load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:46:37.927Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"scrollback_all","run":1,"ms":2355,"note":"history exhausted after 31 older messages (< 200)","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:46:57.442Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"scrollback_all","run":2,"ms":2326,"note":"history exhausted after 31 older messages (< 200)","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:47:16.828Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"scrollback_all","run":3,"ms":2318,"note":"history exhausted after 31 older messages (< 200)","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:47:36.231Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"scrollback_all","run":4,"ms":2353,"note":"history exhausted after 31 older messages (< 200)","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:47:55.607Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"scrollback_all","run":5,"ms":2284,"note":"history exhausted after 31 older messages (< 200)","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:48:15.509Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":1,"error":"click: no element for __ost.q('[data-tid=prejoin-join-button]')","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:49:02.920Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":2,"error":"click: no element for __ost.q('[data-tid=prejoin-join-button]')","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:49:51.902Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":3,"error":"click: no element for __ost.q('[data-tid=prejoin-join-button]')","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:50:41.736Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":4,"error":"click: no element for __ost.q('[data-tid=prejoin-join-button]')","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:51:31.236Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":5,"error":"click: no element for __ost.q('[data-tid=prejoin-join-button]')","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:52:21.868Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":1,"error":"timeout waiting for () => { const d = __ost.qa('[data-tid=call-duration]').find(e => __ost.vis(e) && /\\d+:\\d\\d/.test(e.textContent)); return !!d && !!__ost.q('[data-tid=hangup-main","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:53:37.257Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":2,"error":"chat not in list: OST Test 3","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:53:46.340Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":3,"error":"click: no element for __ost.qa('button').find(b => /^Make a test call$/.test(b.textContent.trim()))","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:54:25.741Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":4,"error":"timeout waiting for () => { const d = __ost.qa('[data-tid=call-duration]').find(e => __ost.vis(e) && /\\d+:\\d\\d/.test(e.textContent)); return !!d && !!__ost.q('[data-tid=hangup-main","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:55:44.981Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":5,"error":"timeout waiting for () => { const d = __ost.qa('[data-tid=call-duration]').find(e => __ost.vis(e) && /\\d+:\\d\\d/.test(e.textContent)); return !!d && !!__ost.q('[data-tid=hangup-main","load":"testpc1 cpu_pct=88.3 free_ram_mb=2935 vmmemWSL_cpu_s_in_10s=82.3 forced","ts":"2026-12-03T10:57:00.363Z"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_ram_mb","run":1,"mb":1596,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T10:59:35.259Z","note":"PSS of the Chrome tree, 10 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_cpu_pct","run":1,"pct":3.86,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T10:59:35.275Z","note":"60 s window starting 10 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_ram_mb","run":2,"mb":1587,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T11:00:35.874Z","note":"PSS of the Chrome tree, 11 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_cpu_pct","run":2,"pct":2.38,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T11:00:35.876Z","note":"60 s window starting 11 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_ram_mb","run":3,"mb":1588,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T11:01:36.420Z","note":"PSS of the Chrome tree, 12 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_cpu_pct","run":3,"pct":2.85,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T11:01:36.421Z","note":"60 s window starting 12 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_ram_mb","run":4,"mb":1592,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T11:02:37.119Z","note":"PSS of the Chrome tree, 13 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"idle_cpu_pct","run":4,"pct":2.65,"load":"linuxlt load1=4.83 forced","ts":"2026-12-03T11:02:37.120Z","note":"60 s window starting 13 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":1,"ms":1577,"load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:06:49.439Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":2,"ms":1556,"load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:07:20.404Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":3,"ms":1331,"load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:07:51.209Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":4,"ms":1424,"load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:08:22.377Z"}
+{"client":"teams-web","host":"linuxlt","metric":"ram_20chats_mb","run":1,"mb":2047,"load":"linuxlt load1=1.47 forced","ts":"2026-12-03T11:08:49.828Z","note":"PSS after pass 1 of opening 20 chats (same session)"}
+{"client":"teams-desktop","host":"testpc1","metric":"join_meeting","run":5,"ms":12111,"load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:09:03.720Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":1,"error":"testCallButton is not defined","load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:09:05.721Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":2,"error":"testCallButton is not defined","load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:09:07.721Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":3,"error":"testCallButton is not defined","load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:09:09.723Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":4,"error":"testCallButton is not defined","load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:09:11.724Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":5,"error":"testCallButton is not defined","load":"testpc1 cpu_pct=20.8 free_ram_mb=8952 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:09:13.725Z"}
+{"client":"teams-web","host":"linuxlt","metric":"ram_20chats_mb","run":2,"mb":2088,"load":"linuxlt load1=1.47 forced","ts":"2026-12-03T11:09:28.903Z","note":"PSS after pass 2 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"ram_20chats_mb","run":3,"mb":2131,"load":"linuxlt load1=1.47 forced","ts":"2026-12-03T11:10:09.509Z","note":"PSS after pass 3 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"ram_20chats_mb","run":4,"mb":2142,"load":"linuxlt load1=1.47 forced","ts":"2026-12-03T11:10:48.849Z","note":"PSS after pass 4 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"ram_20chats_mb","run":5,"mb":2163,"load":"linuxlt load1=1.47 forced","ts":"2026-12-03T11:11:27.801Z","note":"PSS after pass 5 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"call_cpu_pct","run":1,"pct":50.53,"load":"linuxlt load1=0.97 forced","ts":"2026-12-03T11:14:18.850Z","note":"echo-bot test call, fake camera off-by-default, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"call_cpu_pct","run":2,"pct":49.33,"load":"linuxlt load1=0.96 forced","ts":"2026-12-03T11:15:33.404Z","note":"echo-bot test call, fake camera off-by-default, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"call_cpu_pct","run":3,"pct":59.82,"load":"linuxlt load1=1.46 forced","ts":"2026-12-03T11:16:50.575Z","note":"echo-bot test call, fake camera off-by-default, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"call_cpu_pct","run":4,"pct":48.82,"load":"linuxlt load1=0.93 forced","ts":"2026-12-03T11:18:06.515Z","note":"echo-bot test call, fake camera off-by-default, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"call_cpu_pct","run":5,"pct":64.48,"load":"linuxlt load1=0.48 forced","ts":"2026-12-03T11:19:19.897Z","note":"echo-bot test call, fake camera off-by-default, 20 s from 3 s after connect"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_ram_mb","run":1,"mb":738.3,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:20:43.372Z","note":"private working set, ms-teams + WebView2 tree, 10 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_cpu_pct","run":1,"pct":5.43,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:20:43.375Z","note":"60 s window starting 10 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_ram_mb","run":2,"mb":718.7,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:21:44.652Z","note":"private working set, ms-teams + WebView2 tree, 11 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_cpu_pct","run":2,"pct":1.40,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:21:44.655Z","note":"60 s window starting 11 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_ram_mb","run":3,"mb":734.4,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:22:45.904Z","note":"private working set, ms-teams + WebView2 tree, 12 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_cpu_pct","run":3,"pct":1.22,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:22:45.908Z","note":"60 s window starting 12 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_ram_mb","run":4,"mb":740.3,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:23:47.160Z","note":"private working set, ms-teams + WebView2 tree, 13 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_cpu_pct","run":4,"pct":1.48,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:23:47.163Z","note":"60 s window starting 13 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":1,"ms":972,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:22.892Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":2,"ms":532,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:28.547Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":3,"ms":496,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:34.179Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":4,"ms":605,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:40.908Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_1to1","run":5,"ms":525,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:46.783Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_ram_mb","run":5,"mb":709.6,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:24:48.400Z","note":"private working set, ms-teams + WebView2 tree, 14 min idle"}
+{"client":"teams-desktop","host":"testpc1","metric":"idle_cpu_pct","run":5,"pct":1.27,"load":"testpc1 cpu_pct=21.8 free_ram_mb=498 vmmemWSL_cpu_s_in_10s=0.0 forced","ts":"2026-12-03T11:24:48.402Z","note":"60 s window starting 14 min idle"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":1,"ms":636,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:52.744Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":2,"ms":606,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:24:58.460Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":3,"ms":647,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:04.237Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":4,"ms":715,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:10.068Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_chat_group","run":5,"ms":497,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:16.785Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":1,"ms":784,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:22.995Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":2,"ms":342,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:28.412Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":3,"ms":361,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:33.679Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":4,"ms":328,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:39.456Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_channel","run":5,"ms":330,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:44.905Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":1,"ms":413,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:25:55.700Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":2,"ms":483,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:26:07.410Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":3,"ms":357,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:26:18.166Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":4,"ms":390,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:26:29.628Z"}
+{"client":"teams-web","host":"linuxlt","metric":"open_thread","run":5,"ms":371,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:26:40.075Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":1,"ms":550,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:26:47.198Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":2,"ms":503,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:26:53.900Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":3,"ms":418,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:00.544Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":4,"ms":438,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:07.198Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_people","run":5,"ms":460,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:13.863Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":1,"ms":773,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:23.824Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":2,"ms":661,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:36.951Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":3,"ms":628,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:48.247Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":4,"ms":548,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:27:59.514Z"}
+{"client":"teams-web","host":"linuxlt","metric":"search_messages","run":5,"ms":686,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:28:10.869Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":1,"ms":297,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:28:19.253Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":2,"ms":274,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:28:26.204Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":3,"ms":251,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:28:33.131Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":4,"ms":256,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:28:40.183Z"}
+{"client":"teams-web","host":"linuxlt","metric":"calendar_week","run":5,"ms":258,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:28:47.096Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":1,"ms":1359,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:29:03.286Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":2,"ms":425,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:29:19.043Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":1,"ms":6475,"note":"call UI found already connected (upper bound)","load":"testpc1 cpu_pct=90.6 free_ram_mb=7771 vmmemWSL_cpu_s_in_10s=87.1 forced","ts":"2026-12-03T11:29:20.945Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":3,"ms":842,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:29:35.311Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":2,"ms":5703,"note":"call UI found already connected (upper bound)","load":"testpc1 cpu_pct=90.6 free_ram_mb=7771 vmmemWSL_cpu_s_in_10s=87.1 forced","ts":"2026-12-03T11:29:48.085Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":4,"ms":591,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:29:53.298Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_root","run":5,"ms":437,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:30:10.949Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":3,"ms":6068,"note":"call UI found already connected (upper bound)","load":"testpc1 cpu_pct=90.6 free_ram_mb=7771 vmmemWSL_cpu_s_in_10s=87.1 forced","ts":"2026-12-03T11:30:15.513Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":1,"ms":557,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:30:30.977Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":4,"ms":6174,"note":"call UI found already connected (upper bound)","load":"testpc1 cpu_pct=90.6 free_ram_mb=7771 vmmemWSL_cpu_s_in_10s=87.1 forced","ts":"2026-12-03T11:30:43.301Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":2,"ms":1022,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:30:52.526Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_connect","run":5,"ms":5885,"note":"call UI found already connected (upper bound)","load":"testpc1 cpu_pct=90.6 free_ram_mb=7771 vmmemWSL_cpu_s_in_10s=87.1 forced","ts":"2026-12-03T11:31:10.365Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":3,"ms":1079,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:31:16.521Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":4,"ms":1116,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:31:40.913Z"}
+{"client":"teams-web","host":"linuxlt","metric":"onedrive_folder300","run":5,"ms":1162,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:32:04.944Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"ram_20chats_mb","run":1,"mb":1082.3,"load":"testpc1 cpu_pct=84.5 free_ram_mb=5289 vmmemWSL_cpu_s_in_10s=83.5 forced","ts":"2026-12-03T11:32:17.233Z","note":"private working set after pass 1 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":1,"ms":3317,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:32:29.270Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":2,"ms":2570,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:32:46.967Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"ram_20chats_mb","run":2,"mb":1139.4,"load":"testpc1 cpu_pct=84.5 free_ram_mb=5289 vmmemWSL_cpu_s_in_10s=83.5 forced","ts":"2026-12-03T11:33:03.665Z","note":"private working set after pass 2 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":3,"ms":2659,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:33:04.225Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":4,"ms":3004,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:33:23.014Z"}
+{"client":"teams-web","host":"linuxlt","metric":"send_delivered","run":5,"ms":2505,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:33:40.787Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"ram_20chats_mb","run":3,"mb":1118.7,"load":"testpc1 cpu_pct=84.5 free_ram_mb=5289 vmmemWSL_cpu_s_in_10s=83.5 forced","ts":"2026-12-03T11:33:48.439Z","note":"private working set after pass 3 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":1,"ms":2602,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:33:52.021Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":2,"ms":2099,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:02.569Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":3,"ms":2034,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:13.651Z"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":4,"ms":2248,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:24.320Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"ram_20chats_mb","run":4,"mb":1152.3,"load":"testpc1 cpu_pct=84.5 free_ram_mb=5289 vmmemWSL_cpu_s_in_10s=83.5 forced","ts":"2026-12-03T11:34:31.789Z","note":"private working set after pass 4 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"switch_teams","run":5,"ms":1977,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:34.754Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":1,"ms":33.32,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:41.626Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":1,"ms":49.98,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:41.626Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":1,"pct":83.33,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:41.626Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":2,"ms":49.98,"note":"frames=5 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:47.820Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":2,"ms":66.65,"note":"frames=5 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:47.821Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":2,"pct":80,"note":"frames=5 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:47.821Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":3,"ms":49.98,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:53.988Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":3,"ms":66.65,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:53.989Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":3,"pct":66.67,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:34:53.989Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":4,"ms":33.32,"note":"frames=7 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:00.871Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":4,"ms":49.99,"note":"frames=7 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:00.871Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":4,"pct":71.43,"note":"frames=7 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:00.871Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p50","run":5,"ms":33.32,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:08.068Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_p90","run":5,"ms":49.98,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:08.068Z"}
+{"client":"teams-web","host":"linuxlt","metric":"chatlist_scroll_jank","run":5,"pct":83.33,"note":"frames=6 px=831","load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:08.068Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"ram_20chats_mb","run":5,"mb":1243.0,"load":"testpc1 cpu_pct=84.5 free_ram_mb=5289 vmmemWSL_cpu_s_in_10s=83.5 forced","ts":"2026-12-03T11:35:15.033Z","note":"private working set after pass 5 of opening 20 chats (same session)"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":1,"ms":4083,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:35:37.535Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_cpu_pct","run":1,"pct":26.40,"load":"testpc1 cpu_pct=88.3 free_ram_mb=4743 vmmemWSL_cpu_s_in_10s=89.5 forced","ts":"2026-12-03T11:36:08.854Z","note":"echo-bot test call, no camera on testpc1, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":2,"ms":3223,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:36:09.959Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":3,"ms":3839,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:36:42.370Z"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":4,"ms":3013,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:37:14.624Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_cpu_pct","run":2,"pct":31.18,"load":"testpc1 cpu_pct=84.7 free_ram_mb=4767 vmmemWSL_cpu_s_in_10s=84.3 forced","ts":"2026-12-03T11:37:41.362Z","note":"echo-bot test call, no camera on testpc1, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"join_meeting","run":5,"ms":3091,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:37:46.883Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":1,"ms":9465,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:38:24.413Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":2,"ms":10262,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:38:57.542Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_cpu_pct","run":3,"pct":24.16,"load":"testpc1 cpu_pct=43.7 free_ram_mb=3599 vmmemWSL_cpu_s_in_10s=29.5 forced","ts":"2026-12-03T11:39:13.916Z","note":"echo-bot test call, no camera on testpc1, 20 s from 3 s after connect"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":3,"ms":9268,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:39:33.705Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":4,"ms":7459,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:40:06.279Z"}
+{"client":"teams-web","host":"linuxlt","metric":"call_connect","run":5,"ms":4440,"load":"linuxlt load1=0.89","ts":"2026-12-03T11:40:35.114Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_cpu_pct","run":4,"pct":28.16,"load":"testpc1 cpu_pct=100.0 free_ram_mb=331 vmmemWSL_cpu_s_in_10s=102.6 forced","ts":"2026-12-03T11:40:44.862Z","note":"echo-bot test call, no camera on testpc1, 20 s from 3 s after connect"}
+{"client":"teams-desktop","host":"testpc1","metric":"call_cpu_pct","run":5,"pct":22.54,"load":"testpc1 cpu_pct=27.6 free_ram_mb=5661 vmmemWSL_cpu_s_in_10s=10.4 forced","ts":"2026-12-03T11:42:12.095Z","note":"echo-bot test call, no camera on testpc1, 20 s from 3 s after connect"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":6,"ms":9339,"note":"page timeOrigin-t0=3185ms","load":"testpc1 cpu_pct=31.6 free_ram_mb=6903 vmmemWSL_cpu_s_in_10s=16.8 forced","ts":"2026-12-03T11:43:42.238Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":6,"ms":10576,"load":"testpc1 cpu_pct=31.6 free_ram_mb=6903 vmmemWSL_cpu_s_in_10s=16.8 forced","ts":"2026-12-03T11:43:42.238Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":7,"ms":9016,"note":"page timeOrigin-t0=2626ms","load":"testpc1 cpu_pct=70.5 free_ram_mb=6377 vmmemWSL_cpu_s_in_10s=62.8 forced","ts":"2026-12-03T11:44:32.505Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":7,"ms":10483,"load":"testpc1 cpu_pct=70.5 free_ram_mb=6377 vmmemWSL_cpu_s_in_10s=62.8 forced","ts":"2026-12-03T11:44:32.505Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":8,"ms":9075,"note":"page timeOrigin-t0=2587ms","load":"testpc1 cpu_pct=70.3 free_ram_mb=5182 vmmemWSL_cpu_s_in_10s=62.6 forced","ts":"2026-12-03T11:45:21.940Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":8,"ms":10489,"load":"testpc1 cpu_pct=70.3 free_ram_mb=5182 vmmemWSL_cpu_s_in_10s=62.6 forced","ts":"2026-12-03T11:45:21.940Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":9,"ms":8966,"note":"page timeOrigin-t0=2554ms","load":"testpc1 cpu_pct=70.0 free_ram_mb=5042 vmmemWSL_cpu_s_in_10s=62.7 forced","ts":"2026-12-03T11:46:11.619Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":9,"ms":10495,"load":"testpc1 cpu_pct=70.0 free_ram_mb=5042 vmmemWSL_cpu_s_in_10s=62.7 forced","ts":"2026-12-03T11:46:11.620Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_chatlist","run":10,"ms":11175,"note":"page timeOrigin-t0=4718ms","load":"testpc1 cpu_pct=74.1 free_ram_mb=5458 vmmemWSL_cpu_s_in_10s=62.6 forced","ts":"2026-12-03T11:47:04.545Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_warm_interactive","run":10,"ms":12709,"load":"testpc1 cpu_pct=74.1 free_ram_mb=5458 vmmemWSL_cpu_s_in_10s=62.6 forced","ts":"2026-12-03T11:47:04.545Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":6,"ms":9587,"note":"page timeOrigin-t0=2779ms","load":"testpc1 cpu_pct=73.2 free_ram_mb=5527 vmmemWSL_cpu_s_in_10s=63.7 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T11:49:00.615Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":6,"ms":11102,"load":"testpc1 cpu_pct=73.2 free_ram_mb=5527 vmmemWSL_cpu_s_in_10s=63.7 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T11:49:00.615Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":7,"ms":9740,"note":"page timeOrigin-t0=2928ms","load":"testpc1 cpu_pct=74.8 free_ram_mb=1406 vmmemWSL_cpu_s_in_10s=64.7 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T11:50:56.239Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":7,"ms":11160,"load":"testpc1 cpu_pct=74.8 free_ram_mb=1406 vmmemWSL_cpu_s_in_10s=64.7 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T11:50:56.239Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_chatlist","run":8,"ms":6889,"note":"page timeOrigin-t0=2046ms","load":"testpc1 cpu_pct=77.9 free_ram_mb=2937 vmmemWSL_cpu_s_in_10s=67.4 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T11:52:48.760Z"}
+{"client":"teams-desktop","host":"testpc1","metric":"startup_cold_interactive","run":8,"ms":7820,"load":"testpc1 cpu_pct=77.9 free_ram_mb=2937 vmmemWSL_cpu_s_in_10s=67.4 forced, all Teams processes stopped 65 s before launch","ts":"2026-12-03T11:52:48.761Z"}

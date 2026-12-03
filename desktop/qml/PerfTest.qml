@@ -24,7 +24,7 @@ import QtQuick
 //             frames over 25 ms)
 //   older     in the first --perf-chats chat, scroll to the top until the
 //             200th message behind the newest is loaded and shown:
-//             scrollback_200
+//             scrollback_200 (scrollback_all: the oldest of a shorter chat)
 //   send      --perf-send-runs (5) messages "OST perf <nonce>" to the first
 //             --perf-chats chat: send_delivered (sent to the server's id);
 //             each is deleted again
@@ -43,6 +43,8 @@ import QtQuick
 //             first page shown: onedrive_folder300
 //   seed300 / unseed300   make / delete (and purge) the "OST perf 300"
 //             folder with 300 folders in it
+//   unmeeting delete this week's "OST perf meeting" (the join step's
+//             meeting) from the calendar
 //   join      --perf-meeting=<join url>: pre-join, then Join now to
 //             connected: join_meeting; leaves after 5 s
 //   call      Teams' echo-bot test call: call_connect; call_cpu_start /
@@ -277,7 +279,9 @@ Item {
                     // view at the top (OST's first page may hold them all).
                     if (n > 200 || (!be.messagesHasOlder && !be.messagesLoadingOlder)) {
                         afterFrame(() => {
-                            log("scrollback_200", n > 200 ? Math.round(Date.now() - start) : "short", "at_open", n0, "loaded", n - n0, "has_older", be.messagesHasOlder)
+                            // A chat with 200 or fewer messages: the time to
+                            // its oldest one (Teams' side: scrollback_all).
+                            log(n > 200 ? "scrollback_200" : "scrollback_all", Math.round(Date.now() - start), "at_open", n0, "loaded", n - n0, "has_older", be.messagesHasOlder)
                             done()
                         })
                         return
@@ -493,6 +497,21 @@ Item {
                     later(5000, () => { win.kRail.pickNow("chat"); done() })
                 })
             })
+        })
+    }
+
+    // Delete the benchmark's meeting (subject --perf-meeting-subject, "OST
+    // perf meeting") from this week's calendar, once no run needs it.
+    function step_unmeeting(done) {
+        const subject = arg("--perf-meeting-subject", "OST perf meeting")
+        win.kRail.pickNow("calendar")
+        waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
+            let evs = []
+            try { evs = JSON.parse(be.calendarJson) } catch (e) {}
+            const mine = evs.filter(e => e.subject === subject)
+            for (const e of mine) be.deleteEvent(e.id)
+            log("unmeeting_deleted", mine.length)
+            later(5000, () => { win.kRail.pickNow("chat"); done() })
         })
     }
 

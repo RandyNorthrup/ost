@@ -101,7 +101,7 @@ def parse(line):
         return [(f"open_chat_{w[1]}", num(w[4]), {"name": w[2]})]
     if k == "channel" and len(w) >= 4 and w[2] == "open":
         return [("open_channel", num(w[3]), {"name": w[1]})]
-    if k.endswith("_done") or k.startswith(("seed300", "unseed300", "receive_")):
+    if k.endswith("_done") or k.startswith(("seed300", "unseed300", "unmeeting")) or k in ("receive_chat", "receive_ids"):
         return []  # markers and setup steps, not measurements
     if len(w) >= 2 and num(w[1]) is not None:
         extra = dict(zip(w[2::2], w[3::2]))

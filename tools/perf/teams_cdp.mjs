@@ -551,11 +551,17 @@ async function main() {
   await lib(c);
   if (cmd === 'js') { console.log(await ev(c, pos[0], 180000)); c.close(); return; }
   if (cmd === 'neutral') { await neutral(c); c.close(); return; }
-  if (cmd === 'open20') { // ram_20chats_mb: open 20 different chats, 1.5 s apart
+  if (cmd === 'open20') { // ram_20chats_mb: open 20 different chats (distinct rows; names can repeat), 1.5 s apart
     await neutral(c);
-    const names = await ev(c, `__ost.qa('[role=treeitem][data-item-type=chat]').map(e => (e.querySelector('[id^="title-chat-list-item"]') || e).textContent.trim().replace(/\\s+/g, ' ')).filter((v, i, a) => v && a.indexOf(v) === i)`);
+    const more = `__ost.qa('[role=treeitem][data-item-type=chats] [role=treeitem]').find(e => /^See more/.test(e.textContent.trim()))`;
+    if (await ev(c, `!!(${more})`)) { await click(c, more); await sleep(2500); }
+    const rows = `__ost.qa('[role=treeitem][data-item-type=chat]')`;
+    const total = await ev(c, `${rows}.length`);
     let n = 0;
-    for (const name of names) { if (n >= 20) break; try { await click(c, `__ost.chatRow(${J(name)})`); n++; } catch (e) { log('open20', name, e.message); } await sleep(1500); }
+    for (let i = 0; i < total && n < 20; i++) {
+      try { await click(c, `${rows}[${i}]`); n++; } catch (e) { log('open20 row', i, e.message); }
+      await sleep(1500);
+    }
     console.log('opened=' + n); c.close(); return;
   }
   if (cmd === 'testcall') { // start the echo-bot test call and return once connected
