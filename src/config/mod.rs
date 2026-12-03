@@ -376,15 +376,22 @@ impl Config {
     /// Load configuration from disk, and the tokens from the keyring (or
     /// this run's memory, or the file when opted in).
     pub fn load() -> Result<Self> {
+        let started = std::time::Instant::now();
         let path = Self::config_path()?;
         let keyring = LazyKeyring::new();
-        Self::load_locked(
+        let r = Self::load_locked(
             &path,
             &|| keyring.get(),
             keyring_disabled(),
             &keyring_account(),
             None,
-        )
+        );
+        tracing::debug!(
+            target: crate::net::TARGET,
+            us = started.elapsed().as_micros() as u64,
+            "Config::load read the file and the keyring"
+        );
+        r
     }
 
     /// `load_locked` with a given store (tests).

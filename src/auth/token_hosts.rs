@@ -195,6 +195,7 @@ pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .https_only(true)
         .redirect(redirect_policy())
+        .connector_layer(crate::net::ConnectionLog)
         .build()
         .expect("the https-only Teams HTTP client")
 }
