@@ -149,15 +149,30 @@ fn host_pattern_matches(pattern: &str, authority: &str) -> bool {
 }
 
 /// One label: `*` is one or more bytes other than `/` and `^` (a label
-/// has no `.`); the rest is literal.
+/// has no `.`); the rest is literal. Dynamic programming over (pattern,
+/// label) positions, so many wildcards can't make it backtrack for long:
+/// at most (pattern + 1) x (label + 1) steps.
 fn label_matches(pat: &[u8], s: &[u8]) -> bool {
-    match pat.split_first() {
-        None => s.is_empty(),
-        Some((b'*', rest)) => (1..=s.len())
-            .take_while(|&n| s[n - 1] != b'/' && s[n - 1] != b'^')
-            .any(|n| label_matches(rest, &s[n..])),
-        Some((c, rest)) => s.first() == Some(c) && label_matches(rest, &s[1..]),
+    let (pn, sn) = (pat.len(), s.len());
+    let free = |c: u8| c != b'/' && c != b'^';
+    // row[j]: pat[i..] matches s[j..], for the row i being filled; next is
+    // row i + 1.
+    let mut next = vec![false; sn + 1];
+    next[sn] = true;
+    let mut row = vec![false; sn + 1];
+    for i in (0..pn).rev() {
+        row[sn] = false;
+        for j in (0..sn).rev() {
+            row[j] = if pat[i] == b'*' {
+                // The star takes s[j], then ends there or takes more.
+                free(s[j]) && (next[j + 1] || row[j + 1])
+            } else {
+                pat[i] == s[j] && next[j + 1]
+            };
+        }
+        std::mem::swap(&mut row, &mut next);
     }
+    next[0]
 }
 
 /// A path pattern's regex, compiled once (None: Teams' pattern isn't a
@@ -781,6 +796,28 @@ mod tests {
         paths
             .iter()
             .any(|d| regex::Regex::new(&d.replace('*', "(.*)")).is_ok_and(|re| re.is_match(url)))
+    }
+
+    /// Many wildcards against a long label stay quick (no backtracking
+    /// blow-up), with the same answers as Teams' regex.
+    #[test]
+    fn many_wildcards_match_in_bounded_time() {
+        let pattern = "*a*a*a*a*a*a*a*ab.example.com".to_string();
+        let url = format!("https://{}.example.com/", "a".repeat(63));
+        let start = std::time::Instant::now();
+        assert!(!domains_match(&url, std::slice::from_ref(&pattern)));
+        assert!(start.elapsed() < std::time::Duration::from_millis(500));
+        let hit = format!("https://{}b.example.com/", "a".repeat(62));
+        assert!(domains_match(&hit, std::slice::from_ref(&pattern)));
+        assert_eq!(
+            domains_match(&hit, std::slice::from_ref(&pattern)),
+            domains_match_by_regex(&hit, std::slice::from_ref(&pattern))
+        );
+        assert!(label_matches(b"*", b"x"));
+        assert!(!label_matches(b"*", b""));
+        assert!(!label_matches(b"a*", b"a"));
+        assert!(label_matches(b"a*b", b"axxb"));
+        assert!(!label_matches(b"a*b", b"ax/b"));
     }
 
     /// The label match gives what Teams' regexes give (review H-11).

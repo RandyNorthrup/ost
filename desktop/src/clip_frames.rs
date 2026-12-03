@@ -24,6 +24,9 @@ pub mod qobject {
         /// The unique id of the microphone the clip records from (as
         /// `backend.audioDevices()` lists it; "" when none is open).
         #[qproperty(QString, mic_device)]
+        /// The microphone is still opening (after prepare, on a worker):
+        /// start recording once it is false, or the clip's start is silent.
+        #[qproperty(bool, mic_opening)]
         type ClipFrames = super::ClipFramesRust;
     }
 
@@ -81,6 +84,7 @@ use teams_cli::calling::audio::{ChosenMicCapture, MicChoice};
 #[derive(Default)]
 pub struct ClipFramesRust {
     mic_device: QString,
+    mic_opening: bool,
     /// Where its open microphone is kept in CLIP_MICS.
     mic_key: Option<usize>,
     /// Counts prepares and closes: a microphone that finishes opening
@@ -272,8 +276,10 @@ impl qobject::ClipFrames {
         if !mic_on {
             return true;
         }
-        // Until the microphone is open the clip records silence
-        // (ost_clip_frames_take_audio finds no microphone).
+        // Until the microphone is open the clip would record silence
+        // (ost_clip_frames_take_audio finds no microphone): the recorder
+        // waits for mic_opening to clear before it starts.
+        self.as_mut().set_mic_opening(true);
         let generation = self.rust().mic_gen;
         let picked = mic_id.to_string();
         let qt = self.qt_thread();
@@ -284,6 +290,7 @@ impl qobject::ClipFrames {
                     // Prepared again or released meanwhile: dropped here.
                     return;
                 }
+                this.as_mut().set_mic_opening(false);
                 match opened {
                     Some((mic, id)) => {
                         let key = helper(this.as_mut()) as usize;
@@ -327,6 +334,9 @@ impl qobject::ClipFrames {
         // A microphone still opening for the last prepare isn't wanted.
         let generation = self.rust().mic_gen.wrapping_add(1);
         self.as_mut().rust_mut().mic_gen = generation;
+        if *self.mic_opening() {
+            self.as_mut().set_mic_opening(false);
+        }
         if !self.mic_device().is_empty() {
             self.set_mic_device(QString::default());
         }
