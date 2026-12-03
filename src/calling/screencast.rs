@@ -104,11 +104,14 @@ impl ScreenCapture {
         if let Some(file) = &restore {
             file.keep(streams.restore_token());
         }
-        let node = streams
+        let first = streams
             .streams()
             .first()
-            .context("Nothing was picked to share")?
-            .pipe_wire_node_id();
+            .context("Nothing was picked to share")?;
+        let node = first.pipe_wire_node_id();
+        let geometry = StreamGeometry::of(first.position(), first.size());
+        set_shared_geometry(Some(geometry));
+        tracing::info!(?geometry, "the shared stream's place on the desktop");
         let fd = proxy
             .open_pipe_wire_remote(&session, Default::default())
             .await?;
@@ -179,9 +182,74 @@ impl ScreenCapture {
     }
 }
 
+/// Where a portal stream sits on the desktop and its size (logical
+/// pixels), as far as the portal says: a monitor's place in the layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamGeometry {
+    pub position: Option<(i32, i32)>,
+    pub size: Option<(i32, i32)>,
+}
+
+impl StreamGeometry {
+    pub fn of(position: Option<(i32, i32)>, size: Option<(i32, i32)>) -> Self {
+        Self { position, size }
+    }
+
+    /// Whether two streams are the same place on the desktop. Only what
+    /// both portals said is compared; with nothing to compare they are
+    /// taken as the same.
+    pub fn same_place(&self, other: &Self) -> bool {
+        let same = |a: Option<(i32, i32)>, b: Option<(i32, i32)>| match (a, b) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        };
+        same(self.position, other.position) && same(self.size, other.size)
+    }
+
+    /// Where this (shared) screen lies inside `controlled`, the stream the
+    /// desktop's RemoteDesktop dialog gave for control, in that stream's
+    /// pixels: its offset and size. The same screen: all of it. KDE with
+    /// more than one monitor gives the whole workspace (no position, the
+    /// layout's size, from its top-left corner): the shared monitor's part
+    /// of it. None when the shared screen isn't in it.
+    pub fn area_within(&self, controlled: &Self) -> Option<((f64, f64), (f64, f64))> {
+        let whole = |s: Option<(i32, i32)>| s.map(|(w, h)| (f64::from(w), f64::from(h)));
+        if self.same_place(controlled) {
+            return Some(((0.0, 0.0), whole(controlled.size.or(self.size))?));
+        }
+        let (px, py) = self.position?;
+        let (sw, sh) = self.size?;
+        let (cw, ch) = controlled.size?;
+        let (ox, oy) = controlled.position.unwrap_or((0, 0));
+        let (x, y) = (px - ox, py - oy);
+        if x >= 0 && y >= 0 && x + sw <= cw && y + sh <= ch {
+            Some(((f64::from(x), f64::from(y)), (f64::from(sw), f64::from(sh))))
+        } else {
+            None
+        }
+    }
+}
+
+/// The screen being shared now (a portal share), for give control: the
+/// desktop's RemoteDesktop dialog may hand over another monitor.
+static SHARED_GEOMETRY: std::sync::Mutex<Option<StreamGeometry>> = std::sync::Mutex::new(None);
+
+fn set_shared_geometry(g: Option<StreamGeometry>) {
+    *SHARED_GEOMETRY.lock().unwrap_or_else(|e| e.into_inner()) = g;
+}
+
+/// Where the screen we share sits on the desktop, while a portal share
+/// runs.
+pub fn shared_geometry() -> Option<StreamGeometry> {
+    *SHARED_GEOMETRY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Drop for ScreenCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        if self.session.is_some() {
+            set_shared_geometry(None);
+        }
         if let Some(session) = self.session.take() {
             close_on(self.runtime.as_ref(), async move {
                 if let Err(e) = session.close().await {
@@ -514,6 +582,45 @@ fn to_i420(px: &[u8], w: u32, h: u32, stride: usize, layout: Layout) -> Option<Y
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn streams_compare_by_their_place_on_the_desktop() {
+        let left = StreamGeometry::of(Some((0, 0)), Some((1920, 1080)));
+        let right = StreamGeometry::of(Some((1920, 0)), Some((1920, 1080)));
+        assert!(left.same_place(&left));
+        assert!(!left.same_place(&right), "another monitor of the same size");
+        assert!(!left.same_place(&StreamGeometry::of(Some((0, 0)), Some((1280, 720)))));
+        // What a portal leaves out isn't held against it.
+        assert!(left.same_place(&StreamGeometry::of(None, Some((1920, 1080)))));
+        assert!(left.same_place(&StreamGeometry::of(None, None)));
+    }
+
+    #[test]
+    fn the_shared_monitor_is_found_inside_the_controlled_workspace() {
+        // linuxlt 2026-12-03: the laptop screen at 0,0 and a second
+        // monitor right of it, both 1920x1080; the second shared. KDE's
+        // RemoteDesktop dialog gave the whole workspace: no position,
+        // 3840x1080.
+        let shared = StreamGeometry::of(Some((1920, 0)), Some((1920, 1080)));
+        let workspace = StreamGeometry::of(None, Some((3840, 1080)));
+        assert_eq!(
+            shared.area_within(&workspace),
+            Some(((1920.0, 0.0), (1920.0, 1080.0)))
+        );
+        // The same monitor: all of it.
+        assert_eq!(
+            shared.area_within(&shared),
+            Some(((0.0, 0.0), (1920.0, 1080.0)))
+        );
+        // Another monitor alone: not there.
+        let laptop = StreamGeometry::of(Some((0, 0)), Some((1920, 1080)));
+        assert_eq!(shared.area_within(&laptop), None);
+        // A workspace that doesn't reach it: not there.
+        assert_eq!(
+            shared.area_within(&StreamGeometry::of(None, Some((1920, 1080)))),
+            None
+        );
+    }
+
     use super::*;
 
     /// The share's sender thread drops the capture outside any runtime:

@@ -3,11 +3,11 @@ id: TASK-0478
 title: >-
   1:1 call with Teams desktop on the LAN connects without audio (DTLS timeout),
   no Share, and Leave fails
-status: In Progress
+status: Done
 assignee:
   - '@claude-a0478'
 created_date: '2026-12-03T09:20:00Z'
-updated_date: '2026-12-03T13:01:00Z'
+updated_date: '2026-12-03T14:18:00Z'
 labels:
   - calling
   - bug
@@ -49,3 +49,15 @@ Found during TASK-0469 (remote control certification, 2026-12-03): OST Test 3 in
 - Live on the fix (2026-12-03): Teams accepting 28 s after it rings, OST on linuxlt and under WSL on testpc1: rings until the accept, then ICE, DTLS (OST client, Teams' first flight 751 bytes), audio, and Leave ends the call (callLeg 202). Evidence docs/qa/remote-control/w17-1to1-fixed.log.
 - AC3: in the 1:1 call both shares work (Teams to OST and OST to Teams desktop). Control isn't available: Teams disables Give control and offers no Request control, because its data line (m=x-data, rtp sctp) is turned down by OST in 1:1 calls. Filed TASK-0503. Evidence w17-1to1-share-control.txt; certification rows W17 and O9.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A 1:1 call to Teams desktop now connects with audio however long Teams rings before it is accepted, Share works, and Leave ends it.
+
+Cause: Teams desktop sends an early mediaAnswer as soon as it rings and the callAcceptance (with the call's callLeg, end and mediaRenegotiation links) only when its user accepts; it runs no DTLS before that. OST took the early answer as the answer after 20 s (EARLY_ANSWER_GRACE): DTLS timed out with nothing from Teams, no renegotiation link meant no Share, and no leg or end link meant Leave failed. Not #161/#167/#170, WSL networking or the DTLS role.
+
+Changes (src/calling/outgoing.rs): an early answer is kept and never answers the call; the acceptance answers it (with the early answer's SDP when it brings none). hang_up falls back to leaving the call's conversation when it has no leg or end link. Diagnostics in webrtc_audio.rs (DTLS role and datagram counts on timeout, first DTLS datagram, ICE paths, unsigned checks). Harness --hangup-after.
+
+Tests: unit test an_early_answer_never_answers_the_call; live with Teams accepting after 28 s from OST on linuxlt and under WSL (audio, Leave). AC3: 1:1 sharing works both ways; give/take control isn't available because OST turns down Teams' 1:1 data line (TASK-0503); certification rows W17 and O9.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,0 +1,25 @@
+# O5b, 2026-12-03: OST Test 3 (OST, linuxlt, KDE Plasma 6.6 Wayland) shares its SECOND monitor in a meeting; OST Test 2 (OST under WSL on testpc1) controls.
+# linuxlt: eDP-1 1920x1080 at 0,0 (primary, unchanged) + a second monitor on HDMI-A-1, 1920x1080 at 1920,0
+# (i915 debugfs EDID override + connector forced on; removed after each run: one 1920x1080 screen again).
+# KDE's share picker offered: Laptop screen, Lenovo ... (HDMI-A-1), Share full Workspace, Share virtual screen, Share region; HDMI-A-1 picked.
+
+## Before the fix (logging build): the RemoteDesktop dialog (Approve/Deny, no screen choice) gives the WHOLE workspace
+2026-12-03T13:28:07.110909Z  INFO teams_cli::calling::screencast: the shared stream's place on the desktop geometry=StreamGeometry { position: Some((1920, 0)), size: Some((1920, 1080)) }
+2026-12-03T13:29:32.800003Z  INFO teams_cli::calling::remote_input: remote control allowed node=84 size=(3840.0, 1080.0) controlled=StreamGeometry { position: None, size: Some((3840, 1080)) } shared=Some(StreamGeometry { position: Some((1920, 0)), size: Some((1920, 1080)) }) devices=DeviceType(3)
+2026-12-03T13:29:32.874062Z  WARN ost_desktop::backend::presenting: remote control: The screen allowed for control isn't the one being shared
+# (that build refused the mismatch; main maps the controller's 0..65535 over the 3840-wide stream: the picture's centre
+#  lands at x=1920, the monitors' boundary, and every position is off.)
+
+## Fixed build: the shared monitor's part of the workspace stream
+2026-12-03T14:15:42.307943Z  INFO teams_cli::calling::screencast: the shared stream's place on the desktop geometry=StreamGeometry { position: Some((1920, 0)), size: Some((1920, 1080)) }
+2026-12-03T14:16:05.793214Z  INFO teams_cli::calling::remote_input: remote control allowed node=80 size=(3840.0, 1080.0) controlled=StreamGeometry { position: None, size: Some((3840, 1080)) } shared=Some(StreamGeometry { position: Some((1920, 0)), size: Some((1920, 1080)) }) devices=DeviceType(3)
+2026-12-03T14:16:05.794123Z  INFO teams_cli::calling::remote_input: remote control: the shared screen's part of the stream area=((1920.0, 0.0), (1920.0, 1080.0))
+2026-12-03T14:16:05.811084Z  INFO ost_desktop::backend::presenting: remote control: input before the desktop allowed it dropped stale=1
+2026-12-03T14:16:25.699981Z  INFO ost_desktop::backend::presenting: remote control session ended
+# controller (testpc1): a click at the centre of the shared picture (0x8000,0x8000), then typing
+2026-12-03T14:16:02.679693Z  INFO teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=1 from=Some(213) bytes=[1, 0, 16, 21, 192, 70, 0]
+2026-12-03T14:16:15.453376Z  INFO teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=2 from=Some(213) bytes=[1, 0, 0, 128, 0, 128, 0]
+2026-12-03T14:16:15.453693Z  INFO teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=3 from=Some(213) bytes=[1, 34, 0, 128, 0, 128, 0]
+2026-12-03T14:16:15.453906Z  INFO teams_cli::calling::meeting_media: control input sent to=426 inputs_sent=4 from=Some(213) bytes=[1, 2, 0, 128, 0, 128, 0]
+2026-12-03T14:16:17.555087Z  INFO teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=5 from=Some(213)
+# KWin's cursor afterwards (workspace.cursorPos): 2880,540 = the centre of the second monitor (1920 + 960, 540).

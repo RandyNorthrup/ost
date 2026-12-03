@@ -23,7 +23,9 @@ pub struct Injector {
     proxy: RemoteDesktop,
     session: ashpd::desktop::Session<RemoteDesktop>,
     stream: u32,
-    size: (f64, f64),
+    /// The shared screen inside the stream: its offset and size (the
+    /// whole stream unless the desktop gave a larger one).
+    area: ((f64, f64), (f64, f64)),
     /// Buttons held down, released if control ends mid-drag.
     held: Vec<i32>,
     keys: Vec<Key>,
@@ -92,11 +94,32 @@ impl Injector {
         let size = stream
             .size()
             .map_or((1920.0, 1080.0), |(w, h)| (w as f64, h as f64));
-        tracing::info!(node = stream.pipe_wire_node_id(), ?size, devices = ?started.devices(), "remote control allowed");
+        let controlled = super::screencast::StreamGeometry::of(stream.position(), stream.size());
+        let shared = super::screencast::shared_geometry();
+        tracing::info!(node = stream.pipe_wire_node_id(), ?size, ?controlled, ?shared, devices = ?started.devices(), "remote control allowed");
+        // The controller's positions are on the picture they see: the
+        // shared screen. With more than one monitor KDE's dialog hands over
+        // the whole workspace; the shared monitor is its part of it. A
+        // stream that doesn't hold the shared screen ends control (the
+        // pointer would move where the controller can't see).
+        let area = match shared {
+            None => ((0.0, 0.0), size),
+            Some(shared) => match shared.area_within(&controlled) {
+                Some(a) => a,
+                None => {
+                    let _ = session.close().await;
+                    anyhow::bail!("The screen allowed for control isn't the one being shared");
+                }
+            },
+        };
+        tracing::info!(
+            ?area,
+            "remote control: the shared screen's part of the stream"
+        );
         Ok(Self {
             proxy,
             stream: stream.pipe_wire_node_id(),
-            size,
+            area,
             session,
             held: Vec::new(),
             keys: Vec::new(),
@@ -140,7 +163,9 @@ impl Injector {
                 }
             }
             kind => {
-                let (x, y) = position(m.x, m.y, self.size);
+                let ((ox, oy), shared) = self.area;
+                let (x, y) = position(m.x, m.y, shared);
+                let (x, y) = (x + ox, y + oy);
                 self.proxy
                     .notify_pointer_motion_absolute(s, self.stream, x, y, Default::default())
                     .await?;

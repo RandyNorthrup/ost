@@ -3,11 +3,11 @@ id: TASK-0481
 title: >-
   A second incoming call that rings out while in a meeting replaces the meeting
   window with Call ended
-status: In Progress
+status: Done
 assignee:
   - '@claude-a0478'
 created_date: '2026-12-03T10:18:00Z'
-updated_date: '2026-12-03T13:01:00Z'
+updated_date: '2026-12-03T14:18:00Z'
 labels:
   - calling
   - bug
@@ -43,4 +43,18 @@ Found during TASK-0469 (2026-12-03 10:05 UTC): OST Test 3 was in a scheduled mee
 
 - Live on the fix (2026-12-03): OST Test 3 (linuxlt) in a placed call with Teams desktop (testpc2); ost-test1 (OST under WSL on testpc1) called OST Test 3: "second incoming call while busy; ignoring", the call window stayed on the call (connected until it left 75 s later), the second call rang out to voicemail, and Activity got the missed call (activity push activitySubtype missedCall from OST Test 1). An ignored call isn't attached, so its end isn't even sent to us; the end check is for the case it is.
 - Teams desktop measured the same way (ost-test1 on testpc1 in a call with OST Test 3, OST Test 2 calling it): Teams shows an incoming-call toast over the call (Accept / Decline), the call window stays, the call goes to voicemail, and Activity counts it. OST shows no toast yet: filed TASK-0502 (call waiting).
+
+- Codex (PR #192): an invitation delivered again for the call ringing (or answered) must not be noted as another call, or that call's own end would be dropped later. Fixed: CallSlot::is_current_call; such a copy isn't noted, and an end of the ringing or answered call is never taken for an unanswered one. Unit test the_ringing_calls_own_invitation_again_is_not_a_second_call.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A second incoming call while OST is in a meeting or a placed call no longer takes over the call window.
+
+Cause: the busy check only counted a ringing or answered call; a meeting or a placed call (slot.outgoing) didn't count, so the second call's invitation set the call window to ringing for its caller, and its end showed "Call ended" and dropped the meeting from the slot while it went on.
+
+Changes (desktop/src/backend.rs): CallSlot::busy() counts placed calls, meetings, a call being placed, consults, meetings being moved, held or returned to; a call ringing while busy isn't shown and is remembered by call id (the newest 16); its end (by id, or untagged while only a placed call or meeting is on) is logged and dropped; a repeated invitation of the current call isn't another call (Codex). The end reason is applied only to ends that are ours.
+
+Tests: unit tests a_call_ringing_while_busy_ends_without_ending_ours, the_ringing_calls_own_invitation_again_is_not_a_second_call. Live 2026-12-03: OST Test 3 in a call with Teams desktop, ost-test1 calling it from OST: ignored, the call window stayed, voicemail took the call, Activity got the missed call. Teams desktop also rings such a call with a toast (call waiting): TASK-0502.
+<!-- SECTION:FINAL_SUMMARY:END -->

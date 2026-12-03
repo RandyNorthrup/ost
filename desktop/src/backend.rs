@@ -4721,15 +4721,25 @@ impl CallSlot {
             || self.lobby_return.is_some()
     }
 
+    /// Whether `id` is the call ringing or answered now (an invitation can
+    /// come again while it rings, and its end is its own).
+    fn is_current_call(&self, id: &str) -> bool {
+        self.ringing.as_ref().and_then(|c| c.call_id()).as_deref() == Some(id)
+            || self.active.as_ref().and_then(|c| c.call_id()).as_deref() == Some(id)
+    }
+
     /// Whether a call end (its call id, whether it carries a placed call's
     /// tag) is that of a call that rang while we were busy. By its id; or
     /// an untagged end while no answered call is on and none rings: a
     /// placed call's or meeting's own events carry their tag.
     fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
-        if let Some(id) = call_id
-            && self.unanswered_while_busy.iter().any(|u| u == id)
-        {
-            return self.ringing.as_ref().and_then(|c| c.call_id()).as_deref() != Some(id);
+        if let Some(id) = call_id {
+            if self.is_current_call(id) {
+                return false;
+            }
+            if self.unanswered_while_busy.iter().any(|u| u == id) {
+                return true;
+            }
         }
         !tagged
             && self.ringing.is_none()
@@ -4742,7 +4752,7 @@ impl CallSlot {
         let Some(id) = call_id.filter(|i| !i.is_empty()) else {
             return;
         };
-        if self.unanswered_while_busy.contains(&id) {
+        if self.unanswered_while_busy.contains(&id) || self.is_current_call(&id) {
             return;
         }
         self.unanswered_while_busy.push_back(id);
@@ -6807,6 +6817,31 @@ mod unanswered_while_busy_tests {
         assert!(!slot.unanswered_while_busy.contains(&"second".to_string()));
         // Nothing noted: an untagged end is left to the usual handling.
         assert!(!CallSlot::default().ends_unanswered_call(None, false));
+    }
+
+    #[test]
+    fn the_ringing_calls_own_invitation_again_is_not_a_second_call() {
+        // Teams delivers an invitation more than once (seen 2026-12-03):
+        // the second copy of the ringing call must not mark its own end
+        // as another call's.
+        let invite = |id: &str| {
+            IncomingCall::parse(&format!(
+                r#"{{"callNotification":{{"links":{{"attach":"https://x"}}}},"debugContent":{{"callId":"{id}"}}}}"#
+            ))
+            .expect("an invitation")
+        };
+        let mut slot = CallSlot {
+            ringing: Some(invite("first")),
+            ..Default::default()
+        };
+        assert!(slot.busy());
+        slot.note_unanswered(invite("first").call_id());
+        assert!(slot.unanswered_while_busy.is_empty());
+        assert!(!slot.ends_unanswered_call(Some("first"), false));
+        // Another call meanwhile is noted, and its end is its own.
+        slot.note_unanswered(invite("second").call_id());
+        assert!(slot.ends_unanswered_call(Some("second"), false));
+        assert!(!slot.ends_unanswered_call(Some("first"), false));
     }
 }
 
@@ -11534,9 +11569,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // nobody answers it elsewhere (TASK-0481).
         if slot.busy() {
             let id = call.call_id();
+            // The ringing (or answered) call's invitation delivered again
+            // is not another call.
             let again = id
                 .as_ref()
-                .is_some_and(|i| slot.unanswered_while_busy.contains(i));
+                .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
             if !again {
                 tracing::info!("second incoming call while busy; ignoring");
             }

@@ -4685,6 +4685,7 @@ Window {
         }
     }
     property var muteTest: ({ phase: 0, at: 0 })
+    readonly property int controlWait: parseInt((Qt.application.arguments.find(a => a.startsWith("--join-control-wait=")) || "--join-control-wait=0").slice(20)) || 0
     readonly property int joinStay: Math.round(parseInt((Qt.application.arguments.find(a => a.startsWith("--join-stay=")) || "--join-stay=0").slice(12)) / 2)
     // --join-url=<link>: the test meeting's link when it isn't in the
     // calendar's loaded week.
@@ -5063,12 +5064,14 @@ Window {
                 else if (window.controlAsked && step === window.controlAsked + 1) { shot("request-dialog"); callWindow.requestControlDialogForTest().confirmed(); callWindow.requestControlDialogForTest().close() }
                 else if (window.controlAsked && step === window.controlAsked + 2) { log("asked"); shot("waiting") }
                 else if (st.state === "controlling" && !window.controlGot) { window.controlGot = step; log("controlling"); shot("controlling") }
-                else if (window.controlGot && step === window.controlGot + 1) {
+                // --join-control-wait=<steps>: wait that long once in
+                // control (a sharer's desktop may still be asking).
+                else if (window.controlGot && step === window.controlGot + 1 + window.controlWait) {
                     backend.controlMouse(0, 0, false, 0.5, 0.5, 0)
                     backend.controlMouse(2, 0, true, 0.5, 0.5, 0)
                     backend.controlMouse(2, 0, false, 0.5, 0.5, 0)
                 }
-                else if (window.controlGot && step === window.controlGot + 2) {
+                else if (window.controlGot && step === window.controlGot + 2 + window.controlWait) {
                     // "OST TEST": Shift for the capitals, then each key.
                     const keys = [[0x01000020, 50, false], [0x4f, 32, false], [0x4f, 32, true], [0x53, 39, false], [0x53, 39, true], [0x54, 28, false], [0x54, 28, true], [0x01000020, 50, true],
                                   [0x20, 65, false], [0x20, 65, true],
