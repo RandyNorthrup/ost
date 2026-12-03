@@ -1084,6 +1084,23 @@ pub fn hub_summary(profile: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&text).ok()
 }
 
+/// The files "Activity in other accounts and orgs" is read from: the
+/// device's accounts, the pinned orgs and every account's summary. A
+/// window checks when they last changed before reading them again.
+pub fn hub_files() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = [accounts_path(), hub_pins_path()]
+        .into_iter()
+        .flatten()
+        .collect();
+    out.extend(
+        accounts()
+            .iter()
+            .filter_map(|a| profile_dir(&a.profile).ok())
+            .map(|d| d.join("hub.json")),
+    );
+    out
+}
+
 /// Publish this account's summary (written only when it changed).
 pub fn write_hub_summary(json: &str) -> Result<()> {
     let path = Config::config_dir()?.join("hub.json");

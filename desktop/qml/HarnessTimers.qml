@@ -244,7 +244,7 @@ QtObject {
                 0: () => { rail.current = "chat"; if (c) backend.selectChat(c.id, c.name) },
                 3: () => { console.warn("MD meeting", backend.chatMeetingJson.slice(0, 300), "shown", conversation.meetingDetailsShown, conversation.meetingDetailsInline); grab("header") },
                 4: () => { const m = JSON.parse(backend.chatMeetingJson || "{}"); console.warn("MD start", m.start); conversation.openMeetingDetails("", m.ical_uid, m.start || "") },
-                8: () => { console.warn("MD calendar", rail.current, JSON.stringify(calendarView.pendingMeeting)); grab("calendar") },
+                8: () => { console.warn("MD calendar", rail.current, JSON.stringify(needCalendar().pendingMeeting)); grab("calendar") },
                 9: () => { rail.current = "chat"; const g = chatList.chats.find(x => x.name === "OST group test"); if (g) backend.selectChat(g.id, g.name) },
                 11: () => conversation.openChatMenuForTest(), 12: () => grab("chatmenu"),
                 13: () => { conversation.closeChatMenuForTest(); Qt.quit() }
@@ -817,7 +817,7 @@ QtObject {
                 rail.current = "calendar"
                 const s = new Date(); s.setDate(s.getDate() + 1); s.setHours(15, 0, 0, 0)
                 const e = new Date(s.getTime() + 30 * 60000)
-                calendarView.start = calendarView.startFor(s)
+                needCalendar().start = needCalendar().startFor(s)
                 backend.createEvent("OST calendar test: created from OST", s.toISOString().replace(/\.\d+Z$/, "Z"), e.toISOString().replace(/\.\d+Z$/, "Z"), "", true)
             } else if (step === 2) {
                 const evs = JSON.parse(backend.calendarJson || "[]")
@@ -841,15 +841,15 @@ QtObject {
         onTriggered: {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-va-" + n + ".png")))
             if (step === 1) rail.current = "calendar"
-            else if (step === 3) calendarView.openNewMenuForTest()
-            else if (step === 4) { shot("menu"); calendarView.closeNewMenuForTest(); calendarView.openVirtualAppointment() }
-            else if (step === 6) { console.warn("VA form", JSON.stringify(calendarView.formForTest.form(true))); shot("form") }
-            else if (step === 7) calendarView.formForTest.guests = calendarView.formForTest.guests.concat([{ name: "", email: "" }])
-            else if (step === 8) { shot("form-two-guests"); calendarView.formForTest.closed() }
-            else if (step === 9) calendarView.liveEventDialogForTest().open()
-            else if (step === 10) { shot("live-event-dialog"); calendarView.liveEventDialogForTest().close(); calendarView.newLiveEventForTest().show() }
-            else if (step === 11) { const w = calendarView.newLiveEventForTest(); w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-va-live-event-window.png"))) }
-            else if (step === 12) { calendarView.newLiveEventForTest().close(); console.warn("VA done"); Qt.quit() }
+            else if (step === 3) needCalendar().openNewMenuForTest()
+            else if (step === 4) { shot("menu"); needCalendar().closeNewMenuForTest(); needCalendar().openVirtualAppointment() }
+            else if (step === 6) { console.warn("VA form", JSON.stringify(needCalendar().formForTest.form(true))); shot("form") }
+            else if (step === 7) needCalendar().formForTest.guests = needCalendar().formForTest.guests.concat([{ name: "", email: "" }])
+            else if (step === 8) { shot("form-two-guests"); needCalendar().formForTest.closed() }
+            else if (step === 9) needCalendar().liveEventDialogForTest().open()
+            else if (step === 10) { shot("live-event-dialog"); needCalendar().liveEventDialogForTest().close(); needCalendar().newLiveEventForTest().show() }
+            else if (step === 11) { const w = needCalendar().newLiveEventForTest(); w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-va-live-event-window.png"))) }
+            else if (step === 12) { needCalendar().newLiveEventForTest().close(); console.warn("VA done"); Qt.quit() }
             step++
         }
     },
@@ -1715,15 +1715,15 @@ QtObject {
         property int phase: 0
         interval: 700; repeat: true
         onTriggered: {
-            const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ai-" + tag + "-" + n + ".png")))
+            const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ai-" + tag + "-" + n + ".png")))
             if (phase === 0) grab("bar")
-            else if (phase === 1) callWindow.aiPopoverForTest()
+            else if (phase === 1) needCallWindow().aiPopoverForTest()
             else if (phase === 2) grab("menu")
-            else { callWindow.aiPopoverCloseForTest(); stop() }
+            else { needCallWindow().aiPopoverCloseForTest(); stop() }
             phase++
         }
     },
-    Timer { id: nsiPopShot; interval: 600; onTriggered: callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-popover.png"))) },
+    Timer { id: nsiPopShot; interval: 600; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-popover.png"))) },
 
     // --cqf-test[=good] (with a call that ends, e.g. --join-test, and
     // --cqf-always so the call is asked about): Teams' call quality survey
@@ -1738,12 +1738,12 @@ QtObject {
         property int step: 0
         onTriggered: {
             const good = Qt.application.arguments.indexOf("--cqf-test=good") >= 0
-            const v = callWindow.qualitySurveyForTest()
-            const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cqf-" + n + ".png")))
+            const v = needCallWindow().qualitySurveyForTest()
+            const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cqf-" + n + ".png")))
             const log = t => console.warn("CQF", t, "page", v.page, "shown", v.visible, "category", v.current ? v.current.id : "", "ticked", JSON.stringify(v.reasons))
             if (step === 0) {
-                console.warn("CQF survey", JSON.stringify(callWindow.qualitySurvey))
-                if (!callWindow.qualitySurvey) { console.warn("CQF none"); Qt.quit(); return }
+                console.warn("CQF survey", JSON.stringify(needCallWindow().qualitySurvey))
+                if (!needCallWindow().qualitySurvey) { console.warn("CQF none"); Qt.quit(); return }
                 log("rate"); shot("rate")
             } else if (step === 1) v.rate(good ? 5 : 1)
             else if (step === 2) { log(good ? "thanks" : "issues"); shot(good ? "thanks" : "issues"); if (good) step = 20 }
@@ -1769,7 +1769,7 @@ QtObject {
     Timer {
         running: Qt.application.arguments.indexOf("--clock-log") >= 0 && backend.callState !== ""
         interval: 5000; repeat: true
-        onTriggered: console.warn("CLOCK", callWindow.seconds, backend.callState, backend.callPeer)
+        onTriggered: console.warn("CLOCK", needCallWindow().seconds, backend.callState, backend.callPeer)
     },
     // --unpark-dialog-test: open the Calls app and its "Pick up a parked
     // call" dialog, capture it (`-unpark-dialog.png`), and quit.
@@ -1839,7 +1839,7 @@ QtObject {
                 const v = callsAppTest.popout ? callsAppTest.popout.callsViewForTest() : null
                 const pd = v ? v.dialPaneForTest() : null
                 if (pd) { pd.refreshDevices(); pd.pickDeviceForTest(pd.deviceItemsForTest.length - 1) }
-                console.warn("CALLSAPP popout-settings", !!pd, rail.current, settingsView.page)
+                console.warn("CALLSAPP popout-settings", !!pd, rail.current, needSettings().page)
                 shot("10b-popout-settings")
             }
             else if (step === 14) { if (callsAppTest.popout) callsAppTest.popout.close(); callsAppTest.popout = null; rail.current = "calls" }
@@ -1858,7 +1858,7 @@ QtObject {
         interval: secs * 1000
         onTriggered: {
             console.warn("HANGUP after", secs, "s; peer", backend.callPeer, "thread", backend.callThreadId)
-            callWindow.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-before-hangup.png")); backend.hangUp(); quitTimer.start() })
+            needCallWindow().contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-before-hangup.png")); backend.hangUp(); quitTimer.start() })
         }
     },
     // --consult-call=<oid>: with --call-test --remote-hangup, 5 s after a
@@ -1874,11 +1874,11 @@ QtObject {
         interval: 5000; repeat: true
         property int step: 0
         property int connectedAt: -1
-        function cap(t) { callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-consult-" + t + ".png"))) }
+        function cap(t) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-consult-" + t + ".png"))) }
         onTriggered: {
-            const c = callWindow.consultCall
+            const c = needCallWindow().consultCall
             console.warn("CONSULT step", step, "state", c ? c.state : "none", "held", backend.callHeld, "status", backend.statusText)
-            if (step === 0) callWindow.consultByCallForTest(target, "Consult target")
+            if (step === 0) needCallWindow().consultByCallForTest(target, "Consult target")
             else if (step === 1) cap("calling")
             else if (c && c.state === "connected" && connectedAt < 0) { connectedAt = step; cap("connected") }
             else if (connectedAt >= 0 && step === connectedAt + 2) {
@@ -1902,8 +1902,8 @@ QtObject {
         running: Qt.application.arguments.indexOf("--park-test") >= 0 && backend.callState === "connected"
         interval: 8000
         onTriggered: {
-            console.warn("PARK can park", backend.callCanPark, "bar", JSON.stringify(callWindow.ubar.more.map(s => s.items.map(i => i.name))))
-            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-park-more.png")))
+            console.warn("PARK can park", backend.callCanPark, "bar", JSON.stringify(needCallWindow().ubar.more.map(s => s.items.map(i => i.name))))
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-park-more.png")))
             backend.parkCall()
         }
     },
@@ -1926,8 +1926,8 @@ QtObject {
         running: Qt.application.arguments.indexOf("--call-encryption") >= 0 && backend.callState === "connected"
         interval: 4000
         onTriggered: {
-            callWindow.encryptionCardForTest()
-            console.warn("ENCRYPTION e2ee", callWindow.e2ee, "numbers", JSON.stringify(callWindow.e2eeNumbers))
+            needCallWindow().encryptionCardForTest()
+            console.warn("ENCRYPTION e2ee", needCallWindow().e2ee, "numbers", JSON.stringify(needCallWindow().e2eeNumbers))
             encryptionShot.start()
         }
     },
@@ -1935,9 +1935,9 @@ QtObject {
         id: encryptionShot
         interval: 800
         onTriggered: {
-            const card = callWindow.encryptionCardItemForTest()
+            const card = needCallWindow().encryptionCardItemForTest()
             console.warn("ENCRYPTION card", card.x, card.y, card.width, card.height)
-            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-encryption.png")))
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-encryption.png")))
         }
     },
 
@@ -2143,7 +2143,7 @@ QtObject {
     // join that (closed) room again 15 s later: the move fails and the
     // main meeting goes on.
     Timer {
-        running: Qt.application.arguments.indexOf("--breakout-watch") >= 0 && (backend.callState !== "" || callWindow.retryReason !== "")
+        running: Qt.application.arguments.indexOf("--breakout-watch") >= 0 && (backend.callState !== "" || needCallWindow().retryReason !== "")
         interval: 1500; repeat: true
         property string last: ""
         property int n: 0
@@ -2174,7 +2174,7 @@ QtObject {
             }
             // --breakout-watch-join: Join room (the bar's) once a room is
             // assigned to us and open, when nothing moves us there.
-            if (Qt.application.arguments.indexOf("--breakout-watch-join") >= 0 && callWindow.roomToJoin && !joinedRoom
+            if (Qt.application.arguments.indexOf("--breakout-watch-join") >= 0 && needCallWindow().roomToJoin && !joinedRoom
                     && backend.callState === "connected" && window.assignedOpenRoom && ++assignedFor === 8) {
                 joinedRoom = true
                 console.warn("BREAKOUTWATCH joining the assigned room", window.assignedOpenRoom.name)
@@ -2182,24 +2182,24 @@ QtObject {
             }
             // The room refused us: its retry screen, the main meeting on
             // hold; after a few seconds Dismiss and Resume.
-            if (callWindow.retryReason === "notAllowedToJoinBreakoutRoom" && ++refusedFor === 5) {
+            if (needCallWindow().retryReason === "notAllowedToJoinBreakoutRoom" && ++refusedFor === 5) {
                 console.warn("BREAKOUTWATCH dismissing the retry screen; resuming", backend.callHeldMeetingJson)
-                callWindow.retryReason = ""; window.resumeHeldMeeting()
+                needCallWindow().retryReason = ""; window.resumeHeldMeeting()
             }
             // --breakout-watch-invite: Join room on Teams' invite once it
             // has shown a while (as its button does).
-            if (Qt.application.arguments.indexOf("--breakout-watch-invite") >= 0 && callWindow.breakoutInvite && ++inviteFor === 6) {
-                console.warn("BREAKOUTWATCH Join room on the invite", callWindow.breakoutInvite.name)
-                callWindow.breakoutInvite = null; window.goToBreakoutRoom(window.assignedOpenRoom)
+            if (Qt.application.arguments.indexOf("--breakout-watch-invite") >= 0 && needCallWindow().breakoutInvite && ++inviteFor === 6) {
+                console.warn("BREAKOUTWATCH Join room on the invite", needCallWindow().breakoutInvite.name)
+                needCallWindow().breakoutInvite = null; window.goToBreakoutRoom(window.assignedOpenRoom)
             }
-            const phase = JSON.stringify([callWindow.retryReason, callWindow.breakoutAlert ? callWindow.breakoutAlert.text : (callWindow.breakoutInvite ? "invite: " + callWindow.breakoutInvite.name : ""), callWindow.roomToJoin,
-                                          !!window.breakoutMain, callWindow.canReturnToMain, backend.callState,
+            const phase = JSON.stringify([needCallWindow().retryReason, needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : (needCallWindow().breakoutInvite ? "invite: " + needCallWindow().breakoutInvite.name : ""), needCallWindow().roomToJoin,
+                                          !!window.breakoutMain, needCallWindow().canReturnToMain, backend.callState,
                                           window.breakoutRoomState ? window.breakoutRoomState.closed : null, backend.callPeer])
             if (phase === last) return
             last = phase; n++
-            console.warn("BREAKOUTWATCH", n, phase, "bar", JSON.stringify(callWindow.ubar.bar.slice(0, 3)))
+            console.warn("BREAKOUTWATCH", n, phase, "bar", JSON.stringify(needCallWindow().ubar.bar.slice(0, 3)))
             const k = n
-            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-watch-" + k + ".png")))
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-watch-" + k + ".png")))
         }
     },
     // --breakout-test (with --join-test, as the organizer): once someone
@@ -2208,7 +2208,7 @@ QtObject {
     // announcement ("OST test 100: …"), Rename, close the rooms, Remove
     // rooms — capturing each step ("-rooms-<n>.png") and logging the rooms.
     Timer {
-        running: Qt.application.arguments.indexOf("--breakout-test") >= 0 && (backend.callState === "connected" || callWindow.retryReason !== "")
+        running: Qt.application.arguments.indexOf("--breakout-test") >= 0 && (backend.callState === "connected" || needCallWindow().retryReason !== "")
         interval: 3000; repeat: true
         property int step: -1
         // --breakout-wait=<s>: stay that long with the rooms open (after
@@ -2216,33 +2216,33 @@ QtObject {
         property real holdUntil: 0
         onTriggered: {
             if (Date.now() < holdUntil) return
-            const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png")))
-            const heldShot = n => { const w = callWindow.heldWindowForTest(); if (w) w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png"))) }
+            const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png")))
+            const heldShot = n => { const w = needCallWindow().heldWindowForTest(); if (w) w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png"))) }
             const joinTest = Qt.application.arguments.indexOf("--breakout-join") >= 0
-            const log = t => console.warn("BREAKOUTTEST", t, JSON.stringify(callWindow.breakoutRooms))
+            const log = t => console.warn("BREAKOUTTEST", t, JSON.stringify(needCallWindow().breakoutRooms))
             const lobby = JSON.parse(backend.callLobbyJson || "[]")
             if (lobby.length) { console.warn("BREAKOUTTEST admitting", lobby[0].name); backend.admitFromLobby(lobby[0].id, lobby[0].name, false); return }
             // --breakout-solo: don't wait for anyone (rooms without people).
-            if (step < 0) { if (callWindow.people.some(p => !p.you) || Qt.application.arguments.indexOf("--breakout-solo") >= 0) step = 0; return }
+            if (step < 0) { if (needCallWindow().people.some(p => !p.you) || Qt.application.arguments.indexOf("--breakout-solo") >= 0) step = 0; return }
             step++
-            const t = callWindow.roomsForTest
+            const t = needCallWindow().roomsForTest
             ;({
                 // Rooms an earlier run left behind go first.
-                1: () => { if (callWindow.breakoutRooms.length) { log("removing earlier rooms"); callWindow.breakoutRun("delete_all", {}) } t("pane") },
+                1: () => { if (needCallWindow().breakoutRooms.length) { log("removing earlier rooms"); needCallWindow().breakoutRun("delete_all", {}) } t("pane") },
                 2: () => shot("create"),
                 // --breakout-late=<mri>: someone not in the meeting yet is
                 // assigned to Room 1 too (they join once it's open).
-                3: () => callWindow.createBreakoutRooms(1, "automatic", (Qt.application.arguments.find(a => a.startsWith("--breakout-late=")) || "").slice(16).split(",").filter(m => m)),
+                3: () => needCallWindow().createBreakoutRooms(1, "automatic", (Qt.application.arguments.find(a => a.startsWith("--breakout-late=")) || "").slice(16).split(",").filter(m => m)),
                 // --breakout-manual: nobody is moved automatically (people
                 // get "Join room") and they may return to the main meeting.
-                5: () => { if (Qt.application.arguments.indexOf("--breakout-manual") >= 0) callWindow.breakoutRun("settings", { auto_move: false, allow_return: true }) },
+                5: () => { if (Qt.application.arguments.indexOf("--breakout-manual") >= 0) needCallWindow().breakoutRun("settings", { auto_move: false, allow_return: true }) },
                 6: () => { log("created"); shot("manage") },
                 7: () => t("assign"),
                 8: () => shot("assign"),
                 9: () => { t("close"); t("settings") },
                 10: () => shot("settings"),
                 11: () => t("back"),
-                12: () => callWindow.breakoutRun("open", { threads: callWindow.breakoutRooms.map(r => r.thread) }),
+                12: () => needCallWindow().breakoutRun("open", { threads: needCallWindow().breakoutRooms.map(r => r.thread) }),
                 20: () => {
                     log("opened"); shot("open")
                     const wait = parseInt((Qt.application.arguments.find(a => a.startsWith("--breakout-wait=")) || "").slice(16)) || 0
@@ -2250,7 +2250,7 @@ QtObject {
                 },
                 21: () => t("announce"),
                 22: () => shot("announce"),
-                23: () => { t("close"); callWindow.breakoutRun("announce", { message: "OST test 100: breakout announcement from OST" }) },
+                23: () => { t("close"); needCallWindow().breakoutRun("announce", { message: "OST test 100: breakout announcement from OST" }) },
                 25: () => t("rename"),
                 26: () => shot("rename"),
                 27: () => { t("close"); t("csv") },
@@ -2258,35 +2258,35 @@ QtObject {
                 29: () => t("close"),
                 // --breakout-join: the organizer's Join on the room's menu
                 // (the main meeting held), then Leave room.
-                30: () => { if (joinTest) { console.warn("BREAKOUTTEST joining"); callWindow.joinRoomAsOrganizer(callWindow.breakoutRooms[0]) } },
-                36: () => { if (joinTest) { console.warn("BREAKOUTTEST in room", backend.callHeldMeetingJson, backend.callState, JSON.stringify(callWindow.leaveItems)); shot("joined"); heldShot("held") } },
-                38: () => { if (joinTest) callWindow.leaveRoom(true) },
-                43: () => { if (joinTest) { console.warn("BREAKOUTTEST resumed", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "role", callWindow.myRole, "people", JSON.stringify(callWindow.people.map(p => p.name)), "time", callWindow.seconds, "bar", JSON.stringify(callWindow.ubar.bar)); shot("resumed") } },
-                46: () => callWindow.breakoutRun("close", { threads: callWindow.breakoutRooms.map(r => r.thread) }),
+                30: () => { if (joinTest) { console.warn("BREAKOUTTEST joining"); needCallWindow().joinRoomAsOrganizer(needCallWindow().breakoutRooms[0]) } },
+                36: () => { if (joinTest) { console.warn("BREAKOUTTEST in room", backend.callHeldMeetingJson, backend.callState, JSON.stringify(needCallWindow().leaveItems)); shot("joined"); heldShot("held") } },
+                38: () => { if (joinTest) needCallWindow().leaveRoom(true) },
+                43: () => { if (joinTest) { console.warn("BREAKOUTTEST resumed", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "role", needCallWindow().myRole, "people", JSON.stringify(needCallWindow().people.map(p => p.name)), "time", needCallWindow().seconds, "bar", JSON.stringify(needCallWindow().ubar.bar)); shot("resumed") } },
+                46: () => needCallWindow().breakoutRun("close", { threads: needCallWindow().breakoutRooms.map(r => r.thread) }),
                 49: () => { log("closed"); shot("closed") },
                 // --breakout-join-unopened: add "Room 2" (never opened) and
                 // Join it from its menu: the join fails and the main meeting
                 // is back, its window saying why.
                 // --breakout-unopened-wait=<s>: add "Room 2" (never opened)
                 // and stay that long, for someone else to try it.
-                50: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 || Qt.application.arguments.some(a => a.startsWith("--breakout-unopened-wait="))) callWindow.breakoutRun("add", { name: "Room 2" }) },
+                50: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 || Qt.application.arguments.some(a => a.startsWith("--breakout-unopened-wait="))) needCallWindow().breakoutRun("add", { name: "Room 2" }) },
                 52: () => {
                     const wait = parseInt((Qt.application.arguments.find(a => a.startsWith("--breakout-unopened-wait=")) || "").slice(25)) || 0
-                    const room = callWindow.breakoutRooms.find(r => r.name === "Room 2")
+                    const room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
                     if (wait > 0) { console.warn("BREAKOUTTEST unopened room", room ? room.join_url : "none", "waiting", wait); holdUntil = Date.now() + wait * 1000 }
                 },
                 53: () => {
-                    const room = callWindow.breakoutRooms.find(r => r.name === "Room 2")
-                    if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && room) { console.warn("BREAKOUTTEST joining the unopened room", room.open); callWindow.joinRoomAsOrganizer(room) }
+                    const room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
+                    if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && room) { console.warn("BREAKOUTTEST joining the unopened room", room.open); needCallWindow().joinRoomAsOrganizer(room) }
                 },
-                55: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST soon after the unopened room", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "alert", callWindow.breakoutAlert ? callWindow.breakoutAlert.text : ""); shot("unopened-join-alert") } },
-                58: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST after the unopened room", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "role", callWindow.myRole, "people", JSON.stringify(callWindow.people.map(p => p.name)), "alert", callWindow.breakoutAlert ? callWindow.breakoutAlert.text : "", "status", backend.statusText, "retry", callWindow.retryReason, "held window", !!callWindow.heldWindowForTest()); shot("unopened-join"); heldShot("unopened-held") } },
+                55: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST soon after the unopened room", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : ""); shot("unopened-join-alert") } },
+                58: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST after the unopened room", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "role", needCallWindow().myRole, "people", JSON.stringify(needCallWindow().people.map(p => p.name)), "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : "", "status", backend.statusText, "retry", needCallWindow().retryReason, "held window", !!needCallWindow().heldWindowForTest()); shot("unopened-join"); heldShot("unopened-held") } },
                 // The room's retry screen: Dismiss, then Resume the held
                 // main meeting (as Teams, nothing resumes it by itself).
-                59: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && callWindow.retryReason) { console.warn("BREAKOUTTEST dismissing the retry screen; resuming"); callWindow.retryReason = ""; window.resumeHeldMeeting() } },
+                59: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && needCallWindow().retryReason) { console.warn("BREAKOUTTEST dismissing the retry screen; resuming"); needCallWindow().retryReason = ""; window.resumeHeldMeeting() } },
                 60: () => { log("later"); shot("later"); t("remove") },
                 61: () => shot("remove"),
-                62: () => { t("close"); callWindow.breakoutRun("delete_all", {}) },
+                62: () => { t("close"); needCallWindow().breakoutRun("delete_all", {}) },
                 65: () => { log("removed"); shot("removed") },
                 66: () => console.warn("BREAKOUTTEST done")
             }[step] || (() => {}))()
@@ -2302,17 +2302,17 @@ QtObject {
         interval: 2000; repeat: true
         property int step: -1
         onTriggered: {
-            const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-lobbychat-" + n + ".png")))
-            const lobby = callWindow.lobby || []
-            if (step < 0) { if (lobby.length === 1) { console.warn("LOBBYCHAT waiting", JSON.stringify(lobby), "available", callWindow.lobbyChatAvailable, "role", callWindow.myRole, "toast chat", callWindow.lobbyToastForTest().chatShown); shot("toast"); step = 0 } return }
+            const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-lobbychat-" + n + ".png")))
+            const lobby = needCallWindow().lobby || []
+            if (step < 0) { if (lobby.length === 1) { console.warn("LOBBYCHAT waiting", JSON.stringify(lobby), "available", needCallWindow().lobbyChatAvailable, "role", needCallWindow().myRole, "toast chat", needCallWindow().lobbyToastForTest().chatShown); shot("toast"); step = 0 } return }
             step++
-            if (step === 1) callWindow.openLobbyChat()
-            else if (step === 4) { console.warn("LOBBYCHAT thread", backend.callLobbyThread, "tab", callWindow.chatTab, "shown", callWindow.lobbyTabShown); shot("tab") }
-            else if (step === 5) { const p = callWindow.lobbyPaneForTest(); p.insertTextForTest("OST test 97: lobby chat from OST"); p.sendForTest() }
-            else if (step === 9) { console.warn("LOBBYCHAT messages", JSON.stringify(callWindow.lobbyMessages.map(m => [m.kind, m.text, m.sender]))); shot("sent") }
-            else if (step === 10) { callWindow.chatTab = "everyone"; }
-            else if (step === 11) { shot("everyone"); callWindow.chatTab = "lobby"; callWindow.side = "people" }
-            else if (step === 12) { shot("people"); console.warn("LOBBYCHAT stage people", JSON.stringify(callWindow.people.map(p => p.name))) }
+            if (step === 1) needCallWindow().openLobbyChat()
+            else if (step === 4) { console.warn("LOBBYCHAT thread", backend.callLobbyThread, "tab", needCallWindow().chatTab, "shown", needCallWindow().lobbyTabShown); shot("tab") }
+            else if (step === 5) { const p = needCallWindow().lobbyPaneForTest(); p.insertTextForTest("OST test 97: lobby chat from OST"); p.sendForTest() }
+            else if (step === 9) { console.warn("LOBBYCHAT messages", JSON.stringify(needCallWindow().lobbyMessages.map(m => [m.kind, m.text, m.sender]))); shot("sent") }
+            else if (step === 10) { needCallWindow().chatTab = "everyone"; }
+            else if (step === 11) { shot("everyone"); needCallWindow().chatTab = "lobby"; needCallWindow().side = "people" }
+            else if (step === 12) { shot("people"); console.warn("LOBBYCHAT stage people", JSON.stringify(needCallWindow().people.map(p => p.name))) }
         }
     },
     // --delete-undo-test: in the chat --open-chat names, delete your newest
@@ -2368,7 +2368,7 @@ QtObject {
             if (window.outStarted) return
             window.outStarted = true
             backend.startCall()
-            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-calling.png")))
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-calling.png")))
             if (window.cancelRing) cancelRingTimer.start()
         }
     },
@@ -2430,15 +2430,15 @@ QtObject {
             const people = backend.peopleJson ? JSON.parse(backend.peopleJson) : []
             if (step === 1 && people.length > 0) {
                 const p = people.find(p => (p.mail || "").toLowerCase() === "randy@scnetsolutions.com") || people[0]
-                newChat.pick(p)
-                newChat.naming = true
-                newChat.nameText = "OST group test"
-                newChat.setMessage("OST test 27: group chat started from OST")
+                needNewChat().pick(p)
+                needNewChat().naming = true
+                needNewChat().nameText = "OST group test"
+                needNewChat().setMessage("OST test 27: group chat started from OST")
                 step = 2
                 return
             }
             if (step === 2) {
-                window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-form.png")); newChat.submit() })
+                window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-form.png")); needNewChat().submit() })
                 step = 3
                 return
             }
@@ -2494,28 +2494,28 @@ QtObject {
         // --join-pages: the gallery's pages (gallery size 4, then page 2).
         readonly property var plan: Qt.application.arguments.indexOf("--join-pages") >= 0 ? [
             ["pages-16", () => {}],
-            ["pages-4", () => { callWindow.gallerySize = 4 }],
-            ["pages-4-next", () => { callWindow.galleryPage = 1 }],
-            ["pages-4-back", () => { callWindow.galleryPage = 0 }]
+            ["pages-4", () => { needCallWindow().gallerySize = 4 }],
+            ["pages-4-next", () => { needCallWindow().galleryPage = 1 }],
+            ["pages-4-back", () => { needCallWindow().galleryPage = 0 }]
         ] : [
             ["gallery", () => {}],
-            ["menu", () => callWindow.viewMenuForTest(-1)],
-            ["menu-size", () => callWindow.viewMenuForTest(4)],
-            ["menu-more", () => callWindow.viewMenuForTest(6)],
-            ["speaker-side", () => { callWindow.closeMenusForTest(); callWindow.layout = "speaker" }],
-            ["speaker-top", () => { callWindow.galleryAtTop = true }],
-            ["speaker-menu", () => callWindow.viewMenuForTest(4)],
-            ["gallery-me-out", () => { callWindow.closeMenusForTest(); callWindow.galleryAtTop = false; callWindow.layout = "gallery"; callWindow.meInGallery = false }],
-            ["gallery-hide-me", () => { callWindow.meInGallery = true; callWindow.hideMe = true }],
-            ["videos-off", () => { callWindow.hideMe = false; callWindow.incomingVideoOff = true }],
-            ["videos-on", () => { callWindow.incomingVideoOff = false }],
-            ["room", () => { callWindow.roomMode = true }],
-            ["room-off", () => { callWindow.roomMode = false }],
+            ["menu", () => needCallWindow().viewMenuForTest(-1)],
+            ["menu-size", () => needCallWindow().viewMenuForTest(4)],
+            ["menu-more", () => needCallWindow().viewMenuForTest(6)],
+            ["speaker-side", () => { needCallWindow().closeMenusForTest(); needCallWindow().layout = "speaker" }],
+            ["speaker-top", () => { needCallWindow().galleryAtTop = true }],
+            ["speaker-menu", () => needCallWindow().viewMenuForTest(4)],
+            ["gallery-me-out", () => { needCallWindow().closeMenusForTest(); needCallWindow().galleryAtTop = false; needCallWindow().layout = "gallery"; needCallWindow().meInGallery = false }],
+            ["gallery-hide-me", () => { needCallWindow().meInGallery = true; needCallWindow().hideMe = true }],
+            ["videos-off", () => { needCallWindow().hideMe = false; needCallWindow().incomingVideoOff = true }],
+            ["videos-on", () => { needCallWindow().incomingVideoOff = false }],
+            ["room", () => { needCallWindow().roomMode = true }],
+            ["room-off", () => { needCallWindow().roomMode = false }],
             ["presenting", () => {}],
-            ["popout", () => { callWindow.contentPoppedOut = callWindow.presenting }],
-            ["popin", () => { callWindow.contentPoppedOut = false }],
-            ["focus", () => { callWindow.layout = callWindow.presenting ? "focus" : callWindow.layout }],
-            ["unfocus", () => { callWindow.layout = "gallery" }]
+            ["popout", () => { needCallWindow().contentPoppedOut = needCallWindow().presenting }],
+            ["popin", () => { needCallWindow().contentPoppedOut = false }],
+            ["focus", () => { needCallWindow().layout = needCallWindow().presenting ? "focus" : needCallWindow().layout }],
+            ["unfocus", () => { needCallWindow().layout = "gallery" }]
         ]
         // Even ticks act, odd ticks capture what that action left.
         onTriggered: {
@@ -2525,10 +2525,10 @@ QtObject {
                 plan[i][1]()
             } else {
                 const name = plan[i][0]
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-view-" + name + ".png")))
-                if (name === "room" && callWindow.roomWindow)
-                    callWindow.roomWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-view-room-window.png")))
-                console.warn("VIEW", name, "layout", callWindow.layout, "share", backend.callShareMri, "videos", backend.callVideoJson)
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-view-" + name + ".png")))
+                if (name === "room" && needCallWindow().roomWindow)
+                    needCallWindow().roomWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-view-room-window.png")))
+                console.warn("VIEW", name, "layout", needCallWindow().layout, "share", backend.callShareMri, "videos", backend.callVideoJson)
             }
             step++
         }
@@ -2557,9 +2557,9 @@ QtObject {
             // --open-channel-join: Join the live meeting from its post (the
             // pre-join screen), join without audio, check who's in, leave.
             else if (step === 11) console.warn("OPENCHANNEL join", conversation.joinLiveMeetingForTest())
-            else if (step === 13) { console.warn("OPENCHANNEL prejoin", preJoin.visible, preJoin.subject, preJoin.joinUrl.slice(0, 80)); preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin.png"))) }
-            else if (step === 14) { preJoin.audio = "none"; preJoin.close(); preJoin.join(false, false, false) }
-            else if (step === 20) { console.warn("OPENCHANNEL in call", backend.callState, backend.callRosterJson.slice(0, 300)); callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call.png"))) }
+            else if (step === 13) { console.warn("OPENCHANNEL prejoin", needPreJoin().visible, needPreJoin().subject, needPreJoin().joinUrl.slice(0, 80)); needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin.png"))) }
+            else if (step === 14) { needPreJoin().audio = "none"; needPreJoin().close(); needPreJoin().join(false, false, false) }
+            else if (step === 20) { console.warn("OPENCHANNEL in call", backend.callState, backend.callRosterJson.slice(0, 300)); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call.png"))) }
             else if (step === 22) backend.hangUp()
             else if (step === 25) Qt.quit()
             step++
@@ -2629,9 +2629,9 @@ QtObject {
         property int step: 0
         onTriggered: {
             const st = step++
-            const pane = callWindow.meetingNotesPaneForTest
-            const capCall = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-join-notes-" + tag + ".png")))
-            if (st === 2) callWindow.runControl("MeetingDetailsButton")
+            const pane = needCallWindow().meetingNotesPaneForTest
+            const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-join-notes-" + tag + ".png")))
+            if (st === 2) needCallWindow().runControl("MeetingDetailsButton")
             else if (st > 2 && st <= 14) {
                 console.warn("MEETINGNOTES join", st, backend.callState, pane.stateForTest())
                 if (st === 4) capCall("open")
@@ -2652,10 +2652,10 @@ QtObject {
             if (step >= 1 && step <= 5 && Qt.application.arguments.indexOf("--lobby-screen") >= 0) {
                 // --lobby-screen: the pre-join screen as Teams shows it in
                 // the lobby (both texts), captured, then cancelled.
-                const grab = n => preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
-                if (step === 1) preJoin.lobby = true
+                const grab = n => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
+                if (step === 1) needPreJoin().lobby = true
                 else if (step === 2) grab("lobby")
-                else if (step === 3) preJoin.presenterConnected = false
+                else if (step === 3) needPreJoin().presenterConnected = false
                 else if (step === 4) grab("lobby-nostart")
                 else Qt.quit()
             } else if (step === 0) {
@@ -2666,19 +2666,19 @@ QtObject {
                 // A short link (teams.microsoft.com/meet/<ID>?p=<passcode>):
                 // Join with an ID, as Teams resolves it.
                 const shortLink = /\/meet\/(\d+)\?p=([^&]+)/.exec(ev.join_url)
-                if (shortLink) calendarView.joinWithId(shortLink[1], decodeURIComponent(shortLink[2]))
-                else calendarView.joinMeeting(ev.join_url, ev.subject)
+                if (shortLink) needCalendar().joinWithId(shortLink[1], decodeURIComponent(shortLink[2]))
+                else needCalendar().joinMeeting(ev.join_url, ev.subject)
                 // --join-prejoin-camera: turn the camera on in pre-join.
-                if (Qt.application.arguments.indexOf("--join-prejoin-camera") >= 0) preJoin.cameraOn = true
+                if (Qt.application.arguments.indexOf("--join-prejoin-camera") >= 0) needPreJoin().cameraOn = true
             } else if (step === 1) {
-                if (Qt.application.arguments.indexOf("--join-noaudio") >= 0) preJoin.audio = "room"
-                preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin.png")))
+                if (Qt.application.arguments.indexOf("--join-noaudio") >= 0) needPreJoin().audio = "room"
+                needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin.png")))
             } else if (step === 2) {
                 // --join-noaudio: pick Room audio (capture), then Don't use audio.
-                if (Qt.application.arguments.indexOf("--join-noaudio") >= 0) preJoin.audio = "none"
+                if (Qt.application.arguments.indexOf("--join-noaudio") >= 0) needPreJoin().audio = "none"
                 // --join-muted: switch the mic off in pre-join.
-                const noAudio = preJoin.audio === "none"
-                const cam = preJoin.cameraOn
+                const noAudio = needPreJoin().audio === "none"
+                const cam = needPreJoin().cameraOn
                 // --join-preview-attendee (a town hall we present in, TASK-0217):
                 // the split Join now's Preview as Attendee.
                 if (Qt.application.arguments.indexOf("--join-preview-attendee") >= 0) {
@@ -2688,23 +2688,23 @@ QtObject {
                     if (!backend.prejoinEventJson && window.previewWait < 20) { console.warn("JOIN preview waiting for the event"); return }
                     if (window.previewWait < 100) {
                         console.warn("JOIN preview prejoin event", backend.prejoinEventJson)
-                        preJoin.joinMenuOpenForTest()
+                        needPreJoin().joinMenuOpenForTest()
                         window.previewWait = 100; return
                     }
-                    if (window.previewWait === 101) { preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin-menu.png"))); return }
-                    preJoin.close(); preJoin.joinAsAttendee(); step++; return
+                    if (window.previewWait === 101) { needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin-menu.png"))); return }
+                    needPreJoin().close(); needPreJoin().joinAsAttendee(); step++; return
                 }
-                preJoin.close(); preJoin.join(!noAudio && Qt.application.arguments.indexOf("--join-muted") < 0, !noAudio, cam)
-            } else if (step >= 3 && step <= 6 && !backend.callState && preJoin.visible) {
+                needPreJoin().close(); needPreJoin().join(!noAudio && Qt.application.arguments.indexOf("--join-muted") < 0, !noAudio, cam)
+            } else if (step >= 3 && step <= 6 && !backend.callState && needPreJoin().visible) {
                 // Join with an ID can open the pre-join screen late: join once it's there.
                 console.warn("JOIN retry")
-                preJoin.close(); preJoin.join(Qt.application.arguments.indexOf("--join-muted") < 0, true, preJoin.cameraOn)
+                needPreJoin().close(); needPreJoin().join(Qt.application.arguments.indexOf("--join-muted") < 0, true, needPreJoin().cameraOn)
             } else if (step >= 3 && step <= 153 + window.joinStay && Qt.application.arguments.indexOf("--join-lobby-wait") >= 0) {
                 // --join-lobby-wait: held in the lobby (a second account):
                 // capture the waiting screen, wait to be admitted (or
                 // denied), capture the meeting, then leave.
                 const st = backend.callState
-                if (step % 5 === 3) console.warn("JOIN lobby-wait state", st, "visible", preJoin.visible, "lobby", preJoin.lobby,
+                if (step % 5 === 3) console.warn("JOIN lobby-wait state", st, "visible", needPreJoin().visible, "lobby", needPreJoin().lobby,
                                                  "chat", backend.callThreadId.length > 0, "title", backend.callPeer,
                                                  "options", backend.callOptionsUrl.length > 0)
                 // --join-lobby-data (TASK-0213): once admitted, use the
@@ -2714,19 +2714,19 @@ QtObject {
                 // then captions off. JOIN lobby-data lines; -lobby-*.png.
                 if (admittedAt && st === "connected" && Qt.application.arguments.indexOf("--join-lobby-data") >= 0) {
                     const a = step - admittedAt
-                    const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-lobby-" + n + ".png")))
+                    const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-lobby-" + n + ".png")))
                     const caps = () => JSON.parse(backend.callCaptionsJson || "[]")
-                    const cst = callWindow.controlState
+                    const cst = needCallWindow().controlState
                     const log = t => console.warn("JOIN lobby-data", t, "a", a, "captionsOn", backend.callCaptionsOn, "captions", caps().length,
                                                   "last", JSON.stringify(caps().slice(-1)).slice(0, 160),
-                                                  "presenter", callWindow.shareId, "control", JSON.stringify(cst))
-                    if (a === 2) { callWindow.side = ""; callWindow.recordControl("ClosedCaptionsButton"); log("captions asked") }
+                                                  "presenter", needCallWindow().shareId, "control", JSON.stringify(cst))
+                    if (a === 2) { needCallWindow().side = ""; needCallWindow().recordControl("ClosedCaptionsButton"); log("captions asked") }
                     else if (a === 14) { log("captions"); grab("captions") }
-                    else if (a > 14 && !window.controlAsked && cst.capable && callWindow.presenting) {
+                    else if (a > 14 && !window.controlAsked && cst.capable && needCallWindow().presenting) {
                         window.controlAsked = step; log("capable"); grab("control-capable")
-                        callWindow.runControl("ScreensharingControlButton")
+                        needCallWindow().runControl("ScreensharingControlButton")
                     }
-                    else if (window.controlAsked && step === window.controlAsked + 1) { callWindow.requestControlDialogForTest().confirmed(); callWindow.requestControlDialogForTest().close() }
+                    else if (window.controlAsked && step === window.controlAsked + 1) { needCallWindow().requestControlDialogForTest().confirmed(); needCallWindow().requestControlDialogForTest().close() }
                     else if (window.controlAsked && step === window.controlAsked + 2) log("control asked")
                     else if (cst.state === "controlling" && !window.controlGot) { window.controlGot = step; log("controlling"); grab("controlling") }
                     else if (window.controlGot && step === window.controlGot + 1) {
@@ -2742,8 +2742,8 @@ QtObject {
                         controlKeyTimer.start()
                         log("typing")
                     }
-                    else if (window.controlGot && step === window.controlGot + 5) { grab("control-typed"); callWindow.runControl("ScreensharingControlButton"); log("released") }
-                    else if (window.controlGot && step === window.controlGot + 7) { log("after release"); callWindow.recordControl("ClosedCaptionsButton") }
+                    else if (window.controlGot && step === window.controlGot + 5) { grab("control-typed"); needCallWindow().runControl("ScreensharingControlButton"); log("released") }
+                    else if (window.controlGot && step === window.controlGot + 7) { log("after release"); needCallWindow().recordControl("ClosedCaptionsButton") }
                     else if (step % 5 === 0) log("wait")
                 }
                 // --join-frames: each step, the other people's video as
@@ -2752,15 +2752,15 @@ QtObject {
                     const v = JSON.parse(backend.callVideoJson || "{}")
                     for (const k of Object.values(v)) backend.saveVideoFrame(k, window.shotPath.replace(".png", "-frame-" + step + "-" + k + ".png"))
                 }
-                if (st === "lobby" && step % 5 === 0) preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-inlobby.png")))
+                if (st === "lobby" && step % 5 === 0) needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-inlobby.png")))
                 else if (st === "connected" && !admittedAt) { admittedAt = step; console.warn("JOIN lobby-wait admitted at step", step) }
-                else if (admittedAt && step === admittedAt + 3) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-admitted.png")))
+                else if (admittedAt && step === admittedAt + 3) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-admitted.png")))
                 else if ((admittedAt && step === admittedAt + 5 + window.joinStay) || step === 150 + window.joinStay) { console.warn("JOIN lobby-wait leaving", st); backend.hangUp() }
                 else if (st === "ended" || st === "" || st === "idle") { if (step > 4) { console.warn("JOIN lobby-wait done", st); Qt.quit() } }
                 // Denied or timed out (the retry screen), or out of time: done.
                 else if (backend.callEndReason || step === 153 + window.joinStay) { console.warn("JOIN lobby-wait ending", st, backend.callEndReason); if (st === "lobby" || st === "connected") backend.hangUp(); Qt.quit() }
             } else if (step === 6) {
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-alone.png")))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-alone.png")))
                 console.warn("JOIN lobby", backend.callLobbyJson)
             } else if (step === 8 && Qt.application.arguments.indexOf("--join-camera") >= 0) {
                 // --join-camera: turn the camera on in the meeting.
@@ -2769,20 +2769,20 @@ QtObject {
                 // --join-people: the participant menu on the first guest:
                 // capture it, Pin (capture), Unpin, Spotlight (capture),
                 // Stop spotlighting, Make an attendee, Make a presenter.
-                const g = callWindow.others.find(p => p.guest)
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-people-" + n + ".png")))
+                const g = needCallWindow().others.find(p => p.guest)
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-people-" + n + ".png")))
                 if (!g) { if (step === 8) console.warn("JOIN people: no guest"); }
-                else if (step === 8) callWindow.side = "people"
-                else if (step === 9) callWindow.participantMenuForTest(g.id)
+                else if (step === 8) needCallWindow().side = "people"
+                else if (step === 9) needCallWindow().participantMenuForTest(g.id)
                 else if (step === 10) { shot("menu"); console.warn("JOIN people menu for", g.name) }
-                else if (step === 11) { callWindow.closeMenusForTest(); callWindow.pinPerson(g.id) }
+                else if (step === 11) { needCallWindow().closeMenusForTest(); needCallWindow().pinPerson(g.id) }
                 else if (step === 12) shot("pinned")
-                else if (step === 13) { callWindow.unpinPerson(g.id); callWindow.participantAction("spotlight", g.id, g.name, "") }
-                else if (step === 16) { shot("spotlight"); console.warn("JOIN people spotlight", JSON.stringify(callWindow.spotlighted.map(p => [p.name, p.spotlight]))) }
-                else if (step === 17) callWindow.participantAction("unspotlight", g.id, g.name, (callWindow.roster.find(p => p.id === g.id) || {}).spotlight || "")
-                else if (step === 19) { console.warn("JOIN people after unspotlight", callWindow.spotlighted.length); callWindow.participantAction("attendee", g.id, g.name, "") }
-                else if (step === 21) { console.warn("JOIN people role", (callWindow.roster.find(p => p.id === g.id) || {}).role); callWindow.participantAction("presenter", g.id, g.name, "") }
-                else if (step === 23) console.warn("JOIN people role back", (callWindow.roster.find(p => p.id === g.id) || {}).role)
+                else if (step === 13) { needCallWindow().unpinPerson(g.id); needCallWindow().participantAction("spotlight", g.id, g.name, "") }
+                else if (step === 16) { shot("spotlight"); console.warn("JOIN people spotlight", JSON.stringify(needCallWindow().spotlighted.map(p => [p.name, p.spotlight]))) }
+                else if (step === 17) needCallWindow().participantAction("unspotlight", g.id, g.name, (needCallWindow().roster.find(p => p.id === g.id) || {}).spotlight || "")
+                else if (step === 19) { console.warn("JOIN people after unspotlight", needCallWindow().spotlighted.length); needCallWindow().participantAction("attendee", g.id, g.name, "") }
+                else if (step === 21) { console.warn("JOIN people role", (needCallWindow().roster.find(p => p.id === g.id) || {}).role); needCallWindow().participantAction("presenter", g.id, g.name, "") }
+                else if (step === 23) console.warn("JOIN people role back", (needCallWindow().roster.find(p => p.id === g.id) || {}).role)
             } else if (step >= 8 && step <= 64 && Qt.application.arguments.indexOf("--join-more") >= 0) {
                 // --join-more: the People pane's More actions: capture the
                 // menu, disable then allow mic for attendees, lower all
@@ -2790,55 +2790,55 @@ QtObject {
                 // ~60 s so the other side can be checked), then unlock.
                 // (A capture lands a frame later: close nothing in the same
                 // step.)
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-more-" + n + ".png")))
-                const log = t => console.warn("JOIN more", t, JSON.stringify({ items: callWindow.moreItems.map(i => i.k), locked: backend.callMeetingLocked, restrictions: backend.callAttendeeRestrictions, hands: callWindow.hands }))
-                if (step === 8) { callWindow.side = "people"; log("start") }
-                else if (step === 9) callWindow.moreMenuForTest()
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-more-" + n + ".png")))
+                const log = t => console.warn("JOIN more", t, JSON.stringify({ items: needCallWindow().moreItems.map(i => i.k), locked: backend.callMeetingLocked, restrictions: backend.callAttendeeRestrictions, hands: needCallWindow().hands }))
+                if (step === 8) { needCallWindow().side = "people"; log("start") }
+                else if (step === 9) needCallWindow().moreMenuForTest()
                 else if (step === 10) shot("menu")
-                else if (step === 11) { callWindow.closeMenusForTest(); console.warn("JOIN more rows", callWindow.peopleRowsForTest()) }
-                else if (step === 12) { shot("pane"); callWindow.runMoreAction("restrictMic") }
+                else if (step === 11) { needCallWindow().closeMenusForTest(); console.warn("JOIN more rows", needCallWindow().peopleRowsForTest()) }
+                else if (step === 12) { shot("pane"); needCallWindow().runMoreAction("restrictMic") }
                 else if (step === 13) shot("micdlg")
-                else if (step === 14) callWindow.confirmOpenDialogForTest()
-                else if (step === 16) { log("mic restricted"); callWindow.moreMenuForTest() }
+                else if (step === 14) needCallWindow().confirmOpenDialogForTest()
+                else if (step === 16) { log("mic restricted"); needCallWindow().moreMenuForTest() }
                 else if (step === 17) shot("menu-restricted")
-                else if (step === 18) { callWindow.closeMenusForTest(); callWindow.runMoreAction("allowMic") }
+                else if (step === 18) { needCallWindow().closeMenusForTest(); needCallWindow().runMoreAction("allowMic") }
                 else if (step === 19) shot("allowdlg")
-                else if (step === 20) callWindow.confirmOpenDialogForTest()
-                else if (step === 22) { log("mic allowed"); callWindow.runMoreAction("lowerHands") }
+                else if (step === 20) needCallWindow().confirmOpenDialogForTest()
+                else if (step === 22) { log("mic allowed"); needCallWindow().runMoreAction("lowerHands") }
                 else if (step === 23) shot("handsdlg")
-                else if (step === 24) callWindow.confirmOpenDialogForTest()
-                else if (step === 26) { log("hands lowered"); callWindow.runMoreAction("attendance") }
-                else if (step === 27) callWindow.runMoreAction("lock")
+                else if (step === 24) needCallWindow().confirmOpenDialogForTest()
+                else if (step === 26) { log("hands lowered"); needCallWindow().runMoreAction("attendance") }
+                else if (step === 27) needCallWindow().runMoreAction("lock")
                 else if (step === 28) shot("lockdlg")
-                else if (step === 29) callWindow.confirmOpenDialogForTest()
+                else if (step === 29) needCallWindow().confirmOpenDialogForTest()
                 else if (step === 31) { log("locked"); shot("locked") }
                 // While locked: Make an attendee / Make a presenter, each
                 // after Teams' "Change role?".
                 else if (step === 33 || step === 38) {
-                    const g = callWindow.others.find(p => p.name === "OST Guest 2")
-                    if (g) callWindow.askRoleForTest(step === 33 ? "attendee" : "presenter", g.id, g.name)
+                    const g = needCallWindow().others.find(p => p.name === "OST Guest 2")
+                    if (g) needCallWindow().askRoleForTest(step === 33 ? "attendee" : "presenter", g.id, g.name)
                 }
                 else if (step === 34 || step === 39) shot(step === 34 ? "demotedlg" : "promotedlg")
-                else if (step === 35 || step === 40) callWindow.confirmOpenDialogForTest()
-                else if (step === 37 || step === 42) console.warn("JOIN more role", JSON.stringify(callWindow.others.map(p => [p.name, p.role])))
-                else if (step === 60) callWindow.runMoreAction("unlock")
+                else if (step === 35 || step === 40) needCallWindow().confirmOpenDialogForTest()
+                else if (step === 37 || step === 42) console.warn("JOIN more role", JSON.stringify(needCallWindow().others.map(p => [p.name, p.role])))
+                else if (step === 60) needCallWindow().runMoreAction("unlock")
                 else if (step === 61) shot("unlockdlg")
-                else if (step === 62) callWindow.confirmOpenDialogForTest()
+                else if (step === 62) needCallWindow().confirmOpenDialogForTest()
                 else if (step === 64) { log("unlocked"); shot("unlocked") }
             } else if (step >= 8 && step <= 20 && Qt.application.arguments.indexOf("--join-bar") >= 0) {
                 // --join-bar: the bar from Teams' layout config: wide (with
                 // the Mic tooltip), then narrowed to 700 so controls move
                 // into More (captured open), then back.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-bar-" + n + ".png")))
-                const log = t => console.warn("JOIN bar", t, callWindow.width, JSON.stringify(callWindow.ubar))
-                if (step === 8) { callWindow.side = "people"; log("wide"); callWindow.tipForTest("MicrophoneButton") }
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-bar-" + n + ".png")))
+                const log = t => console.warn("JOIN bar", t, needCallWindow().width, JSON.stringify(needCallWindow().ubar))
+                if (step === 8) { needCallWindow().side = "people"; log("wide"); needCallWindow().tipForTest("MicrophoneButton") }
                 else if (step === 9) shot("wide")
-                else if (step === 10) callWindow.width = 700
-                else if (step === 12) { log("narrow"); shot("narrow"); callWindow.runControl("MoreButton") }
+                else if (step === 10) needCallWindow().width = 700
+                else if (step === 12) { log("narrow"); shot("narrow"); needCallWindow().runControl("MoreButton") }
                 else if (step === 13) shot("narrow-more")
-                else if (step === 14) { callWindow.closeMenusForTest(); callWindow.width = 900 }
+                else if (step === 14) { needCallWindow().closeMenusForTest(); needCallWindow().width = 900 }
                 else if (step === 16) { log("900"); shot("900") }
-                else if (step === 17) callWindow.width = 1280
+                else if (step === 17) needCallWindow().width = 1280
                 else if (step === 19) { log("restored"); shot("restored") }
             } else if (step >= 8 && step <= Math.min(100, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-share-tray") >= 0) {
                 // --join-share-tray: Teams' share tray (TASK-0185): Share
@@ -2846,21 +2846,21 @@ QtObject {
                 // for windows: pick one within a minute), sharing with the
                 // computer's sound mixed in, then Stop sharing. Logs JOIN
                 // share lines; pictures -tray, -tray-sound, -sharing.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
-                const log = t => console.warn("JOIN share", t, "sharing", backend.callSharing, "sound", backend.callShareSound, "include", callWindow.shareIncludeSound, "tray", callWindow.shareTrayForTest().visible)
-                if (step === 8) { callWindow.side = ""; callWindow.runControl("ShareButton") }
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
+                const log = t => console.warn("JOIN share", t, "sharing", backend.callSharing, "sound", backend.callShareSound, "include", needCallWindow().shareIncludeSound, "tray", needCallWindow().shareTrayForTest().visible)
+                if (step === 8) { needCallWindow().side = ""; needCallWindow().runControl("ShareButton") }
                 else if (step === 9) { log("tray"); shot("tray") }
-                else if (step === 10) callWindow.shareTrayForTest().includeSound = true
+                else if (step === 10) needCallWindow().shareTrayForTest().includeSound = true
                 else if (step === 11) { log("include"); shot("tray-sound") }
                 // --join-share-sound: no picker (a desktop without one to
                 // drive): the computer's sound alone, as Include sound
                 // sends it, for 40 s.
-                else if (step === 12 && Qt.application.arguments.indexOf("--join-share-sound") >= 0) { callWindow.shareTrayForTest().close(); backend.setShareSound(true); log("sound only") }
+                else if (step === 12 && Qt.application.arguments.indexOf("--join-share-sound") >= 0) { needCallWindow().shareTrayForTest().close(); backend.setShareSound(true); log("sound only") }
                 else if (step === 32 && Qt.application.arguments.indexOf("--join-share-sound") >= 0) { backend.setShareSound(false); log("sound off") }
-                else if (step === 12) callWindow.shareTrayForTest().share("window")
+                else if (step === 12) needCallWindow().shareTrayForTest().share("window")
                 else if (step > 12 && !window.shareTrayShared && backend.callSharing) { window.shareTrayShared = step; log("started") }
                 else if (window.shareTrayShared && step === window.shareTrayShared + 3) { log("sharing"); shot("sharing") }
-                else if (window.shareTrayShared && step === window.shareTrayShared + 20) { log("stopping"); callWindow.runControl("ShareButton") }
+                else if (window.shareTrayShared && step === window.shareTrayShared + 20) { log("stopping"); needCallWindow().runControl("ShareButton") }
                 else if (window.shareTrayShared && step === window.shareTrayShared + 22) log("stopped")
                 else if (step % 5 === 0) log("wait")
             } else if (step >= 8 && step <= Math.min(200, 11 + window.joinStay) && Qt.application.arguments.some(a => a.startsWith("--join-content-camera"))) {
@@ -2873,13 +2873,13 @@ QtObject {
                 // then Stop sharing. JOIN ccam lines; pictures -ccam-*.png.
                 const a = Qt.application.arguments.find(x => x.startsWith("--join-content-camera"))
                 const type = a.indexOf("=") > 0 ? a.slice(a.indexOf("=") + 1) : "whiteboard"
-                const dlg = callWindow.contentCameraDialogForTest()
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ccam-" + n + ".png")))
-                const log = t => console.warn("JOIN ccam", t, "sharing", backend.callSharing, "kind", callWindow.shareKind, "dialog", dlg.visible, "info", dlg.infoView,
+                const dlg = needCallWindow().contentCameraDialogForTest()
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ccam-" + n + ".png")))
+                const log = t => console.warn("JOIN ccam", t, "sharing", backend.callSharing, "kind", needCallWindow().shareKind, "dialog", dlg.visible, "info", dlg.infoView,
                                               "detecting", dlg.detecting, "toast", dlg.toast ? dlg.toastText : "", "state", backend.contentCameraState())
-                if (step === 8) { callWindow.side = ""; callWindow.runControl("ShareButton"); callWindow.shareTrayForTest().drill = "camera" }
+                if (step === 8) { needCallWindow().side = ""; needCallWindow().runControl("ShareButton"); needCallWindow().shareTrayForTest().drill = "camera" }
                 else if (step === 9) { log("tray"); shot("tray") }
-                else if (step === 10) { callWindow.shareTrayForTest().close(); dlg.openFor(type) }
+                else if (step === 10) { needCallWindow().shareTrayForTest().close(); dlg.openFor(type) }
                 else if (step === 11) { log("opened"); shot(dlg.infoView ? "info" : "opened") }
                 else if (step === 12) { if (dlg.infoView) dlg.gotIt() }
                 else if (step === 14) { log("preview"); shot("looking") }
@@ -2889,7 +2889,7 @@ QtObject {
                 else if (window.ccamDetected && step === window.ccamDetected + 1 && !window.ccamShared) dlg.doShare()
                 else if (window.ccamDetected && !window.ccamShared && backend.callSharing) { window.ccamShared = step; log("shared") }
                 else if (window.ccamShared && step === window.ccamShared + 3) { log("sharing"); shot("sharing"); backend.saveVideoFrame("content-camera-shared", window.shotPath.replace(".png", "-ccam-shared.png")) }
-                else if (window.ccamShared && step === window.ccamShared + 10) { log("stopping"); callWindow.runControl("ShareButton") }
+                else if (window.ccamShared && step === window.ccamShared + 10) { log("stopping"); needCallWindow().runControl("ShareButton") }
                 else if (window.ccamShared && step === window.ccamShared + 12) log("stopped")
                 else if (step % 5 === 0) log("wait")
             } else if (step >= 8 && step <= Math.min(400, 11 + window.joinStay) && Qt.application.arguments.some(a => a.startsWith("--join-content") && !a.startsWith("--join-content-camera"))) {
@@ -2901,27 +2901,27 @@ QtObject {
                 // call_content_json (addresses cut); -content-*.png.
                 const arg = k => (Qt.application.arguments.find(a => a.startsWith(k + "=")) || "").slice(k.length + 1)
                 const kind = arg("--join-content")
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-content-" + n + ".png")))
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-content-" + n + ".png")))
                 const cut = s => String(s).replace(/https:\/\/[^"\\ ]+/g, u => u.split("?")[0] + (u.indexOf("?") >= 0 ? "?…" : ""))
-                const log = t => console.warn("CONTENT", t, cut(backend.callContentJson), "shown", callWindow.contentShown, "kind", callWindow.contentKind, "bar", JSON.stringify(callWindow.ubar.bar))
-                if (step === 8) { callWindow.side = ""; log("joined") }
+                const log = t => console.warn("CONTENT", t, cut(backend.callContentJson), "shown", needCallWindow().contentShown, "kind", needCallWindow().contentKind, "bar", JSON.stringify(needCallWindow().ubar.bar))
+                if (step === 8) { needCallWindow().side = ""; log("joined") }
                 else if (step === 10 && kind === "whiteboard") backend.contentShareStart("whiteboard", "{}")
                 else if (step === 10 && (kind === "ppt" || kind === "excel")) {
-                    const people = callWindow.others.map(p => String(p.id || "")).filter(i => i.indexOf("8:orgid:") === 0).map(i => i.slice(8))
+                    const people = needCallWindow().others.map(p => String(p.id || "")).filter(i => i.indexOf("8:orgid:") === 0).map(i => i.slice(8))
                     backend.contentShareStart(kind, JSON.stringify({ name: arg("--join-content-file").replace(/~/g, " "), people: people }))
                 }
                 else if (step === 25) { log("presenting"); shot("stage") }
                 else if (step === 35) { log("later"); shot("stage-later") }
-                else if (step === 40 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") < 0) callWindow.contentStageForTest().pptNextForTest()
+                else if (step === 40 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") < 0) needCallWindow().contentStageForTest().pptNextForTest()
                 // --join-content-cameo (ppt): the camera on, then Layout ▸ Cameo, captured.
                 else if (step === 28 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") >= 0 && !backend.callCameraOn) backend.toggleCamera()
                 else if (step === 36 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") >= 0) {
-                    console.warn("CONTENT cameo detected", callWindow.pptCameoDetected, "camera", callWindow.cameraOn)
-                    callWindow.pptLayout = "Cameo"; backend.contentPptCameo(true)
+                    console.warn("CONTENT cameo detected", needCallWindow().pptCameoDetected, "camera", needCallWindow().cameraOn)
+                    needCallWindow().pptLayout = "Cameo"; backend.contentPptCameo(true)
                 }
                 else if (step === 44 && Qt.application.arguments.indexOf("--join-content-cameo") >= 0) { log("cameo"); shot("cameo") }
                 else if (step === 45) { log("moved"); shot("stage-moved") }
-                else if (step === 3 + window.joinStay && kind && callWindow.contentState.mine) { log("stopping"); backend.contentShareStop() }
+                else if (step === 3 + window.joinStay && kind && needCallWindow().contentState.mine) { log("stopping"); backend.contentShareStop() }
                 else if (step === 6 + window.joinStay) { log("stopped"); shot("stopped") }
                 else if (step === 10 + window.joinStay) { log("leaving"); backend.hangUp() }
                 else if (step % 5 === 0) { log("wait"); if (step % 20 === 0) shot("watch-" + step) }
@@ -2938,61 +2938,61 @@ QtObject {
                 // the Layout switched at the end (--join-present-switch=
                 // <mode>), then Stop sharing. Logs JOIN present lines;
                 // pictures -present-*.png.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png")))
-                const barShot = n => { const b = callWindow.sharingBarForTest(); if (b) b.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png"))) }
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png")))
+                const barShot = n => { const b = needCallWindow().sharingBarForTest(); if (b) b.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png"))) }
                 const arg = k => (Qt.application.arguments.find(a => a.startsWith(k + "=")) || "").slice(k.length + 1)
                 const mode = arg("--join-present-mode")
                 const log = t => console.warn("JOIN present", t, "sharing", backend.callSharing, "camera", backend.callCameraOn, "state", backend.callPresentingJson,
-                                              "bar", !!callWindow.sharingBarForTest(), "expanded", callWindow.sharingBarForTest() ? callWindow.sharingBarForTest().expanded : false,
-                                              "minimized", callWindow.minimizedNow)
-                const st = callWindow.controlState
+                                              "bar", !!needCallWindow().sharingBarForTest(), "expanded", needCallWindow().sharingBarForTest() ? needCallWindow().sharingBarForTest().expanded : false,
+                                              "minimized", needCallWindow().minimizedNow)
+                const st = needCallWindow().controlState
                 // --join-present-admitted: held in a lobby, start once
                 // admitted (TASK-0342: the processor's move re-offer).
                 if (step === 8 && Qt.application.arguments.indexOf("--join-present-admitted") >= 0 && backend.callState !== "connected") {
                     console.warn("JOIN present waiting, state", backend.callState); return
                 }
-                if (step === 8) { callWindow.side = ""; if (mode && !backend.callCameraOn) backend.toggleCamera() }
+                if (step === 8) { needCallWindow().side = ""; if (mode && !backend.callCameraOn) backend.toggleCamera() }
                 // Content from camera's drill-down, captured on the way.
-                else if (step === 9) { callWindow.runControl("ShareButton"); callWindow.shareTrayForTest().drill = "camera" }
+                else if (step === 9) { needCallWindow().runControl("ShareButton"); needCallWindow().shareTrayForTest().drill = "camera" }
                 else if (step === 10) shot("tray-camera")
-                else if (step === 11) callWindow.shareTrayForTest().drill = ""
-                else if (step === 12) { if (mode) callWindow.shareTrayForTest().pickMode(mode); if (arg("--join-present-bg")) callWindow.shareTrayForTest().drill = "backgrounds" }
+                else if (step === 11) needCallWindow().shareTrayForTest().drill = ""
+                else if (step === 12) { if (mode) needCallWindow().shareTrayForTest().pickMode(mode); if (arg("--join-present-bg")) needCallWindow().shareTrayForTest().drill = "backgrounds" }
                 else if (step === 13) { log("tray"); shot(arg("--join-present-bg") ? "tray-backgrounds" : "tray") }
-                else if (step === 14 && arg("--join-present-bg")) { const b = arg("--join-present-bg"); callWindow.shareTrayForTest().pickBackground({ id: b, url: callWindow.shareTrayForTest().backgroundUrl(b, false), name: "" }) }
-                else if (step === 15 && arg("--join-present-bg")) { shot("tray-background-picked"); callWindow.shareTrayForTest().drill = "" }
-                else if (step === 16) callWindow.shareTrayForTest().share(Qt.application.arguments.indexOf("--join-present-screen") >= 0 ? "screen" : "window")
+                else if (step === 14 && arg("--join-present-bg")) { const b = arg("--join-present-bg"); needCallWindow().shareTrayForTest().pickBackground({ id: b, url: needCallWindow().shareTrayForTest().backgroundUrl(b, false), name: "" }) }
+                else if (step === 15 && arg("--join-present-bg")) { shot("tray-background-picked"); needCallWindow().shareTrayForTest().drill = "" }
+                else if (step === 16) needCallWindow().shareTrayForTest().share(Qt.application.arguments.indexOf("--join-present-screen") >= 0 ? "screen" : "window")
                 else if (step > 16 && !window.presentStarted && backend.callSharing) { window.presentStarted = step; log("started") }
                 else if (window.presentStarted && step === window.presentStarted + 1) { log("bar"); barShot("bar") }
                 else if (window.presentStarted && step === window.presentStarted + 8) { log("bar minimized"); barShot("bar-min") }
                 // The bar's Layout menu, open (pinned, expanded).
-                else if (window.presentStarted && mode && step === window.presentStarted + 10) { const b = callWindow.sharingBarForTest(); if (b) { b.pinned = true; b.expanded = true; b.openLayoutMenuForTest() } }
+                else if (window.presentStarted && mode && step === window.presentStarted + 10) { const b = needCallWindow().sharingBarForTest(); if (b) { b.pinned = true; b.expanded = true; b.openLayoutMenuForTest() } }
                 else if (window.presentStarted && mode && step === window.presentStarted + 11) barShot("bar-layout")
-                else if (window.presentStarted && mode && step === window.presentStarted + 12) { const b = callWindow.sharingBarForTest(); if (b) b.closeMenusForTest() }
+                else if (window.presentStarted && mode && step === window.presentStarted + 12) { const b = needCallWindow().sharingBarForTest(); if (b) b.closeMenusForTest() }
                 else if (window.presentStarted && step > window.presentStarted + 8 && step < 9 + window.joinStay) {
                     // A request comes in: accept it.
                     if (Qt.application.arguments.indexOf("--join-present-accept") >= 0 && st.request && !window.presentAccepted) {
                         window.presentAccepted = step; log("request from " + st.request); shot("request")
-                        callWindow.screenControl("accept", "")
+                        needCallWindow().screenControl("accept", "")
                     }
                     // Give control to the first viewer who can take it.
                     if (Qt.application.arguments.indexOf("--join-present-give") >= 0 && !window.presentGiven && (st.controllable || []).length > 0) {
                         window.presentGiven = step; log("give to " + st.controllable[0])
-                        const b = callWindow.sharingBarForTest(); if (b) { b.expanded = true; b.pinned = true }
-                        callWindow.screenControl("give", st.controllable[0])
+                        const b = needCallWindow().sharingBarForTest(); if (b) { b.expanded = true; b.pinned = true }
+                        needCallWindow().screenControl("give", st.controllable[0])
                     }
                     if (window.presentGiven && step === window.presentGiven + 2) barShot("bar-given")
-                    if (arg("--join-present-switch") && step === 1 + window.joinStay) { callWindow.setPresenterMode(arg("--join-present-switch")); log("switched") }
+                    if (arg("--join-present-switch") && step === 1 + window.joinStay) { needCallWindow().setPresenterMode(arg("--join-present-switch")); log("switched") }
                     // --join-present-annotate: Annotate on the shared screen
                     // (TASK-0214), stopped a little before the share.
                     if (Qt.application.arguments.indexOf("--join-present-annotate") >= 0) {
-                        if (step === window.presentStarted + 10) { callWindow.toggleAnnotation(); console.warn("JOIN present annotate start") }
-                        if (step % 5 === 0) console.warn("JOIN present annotate", callWindow.annotating, "frame", !!callWindow.annotationFrameUrl,
+                        if (step === window.presentStarted + 10) { needCallWindow().toggleAnnotation(); console.warn("JOIN present annotate start") }
+                        if (step % 5 === 0) console.warn("JOIN present annotate", needCallWindow().annotating, "frame", !!needCallWindow().annotationFrameUrl,
                                                          String(backend.callContentJson).replace(/https:\/\/[^"\\ ]+/g, u => u.split("?")[0]))
-                        if (step === 4 + window.joinStay && callWindow.annotating) { callWindow.toggleAnnotation(); console.warn("JOIN present annotate stop") }
+                        if (step === 4 + window.joinStay && needCallWindow().annotating) { needCallWindow().toggleAnnotation(); console.warn("JOIN present annotate stop") }
                     }
                     if (step % 5 === 0) log("wait")
                 }
-                else if (window.presentStarted && step === 9 + window.joinStay) { log("stopping"); callWindow.runControl("ShareButton") }
+                else if (window.presentStarted && step === 9 + window.joinStay) { log("stopping"); needCallWindow().runControl("ShareButton") }
                 else if (window.presentStarted && step === 11 + window.joinStay) log("stopped")
                 else if (step % 5 === 0) log("wait")
             } else if (step >= 8 && step <= Math.min(400, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-take-control") >= 0) {
@@ -3003,15 +3003,15 @@ QtObject {
                 // "OST TEST" there, then Stop control. Captures the stage
                 // whenever their presenter mode is on (-control-stage.png).
                 // Logs JOIN control lines; pictures -control-*.png.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-control-" + n + ".png")))
-                const st = callWindow.controlState
-                const log = t => console.warn("JOIN control", t, "presenter", callWindow.shareId, "state", backend.callPresentingJson, "bar", callWindow.ubar.bar.indexOf("ScreensharingControlButton") >= 0)
-                if (step === 8) callWindow.side = ""
-                else if (!window.controlAsked && st.capable && callWindow.presenting) {
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-control-" + n + ".png")))
+                const st = needCallWindow().controlState
+                const log = t => console.warn("JOIN control", t, "presenter", needCallWindow().shareId, "state", backend.callPresentingJson, "bar", needCallWindow().ubar.bar.indexOf("ScreensharingControlButton") >= 0)
+                if (step === 8) needCallWindow().side = ""
+                else if (!window.controlAsked && st.capable && needCallWindow().presenting) {
                     window.controlAsked = step; log("capable"); shot("capable")
-                    callWindow.runControl("ScreensharingControlButton")
+                    needCallWindow().runControl("ScreensharingControlButton")
                 }
-                else if (window.controlAsked && step === window.controlAsked + 1) { shot("request-dialog"); callWindow.requestControlDialogForTest().confirmed(); callWindow.requestControlDialogForTest().close() }
+                else if (window.controlAsked && step === window.controlAsked + 1) { shot("request-dialog"); needCallWindow().requestControlDialogForTest().confirmed(); needCallWindow().requestControlDialogForTest().close() }
                 else if (window.controlAsked && step === window.controlAsked + 2) { log("asked"); shot("waiting") }
                 else if (st.state === "controlling" && !window.controlGot) { window.controlGot = step; log("controlling"); shot("controlling") }
                 // --join-control-wait=<steps>: wait that long once in
@@ -3045,11 +3045,11 @@ QtObject {
                     controlKeyTimer.start()
                     log("typing")
                 }
-                else if (window.controlTypedAt && step === window.controlTypedAt) { shot("typed"); callWindow.runControl("ScreensharingControlButton"); log("released") }
+                else if (window.controlTypedAt && step === window.controlTypedAt) { shot("typed"); needCallWindow().runControl("ScreensharingControlButton"); log("released") }
                 else if (window.controlTypedAt && step === window.controlTypedAt + 2) { log("after release"); shot("released") }
-                if (callWindow.presenting && step % 10 === 0) {
+                if (needCallWindow().presenting && step % 10 === 0) {
                     log("wait")
-                    console.warn("JOIN control composite", JSON.stringify(callWindow.presenterCompositeForTest()))
+                    console.warn("JOIN control composite", JSON.stringify(needCallWindow().presenterCompositeForTest()))
                     shot("stage-" + step)
                 }
             } else if (step >= 8 && step <= Math.min(400, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-event") >= 0) {
@@ -3059,54 +3059,54 @@ QtObject {
                 // then End event with its confirmation (--join-event-end) near
                 // the end. Needs --join-stay=90 or more. Logs JOIN event lines;
                 // pictures -event-*.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-event-" + n + ".png")))
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-event-" + n + ".png")))
                 const has = f => Qt.application.arguments.indexOf(f) >= 0
-                const log = t => console.warn("JOIN event", t, backend.callEventJson, "role", callWindow.myRole, "bar", JSON.stringify(callWindow.ubar.bar),
-                                              "end", JSON.stringify(callWindow.ubar.end), "attendees", callWindow.attendeeCount, "side", callWindow.side,
-                                              "stream", backend.callStreamJson, JSON.stringify(callWindow.streamForTest()), "state", backend.callState,
-                                              "manage", callWindow.manageScreen, "onScreen", callWindow.onScreen.length, "split", callWindow.leaveSplitForTest(),
-                                              "alert", JSON.stringify(callWindow.greenRoomAlertTextForTest()), "production", callWindow.previewMode, JSON.stringify(callWindow.previewForTest()))
+                const log = t => console.warn("JOIN event", t, backend.callEventJson, "role", needCallWindow().myRole, "bar", JSON.stringify(needCallWindow().ubar.bar),
+                                              "end", JSON.stringify(needCallWindow().ubar.end), "attendees", needCallWindow().attendeeCount, "side", needCallWindow().side,
+                                              "stream", backend.callStreamJson, JSON.stringify(needCallWindow().streamForTest()), "state", backend.callState,
+                                              "manage", needCallWindow().manageScreen, "onScreen", needCallWindow().onScreen.length, "split", needCallWindow().leaveSplitForTest(),
+                                              "alert", JSON.stringify(needCallWindow().greenRoomAlertTextForTest()), "production", needCallWindow().previewMode, JSON.stringify(needCallWindow().previewForTest()))
                 const endAt = 11 + window.joinStay - 14
-                if (step === 8) { callWindow.side = ""; log("joined"); shot("green") }
-                else if (step === 9 && has("--join-event-qna")) callWindow.runControl("YammerQnaButton")
+                if (step === 8) { needCallWindow().side = ""; log("joined"); shot("green") }
+                else if (step === 9 && has("--join-event-qna")) needCallWindow().runControl("YammerQnaButton")
                 else if (step === 18 && has("--join-event-qna")) { log("qna"); shot("qna") }
-                else if (step === 19) { callWindow.side = "people" }
-                else if (step === 20) { log("people"); shot("people"); callWindow.side = "" }
-                else if (step === 21 && has("--join-event-start")) { callWindow.runControl("StagingRoomStartMeetingButton"); log("start asked") }
-                else if (step === 22 && has("--join-event-start")) { shot("start-dialog"); callWindow.startEventForTest() }
+                else if (step === 19) { needCallWindow().side = "people" }
+                else if (step === 20) { log("people"); shot("people"); needCallWindow().side = "" }
+                else if (step === 21 && has("--join-event-start")) { needCallWindow().runControl("StagingRoomStartMeetingButton"); log("start asked") }
+                else if (step === 22 && has("--join-event-start")) { shot("start-dialog"); needCallWindow().startEventForTest() }
                 else if (step === 23 && has("--join-event-start")) { log("starting"); shot("starting") }
                 // --join-event-spotlight (Manage what attendees see On):
                 // the Manage screen's Stage presence on for every other
                 // presenter (Bring on screen), off again near the end.
                 else if (step === 26 && has("--join-event-spotlight")) {
-                    for (const p of callWindow.roster.filter(p => p.active !== false && p.id !== callWindow.selfId && (p.role || "").toLowerCase() !== "attendee" && !p.bot))
-                        callWindow.participantAction("spotlight", p.id, p.name || "", "")
+                    for (const p of needCallWindow().roster.filter(p => p.active !== false && p.id !== needCallWindow().selfId && (p.role || "").toLowerCase() !== "attendee" && !p.bot))
+                        needCallWindow().participantAction("spotlight", p.id, p.name || "", "")
                     log("brought on screen")
                 }
                 else if (step === 30 && has("--join-event-spotlight")) { log("on screen"); shot("on-screen") }
                 else if (step === endAt - 4 && has("--join-event-spotlight")) {
-                    for (const p of callWindow.spotlighted.filter(p => p.id !== callWindow.selfId))
-                        callWindow.participantAction("unspotlight", p.id, p.name || "", p.spotlight || "")
+                    for (const p of needCallWindow().spotlighted.filter(p => p.id !== needCallWindow().selfId))
+                        needCallWindow().participantAction("unspotlight", p.id, p.name || "", p.spotlight || "")
                     log("taken off screen")
                 }
                 // --join-event-preview ("On with preview"): everyone who
                 // manages the screen onto the preview, Send live, then the
                 // preview emptied and sent live again near the end.
                 else if (step === 26 && has("--join-event-preview")) {
-                    for (const p of callWindow.roster.filter(p => p.active !== false && (p.role || "").toLowerCase() !== "attendee" && !p.bot))
-                        callWindow.togglePreview(p.id === callWindow.selfId ? callWindow.selfEntry : p, true)
+                    for (const p of needCallWindow().roster.filter(p => p.active !== false && (p.role || "").toLowerCase() !== "attendee" && !p.bot))
+                        needCallWindow().togglePreview(p.id === needCallWindow().selfId ? needCallWindow().selfEntry : p, true)
                     log("preview filled"); shot("preview")
                 }
-                else if (step === 27 && has("--join-event-preview")) { callWindow.sendLive(); log("send live") }
+                else if (step === 27 && has("--join-event-preview")) { needCallWindow().sendLive(); log("send live") }
                 else if (step === 31 && has("--join-event-preview")) { log("sent live"); shot("sent-live") }
-                else if (step === endAt - 4 && has("--join-event-preview")) { callWindow.previewSources = []; callWindow.sendLive(); log("live cleared") }
+                else if (step === endAt - 4 && has("--join-event-preview")) { needCallWindow().previewSources = []; needCallWindow().sendLive(); log("live cleared") }
                 else if (step === endAt - 2 && has("--join-event-preview")) { log("after clear"); shot("cleared") }
                 else if (step === 32) { log("after start"); shot("live") }
-                else if (step === endAt && has("--join-event-end")) { callWindow.runControl("StagingRoomEndMeetingButton"); log("end asked") }
-                else if (step === endAt + 1 && has("--join-event-end")) { shot("end-dialog"); callWindow.endEventForTest() }
+                else if (step === endAt && has("--join-event-end")) { needCallWindow().runControl("StagingRoomEndMeetingButton"); log("end asked") }
+                else if (step === endAt + 1 && has("--join-event-end")) { shot("end-dialog"); needCallWindow().endEventForTest() }
                 else if (step === endAt + 8 && has("--join-event-end")) { log("ended"); shot("ended") }
                 else if (step === 11 + window.joinStay) log("end")
-                else if (step > 23 && step % 5 === 0) { log("wait"); if ((callWindow.streaming || callWindow.previewMode || callWindow.manageScreen || callWindow.liveSources.length) && step % 15 === 0) shot("stream-" + step) }
+                else if (step > 23 && step % 5 === 0) { log("wait"); if ((needCallWindow().streaming || needCallWindow().previewMode || needCallWindow().manageScreen || needCallWindow().liveSources.length) && step % 15 === 0) shot("stream-" + step) }
             } else if (step >= 8 && step <= Math.min(100, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-copilot") >= 0) {
                 // --join-copilot: Copilot in the meeting (TASK-0188, a
                 // Copilot-licensed account): the bar's Copilot, Teams'
@@ -3116,22 +3116,22 @@ QtObject {
                 // meeting. With --join-copilot-stop the transcript is
                 // stopped again at the end. Needs --join-stay=60 or more.
                 // Logs JOIN copilot lines; pictures -copilot-*.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-copilot-" + n + ".png")))
-                const log = t => console.warn("JOIN copilot", t, "bar", callWindow.ubar.bar.indexOf("MeetingCollabButton") >= 0, "more", callWindow.ubar.more.indexOf("MeetingCollabButton") >= 0,
-                                              "allowed", callWindow.copilotAllowed, "ai", callWindow.aiAvailable, "side", callWindow.side, "ask", callWindow.copilotAskForTest().visible,
-                                              "transcribing", callWindow.transcribing, "launch", !!callWindow.copilotLaunch, "events", JSON.stringify(callWindow.copilotEventsForTest()),
-                                              "copilotOnly", callWindow.copilotOnly, "turnOnAsk", callWindow.copilotTurnOnAskForTest(), "copilotRunning", callWindow.copilotRunning,
-                                              "notice", callWindow.copilotNoticeForTest().visible)
-                if (step === 8) { callWindow.side = ""; log("start"); shot("bar") }
-                else if (step === 9) callWindow.runControl("MeetingCollabButton")
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-copilot-" + n + ".png")))
+                const log = t => console.warn("JOIN copilot", t, "bar", needCallWindow().ubar.bar.indexOf("MeetingCollabButton") >= 0, "more", needCallWindow().ubar.more.indexOf("MeetingCollabButton") >= 0,
+                                              "allowed", needCallWindow().copilotAllowed, "ai", needCallWindow().aiAvailable, "side", needCallWindow().side, "ask", needCallWindow().copilotAskForTest().visible,
+                                              "transcribing", needCallWindow().transcribing, "launch", !!needCallWindow().copilotLaunch, "events", JSON.stringify(needCallWindow().copilotEventsForTest()),
+                                              "copilotOnly", needCallWindow().copilotOnly, "turnOnAsk", needCallWindow().copilotTurnOnAskForTest(), "copilotRunning", needCallWindow().copilotRunning,
+                                              "notice", needCallWindow().copilotNoticeForTest().visible)
+                if (step === 8) { needCallWindow().side = ""; log("start"); shot("bar") }
+                else if (step === 9) needCallWindow().runControl("MeetingCollabButton")
                 else if (step === 10) { log("asked"); shot("ask") }
-                else if (step === 11 && callWindow.copilotAskForTest().visible) callWindow.copilotStartForTest()
-                else if (step === 12) { shot("language"); console.warn("JOIN copilot language confirmed", callWindow.confirmRecordDialogForTest()) }
-                else if (step === 20) { log("pane"); shot("pane"); if (callWindow.copilotNoticeForTest().visible) console.warn("JOIN copilot notice shown") }
+                else if (step === 11 && needCallWindow().copilotAskForTest().visible) needCallWindow().copilotStartForTest()
+                else if (step === 12) { shot("language"); console.warn("JOIN copilot language confirmed", needCallWindow().confirmRecordDialogForTest()) }
+                else if (step === 20) { log("pane"); shot("pane"); if (needCallWindow().copilotNoticeForTest().visible) console.warn("JOIN copilot notice shown") }
                 else if (step === 30) { log("pane later"); shot("pane-later") }
                 else if (step === 50) { log("pane answer"); shot("pane-answer") }
-                else if (step === 9 + window.joinStay && Qt.application.arguments.indexOf("--join-copilot-stop") >= 0 && callWindow.transcribing) callWindow.recorderCommand("stopTranscription", "", false)
-                else if (step === 9 + window.joinStay && Qt.application.arguments.indexOf("--join-copilot-stop") >= 0 && callWindow.copilotRunning) callWindow.recorderCommand("stopCopilot", "", false)
+                else if (step === 9 + window.joinStay && Qt.application.arguments.indexOf("--join-copilot-stop") >= 0 && needCallWindow().transcribing) needCallWindow().recorderCommand("stopTranscription", "", false)
+                else if (step === 9 + window.joinStay && Qt.application.arguments.indexOf("--join-copilot-stop") >= 0 && needCallWindow().copilotRunning) needCallWindow().recorderCommand("stopCopilot", "", false)
                 else if (step === 11 + window.joinStay) log("end")
                 else if (step > 12 && step % 5 === 0) log("wait")
             } else if (step >= 8 && step <= 44 && Qt.application.arguments.indexOf("--join-new-controls") >= 0) {
@@ -3141,41 +3141,41 @@ QtObject {
                 // your hand), a control's right-click menu, Unpin People
                 // (bar and More), Reset, then 700 (overflow) and 460 (the
                 // compact bar). Needs --join-stay=80 or more.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nmc-" + n + ".png")))
-                const log = t => console.warn("JOIN nmc", t, callWindow.width, "compact", callWindow.compactBar, JSON.stringify(callWindow.ubar))
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nmc-" + n + ".png")))
+                const log = t => console.warn("JOIN nmc", t, needCallWindow().width, "compact", needCallWindow().compactBar, JSON.stringify(needCallWindow().ubar))
                 if (step === 8) {
                     window.nmcWas = backend.setting("newMeetingControls")
-                    backend.setSetting("newMeetingControls", "true"); callWindow.newControls = true
-                    callWindow.side = ""; callWindow.width = 1280
+                    backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
+                    needCallWindow().side = ""; needCallWindow().width = 1280
                 }
                 else if (step === 9) { log("wide"); shot("wide") }
-                else if (step === 10) callWindow.newMoreForTest()
-                else if (step === 11) { shot("more"); console.warn("JOIN nmc more grid", JSON.stringify(callWindow.newGridItems.map(e => e.label)), "list", JSON.stringify(callWindow.newListItems.map(e => e.label || "|"))) }
-                else if (step === 12) callWindow.newMoreSubForTest(0)
+                else if (step === 10) needCallWindow().newMoreForTest()
+                else if (step === 11) { shot("more"); console.warn("JOIN nmc more grid", JSON.stringify(needCallWindow().newGridItems.map(e => e.label)), "list", JSON.stringify(needCallWindow().newListItems.map(e => e.label || "|"))) }
+                else if (step === 12) needCallWindow().newMoreSubForTest(0)
                 else if (step === 13) shot("more-view")
-                else if (step === 14) callWindow.newMoreSubForTest(1)
+                else if (step === 14) needCallWindow().newMoreSubForTest(1)
                 else if (step === 15) shot("more-joininfo")
-                else if (step === 16) callWindow.newMoreSubForTest(2)
-                else if (step === 17) { shot("more-settings"); console.warn("JOIN nmc settings", JSON.stringify(callWindow.newListItems[2].submenu.map(e => e.label || "|"))) }
-                else if (step === 18) { callWindow.closeMenusForTest(); callWindow.runControl("ReactionButton") }
+                else if (step === 16) needCallWindow().newMoreSubForTest(2)
+                else if (step === 17) { shot("more-settings"); console.warn("JOIN nmc settings", JSON.stringify(needCallWindow().newListItems[2].submenu.map(e => e.label || "|"))) }
+                else if (step === 18) { needCallWindow().closeMenusForTest(); needCallWindow().runControl("ReactionButton") }
                 else if (step === 19) shot("react")
-                else if (step === 20) callWindow.toggleHand()
-                else if (step === 22) { shot("react-raised"); console.warn("JOIN nmc hand", callWindow.handRaised, backend.callHandRaised) }
-                else if (step === 23) callWindow.toggleHand()
-                else if (step === 25) { console.warn("JOIN nmc hand lowered", !backend.callHandRaised); callWindow.closeMenusForTest(); callWindow.controlMenuForTest("ChatButton") }
-                else if (step === 26) { shot("arrange-chat"); console.warn("JOIN nmc arrange", JSON.stringify(callWindow.arrangeMenuForTest().items.map(e => e.label || "|"))) }
-                else if (step === 27) { callWindow.closeMenusForTest(); callWindow.arrangeForTest("unpin", "RosterButton") }
-                else if (step === 28) { log("unpinned"); shot("unpinned"); callWindow.newMoreForTest() }
+                else if (step === 20) needCallWindow().toggleHand()
+                else if (step === 22) { shot("react-raised"); console.warn("JOIN nmc hand", needCallWindow().handRaised, backend.callHandRaised) }
+                else if (step === 23) needCallWindow().toggleHand()
+                else if (step === 25) { console.warn("JOIN nmc hand lowered", !backend.callHandRaised); needCallWindow().closeMenusForTest(); needCallWindow().controlMenuForTest("ChatButton") }
+                else if (step === 26) { shot("arrange-chat"); console.warn("JOIN nmc arrange", JSON.stringify(needCallWindow().arrangeMenuForTest().items.map(e => e.label || "|"))) }
+                else if (step === 27) { needCallWindow().closeMenusForTest(); needCallWindow().arrangeForTest("unpin", "RosterButton") }
+                else if (step === 28) { log("unpinned"); shot("unpinned"); needCallWindow().newMoreForTest() }
                 else if (step === 29) shot("unpinned-more")
-                else if (step === 30) { callWindow.closeMenusForTest(); callWindow.arrangeForTest("reset", "") }
-                else if (step === 31) { log("reset"); callWindow.width = 700 }
-                else if (step === 33) { log("700"); shot("700"); callWindow.newMoreForTest() }
+                else if (step === 30) { needCallWindow().closeMenusForTest(); needCallWindow().arrangeForTest("reset", "") }
+                else if (step === 31) { log("reset"); needCallWindow().width = 700 }
+                else if (step === 33) { log("700"); shot("700"); needCallWindow().newMoreForTest() }
                 else if (step === 34) shot("700-more")
-                else if (step === 35) { callWindow.closeMenusForTest(); callWindow.width = 460 }
+                else if (step === 35) { needCallWindow().closeMenusForTest(); needCallWindow().width = 460 }
                 else if (step === 37) { log("460"); shot("460") }
-                else if (step === 38) callWindow.width = 1280
+                else if (step === 38) needCallWindow().width = 1280
                 else if (step === 40) {
-                    backend.setSetting("newMeetingControls", window.nmcWas); callWindow.newControls = window.nmcWas === "true"
+                    backend.setSetting("newMeetingControls", window.nmcWas); needCallWindow().newControls = window.nmcWas === "true"
                     log("restored")
                 }
                 else if (step === 41) shot("restored")
@@ -3189,82 +3189,82 @@ QtObject {
                 // Then (steps 40–70) it waits for a real drag from outside:
                 // the log gives Chat's and More's screen points. JOIN drag
                 // lines; -drag-*.png. Needs --join-stay=150.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-drag-" + n + ".png")))
-                const bar = () => callWindow.ubar.bar.filter(n => n !== "|").join(",")
-                const at = n => callWindow.centerForTest(n)
-                const log = t => console.warn("JOIN drag", t, "zone", callWindow.dragZone, "bar", bar(), "grid", JSON.stringify(callWindow.newGridItems.map(e => e.label)),
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-drag-" + n + ".png")))
+                const bar = () => needCallWindow().ubar.bar.filter(n => n !== "|").join(",")
+                const at = n => needCallWindow().centerForTest(n)
+                const log = t => console.warn("JOIN drag", t, "zone", needCallWindow().dragZone, "bar", bar(), "grid", JSON.stringify(needCallWindow().newGridItems.map(e => e.label)),
                                               "saved", backend.setting("meetingControlsLayouts"))
                 const p = (q, dx, dy) => Qt.point(q.x + dx, q.y + dy)
                 if (step === 8) {
                     window.nmcWas = backend.setting("newMeetingControls")
-                    backend.setSetting("newMeetingControls", "true"); callWindow.newControls = true
-                    callWindow.arrangeForTest("reset", ""); callWindow.side = ""; callWindow.width = 856
+                    backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
+                    needCallWindow().arrangeForTest("reset", ""); needCallWindow().side = ""; needCallWindow().width = 856
                 }
                 else if (step === 9) { log("start"); shot("start") }
-                else if (step === 10) { const c = at("ChatButton"); callWindow.dragForTest("ChatButton", "bar", [c, p(c, 20, 0), p(c, 70, 0)], false) }
+                else if (step === 10) { const c = at("ChatButton"); needCallWindow().dragForTest("ChatButton", "bar", [c, p(c, 20, 0), p(c, 70, 0)], false) }
                 else if (step === 11) { log("reorder over People"); shot("reorder") }
-                else if (step === 12) callWindow.dragEndForTest(true)
+                else if (step === 12) needCallWindow().dragEndForTest(true)
                 else if (step === 13) { log("reordered"); shot("reordered") }
-                else if (step === 14) { const c = at("ChatButton"), m = at("MoreButton"); callWindow.dragForTest("ChatButton", "bar", [c, p(c, 10, 0), m], false) }
+                else if (step === 14) { const c = at("ChatButton"), m = at("MoreButton"); needCallWindow().dragForTest("ChatButton", "bar", [c, p(c, 10, 0), m], false) }
                 else if (step === 15) { log("over More"); shot("unpin") }
-                else if (step === 16) callWindow.dragEndForTest(true)
-                else if (step === 17) { log("unpinned"); callWindow.newMoreForTest() }
+                else if (step === 16) needCallWindow().dragEndForTest(true)
+                else if (step === 17) { log("unpinned"); needCallWindow().newMoreForTest() }
                 else if (step === 18) shot("unpinned-more")
-                else if (step === 19) { const g = callWindow.gridCenterForTest("ChatButton"); const r = at("RosterButton"); callWindow.dragForTest("ChatButton", "grid", [g, p(g, -10, -10), p(r, -10, 0)], false) }
+                else if (step === 19) { const g = needCallWindow().gridCenterForTest("ChatButton"); const r = at("RosterButton"); needCallWindow().dragForTest("ChatButton", "grid", [g, p(g, -10, -10), p(r, -10, 0)], false) }
                 else if (step === 20) { log("pin over People"); shot("pin") }
-                else if (step === 21) { callWindow.dragEndForTest(true); callWindow.closeMenusForTest() }
+                else if (step === 21) { needCallWindow().dragEndForTest(true); needCallWindow().closeMenusForTest() }
                 else if (step === 22) { log("pinned"); shot("pinned") }
-                else if (step === 23) { const r = at("RosterButton"), m = at("MicrophoneButton"); callWindow.dragForTest("RosterButton", "bar", [r, p(r, -10, 0), m], false) }
+                else if (step === 23) { const r = at("RosterButton"), m = at("MicrophoneButton"); needCallWindow().dragForTest("RosterButton", "bar", [r, p(r, -10, 0), m], false) }
                 else if (step === 24) { log("over Mic"); shot("blocked") }
-                else if (step === 25) callWindow.dragEndForTest(true)
-                else if (step === 26) { log("after blocked drop"); const c = at("MeetingCollabButton").x ? at("MeetingCollabButton") : at("OrganizerControlButton"); callWindow.dragForTest(callWindow.ubar.bar.indexOf("MeetingCollabButton") >= 0 ? "MeetingCollabButton" : "OrganizerControlButton", "bar", [c, p(c, -60, 0)], false) }
-                else if (step === 27) { log("before Escape"); callWindow.dragEndForTest("escape") }
+                else if (step === 25) needCallWindow().dragEndForTest(true)
+                else if (step === 26) { log("after blocked drop"); const c = at("MeetingCollabButton").x ? at("MeetingCollabButton") : at("OrganizerControlButton"); needCallWindow().dragForTest(needCallWindow().ubar.bar.indexOf("MeetingCollabButton") >= 0 ? "MeetingCollabButton" : "OrganizerControlButton", "bar", [c, p(c, -60, 0)], false) }
+                else if (step === 27) { log("before Escape"); needCallWindow().dragEndForTest("escape") }
                 else if (step === 28) { log("escaped"); shot("escaped") }
-                else if (step === 30) { callWindow.arrangeForTest("reset", ""); log("reset") }
+                else if (step === 30) { needCallWindow().arrangeForTest("reset", ""); log("reset") }
                 else if (step === 32) {
-                    const g = n => { const c = at(n); const s = callWindow.contentItem.mapToGlobal(c.x, c.y); return Math.round(s.x) + "," + Math.round(s.y) }
+                    const g = n => { const c = at(n); const s = needCallWindow().contentItem.mapToGlobal(c.x, c.y); return Math.round(s.x) + "," + Math.round(s.y) }
                     console.warn("JOIN drag screen", "chat", g("ChatButton"), "people", g("RosterButton"), "more", g("MoreButton"), "copilot", g("MeetingCollabButton"))
                 }
                 else if (step >= 34 && step <= 70 && step % 4 === 0) log("real")
-                else if (step === 71) { log("after real"); callWindow.arrangeForTest("reset", "") }
-                else if (step === 72) { backend.setSetting("newMeetingControls", window.nmcWas); callWindow.newControls = window.nmcWas === "true"; log("restored") }
+                else if (step === 71) { log("after real"); needCallWindow().arrangeForTest("reset", "") }
+                else if (step === 72) { backend.setSetting("newMeetingControls", window.nmcWas); needCallWindow().newControls = window.nmcWas === "true"; log("restored") }
             } else if (step >= 8 && step <= 30 && Qt.application.arguments.indexOf("--join-keys") >= 0) {
                 // --join-keys: log the state each step while keys are sent
                 // from outside (Teams' call shortcuts).
-                if (step === 8) { callWindow.raise(); callWindow.requestActivate() }
-                console.warn("JOIN keys", step, JSON.stringify({ muted: backend.callMuted, hand: callWindow.handRaised, camera: backend.callCameraOn, state: backend.callState, talk: callWindow.talkHeld }))
+                if (step === 8) { needCallWindow().raise(); needCallWindow().requestActivate() }
+                console.warn("JOIN keys", step, JSON.stringify({ muted: backend.callMuted, hand: needCallWindow().handRaised, camera: backend.callCameraOn, state: backend.callState, talk: needCallWindow().talkHeld }))
             } else if (step >= 8 && step <= 24 && Qt.application.arguments.indexOf("--join-video-flyout") >= 0) {
                 // --join-video-flyout: Camera ▾ with the preview (captured),
                 // then the camera on and switched to the second camera and
                 // back (captured), then off.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-video-" + n + ".png")))
-                if (step === 8) callWindow.videoOptionsForTest()
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-video-" + n + ".png")))
+                if (step === 8) needCallWindow().videoOptionsForTest()
                 else if (step === 10) { shot("flyout"); console.warn("JOIN video devices", backend.videoDevices()) }
-                else if (step === 11) callWindow.closeMenusForTest()
+                else if (step === 11) needCallWindow().closeMenusForTest()
                 else if (step === 12) backend.toggleCamera()
                 else if (step === 15) { shot("on-a"); console.warn("JOIN video camera on", backend.callCameraOn) }
                 else if (step === 16) backend.setCameraDevice("/dev/video21")
                 else if (step === 19) shot("on-b")
                 else if (step === 20) backend.setCameraDevice("/dev/video20")
                 else if (step === 22) { shot("on-a2"); backend.toggleCamera() }
-                else if (step === 23) callWindow.audioOptionsForTest()
+                else if (step === 23) needCallWindow().audioOptionsForTest()
                 else if (step === 24) shot("audio-flyout")
             } else if (step >= 9 && step <= Math.min(11 + window.joinStay, 400) && Qt.application.arguments.indexOf("--join-record-both") >= 0) {
                 // --join-record-both [--join-record-secs=<s>, default 90]:
                 // Record and transcribe (recording and the transcript
                 // together, as Teams' "Start recording"), kept that long,
                 // then stopped; the recorder's state logged every 4 steps.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recboth-" + n + ".png")))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recboth-" + n + ".png")))
                 const st = () => console.warn("JOIN recboth", step, "state", JSON.stringify(backend.callRecordingState), backend.callRecordingTip)
                 const secs = parseInt((Qt.application.arguments.find(a => a.startsWith("--join-record-secs=")) || "--join-record-secs=90").slice(19))
                 const stopAt = 14 + Math.round(secs / 2)
-                if (step === 10) callWindow.recordControl("RecordingButton")
+                if (step === 10) needCallWindow().recordControl("RecordingButton")
                 else if (step === 11) grab("dialog")
-                else if (step === 12) console.warn("JOIN recboth start", callWindow.confirmRecordDialogForTest())
+                else if (step === 12) console.warn("JOIN recboth start", needCallWindow().confirmRecordDialogForTest())
                 else if (step === 16) { st(); grab("recording") }
-                else if (step === stopAt) { st(); callWindow.recordControl("RecordingButton") }
+                else if (step === stopAt) { st(); needCallWindow().recordControl("RecordingButton") }
                 else if (step === stopAt + 1) grab("dialog-stop")
-                else if (step === stopAt + 2) console.warn("JOIN recboth stop", callWindow.confirmRecordDialogForTest())
+                else if (step === stopAt + 2) console.warn("JOIN recboth stop", needCallWindow().confirmRecordDialogForTest())
                 else if (step === stopAt + 6) { st(); grab("stopped") }
                 else if (step % 4 === 0) st()
             } else if (step >= 9 && step <= 60 && Qt.application.arguments.indexOf("--join-record") >= 0) {
@@ -3272,21 +3272,21 @@ QtObject {
                 // start transcription (dialog), stop it, start recording
                 // (dialog), stop it; the menu and dialogs captured, the
                 // recorder's state logged as the roster reports it.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rec-" + n + ".png")))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rec-" + n + ".png")))
                 const st = () => console.warn("JOIN rec", step, "state", JSON.stringify(backend.callRecordingState), backend.callRecordingTip)
                 const plan = {
-                    9: () => callWindow.recordMenuForTest(), 10: () => grab("menu-idle"), 11: () => callWindow.closeMoreForTest(),
-                    12: () => callWindow.recordControl("TranscriptButton"), 13: () => grab("dialog-transcription"),
-                    14: () => console.warn("JOIN rec confirm", callWindow.confirmRecordDialogForTest()),
-                    22: () => { st(); callWindow.recordMenuForTest() }, 23: () => grab("menu-transcribing"), 24: () => callWindow.closeMoreForTest(),
-                    25: () => callWindow.recordControl("RecordingButton"), 26: () => grab("dialog-recording-only"), 27: () => callWindow.cancelRecordDialogForTest(),
-                    28: () => callWindow.recordControl("TranscriptButton"), 29: () => grab("dialog-stop-transcription"),
-                    30: () => console.warn("JOIN rec confirm", callWindow.confirmRecordDialogForTest()),
-                    38: () => { st(); callWindow.recordControl("RecordingButton") }, 39: () => grab("dialog-recording"),
-                    40: () => console.warn("JOIN rec confirm", callWindow.confirmRecordDialogForTest()),
-                    50: () => { st(); callWindow.recordMenuForTest() }, 51: () => grab("menu-recording"), 52: () => callWindow.closeMoreForTest(),
-                    53: () => callWindow.recordControl("RecordingButton"), 54: () => grab("dialog-stop-recording"),
-                    55: () => console.warn("JOIN rec confirm", callWindow.confirmRecordDialogForTest()),
+                    9: () => needCallWindow().recordMenuForTest(), 10: () => grab("menu-idle"), 11: () => needCallWindow().closeMoreForTest(),
+                    12: () => needCallWindow().recordControl("TranscriptButton"), 13: () => grab("dialog-transcription"),
+                    14: () => console.warn("JOIN rec confirm", needCallWindow().confirmRecordDialogForTest()),
+                    22: () => { st(); needCallWindow().recordMenuForTest() }, 23: () => grab("menu-transcribing"), 24: () => needCallWindow().closeMoreForTest(),
+                    25: () => needCallWindow().recordControl("RecordingButton"), 26: () => grab("dialog-recording-only"), 27: () => needCallWindow().cancelRecordDialogForTest(),
+                    28: () => needCallWindow().recordControl("TranscriptButton"), 29: () => grab("dialog-stop-transcription"),
+                    30: () => console.warn("JOIN rec confirm", needCallWindow().confirmRecordDialogForTest()),
+                    38: () => { st(); needCallWindow().recordControl("RecordingButton") }, 39: () => grab("dialog-recording"),
+                    40: () => console.warn("JOIN rec confirm", needCallWindow().confirmRecordDialogForTest()),
+                    50: () => { st(); needCallWindow().recordMenuForTest() }, 51: () => grab("menu-recording"), 52: () => needCallWindow().closeMoreForTest(),
+                    53: () => needCallWindow().recordControl("RecordingButton"), 54: () => grab("dialog-stop-recording"),
+                    55: () => console.warn("JOIN rec confirm", needCallWindow().confirmRecordDialogForTest()),
                     60: () => st()
                 }
                 if (plan[step]) plan[step]()
@@ -3296,21 +3296,21 @@ QtObject {
                 // the empty window, live captions (a guest speaks from
                 // outside), the settings menu, Caption styles at Large,
                 // then captions off.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cc-" + n + ".png")))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cc-" + n + ".png")))
                 const st = () => console.warn("JOIN captions", step, "on", backend.callCaptionsOn, "n", JSON.parse(backend.callCaptionsJson || "[]").length,
                                                "acc", backend.callAccessibilityJson.slice(0, 120))
                 const plan = {
-                    9: () => callWindow.moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu-off"), 11: () => callWindow.closeMoreForTest(),
-                    12: () => callWindow.recordControl("ClosedCaptionsButton"),
+                    9: () => needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu-off"), 11: () => needCallWindow().closeMoreForTest(),
+                    12: () => needCallWindow().recordControl("ClosedCaptionsButton"),
                     14: () => { st(); grab("empty") },
                     28: () => { st(); grab("live") },
-                    30: () => callWindow.captionSettingsForTest(), 31: () => grab("settings"), 32: () => callWindow.closeCaptionSettingsForTest(),
-                    33: () => callWindow.side = "captionStyles",
-                    34: () => callWindow.saveCaptionStyles(Object.assign({}, callWindow.captionStyles, { fontSize: "Large" })),
+                    30: () => needCallWindow().captionSettingsForTest(), 31: () => grab("settings"), 32: () => needCallWindow().closeCaptionSettingsForTest(),
+                    33: () => needCallWindow().side = "captionStyles",
+                    34: () => needCallWindow().saveCaptionStyles(Object.assign({}, needCallWindow().captionStyles, { fontSize: "Large" })),
                     35: () => grab("large"),
-                    36: () => callWindow.saveCaptionStyles(Object.assign({}, callWindow.captionStyles, { fontSize: "Medium" })),
-                    37: () => { callWindow.side = ""; callWindow.moreSubmenuForTest("LanguageSpeechMenuControl") }, 38: () => grab("menu-on"), 39: () => callWindow.closeMoreForTest(),
-                    40: () => callWindow.recordControl("ClosedCaptionsButton"),
+                    36: () => needCallWindow().saveCaptionStyles(Object.assign({}, needCallWindow().captionStyles, { fontSize: "Medium" })),
+                    37: () => { needCallWindow().side = ""; needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl") }, 38: () => grab("menu-on"), 39: () => needCallWindow().closeMoreForTest(),
+                    40: () => needCallWindow().recordControl("ClosedCaptionsButton"),
                     44: () => { st(); grab("off") }
                 }
                 if (plan[step]) plan[step]()
@@ -3319,14 +3319,14 @@ QtObject {
                 // --join-transcript-start: stop a running transcript, start
                 // one (Teams then opens the Transcript pane for you), then
                 // stop it again; the pane captured once it opened.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ts-" + n + ".png")))
-                const st = () => console.warn("JOIN tstart", step, "state", backend.callRecordingState, "side", JSON.stringify(callWindow.side))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ts-" + n + ".png")))
+                const st = () => console.warn("JOIN tstart", step, "state", backend.callRecordingState, "side", JSON.stringify(needCallWindow().side))
                 const plan = {
-                    9: () => { st(); if (callWindow.transcribing) { callWindow.recordControl("TranscriptButton"); callWindow.confirmRecordDialogForTest() } },
-                    18: () => { st(); callWindow.side = ""; callWindow.recordControl("TranscriptButton") },
-                    19: () => console.warn("JOIN tstart confirm", callWindow.confirmRecordDialogForTest()),
+                    9: () => { st(); if (needCallWindow().transcribing) { needCallWindow().recordControl("TranscriptButton"); needCallWindow().confirmRecordDialogForTest() } },
+                    18: () => { st(); needCallWindow().side = ""; needCallWindow().recordControl("TranscriptButton") },
+                    19: () => console.warn("JOIN tstart confirm", needCallWindow().confirmRecordDialogForTest()),
                     30: () => { st(); grab("opened") },
-                    34: () => { callWindow.recordControl("TranscriptButton"); console.warn("JOIN tstart stop", callWindow.confirmRecordDialogForTest()) },
+                    34: () => { needCallWindow().recordControl("TranscriptButton"); console.warn("JOIN tstart stop", needCallWindow().confirmRecordDialogForTest()) },
                     44: () => { st(); grab("stopped") }
                 }
                 if (plan[step]) plan[step]()
@@ -3336,17 +3336,17 @@ QtObject {
                 // transcript, the pane captured with the stored history,
                 // then again after live speech, scrolled up (Go to current),
                 // and the menu with Hide transcript checked.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tr-" + n + ".png")))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tr-" + n + ".png")))
                 const rows = () => { const t = backend.callTranscriptJson ? JSON.parse(backend.callTranscriptJson) : []
                     console.warn("JOIN transcript", step, "rows", t.length, "speech", t.filter(e => e.kind === "speech").length,
                                  "last", JSON.stringify(t.slice(-2))) }
                 const plan = {
-                    9: () => callWindow.recordMenuForTest(), 10: () => grab("menu-closed"), 11: () => callWindow.closeMoreForTest(),
-                    12: () => callWindow.recordControl("TranscriptPanelButton"),
+                    9: () => needCallWindow().recordMenuForTest(), 10: () => grab("menu-closed"), 11: () => needCallWindow().closeMoreForTest(),
+                    12: () => needCallWindow().recordControl("TranscriptPanelButton"),
                     16: () => { rows(); grab("history") },
                     30: () => { rows(); grab("live") },
-                    32: () => callWindow.transcriptScrollTopForTest(), 33: () => grab("scrolled"),
-                    35: () => callWindow.recordMenuForTest(), 36: () => grab("menu-open"), 37: () => callWindow.closeMoreForTest(),
+                    32: () => needCallWindow().transcriptScrollTopForTest(), 33: () => grab("scrolled"),
+                    35: () => needCallWindow().recordMenuForTest(), 36: () => grab("menu-open"), 37: () => needCallWindow().closeMoreForTest(),
                     40: () => rows()
                 }
                 if (plan[step]) plan[step]()
@@ -3354,47 +3354,47 @@ QtObject {
             } else if (step >= 9 && step <= Math.min(26, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-captions-popout") >= 0) {
                 // --join-captions-popout: captions on, popped out into their
                 // own window (captured), popped back in, off.
-                const pw = callWindow.captionsPopoutForTest()
+                const pw = needCallWindow().captionsPopoutForTest()
                 const plan = {
-                    9: () => callWindow.recordControl("ClosedCaptionsButton"),
-                    13: () => callWindow.captionsPoppedOut = true,
+                    9: () => needCallWindow().recordControl("ClosedCaptionsButton"),
+                    13: () => needCallWindow().captionsPoppedOut = true,
                     17: () => console.warn("JOIN popout", pw.visible, pw.width, pw.height, pw.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-popout.png")))),
-                    18: () => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-popout-main.png"))),
+                    18: () => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-popout-main.png"))),
                     20: () => pw.popIn(),
-                    22: () => { console.warn("JOIN popped in", pw.visible, callWindow.captionsPoppedOut); callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-popin.png"))) },
-                    24: () => callWindow.recordControl("ClosedCaptionsButton")
+                    22: () => { console.warn("JOIN popped in", pw.visible, needCallWindow().captionsPoppedOut); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-popin.png"))) },
+                    24: () => needCallWindow().recordControl("ClosedCaptionsButton")
                 }
                 if (plan[step]) plan[step]()
             } else if (step >= 9 && step <= Math.min(40, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-muted-speech") >= 0) {
                 // --join-muted-speech: joined muted while speech plays into
                 // the mic: Teams' "Your microphone is muted" shows; Close
                 // hides it until the next time.
-                console.warn("JOIN speech", step, "muted", callWindow.muted, "speaking", backend.callSpeakingWhileMuted,
-                             "shown", callWindow.speakingNoticeShown)
-                if (callWindow.speakingNoticeShown && !window.speechShot) {
+                console.warn("JOIN speech", step, "muted", needCallWindow().muted, "speaking", backend.callSpeakingWhileMuted,
+                             "shown", needCallWindow().speakingNoticeShown)
+                if (needCallWindow().speakingNoticeShown && !window.speechShot) {
                     window.speechShot = true
-                    callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-speech.png")))
+                    needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-speech.png")))
                 }
-                if (step === 24 && callWindow.speakingNoticeShown) callWindow.speakingNoticeClosed = true
+                if (step === 24 && needCallWindow().speakingNoticeShown) needCallWindow().speakingNoticeClosed = true
                 // Accessibility ▸ Muted notification off, then on again.
-                if (step === 28) callWindow.accessibilityPaneForTest().mutedNoticeToggled(false)
-                if (step === 29 || step === 33) console.warn("JOIN speech setting", backend.setting("showMutedNotice"), callWindow.showMutedNotice)
-                if (step === 32) callWindow.accessibilityPaneForTest().mutedNoticeToggled(true)
+                if (step === 28) needCallWindow().accessibilityPaneForTest().mutedNoticeToggled(false)
+                if (step === 29 || step === 33) console.warn("JOIN speech setting", backend.setting("showMutedNotice"), needCallWindow().showMutedNotice)
+                if (step === 32) needCallWindow().accessibilityPaneForTest().mutedNoticeToggled(true)
             } else if (step >= 9 && step <= Math.min(60, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-rtt") >= 0) {
                 // --join-rtt: Language and speech ▸ Turn on RTT for this
                 // call, its dialog, the card, typing (a line ended by Enter,
                 // one by 3 s idle), the "…" menu and the pop-out; someone
                 // else's RTT is typed in Teams meanwhile.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rtt-" + n + ".png")))
-                const box = () => callWindow.captionsWindowForTest().rttBoxForTest
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rtt-" + n + ".png")))
+                const box = () => needCallWindow().captionsWindowForTest().rttBoxForTest
                 const rows = () => console.warn("JOIN rtt", step, "on", backend.callRttOn, "initiator", backend.callRttInitiator,
                                                 "rows", backend.callCaptionsJson)
-                const pw = callWindow.captionsPopoutForTest()
+                const pw = needCallWindow().captionsPopoutForTest()
                 const plan = {
-                    9: () => callWindow.moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu"),
-                    11: () => { callWindow.closeMoreForTest(); callWindow.recordControl("RealTimeTextButton") },
+                    9: () => needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu"),
+                    11: () => { needCallWindow().closeMoreForTest(); needCallWindow().recordControl("RealTimeTextButton") },
                     12: () => grab("dialog"),
-                    13: () => { const d = callWindow.rttAskForTest(); d.close(); d.confirmed() },
+                    13: () => { const d = needCallWindow().rttAskForTest(); d.close(); d.confirmed() },
                     15: () => { grab("card"); rows() },
                     16: () => box().typeForTest("Hello from OST"),
                     17: () => { grab("typing"); rows() },
@@ -3402,13 +3402,13 @@ QtObject {
                     19: () => { grab("ended"); rows() },
                     20: () => box().typeForTest("Idle line"),
                     23: () => { grab("idle"); rows() },
-                    24: () => callWindow.captionSettingsForTest(), 25: () => grab("overflow"),
-                    26: () => callWindow.closeCaptionSettingsForTest(),
+                    24: () => needCallWindow().captionSettingsForTest(), 25: () => grab("overflow"),
+                    26: () => needCallWindow().closeCaptionSettingsForTest(),
                     27: () => { box().typeForTest("   "); box().enterForTest() },
                     28: () => { grab("spaces"); console.warn("JOIN rtt bar", box().barForTest()) },
-                    29: () => callWindow.moreSubmenuForTest("LanguageSpeechMenuControl"), 30: () => grab("menu-on"),
-                    31: () => callWindow.closeMoreForTest(),
-                    32: () => callWindow.captionsPoppedOut = true,
+                    29: () => needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl"), 30: () => grab("menu-on"),
+                    31: () => needCallWindow().closeMoreForTest(),
+                    32: () => needCallWindow().captionsPoppedOut = true,
                     34: () => console.warn("JOIN rtt popout", pw.visible, pw.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rtt-popout.png")))),
                     36: () => pw.popIn(),
                     // Kept in the box while Teams (the same account) types.
@@ -3424,11 +3424,11 @@ QtObject {
                 // --join-timer-remote: watch while Teams (winpc) resumes and
                 // pauses it, then a 10 s timer runs out here: "Time's up!",
                 // the red count, Cancel timer for everyone.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-timer-" + n + ".png")))
-                const ts = callWindow.timerStripForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-timer-" + n + ".png")))
+                const ts = needCallWindow().timerStripForTest()
                 console.warn("JOIN timerr", step, "visible", ts.visible, "state", ts.timerState, "display", ts.display, "over", ts.overTime)
                 const plan = {
-                    9: () => { if (!callWindow.timerVisible) callWindow.toggleTimer() },
+                    9: () => { if (!needCallWindow().timerVisible) needCallWindow().toggleTimer() },
                     14: () => grab("remote-a"), 20: () => grab("remote-b"),
                     24: () => ts.action("startWith", 10000),
                     32: () => grab("overtime"),
@@ -3440,12 +3440,12 @@ QtObject {
                 // --join-timer: the meeting timer as received, its popover,
                 // then resume, pause, +1 min, cancel, a new 1:30 timer and
                 // pause, each sent to Teams (winpc shows the same).
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-timer-" + n + ".png")))
-                const ts = callWindow.timerStripForTest()
-                const log = n => console.warn("JOIN timer", step, n, "visible", ts.visible, "state", ts.timerState, "display", ts.display, "seq", callWindow.timerData ? callWindow.timerData.sequence : -1)
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-timer-" + n + ".png")))
+                const ts = needCallWindow().timerStripForTest()
+                const log = n => console.warn("JOIN timer", step, n, "visible", ts.visible, "state", ts.timerState, "display", ts.display, "seq", needCallWindow().timerData ? needCallWindow().timerData.sequence : -1)
                 const act = (n, a) => { log("act " + n); ts.action(n, a || 0) }
                 const plan = {
-                    9: () => { if (!callWindow.timerVisible) callWindow.toggleTimer(); log("start") }, 10: () => grab("strip"),
+                    9: () => { if (!needCallWindow().timerVisible) needCallWindow().toggleTimer(); log("start") }, 10: () => grab("strip"),
                     11: () => ts.openControls(), 12: () => grab("popover"), 13: () => ts.popupForTest.close(),
                     14: () => act("resume"), 17: () => { log("resumed"); grab("running") },
                     19: () => act("pause"), 22: () => { log("paused"); grab("paused") },
@@ -3460,11 +3460,11 @@ QtObject {
                 // --join-call-health-share: Call health open, then share
                 // (the desktop's picker asks what: the kitty OST-share-test
                 // window), the Screen Sharing card and page, stop sharing.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-health-" + n + ".png")))
-                const pane = callWindow.callHealthPaneForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-health-" + n + ".png")))
+                const pane = needCallWindow().callHealthPaneForTest()
                 const log = n => console.warn("JOIN health", step, n, pane.page, "sharing", backend.callSharing, backend.callHealthJson)
                 const plan = {
-                    9: () => callWindow.recordControl("CallHealth"),
+                    9: () => needCallWindow().recordControl("CallHealth"),
                     10: () => backend.toggleShare(),
                     // The picker waits for a person: a minute to choose.
                     55: () => { log("root-share"); grab("root-share") },
@@ -3478,12 +3478,12 @@ QtObject {
                 // then the camera on (the v4l2loopback test camera), each
                 // detail page, the mic on (Guest audio is what's heard)
                 // and off again, camera off.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-health-" + n + ".png")))
-                const pane = callWindow.callHealthPaneForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-health-" + n + ".png")))
+                const pane = needCallWindow().callHealthPaneForTest()
                 const log = n => console.warn("JOIN health", step, n, pane.page, backend.callHealthJson)
                 const plan = {
-                    9: () => callWindow.moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"),
-                    11: () => { callWindow.closeMenusForTest(); callWindow.recordControl("CallHealth") },
+                    9: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"),
+                    11: () => { needCallWindow().closeMenusForTest(); needCallWindow().recordControl("CallHealth") },
                     13: () => { log("root"); grab("root") },
                     14: () => { backend.setCameraDevice("/dev/video20"); backend.toggleCamera() },
                     26: () => { log("camera"); grab("root-camera") },
@@ -3502,14 +3502,14 @@ QtObject {
             } else if (step >= 9 && step <= Math.min(18, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-report-person") >= 0) {
                 // --join-report-person: a guest's ··· menu, Report, Teams'
                 // "Report this person" dialog, then Cancel. Never sends.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-reportp-" + n + ".png")))
-                const g = callWindow.others.find(p => p.guest)
-                const d = callWindow.meetingReportForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-reportp-" + n + ".png")))
+                const g = needCallWindow().others.find(p => p.guest)
+                const d = needCallWindow().meetingReportForTest()
                 const plan = {
-                    9: () => { callWindow.side = "people" },
-                    10: () => { if (g) callWindow.participantMenuForTest(g.id); else console.warn("JOIN reportp: no guest") },
+                    9: () => { needCallWindow().side = "people" },
+                    10: () => { if (g) needCallWindow().participantMenuForTest(g.id); else console.warn("JOIN reportp: no guest") },
                     11: () => grab("menu"),
-                    12: () => { callWindow.closeMenusForTest(); if (g) callWindow.openPersonReport(g.id, g.name) },
+                    12: () => { needCallWindow().closeMenusForTest(); if (g) needCallWindow().openPersonReport(g.id, g.name) },
                     13: () => grab("dialog"),
                     14: () => { console.warn("JOIN reportp", d.personMode, JSON.stringify(d.person), d.width, d.height, JSON.stringify(d.chosen)); d.close() }
                 }
@@ -3517,10 +3517,10 @@ QtObject {
             } else if (step >= 9 && step <= Math.min(18, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-report") >= 0) {
                 // --join-report: More ▸ Report a concern, its picker, a
                 // participant chosen, then Cancel. Never sends a report.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-report-" + n + ".png")))
-                const d = callWindow.meetingReportForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-report-" + n + ".png")))
+                const d = needCallWindow().meetingReportForTest()
                 const plan = {
-                    9: () => callWindow.runControl("ReportMeetingButton"), 11: () => grab("dialog"),
+                    9: () => needCallWindow().runControl("ReportMeetingButton"), 11: () => grab("dialog"),
                     12: () => d.openListForTest(), 13: () => grab("list"),
                     14: () => d.chooseFirstForTest(), 15: () => grab("chosen"),
                     16: () => { console.warn("JOIN report people", JSON.stringify(d.people), "meeting", JSON.stringify(d.meeting)); d.close() }
@@ -3530,10 +3530,10 @@ QtObject {
                 // --join-help: More ▸ Help: the window, its app header and
                 // menu, Settings and more, pinned on top and back; then the
                 // menu's About and Share app (in the Help window).
-                const hw = callWindow.helpWindowForTest()
+                const hw = needCallWindow().helpWindowForTest()
                 const grab = n => hw.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-help-" + n + ".png")))
                 const plan = {
-                    9: () => callWindow.runControl("MeetingHelpButton"),
+                    9: () => needCallWindow().runControl("MeetingHelpButton"),
                     14: () => grab("window"),
                     15: () => hw.appForTest.moreMenuForTest(), 16: () => grab("appmenu"),
                     17: () => { hw.appForTest.moreMenuForTest(); hw.titleBarForTest.settingsMenuForTest() }, 18: () => grab("settings"),
@@ -3547,26 +3547,26 @@ QtObject {
             } else if (step >= 9 && step <= Math.min(27, 11 + window.joinStay) && Qt.application.arguments.indexOf("--join-accessibility") >= 0) {
                 // --join-accessibility: More ▸ Settings ▸, then the
                 // Accessibility pane.
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-acc-" + n + ".png")))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-acc-" + n + ".png")))
                 const plan = {
-                    9: () => callWindow.moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"), 11: () => callWindow.closeMoreForTest(),
-                    12: () => callWindow.recordControl("AccessibilitySettingsButton"), 14: () => grab("pane"),
-                    15: () => { callWindow.recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", backend.callNotificationsMuted) },
-                    16: () => callWindow.moreSubmenuForTest("SettingsMenuControl"), 17: () => grab("menu-muted"), 18: () => callWindow.closeMoreForTest(),
-                    19: () => { callWindow.recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", backend.callNotificationsMuted) },
-                    20: () => callWindow.runControl("MeetingHelpButton"),
-                    21: () => console.warn("JOIN help", callWindow.helpWindowForTest().visible, callWindow.helpWindowForTest().width, callWindow.helpUrl("helpappmeetings").slice(0, 120)),
-                    26: () => console.warn("JOIN help grab", callWindow.helpWindowForTest().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-acc-help.png"))), callWindow.helpWindowForTest().visible),
-                    27: () => callWindow.helpWindowForTest().close()
+                    9: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"), 11: () => needCallWindow().closeMoreForTest(),
+                    12: () => needCallWindow().recordControl("AccessibilitySettingsButton"), 14: () => grab("pane"),
+                    15: () => { needCallWindow().recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", backend.callNotificationsMuted) },
+                    16: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 17: () => grab("menu-muted"), 18: () => needCallWindow().closeMoreForTest(),
+                    19: () => { needCallWindow().recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", backend.callNotificationsMuted) },
+                    20: () => needCallWindow().runControl("MeetingHelpButton"),
+                    21: () => console.warn("JOIN help", needCallWindow().helpWindowForTest().visible, needCallWindow().helpWindowForTest().width, needCallWindow().helpUrl("helpappmeetings").slice(0, 120)),
+                    26: () => console.warn("JOIN help grab", needCallWindow().helpWindowForTest().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-acc-help.png"))), needCallWindow().helpWindowForTest().visible),
+                    27: () => needCallWindow().helpWindowForTest().close()
                 }
                 if (plan[step]) plan[step]()
             } else if (step >= 9 && step <= 16 && Qt.application.arguments.indexOf("--join-audio-pane") >= 0) {
                 // --join-audio-pane: More > Audio settings, captured at the
                 // top and the end; then music mode on (captured, and the
                 // encoder retunes), then off again.
-                const pane = callWindow.audioPaneForTest()
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-audio-" + n + ".png")))
-                if (step === 9) callWindow.runControl("AudioSettingsButton")
+                const pane = needCallWindow().audioPaneForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-audio-" + n + ".png")))
+                if (step === 9) needCallWindow().runControl("AudioSettingsButton")
                 else if (step === 10) grab("top")
                 else if (step === 11) pane.scrollToEndForTest()
                 else if (step === 12) grab("end")
@@ -3577,10 +3577,10 @@ QtObject {
             } else if (step === 9 && Qt.application.arguments.indexOf("--join-info") >= 0) {
                 // --join-info: open More > Meeting info, capture it (step
                 // 11), press Copy join info and capture again (step 12).
-                callWindow.runControl("MeetingInfoButton")
+                needCallWindow().runControl("MeetingInfoButton")
             } else if (step === 11 && Qt.application.arguments.indexOf("--join-info") >= 0) {
                 console.warn("JOIN info", backend.callMeetingInfoJson.slice(0, 400))
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-info.png")))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-info.png")))
                 backend.copyMeetingJoinInfo()
             } else if (step >= 8 && step < 12 + window.joinStay && Qt.application.arguments.indexOf("--join-ai") >= 0) {
                 const st = [backend.callAiIndicator, backend.callAiAvailable, backend.callAiOn, backend.callAiFacilitator, backend.callRecordingState, backend.callRecordingTip].join(",")
@@ -3597,44 +3597,44 @@ QtObject {
                 // accurate?" (captured), then "This was not accurate", which
                 // opens Report a problem (its text and details logged); the
                 // popover again (the prompt is back), "This was accurate".
-                const pop = callWindow.networkPopoverItemForTest()
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-" + n + ".png")))
-                if (step === 8) { console.warn("JOIN nsifb visible", callWindow.nsiVisible, "always", callWindow.nsiAlways, "prompt", callWindow.nsiFeedback); grab("tile"); callWindow.networkPopoverForTest() }
+                const pop = needCallWindow().networkPopoverItemForTest()
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-" + n + ".png")))
+                if (step === 8) { console.warn("JOIN nsifb visible", needCallWindow().nsiVisible, "always", needCallWindow().nsiAlways, "prompt", needCallWindow().nsiFeedback); grab("tile"); needCallWindow().networkPopoverForTest() }
                 else if (step === 9) { console.warn("JOIN nsifb popover", pop.opened, "x,y,w,h", pop.x, pop.y, pop.width, pop.height, "prompt", pop.prompt); grab("popover") }
                 else if (step === 10) pop.answerForTest(false)
                 else if (step === 11) { console.warn("JOIN nsifb report", !!window.feedbackWindow, window.feedbackWindow ? window.feedbackWindow.kind + " | " + window.feedbackWindow.area + " | " + window.feedbackWindow.initialText + " | " + window.feedbackWindow.context.replace(/\n/g, " / ") : ""); if (window.feedbackWindow) window.feedbackWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-report.png"))) }
-                else if (step === 12) { if (window.feedbackWindow) window.feedbackWindow.close(); callWindow.networkPopoverForTest() }
+                else if (step === 12) { if (window.feedbackWindow) window.feedbackWindow.close(); needCallWindow().networkPopoverForTest() }
                 else if (step === 13) { console.warn("JOIN nsifb again prompt", pop.prompt); grab("again"); pop.answerForTest(true) }
                 else { console.warn("JOIN nsifb answered prompt", pop.prompt, "report", !!window.feedbackWindow); grab("answered") }
             } else if (step >= 8 && step <= 60 && Qt.application.arguments.indexOf("--join-nsi") >= 0) {
                 // --join-nsi: log the network strength each step while loss
                 // is applied from outside; capture the bars and popover once
                 // it isn't Good.
-                console.warn("JOIN nsi", step, backend.callNetworkStrength, callWindow.nsiShown)
-                if (callWindow.nsiShown && !callWindow.nsiCaptured) {
-                    callWindow.nsiCaptured = true
-                    callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-tile.png")))
-                    callWindow.networkPopoverForTest()
+                console.warn("JOIN nsi", step, backend.callNetworkStrength, needCallWindow().nsiShown)
+                if (needCallWindow().nsiShown && !needCallWindow().nsiCaptured) {
+                    needCallWindow().nsiCaptured = true
+                    needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-tile.png")))
+                    needCallWindow().networkPopoverForTest()
                     nsiPopShot.start()
                 }
             } else if (step === 9 && Qt.application.arguments.indexOf("--join-compact") >= 0) {
                 // --join-compact: minimise the meeting window, capture the
                 // compact view (step 12), then restore (step 14).
-                callWindow.minimizeForTest()
+                needCallWindow().minimizeForTest()
             } else if (step === 12 && Qt.application.arguments.indexOf("--join-compact") >= 0) {
-                console.warn("JOIN compact visibility", callWindow.visibility, "minimized", callWindow.minimizedNow, "shown", callWindow.compactViewForTest().visible)
-                callWindow.compactViewForTest().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-compact.png")))
+                console.warn("JOIN compact visibility", needCallWindow().visibility, "minimized", needCallWindow().minimizedNow, "shown", needCallWindow().compactViewForTest().visible)
+                needCallWindow().compactViewForTest().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-compact.png")))
             } else if (step === 14 && Qt.application.arguments.indexOf("--join-compact") >= 0) {
-                callWindow.compactViewForTest().restore()
+                needCallWindow().compactViewForTest().restore()
             } else if (step === 15 && Qt.application.arguments.indexOf("--join-compact") >= 0) {
-                console.warn("JOIN restored visibility", callWindow.visibility, "minimized", callWindow.minimizedNow, "compact", callWindow.compactViewForTest().visible)
+                console.warn("JOIN restored visibility", needCallWindow().visibility, "minimized", needCallWindow().minimizedNow, "compact", needCallWindow().compactViewForTest().visible)
             } else if (step === 10 && Qt.application.arguments.indexOf("--join-leave-all") >= 0) {
                 // --join-leave-all: open Leave's menu, capture it, then
                 // (step 12) Leave on all my devices.
-                callWindow.leaveMenuForTest()
+                needCallWindow().leaveMenuForTest()
             } else if (step === 11 && Qt.application.arguments.indexOf("--join-leave-all") >= 0) {
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-leavemenu.png")))
-                console.warn("JOIN leave items", JSON.stringify(callWindow.leaveItems))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-leavemenu.png")))
+                console.warn("JOIN leave items", JSON.stringify(needCallWindow().leaveItems))
             } else if (step === 12 && Qt.application.arguments.indexOf("--join-leave-all") >= 0) {
                 backend.leaveOnAllDevices()
             } else if ((step === 10 || step === 16) && Qt.application.arguments.indexOf("--join-mute-cycle") >= 0) {
@@ -3655,20 +3655,20 @@ QtObject {
                 // --join-react: send a Like, capture once it's back (step 12).
                 backend.sendReaction("like")
             } else if (step === 12 && Qt.application.arguments.indexOf("--join-react") >= 0) {
-                console.warn("JOIN reactions", JSON.stringify(callWindow.reactions))
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-react.png")))
+                console.warn("JOIN reactions", JSON.stringify(needCallWindow().reactions))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-react.png")))
             } else if (step === 7 && Qt.application.arguments.indexOf("--join-mute-all") >= 0) {
                 // --join-mute-all: admit each guest waiting (Admit all leaves
                 // suspected ones), then (step 10) Mute all.
                 JSON.parse(backend.callLobbyJson || "[]").forEach(p => backend.admitFromLobby(p.id, p.name, false))
             } else if (step === 10 && Qt.application.arguments.indexOf("--join-mute-all") >= 0) {
-                console.warn("JOIN before mute all", backend.callRosterJson, "can", callWindow.canMuteAll)
-                callWindow.side = "people"
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muteall-before.png")))
+                console.warn("JOIN before mute all", backend.callRosterJson, "can", needCallWindow().canMuteAll)
+                needCallWindow().side = "people"
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muteall-before.png")))
                 backend.muteAll()
             } else if (step === 11 && Qt.application.arguments.indexOf("--join-mute-all") >= 0) {
-                console.warn("JOIN after mute all", backend.callRosterJson, "can", callWindow.canMuteAll)
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muteall-after.png")))
+                console.warn("JOIN after mute all", backend.callRosterJson, "can", needCallWindow().canMuteAll)
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muteall-after.png")))
             } else if (step >= 7 && step <= 7 + window.joinStay && Qt.application.arguments.indexOf("--join-mute-test") >= 0) {
                 // --join-mute-test (with --join-stay, as organizer): admit
                 // whoever waits; once two others are in with their mics on,
@@ -3681,19 +3681,19 @@ QtObject {
                 const t = window.muteTest
                 if (!t.phase && others.length >= 2 && others.every(p => !p.muted)) {
                     console.warn("JOIN mute-test muting", others[0].name, mics)
-                    callWindow.side = "people"
-                    callWindow.tileAction("mute", others[0])
+                    needCallWindow().side = "people"
+                    needCallWindow().tileAction("mute", others[0])
                     window.muteTest = { phase: 1, at: step }
                 } else if (t.phase === 1 && step === t.at + 3) {
                     console.warn("JOIN mute-test after mute", mics)
-                    callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muted-one.png")))
+                    needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muted-one.png")))
                 } else if (t.phase === 1 && step === t.at + 8) {
                     console.warn("JOIN mute-test mute all", mics)
-                    callWindow.muteAll()
+                    needCallWindow().muteAll()
                     window.muteTest = { phase: 2, at: step }
                 } else if (t.phase === 2 && step === t.at + 3) {
                     console.warn("JOIN mute-test after mute all", mics)
-                    callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muted-all.png")))
+                    needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muted-all.png")))
                 } else if (step === 7 + window.joinStay) { console.warn("JOIN mute-test leaving", mics); backend.hangUp() }
             } else if (step === 8 + window.joinStay && Qt.application.arguments.indexOf("--join-mute-test") >= 0) {
                 Qt.quit()
@@ -3708,27 +3708,27 @@ QtObject {
                 // dialog (organizers): capture the menu, the dialog at three
                 // sections; with --join-controls-toggle, turn "Enable lobby"
                 // off and back on through the menu, logging the options.
-                const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-controls-" + n + ".png")))
-                const opt = n => { const o = callWindow.controlsOptions[n]; return o ? o.currentValue : "?" }
-                if (step === 8) callWindow.runControl("OrganizerControlButton")
-                else if (step === 10) { shot("menu"); console.warn("JOIN controls items", JSON.stringify(callWindow.controlsItems.map(i => [i.label || i.heading || "-", i.checked, i.enabled]))) }
-                else if (step === 11) { callWindow.closeMenusForTest(); callWindow.openMeetingOptions() }
+                const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-controls-" + n + ".png")))
+                const opt = n => { const o = needCallWindow().controlsOptions[n]; return o ? o.currentValue : "?" }
+                if (step === 8) needCallWindow().runControl("OrganizerControlButton")
+                else if (step === 10) { shot("menu"); console.warn("JOIN controls items", JSON.stringify(needCallWindow().controlsItems.map(i => [i.label || i.heading || "-", i.checked, i.enabled]))) }
+                else if (step === 11) { needCallWindow().closeMenusForTest(); needCallWindow().openMeetingOptions() }
                 else if (step === 13) shot("dialog-access")
-                else if (step === 14) callWindow.optionsDialogForTest().scrollTo(3)
+                else if (step === 14) needCallWindow().optionsDialogForTest().scrollTo(3)
                 else if (step === 15) shot("dialog-participation")
-                else if (step === 16) callWindow.optionsDialogForTest().scrollTo(5)
+                else if (step === 16) needCallWindow().optionsDialogForTest().scrollTo(5)
                 else if (step === 17) shot("dialog-copilot")
-                else if (step === 18) callWindow.optionsDialogForTest().close()
+                else if (step === 18) needCallWindow().optionsDialogForTest().close()
                 // --join-controls-people: the co-organizer picker: capture
                 // Roles, remove the co-organizer and Apply, pick them again
                 // from the list and Apply, logging what's saved each time.
                 else if (Qt.application.arguments.indexOf("--join-controls-people") >= 0 && step >= 19 && step <= 36) {
-                    const dlg = callWindow.optionsDialogForTest()
+                    const dlg = needCallWindow().optionsDialogForTest()
                     const picker = () => dlg.pickerForTest("CoOrganizers")
-                    const saved = () => JSON.stringify((callWindow.controlsOptions.CoOrganizers || {}).selectedPeople)
-                    if (step === 19) { callWindow.openMeetingOptions() }
+                    const saved = () => JSON.stringify((needCallWindow().controlsOptions.CoOrganizers || {}).selectedPeople)
+                    if (step === 19) { needCallWindow().openMeetingOptions() }
                     else if (step === 21) { dlg.scrollTo(1) }
-                    else if (step === 22) { shot("roles"); console.warn("JOIN people saved", saved(), "invitees", JSON.stringify(callWindow.controlsPeople.invitees), "names", JSON.stringify(callWindow.controlsPeople.people), "candidates", JSON.stringify(dlg.candidates("CoOrganizers"))) }
+                    else if (step === 22) { shot("roles"); console.warn("JOIN people saved", saved(), "invitees", JSON.stringify(needCallWindow().controlsPeople.invitees), "names", JSON.stringify(needCallWindow().controlsPeople.people), "candidates", JSON.stringify(dlg.candidates("CoOrganizers"))) }
                     else if (step === 23) { picker().unpick(0) }
                     else if (step === 24) { picker().openForTest(); }
                     else if (step === 25) { shot("roles-removed"); console.warn("JOIN people dirty", dlg.dirty, "note", dlg.planningNote) }
@@ -3740,9 +3740,9 @@ QtObject {
                     else if (step === 35) { console.warn("JOIN people after re-add", saved()); shot("roles-saved") }
                     else if (step === 36) { dlg.close() }
                 }
-                else if (step === 20 && Qt.application.arguments.indexOf("--join-controls-toggle") >= 0) { console.warn("JOIN controls lobby before", opt("AutoAdmittedUsers")); callWindow.pickControl("AutoAdmittedUsers") }
+                else if (step === 20 && Qt.application.arguments.indexOf("--join-controls-toggle") >= 0) { console.warn("JOIN controls lobby before", opt("AutoAdmittedUsers")); needCallWindow().pickControl("AutoAdmittedUsers") }
                 else if (step === 24) console.warn("JOIN controls lobby after toggle", opt("AutoAdmittedUsers"))
-                else if (step === 25 && Qt.application.arguments.indexOf("--join-controls-toggle") >= 0) callWindow.pickControl("AutoAdmittedUsers")
+                else if (step === 25 && Qt.application.arguments.indexOf("--join-controls-toggle") >= 0) needCallWindow().pickControl("AutoAdmittedUsers")
                 else if (step === 29) console.warn("JOIN controls lobby after second toggle", opt("AutoAdmittedUsers"))
                 else if (step === 40) { console.warn("JOIN controls leaving"); backend.hangUp() }
             } else if (step === 42 && Qt.application.arguments.indexOf("--join-controls") >= 0) {
@@ -3754,14 +3754,14 @@ QtObject {
                 // then (--join-retry-rejoin) press Rejoin once.
                 const reason = backend.callEndReason
                 if (step % 5 === 3) console.warn("JOIN retry-watch", backend.callState, reason)
-                if (reason && !window.retryShotAt) { window.retryShotAt = step; console.warn("JOIN retry-watch reason", reason, "prejoin", preJoin.retryReason, "call", callWindow.retryReason) }
+                if (reason && !window.retryShotAt) { window.retryShotAt = step; console.warn("JOIN retry-watch reason", reason, "prejoin", needPreJoin().retryReason, "call", needCallWindow().retryReason) }
                 else if (window.retryShotAt && step === window.retryShotAt + 2) {
-                    const w = preJoin.retryReason ? preJoin : callWindow
+                    const w = needPreJoin().retryReason ? needPreJoin() : needCallWindow()
                     w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-retry-" + reason + ".png")))
                 } else if (window.retryShotAt && step === window.retryShotAt + 4 && Qt.application.arguments.indexOf("--join-retry-rejoin") >= 0 && !window.rejoined) {
                     window.rejoined = true; window.retryShotAt = 0
                     console.warn("JOIN retry-watch rejoining")
-                    if (preJoin.retryReason) { preJoin.retryReason = ""; preJoin.rejoin() } else { callWindow.retryReason = ""; callWindow.rejoin() }
+                    if (needPreJoin().retryReason) { needPreJoin().retryReason = ""; needPreJoin().rejoin() } else { needCallWindow().retryReason = ""; needCallWindow().rejoin() }
                 } else if (step === 3 + window.joinStay) { console.warn("JOIN retry-watch leaving"); backend.hangUp(); Qt.callLater(Qt.quit) }
             } else if (step >= 7 && step <= 7 + window.joinStay && Qt.application.arguments.indexOf("--join-admit-remove") >= 0) {
                 // --join-admit-remove (with --join-stay): admit the first
@@ -3784,35 +3784,35 @@ QtObject {
                 // --join-raise: raise your hand, then lower it.
                 backend.toggleHand()
             } else if (window.joinRaise && step === 11) {
-                console.warn("JOIN hand raised", backend.callHandRaised, "hands", callWindow.hands.length, "status", backend.statusText)
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-raised.png")))
+                console.warn("JOIN hand raised", backend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-raised.png")))
             } else if (window.joinRaise && step === 16) {
                 backend.toggleHand()
             } else if (window.joinRaise && step === 19) {
-                console.warn("JOIN hand lowered", !backend.callHandRaised, "hands", callWindow.hands.length, "status", backend.statusText)
+                console.warn("JOIN hand lowered", !backend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
             } else if (step === 12 + window.joinStay) {
-                console.warn("JOIN state", backend.callState, "audio", backend.callHasAudio, "muted", backend.callMuted, "window muted", callWindow.muted, "hasAudio", callWindow.hasAudio, "roster", backend.callRosterJson.length, "status", backend.statusText)
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meeting.png")))
-                callWindow.side = "people"
+                console.warn("JOIN state", backend.callState, "audio", backend.callHasAudio, "muted", backend.callMuted, "window muted", needCallWindow().muted, "hasAudio", needCallWindow().hasAudio, "roster", backend.callRosterJson.length, "status", backend.statusText)
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meeting.png")))
+                needCallWindow().side = "people"
             } else if (step === 13 + window.joinStay) {
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-people.png")))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-people.png")))
                 // --join-end: open Leave's menu (captured next), then End meeting.
-                if (Qt.application.arguments.indexOf("--join-end") >= 0) callWindow.leaveMenuForTest()
+                if (Qt.application.arguments.indexOf("--join-end") >= 0) needCallWindow().leaveMenuForTest()
                 // --join-invite: open Share invite (captured next).
-                if (Qt.application.arguments.indexOf("--join-invite") >= 0) callWindow.inviteForTest()
+                if (Qt.application.arguments.indexOf("--join-invite") >= 0) needCallWindow().inviteForTest()
                 // --join-audio-options: open the Mic options (captured next).
-                if (Qt.application.arguments.indexOf("--join-audio-options") >= 0) callWindow.audioOptionsForTest()
+                if (Qt.application.arguments.indexOf("--join-audio-options") >= 0) needCallWindow().audioOptionsForTest()
             } else if (step === 14 + window.joinStay && Qt.application.arguments.indexOf("--join-invite") >= 0) {
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-invite.png")))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-invite.png")))
             } else if (step === 15 + window.joinStay && Qt.application.arguments.indexOf("--join-invite") >= 0) {
                 backend.hangUp()
             } else if (step === 14 + window.joinStay && Qt.application.arguments.indexOf("--join-audio-options") >= 0) {
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-audio.png")))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-audio.png")))
             } else if (step === 15 + window.joinStay && Qt.application.arguments.indexOf("--join-audio-options") >= 0) {
                 backend.hangUp()
             } else if (step === 14 + window.joinStay) {
                 if (Qt.application.arguments.indexOf("--join-end") >= 0) {
-                    callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-leavemenu.png")))
+                    needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-leavemenu.png")))
                     backend.endMeeting()
                 } else backend.hangUp()
             }
@@ -3830,21 +3830,21 @@ QtObject {
         onTriggered: {
             const has = t => backend.calendarJson.indexOf(t) >= 0
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { rail.current = "calendar"; const s = new Date(); s.setDate(s.getDate() + 1); calendarView.start = calendarView.startFor(s) }
-            else if (step === 1) console.warn("CARD shown", calendarView.cardForTest("OST calendar test: created from OST"))
+            if (step === 0) { rail.current = "calendar"; const s = new Date(); s.setDate(s.getDate() + 1); needCalendar().start = needCalendar().startFor(s) }
+            else if (step === 1) console.warn("CARD shown", needCalendar().cardForTest("OST calendar test: created from OST"))
             else if (step === 2) cap("card")
             else if (step === 3) {
                 const s = new Date(); s.setDate(s.getDate() + 1); s.setHours(10, 0, 0, 0)
-                backend.createEvent("OST event test", calendarView.iso(s), calendarView.iso(new Date(s.getTime() + 1800000)), "", false)
-            } else if (step === 5) { console.warn("CARD created", has("\"OST event test\"")); calendarView.cardForTest("OST event test") }
-            else if (step === 6) { calendarView.editForTest("OST event test (edited)") }
-            else if (step === 7) { cap("edit"); calendarView.saveForTest() }
+                backend.createEvent("OST event test", needCalendar().iso(s), needCalendar().iso(new Date(s.getTime() + 1800000)), "", false)
+            } else if (step === 5) { console.warn("CARD created", has("\"OST event test\"")); needCalendar().cardForTest("OST event test") }
+            else if (step === 6) { needCalendar().editForTest("OST event test (edited)") }
+            else if (step === 7) { cap("edit"); needCalendar().saveForTest() }
             else if (step === 9) {
                 const ev = JSON.parse(backend.calendarJson).find(e => e.subject === "OST event test (edited)")
                 console.warn("CARD edited", !!ev, ev ? new Date(ev.start_utc).getHours() + ":" + new Date(ev.start_utc).getMinutes() : "")
-                calendarView.cardForTest("OST event test (edited)")
-            } else if (step === 10) { calendarView.deleteForTest() }
-            else if (step === 11) { cap("delete"); calendarView.confirmDeleteForTest() }
+                needCalendar().cardForTest("OST event test (edited)")
+            } else if (step === 10) { needCalendar().deleteForTest() }
+            else if (step === 11) { cap("delete"); needCalendar().confirmDeleteForTest() }
             else if (step === 13) { console.warn("CARD deleted", !has("OST event test")); Qt.quit() }
             step++
         }
@@ -3881,16 +3881,16 @@ QtObject {
             const d = arg("cal-date")
             if (step === 0) {
                 rail.current = "calendar"
-                if (arg("cal-view")) calendarView.view = arg("cal-view")
-                if (d) calendarView.start = calendarView.startFor(new Date(d + "T12:00:00"))
+                if (arg("cal-view")) needCalendar().view = arg("cal-view")
+                if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
             } else if (arg("cal-respond") && step === 2) {
                 // --cal-respond=<subject>|<Accept|Tentative|Decline|Follow>|<series 0/1>|<note>
                 const p = arg("cal-respond").split("|"), e = ev(p[0])
                 console.warn("CALTEST respond", p[0], !!e, e ? e.response : "")
-                if (e) { calendarView.cardForTest(p[0]); calendarView.respondForTest(p[1], p[2] === "1", p[3] || "") }
+                if (e) { needCalendar().cardForTest(p[0]); needCalendar().respondForTest(p[1], p[2] === "1", p[3] || "") }
             } else if (arg("cal-respond") && step === 8) {
                 const p = arg("cal-respond").split("|"), e = ev(p[0])
-                console.warn("CALTEST answered", p[0], e ? e.response : "gone"); calendarView.cardForTest(p[0])
+                console.warn("CALTEST answered", p[0], e ? e.response : "gone"); needCalendar().cardForTest(p[0])
             } else if (arg("cal-respond") && step === 9) cap("answered")
             else if (arg("cal-respond") && step === 10) Qt.quit()
             else if (arg("cal-schedule") && step === 2) {
@@ -3899,53 +3899,53 @@ QtObject {
                 // --cal-location, --cal-body; --cal-save-only captures without sending.
                 const ch = arg("cal-channel").split("/")
                 const s = new Date(arg("cal-start", new Date(Date.now() + 86400000).toISOString()))
-                if (ch.length === 2) { const t = (JSON.parse(backend.teamsJson || "[]")).find(t => t.name === ch[0]); const c = t ? t.channels.find(c => c.name === ch[1]) : null; calendarView.newChannelMeeting(t ? t.id : "", ch[0], c ? c.id : "", ch[1]) }
-                else calendarView.newMeeting()
-                const f = calendarView.formForTest
+                if (ch.length === 2) { const t = (JSON.parse(backend.teamsJson || "[]")).find(t => t.name === ch[0]); const c = t ? t.channels.find(c => c.name === ch[1]) : null; needCalendar().newChannelMeeting(t ? t.id : "", ch[0], c ? c.id : "", ch[1]) }
+                else needCalendar().newMeeting()
+                const f = needCalendar().formForTest
                 f.typeTitleForTest(arg("cal-schedule"))
                 f.setTimesForTest(s, new Date(s.getTime() + parseInt(arg("cal-minutes", "30")) * 60000))
                 if (arg("cal-attendee")) f.addAttendeeForTest(arg("cal-attendee"), arg("cal-attendee"))
                 if (arg("cal-location")) f.setLocationForTest(arg("cal-location"))
                 if (arg("cal-body")) f.typeBodyForTest(arg("cal-body"))
             } else if (arg("cal-schedule") && step === 3 && arg("cal-repeat")) {
-                calendarView.formForTest.pickRepeatForTest(parseInt(arg("cal-repeat")))
+                needCalendar().formForTest.pickRepeatForTest(parseInt(arg("cal-repeat")))
             } else if (arg("cal-schedule") && step === 4 && arg("cal-repeat")) {
-                cap("recurrence"); calendarView.formForTest.saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
+                cap("recurrence"); needCalendar().formForTest.saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
             } else if (arg("cal-schedule") && step === 5) cap("form-filled")
-            else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) calendarView.formForTest.submitForTest(); else Qt.quit() }
-            else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type }) : ""); if (e) calendarView.cardForTest(e.subject) }
+            else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().formForTest.submitForTest(); else Qt.quit() }
+            else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
             else if (arg("cal-schedule") && step === 14) Qt.quit()
             // --cal-card-cancel=<subject>|<single|occurrence|following|series>|<message>:
             // the card's Cancel (a series' ▾ menu), the cancel message, Send.
             else if (arg("cal-card-cancel") && step === 5) {
                 const p = arg("cal-card-cancel").split("|")
-                console.warn("CALTEST card-cancel card", calendarView.cardForTest(p[0]), JSON.stringify(calendarView.cancelScopeItemsForTest()))
-                console.warn("CALTEST card-cancel layout", JSON.stringify(calendarView.cardLayoutForTest()))
+                console.warn("CALTEST card-cancel card", needCalendar().cardForTest(p[0]), JSON.stringify(needCalendar().cancelScopeItemsForTest()))
+                console.warn("CALTEST card-cancel layout", JSON.stringify(needCalendar().cardLayoutForTest()))
                 cap("cardcancel-card")
-            } else if (arg("cal-card-cancel") && step === 6) { if (calendarView.detailsForTest.series) calendarView.cancelMenuForTest() }
-            else if (arg("cal-card-cancel") && step === 7) { console.warn("CALTEST card-cancel menu", calendarView.cancelScopeMenuForTest.opened); cap("cardcancel-menu") }
-            else if (arg("cal-card-cancel") && step === 8) { const p = arg("cal-card-cancel").split("|"); calendarView.cancelScopeMenuForTest.close(); calendarView.cancelForTest(p[1], p[2] || "") }
+            } else if (arg("cal-card-cancel") && step === 6) { if (needCalendar().detailsForTest.series) needCalendar().cancelMenuForTest() }
+            else if (arg("cal-card-cancel") && step === 7) { console.warn("CALTEST card-cancel menu", needCalendar().cancelScopeMenuForTest.opened); cap("cardcancel-menu") }
+            else if (arg("cal-card-cancel") && step === 8) { const p = arg("cal-card-cancel").split("|"); needCalendar().cancelScopeMenuForTest.close(); needCalendar().cancelForTest(p[1], p[2] || "") }
             else if (arg("cal-card-cancel") && step === 9) {
-                const d = calendarView.detailsForTest
+                const d = needCalendar().detailsForTest
                 console.warn("CALTEST card-cancel compose", d.cancelScope, "card", d.x, d.y, d.width, d.height)
-                console.warn("CALTEST card-cancel compose layout", JSON.stringify(calendarView.cardLayoutForTest()))
+                console.warn("CALTEST card-cancel compose layout", JSON.stringify(needCalendar().cardLayoutForTest()))
                 cap("cardcancel-compose")
-            } else if (arg("cal-card-cancel") && step === 10) { if (args.indexOf("--cal-no-send") < 0) calendarView.sendCancelForTest(); else calendarView.detailsForTest.close() }
+            } else if (arg("cal-card-cancel") && step === 10) { if (args.indexOf("--cal-no-send") < 0) needCalendar().sendCancelForTest(); else needCalendar().detailsForTest.close() }
             else if (arg("cal-card-cancel") && step === 15) { const s = arg("cal-card-cancel").split("|")[0]; console.warn("CALTEST card-cancel done", calTest.done, JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc + (e.is_cancelled ? " cancelled" : "")))); Qt.quit() }
             // --cal-page-cancel=<subject>|<scope>|<message>: the event page's
             // Cancel meeting (a series' ▾), Outlook's dialog, Send.
             // --cal-page=<subject>|<scope>: your event's or an invitation's
             // page (Outlook's form): its layout and shots, the time panel,
             // then it quits.
-            else if (arg("cal-page") && step === 5) console.warn("CALTEST page", calendarView.pageForTest(arg("cal-page").split("|")[0], arg("cal-page").split("|")[1] || ""))
-            else if (arg("cal-page") && step === 7) { const f = calendarView.formForTest; console.warn("CALTEST page charm", f.charm, JSON.stringify(f.event.charm || ""), f.reminder, f.sentAt, f.showAs, f.sensitivity, JSON.stringify(f.eventCategories)); console.warn("CALTEST page layout", f.outlookPage, f.mode, f.scope, JSON.stringify(calendarView.layoutForTest(f, f))); cap("page") }
-            else if (arg("cal-page") && step === 8) { const f = calendarView.formForTest; if (f.outlookEdit) f.timeOpen = true; f.moreSuggestions = true }
-            else if (arg("cal-page") && step === 9) { const f = calendarView.formForTest; console.warn("CALTEST page open layout", JSON.stringify(calendarView.layoutForTest(f, f))); cap("page-open") }
+            else if (arg("cal-page") && step === 5) console.warn("CALTEST page", needCalendar().pageForTest(arg("cal-page").split("|")[0], arg("cal-page").split("|")[1] || ""))
+            else if (arg("cal-page") && step === 7) { const f = needCalendar().formForTest; console.warn("CALTEST page charm", f.charm, JSON.stringify(f.event.charm || ""), f.reminder, f.sentAt, f.showAs, f.sensitivity, JSON.stringify(f.eventCategories)); console.warn("CALTEST page layout", f.outlookPage, f.mode, f.scope, JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page") }
+            else if (arg("cal-page") && step === 8) { const f = needCalendar().formForTest; if (f.outlookEdit) f.timeOpen = true; f.moreSuggestions = true }
+            else if (arg("cal-page") && step === 9) { const f = needCalendar().formForTest; console.warn("CALTEST page open layout", JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page-open") }
             // --cal-page-menus=share,busy,…: each of the page's menus, opened
             // and captured in turn (cal-page-menu-<name>.png).
             else if (arg("cal-page") && arg("cal-page-menus") && step >= 10 && step < 10 + arg("cal-page-menus").split(",").length * 2) {
-                const f = calendarView.formForTest, names = arg("cal-page-menus").split(","), k = Math.floor((step - 10) / 2), m = f.pageMenuForTest(names[k])
+                const f = needCalendar().formForTest, names = arg("cal-page-menus").split(","), k = Math.floor((step - 10) / 2), m = f.pageMenuForTest(names[k])
                 f.timeOpen = false
                 if ((step - 10) % 2 === 0) { const prev = k > 0 ? f.pageMenuForTest(names[k - 1]) : null; if (prev) prev.close(); f.moreSuggestions = false; if (m) m.open(); console.warn("CALTEST page menu", names[k], !!m) }
                 else { if (m) console.warn("CALTEST page menu geometry", names[k], JSON.stringify(m.contentItem.mapToItem(f, 0, 0)), m.width, m.height); cap("page-menu-" + names[k]) }
@@ -3954,116 +3954,116 @@ QtObject {
             // form does (Graph PATCH), then the page reopened from the
             // refreshed calendar.
             else if (arg("cal-page") && arg("cal-page-set") && step === 10) {
-                const f = calendarView.formForTest, p = arg("cal-page-set").split(":")
+                const f = needCalendar().formForTest, p = arg("cal-page-set").split(":")
                 if (p[0] === "reminder") f.pickReminderForTest(parseInt(p[1])); else if (p[0] === "showAs") f.pickShowAsForTest(p[1])
             }
             else if (arg("cal-page") && arg("cal-page-set") && step === 13) console.warn("CALTEST page set done", calTest.done)
             // --cal-page-popout: Open in new window, captured, closed again.
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 10) calendarView.formForTest.command("popout")
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 11) { const w = calendarView.popoutForTest; console.warn("CALTEST page popout", !!w, w ? w.visible + " " + w.width + "x" + w.height : "", calendarView.formForTest.poppedOut, calendarView.formOpen); if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + "cal-page-popout.png")) }
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 12) { const w = calendarView.popoutForTest; if (w) w.close() }
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 13) console.warn("CALTEST page popin", calendarView.formForTest.poppedOut, calendarView.formForTest.parent === null ? "none" : "back")
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 10) needCalendar().formForTest.command("popout")
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 11) { const w = needCalendar().popoutForTest; console.warn("CALTEST page popout", !!w, w ? w.visible + " " + w.width + "x" + w.height : "", needCalendar().formForTest.poppedOut, needCalendar().formOpen); if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + "cal-page-popout.png")) }
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 12) { const w = needCalendar().popoutForTest; if (w) w.close() }
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 13) console.warn("CALTEST page popin", needCalendar().formForTest.poppedOut, needCalendar().formForTest.parent === null ? "none" : "back")
             // --cal-page-steps=<step>;;<step>…: from step 10, one a tick:
             // "cap:<name>" captures, "log:<expression>" logs it, "wait"
             // waits, anything else runs with f (the page) and cv (the
             // calendar) (Outlook's form's parts, TASK-0274..0276).
             else if (arg("cal-page") && arg("cal-page-steps") && step >= 10 && step < 10 + arg("cal-page-steps").split(";;").length) {
-                const f = calendarView.formForTest, s = arg("cal-page-steps").split(";;")[step - 10]
+                const f = needCalendar().formForTest, s = arg("cal-page-steps").split(";;")[step - 10]
                 const hs = harnessScript.item
                 if (!hs) return
                 try {
                     if (s.startsWith("cap:")) cap(s.slice(4))
-                    else if (s.startsWith("log:")) console.warn("CALTEST page log", s.slice(4), JSON.stringify(hs.value(s.slice(4), f, calendarView)))
-                    else if (s !== "wait") hs.run(s, f, calendarView)
+                    else if (s.startsWith("log:")) console.warn("CALTEST page log", s.slice(4), JSON.stringify(hs.value(s.slice(4), f, needCalendar())))
+                    else if (s !== "wait") hs.run(s, f, needCalendar())
                 } catch (e) { console.warn("CALTEST page step failed", s, e) }
             }
             else if (arg("cal-page") && step === Math.max(10, arg("cal-page-menus") ? 10 + arg("cal-page-menus").split(",").length * 2 : 0, arg("cal-page-set") || args.indexOf("--cal-page-popout") >= 0 ? 14 : 0,
                                                         arg("cal-page-steps") ? 10 + arg("cal-page-steps").split(";;").length : 0)) Qt.quit()
-            else if (arg("cal-page-cancel") && step === 5) console.warn("CALTEST page-cancel page", calendarView.pageForTest(arg("cal-page-cancel").split("|")[0]))
-            else if (arg("cal-page-cancel") && step === 6) { console.warn("CALTEST page-cancel layout", JSON.stringify(calendarView.layoutForTest(calendarView.formForTest, calendarView.formForTest).slice(0, 160))); cap("pagecancel-page") }
-            else if (arg("cal-page-cancel") && step === 7) { const f = calendarView.formForTest; console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
-            else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", calendarView.formForTest.cancelOpenForTest); cap("pagecancel-dialog") }
-            else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) calendarView.formForTest.confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
+            else if (arg("cal-page-cancel") && step === 5) console.warn("CALTEST page-cancel page", needCalendar().pageForTest(arg("cal-page-cancel").split("|")[0]))
+            else if (arg("cal-page-cancel") && step === 6) { console.warn("CALTEST page-cancel layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().formForTest, needCalendar().formForTest).slice(0, 160))); cap("pagecancel-page") }
+            else if (arg("cal-page-cancel") && step === 7) { const f = needCalendar().formForTest; console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
+            else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", needCalendar().formForTest.cancelOpenForTest); cap("pagecancel-dialog") }
+            else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().formForTest.confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
             else if (arg("cal-page-cancel") && step === 14) { const s = arg("cal-page-cancel").split("|")[0]; console.warn("CALTEST page-cancel done", calTest.done, JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc))); Qt.quit() }
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
-                console.warn("CALTEST cancel page", calendarView.pageForTest(arg("cal-cancel")))
-            } else if (arg("cal-cancel") && step === 3) { calendarView.formForTest.openCancelForTest(); }
-            else if (arg("cal-cancel") && step === 4) { cap("cancel"); calendarView.formForTest.confirmCancelForTest(arg("cal-cancel-note")) }
+                console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
+            } else if (arg("cal-cancel") && step === 3) { needCalendar().formForTest.openCancelForTest(); }
+            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().formForTest.confirmCancelForTest(arg("cal-cancel-note")) }
             else if (arg("cal-cancel") && step === 9) { console.warn("CALTEST cancelled", !ev(arg("cal-cancel")) || ev(arg("cal-cancel")).is_cancelled); Qt.quit() }
             // --cal-joinid=<meeting ID>|<passcode>: Join with an ID, its
             // pre-join captured, then cancelled (never joined).
-            else if (arg("cal-joinid") && step === 2) { const p = arg("cal-joinid").split("|"); calendarView.joinIdForTest.openFresh(); calendarView.joinIdForTest.close(); calendarView.joinWithId(p[0], p[1] || "") }
-            else if (arg("cal-joinid") && step === 9) { console.warn("CALTEST joinid prejoin", preJoin.visible, preJoin.subject, preJoin.joinUrl.slice(0, 60)); if (preJoin.visible) preJoin.contentItem.grabToImage(r => r.saveToFile(dir + "cal-joinid-prejoin.png")) }
-            else if (arg("cal-joinid") && step === 11) { if (preJoin.visible) preJoin.close() }
+            else if (arg("cal-joinid") && step === 2) { const p = arg("cal-joinid").split("|"); needCalendar().joinIdForTest.openFresh(); needCalendar().joinIdForTest.close(); needCalendar().joinWithId(p[0], p[1] || "") }
+            else if (arg("cal-joinid") && step === 9) { console.warn("CALTEST joinid prejoin", needPreJoin().visible, needPreJoin().subject, needPreJoin().joinUrl.slice(0, 60)); if (needPreJoin().visible) needPreJoin().contentItem.grabToImage(r => r.saveToFile(dir + "cal-joinid-prejoin.png")) }
+            else if (arg("cal-joinid") && step === 11) { if (needPreJoin().visible) needPreJoin().close() }
             else if (arg("cal-joinid") && step === 14) Qt.quit()
             // --cal-rsvp-note=<subject>|<Accept|Tentative|Decline|Follow>|<note>:
             // the invitation's page ▸ RSVP with note ▸ Confirm.
-            else if (arg("cal-rsvp-note") && step === 2) console.warn("CALTEST rsvp page", calendarView.pageForTest(arg("cal-rsvp-note").split("|")[0]))
-            else if (arg("cal-rsvp-note") && step === 4) calendarView.formForTest.openRsvpNoteForTest()
-            else if (arg("cal-rsvp-note") && step === 5) { console.warn("CALTEST rsvp-note open", calendarView.formForTest.rsvpNoteOpen); cap("rsvp-note-open") }
-            else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); calendarView.formForTest.confirmRsvpNoteForTest(p[1], p[2] || "") }
+            else if (arg("cal-rsvp-note") && step === 2) console.warn("CALTEST rsvp page", needCalendar().pageForTest(arg("cal-rsvp-note").split("|")[0]))
+            else if (arg("cal-rsvp-note") && step === 4) needCalendar().formForTest.openRsvpNoteForTest()
+            else if (arg("cal-rsvp-note") && step === 5) { console.warn("CALTEST rsvp-note open", needCalendar().formForTest.rsvpNoteOpen); cap("rsvp-note-open") }
+            else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); needCalendar().formForTest.confirmRsvpNoteForTest(p[1], p[2] || "") }
             else if (arg("cal-rsvp-note") && step === 11) { const s = arg("cal-rsvp-note").split("|")[0], e = ev(s) || ev("Following: " + s); console.warn("CALTEST rsvp-note answered", e ? e.response : "gone", e ? e.show_as : "") }
             else if (arg("cal-rsvp-note") && step === 12) Qt.quit()
             // --cal-edit=<subject>|<new title>[|<occurrence|series>]: your
             // meeting's page (a series' occurrence's or all events'), a new
             // title, Send update (Teams' update request).
-            else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", calendarView.pageForTest(arg("cal-edit").split("|")[0], arg("cal-edit").split("|")[2] || ""))
-            else if (arg("cal-edit") && step === 4) calendarView.formForTest.typeTitleForTest(arg("cal-edit").split("|")[1])
-            else if (arg("cal-edit") && step === 5) { cap("edit"); calendarView.formForTest.submitForTest() }
+            else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", needCalendar().pageForTest(arg("cal-edit").split("|")[0], arg("cal-edit").split("|")[2] || ""))
+            else if (arg("cal-edit") && step === 4) needCalendar().formForTest.typeTitleForTest(arg("cal-edit").split("|")[1])
+            else if (arg("cal-edit") && step === 5) { cap("edit"); needCalendar().formForTest.submitForTest() }
             else if (arg("cal-edit") && step === 11) { const t = arg("cal-edit").split("|")[1]; console.warn("CALTEST edited", !!ev(t), JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === t).map(e => e.start_utc))); Qt.quit() }
             // --cal-buttons=<subject>: the event page's primary button as it
             // opens, once changed, and on a new form before and after an
             // attendee (nothing sent).
-            else if (arg("cal-buttons") && step === 2) console.warn("CALTEST buttons page", calendarView.pageForTest(arg("cal-buttons")))
-            else if (arg("cal-buttons") && step === 4) { const f = calendarView.formForTest; console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
-            else if (arg("cal-buttons") && step === 5) calendarView.formForTest.typeTitleForTest(arg("cal-buttons") + " x")
-            else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(calendarView.formForTest.primaryLabel)); cap("buttons-changed") }
-            else if (arg("cal-buttons") && step === 7) { calendarView.formOpen = false; calendarView.newMeeting() }
-            else if (arg("cal-buttons") && step === 8) { const f = calendarView.formForTest; console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
-            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(calendarView.formForTest.primaryLabel)); calendarView.formOpen = false; Qt.quit() }
+            else if (arg("cal-buttons") && step === 2) console.warn("CALTEST buttons page", needCalendar().pageForTest(arg("cal-buttons")))
+            else if (arg("cal-buttons") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
+            else if (arg("cal-buttons") && step === 5) needCalendar().formForTest.typeTitleForTest(arg("cal-buttons") + " x")
+            else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(needCalendar().formForTest.primaryLabel)); cap("buttons-changed") }
+            else if (arg("cal-buttons") && step === 7) { needCalendar().formOpen = false; needCalendar().newMeeting() }
+            else if (arg("cal-buttons") && step === 8) { const f = needCalendar().formForTest; console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
+            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().formForTest.primaryLabel)); needCalendar().formOpen = false; Qt.quit() }
             // --cal-repeat=<subject>|<weekdays, 0 = Sunday, e.g. 2,5>: your
             // series' page, a new weekly repeat, Send ▸ Edit series ▸ Save.
-            else if (arg("cal-repeat") && step === 2) console.warn("CALTEST repeat page", calendarView.pageForTest(arg("cal-repeat").split("|")[0]))
-            else if (arg("cal-repeat") && step === 5) { const f = calendarView.formForTest; console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
-            else if (arg("cal-repeat") && step === 6) { const f = calendarView.formForTest; console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceChanged, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
-            else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", calendarView.formForTest.editSeriesOpen); cap("repeat-edit-series"); calendarView.formForTest.confirmEditSeriesForTest() }
-            else if (arg("cal-repeat") && step === 12) { console.warn("CALTEST repeat done", calendarView.formOpen); Qt.quit() }
+            else if (arg("cal-repeat") && step === 2) console.warn("CALTEST repeat page", needCalendar().pageForTest(arg("cal-repeat").split("|")[0]))
+            else if (arg("cal-repeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
+            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceChanged, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
+            else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", needCalendar().formForTest.editSeriesOpen); cap("repeat-edit-series"); needCalendar().formForTest.confirmEditSeriesForTest() }
+            else if (arg("cal-repeat") && step === 12) { console.warn("CALTEST repeat done", needCalendar().formOpen); Qt.quit() }
             // --cal-audience=<subject>|<address>|<name>|<1 all, 2 only added/removed>:
             // add an attendee on your event's page, Send ▸ Send update.
-            else if (arg("cal-audience") && step === 2) console.warn("CALTEST audience page", calendarView.pageForTest(arg("cal-audience").split("|")[0]))
-            else if (arg("cal-audience") && step === 4) { const p = arg("cal-audience").split("|"); calendarView.formForTest.addAttendeeForTest(p[1], p[2]) }
-            else if (arg("cal-audience") && step === 5) { const f = calendarView.formForTest; console.warn("CALTEST audience asks", f.asksAudience(), JSON.stringify(f.primaryLabel)); f.submitForTest() }
-            else if (arg("cal-audience") && step === 6) { console.warn("CALTEST audience dialog", calendarView.formForTest.audienceOpen); cap("audience-dialog"); calendarView.formForTest.chooseAudienceForTest(Number(arg("cal-audience").split("|")[3] || 2)) }
-            else if (arg("cal-audience") && step === 11) { console.warn("CALTEST audience done", calendarView.formOpen); Qt.quit() }
+            else if (arg("cal-audience") && step === 2) console.warn("CALTEST audience page", needCalendar().pageForTest(arg("cal-audience").split("|")[0]))
+            else if (arg("cal-audience") && step === 4) { const p = arg("cal-audience").split("|"); needCalendar().formForTest.addAttendeeForTest(p[1], p[2]) }
+            else if (arg("cal-audience") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST audience asks", f.asksAudience(), JSON.stringify(f.primaryLabel)); f.submitForTest() }
+            else if (arg("cal-audience") && step === 6) { console.warn("CALTEST audience dialog", needCalendar().formForTest.audienceOpen); cap("audience-dialog"); needCalendar().formForTest.chooseAudienceForTest(Number(arg("cal-audience").split("|")[3] || 2)) }
+            else if (arg("cal-audience") && step === 11) { console.warn("CALTEST audience done", needCalendar().formOpen); Qt.quit() }
             // --cal-following=<subject>|<new title>[|<weekdays, 0 = Sunday>]:
             // your series' card ▸ Edit ▾ ▸ This and all following events, a
             // new title (and weekly repeat), Send.
-            else if (arg("cal-following") && step === 2) { const s = arg("cal-following").split("|")[0]; console.warn("CALTEST following card", calendarView.cardForTest(s), JSON.stringify(calendarView.editScopeItemsForTest())); cap("following-card") }
-            else if (arg("cal-following") && step === 3) { const e = calendarView.eventBySubject(arg("cal-following").split("|")[0]); calendarView.detailsForTest.close(); if (e) calendarView.openPage(e, "following") }
+            else if (arg("cal-following") && step === 2) { const s = arg("cal-following").split("|")[0]; console.warn("CALTEST following card", needCalendar().cardForTest(s), JSON.stringify(needCalendar().editScopeItemsForTest())); cap("following-card") }
+            else if (arg("cal-following") && step === 3) { const e = needCalendar().eventBySubject(arg("cal-following").split("|")[0]); needCalendar().detailsForTest.close(); if (e) needCalendar().openPage(e, "following") }
             else if (arg("cal-following") && step === 5) {
-                const p = arg("cal-following").split("|"), f = calendarView.formForTest
+                const p = arg("cal-following").split("|"), f = needCalendar().formForTest
                 console.warn("CALTEST following form", f.scope, f.attendeesLocked, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest()))
                 cap("following-form")
                 f.typeTitleForTest(p[1])
                 if (p[2]) f.setWeeklyDaysForTest(p[2].split(",").map(Number))
             }
-            else if (arg("cal-following") && step === 6) { const f = calendarView.formForTest; console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceChanged, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
-            else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", calendarView.formForTest.editSeriesOpen)
-            else if (arg("cal-following") && step === 12) { console.warn("CALTEST following done", calendarView.formOpen); Qt.quit() }
+            else if (arg("cal-following") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceChanged, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
+            else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", needCalendar().formForTest.editSeriesOpen)
+            else if (arg("cal-following") && step === 12) { console.warn("CALTEST following done", needCalendar().formOpen); Qt.quit() }
             // --cal-norepeat=<subject>: your series' page (All events in the
             // series): the repeat menu and "Does not repeat" (nothing sent).
-            else if (arg("cal-norepeat") && step === 2) { const e = calendarView.eventBySubject(arg("cal-norepeat")); console.warn("CALTEST norepeat page", !!e); if (e) calendarView.openPage(e, "series") }
-            else if (arg("cal-norepeat") && step === 4) { const f = calendarView.formForTest; console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
-            else if (arg("cal-norepeat") && step === 5) { const f = calendarView.formForTest; console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceChanged, f.dirty); calendarView.formOpen = false; Qt.quit() }
+            else if (arg("cal-norepeat") && step === 2) { const e = needCalendar().eventBySubject(arg("cal-norepeat")); console.warn("CALTEST norepeat page", !!e); if (e) needCalendar().openPage(e, "series") }
+            else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
+            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceChanged, f.dirty); needCalendar().formOpen = false; Qt.quit() }
             // --cal-channel-header=<team>/<channel>: that channel's header ▸
             // Schedule a meeting; the form it opens (never sent).
             else if (arg("cal-channel-header") && step === 2) {
                 const p = arg("cal-channel-header").split("/"), t = JSON.parse(backend.teamsJson || "[]").find(t => t.name === p[0]), c = t ? t.channels.find(c => c.name === p[1]) : null
                 console.warn("CALTEST channel", !!c); if (c) { rail.current = "chat"; backend.selectChat(c.id, c.name) }
             } else if (arg("cal-channel-header") && step === 5) { console.warn("CALTEST header", conversation.isChannel, conversation.chatId); conversation.scheduleMeeting() }
-            else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(calendarView.formForTest.channel)); cap("channel-header-form") }
-            else if (arg("cal-channel-header") && step === 9) { calendarView.formOpen = false; Qt.quit() }
+            else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().formForTest.channel)); cap("channel-header-form") }
+            else if (arg("cal-channel-header") && step === 9) { needCalendar().formOpen = false; Qt.quit() }
             // --cal-live (with --cal-wait=<seconds>): stay for a meeting to
             // start, capturing its start notification and the join bar.
             else if (args.indexOf("--cal-live") >= 0) {
@@ -4084,33 +4084,33 @@ QtObject {
                 const p = arg("cal-propose").split("|"), e = ev(p[0])
                 console.warn("CALTEST propose", p[0], !!e, e ? e.response : "")
                 if (e) {
-                    calendarView.cardForTest(p[0])
-                    calendarView.proposeForTest(e, p[1] || "Tentative", new Date(p[2]), parseInt(p[3] || "30"), p[4] || "")
+                    needCalendar().cardForTest(p[0])
+                    needCalendar().proposeForTest(e, p[1] || "Tentative", new Date(p[2]), parseInt(p[3] || "30"), p[4] || "")
                 }
             } else if (arg("cal-propose") && step === 3) cap("propose-dialog")
-            else if (arg("cal-propose") && step === 4) calendarView.sendProposalForTest()
+            else if (arg("cal-propose") && step === 4) needCalendar().sendProposalForTest()
             else if (arg("cal-propose") && step === 10) {
                 const e = ev(arg("cal-propose").split("|")[0])
-                console.warn("CALTEST proposed", e ? e.response : "gone"); if (e) calendarView.cardForTest(e.subject)
+                console.warn("CALTEST proposed", e ? e.response : "gone"); if (e) needCalendar().cardForTest(e.subject)
             } else if (arg("cal-propose") && step === 11) { cap("proposed"); Qt.quit() }
             else if (arg("cal-proposals") && step === 3) {
                 // --cal-proposals=<subject>: the organizer's card and page with
                 // the attendees' proposed times.
                 const e = ev(arg("cal-proposals"))
                 console.warn("CALTEST proposals", !!e, e ? JSON.stringify(e.attendees) : "")
-                if (e) calendarView.cardForTest(e.subject)
+                if (e) needCalendar().cardForTest(e.subject)
             } else if (arg("cal-proposals") && step === 4) cap("proposals-card")
-            else if (arg("cal-proposals") && step === 5) { calendarView.detailsForTest.close(); console.warn("CALTEST proposals page", calendarView.pageForTest(arg("cal-proposals"))) }
-            else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(calendarView.formForTest.detail.attendees || [])); cap("proposals-page"); Qt.quit() }
+            else if (arg("cal-proposals") && step === 5) { needCalendar().detailsForTest.close(); console.warn("CALTEST proposals page", needCalendar().pageForTest(arg("cal-proposals"))) }
+            else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().formForTest.detail.attendees || [])); cap("proposals-page"); Qt.quit() }
             else if (args.indexOf("--cal-event-form") >= 0) {
                 // New ▸ Event's form, kept open for --cal-wait seconds (drive
                 // it over QTWEBENGINE_REMOTE_DEBUGGING), then the calendar.
-                if (step === 1) calendarView.openEventForm()
+                if (step === 1) needCalendar().openEventForm()
                 else if (step === 8) cap("event-form")
                 // --cal-popout: Open in new window, then the window itself.
-                else if (step === 10 && args.indexOf("--cal-popout") >= 0) calendarView.popOutCompose({})
-                else if (step === 18 && args.indexOf("--cal-popout") >= 0) { const w = calendarView.popoutForTest; console.warn("CALTEST popout", !!w && w.visible, w ? w.width + "x" + w.height : ""); if (w) w.contentItem.grabToImage(r => r.saveToFile(calTest.dir + "cal-popout.png")) }
-                else if (step === 24 && args.indexOf("--cal-popout") >= 0) { const w = calendarView.popoutForTest; if (w) w.close() }
+                else if (step === 10 && args.indexOf("--cal-popout") >= 0) needCalendar().popOutCompose({})
+                else if (step === 18 && args.indexOf("--cal-popout") >= 0) { const w = needCalendar().popoutForTest; console.warn("CALTEST popout", !!w && w.visible, w ? w.width + "x" + w.height : ""); if (w) w.contentItem.grabToImage(r => r.saveToFile(calTest.dir + "cal-popout.png")) }
+                else if (step === 24 && args.indexOf("--cal-popout") >= 0) { const w = needCalendar().popoutForTest; if (w) w.close() }
                 else if (step * 3 >= parseInt(arg("cal-wait", "180"))) { cap("event-form-end"); console.warn("CALTEST events", JSON.stringify(JSON.parse(backend.calendarJson).map(e => e.subject))); Qt.quit() }
             }
             else if (arg("cal-more")) {
@@ -4121,7 +4121,7 @@ QtObject {
                 // (--cal-prompt); =outlook: Outlook's own command
                 // (--cal-outlook=<event subject or "surface">|<command>), kept
                 // --cal-wait seconds for driving over remote debugging.
-                const cv = calendarView, mode = arg("cal-more")
+                const cv = needCalendar(), mode = arg("cal-more")
                 let seq = []
                 if (mode === "menus") seq = [
                     () => cap("more-start"),
@@ -4184,7 +4184,7 @@ QtObject {
                 // at the second width, the pane opened over the calendar
                 // (cal-narrow-overlay.png) and its "…" menu
                 // (cal-narrow-more.png). Quits after.
-                const cv = calendarView
+                const cv = needCalendar()
                 const widths = arg("cal-narrow-widths", "1280,1000,900").split(",").map(Number)
                 const log = tag => console.warn("CALTEST narrow", tag, cv.narrowStateForTest())
                 const seq = []
@@ -4206,7 +4206,7 @@ QtObject {
                 // TASK-0220: Filter, view menu, Time scale, Day count, Saved
                 // views, Copilot, the Event form. Every setting changed is
                 // put back (they roam to Teams).
-                const cv = calendarView, st = () => console.warn("CALTEST state", cv.filterStateForTest())
+                const cv = needCalendar(), st = () => console.warn("CALTEST state", cv.filterStateForTest())
                 const fmenu = () => cv.filterInline ? cv.filterMenuForTest : cv.moreMenuForTest.subMenu
                 const openFilter = () => { if (cv.filterInline) cv.filterMenuForTest.open(); else { cv.moreMenuForTest.open(); cv.moreMenuForTest.openSubmenuForTest(cv.moreMenuItems.findIndex(x => x.act === "filter")) } }
                 const saved = JSON.stringify(cv.filterMap), seq = [
@@ -4239,20 +4239,20 @@ QtObject {
                 // Pictures: the views, the card and page of --cal-peek, the form and dialogs.
                 const peek = arg("cal-peek")
                 const seq = [
-                    () => cap((calendarView.view) + "-view"),
-                    () => { calendarView.view = "week" }, () => cap("week-view"),
-                    () => { calendarView.view = "day" }, () => cap("day-view"),
-                    () => { calendarView.view = "month"; if (d) calendarView.start = calendarView.startFor(new Date(d + "T12:00:00")) }, () => {}, () => {}, () => { console.warn("CALTEST month", JSON.stringify(calendarView.monthDebug())); cap("month-view") },
-                    () => { calendarView.view = "workweek"; if (d) calendarView.start = calendarView.startFor(new Date(d + "T12:00:00")) },
-                    () => console.warn("CALTEST peek", peek, calendarView.cardForTest(peek)), () => { console.warn("CALTEST peek layout", JSON.stringify(calendarView.cardLayoutForTest())); cap("peek") },
-                    () => { calendarView.detailsForTest.close(); console.warn("CALTEST page", calendarView.pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(calendarView.layoutForTest(calendarView.formForTest, calendarView.formForTest))); cap("page") },
+                    () => cap((needCalendar().view) + "-view"),
+                    () => { needCalendar().view = "week" }, () => cap("week-view"),
+                    () => { needCalendar().view = "day" }, () => cap("day-view"),
+                    () => { needCalendar().view = "month"; if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00")) }, () => {}, () => {}, () => { console.warn("CALTEST month", JSON.stringify(needCalendar().monthDebug())); cap("month-view") },
+                    () => { needCalendar().view = "workweek"; if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00")) },
+                    () => console.warn("CALTEST peek", peek, needCalendar().cardForTest(peek)), () => { console.warn("CALTEST peek layout", JSON.stringify(needCalendar().cardLayoutForTest())); cap("peek") },
+                    () => { needCalendar().detailsForTest.close(); console.warn("CALTEST page", needCalendar().pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().formForTest, needCalendar().formForTest))); cap("page") },
                     // RSVP with note only on an invitation's page that opened.
-                    () => { const e = calendarView.eventBySubject(peek); if (calendarView.formOpen && e && !e.is_organizer) calendarView.formForTest.openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
-                    () => { if (calendarView.formForTest.rsvpNoteOpen) cap("rsvp-note") },
-                    () => { calendarView.formForTest.closeRsvpNoteForTest(); calendarView.formOpen = false; calendarView.newMeeting() }, () => cap("form"),
-                    () => { calendarView.formOpen = false; calendarView.meetNowForTest.openFresh() }, () => cap("meetnow"),
-                    () => { calendarView.meetNowForTest.close(); calendarView.joinIdForTest.openFresh() }, () => cap("joinid"),
-                    () => { calendarView.joinIdForTest.close(); Qt.quit() }
+                    () => { const e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().formForTest.openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
+                    () => { if (needCalendar().formForTest.rsvpNoteOpen) cap("rsvp-note") },
+                    () => { needCalendar().formForTest.closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
+                    () => { needCalendar().formOpen = false; needCalendar().meetNowForTest.openFresh() }, () => cap("meetnow"),
+                    () => { needCalendar().meetNowForTest.close(); needCalendar().joinIdForTest.openFresh() }, () => cap("joinid"),
+                    () => { needCalendar().joinIdForTest.close(); Qt.quit() }
                 ]
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
@@ -4271,9 +4271,9 @@ QtObject {
             else if (step === 1) backend.startCall()
             else if (step === 20) {
                 console.warn("GROUPCALL state", backend.callState, "meeting", backend.callMeeting, "roster", backend.callRosterJson)
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-group.png")))
-                callWindow.side = "people"
-            } else if (step === 21) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-grouppeople.png")))
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-group.png")))
+                needCallWindow().side = "people"
+            } else if (step === 21) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-grouppeople.png")))
             else if (step === 22) backend.hangUp()
             else if (step === 24) Qt.quit()
             step++
@@ -5133,7 +5133,7 @@ QtObject {
         onTriggered: {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PINVITEE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const page = () => calendarView.personalPageForTest()
+            const page = () => needCalendar().personalPageForTest()
             const ev = cancelled => ({
                 id: "invitee-test-" + (cancelled ? "c" : "n"), subject: (cancelled ? "Canceled: " : "") + "OST TEST 387 attendee view 2",
                 start_utc: "2026-11-29T19:30:00Z", end_utc: "2026-11-29T20:00:00Z", is_all_day: false, location: "",
@@ -5145,13 +5145,13 @@ QtObject {
             })
             step++
             if (step === 2) { rail.current = "calendar" }
-            else if (step === 4) { calendarView.personalPeekForTest().show(ev(true), null) }
+            else if (step === 4) { needCalendar().personalPeekForTest().show(ev(true), null) }
             else if (step === 5) shot("card-cancelled")
-            else if (step === 6) { calendarView.personalPeekForTest().close(); calendarView.personalPeekForTest().show(ev(false), null) }
+            else if (step === 6) { needCalendar().personalPeekForTest().close(); needCalendar().personalPeekForTest().show(ev(false), null) }
             else if (step === 7) shot("card")
-            else if (step === 8) { calendarView.personalPeekForTest().close(); calendarView.openPage(ev(true)) }
+            else if (step === 8) { needCalendar().personalPeekForTest().close(); needCalendar().openPage(ev(true)) }
             else if (step === 10) { log("page cancelled", page() ? page().stateForTest() : null); shot("page-cancelled") }
-            else if (step === 11) calendarView.openPage(ev(false))
+            else if (step === 11) needCalendar().openPage(ev(false))
             else if (step === 13) { log("page", page() ? page().stateForTest() : null); shot("page") }
             else if (step === 14) { const m = page().rsvpMenuForTest(); m.x = page().width - 400; m.y = 50; m.open() }
             else if (step === 15) { log("rsvp menu", page().rsvpMenuForTest().items.map(i => i.label)); shot("rsvp-menu") }
@@ -6135,7 +6135,7 @@ QtObject {
             else if (step === 2) { console.warn("VIDEOCALL choice before", backend.headerCallVideo); cap(window, "header") }
             else if (step === 3) backend.startVideoCall()
             else if (step === 4) console.warn("VIDEOCALL choice now", backend.headerCallVideo, "state", backend.callState)
-            else if (step === 16) { console.warn("VIDEOCALL state", backend.callState, "camera", backend.callCameraOn, "canVideo", backend.callCanVideo); cap(callWindow, "call") }
+            else if (step === 16) { console.warn("VIDEOCALL state", backend.callState, "camera", backend.callCameraOn, "canVideo", backend.callCanVideo); cap(needCallWindow(), "call") }
             else if (step === 18) cap(window, "header-after")
             else if (step === 20) backend.hangUp()
             else if (step === 23) { console.warn("VIDEOCALL after", backend.callState, "choice", backend.headerCallVideo); Qt.quit() }
@@ -6179,10 +6179,10 @@ QtObject {
             switch (step) {
             case 0: before = chatList.enterToOpen; rail.current = "chat"; { const c = chatList.navItems[0]; backend.selectChat(c.id, c.name) } break
             case 1: log("start", backend.currentChatName, "enterToOpen", chatList.enterToOpen); key("down"); break
-            case 2: log("down opens", backend.currentChatName, chatList.focusId === backend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-auto.png"))); settingsView.setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", true); break
+            case 2: log("down opens", backend.currentChatName, chatList.focusId === backend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-auto.png"))); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", true); break
             case 4: log("enterToOpen", chatList.enterToOpen); key("down"); break
             case 5: log("down only moves", backend.currentChatName, "focus", chatList.focusId === backend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-moved.png"))); key("enter"); break
-            case 6: log("enter opens", backend.currentChatName, chatList.focusId === backend.currentChatId); settingsView.setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", before); break
+            case 6: log("enter opens", backend.currentChatName, chatList.focusId === backend.currentChatId); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", before); break
             case 8: log("back", chatList.enterToOpen); Qt.quit(); return
             }
             step++
@@ -6201,12 +6201,12 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("NEWWIN", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
-            case 0: before = window.newChatInWindow; rail.current = "settings"; settingsView.pageForTest("general"); break
-            case 2: settingsView.setPropForTest("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", true); break
+            case 0: before = window.newChatInWindow; rail.current = "settings"; needSettings().pageForTest("general"); break
+            case 2: needSettings().setPropForTest("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", true); break
             case 4: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-setting.png"))); log("in window", window.newChatInWindow, typeof window.syncedProps.userPersonalSettings, JSON.stringify((window.syncedProps.userPersonalSettings || {}).messagingSettings || null).slice(0, 300)); window.startNewChat(); break
             case 5: backend.searchPeople("OST Test 2"); break
             case 7: log("window", !!window.newChatWin); if (window.newChatWin) window.newChatWin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-window.png"))); break
-            case 8: if (window.newChatWin) window.newChatWin.close(); settingsView.setPropForTest("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", before); break
+            case 8: if (window.newChatWin) window.newChatWin.close(); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", before); break
             case 11: log("back", window.newChatInWindow); Qt.quit(); return
             }
             step++
@@ -6223,11 +6223,11 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("KBPROFILE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
-            case 0: rail.current = "settings"; settingsView.pageForTest("general"); log("start", window.shortcutProfile); break
-            case 1: settingsView.scrollForTest(); break
-            case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-kb.png"))); settingsView.setPropForTest("keyboardShortcutsSettings", "shortcutProfile", "chats_alt"); break
+            case 0: rail.current = "settings"; needSettings().pageForTest("general"); log("start", window.shortcutProfile); break
+            case 1: needSettings().scrollForTest(); break
+            case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-kb.png"))); needSettings().setPropForTest("keyboardShortcutsSettings", "shortcutProfile", "chats_alt"); break
             case 5: log("slack", window.shortcutProfile, window.slackShortcuts, window.zoomShortcuts); backend.loadSettings(); break
-            case 7: log("reloaded", window.shortcutProfile); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-kb-slack.png"))); settingsView.setPropForTest("keyboardShortcutsSettings", "shortcutProfile", "default"); break
+            case 7: log("reloaded", window.shortcutProfile); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-kb-slack.png"))); needSettings().setPropForTest("keyboardShortcutsSettings", "shortcutProfile", "default"); break
             case 10: backend.loadSettings(); break
             case 12: log("back", window.shortcutProfile); Qt.quit(); return
             }
@@ -6541,29 +6541,29 @@ QtObject {
             const r2 = v => Math.round(v * 100) / 100
             if (st === 0) { rail.current = "chat"; window.composing = true }
             else if (st === 2) {
-                const p = newChat.mapToItem(null, 0, 0)
-                console.warn("NEWCHAT empty at", r2(p.x), r2(p.y), r2(newChat.width), r2(newChat.height), "suggesting", newChat.suggesting,
-                    "history", newChat.history, "compose y", r2(newChat.composeBox().y), r2(newChat.composeBox().height))
+                const p = needNewChat().mapToItem(null, 0, 0)
+                console.warn("NEWCHAT empty at", r2(p.x), r2(p.y), r2(needNewChat().width), r2(needNewChat().height), "suggesting", needNewChat().suggesting,
+                    "history", needNewChat().history, "compose y", r2(needNewChat().composeBox().y), r2(needNewChat().composeBox().height))
                 // Teams' rows: name | second line [| Guest].
-                console.warn("NEWCHAT suggestions", JSON.stringify(newChat.suggestions.map(x => x.name + " | " + (x.sub || "") + (x.guest ? " | Guest" : ""))))
+                console.warn("NEWCHAT suggestions", JSON.stringify(needNewChat().suggestions.map(x => x.name + " | " + (x.sub || "") + (x.guest ? " | Guest" : ""))))
                 shot("empty")
             }
             else if (st === 3) {
-                const s1 = newChat.suggestions.find(x => newChat.chatWith(x.id)) || newChat.suggestions[0]
-                if (s1) newChat.pick(s1)
+                const s1 = needNewChat().suggestions.find(x => needNewChat().chatWith(x.id)) || needNewChat().suggestions[0]
+                if (s1) needNewChat().pick(s1)
             }
             else if (st === 5) {
-                console.warn("NEWCHAT picked", JSON.stringify(newChat.picked), "history", newChat.history, newChat.existingChat, "current", backend.currentChatId)
+                console.warn("NEWCHAT picked", JSON.stringify(needNewChat().picked), "history", needNewChat().history, needNewChat().existingChat, "current", backend.currentChatId)
                 shot("picked")
             }
-            else if (st === 6) { newChat.naming = true }
+            else if (st === 6) { needNewChat().naming = true }
             else if (st === 7) shot("group")
             else if (st === 8) {
-                newChat.naming = false
-                const s2 = newChat.suggestions.find(x => !x.you) || newChat.suggestions[0]
-                if (s2) newChat.pick(s2)
+                needNewChat().naming = false
+                const s2 = needNewChat().suggestions.find(x => !x.you) || needNewChat().suggestions[0]
+                if (s2) needNewChat().pick(s2)
             }
-            else if (st === 9) { console.warn("NEWCHAT two", JSON.stringify(newChat.picked.map(x => x.name)), "history", newChat.history); shot("two") }
+            else if (st === 9) { console.warn("NEWCHAT two", JSON.stringify(needNewChat().picked.map(x => x.name)), "history", needNewChat().history); shot("two") }
             else if (st === 10) { window.composing = false; console.warn("NEWCHAT closed", window.composing) }
             else if (st === 11) Qt.quit()
         }
@@ -6687,9 +6687,9 @@ QtObject {
             // on, the three lists again, the setting back.
             const round = Math.floor(st / 4), phase = st % 4
             if (st === 0) before = window.enterToShow
-            if (round === 3) { if (phase === 0) settingsView.setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", !before); return }
+            if (round === 3) { if (phase === 0) needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", !before); return }
             if (round === 7) {
-                if (phase === 0) { settingsView.setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", before); log("put back", before) }
+                if (phase === 0) { needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", before); log("put back", before) }
                 else if (phase === 2) { log("back", window.enterToShow); Qt.quit() }
                 return
             }
@@ -6734,7 +6734,7 @@ QtObject {
                 const f = chatList.folders.find(f => f.title === want)
                 group = want === "teams" ? "teams" : f ? f.id : ""
                 if (!group) { log("no such section", want); Qt.quit(); return }
-                rail.current = "settings"; settingsView.pageForTest("accessibility")
+                rail.current = "settings"; needSettings().pageForTest("accessibility")
                 before = window.singlePointReordering
                 backend.setSetting("singlePointReordering", "true"); window.singlePointReordering = true
             }
@@ -6947,33 +6947,33 @@ QtObject {
             const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp/act") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "newchat-compose-" + n + ".png"))
-            const box = newChat.composeBox()
+            const box = needNewChat().composeBox()
             if (st === 0) { want = arg("--new-chat-to").split(",").filter(s => s); rail.current = "chat"; window.composing = true }
             else if (st === 2 || st === 4 || st === 6) {
                 // Pick each from the suggestions; search for the rest.
                 for (const n of want.slice()) {
-                    const s = newChat.suggestions.find(x => x.name === n)
-                    if (s) { newChat.pick(s); want = want.filter(w => w !== n) }
+                    const s = needNewChat().suggestions.find(x => x.name === n)
+                    if (s) { needNewChat().pick(s); want = want.filter(w => w !== n) }
                 }
-                if (want.length) { newChat.search(want[0]); newChat.setFieldForTest(want[0]) }
-                console.warn("NEWCHATSEND picked", JSON.stringify(newChat.picked), "left", JSON.stringify(want))
+                if (want.length) { needNewChat().search(want[0]); needNewChat().setFieldForTest(want[0]) }
+                console.warn("NEWCHATSEND picked", JSON.stringify(needNewChat().picked), "left", JSON.stringify(want))
             }
             else if (st === 7) {
                 if (want.length) { console.warn("NEWCHATSEND couldn't find", JSON.stringify(want)); Qt.quit(); return }
-                newChat.setFieldForTest("")
+                needNewChat().setFieldForTest("")
                 const name = arg("--new-chat-name")
-                if (name) { newChat.naming = true; newChat.nameText = name }
+                if (name) { needNewChat().naming = true; needNewChat().nameText = name }
                 const text = arg("--new-chat-text") || "OST new chat compose test"
                 box.setHtml("<b>" + text + "</b> <i>formatted from the new chat form</i>")
                 const f = arg("--new-chat-file")
-                if (f) newChat.attachForTest([f])
-                newChat.plusForTest()
+                if (f) needNewChat().attachForTest([f])
+                needNewChat().plusForTest()
             }
             else if (st === 8) shot("plus")
             else if (st === 9) {
                 box.closePlusForTest()
                 box.importance = Qt.application.arguments.indexOf("--new-chat-urgent") >= 0 ? "urgent" : "high"
-                console.warn("NEWCHATSEND message", newChat.message())
+                console.warn("NEWCHATSEND message", needNewChat().message())
             }
             else if (st === 10) shot("ready")
             else if (st === 11) {
@@ -7033,7 +7033,7 @@ QtObject {
         onTriggered: {
             const st = step++
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/stationary-" + n + ".png"))
-            const log = n => console.warn("STATIONARY", n, settingsView.stationaryForTest(""))
+            const log = n => console.warn("STATIONARY", n, needSettings().stationaryForTest(""))
             if (st === 0) {
                 saved = backend.setting("deviceHomeBuildingId")
                 console.warn("STATIONARY saved before", JSON.stringify(saved))
@@ -7041,15 +7041,15 @@ QtObject {
                 window.launchSettings("privacy_device_home_building_settings", arg("suggest") ? { suggestedBuildingId: arg("suggest") } : {})
             }
             else if (st === 3) { log("page"); shot("page") }
-            else if (st === 4) settingsView.stationaryForTest("open")
+            else if (st === 4) needSettings().stationaryForTest("open")
             else if (st === 5) { log("list"); shot("list") }
-            else if (st === 6 && arg("query")) settingsView.stationaryForTest("type:" + arg("query"))
+            else if (st === 6 && arg("query")) needSettings().stationaryForTest("type:" + arg("query"))
             else if (st === 7 && arg("query")) { log("search"); shot("search") }
-            else if (st === 8) { settingsView.stationaryForTest("close"); if (arg("pick")) console.warn("STATIONARY picked", settingsView.stationaryForTest("pick:" + arg("pick"))) }
+            else if (st === 8) { needSettings().stationaryForTest("close"); if (arg("pick")) console.warn("STATIONARY picked", needSettings().stationaryForTest("pick:" + arg("pick"))) }
             else if (st === 9) { log("chosen"); shot("chosen") }
-            else if (st === 10) settingsView.stationaryForTest("open")
-            else if (st === 11) { log("chosen-list"); shot("chosen-list"); settingsView.stationaryForTest("close") }
-            else if (st === 12) settingsView.stationaryForTest("delete")
+            else if (st === 10) needSettings().stationaryForTest("open")
+            else if (st === 11) { log("chosen-list"); shot("chosen-list"); needSettings().stationaryForTest("close") }
+            else if (st === 12) needSettings().stationaryForTest("delete")
             else if (st === 13) { log("deleted"); shot("deleted") }
             else if (st === 14) {
                 backend.setSetting("deviceHomeBuildingId", saved)
@@ -7069,19 +7069,19 @@ QtObject {
         onTriggered: {
             const st = step++
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/workloc-" + n + ".png"))
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("privacy") }
-            else if (st === 2) { console.warn("WORKLOC card", settingsView.workLocationForTest("")); shot("card") }
-            else if (st === 3) settingsView.workLocationForTest("dialog")
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
+            else if (st === 2) { console.warn("WORKLOC card", needSettings().workLocationForTest("")); shot("card") }
+            else if (st === 3) needSettings().workLocationForTest("dialog")
             else if (st === 4) shot("dialog")
-            else if (st === 5) { settingsView.workLocationForTest("closeDialog"); settingsView.pageForTest("privacy", "stationary") }
+            else if (st === 5) { needSettings().workLocationForTest("closeDialog"); needSettings().pageForTest("privacy", "stationary") }
             else if (st === 7) { console.warn("WORKLOC stationary", backend.buildingsJson); shot("stationary") }
-            else if (st === 8) settingsView.workLocationForTest("list")
+            else if (st === 8) needSettings().workLocationForTest("list")
             else if (st === 9) shot("list")
             // --work-location-off: turn the automatic work location off,
             // then read it back from the chat service.
-            else if (st === 10 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { settingsView.pageForTest("privacy"); settingsView.workLocationForTest("off") }
+            else if (st === 10 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { needSettings().pageForTest("privacy"); needSettings().workLocationForTest("off") }
             else if (st === 13 && Qt.application.arguments.indexOf("--work-location-off") >= 0) backend.loadSettings()
-            else if (st === 15 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { console.warn("WORKLOC after off", JSON.stringify((JSON.parse(backend.settingsJson).props || {}).placesSettings), JSON.parse(settingsView.workLocationForTest("")).autoOn); shot("off") }
+            else if (st === 15 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { console.warn("WORKLOC after off", JSON.stringify((JSON.parse(backend.settingsJson).props || {}).placesSettings), JSON.parse(needSettings().workLocationForTest("")).autoOn); shot("off") }
             else if (st > 9 && (st > 15 || Qt.application.arguments.indexOf("--work-location-off") < 0)) Qt.quit()
         }
     },
@@ -7117,31 +7117,31 @@ QtObject {
         onTriggered: {
             const st = step++
             const card = () => {
-                const col = preJoin.contentItem.children
+                const col = needPreJoin().contentItem.children
                 const out = []
                 const walk = it => { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (c.Accessible && (c.Accessible.role === Accessible.RadioButton) && c.visible) { const p = c.mapToItem(null, 0, 0); out.push([c.Accessible.name, Math.round(p.y * 10) / 10, Math.round(c.height * 10) / 10]) } walk(c) } }
-                walk(preJoin.contentItem)
+                walk(needPreJoin().contentItem)
                 return out
             }
             // --room-audio-test --manage-devices: Settings ▸ Devices ▸ Manage devices.
             if (Qt.application.arguments.indexOf("--manage-devices") >= 0) {
-                if (st === 0) { rail.current = "settings"; settingsView.pageForTest("devices", "connected") }
+                if (st === 0) { rail.current = "settings"; needSettings().pageForTest("devices", "connected") }
                 else if (st === 1) window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/manage-devices.png"))
                 else Qt.quit()
                 return
             }
-            if (st === 0) { const a = Qt.application.arguments.find(x => x.startsWith("--room-audio-join=")); preJoin.openMeetNow(a ? a.split("=")[1] : "", "OST room audio test") }
-            else if (st === 1) { console.warn("ROOMS", backend.roomDevices(), "audio", preJoin.audio, "room", JSON.stringify(preJoin.room), "canJoin", preJoin.canJoin, "mic", backend.setting("micDevice"), "speaker", backend.setting("speakerDevice")); console.warn("CARDS", JSON.stringify(card())); preJoin.contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-prejoin.png")) }
-            else if (st === 2) { preJoin.roomPickerForTest() }
-            else if (st === 3) preJoin.contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-picker.png"))
-            else if (st === 4) { preJoin.room = null; console.warn("CLEARED canJoin", preJoin.canJoin); preJoin.contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-none.png")) }
-            else if (st === 5) { preJoin.audio = "computer"; console.warn("CARDS-COMPUTER", JSON.stringify(card())) }
+            if (st === 0) { const a = Qt.application.arguments.find(x => x.startsWith("--room-audio-join=")); needPreJoin().openMeetNow(a ? a.split("=")[1] : "", "OST room audio test") }
+            else if (st === 1) { console.warn("ROOMS", backend.roomDevices(), "audio", needPreJoin().audio, "room", JSON.stringify(needPreJoin().room), "canJoin", needPreJoin().canJoin, "mic", backend.setting("micDevice"), "speaker", backend.setting("speakerDevice")); console.warn("CARDS", JSON.stringify(card())); needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-prejoin.png")) }
+            else if (st === 2) { needPreJoin().roomPickerForTest() }
+            else if (st === 3) needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-picker.png"))
+            else if (st === 4) { needPreJoin().room = null; console.warn("CLEARED canJoin", needPreJoin().canJoin); needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-none.png")) }
+            else if (st === 5) { needPreJoin().audio = "computer"; console.warn("CARDS-COMPUTER", JSON.stringify(card())) }
             // --room-audio-test=join: join with the room device (muted), the
             // call's notice, then leave.
-            else if (st === 6 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) { preJoin.pickRoom(preJoin.rooms.select); preJoin.close(); preJoin.join(false, true, false); interval = 4000 }
+            else if (st === 6 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) { needPreJoin().pickRoom(needPreJoin().rooms.select); needPreJoin().close(); needPreJoin().join(false, true, false); interval = 4000 }
             else if (st >= 7 && st < 20 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) {
-                console.warn("CALL", backend.callState, "roomJoined", callWindow.roomDeviceJoined, "notice body", callWindow.roomNoticeBody, "dismissed", callWindow.roomNoticeDismissed, "count", backend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", callWindow.roomMode)
-                if (backend.callState === "connected" && !roomShot) { roomShot = true; callWindow.contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-call.png")) }
+                console.warn("CALL", backend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", backend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", needCallWindow().roomMode)
+                if (backend.callState === "connected" && !roomShot) { roomShot = true; needCallWindow().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-call.png")) }
                 else if (roomShot && backend.callState === "connected") backend.hangUp()
                 else if (roomShot && backend.callState !== "connected") { console.warn("LEFT", backend.callState); step = 30 }
             }
@@ -7167,7 +7167,7 @@ QtObject {
         readonly property int minutes: parseInt((Qt.application.arguments.find(x => x.startsWith("--bt-minutes=")) || "=5").split("=")[1])
         onTriggered: {
             const st = step++
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("devices", "connected"); return }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("devices", "connected"); return }
             const devices = JSON.parse(backend.betterTogetherDevices())
             console.warn("BT", JSON.stringify(devices), "prompt", btPairDialog.opened, btPairDialog.deviceName)
             if (btPairDialog.opened && !pairShot) {
@@ -7196,8 +7196,8 @@ QtObject {
         property int step: 0
         onTriggered: {
             const st = step++
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("about"); backend.checkForUpdates() }
-            else if (st === 2) { console.warn("ABOUT", backend.updateJson, JSON.stringify(settingsView.cardRowsForTest("Version"))); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-latest.png")) }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("about"); backend.checkForUpdates() }
+            else if (st === 2) { console.warn("ABOUT", backend.updateJson, JSON.stringify(needSettings().cardRowsForTest("Version"))); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-latest.png")) }
             else if (st === 3) backend.updateJson = JSON.stringify({ state: "available", checkedAt: Date.now(), latest: "0.2.0", url: "https://github.com/RandyNorthrup/ost/releases" })
             else if (st === 4) { console.warn("ABOUT", backend.updateJson); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-update.png")) }
             else if (st > 5) Qt.quit()
@@ -7217,16 +7217,16 @@ QtObject {
             { loaded: true, voice: true, passiveVoice: true, face: true }]
         onTriggered: {
             const st = step++
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("recognition") }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("recognition") }
             else if (st < 4) {}
             else if (st - 3 <= states.length * 2) {
                 const k = st - 3
                 const i = Math.floor((k - 1) / 2)
                 if (k % 2 === 1) backend.recognitionJson = JSON.stringify(states[i])
                 else {
-                    console.warn("CARDS recognition-" + i, JSON.stringify(settingsView.cardsForTest()))
-                    console.warn("CARDROWS voice-" + i, JSON.stringify(settingsView.cardRowsForTest("Voice Recognition")))
-                    console.warn("CARDROWS face-" + i, JSON.stringify(settingsView.cardRowsForTest("Face Recognition")))
+                    console.warn("CARDS recognition-" + i, JSON.stringify(needSettings().cardsForTest()))
+                    console.warn("CARDROWS voice-" + i, JSON.stringify(needSettings().cardRowsForTest("Voice Recognition")))
+                    console.warn("CARDROWS face-" + i, JSON.stringify(needSettings().cardRowsForTest("Face Recognition")))
                     window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/recst-" + i + ".png"))
                 }
             } else Qt.quit()
@@ -7242,9 +7242,9 @@ QtObject {
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {
-            const face = settingsView.faceDialogForTest()
+            const face = needSettings().faceDialogForTest()
             const st = step++
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("recognition") }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("recognition") }
             else if (st === 1) face.show()
             else if (st >= 3 && st <= 6) console.warn("FACECAM", JSON.stringify(face.cameraForTest("")))
             else if (st === 7) face.close()
@@ -7266,23 +7266,23 @@ QtObject {
         property int wait: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/rec-" + n + ".png")) }
         onTriggered: {
-            const face = settingsView.faceDialogForTest(), voice = settingsView.voiceDialogForTest()
+            const face = needSettings().faceDialogForTest(), voice = needSettings().voiceDialogForTest()
             const st = step++
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("recognition") }
-            else if (st === 2) { console.warn("CARDS recognition", JSON.stringify(settingsView.cardsForTest()), backend.recognitionJson); shot("page") }
-            else if (st === 3) { face.testPhoto = files[0]; settingsView.startRecognition("face") }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("recognition") }
+            else if (st === 2) { console.warn("CARDS recognition", JSON.stringify(needSettings().cardsForTest()), backend.recognitionJson); shot("page") }
+            else if (st === 3) { face.testPhoto = files[0]; needSettings().startRecognition("face") }
             else if (st === 4) shot("face")
             else if (st === 5) { face.started = true; face.countdownForTest() }
             else if (st === 6) shot("face-count")
             else if (st >= 7 && st < 40 && !face.finished) { if (st % 4 === 0) console.warn("RECOG face", face.pose, face.error, face.learning) }
             else if (st >= 7 && st < 60 && face.finished && wait === 0) { wait = st; shot("face-done") }
-            else if (wait && st === wait + 1) { face.close(); voice.testWav = files[1]; settingsView.startRecognition("voice") }
+            else if (wait && st === wait + 1) { face.close(); voice.testWav = files[1]; needSettings().startRecognition("voice") }
             else if (wait && st === wait + 2) shot("voice")
             else if (wait && st === wait + 3) voice.start()
             else if (wait && st === wait + 4) voice.end()
             else if (wait && st > wait + 4 && st < wait + 30 && !voice.finished) { if (st % 3 === 0) console.warn("RECOG voice", voice.phase, voice.errorCode) }
             else if (wait && voice.finished && st < wait + 40) { shot("voice-done"); voice.close(); backend.loadRecognition(); step = 200 }
-            else if (st === 202) { console.warn("CARDS recognition-after", JSON.stringify(settingsView.cardsForTest()), backend.recognitionJson); shot("page-after") }
+            else if (st === 202) { console.warn("CARDS recognition-after", JSON.stringify(needSettings().cardsForTest()), backend.recognitionJson); shot("page-after") }
             else if (st >= 204 || st === 60) Qt.quit()
         }
     },
@@ -7393,8 +7393,8 @@ QtObject {
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         function report(tag) {
             console.warn("POSTVIEW", tag, "item", JSON.stringify(item ? [item.kind, item.title, item.reply_chain, item.message_id, item.threaded] : null),
-                         "pick", JSON.stringify(window.activityPost), "visible", activityPostView.visible, "chat", activityChat.visible,
-                         "conversation", conversation.visible, "state", JSON.stringify(activityPostView.stateForTest()))
+                         "pick", JSON.stringify(window.activityPost), "visible", needActivityPost().visible, "chat", activityChat.visible,
+                         "conversation", conversation.visible, "state", JSON.stringify(needActivityPost().stateForTest()))
         }
         onTriggered: {
             const items = activityView.items
@@ -7409,18 +7409,18 @@ QtObject {
                 step++; return
             }
             if (step === 2) {
-                const st = activityPostView.stateForTest()
+                const st = needActivityPost().stateForTest()
                 if ((!st.post || !st.state) && waited++ < 12) return
-                report("open"); console.warn("POSTVIEW thread", JSON.stringify(activityPostView.thread.map(m => [m.id, m.kind, !!m.deleted, (m.text || "").slice(0, 24)]))); shot("post"); step++; return
+                report("open"); console.warn("POSTVIEW thread", JSON.stringify(needActivityPost().thread.map(m => [m.id, m.kind, !!m.deleted, (m.text || "").slice(0, 24)]))); shot("post"); step++; return
             }
             if (step === 3) {
-                activityPostView.deeplinkBannerClosed = true
+                needActivityPost().deeplinkBannerClosed = true
                 step++; return
             }
             if (step === 4) { report("closed"); shot("closed"); step = 41; return }
             // (A deep link to a deleted reply: its banner.)
             if (step === 41) {
-                const gone = activityPostView.replies.find(m => m.deleted)
+                const gone = needActivityPost().replies.find(m => m.deleted)
                 if (gone) { window.activityPost = Object.assign({}, window.activityPost, { messageId: gone.id }); step = 42; return }
                 step = 43; return
             }
@@ -7438,8 +7438,8 @@ QtObject {
                 step++; return
             }
             if (step === 6) {
-                if (activityPostView.thread.length === 0 && waited++ < 12) return
-                report("threads"); console.warn("POSTVIEW threads chat", activityChat.visible, activityChat.messages.length, JSON.stringify(activityPostView.headerTitle), JSON.stringify(activityPostView.thread.map(m => [m.id, m.kind, !!m.deleted, m.client_id || "", (m.text || "").slice(0, 24)]))); shot("threads"); step++; return
+                if (needActivityPost().thread.length === 0 && waited++ < 12) return
+                report("threads"); console.warn("POSTVIEW threads chat", activityChat.visible, activityChat.messages.length, JSON.stringify(needActivityPost().headerTitle), JSON.stringify(needActivityPost().thread.map(m => [m.id, m.kind, !!m.deleted, m.client_id || "", (m.text || "").slice(0, 24)]))); shot("threads"); step++; return
             }
             if (step === 7) {
                 const it = channelItems.find(i => !window.activityPostOf(i).threaded)
@@ -7447,7 +7447,7 @@ QtObject {
                 activityView.openItem(it)
                 step++; return
             }
-            if (step === 8) { activityPostView.goToChannel(); step++; waited = 0; return }
+            if (step === 8) { needActivityPost().goToChannel(); step++; waited = 0; return }
             if (step === 9) {
                 if (conversation.seekId && waited++ < 8) return
                 console.warn("POSTVIEW go to channel", rail.current, JSON.stringify(backend.currentChatId), "pick", JSON.stringify(window.activityPost), "seek", JSON.stringify(conversation.seekId), "posts", conversation.channelPostsForTest().posts.length)
@@ -7571,12 +7571,12 @@ QtObject {
             if (atSteps(200, "posts", conversation.composeForTest(), () => { conversation.posting = true })) { step++; return }
             if (step === 204) { conversation.posting = false; step = 210; return }
             // Activity's post view of the Design review post.
-            if (atSteps(210, "activity", activityPostView.composeForTest(), () => {
+            if (atSteps(210, "activity", needActivityPost().composeForTest(), () => {
                 rail.current = "activity"; activityView.selectedId = "t410"
                 window.activityPost = window.activityPostOf({ thread_id: general.id, reply_chain: designRoot, message_id: designRoot })
             })) { step++; return }
             // A Followed thread's post view.
-            if (atSteps(214, "followed", followedPost.composeForTest(), () => {
+            if (atSteps(214, "followed", needFollowedPost().composeForTest(), () => {
                 window.activityPost = null; activityView.selectedId = ""; rail.current = "chat"; chatList.quickOpen = "followed"
                 quickView.threadPick = { thread_id: general.id, reply_chain: designRoot, channel: true }
             })) { step++; return }
@@ -8297,15 +8297,15 @@ QtObject {
                 quickView.threadPick = { thread_id: ch.id, reply_chain: postId, channel: true }
                 waited = 0; step++; return
             }
-            const inView = () => followedPost.thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
+            const inView = () => needFollowedPost().thread.filter(m => m.id === postId || m.id === replyId).map(m => [m.id, !!m.deleted, !!m.undoable])
             if (step === 117) {
                 const v = inView()
                 if (v.length < 2 && waited++ < 12) return
-                console.warn("UNDO post view", followedPost.visible, JSON.stringify(v), JSON.stringify(followedPost.stateForTest()))
+                console.warn("UNDO post view", needFollowedPost().visible, JSON.stringify(v), JSON.stringify(needFollowedPost().stateForTest()))
                 step++; return
             }
             if (step === 118) {
-                const b = undoButtons(followedPost.undoRootForTest())
+                const b = undoButtons(needFollowedPost().undoRootForTest())
                 report("post view both deleted", b); shot("undo-view-both")
                 const r = b.find(x => x.id === replyId)
                 if (r) r.item.restore()
@@ -8318,7 +8318,7 @@ QtObject {
                 step++; return
             }
             if (step === 121) {
-                const b = undoButtons(followedPost.undoRootForTest())
+                const b = undoButtons(needFollowedPost().undoRootForTest())
                 report("post view post deleted", b); shot("undo-view-reply-restored")
                 const q = b.find(x => x.id === postId)
                 if (q) q.item.restore()
@@ -8596,8 +8596,8 @@ QtObject {
             } else if (mode === "meetnow") {
                 if (at === 0) { b.plusForTest() }
                 else if (at === 1) { b.closePlusForTest(); b.meetNowRequested() }
-                else if (at === 2) { log("prejoin", { visible: preJoin.visible, meetNow: preJoin.meetNow, channel: preJoin.meetChannel, root: preJoin.meetRoot, subject: preJoin.subject, camera: preJoin.cameraOn }); preJoin.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-prejoin.png")) }
-                else if (at === 3) { if (args.indexOf("--reply-meet-join") < 0) { preJoin.close(); Qt.quit(); return } preJoin.join(false, false, false) }
+                else if (at === 2) { log("prejoin", { visible: needPreJoin().visible, meetNow: needPreJoin().meetNow, channel: needPreJoin().meetChannel, root: needPreJoin().meetRoot, subject: needPreJoin().subject, camera: needPreJoin().cameraOn }); needPreJoin().contentItem.grabToImage(r => r.saveToFile(dir + "replyx-prejoin.png")) }
+                else if (at === 3) { if (args.indexOf("--reply-meet-join") < 0) { needPreJoin().close(); Qt.quit(); return } needPreJoin().join(false, false, false) }
                 else if (at < 18) { if (at % 3 === 0) log("call", { state: backend.callState, thread: backend.callThreadId, muted: backend.callMuted }) }
                 else if (at === 18) { log("ending", backend.callState); backend.endMeeting() }
                 else if (at === 22) { log("after", backend.callState); cp.showPost(post); shot("meet-after") }
@@ -8622,30 +8622,30 @@ QtObject {
         property int missing: 0
         property int unfocusable: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
-        function ui(tag) { console.warn("SEARCH", tag, JSON.stringify(settingsView.searchUiForTest())) }
+        function ui(tag) { console.warn("SEARCH", tag, JSON.stringify(needSettings().searchUiForTest())) }
         onTriggered: {
             const queries = ["meeting controls", "voicemail", "theme", "caption", "noise"]
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("general") }
-            else if (step === 1) { settingsView.findBoxForTest().forceActiveFocus(); shot("empty") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("general") }
+            else if (step === 1) { needSettings().findBoxForTest().forceActiveFocus(); shot("empty") }
             else if (step >= 2 && step < 2 + queries.length) {
                 const q = queries[step - 2]
-                settingsView.searchForTest(q)
+                needSettings().searchForTest(q)
                 ui(q)
                 if (q === "voicemail") shot("results")
-            } else if (step === 7) { settingsView.searchForTest("meeting controls"); settingsView.pickResultForTest(0) }
-            else if (step === 8) { console.warn("SEARCH picked", settingsView.page, JSON.stringify(settingsView.highlightForTest())); ui("after-pick"); shot("picked") }
-            else if (step === 9) { settingsView.searchForTest("zzqx"); ui("zzqx"); shot("none") }
+            } else if (step === 7) { needSettings().searchForTest("meeting controls"); needSettings().pickResultForTest(0) }
+            else if (step === 8) { console.warn("SEARCH picked", needSettings().page, JSON.stringify(needSettings().highlightForTest())); ui("after-pick"); shot("picked") }
+            else if (step === 9) { needSettings().searchForTest("zzqx"); ui("zzqx"); shot("none") }
             else if (step === 10) {
                 // Esc clears; the pages come back.
-                const f = settingsView.findBoxForTest(); f.forceActiveFocus()
-                f.text = "x"; f.text = ""; settingsView.searchForTest("")
+                const f = needSettings().findBoxForTest(); f.forceActiveFocus()
+                f.text = "x"; f.text = ""; needSettings().searchForTest("")
                 ui("cleared")
                 const seen = {}
-                for (const v of ["a", "e", "i", "o", "u", "y"]) for (const h of settingsView.searchForTest(v)) if (!seen[h.id]) { seen[h.id] = true; all.push(h) }
-                settingsView.searchForTest("")
+                for (const v of ["a", "e", "i", "o", "u", "y"]) for (const h of needSettings().searchForTest(v)) if (!seen[h.id]) { seen[h.id] = true; all.push(h) }
+                needSettings().searchForTest("")
                 console.warn("SEARCH index", all.length)
             } else if (step - 11 < all.length) {
-                const r = settingsView.resolveHitForTest(all[step - 11])
+                const r = needSettings().resolveHitForTest(all[step - 11])
                 if (!r.exact) missing++
                 if (!r.focusable) unfocusable++
                 console.warn(r.exact ? "RESOLVE" : "MISSING", JSON.stringify(r), JSON.stringify(all[step - 11].label))
@@ -8661,23 +8661,24 @@ QtObject {
         running: Qt.application.arguments.some(a => a === "--cards-test" || a.startsWith("--cards-test=")) && backend.signedIn && backend.orgName.length > 0
         interval: 1500; repeat: true
         property int step: 0
-        readonly property var keys: settingsView.pages.map(p => p.key).concat(["about"])
+        // (Settings is made once the run starts.)
+        readonly property var keys: running ? needSettings().pages.map(p => p.key).concat(["about"]) : []
         onTriggered: {
             const i = Math.floor(step / 2)
             if (i >= keys.length) {
                 // General again, its Editor card once its options load.
-                if (step === 2 * keys.length) settingsView.pageForTest("general")
-                else if (step === 2 * keys.length + 6) { console.warn("CARDS general-late", JSON.stringify(settingsView.cardsForTest())); settingsView.scrollToForTest(1700); }
+                if (step === 2 * keys.length) needSettings().pageForTest("general")
+                else if (step === 2 * keys.length + 6) { console.warn("CARDS general-late", JSON.stringify(needSettings().cardsForTest())); needSettings().scrollToForTest(1700); }
                 else if (step === 2 * keys.length + 7) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-editor.png")))
                 else if (step > 2 * keys.length + 8) { Qt.quit(); return }
                 step++; return
             }
-            if (step % 2 === 0) { rail.current = "settings"; settingsView.pageForTest(keys[i]) }
+            if (step % 2 === 0) { rail.current = "settings"; needSettings().pageForTest(keys[i]) }
             else {
-                console.warn("CARDS", keys[i], JSON.stringify(settingsView.cardsForTest()))
+                console.warn("CARDS", keys[i], JSON.stringify(needSettings().cardsForTest()))
                 // --cards-test=<title>: that card's rows too.
                 const rows = (Qt.application.arguments.find(a => a.startsWith("--cards-test=")) || "").slice(13)
-                if (rows) console.warn("CARDROWS", keys[i], JSON.stringify(settingsView.cardRowsForTest(rows)))
+                if (rows) console.warn("CARDROWS", keys[i], JSON.stringify(needSettings().cardRowsForTest(rows)))
             }
             step++
         }
@@ -8695,29 +8696,29 @@ QtObject {
         property int step: 0
         property int ended: -1
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
-        function callShot(n) { callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
+        function callShot(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
             console.warn("TESTCALL", step, "state", backend.callState, "test", backend.callTest, "muted", backend.callMuted, "camera", backend.callCameraOn, "report", backend.callTestReport, "vi", backend.voiceIsolationJson, backend.voiceIsolationStats())
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("devices") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("devices") }
             else if (step === 1) shot("devices")
             else if (step === 2) backend.makeTestCall()
             else if (step === 10) callShot("call")
             // --test-call-copilot: Copilot in the test call (a calling
             // scenario): its question captured, then dismissed.
-            else if (step === 12 && Qt.application.arguments.indexOf("--test-call-copilot") >= 0) callWindow.runControl("MeetingCollabButton")
+            else if (step === 12 && Qt.application.arguments.indexOf("--test-call-copilot") >= 0) needCallWindow().runControl("MeetingCollabButton")
             else if (step === 13 && Qt.application.arguments.indexOf("--test-call-copilot") >= 0) {
-                const a = callWindow.copilotAskForTest()
-                console.warn("TESTCALL copilot ask", a.visible, a.Accessible.name, "copilotOnly", callWindow.copilotOnly, "calling", callWindow.callingScenario)
+                const a = needCallWindow().copilotAskForTest()
+                console.warn("TESTCALL copilot ask", a.visible, a.Accessible.name, "copilotOnly", needCallWindow().copilotOnly, "calling", needCallWindow().callingScenario)
                 callShot("copilot-ask")
-            } else if (step === 14 && Qt.application.arguments.indexOf("--test-call-copilot") >= 0) callWindow.copilotAskForTest().visible = false
+            } else if (step === 14 && Qt.application.arguments.indexOf("--test-call-copilot") >= 0) needCallWindow().copilotAskForTest().visible = false
             else if (step === 60 && backend.callState !== "ended" && backend.callState !== "") { console.warn("TESTCALL leaving"); backend.hangUp() }
             if (step > 2 && ended < 0 && backend.callState === "ended") ended = step
             if (ended >= 0) {
                 if (step === ended + 1) callShot("report")
-                else if (step === ended + 2) callWindow.testReportForTest().showDevices = true
+                else if (step === ended + 2) needCallWindow().testReportForTest().showDevices = true
                 else if (step === ended + 3) callShot("report-devices")
-                else if (step === ended + 4) { callWindow.testReportForTest().closed(); }
-                else if (step === ended + 5) { console.warn("TESTCALL closed, state", JSON.stringify(backend.callState), "window", callWindow.visible); Qt.quit(); return }
+                else if (step === ended + 4) { needCallWindow().testReportForTest().closed(); }
+                else if (step === ended + 5) { console.warn("TESTCALL closed, state", JSON.stringify(backend.callState), "window", needCallWindow().visible); Qt.quit(); return }
             }
             if (step > 90) { console.warn("TESTCALL gave up"); Qt.quit(); return }
             step++
@@ -8741,7 +8742,7 @@ QtObject {
         property int step: 0
         property var before: null
         function shot(n) { if (!device) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
-        function path() { return device || settingsView.cameraForTest().camera }
+        function path() { return device || needSettings().cameraForTest().camera }
         function log(what) {
             const list = JSON.parse(backend.cameraControlsJson(path()) || "[]")
             console.warn("CAMCTL", what, "auto", JSON.stringify(backend.cameraAutoControls(path())), "setting", JSON.stringify(backend.setting("autoCameraControls")),
@@ -8749,12 +8750,12 @@ QtObject {
             return list
         }
         onTriggered: {
-            if (step === 0) { if (!device) { rail.current = "settings"; settingsView.pageForTest("devices") } }
-            else if (step === 2) { if (!device) settingsView.scrollToCardForTest("video"); log("start") }
-            else if (step === 3) { if (!device) console.warn("CAMCTL row", JSON.stringify(settingsView.cameraForTest())); shot("cam-start") }
-            else if (step === 4) { if (device) backend.setCameraAutoControls(device, false); else settingsView.toggleAutoCameraForTest(false) }
-            else if (step === 5) { before = log("switch off"); if (!device) console.warn("CAMCTL row", JSON.stringify(settingsView.cameraForTest())); shot("cam-off") }
-            else if (step === 6) { if (!device) settingsView.openCameraSettingsForTest() }
+            if (step === 0) { if (!device) { rail.current = "settings"; needSettings().pageForTest("devices") } }
+            else if (step === 2) { if (!device) needSettings().scrollToCardForTest("video"); log("start") }
+            else if (step === 3) { if (!device) console.warn("CAMCTL row", JSON.stringify(needSettings().cameraForTest())); shot("cam-start") }
+            else if (step === 4) { if (device) backend.setCameraAutoControls(device, false); else needSettings().toggleAutoCameraForTest(false) }
+            else if (step === 5) { before = log("switch off"); if (!device) console.warn("CAMCTL row", JSON.stringify(needSettings().cameraForTest())); shot("cam-off") }
+            else if (step === 6) { if (!device) needSettings().openCameraSettingsForTest() }
             else if (step === 7) shot("cam-settings")
             else if (step === 8) {
                 const b = (before || []).find(c => c.kind === "int" && !c.inactive && !c.auto)
@@ -8764,10 +8765,10 @@ QtObject {
             else if (step === 10) {
                 const b = (before || []).find(c => c.kind === "int" && !c.inactive && !c.auto)
                 if (b) console.warn("CAMCTL restore", b.name, b.value, backend.setCameraControl(path(), b.id, b.value))
-                if (!device) settingsView.cameraSettingsForTest().close()
+                if (!device) needSettings().cameraSettingsForTest().close()
             }
-            else if (step === 11) { if (device) backend.setCameraAutoControls(device, true); else settingsView.toggleAutoCameraForTest(true) }
-            else if (step === 12) { log("switch on"); if (!device) console.warn("CAMCTL row", JSON.stringify(settingsView.cameraForTest())); shot("cam-on") }
+            else if (step === 11) { if (device) backend.setCameraAutoControls(device, true); else needSettings().toggleAutoCameraForTest(true) }
+            else if (step === 12) { log("switch on"); if (!device) console.warn("CAMCTL row", JSON.stringify(needSettings().cameraForTest())); shot("cam-on") }
             else if (step >= 13) { Qt.quit(); return }
             step++
         }
@@ -8797,9 +8798,9 @@ QtObject {
                 }
                 // --spatial-audio-hide-me: Teams' Hide for me (the others
                 // side by side); --spatial-audio-layout=speaker: Speaker view.
-                if (Qt.application.arguments.indexOf("--spatial-audio-hide-me") >= 0) callWindow.hideMe = true
+                if (Qt.application.arguments.indexOf("--spatial-audio-hide-me") >= 0) needCallWindow().hideMe = true
                 const lay = (Qt.application.arguments.find(a => a.startsWith("--spatial-audio-layout=")) || "").slice(23)
-                if (lay) callWindow.layout = lay
+                if (lay) needCallWindow().layout = lay
                 // --spatial-audio-toggle=on@<step>,off@<step>: turn Spatial
                 // audio on or off mid-meeting at those 2 s steps (as its
                 // switch in Settings ▸ Devices does).
@@ -8810,20 +8811,20 @@ QtObject {
                         backend.setSetting("spatialAudio", x.split("@")[0] === "on" ? "true" : "false")
                     }
                 })
-                console.warn("SPATIAL tiles", callStep, JSON.stringify(callWindow.spatialForTest()), "speaking", backend.callSpeakingJson)
-                if (step % 10 === 0) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-spatial-call.png")))
+                console.warn("SPATIAL tiles", callStep, JSON.stringify(needCallWindow().spatialForTest()), "speaking", backend.callSpeakingJson)
+                if (step % 10 === 0) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-spatial-call.png")))
                 step++; callStep++; return
             }
             // Joining a meeting, Settings stays closed (Devices shows the
             // camera's preview).
             const joining = Qt.application.arguments.indexOf("--join-test") >= 0
-            if (step === 0) { if (!joining) { rail.current = "settings"; settingsView.pageForTest("devices") } }
+            if (step === 0) { if (!joining) { rail.current = "settings"; needSettings().pageForTest("devices") } }
             else if (step === 1) {
-                if (Qt.application.arguments.indexOf("--spatial-audio-on") >= 0) settingsView.toggleSpatialForTest(true)
-                if (Qt.application.arguments.indexOf("--spatial-audio-off") >= 0) settingsView.toggleSpatialForTest(false)
+                if (Qt.application.arguments.indexOf("--spatial-audio-on") >= 0) needSettings().toggleSpatialForTest(true)
+                if (Qt.application.arguments.indexOf("--spatial-audio-off") >= 0) needSettings().toggleSpatialForTest(false)
             }
-            else if (step === 2) { settingsView.scrollToCardForTest("audio"); console.warn("SPATIAL row", JSON.stringify(settingsView.spatialRowForTest()), "setting", JSON.stringify(backend.setting("spatialAudio"))) }
-            else if (step === 3) { if (!joining) settingsView.scrollToForTest(330) }
+            else if (step === 2) { needSettings().scrollToCardForTest("audio"); console.warn("SPATIAL row", JSON.stringify(needSettings().spatialRowForTest()), "setting", JSON.stringify(backend.setting("spatialAudio"))) }
+            else if (step === 3) { if (!joining) needSettings().scrollToForTest(330) }
             else if (step === 4) { if (!joining) shot("spatial-devices") }
             else if (step === 5 && Qt.application.arguments.indexOf("--join-test") < 0) { Qt.quit(); return }
             step++
@@ -8840,10 +8841,10 @@ QtObject {
         property int step: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("accessibility") }
-            else if (step === 1) { console.warn("TTY before", JSON.stringify(settingsView.ttyForTest()), "cards", JSON.stringify(settingsView.cardsForTest())); shot("tty-before") }
-            else if (step === 2) { if (arg.endsWith("=on")) settingsView.toggleTtyForTest(true); else if (arg.endsWith("=off")) settingsView.toggleTtyForTest(false) }
-            else if (step === 3) { console.warn("TTY after", JSON.stringify(settingsView.ttyForTest()), "cards", JSON.stringify(settingsView.cardsForTest())); shot("tty-after") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("accessibility") }
+            else if (step === 1) { console.warn("TTY before", JSON.stringify(needSettings().ttyForTest()), "cards", JSON.stringify(needSettings().cardsForTest())); shot("tty-before") }
+            else if (step === 2) { if (arg.endsWith("=on")) needSettings().toggleTtyForTest(true); else if (arg.endsWith("=off")) needSettings().toggleTtyForTest(false) }
+            else if (step === 3) { console.warn("TTY after", JSON.stringify(needSettings().ttyForTest()), "cards", JSON.stringify(needSettings().cardsForTest())); shot("tty-after") }
             else { Qt.quit(); return }
             step++
         }
@@ -8862,19 +8863,19 @@ QtObject {
         property int step: 0
         property int inCall: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-sl-" + n + ".png"))) }
-        function callShot(n) { callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-sl-" + n + ".png"))) }
+        function callShot(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-sl-" + n + ".png"))) }
         onTriggered: {
             const role = arg[0]
             if (step === 0) {
-                if (role === "off") settingsView.setPropForTest("callAccessibilitySettings", "", { accessibilityModeEnabledV2: false, signLanguageModeSelection: "SIGNER", selectedDHHInterpreters: [] })
-                else settingsView.setPropForTest("callAccessibilitySettings", "", { accessibilityModeEnabledV2: true, signLanguageModeSelection: role, showSignerIdentificationToOthers: true, selectedDHHInterpreters: arg.slice(1) })
-            } else if (step === 1) { rail.current = "settings"; settingsView.pageForTest("accessibility") }
-            else if (step === 2) { console.warn("SIGN settings", JSON.stringify(syncedProps.callAccessibilitySettings), "cards", JSON.stringify(settingsView.cardsForTest())); shot("settings") }
-            else if (step === 3 && arg.length > 1) { settingsView.pageForTest("accessibility", "interpreters"); backend.resolveNames(JSON.stringify(arg.slice(1))) }
-            else if (step === 4 && arg.length > 1) { shot("interpreters"); settingsView.pageForTest("accessibility") }
-            if (callWindow.live) {
+                if (role === "off") needSettings().setPropForTest("callAccessibilitySettings", "", { accessibilityModeEnabledV2: false, signLanguageModeSelection: "SIGNER", selectedDHHInterpreters: [] })
+                else needSettings().setPropForTest("callAccessibilitySettings", "", { accessibilityModeEnabledV2: true, signLanguageModeSelection: role, showSignerIdentificationToOthers: true, selectedDHHInterpreters: arg.slice(1) })
+            } else if (step === 1) { rail.current = "settings"; needSettings().pageForTest("accessibility") }
+            else if (step === 2) { console.warn("SIGN settings", JSON.stringify(syncedProps.callAccessibilitySettings), "cards", JSON.stringify(needSettings().cardsForTest())); shot("settings") }
+            else if (step === 3 && arg.length > 1) { needSettings().pageForTest("accessibility", "interpreters"); backend.resolveNames(JSON.stringify(arg.slice(1))) }
+            else if (step === 4 && arg.length > 1) { shot("interpreters"); needSettings().pageForTest("accessibility") }
+            if (needCallWindow().live) {
                 inCall++
-                const w = callWindow
+                const w = needCallWindow()
                 // --sign-language-admit: let in whoever waits (the other
                 // test account).
                 const lobby = JSON.parse(backend.callLobbyJson || "[]")
@@ -8909,9 +8910,9 @@ QtObject {
         property int pinnedAt: 0
         function num(n) { return parseInt((Qt.application.arguments.find(a => a.startsWith("--vi-" + n + "-at=")) || "=0").split("=")[1]) || 0 }
         onTriggered: {
-            if (!callWindow.live) { if (live > 0) console.warn("VITEST call", backend.callState); return }
+            if (!needCallWindow().live) { if (live > 0) console.warn("VITEST call", backend.callState); return }
             live++
-            const w = callWindow, secs = live * 5
+            const w = needCallWindow(), secs = live * 5
             const lobby = JSON.parse(backend.callLobbyJson || "[]")
             if (Qt.application.arguments.indexOf("--vi-admit") >= 0 && lobby.length) {
                 console.warn("VITEST admitting", JSON.stringify(lobby.map(p => p.name)))
@@ -8944,7 +8945,7 @@ QtObject {
                 else if (secs === 15) {
                     if (Qt.application.arguments.indexOf("--vi-spatial-pane") >= 0) { pane.setSpatial(!pane.spatialOn); console.warn("VITEST pane spatial toggled") }
                     console.warn("VITEST pane spatial row", JSON.stringify(pane.spatialRowForTest()))
-                    callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-vi-pane-15.png")))
+                    needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-vi-pane-15.png")))
                 }
                 else if (secs === 20) {
                     if (Qt.application.arguments.indexOf("--vi-spatial-pane") >= 0) { pane.setSpatial(!pane.spatialOn); console.warn("VITEST pane spatial toggled") }
@@ -8956,7 +8957,7 @@ QtObject {
                 if (secs >= 20 && secs <= 45) console.warn("VITEST spatial row", JSON.stringify(w.audioFlyoutSpatialForTest()))
                 if (Qt.application.arguments.indexOf("--vi-spatial-toggle") >= 0 && (secs === 25 || secs === 40)) { w.openAudioOptionsForTest(); w.toggleFlyoutSpatialForTest(); console.warn("VITEST spatial toggled", JSON.stringify(w.audioFlyoutSpatialForTest())) }
             }
-            if (Qt.application.arguments.indexOf("--vi-shots") >= 0) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-vi-" + secs + ".png")))
+            if (Qt.application.arguments.indexOf("--vi-shots") >= 0) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-vi-" + secs + ".png")))
             if (Qt.application.arguments.indexOf("--vi-announce") >= 0) {
                 if (!keys) keys = Qt.createQmlObject('import QtTest; TestCase { when: false; name: "viannounce" }', w.contentItem)
                 w.requestActivate()
@@ -8976,9 +8977,9 @@ QtObject {
         property int step: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ddv-" + n + ".png"))) }
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("privacy") }
-            else if (step === 1) { console.warn("DDV cards", JSON.stringify(settingsView.cardsForTest().filter(c => /Diagnostic|screen locks/.test(c[2])))); shot("privacy") }
-            else if (step === 2) { settingsView.pageForTest("privacy", "ddv"); backend.loadDdv() }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
+            else if (step === 1) { console.warn("DDV cards", JSON.stringify(needSettings().cardsForTest().filter(c => /Diagnostic|screen locks/.test(c[2])))); shot("privacy") }
+            else if (step === 2) { needSettings().pageForTest("privacy", "ddv"); backend.loadDdv() }
             else if (step === 3) { console.warn("DDV page", backend.ddvJson); shot("page-off"); backend.setDdvEnabled(true) }
             else if (step === 4) { shot("page-on"); backend.connectDdv(conn) }
             else if (step === 7) { backend.loadDdv(); console.warn("DDV connected", backend.ddvJson); shot("connected") }
@@ -9002,23 +9003,23 @@ QtObject {
         property int step: 0
         function opt(n) { const a = Qt.application.arguments.find(x => x.startsWith("--vm-transfer-" + n + "=")); return a ? a.slice(("--vm-transfer-" + n + "=").length).replace(/~/g, " ") : "" }
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-vmt-" + n + ".png"))) }
-        function log(tag, what, a, b) { console.warn("VMTRANSFER", tag, settingsView.vmTransferForTest(what || "state", a, b)) }
-        function toCard() { const c = settingsView.cardsForTest().find(x => x[2] === "Voicemail"); if (c) settingsView.scrollByForTest(c[0] - 120) }
+        function log(tag, what, a, b) { console.warn("VMTRANSFER", tag, needSettings().vmTransferForTest(what || "state", a, b)) }
+        function toCard() { const c = needSettings().cardsForTest().find(x => x[2] === "Voicemail"); if (c) needSettings().scrollByForTest(c[0] - 120) }
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("calls") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("calls") }
             else if (step === 2) { toCard(); log("before") }
-            else if (step === 3) { shot("before"); console.warn("VMTRANSFER rows", JSON.stringify(settingsView.cardRowsForTest("Voicemail"))) }
+            else if (step === 3) { shot("before"); console.warn("VMTRANSFER rows", JSON.stringify(needSettings().cardRowsForTest("Voicemail"))) }
             else if (step === 4) { if (opt("rule")) log("rule", "rule", opt("rule")) }
             else if (step === 5) { shot("rule"); if (opt("type")) log("type", "type", opt("type")) }
             else if (step === 7) { log("typed"); shot("typed") }
             else if (step === 8) {
                 const n = opt("pick")
-                if (n !== "") { const st = JSON.parse(settingsView.vmTransferForTest("state")); const r = st.rows.rows[parseInt(n)]; if (r) log("pick", "pick", r[3], r[3].startsWith("8:orgid:") ? r[3].slice(8) : "") }
+                if (n !== "") { const st = JSON.parse(needSettings().vmTransferForTest("state")); const r = st.rows.rows[parseInt(n)]; if (r) log("pick", "pick", r[3], r[3].startsWith("8:orgid:") ? r[3].slice(8) : "") }
                 if (Qt.application.arguments.indexOf("--vm-transfer-remove") >= 0) log("remove", "remove")
                 if (opt("raw")) log("raw", "raw", opt("raw"))
             }
             else if (step === 10) { log("after"); shot("after"); backend.loadSettings() }
-            else if (step === 13) { toCard(); log("readback"); console.warn("VMTRANSFER rows", JSON.stringify(settingsView.cardRowsForTest("Voicemail"))) }
+            else if (step === 13) { toCard(); log("readback"); console.warn("VMTRANSFER rows", JSON.stringify(needSettings().cardRowsForTest("Voicemail"))) }
             else if (step === 14) { shot("readback") }
             else if (step > 14) { Qt.quit(); return }
             step++
@@ -9040,15 +9041,15 @@ QtObject {
         readonly property var keys: ((Qt.application.arguments.find(a => a.startsWith("--voicemail-keys=")) || "").slice(17)).split(",").filter(k => k.indexOf("@") > 0).map(k => ({ keys: k.split("@")[0], at: parseInt(k.split("@")[1]) }))
         readonly property int stay: parseInt((Qt.application.arguments.find(a => a.startsWith("--voicemail-stay=")) || "--voicemail-stay=60").slice(17))
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
-        function callShot(n) { callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
+        function callShot(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
             if (step % 5 === 0) console.warn("VOICEMAIL", step, "state", backend.callState, "voicemail", backend.callVoicemail, "peer", backend.callPeer, "dtmf", backend.callCanDtmf)
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("calls") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("calls") }
             else if (step === 3) shot("vm-card")
             else if (step === 4) backend.recordVoicemailGreeting()
             if (connectedAt < 0 && backend.callState === "connected") {
                 connectedAt = step
-                console.warn("VOICEMAIL connected; bar", JSON.stringify(callWindow.ubar.bar), "more", JSON.stringify(callWindow.ubar.more.map(s => s.items.map(i => i.name))))
+                console.warn("VOICEMAIL connected; bar", JSON.stringify(needCallWindow().ubar.bar), "more", JSON.stringify(needCallWindow().ubar.more.map(s => s.items.map(i => i.name))))
             }
             if (connectedAt >= 0 && endedAt < 0) {
                 const t = step - connectedAt
@@ -9078,17 +9079,17 @@ QtObject {
         property int step: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("calls") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("calls") }
             else if (step === 1) shot("calls-top")
-            else if (step === 2) settingsView.scrollToForTest(330)
+            else if (step === 2) needSettings().scrollToForTest(330)
             else if (step === 3) shot("calls-lower")
-            else if (step === 4) settingsView.scrollForTest()
+            else if (step === 4) needSettings().scrollForTest()
             else if (step === 5) shot("calls-bottom")
-            else if (step === 6) { const d = settingsView.greetingDialogForTest(); d.oof = false; d.show("") }
+            else if (step === 6) { const d = needSettings().greetingDialogForTest(); d.oof = false; d.show("") }
             else if (step === 7) shot("greeting")
-            else if (step === 8) { settingsView.greetingDialogForTest().close(); settingsView.pageForTest("accessibility") }
+            else if (step === 8) { needSettings().greetingDialogForTest().close(); needSettings().pageForTest("accessibility") }
             else if (step === 9) { shot("accessibility"); }
-            else if (step === 10) settingsView.pageForTest("about")
+            else if (step === 10) needSettings().pageForTest("about")
             else if (step === 11) { shot("about"); console.warn("CALLS notices", backend.thirdPartyNoticesUrl()) }
             else { Qt.quit(); return }
             step++
@@ -9105,12 +9106,12 @@ QtObject {
         property string found: ""
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cqfset-" + n + ".png"))) }
         onTriggered: {
-            if (step === 0) { found = backend.setting("callQualitySurvey"); console.warn("CQFSET found", JSON.stringify(found)); rail.current = "settings"; settingsView.pageForTest("privacy") }
-            else if (step === 1) { settingsView.scrollForTest(); settingsView.scrollByForTest(-330) }
+            if (step === 0) { found = backend.setting("callQualitySurvey"); console.warn("CQFSET found", JSON.stringify(found)); rail.current = "settings"; needSettings().pageForTest("privacy") }
+            else if (step === 1) { needSettings().scrollForTest(); needSettings().scrollByForTest(-330) }
             else if (step === 2) shot("off")
-            else if (step === 3) { backend.setSetting("callQualitySurvey", "true"); settingsView.pageForTest("about") }
-            else if (step === 4) settingsView.pageForTest("privacy")
-            else if (step === 5) { settingsView.scrollForTest(); settingsView.scrollByForTest(-330) }
+            else if (step === 3) { backend.setSetting("callQualitySurvey", "true"); needSettings().pageForTest("about") }
+            else if (step === 4) needSettings().pageForTest("privacy")
+            else if (step === 5) { needSettings().scrollForTest(); needSettings().scrollByForTest(-330) }
             else if (step === 6) { shot("on"); console.warn("CQFSET on", backend.setting("callQualitySurvey")) }
             else if (step === 7) { backend.setSetting("callQualitySurvey", found === "true" ? "true" : "false"); console.warn("CQFSET put back", backend.setting("callQualitySurvey")); Qt.quit(); return }
             step++
@@ -9127,17 +9128,17 @@ QtObject {
         readonly property string test2: "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("privacy") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
             else if (step === 1) shot("privacy")
-            else if (step === 2) settingsView.pageForTest("privacy", "priority")
+            else if (step === 2) needSettings().pageForTest("privacy", "priority")
             else if (step === 3) { shot("priority-empty"); backend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: test2 })) }
             else if (step === 4) { console.warn("PRIVACY after add", backend.channelActionResult) }
             else if (step === 5) { shot("priority-one"); backend.channelAction("people-list-remove", "", "", JSON.stringify({ list: "priority", mri: test2 })) }
-            else if (step === 6) { console.warn("PRIVACY after remove", backend.channelActionResult); settingsView.pageForTest("privacy", "blocked") }
+            else if (step === 6) { console.warn("PRIVACY after remove", backend.channelActionResult); needSettings().pageForTest("privacy", "blocked") }
             else if (step === 7) shot("blocked")
-            else if (step === 8) settingsView.pageForTest("privacy")
+            else if (step === 8) needSettings().pageForTest("privacy")
             else if (step === 9) shot("privacy-top")
-            else if (step === 10) settingsView.scrollForTest()
+            else if (step === 10) needSettings().scrollForTest()
             else if (step === 11) shot("privacy-lower")
             // Optional connected experiences off: the fun picker without GIPHY.
             else if (step === 12) { backend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = chatList.chats.find(c => c.name === "OST group test"); rail.current = "chat"; backend.selectChat(c.id, c.name) }
@@ -9162,10 +9163,10 @@ QtObject {
         property int step: 0
         readonly property string want: arg.indexOf("=") > 0 ? arg.split("=")[1] : ""
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
-        function state() { const mt = settingsView.mt; return "on " + (mt.useEndToEndEncryption === true) + " allowed " + (mt.e2eeAllowedByAdmin === true) }
+        function state() { const mt = needSettings().mt; return "on " + (mt.useEndToEndEncryption === true) + " allowed " + (mt.e2eeAllowedByAdmin === true) }
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("privacy") }
-            else if (step === 1) settingsView.scrollForTest()
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
+            else if (step === 1) needSettings().scrollForTest()
             else if (step === 2) { console.warn("E2EE card", state()); shot("e2ee-card") }
             else if (step === 3) { if (want === "on" || want === "off") backend.changeSetting("mt", "useEndToEndEncryption", JSON.stringify(want === "on")); else { Qt.quit(); return } }
             else if (step === 5) backend.loadSettings()
@@ -9182,7 +9183,7 @@ QtObject {
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("accounts") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("accounts") }
             else if (step === 1) { console.warn("ACCOUNTS", backend.userName, backend.userMail, backend.orgName); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-accounts.png"))) }
             else { Qt.quit(); return }
             step++
@@ -9203,12 +9204,12 @@ QtObject {
             const props = () => JSON.parse(backend.settingsJson).props || {}
             const cal = () => { const g = props().userGraphSettings || {}; const a = g["ef56c0de-36fc-4ef8-b417-3d82ba9d073c"] || {}; return [(a.toastSettings || {}).privateMeetingCreated, (a.activityGenerationSettings || {}).privateMeetingCreated] }
             switch (step) {
-            case 0: rail.current = "settings"; settingsView.pageForTest("notifications"); break
-            case 1: { const u = props().userPersonalSettings || {}; log("chat", u.chatSettings, "posts", (u.activityGenerationSettings || {}).Visible_ChannelNewMessage_v2, "calendar", cal()); settingsView.scrollForTest(); break }
+            case 0: rail.current = "settings"; needSettings().pageForTest("notifications"); break
+            case 1: { const u = props().userPersonalSettings || {}; log("chat", u.chatSettings, "posts", (u.activityGenerationSettings || {}).Visible_ChannelNewMessage_v2, "calendar", cal()); needSettings().scrollForTest(); break }
             case 2: cap("bottom"); backend.changeSetting("prop", "userGraphSettings", JSON.stringify({ "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": { toastSettings: { privateMeetingCreated: true } } })); break
             case 4: backend.loadSettings(); break
             case 6: log("calendar after", cal()); backend.changeSetting("prop", "userGraphSettings", JSON.stringify({ "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": { toastSettings: { privateMeetingCreated: false } } })); break
-            case 8: backend.loadSettings(); settingsView.pageForTest("notifications", "status"); break
+            case 8: backend.loadSettings(); needSettings().pageForTest("notifications", "status"); break
             case 10: log("calendar restored", cal()); cap("status"); break
             case 11: Qt.quit(); return
             }
@@ -9228,7 +9229,7 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const set = unified => backend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: unified }))
             switch (step) {
-            case 0: rail.current = "settings"; settingsView.pageForTest("chats"); break
+            case 0: rail.current = "settings"; needSettings().pageForTest("chats"); break
             case 1: cap("settings"); set(false); break
             case 3: log("split", window.splitView); window.openCollab("chats"); break
             case 4: log("chat pane", chatList.pane, chatList.pillDefs.map(p => p.label), chatList.sections.map(s => s.folder.kind)); cap("chats"); break
@@ -9257,15 +9258,15 @@ QtObject {
             const log = (...a) => console.warn("APPEARANCE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const cap = (tag, w) => (w || window).contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             switch (step) {
-            case 0: before = [window.appBarNames, window.appBarAutoCollapse, window.darkCallSetting]; rail.current = "settings"; settingsView.pageForTest("appearance"); break
+            case 0: before = [window.appBarNames, window.appBarAutoCollapse, window.darkCallSetting]; rail.current = "settings"; needSettings().pageForTest("appearance"); break
             case 2: cap("settings"); break
             case 3: window.appBarNames = true; rail.current = "chat"; break
             case 4: cap("names"); window.appBarAutoCollapse = true; break
             case 5: rail.pick("calendar"); break
             case 6: log("collapsed after pick", rail.collapsed); cap("collapsed"); rail.collapsed = false; rail.current = "chat"; window.appBarAutoCollapse = false; window.appBarNames = false; break
-            case 7: window.darkCallSetting = true; log("light", !theme.dark, "callsDark", window.callsDark); preJoin.openMeetNow("", "OST appearance test"); break
-            case 10: cap("prejoin-dark", preJoin); break
-            case 11: preJoin.cancel(); window.appBarNames = before[0]; window.appBarAutoCollapse = before[1]; window.darkCallSetting = before[2]; before.push(backend.themeMode); backend.setSetting("theme", "classic"); break
+            case 7: window.darkCallSetting = true; log("light", !theme.dark, "callsDark", window.callsDark); needPreJoin().openMeetNow("", "OST appearance test"); break
+            case 10: cap("prejoin-dark", needPreJoin()); break
+            case 11: needPreJoin().cancel(); window.appBarNames = before[0]; window.appBarAutoCollapse = before[1]; window.darkCallSetting = before[2]; before.push(backend.themeMode); backend.setSetting("theme", "classic"); break
             case 13: log("classic", theme.classic, String(theme.titleBar)); cap("classic"); break
             case 14: backend.setSetting("theme", before[3]); log("restored", before); break
             case 15: Qt.quit(); return
@@ -9334,11 +9335,11 @@ QtObject {
             const log = (...a) => console.warn("REGIONAL", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const keys = ["regionalFollowOs", "appLanguage", "regionalDateFormat", "regionalTimeFormat"]
-            const card = () => settingsView.regionalForTest()
+            const card = () => needSettings().regionalForTest()
             if (!restarted) {
                 switch (step) {
-                case 0: log("in effect", theme.regional); rail.current = "settings"; settingsView.pageForTest("general"); break
-                case 2: settingsView.scrollToRegionalForTest(); break
+                case 0: log("in effect", theme.regional); rail.current = "settings"; needSettings().pageForTest("general"); break
+                case 2: needSettings().scrollToRegionalForTest(); break
                 case 3: cap("follow"); break
                 case 4: card().followOs = false; break
                 case 5: cap("off"); break
@@ -9361,14 +9362,14 @@ QtObject {
                 case 0: log("after restart", theme.regional, "now", theme.dateTime(new Date()), theme.dateMaybeYear(new Date(2025, 2, 4)), theme.time(new Date(2026, 0, 31, 16, 9))); log("chat list", chatList.chats.slice(0, 12).map(c => c.name + " | " + (c.preview || ""))); break
                 case 1: { const c = chatList.chats.find(c => /^OST TEST/.test(c.name)) || chatList.chats.find(c => c.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
                 case 3: cap("after-chat"); break
-                case 4: rail.current = "settings"; settingsView.pageForTest("general"); break
-                case 5: settingsView.scrollToRegionalForTest(); break
+                case 4: rail.current = "settings"; needSettings().pageForTest("general"); break
+                case 5: needSettings().scrollToRegionalForTest(); break
                 case 6: cap("after-settings"); break
                 case 7: rail.current = "activity"; break
                 case 8: cap("after-activity"); break
                 case 9: rail.current = "calendar"; break
                 case 11: cap("after-calendar"); break
-                case 12: rail.current = "chat"; settingsView.pageForTest("general"); rail.current = "settings"; break
+                case 12: rail.current = "chat"; needSettings().pageForTest("general"); rail.current = "settings"; break
                 case 13: cap("after-settings-top"); break
                 case 14: { const before = JSON.parse(backend.setting("regionalTest")); keys.forEach((k, i) => backend.setSetting(k, before[i])); backend.setSetting("regionalTest", ""); log("restored", keys.map(k => backend.setting(k))); break }
                 case 15: Qt.quit(); return
@@ -9394,16 +9395,16 @@ QtObject {
             const msg = () => (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).find(m => (m.text || "").indexOf("OST TEST 139") >= 0 || m.id === "1794701380280")
             const show = m => m ? { text: (m.text || "").slice(0, 60), suggest: m.suggest_translation, name: m.suggest_translation_name, translated: m.translated, from: m.translated_from } : null
             switch (step) {
-            case 0: before = ["translationTarget", "translationMode", "translationKnown"].map(k => backend.setting(k)); ["translationTarget", "translationMode", "translationKnown"].forEach(k => backend.setSetting(k, "")); rail.current = "settings"; settingsView.pageForTest("general"); break
-            case 2: settingsView.scrollToTranslationForTest(); log("settings", backend.translationSettingsJson(), "languages", JSON.parse(backend.translationLanguagesJson()).length); break
-            case 3: cap("settings"); settingsView.openTranslationTargetForTest(true); break
+            case 0: before = ["translationTarget", "translationMode", "translationKnown"].map(k => backend.setting(k)); ["translationTarget", "translationMode", "translationKnown"].forEach(k => backend.setSetting(k, "")); rail.current = "settings"; needSettings().pageForTest("general"); break
+            case 2: needSettings().scrollToTranslationForTest(); log("settings", backend.translationSettingsJson(), "languages", JSON.parse(backend.translationLanguagesJson()).length); break
+            case 3: cap("settings"); needSettings().openTranslationTargetForTest(true); break
             case 4: cap("languages"); break
-            case 5: { settingsView.openTranslationTargetForTest(false); rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
+            case 5: { needSettings().openTranslationTargetForTest(false); rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
             case 6: log("ask", show(msg())); cap("ask"); break
             case 7: conversation.neverTranslate(msg().suggest_translation); break
             case 8: log("never", backend.translationSettingsJson(), show(msg())); cap("never"); break
-            case 9: rail.current = "settings"; settingsView.pageForTest("general"); break
-            case 10: settingsView.scrollToTranslationForTest(); break
+            case 9: rail.current = "settings"; needSettings().pageForTest("general"); break
+            case 10: needSettings().scrollToTranslationForTest(); break
             case 11: log("languages", JSON.parse(backend.translationLanguagesJson()).slice(0, 3)); cap("chips"); backend.setSetting("translationKnown", ""); backend.setSetting("translationMode", "ALWAYS_TRANSLATE"); break
             case 12: rail.current = "chat"; break
             case 15: log("auto", show(msg())); cap("auto"); break
@@ -9428,14 +9429,14 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("LEAVE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
-            case 0: before = backend.setting("leaveConfirmation"); backend.setSetting("leaveConfirmation", "true"); rail.current = "settings"; settingsView.pageForTest("general"); break
-            case 1: settingsView.scrollForTest(); break
+            case 0: before = backend.setting("leaveConfirmation"); backend.setSetting("leaveConfirmation", "true"); rail.current = "settings"; needSettings().pageForTest("general"); break
+            case 1: needSettings().scrollForTest(); break
             case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-general.png"))); break
             case 3: { rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
             case 4: backend.meetNow(); break
-            case 9: log("call", backend.callState, "meeting", callWindow.meeting); callWindow.leaveAsked(); break
-            case 10: callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", backend.callState); break
-            case 11: callWindow.leave(); break
+            case 9: log("call", backend.callState, "meeting", needCallWindow().meeting); needCallWindow().leaveAsked(); break
+            case 10: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", backend.callState); break
+            case 11: needCallWindow().leave(); break
             case 13: log("after", backend.callState); backend.setSetting("leaveConfirmation", before); break
             case 14: Qt.quit(); return
             }
@@ -9458,7 +9459,7 @@ QtObject {
             switch (step) {
             case 0: before = { gs: fx.greenScreen, c: fx.greenScreenColor, b: fx.background }; fx.setGreenScreen(false); fx.setGreenScreenColor(""); window.showGreenScreenSettings(); break
             case 3: cap("devices"); break
-            case 4: fx.setBackground("blur"); fx.setGreenScreen(true); settingsView.pageForTest("devices"); break
+            case 4: fx.setBackground("blur"); fx.setGreenScreen(true); needSettings().pageForTest("devices"); break
             case 7: log("detected", fx.detectedColor); cap("green-detected"); break
             case 8: fx.setGreenScreenColor(backend.previewColorAt(0.05, 0.5)); log("picked", fx.greenScreenColor); break
             case 10: cap("green-picked"); break
@@ -9490,7 +9491,7 @@ QtObject {
         onTriggered: {
             if (left <= 0) { stop(); return }
             left--; n++
-            callWindow.reactForTest("like")
+            needCallWindow().reactForTest("like")
             console.warn("AVATAR reacted like#" + n + " " + Date.now())
         }
     },
@@ -9513,11 +9514,11 @@ QtObject {
         onTriggered: {
             // (Never a picture of your camera: only while the avatar is the
             // camera.)
-            const capPre = tag => { if (!backend.avatarCamera() || preJoin.cameraOn) { console.warn("AVATAR skipped capture", tag); return }
-                preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png"))) }
+            const capPre = tag => { if (!backend.avatarCamera() || needPreJoin().cameraOn) { console.warn("AVATAR skipped capture", tag); return }
+                needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png"))) }
             const capMain = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const capCall = tag => { if (!backend.avatarCamera()) { console.warn("AVATAR skipped capture", tag); return }
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png"))) }
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png"))) }
             const log = (...a) => console.warn("AVATAR", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
             case 0:
@@ -9527,14 +9528,14 @@ QtObject {
                 // In a call: Calendar's Meet now (a meeting of your own,
                 // nobody invited); else a pre-join that is never joined.
                 if (inCall) backend.calendarAction("meetNow", JSON.stringify({ subject: "OST avatar test" }))
-                else preJoin.openMeetNow("", "OST avatar test")
+                else needPreJoin().openMeetNow("", "OST avatar test")
                 break
             case 1:
-                if (!preJoin.visible && ++waited < 15) return
+                if (!needPreJoin().visible && ++waited < 15) return
                 waited = 0
                 // Tall enough to show the whole picker.
-                preJoin.height = 1060
-                preJoin.effectsOpen = true; preJoin.pickerTab = "avatars"
+                needPreJoin().height = 1060
+                needPreJoin().effectsOpen = true; needPreJoin().pickerTab = "avatars"
                 break
             case 2:
                 if (!avatarHost.listed && ++waited < 60) return
@@ -9548,15 +9549,15 @@ QtObject {
             case 3:
                 if (!backend.avatarDrawing() && ++waited < 90) return
                 waited = 0
-                log("drawing", backend.avatarDrawing(), "registered", avatarHost.registered, "applied", avatarHost.applied, "preview", preJoin.avatarPreview)
+                log("drawing", backend.avatarDrawing(), "registered", avatarHost.registered, "applied", avatarHost.applied, "preview", needPreJoin().avatarPreview)
                 break
             case 5: capPre("prejoin"); break
-            case 6: preJoin.effectsPaneKind = "avatars"; preJoin.effectsPaneOpen = true; break
+            case 6: needPreJoin().effectsPaneKind = "avatars"; needPreJoin().effectsPaneOpen = true; break
             case 12: capPre("prejoin-pane"); break
             case 13:
-                preJoin.effectsPaneOpen = false
-                if (inCall) { log("joining"); preJoin.joinNow(); step = 30; return }
-                preJoin.cancel()
+                needPreJoin().effectsPaneOpen = false
+                if (inCall) { log("joining"); needPreJoin().joinNow(); step = 30; return }
+                needPreJoin().cancel()
                 break
             case 14: window.openAvatarBuilder(""); break
             case 26: capMain("builder"); break
@@ -9565,15 +9566,15 @@ QtObject {
             case 30:
                 if (backend.callState !== "connected" && ++waited < 30) return
                 waited = 0
-                log("call", backend.callState, "camera", callWindow.cameraOn, "avatar camera", videoEffects.avatarCamera)
+                log("call", backend.callState, "camera", needCallWindow().cameraOn, "avatar camera", videoEffects.avatarCamera)
                 // --avatar-guest: the meeting's link for a second account
                 // (--join-test --join-url=…), and wait for it to join.
-                if (Qt.application.arguments.indexOf("--avatar-guest") >= 0) log("join url", preJoin.joinUrl)
+                if (Qt.application.arguments.indexOf("--avatar-guest") >= 0) log("join url", needPreJoin().joinUrl)
                 break
             case 31:
-                if (Qt.application.arguments.indexOf("--avatar-guest") >= 0 && callWindow.roster.length < 2 && ++waited < 120) return
+                if (Qt.application.arguments.indexOf("--avatar-guest") >= 0 && needCallWindow().roster.length < 2 && ++waited < 120) return
                 waited = 0
-                log("roster", callWindow.roster.length)
+                log("roster", needCallWindow().roster.length)
                 // Muted from here to the second Like (Teams' renderer gets no
                 // visemes while you're muted).
                 if (!backend.callMuted) backend.toggleMute()
@@ -9584,39 +9585,39 @@ QtObject {
             case 33: {
                 const many = parseInt((Qt.application.arguments.find(x => x.startsWith("--avatar-likes=")) || "--avatar-likes=0").slice(15))
                 if (many > 0) { likeLoop.left = many; likeLoop.n = 0; likeLoop.restart(); selfBurst.until = Date.now() + many * 3000 + 4000; selfBurst.restart(); waited = 0; break }
-                callWindow.reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted early like", Date.now()); break
+                needCallWindow().reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted early like", Date.now()); break
             }
             // (While the Likes run.)
             case 34:
                 if (likeLoop.running) return
                 log("drawing in call", backend.avatarDrawing()); capCall("call"); break
-            case 35: callWindow.videoOptionsForTest(); break
+            case 35: needCallWindow().videoOptionsForTest(); break
             case 36: capCall("flyout"); break
-            case 37: callWindow.videoFlyoutForTest().close(); callWindow.videoEffectsPaneForTest().tab = "avatars"; callWindow.side = "video"; break
+            case 37: needCallWindow().videoFlyoutForTest().close(); needCallWindow().videoEffectsPaneForTest().tab = "avatars"; needCallWindow().side = "video"; break
             // Like while muted (as Teams sends it with the mic off), laugh
             // with the mic on.
-            case 40: callWindow.reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like", Date.now(), "muted", backend.callMuted); break
-            case 42: callWindow.reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like again", Date.now()); break
+            case 40: needCallWindow().reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like", Date.now(), "muted", backend.callMuted); break
+            case 42: needCallWindow().reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like again", Date.now()); break
             case 43: if (backend.callMuted) backend.toggleMute(); break
             case 44: capCall("pane"); break
-            case 45: callWindow.reactForTest("laugh"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted laugh", Date.now(), "muted", backend.callMuted); break
+            case 45: needCallWindow().reactForTest("laugh"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted laugh", Date.now(), "muted", backend.callMuted); break
             // Your hand up for 6 s: the app raises the avatar's hand.
-            case 46: if (!callWindow.handRaised) backend.toggleHand(); log("hand raised", Date.now()); selfBurst.until = Date.now() + 6000; selfBurst.restart(); break
+            case 46: if (!needCallWindow().handRaised) backend.toggleHand(); log("hand raised", Date.now()); selfBurst.until = Date.now() + 6000; selfBurst.restart(); break
             case 47: capCall("reaction"); break
             // The guest leaving with the pane open: the pane after 2, 4, 8
             // and 16 s.
             case 48:
-                if (Qt.application.arguments.indexOf("--avatar-guest") >= 0 && callWindow.roster.length > 1 && ++waited < 60) return
-                waited = 0; log("alone again", callWindow.roster.length); paneAt = step
+                if (Qt.application.arguments.indexOf("--avatar-guest") >= 0 && needCallWindow().roster.length > 1 && ++waited < 60) return
+                waited = 0; log("alone again", needCallWindow().roster.length); paneAt = step
                 break
             case 49: case 50: case 52: case 56: {
-                if (step === 49 && callWindow.handRaised) backend.toggleHand()
+                if (step === 49 && needCallWindow().handRaised) backend.toggleHand()
                 capCall("pane-left-" + (step - paneAt) * 2)
-                const pg = callWindow.videoEffectsPaneForTest().avatarPanelForTest().pageForTest()
+                const pg = needCallWindow().videoEffectsPaneForTest().avatarPanelForTest().pageForTest()
                 if (pg) pg.stateForTest(r => log("pane page", step - paneAt, r))
                 break
             }
-            case 57: callWindow.side = ""; break
+            case 57: needCallWindow().side = ""; break
             case 58: log("hanging up"); backend.hangUp(); break
             case 61: log("call state", backend.callState); videoEffects.setAvatarCamera(false); log("done"); Qt.quit(); return
             }
@@ -9634,24 +9635,24 @@ QtObject {
         property int step: 0
         property string before: ""
         onTriggered: {
-            const cap = tag => preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const cap = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("VFILTER", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const fx = videoEffects
             const pick = name => (fx.filters.filters || []).find(f => f.name === name)
             switch (step) {
-            case 0: before = fx.filter; fx.setFilter(""); fx.setBackground("none"); preJoin.openMeetNow("", "OST filters test"); break
-            case 1: preJoin.cameraOn = true; preJoin.effectsOpen = true; fx.load(); break
+            case 0: before = fx.filter; fx.setFilter(""); fx.setBackground("none"); needPreJoin().openMeetNow("", "OST filters test"); break
+            case 1: needPreJoin().cameraOn = true; needPreJoin().effectsOpen = true; fx.load(); break
             case 3: log("filters", (fx.filters.filters || []).length, fx.filters.url, fx.quickFilters.map(f => f.name)); cap("none"); break
             case 4: fx.setFilter(pick("Sweet").id); break
             case 9: videoFilterHost.probe(3); break
             case 12: log("host ready", videoFilterHost.ready); cap("sweet"); break
             case 13: fx.setFilter(pick("Crystal").id); break
             case 17: log("host ready", videoFilterHost.ready); cap("crystal"); break
-            case 18: preJoin.effectsPaneOpen = true; break
+            case 18: needPreJoin().effectsPaneOpen = true; break
             case 19: cap("pane"); break
-            case 20: preJoin.effectsPaneOpen = false; fx.setFilter(""); break
+            case 20: needPreJoin().effectsPaneOpen = false; fx.setFilter(""); break
             case 21: cap("nofilter"); break
-            case 22: preJoin.cameraOn = false; preJoin.cancel(); fx.setFilter(before); break
+            case 22: needPreJoin().cameraOn = false; needPreJoin().cancel(); fx.setFilter(before); break
             case 23: log("done"); Qt.quit(); return
             }
             step++
@@ -9686,17 +9687,17 @@ QtObject {
             return { grain: Math.round(sd * 100) / 100, change: Math.round(change * 100) / 100 }
         }
         onTriggered: {
-            const cap = tag => preJoin.contentItem.grabToImage(r => r.saveToFile("/tmp/t357-denoise-" + tag + ".png"))
+            const cap = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/t357-denoise-" + tag + ".png"))
             const log = (...a) => console.warn("DENOISE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step++) {
-            case 0: before = { d: videoEffects.denoising, cam: backend.setting("cameraDevice") }; log("before", before); backend.setCameraDevice(cam); preJoin.openMeetNow("", "OST denoise test"); break
-            case 1: preJoin.cameraOn = true; videoEffects.setDenoising(true); break
+            case 0: before = { d: videoEffects.denoising, cam: backend.setting("cameraDevice") }; log("before", before); backend.setCameraDevice(cam); needPreJoin().openMeetNow("", "OST denoise test"); break
+            case 1: needPreJoin().cameraOn = true; videoEffects.setDenoising(true); break
             case 6: cap("on1"); samples = grid(); break
             case 7: cap("on2"); log("on", backend.setting("videoDenoising"), stats(samples, grid())); break
             case 8: videoEffects.setDenoising(false); break
             case 12: cap("off1"); samples = grid(); break
             case 13: cap("off2"); log("off", backend.setting("videoDenoising"), stats(samples, grid())); break
-            case 14: preJoin.cameraOn = false; preJoin.cancel(); break
+            case 14: needPreJoin().cameraOn = false; needPreJoin().cancel(); break
             case 15: backend.setSetting("videoDenoising", before.d ? "true" : "false"); backend.setCameraDevice(before.cam || ""); log("restored", backend.setting("videoDenoising"), backend.setting("cameraDevice")); break
             case 16: Qt.quit(); break
             }
@@ -9721,8 +9722,8 @@ QtObject {
         property int holdSteps: 0
         property var before: null
         onTriggered: {
-            const capPre = tag => preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const capCall = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const capPre = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("VFX", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const fx = videoEffects
             const pic = () => fx.catalog.find(e => !e.animated)
@@ -9732,8 +9733,8 @@ QtObject {
             // catalog picture behind you (to watch from another client).
             const hold = Qt.application.arguments.indexOf("--video-effects-hold") >= 0
             switch (step) {
-            case 0: before = { b: fx.background, k: fx.blurKind, br: fx.brightness, sf: fx.softFocus, m: fx.mirror }; log("before", before); fx.setBackground("none"); fx.setBrightness(false); fx.setSoftFocus(false); preJoin.openMeetNow("", "OST effects test"); break
-            case 1: preJoin.cameraOn = true; preJoin.effectsOpen = true; fx.load(); break
+            case 0: before = { b: fx.background, k: fx.blurKind, br: fx.brightness, sf: fx.softFocus, m: fx.mirror }; log("before", before); fx.setBackground("none"); fx.setBrightness(false); fx.setSoftFocus(false); needPreJoin().openMeetNow("", "OST effects test"); break
+            case 1: needPreJoin().cameraOn = true; needPreJoin().effectsOpen = true; fx.load(); break
             case 3: log("catalog", fx.catalog.length, fx.catalog.slice(0, 2)); capPre("none"); break
             case 4: fx.setBackground("blur"); break
             case 6: capPre("blur"); break
@@ -9748,30 +9749,30 @@ QtObject {
             case 23: capPre("brightness"); break
             case 24: fx.setBrightness(false); fx.setSoftFocus(true); break
             case 26: capPre("softfocus"); break
-            case 27: fx.setSoftFocus(false); fx.setBackground("blur"); preJoin.effectsPaneOpen = true; break
+            case 27: fx.setSoftFocus(false); fx.setBackground("blur"); needPreJoin().effectsPaneOpen = true; break
             case 29: capPre("pane"); break
-            case 30: preJoin.effectsPaneOpen = false; preJoin.cameraOn = false; break
+            case 30: needPreJoin().effectsPaneOpen = false; needPreJoin().cameraOn = false; break
             case 31: capPre("cameraoff"); break
-            case 32: preJoin.cancel(); if (!inCall) step = 61; break
+            case 32: needPreJoin().cancel(); if (!inCall) step = 61; break
             case 33: { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
             case 34: backend.meetNow(); break
-            case 40: log("call", backend.callState); if (!callWindow.cameraOn) callWindow.runControl("VideoButton"); break
-            case 43: callWindow.videoOptionsForTest(); break
+            case 40: log("call", backend.callState); if (!needCallWindow().cameraOn) needCallWindow().runControl("VideoButton"); break
+            case 43: needCallWindow().videoOptionsForTest(); break
             case 45: capCall("flyout"); break
-            case 46: callWindow.videoFlyoutForTest().close(); callWindow.side = "video"; break
+            case 46: needCallWindow().videoFlyoutForTest().close(); needCallWindow().side = "video"; break
             case 48: capCall("callpane"); break
-            case 49: callWindow.videoEffectsPaneForTest().tab = "settings"; break
+            case 49: needCallWindow().videoEffectsPaneForTest().tab = "settings"; break
             case 50: capCall("settings"); break
-            case 51: { const pane = callWindow.videoEffectsPaneForTest(); pane.tab = "effects"; pane.addForTest("/tmp/ost-bg-test.jpg", m => log("add", m, fx.background)) } break
+            case 51: { const pane = needCallWindow().videoEffectsPaneForTest(); pane.tab = "effects"; pane.addForTest("/tmp/ost-bg-test.jpg", m => log("add", m, fx.background)) } break
             case 52: capCall("added"); break
-            case 53: callWindow.videoOptionsForTest(); break
+            case 53: needCallWindow().videoOptionsForTest(); break
             case 54: capCall("uploadflyout"); break
-            case 55: callWindow.videoFlyoutForTest().close(); callWindow.videoEffectsPaneForTest().addForTest("/tmp/ost-bg-small.png", m => log("upload too small", m)); break
+            case 55: needCallWindow().videoFlyoutForTest().close(); needCallWindow().videoEffectsPaneForTest().addForTest("/tmp/ost-bg-small.png", m => log("upload too small", m)); break
             case 56: capCall("toosmall"); break
-            case 57: callWindow.videoEffectsPaneForTest().showAll = true; break
+            case 57: needCallWindow().videoEffectsPaneForTest().showAll = true; break
             case 58: capCall("showall"); break
-            case 59: { const u = fx.uploads[fx.uploads.length - 1]; log("uploads", fx.uploads.length); callWindow.videoEffectsPaneForTest().notice = fx.removeUpload(u.id) } break
-            case 60: capCall("removed"); log("after remove", fx.uploads.length, fx.background); if (hold) { callWindow.side = ""; fx.setBackground(pic().id); log("holding with", pic().name) } break
+            case 59: { const u = fx.uploads[fx.uploads.length - 1]; log("uploads", fx.uploads.length); needCallWindow().videoEffectsPaneForTest().notice = fx.removeUpload(u.id) } break
+            case 60: capCall("removed"); log("after remove", fx.uploads.length, fx.background); if (hold) { needCallWindow().side = ""; fx.setBackground(pic().id); log("holding with", pic().name) } break
             case 61: if (hold && holdSteps++ < 60) return; if (inCall) backend.hangUp(); break
             case 62: fx.setBlur(before.k); fx.setBackground(before.b); fx.setBrightness(before.br); fx.setSoftFocus(before.sf); fx.setMirror(before.m); break
             case 64: log("after", backend.callState, { b: fx.background, k: fx.blurKind }); Qt.quit(); return
@@ -9792,7 +9793,7 @@ QtObject {
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-header.png")))
             else if (step === 2) { if (Qt.application.arguments.indexOf("--meet-join") >= 0) backend.joinGroupCall(); else backend.meetNow() }
             else if (step === 6) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-incall.png")))
-            else if (step === 8) { console.warn("MEETNOW state", backend.callState, "meeting", backend.callMeeting, "thread", backend.callThreadId, "roster", backend.callRosterJson); callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetnow.png"))) }
+            else if (step === 8) { console.warn("MEETNOW state", backend.callState, "meeting", backend.callMeeting, "thread", backend.callThreadId, "roster", backend.callRosterJson); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetnow.png"))) }
             else if (step === 7 && Qt.application.arguments.indexOf("--meet-unmute") >= 0 && backend.callMuted) backend.toggleMute()
             else if (step >= 9 && step <= 21) console.warn("MEETNOW media muted", backend.callMuted, "camera", backend.callCameraOn, "sharing", backend.callSharing)
             else if (step === 22) backend.hangUp()
@@ -9815,10 +9816,10 @@ QtObject {
         // --group-call-stay=<s>: stay that much longer before hanging up.
         readonly property int stay: Math.round(Number((Qt.application.arguments.find(a => a.startsWith("--group-call-stay=")) || "=0").split("=")[1]) / 2.5)
         onTriggered: {
-            const shot = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-gc-" + n + ".png")))
-            const log = t => console.warn("GCNMC", t, callWindow.width, backend.callState, "scheduled", callWindow.scheduled, "adhoc", callWindow.adhocMeeting,
-                                          "organizer", callWindow.organizer, "role", callWindow.myRole, JSON.stringify(callWindow.ubar))
-            const setNmc = on => { backend.setSetting("newMeetingControls", on ? "true" : "false"); callWindow.newControls = on }
+            const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-gc-" + n + ".png")))
+            const log = t => console.warn("GCNMC", t, needCallWindow().width, backend.callState, "scheduled", needCallWindow().scheduled, "adhoc", needCallWindow().adhocMeeting,
+                                          "organizer", needCallWindow().organizer, "role", needCallWindow().myRole, JSON.stringify(needCallWindow().ubar))
+            const setNmc = on => { backend.setSetting("newMeetingControls", on ? "true" : "false"); needCallWindow().newControls = on }
             const answer = Qt.application.arguments.indexOf("--group-call-answer") >= 0
             if (step === 0) { const c = chatList.chats.find(c => c.name === chat); backend.selectChat(c.id, c.name) }
             else if (step === 1) {
@@ -9831,19 +9832,19 @@ QtObject {
                 else backend.joinGroupCall()
             }
             else if (step === 4 && !backend.callMuted) backend.toggleMute()
-            else if (step === 8) { was = backend.setting("newMeetingControls"); setNmc(false); callWindow.side = ""; callWindow.width = 1280 }
+            else if (step === 8) { was = backend.setting("newMeetingControls"); setNmc(false); needCallWindow().side = ""; needCallWindow().width = 1280 }
             else if (step === 9) { log("off-1280"); shot("off-1280") }
-            else if (step === 10) callWindow.width = 856
+            else if (step === 10) needCallWindow().width = 856
             else if (step === 11) { log("off-856"); shot("off-856") }
-            else if (step === 12) { setNmc(true); callWindow.width = 1280 }
+            else if (step === 12) { setNmc(true); needCallWindow().width = 1280 }
             else if (step === 13) { log("on-1280"); shot("on-1280") }
-            else if (step === 14) callWindow.newMoreForTest()
+            else if (step === 14) needCallWindow().newMoreForTest()
             else if (step === 15) {
                 shot("on-more")
-                console.warn("GCNMC grid", JSON.stringify(callWindow.newGridItems.map(e => e.label)), "list",
-                             JSON.stringify(callWindow.newListItems.map(e => (e.label || "|") + (e.submenu ? " [" + e.submenu.map(s => s.label || "|").join(", ") + "]" : ""))))
+                console.warn("GCNMC grid", JSON.stringify(needCallWindow().newGridItems.map(e => e.label)), "list",
+                             JSON.stringify(needCallWindow().newListItems.map(e => (e.label || "|") + (e.submenu ? " [" + e.submenu.map(s => s.label || "|").join(", ") + "]" : ""))))
             }
-            else if (step === 16) { callWindow.closeMenusForTest(); setNmc(was === "true") }
+            else if (step === 16) { needCallWindow().closeMenusForTest(); setNmc(was === "true") }
             else if (step === 17 + stay) { console.warn("GCNMC leaving", backend.callState); backend.hangUp() }
             else if (step === 20 + stay) { console.warn("GCNMC after", backend.callState); Qt.quit() }
             else if (step > 17 && step < 17 + stay && step % 8 === 0) console.warn("GCNMC staying", backend.callState, "roster", backend.callRosterJson.length)
@@ -9863,7 +9864,7 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const f = (oneDrive.driveData.items || []).find(i => i.name === "ost-open-test.docx")
-            if (step === 0) { before = backend.setting("fileOpenIn"); console.warn("OPENFILE app", JSON.stringify(backend.officeAppName()), "setting", JSON.stringify(before)); rail.current = "settings"; settingsView.pageForTest("files") }
+            if (step === 0) { before = backend.setting("fileOpenIn"); console.warn("OPENFILE app", JSON.stringify(backend.officeAppName()), "setting", JSON.stringify(before)); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("settings")
             else if (step === 2) { backend.setSetting("fileOpenIn", "desktop"); rail.current = "onedrive"; oneDrive.open("myfiles") }
             else if (step === 4) { console.warn("OPENFILE item", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
@@ -10416,7 +10417,7 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (tag, x) => console.warn("FILESLINKS", tag, JSON.stringify(x))
-            if (step === 0) { askBefore = backend.setting("askDownloadLocation"); browserBefore = backend.setting("linkBrowser"); log("browsers", JSON.parse(backend.webBrowsers())); rail.current = "settings"; settingsView.pageForTest("files") }
+            if (step === 0) { askBefore = backend.setting("askDownloadLocation"); browserBefore = backend.setting("linkBrowser"); log("browsers", JSON.parse(backend.webBrowsers())); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("page")
             else if (step === 2) { backend.setSetting("linkBrowser", "edge"); backend.openExternal("https://example.com/ost-link-test") }
             else if (step === 3) { backend.setSetting("askDownloadLocation", "true"); rail.current = "onedrive"; oneDrive.open("myfiles") }
@@ -11035,7 +11036,7 @@ QtObject {
             const pic = () => v.pictureDialogForTest()
             const picture = arg("--tfl-picture")
             const card = () => JSON.parse(backend.profileCardJson || "{}")
-            const syncs = () => JSON.parse(settingsView.syncedContactsForTest())
+            const syncs = () => JSON.parse(needSettings().syncedContactsForTest())
             switch (step) {
             case 0: rail.openApp("people"); break
             case 1: if (!ready() && ++wait < 60) return; wait = 0; v.view = "all"; log("list", v.stateForTest()); log("menu", v.profileMenuForTest()); cap("list"); break
@@ -11061,17 +11062,17 @@ QtObject {
             case 32: if (card().loading && ++wait < 20) return; wait = 0; log("work-card", card()); log("work-card-view", { availability: profileCard.availability, workUser: profileCard.workUser, unknown: profileCard.presenceUnknown, more: profileCard.moreItemsForTest() }); cap("work-card"); break
             case 33: profileCard.close(); step = 40; return
             // Settings ▸ People ▸ Synced contacts.
-            case 41: rail.current = "settings"; settingsView.pageForTest("people"); break
-            case 42: cap("people-settings"); settingsView.subPage = "tflSync"; break
+            case 41: rail.current = "settings"; needSettings().pageForTest("people"); break
+            case 42: cap("people-settings"); needSettings().subPage = "tflSync"; break
             case 43: log("syncs", syncs()); cap("synced"); break
-            case 44: { const a = syncs().find(x => x.synced); if (!Qt.application.arguments.includes("--tfl-sync-live") || !a) { step = 50; return } log("remove", a); settingsView.contactSync(a, false); window.tflSync = a; break }
+            case 44: { const a = syncs().find(x => x.synced); if (!Qt.application.arguments.includes("--tfl-sync-live") || !a) { step = 50; return } log("remove", a); needSettings().contactSync(a, false); window.tflSync = a; break }
             case 45: if (++wait < 3) return; wait = 0; backend.loadSettings(); break
-            case 46: if (++wait < 3) return; wait = 0; log("after-remove", syncs()); cap("sync-removed"); settingsView.contactSync(window.tflSync, true); break
+            case 46: if (++wait < 3) return; wait = 0; log("after-remove", syncs()); cap("sync-removed"); needSettings().contactSync(window.tflSync, true); break
             case 47: if (++wait < 3) return; wait = 0; backend.loadSettings(); break
             case 48: if (++wait < 3) return; wait = 0; log("after-sync", syncs()); cap("sync-restored"); step = 50; return
-            case 51: settingsView.openContactSyncQrForTest(); break
-            case 52: if (!settingsView.contactSyncQrForTest().link && !settingsView.contactSyncQrForTest().error && ++wait < 10) return; wait = 0; log("qr", settingsView.contactSyncQrForTest()); cap("qr"); break
-            case 53: settingsView.closeContactSyncQrForTest(); log("done", {}); running = false; return
+            case 51: needSettings().openContactSyncQrForTest(); break
+            case 52: if (!needSettings().contactSyncQrForTest().link && !needSettings().contactSyncQrForTest().error && ++wait < 10) return; wait = 0; log("qr", needSettings().contactSyncQrForTest()); cap("qr"); break
+            case 53: needSettings().closeContactSyncQrForTest(); log("done", {}); running = false; return
             default: break
             }
             step++
@@ -11815,7 +11816,7 @@ QtObject {
                 if (tick === 0) { rail.current = "chat"; chatList.openCopilot() }
                 else if (tick === 9) { const v = copilotView.item; console.warn("EMBED copilot", JSON.stringify({ events: v ? v.hostEvents : null })); cap(item); next() }
             } else if (item === "settings") {
-                if (tick === 0) { rail.current = "settings"; settingsView.pageForTest("files") }
+                if (tick === 0) { rail.current = "settings"; needSettings().pageForTest("files") }
                 else if (tick === 1) { cap(item); next() }
             } else if (item === "office") {
                 const f = (oneDrive.driveData.items || []).find(i => i.name === "ost-open-test.docx")
@@ -11837,21 +11838,21 @@ QtObject {
                 else if (tick === 3) {
                     const m = newest(); const h = conversation.messageHostForTest()
                     console.warn("EMBED", item, "message", !!m, m && item === "ir" ? JSON.stringify({ cards: (m.cards || []).length, reader: (m.reader_html || "").slice(0, 400) }) : "")
-                    if (m && item === "sto") h.shareToOutlookForTest.start(m)
+                    if (m && item === "sto") h.shareToOutlookNow().start(m)
                     else if (m) h.openImmersiveReader(m)
                 } else if (tick === 9) {
                     const h = conversation.messageHostForTest()
                     if (item === "sto") {
-                        const d = h.shareToOutlookForTest.dialog
-                        console.warn("EMBED sto", JSON.stringify({ request: h.shareToOutlookForTest.lastRequest, events: h.shareToOutlookForTest.events, dialog: d ? JSON.parse(d.stateForTest()).events : null }))
-                    } else console.warn("EMBED ir", h.immersiveReaderForTest.stateForTest())
+                        const d = h.shareToOutlookNow().dialog
+                        console.warn("EMBED sto", JSON.stringify({ request: h.shareToOutlookNow().lastRequest, events: h.shareToOutlookNow().events, dialog: d ? JSON.parse(d.stateForTest()).events : null }))
+                    } else console.warn("EMBED ir", h.immersiveReaderNow().stateForTest())
                     cap(item)
                 } else if (tick === 10) {
                     const h = conversation.messageHostForTest()
-                    if (item === "sto") h.shareToOutlookForTest.close(); else h.immersiveReaderForTest.close()
+                    if (item === "sto") h.shareToOutlookNow().close(); else h.immersiveReaderNow().close()
                 } else if (tick === 12) {
                     const h = conversation.messageHostForTest()
-                    console.warn("EMBED", item, "closed", item === "sto" ? JSON.stringify(h.shareToOutlookForTest.events) : h.immersiveReaderForTest.opened)
+                    console.warn("EMBED", item, "closed", item === "sto" ? JSON.stringify(h.shareToOutlookNow().events) : h.immersiveReaderNow().opened)
                     next()
                 }
             } else next()
@@ -12299,24 +12300,24 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("PREJOINAUDIO", ...a)
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin-audio-" + tag + ".png")))
-            const t = preJoin.audioTestForTest()
-            if (step === 0) preJoin.openMeetNow("", "OST TEST 356 audio")
-            else if (step === 1) { log("rows", preJoin.mic, "|", preJoin.speaker); shot(preJoin, "prejoin") }
+            const t = needPreJoin().audioTestForTest()
+            if (step === 0) needPreJoin().openMeetNow("", "OST TEST 356 audio")
+            else if (step === 1) { log("rows", needPreJoin().mic, "|", needPreJoin().speaker); shot(needPreJoin(), "prejoin") }
             // (A capture is taken a frame later: each closes the step after.)
-            else if (step === 2) preJoin.deviceFlyoutForTest("mic")
-            else if (step === 3) shot(preJoin, "mic-flyout")
-            else if (step === 4) preJoin.deviceFlyoutForTest("speaker")
-            else if (step === 5) shot(preJoin, "speaker-flyout")
-            else if (step === 6) preJoin.deviceFlyoutForTest("camera")
-            else if (step === 7) shot(preJoin, "camera-flyout")
-            else if (step === 8) { preJoin.deviceFlyoutForTest(""); t.start() }
-            else if (step === 10) { log("speaker step", t.page, backend.audioTestJson, t.speakerLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(preJoin, "speaker") }
+            else if (step === 2) needPreJoin().deviceFlyoutForTest("mic")
+            else if (step === 3) shot(needPreJoin(), "mic-flyout")
+            else if (step === 4) needPreJoin().deviceFlyoutForTest("speaker")
+            else if (step === 5) shot(needPreJoin(), "speaker-flyout")
+            else if (step === 6) needPreJoin().deviceFlyoutForTest("camera")
+            else if (step === 7) shot(needPreJoin(), "camera-flyout")
+            else if (step === 8) { needPreJoin().deviceFlyoutForTest(""); t.start() }
+            else if (step === 10) { log("speaker step", t.page, backend.audioTestJson, t.speakerLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(needPreJoin(), "speaker") }
             else if (step === 11) t.proceedButton.run()
-            else if (step === 14) { log("mic step", t.page, backend.audioTestJson, t.micLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(preJoin, "mic") }
+            else if (step === 14) { log("mic step", t.page, backend.audioTestJson, t.micLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(needPreJoin(), "mic") }
             else if (step === 16) t.proceedButton.run()
-            else if (step === 17) { log("summary", t.page, t.allGood, backend.audioTestJson); shot(preJoin, "summary") }
+            else if (step === 17) { log("summary", t.page, t.allGood, backend.audioTestJson); shot(needPreJoin(), "summary") }
             else if (step === 18) { t.proceedButton.run(); log("closed", t.visible, backend.audioTestJson) }
-            else if (step === 19) { preJoin.cancel(); Qt.quit() }
+            else if (step === 19) { needPreJoin().cancel(); Qt.quit() }
             step++
         }
     },
@@ -12344,44 +12345,44 @@ QtObject {
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetnow-" + round + "-" + tag + ".png")))
             if (tabWait && round === 1 && step === 16 && waited >= 0) {
                 if (waited === 0) log("invite url", backend.callInviteUrl)
-                if (callWindow.others.length === 0 && waited < 150) { waited++; return }
-                const p = callWindow.others[0]
+                if (needCallWindow().others.length === 0 && waited < 150) { waited++; return }
+                const p = needCallWindow().others[0]
                 log("someone joined", p ? p.name : "nobody")
                 waited = -1
-                if (p) callWindow.startPrivateChat([{ id: p.id, name: p.name }])
+                if (p) needCallWindow().startPrivateChat([{ id: p.id, name: p.name }])
                 step = 100
                 return
             }
-            if (step === 103) { log("private tabs", JSON.stringify(callWindow.privateTabs.map(t => t.title)), "tab", callWindow.chatTab, "messages", callWindow.privatePaneForTest.messages.length, "tabsAllowed", callWindow.chatTabsAllowed); shot(callWindow, "private-tab") }
-            else if (step === 104 && callWindow.privateTab) backend.sendChatWindowMessage(callWindow.privateTab.threadId, "OST TEST 356 private tab", "[]", "")
-            else if (step === 107) { log("after send", callWindow.privatePaneForTest.messages.length); shot(callWindow, "private-sent"); callWindow.privatePaneForTest.paneActionForTest("options") }
-            else if (step === 108) shot(callWindow, "private-options")
-            else if (step === 109) { callWindow.privatePaneForTest.paneActionForTest("options"); callWindow.chatTab = "everyone"; step = 16; return }
+            if (step === 103) { log("private tabs", JSON.stringify(needCallWindow().privateTabs.map(t => t.title)), "tab", needCallWindow().chatTab, "messages", needCallWindow().privatePaneForTest.messages.length, "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "private-tab") }
+            else if (step === 104 && needCallWindow().privateTab) backend.sendChatWindowMessage(needCallWindow().privateTab.threadId, "OST TEST 356 private tab", "[]", "")
+            else if (step === 107) { log("after send", needCallWindow().privatePaneForTest.messages.length); shot(needCallWindow(), "private-sent"); needCallWindow().privatePaneForTest.paneActionForTest("options") }
+            else if (step === 108) shot(needCallWindow(), "private-options")
+            else if (step === 109) { needCallWindow().privatePaneForTest.paneActionForTest("options"); needCallWindow().chatTab = "everyone"; step = 16; return }
             if (step >= 100) { step++; return }
             if (step === 0) {
                 controlsBefore = backend.setting("newMeetingControls")
-                backend.setSetting("newMeetingControls", "true"); callWindow.newControls = true
+                backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                 backend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 356 meet now " + round, start: true }))
             }
-            else if (step === 3) log("prejoin", preJoin.visible, "meetNow", preJoin.meetNow, "url", preJoin.joinUrl !== "", "phone", JSON.stringify(preJoin.phoneState))
-            else if (step === 4) { shot(preJoin, "prejoin"); preJoin.audio = "phone"; }
-            else if (step === 5) { shot(preJoin, "prejoin-phone"); preJoin.audio = "computer"; preJoin.micOn = false; preJoin.cameraOn = false }
-            else if (step === 6) preJoin.joinNow()
-            else if (step === 10) log("joined", backend.callState, "adhoc", callWindow.adhoc, "meetNow", callWindow.meetNow, "organizer", callWindow.organizer, "side", JSON.stringify(callWindow.side), "invite", callWindow.inviteDialogForTest().visible, "thread", backend.callThreadId.slice(0, 30))
-            else if (step === 11) shot(callWindow, "landing")
-            else if (step === 12) { callWindow.inviteDialogForTest().close(); callWindow.runControl("ChatButton") }
-            else if (step === 15) { log("chat", callWindow.side, "shows meeting chat", backend.currentChatId === backend.callThreadId, "title", callWindow.chatPane.paneTitle, "actions", JSON.stringify(callWindow.chatPane.paneActions.map(a => a.key)), "tabsAllowed", callWindow.chatTabsAllowed); shot(callWindow, "chat") }
-            else if (step === 16) { callWindow.chatPane.paneActionForTest("options"); Qt.callLater(() => shot(callWindow, "chat-options")) }
-            else if (step === 17) { const o = callWindow.chatOptionsForTest(); log("options", o.visible, o.opened, o.width, o.height, o.x, o.y, o.parent); shot(callWindow, "chat-options2"); callWindow.chatPane.paneActionForTest("options"); callWindow.chatPane.paneActionForTest("tab"); Qt.callLater(() => shot(callWindow, "chat-picker")) }
-            else if (step === 18) { callWindow.chatPane.paneActionForTest("tab"); callWindow.newMoreForTest() }
-            else if (step === 19) { log("grid", JSON.stringify(callWindow.newGridItems.map(e => e.label))); shot(callWindow, "more") }
+            else if (step === 3) log("prejoin", needPreJoin().visible, "meetNow", needPreJoin().meetNow, "url", needPreJoin().joinUrl !== "", "phone", JSON.stringify(needPreJoin().phoneState))
+            else if (step === 4) { shot(needPreJoin(), "prejoin"); needPreJoin().audio = "phone"; }
+            else if (step === 5) { shot(needPreJoin(), "prejoin-phone"); needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false }
+            else if (step === 6) needPreJoin().joinNow()
+            else if (step === 10) log("joined", backend.callState, "adhoc", needCallWindow().adhoc, "meetNow", needCallWindow().meetNow, "organizer", needCallWindow().organizer, "side", JSON.stringify(needCallWindow().side), "invite", needCallWindow().inviteDialogForTest().visible, "thread", backend.callThreadId.slice(0, 30))
+            else if (step === 11) shot(needCallWindow(), "landing")
+            else if (step === 12) { needCallWindow().inviteDialogForTest().close(); needCallWindow().runControl("ChatButton") }
+            else if (step === 15) { log("chat", needCallWindow().side, "shows meeting chat", backend.currentChatId === backend.callThreadId, "title", needCallWindow().chatPane.paneTitle, "actions", JSON.stringify(needCallWindow().chatPane.paneActions.map(a => a.key)), "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "chat") }
+            else if (step === 16) { needCallWindow().chatPane.paneActionForTest("options"); Qt.callLater(() => shot(needCallWindow(), "chat-options")) }
+            else if (step === 17) { const o = needCallWindow().chatOptionsForTest(); log("options", o.visible, o.opened, o.width, o.height, o.x, o.y, o.parent); shot(needCallWindow(), "chat-options2"); needCallWindow().chatPane.paneActionForTest("options"); needCallWindow().chatPane.paneActionForTest("tab"); Qt.callLater(() => shot(needCallWindow(), "chat-picker")) }
+            else if (step === 18) { needCallWindow().chatPane.paneActionForTest("tab"); needCallWindow().newMoreForTest() }
+            else if (step === 19) { log("grid", JSON.stringify(needCallWindow().newGridItems.map(e => e.label))); shot(needCallWindow(), "more") }
             // Pin Facilitator and Interpreter to the bar, then reset.
-            else if (step === 20) { callWindow.newMoreForTest().close(); callWindow.arrange("pin", "FacilitatorButton"); callWindow.arrange("pin", "AiInterpretationButtonForAll") }
-            else if (step === 21) { log("pinned bar", JSON.stringify(callWindow.ubar.bar), "rendered", !!callWindow.barItem("FacilitatorButton") && callWindow.barItem("FacilitatorButton") !== callWindow.barItem("MoreButton"), !!callWindow.barItem("AiInterpretationButtonForAll") && callWindow.barItem("AiInterpretationButtonForAll") !== callWindow.barItem("MoreButton")); shot(callWindow, "pinned"); callWindow.openFacilitatorMenu(null) }
-            else if (step === 22) { shot(callWindow, "pinned-menu") }
-            else if (step === 23) { callWindow.openFacilitatorMenu(null); callWindow.arrange("reset", ""); backend.hangUp() }
+            else if (step === 20) { needCallWindow().newMoreForTest().close(); needCallWindow().arrange("pin", "FacilitatorButton"); needCallWindow().arrange("pin", "AiInterpretationButtonForAll") }
+            else if (step === 21) { log("pinned bar", JSON.stringify(needCallWindow().ubar.bar), "rendered", !!needCallWindow().barItem("FacilitatorButton") && needCallWindow().barItem("FacilitatorButton") !== needCallWindow().barItem("MoreButton"), !!needCallWindow().barItem("AiInterpretationButtonForAll") && needCallWindow().barItem("AiInterpretationButtonForAll") !== needCallWindow().barItem("MoreButton")); shot(needCallWindow(), "pinned"); needCallWindow().openFacilitatorMenu(null) }
+            else if (step === 22) { shot(needCallWindow(), "pinned-menu") }
+            else if (step === 23) { needCallWindow().openFacilitatorMenu(null); needCallWindow().arrange("reset", ""); backend.hangUp() }
             else if (step === 27) {
-                log("left", backend.callState, "side", JSON.stringify(callWindow.side))
+                log("left", backend.callState, "side", JSON.stringify(needCallWindow().side))
                 if (round === 1) { round = 2; step = -1 }
             }
             else if (step === 28) {
@@ -12435,18 +12436,18 @@ QtObject {
                 else if (n === 5) { c.insertTextForTest("OST TEST 400 Loop from the " + tag); c.sendForTest() }
             }
             if (step === 0) backend.calendarAction("meetNow", JSON.stringify({ subject: subject, start: true }))
-            else if (step === 3) { log("prejoin", preJoin.visible, "meetNow", preJoin.meetNow); preJoin.audio = "computer"; preJoin.micOn = false; preJoin.cameraOn = false }
-            else if (step === 4) preJoin.joinNow()
+            else if (step === 3) { log("prejoin", needPreJoin().visible, "meetNow", needPreJoin().meetNow); needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false }
+            else if (step === 4) needPreJoin().joinNow()
             else if (step === 8) {
                 thread = backend.callThreadId
                 log("joined", backend.callState, "thread", thread.slice(0, 40))
-                if (callWindow.inviteDialogForTest().visible) callWindow.inviteDialogForTest().close()
-                if (callWindow.side !== "chat") callWindow.runControl("ChatButton")
+                if (needCallWindow().inviteDialogForTest().visible) needCallWindow().inviteDialogForTest().close()
+                if (needCallWindow().side !== "chat") needCallWindow().runControl("ChatButton")
             }
-            else if (step === 11) { log("pane chat", backend.currentChatId === thread, "tools", tools(callWindow.chatPane)); log("pane rows", rows(callWindow.chatPane)); shot(callWindow, "pane") }
-            else if (step === 12 && held * 4 < stay) { held++; if (held % 5 === 0) log("pane rows", rows(callWindow.chatPane)); return }
-            else if (step >= 13 && step <= 18) { if (withLoop) loopStep(callWindow.chatPane, callWindow, step - 13, "pane"); else step = 18 }
-            else if (step === 19) { log("pane rows before leaving", rows(callWindow.chatPane)); backend.hangUp() }
+            else if (step === 11) { log("pane chat", backend.currentChatId === thread, "tools", tools(needCallWindow().chatPane)); log("pane rows", rows(needCallWindow().chatPane)); shot(needCallWindow(), "pane") }
+            else if (step === 12 && held * 4 < stay) { held++; if (held % 5 === 0) log("pane rows", rows(needCallWindow().chatPane)); return }
+            else if (step >= 13 && step <= 18) { if (withLoop) loopStep(needCallWindow().chatPane, needCallWindow(), step - 13, "pane"); else step = 18 }
+            else if (step === 19) { log("pane rows before leaving", rows(needCallWindow().chatPane)); backend.hangUp() }
             else if (step === 24) { log("left", backend.callState); backend.selectChat(thread, rowsOf || subject) }
             else if (step === 27) { log("ended rows", backend.currentChatId === thread, rows(conversation)); shot(window, "ended") }
             else if (step === 28) chatWin = window.openChatWindow(thread, rowsOf || subject, "", "")
@@ -12479,67 +12480,67 @@ QtObject {
             const menuRows = m => m.items.map(i => i.separator ? "|" : i.zoom ? "Zoom(" + i.percent + ")" : i.label + (i.keys ? " " + i.keys : ""))
             if (step === 0) {
                 controlsBefore = backend.setting("newMeetingControls")
-                backend.setSetting("newMeetingControls", "true"); callWindow.newControls = true
+                backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                 window.zoomReset()
                 backend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 399 meeting window", start: true }))
             }
             else if (step === 3) {
-                const t = preJoin.titleRowForTest
-                log("prejoin", preJoin.visible, "title", JSON.stringify(t.title), "row", box(t, preJoin.contentItem), "pinned", preJoin.pinned)
-                const f = preJoin.titleBoxForTest
-                log("name box", box(f, preJoin.contentItem), "color", f.color, "border", f.border.width, f.border.color, "radius", f.radius)
+                const t = needPreJoin().titleRowForTest
+                log("prejoin", needPreJoin().visible, "title", JSON.stringify(t.title), "row", box(t, needPreJoin().contentItem), "pinned", needPreJoin().pinned)
+                const f = needPreJoin().titleBoxForTest
+                log("name box", box(f, needPreJoin().contentItem), "color", f.color, "border", f.border.width, f.border.color, "radius", f.radius)
                 t.settingsMenuForTest()
             }
             else if (step === 4) {
-                const m = preJoin.titleRowForTest.settingsMenu
-                log("prejoin menu", m.opened, JSON.stringify(menuRows(m)), "box", box(m.contentItem, preJoin.contentItem), "width", r2(m.width))
-                shot(preJoin, "prejoin-menu")
+                const m = needPreJoin().titleRowForTest.settingsMenu
+                log("prejoin menu", m.opened, JSON.stringify(menuRows(m)), "box", box(m.contentItem, needPreJoin().contentItem), "width", r2(m.width))
+                shot(needPreJoin(), "prejoin-menu")
                 m.zoomPicked("in")
             }
             else if (step === 5) {
-                const m = preJoin.titleRowForTest.settingsMenu
-                log("zoom in", window.zoomPercent, "prejoin scale", r2(preJoin.contentItem.scale), "main scale", r2(window.contentItem.scale), "menu open", m.opened, JSON.stringify(menuRows(m)))
-                shot(preJoin, "prejoin-zoom105")
+                const m = needPreJoin().titleRowForTest.settingsMenu
+                log("zoom in", window.zoomPercent, "prejoin scale", r2(needPreJoin().contentItem.scale), "main scale", r2(window.contentItem.scale), "menu open", m.opened, JSON.stringify(menuRows(m)))
+                shot(needPreJoin(), "prejoin-zoom105")
                 window.zoomReset()
             }
             else if (step === 6) {
-                log("zoom reset", window.zoomPercent, r2(preJoin.contentItem.scale))
-                preJoin.titleRowForTest.settingsMenu.close()
-                preJoin.titleRowForTest.togglePin()
+                log("zoom reset", window.zoomPercent, r2(needPreJoin().contentItem.scale))
+                needPreJoin().titleRowForTest.settingsMenu.close()
+                needPreJoin().titleRowForTest.togglePin()
             }
             else if (step === 7) {
-                log("prejoin pinned", preJoin.pinned, (preJoin.flags & Qt.WindowStaysOnTopHint) !== 0)
-                preJoin.titleRowForTest.togglePin()
-                shot(preJoin, "prejoin")
+                log("prejoin pinned", needPreJoin().pinned, (needPreJoin().flags & Qt.WindowStaysOnTopHint) !== 0)
+                needPreJoin().titleRowForTest.togglePin()
+                shot(needPreJoin(), "prejoin")
             }
-            else if (step === 8) { preJoin.audio = "computer"; preJoin.micOn = false; preJoin.cameraOn = false; preJoin.joinNow() }
+            else if (step === 8) { needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false; needPreJoin().joinNow() }
             else if (step === 13) {
-                const t = callWindow.titleRowForTest
-                log("meeting", backend.callState, "title", JSON.stringify(t.title), "row", box(t, callWindow.contentItem), "bar y", r2(callWindow.barForTest ? callWindow.barForTest.y : -1))
-                callWindow.inviteDialogForTest().close()
+                const t = needCallWindow().titleRowForTest
+                log("meeting", backend.callState, "title", JSON.stringify(t.title), "row", box(t, needCallWindow().contentItem), "bar y", r2(needCallWindow().barForTest ? needCallWindow().barForTest.y : -1))
+                needCallWindow().inviteDialogForTest().close()
                 t.settingsMenuForTest()
             }
             else if (step === 14) {
-                const m = callWindow.titleRowForTest.settingsMenu
+                const m = needCallWindow().titleRowForTest.settingsMenu
                 log("meeting menu", m.opened, JSON.stringify(menuRows(m)))
-                shot(callWindow, "meeting-menu")
+                shot(needCallWindow(), "meeting-menu")
                 m.close()
-                callWindow.titleRowForTest.togglePin()
+                needCallWindow().titleRowForTest.togglePin()
             }
             else if (step === 15) {
-                log("meeting pinned", callWindow.pinned, (callWindow.flags & Qt.WindowStaysOnTopHint) !== 0)
-                callWindow.titleRowForTest.togglePin()
-                callWindow.newMoreForTest()
+                log("meeting pinned", needCallWindow().pinned, (needCallWindow().flags & Qt.WindowStaysOnTopHint) !== 0)
+                needCallWindow().titleRowForTest.togglePin()
+                needCallWindow().newMoreForTest()
             }
             else if (step === 16) {
-                const e = callWindow.gridEntry("FacilitatorButton")
+                const e = needCallWindow().gridEntry("FacilitatorButton")
                 log("facilitator item", JSON.stringify({ label: e.label, menuOnly: !!e.menuOnly, enabled: e.enabled, checked: e.checked, menu: (e.submenu || []).map(i => i.label + (i.enabled === false ? " (disabled)" : "")) }))
-                const o = callWindow.gridChevronMenuForTest("FacilitatorButton")
+                const o = needCallWindow().gridChevronMenuForTest("FacilitatorButton")
                 if (!o) { log("no facilitator chevron"); return }
-                Qt.callLater(() => log("facilitator menu", JSON.stringify(o.menu.items.map(i => i.label)), "menu", box(o.menu.contentItem, callWindow.contentItem), "surface", r2(o.menu.x), r2(o.menu.y), r2(o.menu.width), "chevron", box(o.chevron, callWindow.contentItem)))
+                Qt.callLater(() => log("facilitator menu", JSON.stringify(o.menu.items.map(i => i.label)), "menu", box(o.menu.contentItem, needCallWindow().contentItem), "surface", r2(o.menu.x), r2(o.menu.y), r2(o.menu.width), "chevron", box(o.chevron, needCallWindow().contentItem)))
             }
-            else if (step === 17) shot(callWindow, "facilitator-menu")
-            else if (step === 18) { callWindow.closeMenusForTest(); backend.hangUp() }
+            else if (step === 17) shot(needCallWindow(), "facilitator-menu")
+            else if (step === 18) { needCallWindow().closeMenusForTest(); backend.hangUp() }
             else if (step === 21) {
                 log("left", backend.callState)
                 backend.setSetting("newMeetingControls", controlsBefore || "false")
@@ -12619,43 +12620,43 @@ QtObject {
                 if (!otherDeviceBar.shown) { log("no call on another device"); Qt.quit(); return }
                 otherDeviceBar.join()
             } else if (step === 1) {
-                const cv = preJoin.companionForTest()
-                log("window", preJoin.visible, JSON.stringify(preJoin.title), "companion", preJoin.companion, "shown", cv.visible, "preheat skipped", !preJoin.phoneChecked)
-                log("geometry window", preJoin.contentItem.width, preJoin.contentItem.height, "add", rect(cv.addButtonForTest()), "transfer", rect(cv.transferButtonForTest()), "focus add", cv.addButtonForTest().activeFocus)
+                const cv = needPreJoin().companionForTest()
+                log("window", needPreJoin().visible, JSON.stringify(needPreJoin().title), "companion", needPreJoin().companion, "shown", cv.visible, "preheat skipped", !needPreJoin().phoneChecked)
+                log("geometry window", needPreJoin().contentItem.width, needPreJoin().contentItem.height, "add", rect(cv.addButtonForTest()), "transfer", rect(cv.transferButtonForTest()), "focus add", cv.addButtonForTest().activeFocus)
                 log("texts", JSON.stringify(cv.addButtonForTest().title), JSON.stringify(cv.addButtonForTest().subtitle), JSON.stringify(cv.transferButtonForTest().title), JSON.stringify(cv.transferButtonForTest().subtitle))
-                shot(preJoin, "")
+                shot(needPreJoin(), "")
             } else if (step === 2) {
-                const cv = preJoin.companionForTest()
+                const cv = needPreJoin().companionForTest()
                 if (choice === "add") cv.addButtonForTest().clicked()
                 else if (choice === "transfer") cv.transferButtonForTest().clicked()
-                else { preJoin.cancel(); log("closed without joining"); step = 100; return }
+                else { needPreJoin().cancel(); log("closed without joining"); step = 100; return }
                 log("chose", choice)
             } else if (step === 3 && choice === "transfer") {
-                log("transfer pre-join", preJoin.visible, "companion", preJoin.companion, "transfer", preJoin.transfer, "audio", preJoin.audio, JSON.stringify(preJoin.title))
-                shot(preJoin, "transfer-prejoin")
+                log("transfer pre-join", needPreJoin().visible, "companion", needPreJoin().companion, "transfer", needPreJoin().transfer, "audio", needPreJoin().audio, JSON.stringify(needPreJoin().title))
+                shot(needPreJoin(), "transfer-prejoin")
             } else if (step === 4 && choice === "transfer") {
                 // (Computer audio with the mic off: no sound from this test.)
-                preJoin.micOn = false
-                preJoin.joinNow()
+                needPreJoin().micOn = false
+                needPreJoin().joinNow()
                 log("join now", "transferOnJoin", window.transferOnJoin)
             } else if (step >= 3 && joinedAt < 0 && step < 40) {
-                log("state", backend.callState, "prejoin", preJoin.visible)
+                log("state", backend.callState, "prejoin", needPreJoin().visible)
                 if (backend.callState === "connected") {
                     joinedAt = step
                     log("joined", "hasAudio", backend.callHasAudio, "muted", backend.callMuted, "camera", backend.callCameraOn, "transferOnJoin", window.transferOnJoin)
                 }
             } else if (joinedAt >= 0 && step === joinedAt + 2) {
                 log("in call", "hasAudio", backend.callHasAudio, "muted", backend.callMuted, "camera", backend.callCameraOn, "banner", otherDeviceBar.shown)
-                shot(callWindow, "call")
+                shot(needCallWindow(), "call")
             } else if (joinedAt >= 0 && step === joinedAt + 2 + Math.ceil(stay / 3)) {
                 log("leaving")
-                callWindow.leave()
+                needCallWindow().leave()
             } else if (joinedAt >= 0 && step > joinedAt + 2 + Math.ceil(stay / 3)) {
-                log("after leave", JSON.stringify(backend.callState), "window", callWindow.visible)
+                log("after leave", JSON.stringify(backend.callState), "window", needCallWindow().visible)
                 if (backend.callState === "" || backend.callState === "ended") { log("left"); step = 100; return }
             } else if (step >= 40 && joinedAt < 0) {
                 log("never connected", backend.callState)
-                if (backend.callState !== "") callWindow.leave()
+                if (backend.callState !== "") needCallWindow().leave()
                 step = 100; return
             }
             step++
@@ -12680,10 +12681,10 @@ QtObject {
             const log = (...a) => console.warn("HANDOFF", ...a)
             if (step >= 1003 || (step >= 30 && joinedAt < 0)) { if (joinedAt < 0) log("never joined", backend.callState); Qt.quit(); return }
             if (step === 0) {
-                calendarView.meetNowForTest.linkOnly = true; calendarView.meetNowForTest.link = ""
+                needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
                 backend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff" }))
             } else if (step >= 1 && step <= 10 && joinedAt < 0 && !seen) {
-                const link = calendarView.meetNowForTest.link
+                const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }
                 log("meet now made", link)
                 window.muteOnJoin = true; window.noAudioOnJoin = true; window.cameraOnJoin = false
@@ -12691,23 +12692,23 @@ QtObject {
                 seen = true
             } else if (seen && joinedAt < 0 && step < 30) {
                 if (backend.callState === "connected") { joinedAt = step; log("joined", backend.callThreadId) }
-            } else if (joinedAt >= 0 && !callWindow.handoff && callWindow.visible && step < joinedAt + Math.ceil(wait / 3)) {
+            } else if (joinedAt >= 0 && !needCallWindow().handoff && needCallWindow().visible && step < joinedAt + Math.ceil(wait / 3)) {
                 if ((step - joinedAt) % 5 === 0) {
                     backend.refreshOtherDeviceCalls()
-                    log("waiting", backend.callState, "people", callWindow.others.length, "store", backend.otherDeviceCallJson ? "another call" : "only ours")
+                    log("waiting", backend.callState, "people", needCallWindow().others.length, "store", backend.otherDeviceCallJson ? "another call" : "only ours")
                 }
-            } else if (callWindow.handoff && step !== 999) {
-                log("handoff", JSON.stringify(callWindow.handoffForTest().text), "reason", backend.callEndReason, "state", backend.callState)
+            } else if (needCallWindow().handoff && step !== 999) {
+                log("handoff", JSON.stringify(needCallWindow().handoffForTest().text), "reason", backend.callEndReason, "state", backend.callState)
                 if (!handoffShot.done) handoffShot.start()
-            } else if (joinedAt >= 0 && !callWindow.visible && step < 999) {
+            } else if (joinedAt >= 0 && !needCallWindow().visible && step < 999) {
                 log("window closed", "state", JSON.stringify(backend.callState), "reason", backend.callEndReason)
                 step = 999
             } else if (joinedAt >= 0 && step >= joinedAt + Math.ceil(wait / 3) && step < 990) {
                 log("not transferred; leaving")
-                callWindow.leave()
+                needCallWindow().leave()
                 step = 990
             }
-            if (step === 1000 && callWindow.visible) { log("window still open after leaving"); step = 1003 }
+            if (step === 1000 && needCallWindow().visible) { log("window still open after leaving"); step = 1003 }
             step++
         }
     },
@@ -12717,7 +12718,7 @@ QtObject {
         id: handoffShot
         property bool done: false
         interval: 700
-        onTriggered: { done = true; if (callWindow.handoff) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-handoff.png"))) }
+        onTriggered: { done = true; if (needCallWindow().handoff) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-handoff.png"))) }
     },
     // --call-notes-test: a solo Teams meeting of your own (a calendar
     // event "OST TEST 212 notes OST" with nobody invited, made now for 30
@@ -12741,14 +12742,14 @@ QtObject {
         // Facilitator test meeting, TASK-0246).
         readonly property string subject: (Qt.application.arguments.find(a => a.startsWith("--call-notes-subject=")) || "").slice(21).replace(/~/g, " ") || (meetNow ? "OST TEST 212 notes meet now" : "OST TEST 212 notes OST")
         onTriggered: {
-            const capCall = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call-notes-" + tag + ".png")))
-            const log = tag => console.warn("MEETINGNOTES", tag, backend.callState, callWindow.meetingNotesPaneForTest.stateForTest())
+            const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call-notes-" + tag + ".png")))
+            const log = tag => console.warn("MEETINGNOTES", tag, backend.callState, needCallWindow().meetingNotesPaneForTest.stateForTest())
             const stay = Qt.application.arguments.some(a => a === "--call-notes-stay" || a.startsWith("--call-notes-stay="))
             if (step === 0 && meetNow) {
-                calendarView.meetNowForTest.linkOnly = true; calendarView.meetNowForTest.link = ""
+                needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
                 backend.calendarAction("meetNow", JSON.stringify({ subject: subject }))
             } else if (step >= 1 && step <= 8 && !ev && meetNow) {
-                const link = calendarView.meetNowForTest.link
+                const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }
                 ev = { join_url: link }
                 console.warn("MEETINGNOTES meet now made", link)
@@ -12777,10 +12778,10 @@ QtObject {
                 backend.joinMeeting(ev.join_url, subject)
                 step = 9; return
             } else if (step === 9 && !ev) { console.warn("MEETINGNOTES no event"); Qt.quit() }
-            else if (step === 12) { log("joined"); callWindow.runControl("MeetingDetailsButton") }
+            else if (step === 12) { log("joined"); needCallWindow().runControl("MeetingDetailsButton") }
             else if (step === 13) { log("open"); capCall("open") }
             else if (step > 13 && step < 30) {
-                const pane = callWindow.meetingNotesPaneForTest
+                const pane = needCallWindow().meetingNotesPaneForTest
                 log("t" + step)
                 if (step === 22) capCall("ready")
                 // More actions: its items, Shared locations, See who has access
@@ -12830,9 +12831,9 @@ QtObject {
         readonly property bool invalidCall: Qt.application.arguments.indexOf("--phone-audio-invalid-call") >= 0
         readonly property bool facilitator: Qt.application.arguments.indexOf("--phone-audio-facilitator") >= 0
         onTriggered: {
-            const capCall = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-phone-" + tag + ".png")))
-            const capPre = tag => preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-phone-" + tag + ".png")))
-            const dlg = () => callWindow.phoneDialogForTest()
+            const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-phone-" + tag + ".png")))
+            const capPre = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-phone-" + tag + ".png")))
+            const dlg = () => needCallWindow().phoneDialogForTest()
             const log = tag => console.warn("PHONE", tag, backend.callState, backend.callPhoneJson, dlg().showing ? dlg().stateForTest() : "")
             if (step === 0) {
                 const old = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
@@ -12843,31 +12844,31 @@ QtObject {
                 ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url) || null
                 if (!ev) { step++; return }
                 console.warn("PHONE event", subject, given ? "(kept)" : "(made)")
-                preJoin.openFor(ev.join_url, subject, ev.start_utc, ev.end_utc)
+                needPreJoin().openFor(ev.join_url, subject, ev.start_utc, ev.end_utc)
                 step = 9; return
             } else if (step === 9 && !ev) { console.warn("PHONE no event"); Qt.quit() }
-            else if (step === 11) { console.warn("PHONE prejoin", backend.prejoinPhoneJson, preJoin.audio); capPre("prejoin") }
-            else if (step === 12) { preJoin.audio = "phone"; console.warn("PHONE prejoin selected", preJoin.audio) }
+            else if (step === 11) { console.warn("PHONE prejoin", backend.prejoinPhoneJson, needPreJoin().audio); capPre("prejoin") }
+            else if (step === 12) { needPreJoin().audio = "phone"; console.warn("PHONE prejoin selected", needPreJoin().audio) }
             else if (step === 13) capPre("prejoin-selected")
-            else if (step === 14) { window.cameraOnJoin = false; preJoin.close(); preJoin.join(false, false, false) }
+            else if (step === 14) { window.cameraOnJoin = false; needPreJoin().close(); needPreJoin().join(false, false, false) }
             else if (step === 18) { log("joined"); capCall("dialog") }
             else if (step === 19) { dlg().typeForTest("4255550100"); log("typed") }
             else if (step === 20) { dlg().blurForTest(); log("left the box"); capCall("number") }
             else if (step === 21) { dlg().view = "dialIn"; log("dial in") }
             else if (step === 22) capCall("dialin")
-            else if (step === 23) { dlg().close(); callWindow.moreSubmenuForTest("FacilitatorButton") }
-            else if (step === 24) { capCall("more"); console.warn("PHONE more", JSON.stringify(callWindow.barMoreItems.map(i => i.label || "|"))) }
-            else if (step === 25) { callWindow.closeMoreForTest(); callWindow.runControl("MeetingInfoButton") }
+            else if (step === 23) { dlg().close(); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
+            else if (step === 24) { capCall("more"); console.warn("PHONE more", JSON.stringify(needCallWindow().barMoreItems.map(i => i.label || "|"))) }
+            else if (step === 25) { needCallWindow().closeMoreForTest(); needCallWindow().runControl("MeetingInfoButton") }
             else if (step === 27) { capCall("info"); console.warn("PHONE info", backend.callMeetingInfoJson.length > 0 ? JSON.stringify(JSON.parse(backend.callMeetingInfoJson).dial) : "") }
-            else if (step === 28 && invalidCall) { callWindow.runControl("MeetingInfoButton"); callWindow.openPhoneAudio(); dlg().typeForTest("+1 000 000 0000"); log("invalid typed"); dlg().callMe() }
+            else if (step === 28 && invalidCall) { needCallWindow().runControl("MeetingInfoButton"); needCallWindow().openPhoneAudio(); dlg().typeForTest("+1 000 000 0000"); log("invalid typed"); dlg().callMe() }
             else if (step > 28 && step < 37 && invalidCall) { log("invalid t" + step); if (step === 30) capCall("calling"); if (step === 36) capCall("call-result") }
-            else if (step === 37 && facilitator) { dlg().close(); callWindow.facilitatorAction("FacilitatorToggle"); console.warn("PHONE facilitator on asked", callWindow.aiFacilitator) }
-            else if (step === 38 && facilitator) { capCall("facilitator-ask"); callWindow.copilotAskForTest().visible = false; callWindow.recordStartForTest("transcription") }
-            else if (step === 39 && facilitator) callWindow.confirmRecordDialogForTest()
-            else if (step === 44 && facilitator) { console.warn("PHONE facilitator", callWindow.aiFacilitator, backend.callAiFacilitatorVoice, backend.callRecordingState); callWindow.moreSubmenuForTest("FacilitatorButton") }
-            else if (step === 45 && facilitator) { capCall("facilitator-on"); callWindow.closeMoreForTest(); callWindow.facilitatorAction("FacilitatorToggle") }
-            else if (step === 48 && facilitator) { console.warn("PHONE facilitator after off", callWindow.aiFacilitator); callWindow.moreSubmenuForTest("FacilitatorButton") }
-            else if (step === 49 && facilitator) { capCall("facilitator-off"); callWindow.closeMoreForTest() }
+            else if (step === 37 && facilitator) { dlg().close(); needCallWindow().facilitatorAction("FacilitatorToggle"); console.warn("PHONE facilitator on asked", needCallWindow().aiFacilitator) }
+            else if (step === 38 && facilitator) { capCall("facilitator-ask"); needCallWindow().copilotAskForTest().visible = false; needCallWindow().recordStartForTest("transcription") }
+            else if (step === 39 && facilitator) needCallWindow().confirmRecordDialogForTest()
+            else if (step === 44 && facilitator) { console.warn("PHONE facilitator", needCallWindow().aiFacilitator, backend.callAiFacilitatorVoice, backend.callRecordingState); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
+            else if (step === 45 && facilitator) { capCall("facilitator-on"); needCallWindow().closeMoreForTest(); needCallWindow().facilitatorAction("FacilitatorToggle") }
+            else if (step === 48 && facilitator) { console.warn("PHONE facilitator after off", needCallWindow().aiFacilitator); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
+            else if (step === 49 && facilitator) { capCall("facilitator-off"); needCallWindow().closeMoreForTest() }
             else if (step === 50) { log("leaving"); dlg().close(); backend.hangUp() }
             else if (step === 52) { console.warn("PHONE after", backend.callState); if (ev && ev.id && !given) backend.deleteEvent(ev.id) }
             else if (step === 53) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
@@ -12903,8 +12904,8 @@ QtObject {
         readonly property string given: window.joinUrl
         readonly property string subject: (Qt.application.arguments.find(a => a.startsWith("--preheat-subject=")) || "").slice(18) || "OST TEST 215 preheat"
         onTriggered: {
-            const capPre = tag => preJoin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-preheat-" + tag + ".png")))
-            const capCall = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-preheat-" + tag + ".png")))
+            const capPre = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-preheat-" + tag + ".png")))
+            const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-preheat-" + tag + ".png")))
             const log = (...a) => console.warn("PREHEAT", "t=" + step * 2, ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const names = () => JSON.parse(backend.callRosterJson || "[]").map(p => p.name || p.displayName || p.id)
             const lobby = () => JSON.parse(backend.callLobbyJson || "[]").map(p => p.name)
@@ -12934,9 +12935,9 @@ QtObject {
             } else if (ev && step < 100 && !window.preheatOpened) {
                 window.preheatOpened = true
                 log(host ? "host joining" : "opening pre-join", ev.subject)
-                preJoin.openFor(ev.join_url, ev.subject, ev.start_utc, ev.end_utc)
+                needPreJoin().openFor(ev.join_url, ev.subject, ev.start_utc, ev.end_utc)
                 window.preheatOpenedAt = step
-                if (host) { preJoin.close(); preJoin.join(false, true, false); joinedAt = step }
+                if (host) { needPreJoin().close(); needPreJoin().join(false, true, false); joinedAt = step }
             } else if (host && doneAt < 0) {
                 if (step % 2 === 0) log("host", backend.callState, "roster", names(), "lobby", lobby())
                 if (arg("--preheat-host-admit") && backend.callState === "connected") {
@@ -12946,14 +12947,14 @@ QtObject {
                 if (step === joinedAt + 5 + window.joinStay) { log("host leaving"); backend.hangUp(); doneAt = step }
             } else if (joinedAt < 0 && doneAt < 0) {
                 const t = step - window.preheatOpenedAt
-                if (t <= 12 || t % 5 === 0) log("prejoin phone", backend.prejoinPhoneJson, "audio", preJoin.audio)
+                if (t <= 12 || t % 5 === 0) log("prejoin phone", backend.prejoinPhoneJson, "audio", needPreJoin().audio)
                 if (t === 2) capPre("prejoin")
                 if (t === 9) capPre("phone")
                 const joinAt = arg("--preheat-expire") ? 36 : 10
-                if (arg("--preheat-cancel") && t === 10) { log("cancelling"); preJoin.cancel(); doneAt = step }
+                if (arg("--preheat-cancel") && t === 10) { log("cancelling"); needPreJoin().cancel(); doneAt = step }
                 else if ((arg("--preheat-join") || arg("--preheat-expire")) && t === joinAt) {
                     log("joining", arg("--preheat-expire") ? "after the preheat expired" : "the preheated call")
-                    preJoin.close(); preJoin.join(false, true, false); joinedAt = step
+                    needPreJoin().close(); needPreJoin().join(false, true, false); joinedAt = step
                 }
             } else if (joinedAt >= 0 && doneAt < 0) {
                 const t = step - joinedAt
@@ -12971,7 +12972,7 @@ QtObject {
                 // (Counted from when the call was over, so the test event
                 // is still deleted.)
                 const t = step - doneAt - inCallSteps
-                if (t === 3) log("after", "state", JSON.stringify(backend.callState), "prejoin visible", preJoin.visible)
+                if (t === 3) log("after", "state", JSON.stringify(backend.callState), "prejoin visible", needPreJoin().visible)
                 if (t === 4 && ev && ev.id && !given) backend.deleteEvent(ev.id)
                 if (t === 6) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
                 if (t === 8) { if (!given) log("event still there", (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
@@ -12998,8 +12999,8 @@ QtObject {
             else if (t === 8) { rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(backend.currentChatId); log("recorder open") }
             else if (t === 13) log("recorder", rec.stateForTest())
             else if (t === 14) { rec.reset(); rec.close(); log("recorder closed") }
-            else if (t === 20) { rail.current = "settings"; settingsView.pageForTest("recognition") }
-            else if (t === 22) { face = settingsView.faceDialogForTest(); face.show(); log("face open") }
+            else if (t === 20) { rail.current = "settings"; needSettings().pageForTest("recognition") }
+            else if (t === 22) { face = needSettings().faceDialogForTest(); face.show(); log("face open") }
             else if (t === 27) log("face", face.cameraForTest(backend.capturePath("camera-privacy-test.jpg")))
             else if (t === 28) { face.close(); log("face closed") }
             else if (t === 34) { log("done"); Qt.quit() }
@@ -13028,7 +13029,7 @@ QtObject {
         function go(p) { phase = p; at = step + 1 }
         onTriggered: {
             const log = (...a) => console.warn("PJCAM", "round=" + round, "t=" + step, new Date().toISOString().slice(11, 23), ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const cap = tag => { if (window.shotPath) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-pjcam-" + round + "-" + tag + ".png"))) }
+            const cap = tag => { if (window.shotPath) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-pjcam-" + round + "-" + tag + ".png"))) }
             const t = step - at
             const failed = backend.statusText === qsTr("Your camera failed")
             const mine = () => (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(x => x.subject === subject && x.join_url)
@@ -13052,18 +13053,18 @@ QtObject {
                 const shortLink = /\/meet\/(\d+)\?p=([^&]+)/.exec(ev.join_url)
                 if (t === 0) {
                     log("opening pre-join", shortLink ? "(short link)" : ev.join_url.replace(/[0-9a-f]{8,}|meeting_[^/%@]+/gi, "…").slice(0, 70))
-                    if (shortLink) calendarView.joinWithId(shortLink[1], decodeURIComponent(shortLink[2]))
-                    else preJoin.openFor(ev.join_url, ev.subject, ev.start_utc, ev.end_utc)
-                } else if (preJoin.visible) go("prejoin")
+                    if (shortLink) needCalendar().joinWithId(shortLink[1], decodeURIComponent(shortLink[2]))
+                    else needPreJoin().openFor(ev.join_url, ev.subject, ev.start_utc, ev.end_utc)
+                } else if (needPreJoin().visible) go("prejoin")
                 else if (t > 20) { log("the pre-join never opened"); go("cleanup") }
             } else if (phase === "prejoin") {
-                if (t === 3) { preJoin.cameraOn = true; log("pre-join camera on:", preJoin.cameraOn) }
-                else if (t === 6) { preJoin.cameraOn = false; preJoin.cameraOn = true; log("pre-join camera off and straight on:", preJoin.cameraOn) }
+                if (t === 3) { needPreJoin().cameraOn = true; log("pre-join camera on:", needPreJoin().cameraOn) }
+                else if (t === 6) { needPreJoin().cameraOn = false; needPreJoin().cameraOn = true; log("pre-join camera off and straight on:", needPreJoin().cameraOn) }
                 else if (t === 9) {
-                    preJoin.micOn = false
-                    log("join now with camera", preJoin.cameraOn)
-                    preJoin.joinNow()
-                    log("pre-join visible", preJoin.visible, "state", JSON.stringify(backend.callState))
+                    needPreJoin().micOn = false
+                    log("join now with camera", needPreJoin().cameraOn)
+                    needPreJoin().joinNow()
+                    log("pre-join visible", needPreJoin().visible, "state", JSON.stringify(backend.callState))
                     go("joining")
                 }
             } else if (phase === "joining") {
@@ -13705,8 +13706,8 @@ QtObject {
                 return
             }
             if (step === 0) { if (!conversation.teamName) return; conversation.channelMeetNow() }
-            else if (step === 1) { console.warn("CHMEET prejoin", preJoin.visible, preJoin.meetNow, preJoin.subject); preJoin.contentItem.grabToImage(r => r.saveToFile(dir + "prejoin.png")) }
-            else if (step === 2) { preJoin.audio = "none"; preJoin.close(); preJoin.join(false, false, false) }
+            else if (step === 1) { console.warn("CHMEET prejoin", needPreJoin().visible, needPreJoin().meetNow, needPreJoin().subject); needPreJoin().contentItem.grabToImage(r => r.saveToFile(dir + "prejoin.png")) }
+            else if (step === 2) { needPreJoin().audio = "none"; needPreJoin().close(); needPreJoin().join(false, false, false) }
             else if (step >= 3 && step <= 9) console.warn("CHMEET state", backend.callState, backend.callThreadId, backend.callPeer)
             else if (step === 10) { console.warn("CHMEET in call", backend.callState, "link", backend.callInviteUrl); window.contentItem.grabToImage(r => r.saveToFile(dir + "meet.png")) }
             // --join-stay=<s>: stay that long before leaving.
@@ -13921,9 +13922,9 @@ QtObject {
             const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === id)
             if (!team) return
             if (step === 0) window.openManageTeam(id, "channels")
-            else if (step === 2) { console.warn("MTEAM rows", JSON.stringify(manageTeam.rowsForTest().map(c => [c.name, c.last_active, c.channel_type, c.shown]))); shot("mt-channels") }
-            else if (step === 3) manageTeam.tab = "analytics"
-            else if (step === 6) { const a = manageTeam.analyticsForTest(); console.warn("MTEAM analytics", a.failed, JSON.stringify(a.result).slice(0, 300)); shot("mt-analytics") }
+            else if (step === 2) { console.warn("MTEAM rows", JSON.stringify(needManageTeam().rowsForTest().map(c => [c.name, c.last_active, c.channel_type, c.shown]))); shot("mt-channels") }
+            else if (step === 3) needManageTeam().tab = "analytics"
+            else if (step === 6) { const a = needManageTeam().analyticsForTest(); console.warn("MTEAM analytics", a.failed, JSON.stringify(a.result).slice(0, 300)); shot("mt-analytics") }
             else if (step === 7) { window.manageTeamId = ""; const m = chatList.teamMenuForTest(); chatList.openTeamMenu(team, chatList, 250, 400) }
             else if (step === 8) { console.warn("MTEAM menu", JSON.stringify(chatList.teamMenuForTest().menu.items.map(i => i.label || "-"))); shot("mt-menu") }
             else if (step === 9) Qt.quit()
@@ -14014,7 +14015,7 @@ QtObject {
             const edit = Qt.application.arguments.indexOf("--tags-edit") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) { window.openManageTeam(id, "tags"); step++; return }
-            const v = manageTeam.tagsForTest(), d = v.dialogForTest()
+            const v = needManageTeam().tagsForTest(), d = v.dialogForTest()
             if (step === 2) { console.warn("TAGS list", JSON.stringify(v.list)); tag = v.list && v.list.tags[0]; shot("tg-list") }
             else if (step === 3) { const m = v.rowMenuForTest(); m.tag = tag; m.parent = v; m.x = v.width - 200; m.y = 160; m.open() }
             else if (step === 4) shot("tg-menu")
@@ -14108,7 +14109,7 @@ QtObject {
             else if (step === 21) yourTeams.analyticsForTest().period = "last-thirty-days"
             else if (step === 24) { const a = yourTeams.analyticsForTest(); console.warn("YT analytics30", a.start, a.end); shot("yt-analytics30") }
             else if (step === 25) window.openManageTeam(id, "analytics")
-            else if (step === 28) manageTeam.acrossTeams()
+            else if (step === 28) needManageTeam().acrossTeams()
             else if (step === 31) { console.warn("YT across", yourTeams.visible, yourTeams.tab, chatList.yourTeamsOpen); shot("yt-across") }
             else if (step === 32) Qt.quit()
             step++
@@ -14236,15 +14237,15 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) window.openManageTeam(id, "members")
-            else if (step === 3) { console.warn("MEMBERS", JSON.stringify(manageTeam.membersForTest().members)); shot("mb-members") }
-            else if (step === 4) manageTeam.tab = "pending"
-            else if (step === 5) manageTeam.tab = "apps"
-            else if (step === 9) { console.warn("APPS", JSON.stringify(manageTeam.appsForTest().apps).slice(0, 600)); shot("mb-apps") }
-            else if (step === 10) { manageTeam.appsForTest().webhookForTest().start() }
+            else if (step === 3) { console.warn("MEMBERS", JSON.stringify(needManageTeam().membersForTest().members)); shot("mb-members") }
+            else if (step === 4) needManageTeam().tab = "pending"
+            else if (step === 5) needManageTeam().tab = "apps"
+            else if (step === 9) { console.warn("APPS", JSON.stringify(needManageTeam().appsForTest().apps).slice(0, 600)); shot("mb-apps") }
+            else if (step === 10) { needManageTeam().appsForTest().webhookForTest().start() }
             else if (step === 11) shot("mb-webhook")
-            else if (step === 12) { manageTeam.appsForTest().webhookForTest().close(); shot("mb-apps2") }
-            else if (step === 13) manageTeam.tab = "pending"
-            else if (step === 15) { console.warn("PENDING", manageTeam.pendingForTest().loaded, JSON.stringify(manageTeam.pendingForTest().requests)); shot("mb-pending") }
+            else if (step === 12) { needManageTeam().appsForTest().webhookForTest().close(); shot("mb-apps2") }
+            else if (step === 13) needManageTeam().tab = "pending"
+            else if (step === 15) { console.warn("PENDING", needManageTeam().pendingForTest().loaded, JSON.stringify(needManageTeam().pendingForTest().requests)); shot("mb-pending") }
             else if (step === 16) Qt.quit()
             step++
         }
@@ -14267,7 +14268,7 @@ QtObject {
             const write = Qt.application.arguments.indexOf("--settings-write") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) { window.openManageTeam(id, "settings"); step++; return }
-            const v = manageTeam.settingsForTest()
+            const v = needManageTeam().settingsForTest()
             // --team-picture-default: Remove + Save (Teams' default picture), then quit.
             // --team-picture-file=<png>: upload that picture instead.
             const picFile = (Qt.application.arguments.find(a => a.startsWith("--team-picture-file=")) || "").slice(20)
@@ -14308,8 +14309,8 @@ QtObject {
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("devices") }
-            else console.warn("DEVWATCH", "t=" + step * 2, new Date().toISOString().slice(11, 23), JSON.stringify(settingsView.cameraForTest()), "self", backend.videoFrameStats("self") || "none")
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("devices") }
+            else console.warn("DEVWATCH", "t=" + step * 2, new Date().toISOString().slice(11, 23), JSON.stringify(needSettings().cameraForTest()), "self", backend.videoFrameStats("self") || "none")
             if (++step * 2 > secs) Qt.quit()
         }
     },
@@ -14322,21 +14323,21 @@ QtObject {
         interval: 2500; repeat: true
         property int step: 0
         // (A personal account's own pages, Teams free's.)
-        readonly property var pages: settingsView.pages.map(p => p.key).concat(["about"])
+        readonly property var pages: running ? needSettings().pages.map(p => p.key).concat(["about"]) : []
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) rail.current = "settings"
             const i = Math.floor((step - 1) / 3), k = (step - 1) % 3
             if (step >= 1 && i < pages.length) {
-                if (k === 0) settingsView.pageForTest(pages[i])
+                if (k === 0) needSettings().pageForTest(pages[i])
                 else if (k === 1) {
                     shot("st-" + pages[i])
                     // Devices: then its camera list, open, and logged.
-                    if (pages[i] === "devices") { console.warn("ST cameras", backend.videoDevices()); settingsView.openCameraListForTest() }
+                    if (pages[i] === "devices") { console.warn("ST cameras", backend.videoDevices()); needSettings().openCameraListForTest() }
                 } else if (pages[i] === "devices") shot("st-devices-cameras")
-                else { settingsView.scrollForTest(); shot("st-" + pages[i] + "-2") }
-            } else if (step === 1 + pages.length * 3) { console.warn("ST settings", backend.settingsJson.slice(0, 1500)); settingsView.pageForTest("general", "oof") }
+                else { needSettings().scrollForTest(); shot("st-" + pages[i] + "-2") }
+            } else if (step === 1 + pages.length * 3) { console.warn("ST settings", backend.settingsJson.slice(0, 1500)); needSettings().pageForTest("general", "oof") }
             else if (step === 2 + pages.length * 3) shot("st-oof")
             else if (step === 3 + pages.length * 3) Qt.quit()
             step++
@@ -14367,11 +14368,11 @@ QtObject {
             else if (step === 2 * n + 1) { console.warn("PS hub", JSON.stringify(mtmaHub.simpleStateForTest())); shot("ps-hub") }
             else if (step === 2 * n + 2) { mtmaHub.hide(); titleBar.moreMenuForTest(true) }
             else if (step === 2 * n + 3) shot("ps-more")
-            else if (step === 2 * n + 4) { titleBar.moreMenuForTest(false); rail.current = "settings"; settingsView.launchSection("plans") }
-            else if (step === 2 * n + 5) { console.warn("PS pages", JSON.stringify(settingsView.pages.map(p => p.label)), "plans", settingsView.page); shot("ps-plans") }
+            else if (step === 2 * n + 4) { titleBar.moreMenuForTest(false); rail.current = "settings"; needSettings().launchSection("plans") }
+            else if (step === 2 * n + 5) { console.warn("PS pages", JSON.stringify(needSettings().pages.map(p => p.label)), "plans", needSettings().page); shot("ps-plans") }
             else if (step < 2 * n + 6 + 2 * subs.length) {
                 const j = step - (2 * n + 6), i = Math.floor(j / 2)
-                if (j % 2 === 0) settingsView.pageForTest(subs[i][0], subs[i][1])
+                if (j % 2 === 0) needSettings().pageForTest(subs[i][0], subs[i][1])
                 else shot("ps-sub-" + subs[i][1])
             } else if (step === 2 * n + 6 + 2 * subs.length) { console.warn("PS personal", JSON.stringify(JSON.parse(backend.settingsJson || "{}").personal || null).slice(0, 1500)); rail.current = "tfl-communities" }
             else if (step === 2 * n + 7 + 2 * subs.length) { if (tflCommunities.item) tflCommunities.item.openCreateForTest() }
@@ -14400,19 +14401,19 @@ QtObject {
             const wl = Qt.application.arguments.indexOf("--setf-worklocation") >= 0
             if (step === 0 && wl) backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Enabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
             if (step === 34 && wl) backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Disabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
-            if (step === 0) { console.warn("SETF copilot", backend.composeCopilotJson, "installed", window.copilotInstalled, "chatList", window.copilotInChatList, "workLocationAuto", window.workLocationAuto); rail.current = "settings"; settingsView.pageForTest("general") }
-            else if (step === 1) { settingsView.scrollToForTest(250); }
+            if (step === 0) { console.warn("SETF copilot", backend.composeCopilotJson, "installed", window.copilotInstalled, "chatList", window.copilotInChatList, "workLocationAuto", window.workLocationAuto); rail.current = "settings"; needSettings().pageForTest("general") }
+            else if (step === 1) { needSettings().scrollToForTest(250); }
             else if (step === 2) shot("general")
-            else if (step === 3) settingsView.pageForTest("chats")
+            else if (step === 3) needSettings().pageForTest("chats")
             else if (step === 4) shot("chats")
-            else if (step === 5) settingsView.scrollToForTest(700)
+            else if (step === 5) needSettings().scrollToForTest(700)
             else if (step === 6) shot("chats-2")
-            else if (step === 7) { settingsView.pageForTest("notifications"); settingsView.scrollToForTest(1300) }
+            else if (step === 7) { needSettings().pageForTest("notifications"); needSettings().scrollToForTest(1300) }
             else if (step === 8) shot("notif")
-            else if (step === 9) settingsView.pageForTest("notifications", "channelNotifs")
+            else if (step === 9) needSettings().pageForTest("notifications", "channelNotifs")
             else if (step === 10) shot("notif-manage")
-            else if (step === 11) settingsView.pageForTest("privacy")
-            else if (step === 12) { settingsView.scrollToForTest(400); }
+            else if (step === 11) needSettings().pageForTest("privacy")
+            else if (step === 12) { needSettings().scrollToForTest(400); }
             else if (step === 13) shot("privacy")
             else if (step === 14) rail.current = "chat"
             else if (step === 15) shot("chatlist")
@@ -14421,9 +14422,9 @@ QtObject {
             else if (step === 18) { const i = titleBar.suggestionsForTest().findIndex(x => x.kind === "copilot"); if (i >= 0) titleBar.chooseForTest(i); else console.warn("SETF no Ask Copilot suggestion") }
             else if (step === 26) { console.warn("SETF search copilot", searchView.copilotOpen, !!searchView.copilotLaunch, searchView.copilotSent); shot("search-copilot") }
             else if (step === 34) { console.warn("SETF search copilot later", searchView.copilotSent); shot("search-copilot-2") }
-            else if (step === 35) { rail.current = "settings"; settingsView.pageForTest("calls"); console.warn("SETF callingPolicy", JSON.stringify((JSON.parse(backend.settingsJson).mt || {}).callingPolicy || null)) }
+            else if (step === 35) { rail.current = "settings"; needSettings().pageForTest("calls"); console.warn("SETF callingPolicy", JSON.stringify((JSON.parse(backend.settingsJson).mt || {}).callingPolicy || null)) }
             else if (step === 37) shot("calls")
-            else if (step === 38) settingsView.scrollToForTest(500)
+            else if (step === 38) needSettings().scrollToForTest(500)
             else if (step === 39) shot("calls-2")
             else if (step === 40) Qt.quit()
             step++
@@ -14453,7 +14454,7 @@ QtObject {
             const dec = v => { try { return v ? JSON.parse(decodeURIComponent(escape(Qt.atob(v)))) : {} } catch (e) { return { bad: String(v) } } }
             const log = tag => { const a = pa(); console.warn("SETIPA", tag, JSON.stringify({ on: a.isEnabled, lang: a.defaultLanguage, booking: a.enableBookingCalendar, custom: dec(a.calleeName), bookings: mt().bookings, policy: mt().attendantPolicy, call: backend.callState, peer: backend.callPeer, test: backend.callAttendantTest })) }
             const call = Qt.application.arguments.indexOf("--seti-pa-call") >= 0
-            const sv = settingsView
+            const sv = needSettings()
             // --seti-pa-lang=<code>: only sets the default language (and quits).
             const lang = (Qt.application.arguments.find(a => a.startsWith("--seti-pa-lang=")) || "").slice(15)
             if (lang) {
@@ -14601,7 +14602,7 @@ QtObject {
             const pa = () => mt().attendant || {}
             const b = () => mt().bookings || {}
             const log = (tag, extra) => console.warn("SETJPA", tag, JSON.stringify(Object.assign({ on: pa().isEnabled, custom: b().hasCustomServiceWindows, windows: ((b().bookingServiceWindows || [])[0] || {}).bookableHours }, extra || {})))
-            const sv = settingsView
+            const sv = needSettings()
             const ci = () => sv.paChipsForTest()
             const week = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
             switch (step) {
@@ -14644,11 +14645,11 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "si-" + n + ".png"))
-            const log = tag => console.warn("SETI", tag, JSON.stringify({ rail: rail.current, page: settingsView.page, sub: settingsView.subPage, hl: settingsView.highlightForTest() }))
+            const log = tag => console.warn("SETI", tag, JSON.stringify({ rail: rail.current, page: needSettings().page, sub: needSettings().subPage, hl: needSettings().highlightForTest() }))
             switch (step) {
             case 0: rail.current = "chat"; break
             case 1: rail.current = "chat"; titleBar.openSettings(); break
-            case 2: log("more-menu Settings"); settingsView.pageForTest("privacy"); break
+            case 2: log("more-menu Settings"); needSettings().pageForTest("privacy"); break
             case 3: rail.current = "chat"; window.launchSettingsGeneral(); break
             case 4: log("Ctrl+, after Privacy"); break
             case 5: rail.current = "chat"; window.launchSettings("privacy_manage_priority_access"); break
@@ -14660,8 +14661,8 @@ QtObject {
             case 11: rail.current = "chat"; conversation.openChatSettings(); break
             case 12: log("compose Enter hint"); shot("enter-hint"); break
             case 13: rail.current = "chat"; window.launchSettings("notifications"); break
-            case 14: log("notification dialog link"); settingsView.launchSection("chats_and_channels"); break
-            case 15: settingsView.followLinkForTest(); break
+            case 14: log("notification dialog link"); needSettings().launchSection("chats_and_channels"); break
+            case 15: needSettings().followLinkForTest(); break
             case 16: log("auto-follow link"); shot("replies"); break
             case 17: rail.current = "chat"; window.showEditorSettings(true); break
             case 18: log("Editor Manage languages"); break
@@ -14706,7 +14707,7 @@ QtObject {
                 console.warn("ACCT run", c, arg)
                 if (c === "flyout") { titleBar.refreshAccounts(); titleBar.pauseForTest("flyout") }
                 else if (c === "close") titleBar.closeProfileForTest()
-                else if (c === "settings") { titleBar.closeProfileForTest(); rail.current = "settings"; settingsView.pageForTest("accounts") }
+                else if (c === "settings") { titleBar.closeProfileForTest(); rail.current = "settings"; needSettings().pageForTest("accounts") }
                 else if (c === "chat") rail.current = "chat"
                 else if (c === "shot") window.contentItem.grabToImage(r => { r.saveToFile(dir + arg + ".png"); console.warn("ACCT shot", arg) })
                 else if (c === "title") console.warn("ACCT title", JSON.stringify(window.title), "signedIn", backend.signedIn, "personal", backend.personalAccount, "accounts", backend.otherAccountsJson())
@@ -14736,16 +14737,16 @@ QtObject {
                 else if (c === "list") console.warn("RQ list", JSON.stringify(chatList.chats.filter(x => x.request || x.requestListed).map(x => ({ name: x.name, request: x.request, listed: !!x.requestListed, shown: chatList.chatShown(x) }))), "requests", chatList.requests.length, "inPlace", window.requestsInPlace)
                 else if (c === "people") { rail.current = "people"; Qt.callLater(() => { if (personalPeople.item) personalPeople.item.view = arg || "all" }) }
                 else if (c === "link") conversation.openLink(arg)
-                else if (c === "prejoin-shot") preJoin.contentItem.grabToImage(r => { r.saveToFile(dir + arg + ".png"); console.warn("ACCT shot", arg) })
-                else if (c === "change") preJoin.changeAccountForTest(true)
-                else if (c === "change-close") preJoin.changeAccountForTest(false)
-                else if (c === "prejoin-cancel") preJoin.cancel()
+                else if (c === "prejoin-shot") needPreJoin().contentItem.grabToImage(r => { r.saveToFile(dir + arg + ".png"); console.warn("ACCT shot", arg) })
+                else if (c === "change") needPreJoin().changeAccountForTest(true)
+                else if (c === "change-close") needPreJoin().changeAccountForTest(false)
+                else if (c === "prejoin-cancel") needPreJoin().cancel()
                 else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + arg.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
                 else if (c === "people-empty") { if (personalPeople.item) personalPeople.item.data_ = { personal: true, contacts: [], blocked: [] } }
-                else if (c === "newchat") { rail.current = "chat"; window.startNewChat(); Qt.callLater(() => newChat.setFieldForTest(arg)) }
-                else if (c === "newchat-pick") newChat.pickFirstForTest()
-                else if (c === "newchat-send") { newChat.setMessage(arg); newChat.submit() }
-                else if (c === "refused") console.warn("RQ refused", JSON.stringify(newChat.refused), "composing", window.composing, "status", backend.statusText)
+                else if (c === "newchat") { rail.current = "chat"; window.startNewChat(); Qt.callLater(() => needNewChat().setFieldForTest(arg)) }
+                else if (c === "newchat-pick") needNewChat().pickFirstForTest()
+                else if (c === "newchat-send") { needNewChat().setMessage(arg); needNewChat().submit() }
+                else if (c === "refused") console.warn("RQ refused", JSON.stringify(needNewChat().refused), "composing", window.composing, "status", backend.statusText)
                 // (The form as backend.newChatRefused leaves it, for a look
                 // without the service's 403: refused-show <mri> <name>.)
                 else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); backend.newChatRefused() }
@@ -14785,55 +14786,55 @@ QtObject {
             if (Qt.application.arguments.indexOf("--seth-accounts") >= 0) {
                 if (step === 0) { console.warn("SETH accounts", backend.otherAccountsJson()); titleBar.refreshAccounts(); titleBar.pauseForTest("flyout") }
                 else if (step === 2) shot("flyout")
-                else if (step === 3) { titleBar.pauseForTest("flyout"); rail.current = "settings"; settingsView.pageForTest("accounts") }
+                else if (step === 3) { titleBar.pauseForTest("flyout"); rail.current = "settings"; needSettings().pageForTest("accounts") }
                 else if (step === 5) shot("accounts")
                 else if (step === 6) { backend.addAccount(); console.warn("SETH add account started") }
                 else if (step === 9) Qt.quit()
                 step++
                 return
             }
-            if (step === 0) { rail.current = "settings"; settingsView.pageForTest("calls"); log("start") }
+            if (step === 0) { rail.current = "settings"; needSettings().pageForTest("calls"); log("start") }
             else if (step === 2) shot("calls")
-            else if (step === 3) settingsView.scrollToForTest(700)
+            else if (step === 3) needSettings().scrollToForTest(700)
             else if (step === 4) shot("calls-2")
-            else if (step === 5) settingsView.scrollToForTest(1700)
+            else if (step === 5) needSettings().scrollToForTest(1700)
             else if (step === 6) shot("calls-3")
-            else if (step === 7) settingsView.pageForTest("calls", "attendant")
+            else if (step === 7) needSettings().pageForTest("calls", "attendant")
             else if (step === 8) shot("attendant")
-            else if (step === 9) settingsView.pageForTest("calls", "callGroup")
+            else if (step === 9) needSettings().pageForTest("calls", "callGroup")
             else if (step === 10) shot("callgroup")
-            else if (step === 11) settingsView.pageForTest("calls", "delegates")
+            else if (step === 11) needSettings().pageForTest("calls", "delegates")
             else if (step === 12) shot("delegates")
-            else if (step === 13) { settingsView.pageForTest("notifications"); settingsView.scrollToForTest(5000); firstApp = (s().mt.appNotifications || [])[0] || null }
-            else if (step === 14) { settingsView.openAppsForTest(); }
-            else if (step === 15) { settingsView.scrollToForTest(5000); }
+            else if (step === 13) { needSettings().pageForTest("notifications"); needSettings().scrollToForTest(5000); firstApp = (s().mt.appNotifications || [])[0] || null }
+            else if (step === 14) { needSettings().openAppsForTest(); }
+            else if (step === 15) { needSettings().scrollToForTest(5000); }
             else if (step === 16) shot("apps")
-            else if (step === 17) settingsView.pageForTest("about")
+            else if (step === 17) needSettings().pageForTest("about")
             else if (step === 18) { console.warn("SETH about", backend.updateJson); shot("about") }
             else if (step === 19 && !saves) Qt.quit()
-            else if (step === 20) { settingsView.pageForTest("calls", "callGroup"); backend.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: two })) }
+            else if (step === 20) { needSettings().pageForTest("calls", "callGroup"); backend.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: two })) }
             else if (step === 22) { backend.loadSettings() }
             else if (step === 24) { log("group added (read back)"); shot("callgroup-added") }
             else if (step === 25) { backend.changeSetting("mt", "callGroup", JSON.stringify({ op: "remove", member: two })) }
             else if (step === 27) backend.loadSettings()
             else if (step === 29) log("group removed (read back)")
-            else if (step === 30) { settingsView.pageForTest("calls", "delegates"); backend.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: two })) }
+            else if (step === 30) { needSettings().pageForTest("calls", "delegates"); backend.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: two })) }
             else if (step === 32) backend.changeSetting("mt", "delegate", JSON.stringify({ op: "action", mri: two, action: "joinActiveCalls", on: true }))
             else if (step === 34) backend.loadSettings()
             else if (step === 36) { log("delegate added (read back)"); shot("delegate-added") }
             else if (step === 37) backend.changeSetting("mt", "delegate", JSON.stringify({ op: "remove", mri: two }))
             else if (step === 39) backend.loadSettings()
             else if (step === 41) log("delegate removed (read back)")
-            else if (step === 42) { settingsView.pageForTest("calls"); backend.changeSetting("prop", "callViewMode", JSON.stringify("minimized")); backend.changeSetting("mt", "ringtone", JSON.stringify("Beep")); backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 30 })) }
+            else if (step === 42) { needSettings().pageForTest("calls"); backend.changeSetting("prop", "callViewMode", JSON.stringify("minimized")); backend.changeSetting("mt", "ringtone", JSON.stringify("Beep")); backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 30 })) }
             else if (step === 44) backend.loadSettings()
-            else if (step === 46) { log("changed (read back)"); settingsView.scrollToForTest(700) }
+            else if (step === 46) { log("changed (read back)"); needSettings().scrollToForTest(700) }
             else if (step === 47) shot("calls-changed")
             else if (step === 48) { backend.changeSetting("prop", "callViewMode", JSON.stringify("immersive")); backend.changeSetting("mt", "ringtone", JSON.stringify("Ring")); backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 20 })) }
             else if (step === 50) backend.loadSettings()
             else if (step === 52) log("put back (read back)")
-            else if (step === 53 && firstApp) { firstLevel = settingsView.appLevelForTest(firstApp.id, firstApp.rows[0].subTypes, firstApp.toastDefault); console.warn("SETH app level before", firstApp.name, firstLevel); settingsView.setAppLevelForTest(firstApp.id, firstApp.rows[0].subTypes, 2) }
+            else if (step === 53 && firstApp) { firstLevel = needSettings().appLevelForTest(firstApp.id, firstApp.rows[0].subTypes, firstApp.toastDefault); console.warn("SETH app level before", firstApp.name, firstLevel); needSettings().setAppLevelForTest(firstApp.id, firstApp.rows[0].subTypes, 2) }
             else if (step === 55) backend.loadSettings()
-            else if (step === 57) { log("app row off (read back)"); if (firstApp) settingsView.setAppLevelForTest(firstApp.id, firstApp.rows[0].subTypes, firstLevel) }
+            else if (step === 57) { log("app row off (read back)"); if (firstApp) needSettings().setAppLevelForTest(firstApp.id, firstApp.rows[0].subTypes, firstLevel) }
             else if (step === 59) backend.loadSettings()
             else if (step === 61) { log("app row put back (read back)"); Qt.quit() }
             step++
@@ -14850,9 +14851,9 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) rail.current = "settings"
-            else if (step === 1) settingsView.pageForTest("apppermissions")
-            else if (step === 4) { console.warn("APPPERMS", JSON.stringify(settingsView.appPermsForTest())); shot("ap-list") }
-            else if (step === 5) settingsView.openAppPermForTest("Bookable desks")
+            else if (step === 1) needSettings().pageForTest("apppermissions")
+            else if (step === 4) { console.warn("APPPERMS", JSON.stringify(needSettings().appPermsForTest())); shot("ap-list") }
+            else if (step === 5) needSettings().openAppPermForTest("Bookable desks")
             else if (step === 6) shot("ap-open")
             else if (step === 7) Qt.quit()
             step++
@@ -14879,7 +14880,7 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             const log = n => console.warn("WLB", n, "mode", window.workLocationMode, "policy", backend.workLocationPolicyJson, "banner", JSON.stringify(window.wlBanner), "bannerHeight", appBanner.height,
                                           "placesSettings", JSON.stringify(window.syncedProps.placesSettings), "deviceHome", backend.setting("placesDeviceHomeBannerState"),
-                                          "toast", toast.toastData ? toast.toastData.text : "", "settings", rail.current === "settings" ? settingsView.page + "/" + settingsView.subPage : "")
+                                          "toast", toast.toastData ? toast.toastData.text : "", "settings", rail.current === "settings" ? needSettings().page + "/" + needSettings().subPage : "")
             const show = (Qt.application.arguments.find(a => a.startsWith("--wl-banner-show=")) || "").slice(17)
             if (show) {
                 if (step === 0) window.showWlBanner({ kind: show, placeId: "" }, 600)
@@ -14960,8 +14961,8 @@ QtObject {
             // for a period from now to tomorrow; =oof-off: off with the
             // message cleared (as before the tests).
             if (mode === "oof-on" || mode === "oof-off") {
-                const o = settingsView.oofForTest()
-                if (step === 1) { rail.current = "settings"; settingsView.pageForTest("general", "oof") }
+                const o = needSettings().oofForTest()
+                if (step === 1) { rail.current = "settings"; needSettings().pageForTest("general", "oof") }
                 else if (step === 3) { console.warn("OOF before", JSON.stringify(o.setting)); o.on = mode === "oof-on"; o.typeForTest(mode === "oof-on" ? "OST test 83 out of office" : ""); o.period = mode === "oof-on"; console.warn("OOF canSave", o.canSave); shot(mode) }
                 else if (step === 4) { if (o.canSave) o.save(o.value()) }
                 else if (step === 7) backend.loadSettings()
@@ -15592,9 +15593,9 @@ QtObject {
                 if (!m) { console.warn("MPANE no meetings"); Qt.quit(); return }
                 window.openChannelMeeting(channelMeetings.withOrganizer(m), conversation.teamId)
             }
-            else if (step === 18) { console.warn("MPANE page", rail.current, JSON.stringify(calendarView.openPageForTest())); shot("mp-page")
+            else if (step === 18) { console.warn("MPANE page", rail.current, JSON.stringify(needCalendar().openPageForTest())); shot("mp-page")
                 // --add-to-calendar: its Add to calendar.
-                if (Qt.application.arguments.indexOf("--add-to-calendar") >= 0) calendarView.addToCalendarForTest() }
+                if (Qt.application.arguments.indexOf("--add-to-calendar") >= 0) needCalendar().addToCalendarForTest() }
             else if (step === 22) Qt.quit()
             step++
         }
@@ -15625,7 +15626,7 @@ QtObject {
                 if (ch) { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
                 return
             }
-            const form = calendarView.pageFormForTest()
+            const form = needCalendar().pageFormForTest()
             const m = channelMeetings.meetings[0]
             if (step === 0) { if (!conversation.teamName) return; conversation.openMeetings() }
             else if (step === 3) {
@@ -15636,7 +15637,7 @@ QtObject {
             }
             else if (step === 4) { clipProbe.text = ""; clipProbe.paste(); log("copied", clipProbe.text); log("join url", m.join_url) }
             else if (step === 5) window.openChannelMeeting(channelMeetings.withOrganizer(m), conversation.teamId)
-            else if (step === 9) { log("page", calendarView.openPageForTest()); log("state", form.pageStateForTest()); shot("cmp-page") }
+            else if (step === 9) { log("page", needCalendar().openPageForTest()); log("state", form.pageStateForTest()); shot("cmp-page") }
             // (TASK-0396) --move-meeting-tab=<tab name>:<L|R…> (up to six)
             // on the organizer's page: the added tab of that name opened, its
             // menus logged (chevron, row right-click, "+N"), then each
@@ -15892,7 +15893,7 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             const h = conversation.messageHostForTest()
-            const labels = () => JSON.stringify(h.messageMenu.items.map(i => i.separator ? "----" : i.label + (i.enabled === false ? " (off)" : "") + (i.more ? " > " + i.more.map(x => x.label).join(", ") : "")))
+            const labels = () => JSON.stringify(h.messageMenuNow().items.map(i => i.separator ? "----" : i.label + (i.enabled === false ? " (off)" : "") + (i.more ? " > " + i.more.map(x => x.label).join(", ") : "")))
             if (step === 0) {
                 if (backend.currentChatId !== id) {
                     const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
@@ -15911,24 +15912,24 @@ QtObject {
             else if (step === 3) shot("cr-posts")
             else if (step === 4 && post) conversation.openMessageMenu(post, conversation, false, conversation.width - 400, 150, "post")
             else if (step === 5) { console.warn("CHROWS menu post", post && post.mine ? "mine" : "theirs", labels()); shot("cr-postmenu") }
-            else if (step === 6) { h.messageMenu.close(); if (theirs) conversation.openMessageMenu(theirs, conversation, false, conversation.width - 400, 150, "reply") }
+            else if (step === 6) { h.messageMenuNow().close(); if (theirs) conversation.openMessageMenu(theirs, conversation, false, conversation.width - 400, 150, "reply") }
             else if (step === 7 && theirs) { console.warn("CHROWS menu reply theirs", labels()); shot("cr-replymenu") }
-            else if (step === 8) { h.messageMenu.close(); if (mine) conversation.openMessageMenu(mine, conversation, false, conversation.width - 400, 150, "reply") }
+            else if (step === 8) { h.messageMenuNow().close(); if (mine) conversation.openMessageMenu(mine, conversation, false, conversation.width - 400, 150, "reply") }
             else if (step === 9 && mine) { console.warn("CHROWS menu reply mine", labels()); shot("cr-myreplymenu") }
-            else if (step === 10) { h.messageMenu.close(); if (theirs) { backend.reportResult = ""; h.reportDialog.message = theirs; h.reportDialog.open() } }
-            else if (step === 11) { console.warn("CHROWS report open", h.reportDialog.opened); shot("cr-report") }
+            else if (step === 10) { h.messageMenuNow().close(); if (theirs) { backend.reportResult = ""; h.reportDialogNow().message = theirs; h.reportDialogNow().open() } }
+            else if (step === 11) { console.warn("CHROWS report open", h.reportDialogNow().opened); shot("cr-report") }
             // Cancel: the report is never sent.
-            else if (step === 12) { h.reportDialog.close(); console.warn("CHROWS report cancelled", JSON.stringify(backend.reportResult)) }
-            else if (step === 13 && post) h.shareToOutlookForTest.start(post)
+            else if (step === 12) { h.reportDialogNow().close(); console.warn("CHROWS report cancelled", JSON.stringify(backend.reportResult)) }
+            else if (step === 13 && post) h.shareToOutlookNow().start(post)
             else if (step === 19) {
-                const d = h.shareToOutlookForTest.dialog
-                console.warn("CHROWS sto", JSON.stringify({ thread: h.chatId, events: h.shareToOutlookForTest.events, dialog: d ? JSON.parse(d.stateForTest()).events : null }))
+                const d = h.shareToOutlookNow().dialog
+                console.warn("CHROWS sto", JSON.stringify({ thread: h.chatId, events: h.shareToOutlookNow().events, dialog: d ? JSON.parse(d.stateForTest()).events : null }))
                 shot("cr-sto")
             }
-            else if (step === 20) h.shareToOutlookForTest.close()
-            else if (step === 22) { console.warn("CHROWS sto closed", JSON.stringify(h.shareToOutlookForTest.events)); if (theirs || post) h.openImmersiveReader(theirs || post) }
-            else if (step === 27) { console.warn("CHROWS ir", h.immersiveReaderForTest.stateForTest()); shot("cr-ir") }
-            else if (step === 28) h.immersiveReaderForTest.close()
+            else if (step === 20) h.shareToOutlookNow().close()
+            else if (step === 22) { console.warn("CHROWS sto closed", JSON.stringify(h.shareToOutlookNow().events)); if (theirs || post) h.openImmersiveReader(theirs || post) }
+            else if (step === 27) { console.warn("CHROWS ir", h.immersiveReaderNow().stateForTest()); shot("cr-ir") }
+            else if (step === 28) h.immersiveReaderNow().close()
             else if (step === 29) { rail.current = "chat"; chatList.openQuick("reminders") }
             else if (step === 32) {
                 const items = JSON.parse(backend.remindersJson || "[]")
@@ -15984,7 +15985,7 @@ QtObject {
             else if (step === 24) { const r = t.find(m => m.id === replyId); console.warn("THREADWIN edited", r ? r.text + " edited=" + r.edited : "none", "main", backend.currentChatId); shot("thread-edited") }
             else if (step === 25 && replyId) { const r = t.find(m => m.id === replyId); w.hostForTest().openMessageMenu(r, w.contentItem, false, 100, 100, "reply") }
             else if (step === 26) shot("thread-reply-menu")
-            else if (step === 27) { w.hostForTest().messageMenu.close(); w.close() }
+            else if (step === 27) { w.hostForTest().messageMenuNow().close(); w.close() }
             else if (step === 28) Qt.quit()
             step++
         }
@@ -16305,9 +16306,9 @@ QtObject {
             const q = decodeURIComponent(arg("--new-chat-search-test"))
             const dir = (arg("--shots") || ".") + "/"
             if (step === 1) { rail.current = "chat"; window.composing = true }
-            else if (step === 2) newChat.setFieldForTest(q)
-            else if (step === 5) { console.warn("NEWCHATSEARCH", q, newChat.suggestions.length, JSON.stringify(newChat.suggestions.map(x => (x.kind || (x.chat ? "chat" : "person")) + ":" + x.name + (x.sub ? " / " + x.sub : "")))); window.contentItem.grabToImage(r => r.saveToFile(dir + "newchat-search.png")) }
-            else if (step === 6 && Qt.application.arguments.indexOf("--new-chat-search-pick") >= 0) { const c = newChat.suggestions.find(x => x.chat); if (c) newChat.pick(c) }
+            else if (step === 2) needNewChat().setFieldForTest(q)
+            else if (step === 5) { console.warn("NEWCHATSEARCH", q, needNewChat().suggestions.length, JSON.stringify(needNewChat().suggestions.map(x => (x.kind || (x.chat ? "chat" : "person")) + ":" + x.name + (x.sub ? " / " + x.sub : "")))); window.contentItem.grabToImage(r => r.saveToFile(dir + "newchat-search.png")) }
+            else if (step === 6 && Qt.application.arguments.indexOf("--new-chat-search-pick") >= 0) { const c = needNewChat().suggestions.find(x => x.chat); if (c) needNewChat().pick(c) }
             else if (step === 8) { console.warn("NEWCHATSEARCH after", window.composing, backend.currentChatId); Qt.quit() }
             step++
         }
@@ -16375,10 +16376,10 @@ QtObject {
             const q = decodeURIComponent(arg("--external-search-test"))
             const text = decodeURIComponent(arg("--external-search-send"))
             if (step === 0) { rail.current = "chat"; window.composing = true }
-            else if (step === 1) newChat.setFieldForTest(q)
-            else if (step === 5) { log("suggestions", newChat.suggestions.map(x => ({ id: x.id, name: x.name, sub: x.sub, external: !!x.external }))); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-search.png")) }
-            else if (step === 6 && text) { const p = newChat.suggestions.find(x => x.external); log("pick", p || null); if (p) { newChat.pick(p); newChat.setMessage(text) } }
-            else if (step === 7 && text) { newChat.submit() }
+            else if (step === 1) needNewChat().setFieldForTest(q)
+            else if (step === 5) { log("suggestions", needNewChat().suggestions.map(x => ({ id: x.id, name: x.name, sub: x.sub, external: !!x.external }))); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-search.png")) }
+            else if (step === 6 && text) { const p = needNewChat().suggestions.find(x => x.external); log("pick", p || null); if (p) { needNewChat().pick(p); needNewChat().setMessage(text) } }
+            else if (step === 7 && text) { needNewChat().submit() }
             else if (step === 12 && text) { log("after send", backend.currentChatId, conversation.chatName, conversation.externalOneOnOne, conversation.messages.filter(m => m.kind === "message").slice(-2).map(m => (m.sender || "") + ": " + (m.text || ""))); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-search-sent.png")) }
             else if (step === 13) Qt.quit()
             step++
@@ -16401,7 +16402,7 @@ QtObject {
             const mri = decodeURIComponent(arg("--external-start")), text = decodeURIComponent(arg("--external-start-text"))
             if (step === 0) {
                 rail.current = "chat"
-                log("existing", newChat.chatWith(mri))
+                log("existing", needNewChat().chatWith(mri))
                 window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
                 backend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
             }
@@ -16558,12 +16559,12 @@ QtObject {
                 const lobby = JSON.parse(backend.callLobbyJson || "[]")
                 lobby.forEach(p => { console.warn("INTERP admitting", p.name); backend.admitFromLobby(p.id, p.name, true) })
             }
-            const row =(callWindow.barMoreItems || []).reduce((a, it) => a.concat(it.submenu || []), []).find(x => x.name === "AiInterpretationButtonForAll")
+            const row =(needCallWindow().barMoreItems || []).reduce((a, it) => a.concat(it.submenu || []), []).find(x => x.name === "AiInterpretationButtonForAll")
             console.warn("INTERP", t, backend.callInterpreterJson.replace(/"languages":\[[^\]]*\],?/, ""), "row", JSON.stringify(row || null))
             if (t === 10) backend.interpreterAction("turnOn", JSON.stringify({ language: arg("--join-interpreter"), voice: arg("--join-interpreter-voice") || "1", balance: 0.8 }))
             const off = parseInt(arg("--join-interpreter-off")) || 0
             if (off > 0 && t === off) backend.interpreterAction(has("--join-interpreter-off-all") ? "offForAll" : "offForMe", "{}")
-            if (t % 20 === 0) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-interp-" + t + ".png")))
+            if (t % 20 === 0) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-interp-" + t + ".png")))
         }
     },
 
@@ -16582,7 +16583,7 @@ QtObject {
         property int step: 0
         property int waited: 0
         onTriggered: {
-            const strip = callWindow.timerStripForTest()
+            const strip = needCallWindow().timerStripForTest()
             const row = strip.agendaRowForTest()
             if (Qt.application.arguments.indexOf("--agenda-test-transcribe") >= 0 && !strip.agendaActive && waited < 40) {
                 if (waited === 0) backend.recorderCommand("startTranscription", "en-us", false)
@@ -16591,7 +16592,7 @@ QtObject {
                 return
             }
             const edit = (Qt.application.arguments.find(a => a.startsWith("--agenda-test-edit=")) || "--agenda-test-edit=1").slice(19) !== "0"
-            const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-agenda-" + n + ".png")))
+            const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-agenda-" + n + ".png")))
             const topics = row.sections.map((s, i) => `${s.title}|${Math.round(s.originalDuration / 60000)}m|w${row.widthOf(i).toFixed(1)}|${row.discussed(s) ? "done" : "open"}`)
             console.warn("AGENDA", step, "visible", strip.visible, "view", strip.shownView, "active", strip.agendaActive, "editable", strip.agendaEditable,
                          "state", row.state_, "elapsed", Math.round(row.elapsed / 1000), "current", row.current, "topics", JSON.stringify(topics), "labels", row.labelsForTest())
@@ -17271,10 +17272,10 @@ QtObject {
         interval: 2000; repeat: true
         property bool done: false
         onTriggered: {
-            const p = (callWindow.others || []).find(o => (o.name || "").indexOf(who) === 0)
+            const p = (needCallWindow().others || []).find(o => (o.name || "").indexOf(who) === 0)
             if (!p) return
             console.warn("TILE demote", p.name, p.role)
-            if ((p.role || "").toLowerCase() !== "attendee") callWindow.participantAction("attendee", p.id, p.name || "", "")
+            if ((p.role || "").toLowerCase() !== "attendee") needCallWindow().participantAction("attendee", p.id, p.name || "", "")
             done = true
         }
     },
@@ -17284,63 +17285,63 @@ QtObject {
         property int k: 0
         property int at: -1
         onTriggered: {
-            const others = callWindow.others || []
+            const others = needCallWindow().others || []
             // (With only a room in, the room stands in for someone else.)
             const other = others.find(p => !p.room && p.active !== false) || (k > 20 ? others.find(p => !!p.room) : null)
             const room = others.find(p => !!p.room)
-            const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tile-" + n + ".png")))
-            const log = (what, extra) => console.warn("TILE", what, JSON.stringify(extra === undefined ? callWindow.tileMenuItemsForTest() : extra))
+            const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tile-" + n + ".png")))
+            const log = (what, extra) => console.warn("TILE", what, JSON.stringify(extra === undefined ? needCallWindow().tileMenuItemsForTest() : extra))
             k++
             if (at < 0) {
-                if (k === 1 || k % 5 === 0) console.warn("TILE waiting", JSON.stringify(others.map(p => [p.name, p.id, p.role, !!p.room, !!p.guest])), "me", callWindow.myRole, "invite", callWindow.inviteUrl)
+                if (k === 1 || k % 5 === 0) console.warn("TILE waiting", JSON.stringify(others.map(p => [p.name, p.id, p.role, !!p.room, !!p.guest])), "me", needCallWindow().myRole, "invite", needCallWindow().inviteUrl)
                 // --tile-attendee: once the organizer has made us an attendee.
-                if (Qt.application.arguments.indexOf("--tile-attendee") >= 0 && callWindow.myRole !== "attendee" && k < 60) return
-                if (other && callWindow.videoKeys[other.id]) at = k
+                if (Qt.application.arguments.indexOf("--tile-attendee") >= 0 && needCallWindow().myRole !== "attendee" && k < 60) return
+                if (other && needCallWindow().videoKeys[other.id]) at = k
                 else if (other && k > 40) at = k
                 else if (k > 150) { console.warn("TILE nobody else"); window.tileTestDone = true }
                 return
             }
             const s = k - at
             const attendee = Qt.application.arguments.indexOf("--tile-attendee") >= 0
-            if (s === 1) { callWindow.side = ""; callWindow.tileHoverForTest = other.id; log("people", others.map(p => [p.name, p.role, !!p.room, !!p.guest, !!callWindow.videoKeys[p.id], !!p.muted])) }
+            if (s === 1) { needCallWindow().side = ""; needCallWindow().tileHoverForTest = other.id; log("people", others.map(p => [p.name, p.role, !!p.room, !!p.guest, !!needCallWindow().videoKeys[p.id], !!p.muted])) }
             else if (s === 2) grab("hover")
-            else if (s === 3) callWindow.requestTileMenuForTest(other.id)
+            else if (s === 3) needCallWindow().requestTileMenuForTest(other.id)
             else if (s === 4) { log("menu other " + other.name); grab("menu-other") }
-            else if (s === 5) { callWindow.tileMenuCloseForTest(); callWindow.tileHoverForTest = room ? room.id : ""; if (room) callWindow.requestTileMenuForTest(room.id) }
+            else if (s === 5) { needCallWindow().tileMenuCloseForTest(); needCallWindow().tileHoverForTest = room ? room.id : ""; if (room) needCallWindow().requestTileMenuForTest(room.id) }
             else if (s === 6) { if (room) { log("menu room " + room.name); grab("menu-room") } }
-            else if (s === 7) { callWindow.tileMenuCloseForTest(); callWindow.tileHoverForTest = "me"; callWindow.requestTileMenuForTest("me") }
+            else if (s === 7) { needCallWindow().tileMenuCloseForTest(); needCallWindow().tileHoverForTest = "me"; needCallWindow().requestTileMenuForTest("me") }
             else if (s === 8) { log("menu me"); grab("menu-me") }
-            else if (s === 9) { callWindow.tileMenuCloseForTest(); callWindow.tileHoverForTest = ""; callWindow.openTileMenuAt(callWindow.contentItem, callWindow.contentItem.width * 0.75, 300, other) }
+            else if (s === 9) { needCallWindow().tileMenuCloseForTest(); needCallWindow().tileHoverForTest = ""; needCallWindow().openTileMenuAt(needCallWindow().contentItem, needCallWindow().contentItem.width * 0.75, 300, other) }
             else if (s === 10) { log("context menu"); grab("menu-context") }
-            else if (s === 11) { callWindow.tileMenuCloseForTest(); callWindow.tileMenuChooseForTest(other.id, "fit") }
-            else if (s === 12) { log("fitted", callWindow.fittedIds); grab("fit"); callWindow.requestTileMenuForTest(other.id) }
-            else if (s === 13) { log("menu after fit"); callWindow.tileMenuCloseForTest(); callWindow.tileMenuChooseForTest(other.id, "fill") }
-            else if (s === 14) log("filled", callWindow.fittedIds)
-            else if (s === 15) { callWindow.tileMenuChooseForTest(other.id, "pin") }
-            else if (s === 16) { log("pinned", callWindow.pinnedIds); grab("pinned"); callWindow.requestTileMenuForTest(other.id) }
-            else if (s === 17) { log("menu pinned"); callWindow.tileMenuCloseForTest(); callWindow.tileMenuChooseForTest(other.id, "unpin") }
-            else if (s === 18) { log("unpinned", callWindow.pinnedIds); callWindow.tileMenuChooseForTest("me", "pin") }
-            else if (s === 19) { log("me pinned", callWindow.pinnedIds); grab("me-pinned"); callWindow.requestTileMenuForTest("me") }
-            else if (s === 20) { log("menu me pinned"); grab("menu-me-pinned"); callWindow.tileMenuCloseForTest(); callWindow.tileMenuChooseForTest("me", "unpin") }
-            else if (s === 21) { log("me unpinned", callWindow.pinnedIds); callWindow.tileMenuChooseForTest("me", "hideMe") }
-            else if (s === 22) { log("hidden me", callWindow.hideMe); grab("hide-me"); callWindow.hideMe = false }
-            else if (s === 23 && !attendee) callWindow.tileMenuChooseForTest(other.id, "spotlight")
-            else if (s === 24 && !attendee) { log("spotlight ask", callWindow.spotlightAskForTest()); grab("spotlight-ask"); callWindow.spotlightConfirmForTest() }
-            else if (s === 27 && !attendee) { log("spotlighted", callWindow.spotlighted.map(p => p.name)); grab("spotlighted"); callWindow.requestTileMenuForTest(other.id) }
-            else if (s === 28 && !attendee) { log("menu spotlighted"); grab("menu-spotlighted"); callWindow.tileMenuCloseForTest(); const p = callWindow.others.find(o => o.id === other.id); callWindow.tileMenuChooseForTest(other.id, "unspotlight") }
-            else if (s === 29 && !attendee) { log("unspotlight ask", callWindow.spotlightAskForTest()); grab("unspotlight-ask"); callWindow.spotlightConfirmForTest() }
-            else if (s === 32 && !attendee) log("spotlight stopped", callWindow.spotlighted.map(p => p.name))
+            else if (s === 11) { needCallWindow().tileMenuCloseForTest(); needCallWindow().tileMenuChooseForTest(other.id, "fit") }
+            else if (s === 12) { log("fitted", needCallWindow().fittedIds); grab("fit"); needCallWindow().requestTileMenuForTest(other.id) }
+            else if (s === 13) { log("menu after fit"); needCallWindow().tileMenuCloseForTest(); needCallWindow().tileMenuChooseForTest(other.id, "fill") }
+            else if (s === 14) log("filled", needCallWindow().fittedIds)
+            else if (s === 15) { needCallWindow().tileMenuChooseForTest(other.id, "pin") }
+            else if (s === 16) { log("pinned", needCallWindow().pinnedIds); grab("pinned"); needCallWindow().requestTileMenuForTest(other.id) }
+            else if (s === 17) { log("menu pinned"); needCallWindow().tileMenuCloseForTest(); needCallWindow().tileMenuChooseForTest(other.id, "unpin") }
+            else if (s === 18) { log("unpinned", needCallWindow().pinnedIds); needCallWindow().tileMenuChooseForTest("me", "pin") }
+            else if (s === 19) { log("me pinned", needCallWindow().pinnedIds); grab("me-pinned"); needCallWindow().requestTileMenuForTest("me") }
+            else if (s === 20) { log("menu me pinned"); grab("menu-me-pinned"); needCallWindow().tileMenuCloseForTest(); needCallWindow().tileMenuChooseForTest("me", "unpin") }
+            else if (s === 21) { log("me unpinned", needCallWindow().pinnedIds); needCallWindow().tileMenuChooseForTest("me", "hideMe") }
+            else if (s === 22) { log("hidden me", needCallWindow().hideMe); grab("hide-me"); needCallWindow().hideMe = false }
+            else if (s === 23 && !attendee) needCallWindow().tileMenuChooseForTest(other.id, "spotlight")
+            else if (s === 24 && !attendee) { log("spotlight ask", needCallWindow().spotlightAskForTest()); grab("spotlight-ask"); needCallWindow().spotlightConfirmForTest() }
+            else if (s === 27 && !attendee) { log("spotlighted", needCallWindow().spotlighted.map(p => p.name)); grab("spotlighted"); needCallWindow().requestTileMenuForTest(other.id) }
+            else if (s === 28 && !attendee) { log("menu spotlighted"); grab("menu-spotlighted"); needCallWindow().tileMenuCloseForTest(); const p = needCallWindow().others.find(o => o.id === other.id); needCallWindow().tileMenuChooseForTest(other.id, "unspotlight") }
+            else if (s === 29 && !attendee) { log("unspotlight ask", needCallWindow().spotlightAskForTest()); grab("unspotlight-ask"); needCallWindow().spotlightConfirmForTest() }
+            else if (s === 32 && !attendee) log("spotlight stopped", needCallWindow().spotlighted.map(p => p.name))
             else if (s === 33 && Qt.application.arguments.indexOf("--tile-lower-hand") >= 0) {
-                const h = callWindow.others.find(p => !!p.hand)
-                log("hands", callWindow.others.filter(p => !!p.hand).map(p => p.name))
-                if (h) { callWindow.requestTileMenuForTest(h.id) }
+                const h = needCallWindow().others.find(p => !!p.hand)
+                log("hands", needCallWindow().others.filter(p => !!p.hand).map(p => p.name))
+                if (h) { needCallWindow().requestTileMenuForTest(h.id) }
             }
             else if (s === 34 && Qt.application.arguments.indexOf("--tile-lower-hand") >= 0) {
-                const h = callWindow.others.find(p => !!p.hand)
-                log("menu raised hand"); grab("menu-hand"); callWindow.tileMenuCloseForTest()
-                if (h) callWindow.tileMenuChooseForTest(h.id, "lowerHand")
+                const h = needCallWindow().others.find(p => !!p.hand)
+                log("menu raised hand"); grab("menu-hand"); needCallWindow().tileMenuCloseForTest()
+                if (h) needCallWindow().tileMenuChooseForTest(h.id, "lowerHand")
             }
-            else if (s === 37) { log("hands after", callWindow.others.filter(p => !!p.hand).map(p => p.name)); console.warn("TILE done"); window.tileTestDone = true }
+            else if (s === 37) { log("hands after", needCallWindow().others.filter(p => !!p.hand).map(p => p.name)); console.warn("TILE done"); window.tileTestDone = true }
         }
     },
     // --room-remote-test (TASK-0273): Teams' cast flow with no content —
@@ -17400,32 +17401,32 @@ QtObject {
                 return
             }
             if (step < 4) return
-            const others = callWindow.others ? callWindow.others.map(p => p.name) : []
+            const others = needCallWindow().others ? needCallWindow().others.map(p => p.name) : []
             console.warn("CAST call", step, backend.callState, "sharing", backend.callSharing, "content", backend.callContentJson ? (JSON.parse(backend.callContentJson).session || {}).kind || "" : "",
-                         "title", callWindow.title, "others", JSON.stringify(others))
+                         "title", needCallWindow().title, "others", JSON.stringify(others))
             if (backend.callState === "connected" && connectedAt < 0) connectedAt = step
-            if (connectedAt > 0 && (step - connectedAt) * 2 === 20) callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-call.png")))
+            if (connectedAt > 0 && (step - connectedAt) * 2 === 20) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-call.png")))
             // --cast-room-checks (TASK-0270), every 2 s once connected: the
             // Mic without audio, its "Turn audio on?" ask and Turn audio on
             // (muted again after), then Hide Attendees, Pin for me on the
             // room and unpin (CASTCHK lines, -cast-<name>.png).
             if (connectedAt > 0 && connectedAt < 1e9 && Qt.application.arguments.indexOf("--cast-room-checks") >= 0) {
                 const k = step - connectedAt
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-" + n + ".png")))
-                const log = what => console.warn("CASTCHK", what, JSON.stringify(callWindow.micForTest()), JSON.stringify(callWindow.roomForTest()))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-" + n + ".png")))
+                const log = what => console.warn("CASTCHK", what, JSON.stringify(needCallWindow().micForTest()), JSON.stringify(needCallWindow().roomForTest()))
                 if (k === 12) { log("mic before"); grab("mic") }
-                else if (k === 13) { callWindow.runControl("MicrophoneButton"); log("mic pressed") }
+                else if (k === 13) { needCallWindow().runControl("MicrophoneButton"); log("mic pressed") }
                 else if (k === 14) { log("asking"); grab("ask") }
-                else if (k === 15) callWindow.audioAskForTest().confirm()
+                else if (k === 15) needCallWindow().audioAskForTest().confirm()
                 else if (k === 17) { log("audio on"); grab("audio-on") }
                 else if (k === 18) { if (backend.callMuted) log("still muted"); else backend.toggleMute() }
                 else if (k === 19) { log("muted again"); grab("muted-again") }
                 else if (k === 20) { log("room alert"); grab("alert") }
-                else if (k === 21) callWindow.hideAttendeesForTest()
+                else if (k === 21) needCallWindow().hideAttendeesForTest()
                 else if (k === 22) { log("hidden"); grab("hidden") }
-                else if (k === 23) { const r = callWindow.myRoom; console.warn("CASTCHK pin", r); callWindow.pinPerson(r) }
+                else if (k === 23) { const r = needCallWindow().myRoom; console.warn("CASTCHK pin", r); needCallWindow().pinPerson(r) }
                 else if (k === 25) { log("pinned"); grab("pinned") }
-                else if (k === 26) callWindow.unpinPerson(callWindow.myRoom)
+                else if (k === 26) needCallWindow().unpinPerson(needCallWindow().myRoom)
                 else if (k === 28) { log("unpinned"); grab("unpinned") }
             }
             // --cast-room-remote (TASK-0273), every 2 s once connected: the
@@ -17436,21 +17437,21 @@ QtObject {
             // (--cast-rr-leave) or Close.
             if (connectedAt > 0 && connectedAt < 1e9 && (Qt.application.arguments.indexOf("--cast-room-remote") >= 0 || rrTest) && window.tileTestDone) {
                 const k = step - connectedAt
-                const grab = n => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-rr-" + n + ".png")))
+                const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-rr-" + n + ".png")))
                 const rr = () => { try { return JSON.parse(backend.roomRemoteJson || "{}") } catch (e) { return {} } }
-                const room = (callWindow.others || []).find(p => !!p.room)
+                const room = (needCallWindow().others || []).find(p => !!p.room)
                 // --tile-menu-test: from the room's video tile ··· instead
                 // of its People row.
                 const fromTile = Qt.application.arguments.indexOf("--tile-menu-test") >= 0
-                if (k === 8 && !fromTile) { callWindow.side = "people"; console.warn("RRCHK room", room ? room.name : "none") }
+                if (k === 8 && !fromTile) { needCallWindow().side = "people"; console.warn("RRCHK room", room ? room.name : "none") }
                 else if (k >= 9 && room && rrStage === 0) {
-                    if (fromTile) { callWindow.side = ""; callWindow.tileHoverForTest = room.id; callWindow.requestTileMenuForTest(room.id); console.warn("RRCHK tile menu", JSON.stringify(callWindow.tileMenuItemsForTest())) }
-                    else callWindow.participantMenuForTest(room.id)
+                    if (fromTile) { needCallWindow().side = ""; needCallWindow().tileHoverForTest = room.id; needCallWindow().requestTileMenuForTest(room.id); console.warn("RRCHK tile menu", JSON.stringify(needCallWindow().tileMenuItemsForTest())) }
+                    else needCallWindow().participantMenuForTest(room.id)
                     grab("menu"); rrStage = 1
                 }
                 else if (rrStage === 1) {
-                    if (fromTile) { callWindow.tileHoverForTest = ""; callWindow.tileMenuCloseForTest(); callWindow.tileMenuChooseForTest(room.id, "controlRoom") }
-                    else { callWindow.closeParticipantMenuForTest(); callWindow.openRoomRemote(room.id, room.name) }
+                    if (fromTile) { needCallWindow().tileHoverForTest = ""; needCallWindow().tileMenuCloseForTest(); needCallWindow().tileMenuChooseForTest(room.id, "controlRoom") }
+                    else { needCallWindow().closeParticipantMenuForTest(); needCallWindow().openRoomRemote(room.id, room.name) }
                     grab("loading"); rrStage = 2
                 }
                 else if (rrStage === 2 && rrAt < 0) {
@@ -17477,7 +17478,7 @@ QtObject {
                     else if (i < plan.length) { const c = plan[i](); if (c) { console.warn("RRCHK press", c); backend.roomRemoteCommand(c) } }
                     else if (i === plan.length) {
                         if (Qt.application.arguments.indexOf("--cast-rr-leave") >= 0) { console.warn("RRCHK press leaveMeeting"); backend.roomRemoteCommand("leaveMeeting") }
-                        else { console.warn("RRCHK close"); callWindow.side = ""; backend.roomRemoteClose() }
+                        else { console.warn("RRCHK close"); needCallWindow().side = ""; backend.roomRemoteClose() }
                     } else if (i === plan.length + 2) { console.warn("RRCHK end", JSON.stringify(v)); grab("end"); rrAt = 1e9 }
                 }
             }
@@ -17509,10 +17510,10 @@ QtObject {
             else if (step === 6) backend.calendarAction("meetLink", JSON.stringify({ subject: "OST TEST 299 link " + new Date().toISOString().slice(11, 16), start: false }))
             else if (step === 10) { log("links after", JSON.stringify(meetView.links.map(l => [l.title, l.join_url.slice(0, 32)]))); shot("meet-created") }
             else if (step === 11) rail.current = "calendar"
-            else if (step === 13) { log("calendar", calendarView.events.length); shot("calendar") }
-            else if (step === 14) calendarView.newMeeting()
+            else if (step === 13) { log("calendar", needCalendar().events.length); shot("calendar") }
+            else if (step === 14) needCalendar().newMeeting()
             else if (step === 16) shot("new-meeting")
-            else if (step === 17) { calendarView.formOpen = false; Qt.quit() }
+            else if (step === 17) { needCalendar().formOpen = false; Qt.quit() }
         }
     },
     // --personal-meet2-test <shot.png> (TASK-0298/0299): Meet ▸ Calls,
@@ -17528,32 +17529,32 @@ QtObject {
         onTriggered: {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PMEET2", ...a)
-            const f = calendarView.formForTest
+            const f = needCalendar().formForTest
             step++
             if (step === 3) { rail.current = "meet"; meetView.page = "calls"; meetView.loadCalls() }
             else if (step === 6) { log("calls", meetView.recentCalls.length, JSON.stringify(meetView.recentCalls.slice(0, 4).map(c => [c.peer_name, c.direction, c.state, meetView.callLength(c), meetView.callWhen(c)]))); shot("calls") }
             else if (step === 7) meetView.page = "links"
             else if (step === 9) { log("links", meetView.links.length); meetView.shareCard(0); log("share copied", meetView.lastCopied === (meetView.links[0] || {}).join_url, meetView.lastCopied.slice(0, 40)); shot("share") }
             else if (step === 10) { log("join", (meetView.links[0] || {}).title); meetView.joinCard(0) }
-            else if (step === 13) { log("prejoin", preJoin.visible, preJoin.title || ""); if (preJoin.visible) preJoin.join(false, true, false) }
-            else if (step === 16) { log("call state", backend.callState); callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-callbar.png"))) }
+            else if (step === 13) { log("prejoin", needPreJoin().visible, needPreJoin().title || ""); if (needPreJoin().visible) needPreJoin().join(false, true, false) }
+            else if (step === 16) { log("call state", backend.callState); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-callbar.png"))) }
             else if (step === 17) backend.hangUp()
             else if (step === 19) { log("after leave", backend.callState); rail.current = "calendar" }
-            else if (step === 21) { calendarView.newMeeting(); subject = "OST TEST 299 options " + new Date().toISOString().slice(11, 16); f.prefill(subject, "") }
+            else if (step === 21) { needCalendar().newMeeting(); subject = "OST TEST 299 options " + new Date().toISOString().slice(11, 16); f.prefill(subject, "") }
             else if (step === 22) f.openPersonalOptions()
             else if (step === 25) { const o = f.meetingOptionsForTest; log("options open", o.opened, JSON.stringify(Object.keys(o.options).map(k => [k, o.options[k].currentValue, !!o.options[k].isDisabled]))); log("meeting", JSON.stringify((f.personalMeeting || {}).links || {}).slice(0, 80)); shot("options") }
             else if (step === 26) { const o = f.meetingOptionsForTest; o.change("AutoAdmittedUsers", "Everyone"); o.tryApply() }
             else if (step === 29) { const o = f.meetingOptionsForTest; log("applied", (o.options.AutoAdmittedUsers || {}).currentValue); o.close() }
             else if (step === 30) { shot("form"); f.primaryAction() }
-            else if (step === 35) { log("saved, form open", calendarView.formOpen); backend.loadCalendar(calendarView.iso(calendarView.start), calendarView.iso(new Date(calendarView.start.getTime() + 7 * 86400000))) }
-            else if (step === 38) { log("page", calendarView.pageForTest(subject)) }
+            else if (step === 35) { log("saved, form open", needCalendar().formOpen); backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
+            else if (step === 38) { log("page", needCalendar().pageForTest(subject)) }
             else if (step === 41) { shot("page"); f.prefill(subject + " edited", ""); f.primaryAction() }
-            else if (step === 46) { backend.loadCalendar(calendarView.iso(calendarView.start), calendarView.iso(new Date(calendarView.start.getTime() + 7 * 86400000))) }
-            else if (step === 49) { log("edited found", calendarView.events.some(e => e.subject === subject + " edited")); log("page2", calendarView.pageForTest(subject + " edited")) }
+            else if (step === 46) { backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
+            else if (step === 49) { log("edited found", needCalendar().events.some(e => e.subject === subject + " edited")); log("page2", needCalendar().pageForTest(subject + " edited")) }
             else if (step === 52) { f.openCancelForTest(""); shot("cancel") }
             else if (step === 53) f.confirmCancelForTest("")
-            else if (step === 58) { backend.loadCalendar(calendarView.iso(calendarView.start), calendarView.iso(new Date(calendarView.start.getTime() + 7 * 86400000))) }
-            else if (step === 61) { log("cancelled gone", !calendarView.events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
+            else if (step === 58) { backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
+            else if (step === 61) { log("cancelled gone", !needCalendar().events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
         }
     },
     // --personal-event-test=<subject> <shot.png> (TASK-0387, a personal
@@ -17571,14 +17572,14 @@ QtObject {
         onTriggered: {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PEVENT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const page = () => calendarView.personalPageForTest()
-            const reload = () => backend.loadCalendar(calendarView.iso(calendarView.start), calendarView.iso(new Date(calendarView.start.getTime() + 7 * 86400000)))
+            const page = () => needCalendar().personalPageForTest()
+            const reload = () => backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000)))
             step++
             // (This week from Sunday: a work week starting tomorrow would miss today.)
-            if (step === 3) { rail.current = "calendar"; calendarView.view = "week"; calendarView.start = calendarView.startFor(new Date()); reload() }
-            else if (step === 5) { const e = calendarView.eventBySubject(subject); log("event", !!e, e ? e.is_organizer : null); if (e) calendarView.personalPeekForTest().show(e, null) }
+            if (step === 3) { rail.current = "calendar"; needCalendar().view = "week"; needCalendar().start = needCalendar().startFor(new Date()); reload() }
+            else if (step === 5) { const e = needCalendar().eventBySubject(subject); log("event", !!e, e ? e.is_organizer : null); if (e) needCalendar().personalPeekForTest().show(e, null) }
             else if (step === 6) shot("card")
-            else if (step === 7) { calendarView.personalPeekForTest().close(); log("opened", calendarView.pageForTest(subject)) }
+            else if (step === 7) { needCalendar().personalPeekForTest().close(); log("opened", needCalendar().pageForTest(subject)) }
             else if (step === 10) { log("page", page() ? page().stateForTest() : null); shot("page") }
             // (--personal-event-view: the card and page only, e.g. an invitee's.)
             else if (step === 11) { if (Qt.application.arguments.indexOf("--personal-event-view") >= 0) { Qt.quit(); return } page().shareDialogForTest().open() }
@@ -17589,11 +17590,11 @@ QtObject {
             else if (step === 16) { page().setTitleForTest(subject + " 2"); log("edit", page().stateForTest()); shot("edit") }
             else if (step === 17) page().saveNow()
             else if (step === 22) reload()
-            else if (step === 25) { log("renamed", calendarView.events.some(e => e.subject === subject + " 2")); log("opened again", calendarView.pageForTest(subject + " 2")) }
+            else if (step === 25) { log("renamed", needCalendar().events.some(e => e.subject === subject + " 2")); log("opened again", needCalendar().pageForTest(subject + " 2")) }
             else if (step === 28) { log("page2", page() ? page().stateForTest() : null); shot("page2") }
             else if (step === 29) { if (Qt.application.arguments.indexOf("--personal-event-cancel") < 0) { Qt.quit(); return } page().cancelMeeting() }
             else if (step === 34) reload()
-            else if (step === 37) { log("cancelled gone", !calendarView.events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
+            else if (step === 37) { log("cancelled gone", !needCalendar().events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
         }
     },
     // --personal-calls-test (TASK-0299): a 1:1 video call to "OST Personal
@@ -17627,7 +17628,7 @@ QtObject {
             }
             if (ticks % 5 === 0) log(how, "state", backend.callState, "t", ticks, "failed pane", callFailedPane.visible)
             if (ticks === 6 && callFailedPane.visible) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + "-failed.png")))
-            if (ticks === 80 && backend.callState === "connected") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + ".png")))
+            if (ticks === 80 && backend.callState === "connected") needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + ".png")))
             if (ticks === 82 || (ticks > 60 && backend.callState !== "connected" && backend.callState !== "")) { log(how, "hang up at", ticks, backend.callState); backend.hangUp() }
             if (ticks >= 90 || (ticks > 60 && backend.callState === "")) { stage++; placed = false; ticks = 0 }
         }
@@ -18092,33 +18093,33 @@ QtObject {
                     quickView.openItem(it)
                     log("picked", it.reply_chain, it.parent_preview)
                 } else if (step === 4) {
-                    log("thread", followedPost.thread.map(m => [m.id, m.kind, m.root_id]).slice(0, 4), "post", !!followedPost.post, followedPost.post ? [followedPost.post.following, followedPost.post.follow_explicit, followedPost.post.subject] : null)
-                    log("view", geo(followedPost), "list", geo(quickView), "card", geo(followedPost.postItemForTest()), "header", named(followedPost, []).filter(n => n[1].y < 61 + geo(followedPost).y))
+                    log("thread", needFollowedPost().thread.map(m => [m.id, m.kind, m.root_id]).slice(0, 4), "post", !!needFollowedPost().post, needFollowedPost().post ? [needFollowedPost().post.following, needFollowedPost().post.follow_explicit, needFollowedPost().post.subject] : null)
+                    log("view", geo(needFollowedPost()), "list", geo(quickView), "card", geo(needFollowedPost().postItemForTest()), "header", named(needFollowedPost(), []).filter(n => n[1].y < 61 + geo(needFollowedPost()).y))
                     shot("followed")
-                    followedPost.moreMenuForTest()
+                    needFollowedPost().moreMenuForTest()
                 } else if (step === 5) {
                     shot("followed-more")
-                    log("more", followedPost.moreItemsForTest())
-                    followedPost.toggleCopilot()
+                    log("more", needFollowedPost().moreItemsForTest())
+                    needFollowedPost().toggleCopilot()
                 } else if (step === 6) {
-                    const pane = followedPost.copilotForTest()
+                    const pane = needFollowedPost().copilotForTest()
                     const app = pane.appForTest()
                     const ev = app ? app.hostEvents : []
                     if ((!app || ev.indexOf("ChatReady") < 0) && waited++ < 30) return
                     waited = 0
-                    log("open", { list: geo(quickView), compact: quickView.compact, view: geo(followedPost), viewW: followedPost.viewW, pane: geo(pane) }, "header", named(followedPost, []).filter(n => n[1].y < 61 + geo(followedPost).y))
+                    log("open", { list: geo(quickView), compact: quickView.compact, view: geo(needFollowedPost()), viewW: needFollowedPost().viewW, pane: geo(pane) }, "header", named(needFollowedPost(), []).filter(n => n[1].y < 61 + geo(needFollowedPost()).y))
                     const ctx = app ? app.contextForTest() : {}
                     const hide = ["loginHint", "userPrincipalName", "upn", "userObjectId", "tid", "sessionId", "appSessionId", "appLaunchId", "userClickTime"]
                     log("context keys", Object.keys(ctx))
                     const shown = {}; for (const k of Object.keys(ctx)) if (hide.indexOf(k) < 0 && k !== "subEntityId") shown[k] = ctx[k]
                     log("context", shown)
                     shot("followed-copilot")
-                    followedPost.moreMenuForTest()
+                    needFollowedPost().moreMenuForTest()
                 } else if (step === 7) {
-                    log("more open", followedPost.moreItemsForTest())
+                    log("more open", needFollowedPost().moreItemsForTest())
                     quickView.backRequested()
                 } else if (step === 8) {
-                    log("back", { list: geo(quickView), compact: quickView.compact, view: geo(followedPost), copilot: followedPost.copilotOpen })
+                    log("back", { list: geo(quickView), compact: quickView.compact, view: geo(needFollowedPost()), copilot: needFollowedPost().copilotOpen })
                     Qt.quit(); return
                 }
             } else if (phase === "existing") {
@@ -18210,10 +18211,10 @@ QtObject {
                 if (step === 0) {
                     const s = new Date(); s.setDate(s.getDate() + 1); s.setHours(10, 0, 0, 0)
                     const e = new Date(s.getTime() + 30 * 60000)
-                    const form = { subject: subjectArg, start: calendarView.isoLocal(s), end: calendarView.isoLocal(e), allDay: false, attendees: [], location: "",
+                    const form = { subject: subjectArg, start: needCalendar().isoLocal(s), end: needCalendar().isoLocal(e), allDay: false, attendees: [], location: "",
                                    bodyHtml: "<p>Channel meeting for the OST calendar card test</p>", online: true,
                                    channel: { teamId: team.id, teamName: team.name, channelId: channel.id, channelName: channel.name },
-                                   showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: calendarView.mtTimeZone, templateId: "", guests: [],
+                                   showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: needCalendar().mtTimeZone, templateId: "", guests: [],
                                    bodyChanged: true, recurrenceChanged: false, targetAudience: 0, scope: "" }
                     log("schedule", { subject: form.subject, start: form.start, end: form.end, channel: channel.name })
                     backend.calendarAction("schedule", JSON.stringify({ form: form }))
@@ -18255,20 +18256,20 @@ QtObject {
                     quickView.openItem(it)
                     log("picked", it.reply_chain, it.parent_preview)
                 } else if (step === 5) {
-                    log("view", geo(followedPost), "chatThread", followedPost.chatThread, "headerTitle", followedPost.headerTitle, "header", named(followedPost, []).filter(n => n[1].y < 61 + geo(followedPost).y))
+                    log("view", geo(needFollowedPost()), "chatThread", needFollowedPost().chatThread, "headerTitle", needFollowedPost().headerTitle, "header", named(needFollowedPost(), []).filter(n => n[1].y < 61 + geo(needFollowedPost()).y))
                     log("chat", geo(followedChat), "compose", geo(followedChat.composeForTest()), "messages", followedChat.messages.map(m => [m.id, (m.text || "").slice(0, 30)]))
                     shot("followed")
-                    followedPost.moreMenuForTest()
+                    needFollowedPost().moreMenuForTest()
                 } else if (step === 6) {
                     shot("followed-more")
-                    log("more", followedPost.moreItemsForTest())
-                    followedPost.toggleCopilot()
+                    log("more", needFollowedPost().moreItemsForTest())
+                    needFollowedPost().toggleCopilot()
                 } else if (step === 9) {
-                    log("copilot", { list: geo(quickView), compact: quickView.compact, view: geo(followedPost), chat: geo(followedChat), pane: geo(followedPost.copilotForTest()) }, "header", named(followedPost, []).filter(n => n[1].y < 61 + geo(followedPost).y))
+                    log("copilot", { list: geo(quickView), compact: quickView.compact, view: geo(needFollowedPost()), chat: geo(followedChat), pane: geo(needFollowedPost().copilotForTest()) }, "header", named(needFollowedPost(), []).filter(n => n[1].y < 61 + geo(needFollowedPost()).y))
                     shot("followed-copilot")
-                    followedPost.moreMenuForTest()
+                    needFollowedPost().moreMenuForTest()
                 } else if (step === 10) {
-                    log("more open", followedPost.moreItemsForTest())
+                    log("more open", needFollowedPost().moreItemsForTest())
                     quickView.backRequested()
                     Qt.quit(); return
                 }
@@ -18314,7 +18315,7 @@ QtObject {
                     quickView.selectedKey = quickView.key(it)
                     quickView.openItem(it)
                 } else if (step === 6) {
-                    const v = followedPost
+                    const v = needFollowedPost()
                     log("view", geo(v), "headerTitle", v.headerTitle, "header", named(v, []).filter(n => n[1].y < 61 + geo(v).y))
                     log("view cards", cards(v).map(c => ({ geo: geo(c), title: c.title, when: c.when, named: named(c, []) })), "card", geo(v.postItemForTest()))
                     shot("followed-meeting")
@@ -18329,15 +18330,15 @@ QtObject {
                     waited = 0
                     if (!target) { log("no meeting post"); Qt.quit(); return }
                     const sm = target.scheduled_meeting
-                    const ev = (calendarView.events || []).find(e => e.join_url === sm.join_url)
+                    const ev = (needCalendar().events || []).find(e => e.join_url === sm.join_url)
                     if (!ev) {
                         if (waited++ > 15) { log("no event"); Qt.quit(); return }
-                        rail.current = "calendar"; calendarView.showMeeting(sm.join_url, "", sm.start)
+                        rail.current = "calendar"; needCalendar().showMeeting(sm.join_url, "", sm.start)
                         return
                     }
                     waited = 0
                     log("cancel", { subject: ev.subject, start: ev.start_utc })
-                    const e = calendarView.withTeam(ev)
+                    const e = needCalendar().withTeam(ev)
                     backend.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || team.id, note: "" }))
                 } else if (step === 3) {
                     if (!done && waited++ < 30) return
