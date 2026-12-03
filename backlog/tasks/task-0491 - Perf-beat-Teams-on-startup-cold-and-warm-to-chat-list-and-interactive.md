@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T12:06:00Z'
-updated_date: '2026-12-03T19:21:00Z'
+updated_date: '2026-12-03T20:41:00Z'
 labels:
   - perf
 dependencies: []
@@ -27,7 +27,7 @@ Built so far: TASK-0455 (#171) chat-list loading; TASK-0484 (in progress on task
 - [ ] #1 Main.qml creation (PERF qml_ready) under 3 s on linuxlt with a release build
 - [ ] #2 startup_cold_chatlist and startup_warm_chatlist medians below Teams desktop's on the same day's scoreboard
 - [ ] #3 startup_*_interactive medians below Teams desktop's
-- [ ] #4 Harness-only timers and test objects aren't instantiated in release builds
+- [x] #4 Harness-only timers and test objects aren't instantiated in release builds
 <!-- AC:END -->
 
 ## Implementation Plan
