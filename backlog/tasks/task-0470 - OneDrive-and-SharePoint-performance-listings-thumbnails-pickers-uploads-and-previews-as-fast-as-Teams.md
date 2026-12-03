@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-onedrive-perf'
 created_date: '2026-12-03T04:26:00Z'
-updated_date: '2026-12-03T11:35:00Z'
+updated_date: '2026-12-03T12:57:00Z'
 labels:
   - perf
   - onedrive
@@ -32,10 +32,10 @@ Owned elsewhere: Q8 (TASK-0468) streams downloads, reads back the thumbs/sitelog
 - [x] #3 A thumbnail reply updates only its own tile (O(1) per reply), covered by a JS test
 - [x] #4 Tiles are built only in Tiles view and only for rows on screen; list view builds no tiles and asks for no thumbnails
 - [x] #5 Libraries, chat member e-mails and the team roster are fetched with Graph $batch / bounded concurrency instead of sequential GETs, covered by Rust tests
-- [x] #6 Channel uploads reuse one HTTP client and token across chunks
-- [x] #7 Preview and file pictures decode asynchronously at display size (sourceSize)
-- [x] #8 Revisiting a folder, channel Files tab, library or Recent/Shared/Favorites shows the kept listing at once and refreshes it in the background, as Teams does
-- [x] #9 No feature regresses: the perf harness drives every view it covers on the fixed build (Tiles and List, Home/Shared/Favorites, Libraries, preview, Copy link, uploads and download, both pickers and their search, channel Files); the unit and JS tests pass
+- [x] #6 Preview and file pictures decode asynchronously at display size (sourceSize)
+- [x] #7 Revisiting a folder, channel Files tab, library or Recent/Shared/Favorites shows the kept listing at once and refreshes it in the background, as Teams does
+- [x] #8 No feature regresses: the perf harness drives every view it covers on the fixed build (Tiles and List, Home/Shared/Favorites, Libraries, preview, Copy link, uploads and download, both pickers and their search, channel Files); the unit and JS tests pass
+- [x] #9 Channel uploads reuse one HTTP client across chunks, taking the token from the token cache (no per-chunk mint or client; renewed during long uploads)
 <!-- AC:END -->
 
 ## Implementation Plan

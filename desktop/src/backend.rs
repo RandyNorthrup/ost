@@ -34474,6 +34474,10 @@ impl qobject::Backend {
     /// Reload the OneDrive view shown (after a change: fresh, not from the
     /// kept listing).
     fn drive_reload(mut self: Pin<&mut Self>) {
+        // Other places' kept listings may show what changed too (Recycle
+        // bin after a delete, a parent's item count after a new folder,
+        // the same library in a channel's Files).
+        forget_kept_listings();
         let (v, d, i) = self.rust().drive_view.clone();
         self.as_mut().drive_load_from(
             &QString::from(v.as_str()),

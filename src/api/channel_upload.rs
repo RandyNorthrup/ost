@@ -154,12 +154,15 @@ fn folder_missing(status: u16, v: &Value) -> bool {
         || code.contains("FileNotFoundException")
 }
 
-/// One upload's connection to the site: one HTTP client and one token for
-/// all its calls (TASK-0470: each 5 MiB chunk minted a token and built a
-/// client of its own).
+/// One upload's connection to the site: one HTTP client for all its calls,
+/// each taking the site's token from the token cache (TASK-0470: each
+/// 5 MiB chunk minted a token and built a client of its own).
 struct Session {
     http: reqwest::Client,
-    token: String,
+    /// The site's token scope: each call takes its token from the token
+    /// cache, which renews it before it runs out (a slow 250 MB upload can
+    /// outlast one token).
+    scope: String,
 }
 
 impl Session {
@@ -168,7 +171,7 @@ impl Session {
         let host = crate::auth::token_hosts::ensure_sharepoint(&target.site_url)?;
         Ok(Self {
             http: crate::auth::token_hosts::transfer_client(),
-            token: crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?,
+            scope: format!("{host}/.default"),
         })
     }
 
@@ -182,10 +185,11 @@ impl Session {
         extra: &[(&str, &str)],
     ) -> Result<(u16, Value)> {
         crate::auth::token_hosts::ensure_sharepoint(url)?;
+        let token = crate::auth::oauth::access_token_for(&self.scope).await?;
         let mut req = self
             .http
             .request(method, url)
-            .bearer_auth(&self.token)
+            .bearer_auth(token)
             .header("accept", "application/json")
             .header("scenario", "ShareUploadFile")
             .header("scenariotype", "AUO");
