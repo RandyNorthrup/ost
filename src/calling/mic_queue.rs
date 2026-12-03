@@ -72,14 +72,14 @@ impl MicQueue {
 
     /// The next frame to send, if the microphone has one: the oldest of the
     /// newest [`cap`] waiting. The first call drops what built up before it.
-    pub fn next(&mut self) -> Option<Vec<i16>> {
-        self.next_behind(0)
+    pub fn pop(&mut self) -> Option<Vec<i16>> {
+        self.pop_behind(0)
     }
 
     /// The same when the sender is `behind` ticks late: it is about to
     /// catch up (tokio's interval fires the missed ticks at once), so that
     /// many more frames may wait without being dropped.
-    pub fn next_behind(&mut self, behind: usize) -> Option<Vec<i16>> {
+    pub fn pop_behind(&mut self, behind: usize) -> Option<Vec<i16>> {
         if self.stale_at_start.is_none() {
             let n = self.drain();
             self.stale_at_start = Some(n);
@@ -137,11 +137,11 @@ mod tests {
         }
         assert!(tx.try_send(frame(99)).is_err(), "the channel is full");
         let mut q = MicQueue::new(rx);
-        assert_eq!(q.next(), None, "nothing fresh yet");
+        assert_eq!(q.pop(), None, "nothing fresh yet");
         assert_eq!(q.stale_at_start(), Some(50));
         tx.try_send(frame(100)).unwrap();
-        assert_eq!(q.next(), Some(frame(100)));
-        assert_eq!(q.next(), None);
+        assert_eq!(q.pop(), Some(frame(100)));
+        assert_eq!(q.pop(), None);
     }
 
     /// Frames that pile up (a stalled sender) are cut to the newest few,
@@ -150,7 +150,7 @@ mod tests {
     fn at_most_a_few_frames_wait_the_oldest_dropped_first() {
         let (tx, rx) = sync_channel(50);
         let mut q = MicQueue::new(rx);
-        assert_eq!(q.next(), None);
+        assert_eq!(q.pop(), None);
         for i in 0..10 {
             tx.try_send(frame(i)).unwrap();
         }
@@ -158,12 +158,12 @@ mod tests {
         assert!(c >= MAX_QUEUED);
         // The oldest of the newest `cap` frames goes first.
         let first = 10 - c as i16;
-        assert_eq!(q.next(), Some(frame(first)));
+        assert_eq!(q.pop(), Some(frame(first)));
         assert_eq!(q.waiting(), c - 1);
         for i in first + 1..10 {
-            assert_eq!(q.next(), Some(frame(i)));
+            assert_eq!(q.pop(), Some(frame(i)));
         }
-        assert_eq!(q.next(), None);
+        assert_eq!(q.pop(), None);
         let r = q.take_report();
         assert_eq!(r.peak, 10);
         assert_eq!(r.dropped, 10 - c);
@@ -176,10 +176,10 @@ mod tests {
     fn steady_state_drops_nothing() {
         let (tx, rx) = sync_channel(50);
         let mut q = MicQueue::new(rx);
-        q.next();
+        q.pop();
         for i in 0..200 {
             tx.try_send(frame(i)).unwrap();
-            assert_eq!(q.next(), Some(frame(i)));
+            assert_eq!(q.pop(), Some(frame(i)));
             assert_eq!(q.waiting(), 0);
         }
         assert_eq!(q.take_report().dropped, 0);
@@ -191,14 +191,14 @@ mod tests {
     fn a_late_sender_catching_up_loses_nothing() {
         let (tx, rx) = sync_channel(50);
         let mut q = MicQueue::new(rx);
-        q.next();
+        q.pop();
         // 100 ms late: six frames wait, five ticks are due at once.
         for i in 0..6 {
             tx.try_send(frame(i)).unwrap();
         }
-        assert_eq!(q.next_behind(5), Some(frame(0)));
+        assert_eq!(q.pop_behind(5), Some(frame(0)));
         for (i, behind) in (1..6).zip([4, 3, 2, 1, 0]) {
-            assert_eq!(q.next_behind(behind), Some(frame(i)));
+            assert_eq!(q.pop_behind(behind), Some(frame(i)));
         }
         assert_eq!(q.take_report().dropped, 0);
     }
@@ -209,13 +209,13 @@ mod tests {
     fn a_device_period_of_a_few_frames_is_kept_whole() {
         let (tx, rx) = sync_channel(50);
         let mut q = MicQueue::new(rx);
-        q.next();
+        q.pop();
         let mut n = 0;
         for _ in 0..50 {
             tx.try_send(frame(n)).unwrap();
             tx.try_send(frame(n + 1)).unwrap();
-            assert_eq!(q.next(), Some(frame(n)));
-            assert_eq!(q.next(), Some(frame(n + 1)));
+            assert_eq!(q.pop(), Some(frame(n)));
+            assert_eq!(q.pop(), Some(frame(n + 1)));
             n += 2;
         }
         assert_eq!(q.take_report().dropped, 0);
