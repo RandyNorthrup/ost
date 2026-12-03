@@ -356,33 +356,36 @@ pub fn call_signaling(data: &[u8]) {
 // Trouter
 // ---------------------------------------------------------------------------
 
-/// Trouter `3:::` data frame payloads: the body found in the frame
-/// (`data_frame_body`, plain or base64 + gzip), chat events in it
-/// (`chat_event_json`, with `cp`/`gp` wrappers) and call payloads. The
-/// input also goes in as the gzip and base64 layers themselves.
+/// Trouter socket frames: the `3:::` data frame decoded once (the body,
+/// plain or base64 + gzip, top-level or under `data`), chat events in it
+/// (`chat_event_json`, with `cp`/`gp` wrappers), call payloads and the
+/// replies they get. The input goes in as a whole frame, as a data frame's
+/// payload, as a decoded body, and as the gzip and base64 layers.
 pub fn trouter_frame(data: &[u8]) {
-    use teams_cli::trouter;
+    use teams_cli::trouter::{self, fuzzing};
     let s = text(data);
-    let _ = trouter::data_frame_event(&s);
-    let _ = trouter::data_frame_call(&s);
+    fuzzing::frame(&s);
+    fuzzing::frame(&format!("3:::{s}"));
+    fuzzing::chat_event(&s);
+    fuzzing::gunzip(&s);
     let _ = trouter::unwrap_call_payload(&s);
     // Arbitrary bytes where the gzip stream goes, and arbitrary text inside
     // a valid one.
     for body in [b64(data), b64(&gzip(data))] {
+        fuzzing::gunzip(&body);
         let frame = json!({
             "id": 1,
             "method": "POST",
             "url": "https://trouter.example/v4/f/x/messaging",
             "headers": { "X-Microsoft-Skype-Content-Encoding": "gzip" },
             "body": body,
-        })
-        .to_string();
-        let _ = trouter::data_frame_event(&frame);
-        let _ = trouter::data_frame_call(&frame);
+        });
+        fuzzing::frame(&format!("3:::{frame}"));
         let wrapped = json!({ "evt": 1, "cp": body }).to_string();
         let _ = trouter::unwrap_call_payload(&wrapped);
-        let frame = json!({ "url": "https://x/", "body": wrapped }).to_string();
-        let _ = trouter::data_frame_event(&frame);
+        fuzzing::chat_event(&wrapped);
+        let frame = json!({ "url": "https://x/", "body": wrapped });
+        fuzzing::frame(&format!("3:::{frame}"));
     }
 }
 
