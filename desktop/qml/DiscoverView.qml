@@ -468,10 +468,10 @@ Rectangle {
         onReplyingChanged: if (!replying) quote = null
         height: hiddenAs ? hiddenCard.height : surface.height
         function openMenuForTest() { cardHost.openMessageMenu(post, card, false, 0, 50, "discover") }
-        function closeMenuForTest() { cardHost.messageMenu.close() }
+        function closeMenuForTest() { cardHost.messageMenuNow().close() }
         /// Reply in thread, typed and sent as a person would.
         function replyForTest(t) { replying = true; replyInput.forceActiveFocus(); replyInput.text = t; replyInput.submit() }
-        function menuItemsForTest() { return cardHost.messageMenu.items.map(i => i.separator ? "|" : i.label) }
+        function menuItemsForTest() { return cardHost.messageMenuNow().items.map(i => i.separator ? "|" : i.label) }
         MessageHost {
             id: cardHost
             messages: card.thread

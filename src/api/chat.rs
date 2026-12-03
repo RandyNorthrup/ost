@@ -638,7 +638,7 @@ fn has_topic(conv: &Conversation) -> bool {
 
 /// Someone in a chat, as a group chat's generated name needs them (their
 /// short profile).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ChatPerson {
     pub mri: String,
     pub display: String,
@@ -747,9 +747,116 @@ static TITLE_PROFILES: std::sync::Mutex<Option<ProfileCache>> = std::sync::Mutex
 /// How long a short profile is used for names before it's read again.
 const TITLE_PROFILE_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// The generated chat names' members and short profiles, kept on disk
+/// between starts (`chat-names.json` in the profile's config folder,
+/// owner-only), so a start whose group chats' rosters are unchanged names
+/// them without reading their members again (Teams keeps its rosters in
+/// its local store too). Members are used while the chat's roster version
+/// matches; profiles saved within `KEPT_PROFILES_MAX_AGE` count as read at
+/// this start (and are read again after `TITLE_PROFILE_TTL`).
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct KeptNames {
+    /// Whose chats these are (your MRI, lowercase): another account's
+    /// file is not used.
+    me: String,
+    /// Chat id → (roster version, member MRIs).
+    chats: std::collections::HashMap<String, (String, Vec<String>)>,
+    /// Lowercase MRI → (when read, seconds since the epoch, short profile).
+    people: std::collections::HashMap<String, (u64, ChatPerson)>,
+}
+
+/// How old a kept profile may be and still name a chat at start.
+const KEPT_PROFILES_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
+fn kept_names_path() -> Option<std::path::PathBuf> {
+    crate::config::Config::config_dir()
+        .ok()
+        .map(|d| d.join("chat-names.json"))
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+/// Fill the chat names' caches from `path` (once per run, for `me`):
+/// members for every kept chat, and profiles that aren't too old.
+fn load_kept_names(path: &std::path::Path, me: &str) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    let Ok(kept) = serde_json::from_slice::<KeptNames>(&bytes) else {
+        return;
+    };
+    if kept.me.is_empty() || !kept.me.eq_ignore_ascii_case(me) {
+        return;
+    }
+    let now = unix_now();
+    let at = std::time::Instant::now();
+    {
+        let mut cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = cache.get_or_insert_with(Default::default);
+        for (mri, (read, p)) in kept.people {
+            if now.saturating_sub(read) <= KEPT_PROFILES_MAX_AGE.as_secs() {
+                cache.entry(mri).or_insert((at, p));
+            }
+        }
+    }
+    let mut cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(Default::default);
+    for (id, m) in kept.chats {
+        cache.entry(id).or_insert(m);
+    }
+}
+
+/// Write the chat names' members for `chats` (and their people's
+/// profiles) to `path`.
+fn save_kept_names(path: &std::path::Path, me: &str, chats: &[(String, String)]) {
+    let mut kept = KeptNames {
+        me: me.to_ascii_lowercase(),
+        ..Default::default()
+    };
+    {
+        let members = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, _) in chats {
+            if let Some(m) = members.as_ref().and_then(|c| c.get(id)) {
+                kept.chats.insert(id.clone(), m.clone());
+            }
+        }
+    }
+    let now = unix_now();
+    {
+        let profiles = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+        for mri in kept.chats.values().flat_map(|(_, m)| m) {
+            let mri = mri.to_ascii_lowercase();
+            if let Some((at, p)) = profiles.as_ref().and_then(|c| c.get(&mri)) {
+                let read = now.saturating_sub(at.elapsed().as_secs());
+                kept.people.insert(mri, (read, p.clone()));
+            }
+        }
+    }
+    match serde_json::to_vec(&kept) {
+        Ok(bytes) => {
+            if let Err(e) = crate::private_fs::write_private(path, &bytes) {
+                tracing::debug!("chat names not kept: {e}");
+            }
+        }
+        Err(e) => tracing::debug!("chat names not kept: {e}"),
+    }
+}
+
+/// Remove the kept chat names (signing out).
+pub fn forget_kept_names() {
+    if let Some(p) = kept_names_path() {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 /// Read the short profiles of these people (one request per 50) into the
 /// chat names' profile cache, unless read lately.
-async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
+async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) -> bool {
     let mut wanted: Vec<String> = people
         .iter()
         .filter(|m| m.starts_with("8:"))
@@ -773,6 +880,7 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
             .cloned()
             .collect()
     };
+    let mut fetched = false;
     for chunk in missing.chunks(50) {
         // (Once more after a moment: right after start the middle tier's
         // token can still be on its way.)
@@ -785,6 +893,7 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
         };
         match read {
             Ok(records) => {
+                fetched |= !records.is_empty();
                 let mut cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
                 let cache = cache.get_or_insert_with(Default::default);
                 for r in records {
@@ -829,6 +938,7 @@ async fn fetch_title_profiles(client: &TeamsClient, people: &[String]) {
             }
         }
     }
+    fetched
 }
 
 /// Lookups that found no name, by lowercase MRI, with when to try again,
@@ -1041,6 +1151,11 @@ async fn generated_titles(
     chats: &[(String, String)],
     me: &str,
 ) -> std::collections::HashMap<String, String> {
+    let kept = kept_names_path();
+    static KEPT_LOADED: std::sync::Once = std::sync::Once::new();
+    if let Some(path) = &kept {
+        KEPT_LOADED.call_once(|| load_kept_names(path, me));
+    }
     let mut members: std::collections::HashMap<String, Vec<String>> = Default::default();
     let mut need: Vec<(String, String)> = Vec::new();
     {
@@ -1060,6 +1175,7 @@ async fn generated_titles(
     }
     // A few at a time; the chat service throttles the burst of requests
     // at start (429), so those are asked again after a pause.
+    let read_members = !need.is_empty();
     for attempt in 0..3 {
         if need.is_empty() {
             break;
@@ -1093,7 +1209,12 @@ async fn generated_titles(
     }
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
-    fetch_title_profiles(client, &wanted).await;
+    let read_profiles = fetch_title_profiles(client, &wanted).await;
+    if (read_members || read_profiles)
+        && let Some(path) = &kept
+    {
+        save_kept_names(path, me, chats);
+    }
     let locale = crate::i18n::locale();
     let cache = TITLE_PROFILES.lock().unwrap_or_else(|e| e.into_inner());
     members
@@ -3073,6 +3194,54 @@ mod name_cache_tests {
             given: String::new(),
             surname: String::new(),
         }
+    }
+
+    /// Kept chat names come back on the next start for the same account
+    /// (members by roster version, profiles), owner-only, and another
+    /// account's file is ignored.
+    #[test]
+    fn kept_names_round_trip_for_the_same_account_only() {
+        // (Ids of this test's own: the caches are shared.)
+        let chat = "19:keptnamestest0001@thread.v2";
+        let who = "8:orgid:22222222-2222-2222-2222-000000000001";
+        let me = "8:orgid:22222222-2222-2222-2222-00000000000f";
+        let dir = std::env::temp_dir().join(format!(
+            "ost-kept-names-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let path = dir.join("chat-names.json");
+        TITLE_MEMBERS
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Default::default)
+            .insert(chat.into(), ("7".into(), vec![me.into(), who.into()]));
+        TITLE_PROFILES
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Default::default)
+            .insert(who.into(), (Instant::now(), person(who, "Kept Person")));
+        save_kept_names(&path, me, &[(chat.to_string(), "7".to_string())]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        // A new run: empty caches.
+        TITLE_MEMBERS.lock().unwrap().as_mut().unwrap().remove(chat);
+        TITLE_PROFILES.lock().unwrap().as_mut().unwrap().remove(who);
+        load_kept_names(&path, "8:orgid:someone-else");
+        assert!(known_title_members(chat).is_empty());
+        load_kept_names(&path, &me.to_ascii_uppercase());
+        assert_eq!(
+            known_title_members(chat),
+            vec![me.to_string(), who.to_string()]
+        );
+        assert_eq!(known_person_name(who).as_deref(), Some("Kept Person"));
+        // (Its roster version comes back too: a changed roster reads again.)
+        assert_eq!(TITLE_MEMBERS.lock().unwrap().as_ref().unwrap()[chat].0, "7");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

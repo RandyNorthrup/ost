@@ -568,12 +568,12 @@ Item {
     function step_join(done) {
         const url = arg("--perf-meeting")
         if (!url) { log("join_meeting nourl"); done(); return }
-        win.kPreJoin.openFor(url, "OST perf meeting", "", "")
+        win.needPreJoin().openFor(url, "OST perf meeting", "", "")
         // On the pre-join screen as a user would be (it preheats there).
         later(8000, () => {
-            win.kPreJoin.cameraOn = false
+            win.needPreJoin().cameraOn = false
             const start = Date.now()
-            win.kPreJoin.joinNow()
+            win.needPreJoin().joinNow()
             timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
                 log("join_meeting", ok ? ms : "timeout", "state", be.callState)
                 later(5000, () => endCall(done))
@@ -633,10 +633,14 @@ Item {
         running: !!perf.win && !perf.started && !perf.has("--perf-startup")
         onTriggered: {
             const w = perf.win
-            if (!w.kBackend.signedIn || w.kChatList.chats.length === 0) return
+            // (Its rows on screen: the list kept from the last run counts, as
+            // Teams' cached list does, before the sign-in's check is back.)
+            if (w.kChatList.chats.length === 0 || !w.kChatList.visible) return
             perf.started = true
             perf.afterFrame(presented => {
                 perf.log("chatlist", presented ? perf.since() : "noframe", "chats", w.kChatList.chats.length)
+                // (Which of the views made on first use exist by now: none.)
+                if (w.lazyViewsMade) perf.log("lazy_made", JSON.stringify(w.lazyViewsMade()))
                 const open = w.kBackend.currentChatId
                 perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
                     perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)

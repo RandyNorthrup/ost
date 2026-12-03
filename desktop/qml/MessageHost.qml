@@ -65,14 +65,16 @@ Item {
     signal discoverHide(string kind)
     function react(id, key, on) { root.reactRequested(id, key, on) }
     signal openChatSettings()
-    // The popups, for test hooks.
-    readonly property alias messageMenu: messageMenu
-    readonly property alias reactionPicker: reactionPicker
-    readonly property alias customizeReactions: customizeReactions
-    readonly property alias customEmojiAdd: customEmojiAdd
-    readonly property alias emojiPicker: emojiPicker
-    readonly property alias forwardDialog: forwardDialog
-    readonly property alias reportDialog: reportDialog
+    // The popups, made on first use (TASK-0505: a conversation view opens
+    // without them): <name>Now() makes one if need be; these are the ones
+    // made so far (null before), for bindings and test hooks.
+    readonly property var messageMenu: messageMenuObj
+    readonly property var reactionPicker: reactionPickerObj
+    readonly property var customizeReactions: customizeReactionsObj
+    readonly property var customEmojiAdd: customEmojiAddObj
+    readonly property var emojiPicker: emojiPickerObj
+    readonly property var forwardDialog: forwardDialogObj
+    readonly property var reportDialog: reportDialogObj
 
     // Teams' quick reactions: the user's defaultMessageReactions, else the
     // live default (547607).
@@ -88,7 +90,7 @@ Item {
     function startEdit(m) { if (m.importance !== "urgent") root.editingId = m.id }
     // The emoji picker inserts into whichever compose asked for it.
     property var emojiTarget: null
-    function openEmojiFor(box) { emojiTarget = box; emojiPicker.parent = box; emojiPicker.open() }
+    function openEmojiFor(box) { emojiTarget = box; emojiPickerNow().parent = box; emojiPickerNow().open() }
     // The fun picker's picks go into the box it was opened from: GIFs and
     // stickers as pictures, emoticons as Teams' inline emoticons (as text
     // where the box sends plain text). A box that sends its pictures too
@@ -140,8 +142,8 @@ Item {
     function commonKey(id) { const m = /^(.{1,40})-tone\d$/.exec(id); return m ? m[1] : id }
     function openReactionPicker(messageId, anchor) {
         const m = (root.messages || []).find(x => x.id === messageId)
-        reactionPicker.mine = m ? (m.reactions || []).filter(r => r.mine) : []
-        reactionPicker.messageId = messageId; reactionPicker.parent = anchor; reactionPicker.open()
+        reactionPickerNow().mine = m ? (m.reactions || []).filter(r => r.mine) : []
+        reactionPickerNow().messageId = messageId; reactionPickerNow().parent = anchor; reactionPickerNow().open()
     }
     // Forward: Teams' split item where messages can be selected (Forward,
     // then a chevron part, "Forward options", opening This message /
@@ -333,85 +335,92 @@ Item {
     // Whether the ··· menu is open for this message (keeps its hover bar up).
     // (Closing too: Esc puts the focus back on its ···, which keeps the bar
     // up from then on.)
-    function menuOpenFor(id, context) { return forceChannelBarId === id || (messageMenu.opened || messageMenu.closing) && !messageMenu.rightClick && !!messageMenu.message && messageMenu.message.id === id && messageMenu.context === context }
+    function menuOpenFor(id, context) { const mm = messageMenuObj; return forceChannelBarId === id || !!mm && (mm.opened || mm.closing) && !mm.rightClick && !!mm.message && mm.message.id === id && mm.context === context }
     function openMessageMenu(m, anchor, rightClick, px, py, context) {
         if (m.mine && root.isGroup) backend.loadMessageReaders(m.id)
-        messageMenu.message = m
-        messageMenu.rightClick = rightClick
-        messageMenu.context = context || "chat"
-        messageMenu.items = messageMenuItems(m, rightClick, messageMenu.context)
-        messageMenu.parent = anchor
+        messageMenuNow().message = m
+        messageMenuNow().rightClick = rightClick
+        messageMenuNow().context = context || "chat"
+        messageMenuNow().items = messageMenuItems(m, rightClick, messageMenuNow().context)
+        messageMenuNow().parent = anchor
         // ···: under the button, start-aligned (over the conversation), or
         // above it when it doesn't fit below, as Teams' Fluent menu
         // (MenuPopup.openFor); a right-click: at the point.
-        if (rightClick) messageMenu.openAt(anchor, px, py)
-        else messageMenu.openFor(anchor)
+        if (rightClick) messageMenuNow().openAt(anchor, px, py)
+        else messageMenuNow().openFor(anchor)
     }
-    MenuPopup {
-        id: messageMenu
-        property var message: null
-        property bool rightClick: false
-        property string context: "chat"
-        labelInset: 32; separatorHeight: 8.6
-        chevronSize: 20; chevronMargin: 5.6; keysMargin: 8
-        splitChevronSize: 20
-        // Teams' Remind me and Forward submenus: 170 wide, no icons.
-        submenuMinWidth: 162
-        onSubPicked: (i, j) => { root.recordAction(items[i].key); root.messageSubPicked(items[i], items[i].submenu[j], message) }
-        margins: 8
-        header: rightClick ? reactionStrip : null
-        // The readers' list arrives after the menu opens.
-        Connections {
-            target: backend
-            function onMessageReadersJsonChanged() {
-                if (messageMenu.opened && messageMenu.message) messageMenu.items = root.messageMenuItems(messageMenu.message, messageMenu.rightClick, messageMenu.context)
+    Component {
+        id: messageMenuC
+        MenuPopup {
+            id: messageMenu
+            property var message: null
+            property bool rightClick: false
+            property string context: "chat"
+            labelInset: 32; separatorHeight: 8.6
+            chevronSize: 20; chevronMargin: 5.6; keysMargin: 8
+            splitChevronSize: 20
+            // Teams' Remind me and Forward submenus: 170 wide, no icons.
+            submenuMinWidth: 162
+            onSubPicked: (i, j) => { root.recordAction(items[i].key); root.messageSubPicked(items[i], items[i].submenu[j], message) }
+            margins: 8
+            header: rightClick ? reactionStrip : null
+            // The readers' list arrives after the menu opens.
+            Connections {
+                target: backend
+                function onMessageReadersJsonChanged() {
+                    if (messageMenu.opened && messageMenu.message) messageMenu.items = root.messageMenuItems(messageMenu.message, messageMenu.rightClick, messageMenu.context)
+                }
+            }
+            onPicked: i => {
+                const it = items[i], m = message
+                root.recordAction(it.key)
+                if (it.key === "reply") root.replyWithQuote(m)
+                else if (it.key === "edit") root.startEdit(m)
+                else if (it.key === "delete") root.deleteRequested(m.id)
+                else if (it.key === "delete-scheduled") backend.cancelScheduled(m.draft_id)
+                else if (it.key === "forward") root.forwardOne(m)
+                else if (it.key === "ask-copilot") root.askCopilotRequested(m)
+                else if (it.key === "report") { backend.reportResult = ""; reportDialogNow().message = m; reportDialogNow().open() }
+                else if (it.key === "copy-link") backend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
+                else if (it.key === "save" || it.key === "unsave") backend.setMessageSaved(m.id, it.key === "save")
+                else if (it.key === "pin" || it.key === "unpin") backend.setMessagePinned(m.id, it.key === "pin")
+                else if (it.key === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
+                else if (it.key === "follow" || it.key === "unfollow") backend.setThreadFollowing(m.id, it.key === "follow")
+                else if (it.key === "popout") root.threadWindowRequested(m)
+                else if (it.key === "translate" || it.key === "original") backend.translateMessage(m.id, it.key === "translate")
+                else if (it.key === "translation") {
+                    translationMenuNow().message = m
+                    translationMenuNow().items = [m.translated
+                        ? { key: "original", label: m.translated_from ? qsTr("See original message (%1)").arg(m.translated_from) : qsTr("See original message"), icon: "translate-20" }
+                        : { key: "translate", label: qsTr("Translate"), icon: "translate-20" }]
+                    translationMenuNow().parent = messageMenu.parent; translationMenuNow().x = messageMenu.x + messageMenu.width; translationMenuNow().y = messageMenu.y; translationMenuNow().open()
+                }
+                else if (it.key === "share-outlook") shareToOutlookNow().start(m)
+                else if (it.key === "immersive-reader") root.openImmersiveReader(m)
+                else if (it.key === "discover-post") root.discoverHide("POST")
+                else if (it.key === "discover-author") root.discoverHide("AUTHOR")
+                else if (it.key === "discover-channel") root.discoverHide("CHANNEL")
+                else if (it.key === "more") {
+                    moreActionsMenuNow().message = m
+                    moreActionsMenuNow().items = it.more || [{ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" }]
+                    moreActionsMenuNow().parent = messageMenu.parent; moreActionsMenuNow().x = messageMenu.x - moreActionsMenuNow().implicitWidth; moreActionsMenuNow().y = messageMenu.y + messageMenu.height - 40; moreActionsMenuNow().open()
+                }
+                else if (it.key === "read") { const rd = root.readersFor(m.id); if (!rd) return; readersMenuNow().items = (rd.readers || []).map(x => ({ key: x.mri, label: x.name })); readersMenuNow().parent = messageMenu.parent; readersMenuNow().x = messageMenu.x + messageMenu.width; readersMenuNow().y = messageMenu.y; readersMenuNow().open() }
             }
         }
-        onPicked: i => {
-            const it = items[i], m = message
-            root.recordAction(it.key)
-            if (it.key === "reply") root.replyWithQuote(m)
-            else if (it.key === "edit") root.startEdit(m)
-            else if (it.key === "delete") root.deleteRequested(m.id)
-            else if (it.key === "delete-scheduled") backend.cancelScheduled(m.draft_id)
-            else if (it.key === "forward") root.forwardOne(m)
-            else if (it.key === "ask-copilot") root.askCopilotRequested(m)
-            else if (it.key === "report") { backend.reportResult = ""; reportDialog.message = m; reportDialog.open() }
-            else if (it.key === "copy-link") backend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
-            else if (it.key === "save" || it.key === "unsave") backend.setMessageSaved(m.id, it.key === "save")
-            else if (it.key === "pin" || it.key === "unpin") backend.setMessagePinned(m.id, it.key === "pin")
-            else if (it.key === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
-            else if (it.key === "follow" || it.key === "unfollow") backend.setThreadFollowing(m.id, it.key === "follow")
-            else if (it.key === "popout") root.threadWindowRequested(m)
-            else if (it.key === "translate" || it.key === "original") backend.translateMessage(m.id, it.key === "translate")
-            else if (it.key === "translation") {
-                translationMenu.message = m
-                translationMenu.items = [m.translated
-                    ? { key: "original", label: m.translated_from ? qsTr("See original message (%1)").arg(m.translated_from) : qsTr("See original message"), icon: "translate-20" }
-                    : { key: "translate", label: qsTr("Translate"), icon: "translate-20" }]
-                translationMenu.parent = messageMenu.parent; translationMenu.x = messageMenu.x + messageMenu.width; translationMenu.y = messageMenu.y; translationMenu.open()
-            }
-            else if (it.key === "share-outlook") shareToOutlook.start(m)
-            else if (it.key === "immersive-reader") root.openImmersiveReader(m)
-            else if (it.key === "discover-post") root.discoverHide("POST")
-            else if (it.key === "discover-author") root.discoverHide("AUTHOR")
-            else if (it.key === "discover-channel") root.discoverHide("CHANNEL")
-            else if (it.key === "more") {
-                moreActionsMenu.message = m
-                moreActionsMenu.items = it.more || [{ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" }]
-                moreActionsMenu.parent = messageMenu.parent; moreActionsMenu.x = messageMenu.x - moreActionsMenu.implicitWidth; moreActionsMenu.y = messageMenu.y + messageMenu.height - 40; moreActionsMenu.open()
-            }
-            else if (it.key === "read") { const rd = root.readersFor(m.id); if (!rd) return; readersMenu.items = (rd.readers || []).map(x => ({ key: x.mri, label: x.name })); readersMenu.parent = messageMenu.parent; readersMenu.x = messageMenu.x + messageMenu.width; readersMenu.y = messageMenu.y; readersMenu.open() }
-        }
     }
-    ReportDialog { id: reportDialog }
-    function forwardOne(m) { forwardDialog.messages = []; forwardDialog.message = m; forwardDialog.open() }
+    property var messageMenuObj: null
+    function messageMenuNow() { if (!messageMenuObj) messageMenuObj = messageMenuC.createObject(root); return messageMenuObj }
+    Component { id: reportDialogC; ReportDialog { id: reportDialog } }
+    property var reportDialogObj: null
+    function reportDialogNow() { if (!reportDialogObj) reportDialogObj = reportDialogC.createObject(root); return reportDialogObj }
+    function forwardOne(m) { forwardDialogNow().messages = []; forwardDialogNow().message = m; forwardDialogNow().open() }
     /// Forward several selected messages (Next in the selection footer).
     function forwardMany(list) {
         if (!list || !list.length) return
-        forwardDialog.messages = list
-        forwardDialog.message = list[0]
-        forwardDialog.open()
+        forwardDialogNow().messages = list
+        forwardDialogNow().message = list[0]
+        forwardDialogNow().open()
     }
     signal forwarded()
     // Remind me: set (or move) the reminder, or remove it; Teams flips the
@@ -421,22 +430,27 @@ Item {
     function messageSubPicked(it, sub, m) {
         if (it.key === "forward") {
             if (sub.key === "forward-one") root.forwardOne(m)
-            else root.multiselectRequested(m, messageMenu.context)
+            else root.multiselectRequested(m, messageMenuNow().context)
             return
         }
         if (it.key !== "reminder") return
         const at = presets.at(sub.key, it.times)
         if (at) root.setReminder(m, at)
         else if (sub.key === "remove") root.removeReminder(m)
-        else if (sub.key === "custom") { customReminder.message = m; customReminder.open() }
+        else if (sub.key === "custom") { customReminderNow().message = m; customReminderNow().open() }
     }
-    CustomReminderDialog {
-        id: customReminder
-        property var message: null
-        due: message && (message.reminder_due || 0) > Date.now() ? new Date(message.reminder_due) : null
-        onAdded: when => root.setReminder(message, when)
+    Component {
+        id: customReminderC
+        CustomReminderDialog {
+            id: customReminder
+            property var message: null
+            due: message && (message.reminder_due || 0) > Date.now() ? new Date(message.reminder_due) : null
+            onAdded: when => root.setReminder(message, when)
+        }
     }
-    readonly property alias customReminderForTest: customReminder
+    property var customReminderObj: null
+    function customReminderNow() { if (!customReminderObj) customReminderObj = customReminderC.createObject(root); return customReminderObj }
+    readonly property var customReminderForTest: customReminderObj
     // The text Ask Copilot hands on (Teams' `ca`): line breaks for <br>
     // and block ends, a quote as `Name: "preview" rest`, a channel post's
     // subject first; empty for messages Teams doesn't offer it on.
@@ -455,30 +469,40 @@ Item {
         if (m.subject) text = "[Subject: " + m.subject + "] " + text
         return text.trim()
     }
-    ForwardDialog {
-        id: forwardDialog
-        onForwardTo: (targets, note) => {
-            if (several) backend.forwardMessages(JSON.stringify(shownMessages.map(m => m.id)), JSON.stringify(targets), note)
-            else backend.forwardMessage(message.id, JSON.stringify(targets), note)
-            root.forwarded()
+    Component {
+        id: forwardDialogC
+        ForwardDialog {
+            id: forwardDialog
+            onForwardTo: (targets, note) => {
+                if (several) backend.forwardMessages(JSON.stringify(shownMessages.map(m => m.id)), JSON.stringify(targets), note)
+                else backend.forwardMessage(message.id, JSON.stringify(targets), note)
+                root.forwarded()
+            }
         }
     }
+    property var forwardDialogObj: null
+    function forwardDialogNow() { if (!forwardDialogObj) forwardDialogObj = forwardDialogC.createObject(root); return forwardDialogObj }
     // More actions ▸: Immersive Reader (Teams' L2 items; apps' message
     // actions aren't listed yet).
-    MenuPopup {
-        id: moreActionsMenu
-        property var message: null
-        margins: 8
-        // (Whatever usage moved here is done as on the menu.)
-        onPicked: i => {
-            const k = items[i].key, m = message
-            root.recordAction(k)
-            if (k === "immersive-reader") root.openImmersiveReader(m)
-            else if (k === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
-            else if (k === "share-outlook") shareToOutlook.start(m)
-            else if (k === "translate" || k === "original") backend.translateMessage(m.id, k === "translate")
+    Component {
+        id: moreActionsMenuC
+        MenuPopup {
+            id: moreActionsMenu
+            property var message: null
+            margins: 8
+            // (Whatever usage moved here is done as on the menu.)
+            onPicked: i => {
+                const k = items[i].key, m = message
+                root.recordAction(k)
+                if (k === "immersive-reader") root.openImmersiveReader(m)
+                else if (k === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
+                else if (k === "share-outlook") shareToOutlookNow().start(m)
+                else if (k === "translate" || k === "original") backend.translateMessage(m.id, k === "translate")
+            }
         }
     }
+    property var moreActionsMenuObj: null
+    function moreActionsMenuNow() { if (!moreActionsMenuObj) moreActionsMenuObj = moreActionsMenuC.createObject(root); return moreActionsMenuObj }
     // Immersive Reader: Teams' chunks for a message (message-actions.md
     // §10): "<sender> <date> <time> <br/>", the subject when there is one,
     // then the message's HTML; a message with cards gives its raw HTML with
@@ -488,28 +512,42 @@ Item {
         const chunks = [{ content: (m.sender || "") + " " + d.toLocaleDateString(Qt.locale("en_US"), "M/d/yyyy") + " " + d.toLocaleTimeString(Qt.locale("en_US"), "h:mm:ss AP") + " <br/>", mimeType: "text/html" }]
         if (m.subject) chunks.push({ content: "<br/>" + m.subject + "<br/>", mimeType: "text/html" })
         chunks.push({ content: m.reader_html || m.html || m.content || m.text || "", mimeType: "text/html" })
-        immersiveReader.launch(chunks)
+        immersiveReaderNow().launch(chunks)
     }
-    ImmersiveReader { id: immersiveReader }
-    readonly property alias immersiveReaderForTest: immersiveReader
-    readonly property alias shareToOutlookForTest: shareToOutlook
+    Component { id: immersiveReaderC; ImmersiveReader { id: immersiveReader } }
+    property var immersiveReaderObj: null
+    function immersiveReaderNow() { if (!immersiveReaderObj) immersiveReaderObj = immersiveReaderC.createObject(root); return immersiveReaderObj }
+    readonly property var immersiveReaderForTest: immersiveReaderObj
+    readonly property var shareToOutlookForTest: shareToOutlookObj
     // Share to Outlook: Teams' Outlook dialog (task module) on a draft the
     // middle tier makes of the conversation; closing it discards the draft.
-    ShareToOutlookDialog { id: shareToOutlook; threadId: root.chatId; bodyType: root.stoBodyType }
+    Component { id: shareToOutlookC; ShareToOutlookDialog { id: shareToOutlook; threadId: root.chatId; bodyType: root.stoBodyType } }
+    property var shareToOutlookObj: null
+    function shareToOutlookNow() { if (!shareToOutlookObj) shareToOutlookObj = shareToOutlookC.createObject(root); return shareToOutlookObj }
     // Translation ▸: Translate, or See original message.
-    MenuPopup {
-        id: translationMenu
-        property var message: null
-        margins: 8
-        onPicked: i => backend.translateMessage(message.id, items[i].key === "translate")
+    Component {
+        id: translationMenuC
+        MenuPopup {
+            id: translationMenu
+            property var message: null
+            margins: 8
+            onPicked: i => backend.translateMessage(message.id, items[i].key === "translate")
+        }
     }
+    property var translationMenuObj: null
+    function translationMenuNow() { if (!translationMenuObj) translationMenuObj = translationMenuC.createObject(root); return translationMenuObj }
     // Read by N of M's readers: one row per reader; a click opens a 1:1
     // chat with them.
-    MenuPopup {
-        id: readersMenu
-        margins: 8
-        onPicked: i => backend.openChatWith(items[i].key.replace(/^8:orgid:/, ""), items[i].label)
+    Component {
+        id: readersMenuC
+        MenuPopup {
+            id: readersMenu
+            margins: 8
+            onPicked: i => backend.openChatWith(items[i].key.replace(/^8:orgid:/, ""), items[i].label)
+        }
     }
+    property var readersMenuObj: null
+    function readersMenuNow() { if (!readersMenuObj) readersMenuObj = readersMenuC.createObject(root); return readersMenuObj }
     // The right-click menu's reaction strip: the quick reactions and More
     // reactions, 31.3 tall. They are the menu's first keyboard stops (Teams
     // desktop: the menu opens on Like, Down goes through them to Reply with
@@ -535,23 +573,23 @@ Item {
                     // Fluent's keyboard outline (strokeFocus2, 2 px), once a
                     // key was used (none on the first stop after a click).
                     Rectangle {
-                        visible: stripBtn.activeFocus && messageMenu.focusRing
+                        visible: stripBtn.activeFocus && messageMenuNow().focusRing
                         anchors.fill: parent; radius: 4; color: "transparent"
                         border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
                     }
                     function activate() {
-                        const m = messageMenu.message
+                        const m = messageMenuNow().message
                         const mine = (m.reactions || []).filter(r => r.mine).length
                         const on = !stripBtn.pressedNow
                         if (on && mine >= root.reactionLimit) return
-                        messageMenu.close(); root.react(m.id, stripBtn.modelData, on)
+                        messageMenuNow().close(); root.react(m.id, stripBtn.modelData, on)
                     }
                     Emoticon {
                         anchors.centerIn: parent; key: stripBtn.modelData; named: "medium"; size: 20
                         scale: stripHover.hovered ? 1.2 : 1
                         Behavior on scale { NumberAnimation { duration: 100 } }
                     }
-                    readonly property bool pressedNow: messageMenu.message ? (messageMenu.message.reactions || []).some(r => r.mine && r.my_key === stripBtn.modelData) : false
+                    readonly property bool pressedNow: messageMenuNow().message ? (messageMenuNow().message.reactions || []).some(r => r.mine && r.my_key === stripBtn.modelData) : false
                     PressedLine { visible: stripBtn.pressedNow }
                     HoverHandler { id: stripHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: stripBtn.activate() }
@@ -559,7 +597,7 @@ Item {
                     Accessible.name: backend.emoticonName(modelData)
                 }
             }
-            BarButton { id: stripMore; focusRingShown: activeFocus && messageMenu.focusRing; icon: "emoji-add-20"; tip: qsTr("More reactions"); onClicked: { const m = messageMenu.message; const a = messageMenu.parent; messageMenu.close(); root.openReactionPicker(m.id, a) } }
+            BarButton { id: stripMore; focusRingShown: activeFocus && messageMenuNow().focusRing; icon: "emoji-add-20"; tip: qsTr("More reactions"); onClicked: { const m = messageMenuNow().message; const a = messageMenuNow().parent; messageMenuNow().close(); root.openReactionPicker(m.id, a) } }
         }
     }
     // Teams' reaction picker, opened from the hover bar or a message's
@@ -568,11 +606,16 @@ Item {
     // picker opened from the hover bar sits over the bar, 8 before it).
     // Who reacted: hovering a pill opens it after 300 ms (below, 4 off,
     // centred); leaving the pill and the list closes it.
-    WhoReacted {
-        id: whoReacted
-        onRemoveMine: (id, key) => root.react(id, key, false)
-        onHoveredChanged: if (!hovered && !focus) whoCloseTimer.restart()
+    Component {
+        id: whoReactedC
+        WhoReacted {
+            id: whoReacted
+            onRemoveMine: (id, key) => root.react(id, key, false)
+            onHoveredChanged: if (!hovered && !focus) whoCloseTimer.restart()
+        }
     }
+    property var whoReactedObj: null
+    function whoReactedNow() { if (!whoReactedObj) whoReactedObj = whoReactedC.createObject(root); return whoReactedObj }
     property var whoPending: null
     Timer {
         id: whoOpenTimer
@@ -582,7 +625,7 @@ Item {
     Timer {
         id: whoCloseTimer
         interval: 200
-        onTriggered: if (whoReacted.opened && !whoReacted.hovered && !whoReacted.focus) whoReacted.close()
+        onTriggered: { const w = root.whoReactedObj; if (w && w.opened && !w.hovered && !w.focus) w.close() }
     }
     function hoverWhoReacted(pill, id, reaction, overflow) {
         whoCloseTimer.stop()
@@ -592,61 +635,78 @@ Item {
     function leaveWhoReacted() {
         whoOpenTimer.stop()
         whoPending = null
-        if (whoReacted.opened && !whoReacted.focus) whoCloseTimer.restart()
+        if (whoReactedObj && whoReactedObj.opened && !whoReactedObj.focus) whoCloseTimer.restart()
     }
     function openWhoReacted(pill, id, reaction, withFocus, overflow) {
         whoOpenTimer.stop()
-        whoReacted.close()
-        whoReacted.parent = pill
-        whoReacted.messageId = id
-        whoReacted.reaction = reaction
+        whoReactedNow().close()
+        whoReactedNow().parent = pill
+        whoReactedNow().messageId = id
+        whoReactedNow().reaction = reaction
         // The overflow list: everyone behind "+N", pill by pill.
         const users = []
         if (!reaction) for (const r of Array.from(overflow || [])) for (const u of Array.from(r.users)) users.push(u)
-        whoReacted.overflowUsers = users
-        whoReacted.focus = withFocus
-        whoReacted.x = (pill.width - whoReacted.width) / 2
-        whoReacted.y = pill.height + 4.3
-        whoReacted.open()
+        whoReactedNow().overflowUsers = users
+        whoReactedNow().focus = withFocus
+        whoReactedNow().x = (pill.width - whoReactedNow().width) / 2
+        whoReactedNow().y = pill.height + 4.3
+        whoReactedNow().open()
     }
-    ReactionPicker {
-        id: reactionPicker
-        x: -8
-        y: -height - 4
-        margins: 8
-        onPicked: (key, on) => { if (!on || mine.length < root.reactionLimit || mine.some(r => r.key === root.commonKey(key))) root.react(messageId, key, on) }
-        onCustomize: customizeReactions.open()
-        onAddCustomEmoji: customEmojiAdd.start()
-    }
-    CustomizeReactions {
-        id: customizeReactions
-    }
-    FunPicker {
-        id: emojiPicker
-        parent: root.defaultBox
-        x: parent ? parent.width - width : 0; y: -height - 8
-        // Emoticons show in the compose box as Teams' own 20 px picture;
-        // custom emoji ("{name};{documentId}") as their cached picture.
-        onPickedEmoji: id => {
-            const sep = id.indexOf(";")
-            if (sep > 0) {
-                const name = id.slice(0, sep), doc = id.slice(sep + 1), file = backend.emoticonUrl(id, 20)
-                if (!file) { const box = root.emojiTarget || root.defaultBox; if (box) box.insertText(":" + name + ":"); return }
-                root.insertPicked({ src: file, kind: "custom", id: id, title: name, url: backend.customEmojiSendUrl(doc) })
-                return
-            }
-            root.insertPicked({
-                src: "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + id + "/default/20_f.png",
-                kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
+    Component {
+        id: reactionPickerC
+        ReactionPicker {
+            id: reactionPicker
+            x: -8
+            y: -height - 4
+            margins: 8
+            onPicked: (key, on) => { if (!on || mine.length < root.reactionLimit || mine.some(r => r.key === root.commonKey(key))) root.react(messageId, key, on) }
+            onCustomize: customizeReactionsNow().open()
+            onAddCustomEmoji: customEmojiAddNow().start()
         }
-        onAddCustomEmoji: customEmojiAdd.start()
-        onPickedGif: g => root.insertPicked({ src: g.preview, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title })
-        onPickedSticker: st => root.insertPicked({ src: st.preview, kind: "sticker", url: st.url, title: st.title })
-        onPickedCaptioned: m => root.insertPicked(m)
-        onCustomize: customizeReactions.open()
     }
+    property var reactionPickerObj: null
+    function reactionPickerNow() { if (!reactionPickerObj) reactionPickerObj = reactionPickerC.createObject(root); return reactionPickerObj }
+    Component {
+        id: customizeReactionsC
+        CustomizeReactions {
+            id: customizeReactions
+        }
+    }
+    property var customizeReactionsObj: null
+    function customizeReactionsNow() { if (!customizeReactionsObj) customizeReactionsObj = customizeReactionsC.createObject(root); return customizeReactionsObj }
+    Component {
+        id: emojiPickerC
+        FunPicker {
+            id: emojiPicker
+            parent: root.defaultBox
+            x: parent ? parent.width - width : 0; y: -height - 8
+            // Emoticons show in the compose box as Teams' own 20 px picture;
+            // custom emoji ("{name};{documentId}") as their cached picture.
+            onPickedEmoji: id => {
+                const sep = id.indexOf(";")
+                if (sep > 0) {
+                    const name = id.slice(0, sep), doc = id.slice(sep + 1), file = backend.emoticonUrl(id, 20)
+                    if (!file) { const box = root.emojiTarget || root.defaultBox; if (box) box.insertText(":" + name + ":"); return }
+                    root.insertPicked({ src: file, kind: "custom", id: id, title: name, url: backend.customEmojiSendUrl(doc) })
+                    return
+                }
+                root.insertPicked({
+                    src: "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + id + "/default/20_f.png",
+                    kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
+            }
+            onAddCustomEmoji: customEmojiAddNow().start()
+            onPickedGif: g => root.insertPicked({ src: g.preview, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title })
+            onPickedSticker: st => root.insertPicked({ src: st.preview, kind: "sticker", url: st.url, title: st.title })
+            onPickedCaptioned: m => root.insertPicked(m)
+            onCustomize: customizeReactionsNow().open()
+        }
+    }
+    property var emojiPickerObj: null
+    function emojiPickerNow() { if (!emojiPickerObj) emojiPickerObj = emojiPickerC.createObject(root); return emojiPickerObj }
     // Teams' Add emoji flow (file, resize, "Name your emoji").
-    CustomEmojiAdd { id: customEmojiAdd }
+    Component { id: customEmojiAddC; CustomEmojiAdd { id: customEmojiAdd } }
+    property var customEmojiAddObj: null
+    function customEmojiAddNow() { if (!customEmojiAddObj) customEmojiAddObj = customEmojiAddC.createObject(root); return customEmojiAddObj }
     // Teams' post indicator (763654 `L`, measured): which highlight a post
     // or reply gets, in Teams' order: pinned, mentions you (Important or
     // Urgent shown instead), @Everyone, Important, Urgent, a channel or

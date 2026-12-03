@@ -900,6 +900,12 @@ pub mod qobject {
         #[qinvokable]
         fn other_accounts_hub_json(self: Pin<&mut Backend>) -> QString;
 
+        /// When what other_accounts_hub_json and pinned_orgs_json read last
+        /// changed (its files' times, and which accounts' windows run): the
+        /// hub reads them again only when this differs.
+        #[qinvokable]
+        fn hub_stamp(self: &Backend) -> QString;
+
         /// The orgs pinned to the app bar ("Pin this org"), in pin order,
         /// as JSON: another account's hub entry (as other_accounts_hub_json
         /// gives it), or {current: true, upn, name, org} for this one.
@@ -10426,6 +10432,47 @@ static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mu
 /// and the list's ~40 requests then run meanwhile instead of after it, so
 /// the list can show with the first frames. `refresh` takes the result.
 /// Only with stored credentials (a sign-in loads it afterwards anyway).
+/// The chat list as last shown, kept on disk between starts
+/// (`chat-list.json` in the profile's config folder, owner-only), so a
+/// start shows it at once, as Teams shows its cached list, while the
+/// overview loads (TASK-0491). The file names whose list it is (your MRI):
+/// another account's isn't shown.
+fn kept_chat_list_path() -> Option<std::path::PathBuf> {
+    teams_cli::config::Config::config_dir()
+        .ok()
+        .map(|d| d.join("chat-list.json"))
+}
+
+/// This profile's own MRI (lowercase), from its config.
+fn config_self_mri() -> Option<String> {
+    teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri())
+        .map(|m| m.to_ascii_lowercase())
+}
+
+/// The kept chat list (the published JSON) at `path`, when it is `me`'s.
+fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let owner = v["me"].as_str()?;
+    if owner.is_empty() || !owner.eq_ignore_ascii_case(me) {
+        return None;
+    }
+    let chats = v["chats"].as_array()?;
+    (!chats.is_empty()).then(|| serde_json::to_string(chats).ok())?
+}
+
+/// Keep `chats_json` (the published list) as `me`'s at `path`.
+fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
+    let Ok(chats) = serde_json::from_str::<serde_json::Value>(chats_json) else {
+        return;
+    };
+    let body = json!({ "me": me.to_ascii_lowercase(), "chats": chats });
+    if let Err(e) = teams_cli::private_fs::write_private(path, body.to_string().as_bytes()) {
+        tracing::debug!("chat list not kept: {e}");
+    }
+}
+
 pub fn prefetch_overview() {
     // (Not for an account the organization's policy refuses: refresh signs
     // it out before anything is read.)
@@ -15425,6 +15472,28 @@ impl qobject::Backend {
         QString::from(serde_json::Value::Array(out).to_string().as_str())
     }
 
+    pub fn hub_stamp(&self) -> QString {
+        let time = |p: &std::path::Path| {
+            std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        };
+        let mut stamp: Vec<String> = teams_cli::config::hub_files()
+            .iter()
+            .map(|p| time(p).to_string())
+            .collect();
+        // (A window's instance socket, there while it runs.)
+        stamp.extend(teams_cli::config::accounts().iter().map(|a| {
+            instance_socket_for(&a.profile)
+                .map(|s| time(&s).to_string())
+                .unwrap_or_default()
+        }));
+        QString::from(stamp.join(",").as_str())
+    }
+
     pub fn pinned_orgs_json(mut self: Pin<&mut Self>) -> QString {
         let others: Vec<serde_json::Value> =
             serde_json::from_str(&self.as_mut().other_accounts_hub_json().to_string())
@@ -15647,6 +15716,11 @@ impl qobject::Backend {
         forget_kept_listings_everywhere();
         // So do the timelines kept on disk (TASK-0493).
         crate::timeline_cache::clear();
+        // (The group chats' kept names go with the account.)
+        teams_cli::api::forget_kept_names();
+        if let Some(path) = kept_chat_list_path() {
+            let _ = std::fs::remove_file(path);
+        }
         // Other accounts stay signed in, as Teams: this account's window
         // closes (an added account's profile is removed once it has; the
         // first account's web storage goes at its next start).
@@ -15726,6 +15800,21 @@ impl qobject::Backend {
             .collect();
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
         self.as_mut().set_chats_json(QString::from(text.as_str()));
+        // (Kept for the next start: at most every 30 s.)
+        static KEPT_AT: AtomicU64 = AtomicU64::new(0);
+        let now_s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        if self.rust().signed_in
+            && !list.is_empty()
+            && now_s.saturating_sub(KEPT_AT.load(Ordering::Relaxed)) >= 30
+            && let Some(me) = self.rust().my_mri.clone()
+            && let Some(path) = kept_chat_list_path()
+        {
+            KEPT_AT.store(now_s, Ordering::Relaxed);
+            runtime().spawn_blocking(move || write_kept_chat_list(&path, &me, &text));
+        }
         // Draft names come from the chat list.
         self.as_mut().publish_drafts();
         // Other devices' drafts, once the chats are known (Teams syncs its
@@ -24971,6 +25060,14 @@ impl qobject::Backend {
         }
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
+        // The chat list as last shown, until the overview's is in.
+        if self.rust().chats.is_empty()
+            && let Some(path) = kept_chat_list_path()
+            && let Some(me) = config_self_mri()
+            && let Some(kept) = read_kept_chat_list(&path, &me)
+        {
+            self.as_mut().set_chats_json(QString::from(kept.as_str()));
+        }
         let qt = self.qt_thread();
         // The start's first load, begun before the window was made
         // (prefetch_overview), when there is one.

@@ -36,7 +36,7 @@ Window {
         const who = window.otherAccounts.length > 0 && backend.signedIn
             ? [backend.personalAccount ? qsTr("Personal") : backend.orgName, backend.userMail] : []
         // Settings: "<page> | Settings | …", as Teams titles it.
-        const settings = rail.current === "settings" ? [((settingsView.pages || []).find(p => p.key === settingsView.page) || {}).label || "", qsTr("Settings")] : []
+        const settings = rail.current === "settings" ? [((settingsView && settingsView.pages || []).find(p => p.key === settingsView.page) || {}).label || "", qsTr("Settings")] : []
         return (app ? [app.label] : settings).concat([item]).concat(who).concat(["OST"]).filter(Boolean).join(" | ")
     }
     color: theme.surface
@@ -95,28 +95,28 @@ Window {
     // in the main window.
     function showGreenScreenSettings() {
         rail.current = "settings"
-        settingsView.showGreenScreen()
+        needSettings().showGreenScreen()
         window.show(); window.raise(); window.requestActivate()
     }
     // Links into Settings (TASK-0088 AC3): Teams' settings.launchSection(id,
     // command, options) in the main window (SettingsView.launchSection).
     function launchSettings(id, opts) {
         rail.current = "settings"
-        settingsView.launchSection(id, opts || {})
+        needSettings().launchSection(id, opts || {})
         window.show(); window.raise(); window.requestActivate()
     }
     // Settings and more ▸ Settings and Ctrl+,: always General, the search
     // box focused (Teams' launch(command, General)).
     function launchSettingsGeneral() {
         rail.current = "settings"
-        settingsView.launchGeneral()
+        needSettings().launchGeneral()
         window.show(); window.raise(); window.requestActivate()
     }
     // The Editor card's Editor settings... / Manage languages...: Settings ▸
     // General at Editor spellcheck, or its Manage spellcheck languages page.
     function showEditorSettings(manage) {
         rail.current = "settings"
-        settingsView.showEditor(manage)
+        needSettings().showEditor(manage)
         window.show(); window.raise(); window.requestActivate()
     }
     // Your video effects (Camera ▾, pre-join, the Video effects pane).
@@ -149,11 +149,11 @@ Window {
         onRunningChanged: if (running) select(videoEffects.avatarId, videoEffects.avatarBackground)
         // Muted (in a call, or before joining with the mic off): Teams drops
         // the lip sync.
-        muted: callWindow.visible ? callWindow.muted : !preJoin.micOn
-        thread: callWindow.visible && backend.callMeeting ? backend.callThreadId : ""
+        muted: callWindow && callWindow.visible ? callWindow.muted : !(preJoin ? preJoin.micOn : true)
+        thread: !!callWindow && callWindow.visible && backend.callMeeting ? backend.callThreadId : ""
         // Your raised hand: Teams' meeting.raiseHandStateChanged, which the
         // app plays as its hand-raise emote while the hand is up.
-        readonly property bool handUp: callWindow.visible && callWindow.handRaised
+        readonly property bool handUp: !!callWindow && callWindow.visible && callWindow.handRaised
         onHandUpChanged: send("meeting.raiseHandStateChanged", [{ raiseHandState: { isHandRaised: handUp } }])
     }
     /// Teams' "Customize Avatar" deep link (Create More, Create your
@@ -192,7 +192,7 @@ Window {
         enabled: window.presentAfterJoin
         function onCallStateChanged() {
             if (backend.callState === "connected") { window.presentAfterJoin = false; backend.startShare("window") }
-            else if (backend.callState === "" && !preJoin.visible) window.presentAfterJoin = false
+            else if (backend.callState === "" && !(!!preJoin && preJoin.visible)) window.presentAfterJoin = false
         }
     }
     function openAvatarBuilder(subEntity) {
@@ -305,13 +305,13 @@ Window {
             window.newChatAsked = { people: w.pickedPeople(), topic: "" }
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
-            const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChat.chatWith(oid) : ""
+            const existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) { window.newGroupMessage = message; backend.startExternalChat(oid, name) }; return }
             if (existing) backend.selectChat(existing, name); else backend.openChatWith(oid, name)
             if (message) window.sendFirstMessages(message)
         })
         w.group.connect((oids, topic, message) => { window.newChatAsked = { people: w.pickedPeople(), topic: topic }; window.popOutChatName = topic || qsTr("Group chat"); window.newGroupMessage = message; w.close(); backend.createGroupChat(oids, topic, "") })
-        w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; calendarView.newMeetingWith(attendees, "", "") })
+        w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
         w.closing.connect(() => { window.newChatWin = null; w.destroy() })
         window.newChatWin = w
         w.show()
@@ -341,11 +341,11 @@ Window {
     // Ctrl+Shift+V / Ctrl+Shift+A answer with video / audio.
     Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+U"; onActivated: { rail.current = "chat"; conversation.focusCompose() } }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+H"; onActivated: rail.current = "chat" }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+A"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") callWindow.pressMic(false) }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+A"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().pressMic(false) }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected" && backend.callCanVideo) backend.toggleCamera() }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") callWindow.runControl("RaiseHandsButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") callWindow.runControl("ShareButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") callWindow.leaveAsked() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().runControl("ShareButton") }
+    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().leaveAsked() }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.acceptCall(backend.callVideoOffered) }
     // Teams' "Open 1st app on app bar" …: Ctrl+1 … the bar's apps in their
     // order (Separate view's Teams included).
@@ -436,22 +436,22 @@ Window {
     // its mute button in the pre-join screen turns that mic off or on; its
     // Teams button brings OST (and the meeting window) forward, or opens
     // Calls for a missed call.
-    function syncHeadset() { backend.headsetState(preJoin.visible, !preJoin.micOn) }
+    function syncHeadset() { backend.headsetState(!!preJoin && preJoin.visible, !(preJoin ? preJoin.micOn : true)) }
     Connections {
         target: backend
         function onCallStateChanged() { window.syncHeadset() }
         function onCallMutedChanged() { window.syncHeadset() }
         function onCallHeldChanged() { window.syncHeadset() }
-        function onHeadsetPrejoinMute(muted) { if (preJoin.visible) preJoin.micOn = !muted }
+        function onHeadsetPrejoinMute(muted) { if (preJoin && preJoin.visible) preJoin.micOn = !muted }
         function onHeadsetTeamsButton(what) {
             window.show(); window.raise(); window.requestActivate()
             if (what === "calls" || what === "voicemail") rail.current = "calls"
-            else if (callWindow.visible) { callWindow.raise(); callWindow.requestActivate() }
+            else if (callWindow && callWindow.visible) { callWindow.raise(); callWindow.requestActivate() }
         }
         function onHeadsetTransferPrompt() { hidTransferDialog.open() }
     }
     Connections {
-        target: preJoin
+        target: window.preJoin
         function onVisibleChanged() { window.syncHeadset() }
         function onMicOnChanged() { window.syncHeadset() }
     }
@@ -501,18 +501,18 @@ Window {
             Shortcut { sequence: "Alt+" + (index + 1); onActivated: if (conversation.visible) conversation.openTab(index) }
         }
     }
-    Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; calendarView.newMeeting() } }
+    Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
     Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !backend.callState && !conversation.callsDisabled) backend.startCall() }
     Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !backend.callState && !conversation.callsDisabled) backend.startVideoCall() }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
-    Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") callWindow.pressMic(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(backend.callState) >= 0) { if (backend.callState === "connected") callWindow.leaveAsked(); else backend.hangUp() } }
+    Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().pressMic(false) }
+    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(backend.callState) >= 0) { if (backend.callState === "connected") needCallWindow().leaveAsked(); else backend.hangUp() } }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.acceptCall(false) }
     Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.acceptCall(backend.callVideoOffered) }
     Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.declineCall() }
     Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected" && backend.callCanVideo) backend.toggleCamera() }
-    KeyboardShortcuts { id: shortcutsDialog; onApplyProfile: p => settingsView.setProp("keyboardShortcutsSettings", "shortcutProfile", p) }
+    KeyboardShortcuts { id: shortcutsDialog; onApplyProfile: p => needSettings().setProp("keyboardShortcutsSettings", "shortcutProfile", p) }
     // For --keys-test (needs access to these by name).
     property alias kShortcuts: shortcutsDialog
     property alias kRail: rail
@@ -550,7 +550,11 @@ Window {
         if (c.status !== Component.Ready) { console.warn("HarnessTimers.qml:", c.errorString()); return null }
         return c.createObject(window)
     }
-    readonly property QtObject harnessTimers: backend.testHarness() ? createHarnessTimers() : null
+    // (Not for a benchmark run, --perf-* flags only: it measures the app
+    // as a release build makes it, without the harness's ~400 timers.)
+    readonly property bool perfOnlyRun: Qt.application.arguments.length > 1
+        && Qt.application.arguments.slice(1).every(a => /^--(perf-|open-perf|no-lazy-preload)/.test(a))
+    readonly property QtObject harnessTimers: backend.testHarness() && !perfOnlyRun ? createHarnessTimers() : null
     Loader {
         active: Qt.application.arguments.indexOf("--keys-test") >= 0
         source: "KeysTest.qml"
@@ -562,11 +566,11 @@ Window {
         source: "PerfTest.qml"
         onLoaded: item.win = window
     }
-    property alias kCallWindow: callWindow
+    readonly property var kCallWindow: callWindowHolder.item
     property alias kTitleBar: titleBar
-    property alias kCalendar: calendarView
+    readonly property var kCalendar: calendarHolder.item
     property alias kOneDrive: oneDrive
-    property alias kPreJoin: preJoin
+    readonly property var kPreJoin: preJoinHolder.item
     Loader {
         active: Qt.application.arguments.indexOf("--flyouts-test") >= 0
         source: "FlyoutsTest.qml"
@@ -619,7 +623,7 @@ Window {
     }
     function joinOtherDeviceCall(c, chat, title) {
         const url = otherDeviceJoinUrl(c)
-        if (url) { preJoin.openFor(url, title || qsTr("Meeting"), "", ""); return }
+        if (url) { needPreJoin().openFor(url, title || qsTr("Meeting"), "", ""); return }
         window.show(); window.raise(); window.requestActivate()
         if (!chat) return
         rail.current = "chat"
@@ -674,7 +678,7 @@ Window {
         function onCallSharingChanged() {
             backend.syncCallPresence()
             // Include sound: the computer's sound goes with the screen.
-            backend.setShareSound(backend.callSharing && callWindow.shareIncludeSound)
+            backend.setShareSound(backend.callSharing && !!callWindow && callWindow.shareIncludeSound)
             // Presenter mode and give control follow the share.
             backend.presentingSharingChanged()
         }
@@ -713,7 +717,12 @@ Window {
         : chatList.chats.filter(c => c.unread && !c.muted).length + backend.activityUnread
     function refreshTaskbarBadge() { backend.setTaskbarBadge(taskbarCount, backend.signedIn ? trayKind : "") }
     onTaskbarCountChanged: refreshTaskbarBadge()
-    Component.onCompleted: { refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom) }
+    Component.onCompleted: {
+        refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
+        // Your read receipts setting (Settings ▸ Privacy, which is made on
+        // first use), as Teams reads it at start.
+        backend.loadReadReceipts()
+    }
     PlainToolTips {}
 
     // Settings ▸ Files and links ▸ "Always ask where to save downloaded
@@ -789,8 +798,8 @@ Window {
     // Discard, or at once when nothing is being picked.
     function leaving(go) {
         if (conversation.visible && conversation.anySelecting) conversation.guardLeave(go)
-        else if (followedPost.visible && followedPost.selecting) followedPost.guardLeave(go)
-        else if (activityPostView.visible && activityPostView.selecting) activityPostView.guardLeave(go)
+        else if (followedPost && followedPost.visible && followedPost.selecting) followedPost.guardLeave(go)
+        else if (activityPostView && activityPostView.visible && activityPostView.selecting) activityPostView.guardLeave(go)
         else go()
     }
     Connections {
@@ -935,25 +944,53 @@ Window {
             else if (step === 8) { console.warn("T367 calls", window.activityCalls, callsView.visible, callsView.filter, callsView.inActivity, "conversation", conversation.visible); shot("act-missed") }
             else if (step === 9) { if (callsView.calls.length === 0 && waited++ < 12) return; console.warn("T367 calls rows", callsView.calls.length, callsView.shown.length); shot("act-missed-later") }
             else if (step === 10) { rail.current = "calendar" }
-            else if (step === 11) { console.warn("T367 scroll", JSON.stringify(calendarView.gridScrollForTest()), new Date().toTimeString()); shot("cal-open") }
-            else if (step === 12) calendarView.monthOpen = false
+            else if (step === 11) { console.warn("T367 scroll", JSON.stringify(needCalendar().gridScrollForTest()), new Date().toTimeString()); shot("cal-open") }
+            else if (step === 12) needCalendar().monthOpen = false
             else if (step === 13) shot("cal-collapsed")
-            else if (step === 14) { calendarView.monthOpen = true; calendarView.miniMonths = 2 }
+            else if (step === 14) { needCalendar().monthOpen = true; needCalendar().miniMonths = 2 }
             else if (step === 15) shot("cal-two")
-            else if (step === 16) { calendarView.miniMonths = 1; calendarView.showAllCalendars = true }
-            else if (step === 17) { shot("cal-all"); console.warn("T367 groups", JSON.stringify(calendarView.paneGroups.map(g => [g.kind, g.name, g.calendars.map(c => c.name)]))) }
-            else if (step === 18) calendarView.shift(1)
-            else if (step === 19) { console.warn("T367 next week scroll", JSON.stringify(calendarView.gridScrollForTest())); shot("cal-next") }
-            else if (step === 20) calendarView.shift(-1)
-            else if (step === 21) { const p = arg("peek"); console.warn("T367 peek", p, calendarView.cardForTest(p)) }
+            else if (step === 16) { needCalendar().miniMonths = 1; needCalendar().showAllCalendars = true }
+            else if (step === 17) { shot("cal-all"); console.warn("T367 groups", JSON.stringify(needCalendar().paneGroups.map(g => [g.kind, g.name, g.calendars.map(c => c.name)]))) }
+            else if (step === 18) needCalendar().shift(1)
+            else if (step === 19) { console.warn("T367 next week scroll", JSON.stringify(needCalendar().gridScrollForTest())); shot("cal-next") }
+            else if (step === 20) needCalendar().shift(-1)
+            else if (step === 21) { const p = arg("peek"); console.warn("T367 peek", p, needCalendar().cardForTest(p)) }
             else if (step === 22) shot("cal-peek")
-            else if (step === 23) { calendarView.detailsForTest.close(); if (args.indexOf("--add-calendar") >= 0) calendarView.openAddCalendar() }
+            else if (step === 23) { needCalendar().detailsForTest.close(); if (args.indexOf("--add-calendar") >= 0) needCalendar().openAddCalendar() }
             else if (step === 30) { shot("cal-add"); if (args.indexOf("--add-calendar") < 0) Qt.quit() }
-            else if (step > 30 && args.indexOf("--add-calendar") >= 0) { if (step % 4 === 0) { console.warn("T367 calendars", JSON.stringify(calendarView.calendarList.map(c => c.name + "|" + c.section_kind))); shot("cal-add-" + step) } }
+            else if (step > 30 && args.indexOf("--add-calendar") >= 0) { if (step % 4 === 0) { console.warn("T367 calendars", JSON.stringify(needCalendar().calendarList.map(c => c.name + "|" + c.section_kind))); shot("cal-add-" + step) } }
             step++
         }
     }
 
+    // A big view or window made on first use (TASK-0505), not when the
+    // main window is made: when it is first shown (`shown`), or when a
+    // caller asks for it (`get()`, which makes it at once and returns it).
+    // Once made it is kept, as the eager view was. `preload()` makes it
+    // ahead of use in the background (a slice of each frame's idle time).
+    component LazyView: Loader {
+        /// The view is on screen (its app picked, its pane opened).
+        property bool shown: false
+        /// Made (or being made) for good.
+        property bool wanted: false
+        active: wanted || shown
+        onLoaded: wanted = true
+        /// The view, made now if it isn't yet (a background preload under
+        /// way is finished at once).
+        function get() {
+            if (!item) {
+                asynchronous = false
+                wanted = true
+            }
+            return item
+        }
+        /// Make it in the background.
+        function preload() {
+            if (active) return
+            asynchronous = true
+            wanted = true
+        }
+    }
     // Resize from the edges when we draw our own frame.
     component Edge: MouseArea {
         property int edges
@@ -1035,14 +1072,14 @@ Window {
             const want = key(l.url)
             const thread = want.split("/")[0]
             const ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(e => e.join_url && want && key(e.join_url) === want)
-            preJoin.openFor(l.url, ev ? ev.subject : (nameOf(thread) || qsTr("Microsoft Teams meeting")), ev ? ev.start_utc : "", ev ? ev.end_utc : "")
-            preJoin.titleFromDetails = !ev
+            needPreJoin().openFor(l.url, ev ? ev.subject : (nameOf(thread) || qsTr("Microsoft Teams meeting")), ev ? ev.start_utc : "", ev ? ev.end_utc : "")
+            needPreJoin().titleFromDetails = !ev
             return true
         }
         case "meetingId":
             // Join with an ID, as Teams resolves a short link.
             window.linkJoinById = true
-            calendarView.joinWithId(l.id, l.passcode)
+            needCalendar().joinWithId(l.id, l.passcode)
             return true
         case "personalMeeting": {
             // A Teams (free) meeting (TASK-0298): a personal account joins
@@ -1053,11 +1090,11 @@ Window {
                 const m = /\/meet\/(\d+)(?:\?(?:.*&)?p=([^&#]*))?/.exec(l.url)
                 if (m) {
                     window.linkJoinById = true
-                    calendarView.joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "")
+                    needCalendar().joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "")
                 } else {
-                    preJoin.openFor(l.url, qsTr("Microsoft Teams meeting"), "", "")
-                    preJoin.titleFromDetails = true
-                    preJoin.fromLink = true
+                    needPreJoin().openFor(l.url, qsTr("Microsoft Teams meeting"), "", "")
+                    needPreJoin().titleFromDetails = true
+                    needPreJoin().fromLink = true
                 }
                 return true
             }
@@ -1148,15 +1185,15 @@ Window {
             // Teams free's pre-join for a link says "Microsoft Teams
             // meeting" whatever the meeting is called (testpc2, 2026-11-29).
             else Qt.callLater(() => {
-                if (!preJoin.visible) return
-                if (backend.personalAccount) { preJoin.subject = qsTr("Microsoft Teams meeting"); preJoin.fromLink = true }
-                else preJoin.titleFromDetails = true
+                if (!preJoin || !preJoin.visible) return
+                if (backend.personalAccount) { needPreJoin().subject = qsTr("Microsoft Teams meeting"); needPreJoin().fromLink = true }
+                else needPreJoin().titleFromDetails = true
             })
         }
     }
     // The form went away (cancelled, another chat opened): the link's
     // lookup stops with it.
-    Connections { target: newChat; function onVisibleChanged() { if (!newChat.visible) newChatLink.stop() } }
+    Connections { target: window.newChat; function onVisibleChanged() { if (!window.newChat.visible) newChatLink.stop() } }
     /// A new-chat link's people (e-mail addresses / UPNs), found one by one
     /// in the To: line's search, then its name and message.
     Timer {
@@ -1169,35 +1206,35 @@ Window {
         property var missed: []
         function begin(l) {
             // A form already open starts over: only the link's people.
-            newChat.reset()
+            needNewChat().reset()
             link = l; want = l.users.slice(); waited = 0; missed = []
-            if (l.message) newChat.setMessage(l.message)
-            if (l.topic && l.users.length > 1) { newChat.naming = true; newChat.nameText = l.topic }
-            if (want.length) { newChat.search(want[0]); restart() }
+            if (l.message) needNewChat().setMessage(l.message)
+            if (l.topic && l.users.length > 1) { needNewChat().naming = true; needNewChat().nameText = l.topic }
+            if (want.length) { needNewChat().search(want[0]); restart() }
         }
         onTriggered: {
             const u = want[0]
-            const s = newChat.suggested || {}
+            const s = needNewChat().suggested || {}
             const hit = s.query === u ? (s.items || []).find(p => [p.upn, p.sub, p.mail].some(m => m && String(m).toLowerCase() === u.toLowerCase())) : null
             if (!hit && ++waited < 25) return
-            if (hit) newChat.pick(hit)
+            if (hit) needNewChat().pick(hit)
             else missed = missed.concat([u])
             want = want.slice(1); waited = 0
-            if (want.length) { newChat.search(want[0]); return }
+            if (want.length) { needNewChat().search(want[0]); return }
             stop()
             // Someone the link names wasn't found: the chat isn't the one
             // the link meant, so its message isn't put anywhere, and the
             // form says who is missing.
             if (missed.length) {
-                newChat.setMessage("")
+                needNewChat().setMessage("")
                 window.showToast({ text: qsTr("Couldn't find %1. Add them in To: before you send.").arg(missed.join(", ")), intent: "error", duration: 10000 })
                 return
             }
             // One person you already chat with: Teams shows that chat, and
             // the message waits in its own compose box.
-            if (link.message && newChat.visible && newChat.history) {
-                const chat = newChat.existingChat
-                Qt.callLater(() => { if (newChat.visible && backend.currentChatId === chat) conversation.setComposeText(link.message) })
+            if (link.message && needNewChat().visible && needNewChat().history) {
+                const chat = needNewChat().existingChat
+                Qt.callLater(() => { if (needNewChat().visible && backend.currentChatId === chat) conversation.setComposeText(link.message) })
             }
         }
     }
@@ -1230,7 +1267,7 @@ Window {
         }
         onJoinMeeting: (chatId, chatName) => backend.joinFromNotification(chatId, chatName)
         // A scheduled meeting's start notification: its pre-join.
-        onJoinMeetingUrl: (url, title) => preJoin.openFor(url, title, "", "")
+        onJoinMeetingUrl: (url, title) => needPreJoin().openFor(url, title, "", "")
         onOpenSettings: window.launchSettings("notifications")
         onAcceptCall: video => backend.acceptCall(video)
         onDeclineCall: backend.declineCall()
@@ -1303,69 +1340,81 @@ Window {
             console.info("call ended:", r)
             // Our other device took the meeting over: Teams' handoff
             // screen in the meeting window, which then closes.
-            if (r === "transferred") { callWindow.retryReason = ""; callWindow.handoff = true; return }
-            if (preJoin.lobby || (preJoin.visible && r !== "removed")) preJoin.retryReason = r
-            else callWindow.retryReason = r
+            if (r === "transferred") { needCallWindow().retryReason = ""; needCallWindow().handoff = true; return }
+            if (preJoin && (preJoin.lobby || (preJoin.visible && r !== "removed"))) preJoin.retryReason = r
+            else needCallWindow().retryReason = r
         }
     }
     // In the lobby, the meeting's own times fill the pre-join date line.
     Connections {
         target: backend
         function onCallMeetingInfoJsonChanged() {
-            if (!preJoin.lobby || preJoin.timesKnown || !backend.callMeetingInfoJson) return
+            if (!preJoin || !preJoin.lobby || preJoin.timesKnown || !backend.callMeetingInfoJson) return
             const i = JSON.parse(backend.callMeetingInfoJson)
-            preJoin.setTimes(i.start, i.end)
+            needPreJoin().setTimes(i.start, i.end)
         }
     }
     /// A channel reply's Meet Now (Teams' reply compose + menu, TASK-0420):
     /// the pre-join for a meeting in that post's thread.
     function replyMeetNow(channelId, channelName, rootId) {
-        preJoin.openMeetNow(channelId, qsTr("Meeting in \"%1\"").arg(channelName), rootId)
+        needPreJoin().openMeetNow(channelId, qsTr("Meeting in \"%1\"").arg(channelName), rootId)
     }
-    PreJoin {
-        id: preJoin
-        onGreenScreenSettings: window.showGreenScreenSettings()
-        // A device flyout's More audio settings: Settings ▸ Devices.
-        // (The pre-join stays open.)
-        onMoreAudioSettings: { rail.current = "settings"; settingsView.pageForTest("devices"); window.raise(); window.requestActivate() }
-        // Held in the lobby: Teams shows this screen again until we're let in.
-        lobby: backend.callState === "lobby"
-        presenterConnected: backend.callLobbyPresenter
-        userName: backend.userName
-        onLobbyChanged: if (lobby) { show(); raise(); if (!timesKnown) backend.loadMeetingInfo() } else if (visible && !retryReason) close()
-        // Rejoin (nobody let us in): straight back into the lobby, as Teams.
-        onRejoin: window.rejoinMeeting()
-        onJoin: (micOn, withAudio, cameraOn) => {
-            window.muteOnJoin = !micOn
-            window.noAudioOnJoin = !withAudio
-            window.cameraOnJoin = !!cameraOn
-            window.roomOnJoin = audio === "room" && !!room && !!room.speaker
-            // A tenant room (Teams' roomParticipantToAdd): added once in.
-            window.tenantRoomOnJoin = audio === "room" && !!room && !!room.mri ? room : null
-            window.phoneOnJoin = audio === "phone"
-            window.transferOnJoin = transfer
-            // (A channel reply's Meet Now: in its post's thread.)
-            if (meetNow && !joinUrl && meetRoot) backend.channelMeetNowInThread(meetChannel, meetRoot, subject.trim() || "Meeting")
-            else if (meetNow && !joinUrl) backend.channelMeetNow(meetChannel, subject.trim() || "Meeting")
-            // Teams' Join now on the call its pre-join preheated.
-            else {
-                // A Meet now renamed in its pre-join: named once joined.
-                window.meetNowTopic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
-                backend.joinMeetingFromPrejoin(joinUrl, subject, micOn, withAudio)
+    LazyView {
+        id: preJoinHolder
+        // (A window: shown by its callers, made by needPreJoin() or the
+        // idle preload.)
+        shown: false
+        sourceComponent: Component {
+            PreJoin {
+                id: preJoinSelf
+                onGreenScreenSettings: window.showGreenScreenSettings()
+                // A device flyout's More audio settings: Settings ▸ Devices.
+                // (The pre-join stays open.)
+                onMoreAudioSettings: { rail.current = "settings"; needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
+                // Held in the lobby: Teams shows this screen again until we're let in.
+                lobby: backend.callState === "lobby"
+                presenterConnected: backend.callLobbyPresenter
+                userName: backend.userName
+                onLobbyChanged: if (lobby) { show(); raise(); if (!timesKnown) backend.loadMeetingInfo() } else if (visible && !retryReason) close()
+                // (Made while already held in the lobby: shown as on entering it.)
+                Component.onCompleted: if (lobby) { show(); raise(); if (!timesKnown) backend.loadMeetingInfo() }
+                // Rejoin (nobody let us in): straight back into the lobby, as Teams.
+                onRejoin: window.rejoinMeeting()
+                onJoin: (micOn, withAudio, cameraOn) => {
+                    window.muteOnJoin = !micOn
+                    window.noAudioOnJoin = !withAudio
+                    window.cameraOnJoin = !!cameraOn
+                    window.roomOnJoin = audio === "room" && !!room && !!room.speaker
+                    // A tenant room (Teams' roomParticipantToAdd): added once in.
+                    window.tenantRoomOnJoin = audio === "room" && !!room && !!room.mri ? room : null
+                    window.phoneOnJoin = audio === "phone"
+                    window.transferOnJoin = transfer
+                    // (A channel reply's Meet Now: in its post's thread.)
+                    if (meetNow && !joinUrl && meetRoot) backend.channelMeetNowInThread(meetChannel, meetRoot, subject.trim() || "Meeting")
+                    else if (meetNow && !joinUrl) backend.channelMeetNow(meetChannel, subject.trim() || "Meeting")
+                    // Teams' Join now on the call its pre-join preheated.
+                    else {
+                        // A Meet now renamed in its pre-join: named once joined.
+                        window.meetNowTopic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
+                        backend.joinMeetingFromPrejoin(joinUrl, subject, micOn, withAudio)
+                    }
+                }
+                // Preview as Attendee: the town hall as its attendees see it.
+                onJoinAsAttendee: { window.muteOnJoin = true; window.noAudioOnJoin = false; window.cameraOnJoin = false; backend.joinPrejoinAsAttendee(joinUrl, subject) }
+                // Cancel, Escape or closing the window without joining: Teams
+                // leaves the call its pre-join preheated.
+                onCancelled: backend.cancelPrejoin()
+                // (Also while in another call: that pre-join preheated too.)
+                onVisibleChanged: if (!visible) Qt.callLater(() => { if (!preJoinSelf.visible) backend.cancelPrejoin() })
+                // The switches still count in the lobby: they apply once admitted.
+                onMicOnChanged: if (lobby) window.muteOnJoin = !micOn
+                onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
+                onLeaveLobby: backend.hangUp()
             }
         }
-        // Preview as Attendee: the town hall as its attendees see it.
-        onJoinAsAttendee: { window.muteOnJoin = true; window.noAudioOnJoin = false; window.cameraOnJoin = false; backend.joinPrejoinAsAttendee(joinUrl, subject) }
-        // Cancel, Escape or closing the window without joining: Teams
-        // leaves the call its pre-join preheated.
-        onCancelled: backend.cancelPrejoin()
-        // (Also while in another call: that pre-join preheated too.)
-        onVisibleChanged: if (!visible) Qt.callLater(() => { if (!preJoin.visible) backend.cancelPrejoin() })
-        // The switches still count in the lobby: they apply once admitted.
-        onMicOnChanged: if (lobby) window.muteOnJoin = !micOn
-        onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
-        onLeaveLobby: backend.hangUp()
     }
+    readonly property var preJoin: preJoinHolder.item
+    function needPreJoin() { return preJoinHolder.get() }
     // Joining with a connected room device (Teams' BYOD Room audio):
     // once connected, Teams opens the shared display on the room's screen
     // (a second display; with one display it opens nothing) and says
@@ -1412,21 +1461,21 @@ Window {
             }
             if (backend.callState === "connected" && window.roomOnJoin) {
                 window.roomOnJoin = false
-                callWindow.roomDeviceJoined = true
-                callWindow.showRoomNotice()
-                if (Qt.application.screens.length > 1) callWindow.roomMode = true
+                needCallWindow().roomDeviceJoined = true
+                needCallWindow().showRoomNotice()
+                if (Qt.application.screens.length > 1) needCallWindow().roomMode = true
             }
             if (backend.callState === "connected" && window.tenantRoomOnJoin) {
                 const r = window.tenantRoomOnJoin
                 window.tenantRoomOnJoin = null
                 console.warn("ROOM adding", r.mri, r.label, "code", r.code)
-                callWindow.addedRoomName = r.label || ""
+                needCallWindow().addedRoomName = r.label || ""
                 backend.addRoomToMeeting(r.mri, r.label, r.code === undefined ? -1 : r.code)
             }
             if (backend.callState === "ended" || backend.callState === "") {
                 window.tenantRoomOnJoin = null
-                callWindow.roomDeviceJoined = false
-                callWindow.roomNoticeCounted = false
+                needCallWindow().roomDeviceJoined = false
+                needCallWindow().roomNoticeCounted = false
             }
             if (backend.callState === "connected" && window.noAudioOnJoin) {
                 window.noAudioOnJoin = false
@@ -1439,23 +1488,23 @@ Window {
             if (backend.callState === "ended" || backend.callState === "") window.transferOnJoin = false
             if (backend.callState === "connected" && window.phoneOnJoin) {
                 window.phoneOnJoin = false
-                callWindow.openPhoneAudio()
+                needCallWindow().openPhoneAudio()
             }
             if (backend.callState === "ended" || backend.callState === "") window.phoneOnJoin = false
         }
     }
     Connections {
         target: backend
-        function onMeetingActionFailed(action) { callWindow.meetingActionFailed(action) }
+        function onMeetingActionFailed(action) { needCallWindow().meetingActionFailed(action) }
         function onChatBubble(mri, name, text) {
-            callWindow.showChatBubble(mri, name, text)
+            needCallWindow().showChatBubble(mri, name, text)
             if (Qt.application.arguments.indexOf("--join-chat-bubble") >= 0) {
                 console.warn("JOIN chat bubble", name, text)
                 bubbleShot.restart()
             }
         }
         function onMeetingReaction(mri, name) {
-            callWindow.showReaction(mri, name)
+            needCallWindow().showReaction(mri, name)
             // --join-watch-reaction: capture the first reaction from someone else.
             if (Qt.application.arguments.indexOf("--join-watch-reaction") >= 0 && mri.toLowerCase() !== backend.userMri.toLowerCase())
                 reactionShot.restart()
@@ -1464,8 +1513,8 @@ Window {
     // --join-ai: the bar with the AI indicator, then its menu, captured
     // whenever the meeting's AI state changes (named by state).
     property string aiLogged: ""
-    Timer { id: bubbleShot; interval: 600; onTriggered: callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-bubble.png"))) }
-    Timer { id: reactionShot; interval: 400; onTriggered: callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-their-reaction.png"))) }
+    Timer { id: bubbleShot; interval: 600; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-bubble.png"))) }
+    Timer { id: reactionShot; interval: 400; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-their-reaction.png"))) }
     // Settings ▸ Calls ▸ Viewing incoming calls (Teams 26304's callViewMode,
     // its calling service's shouldEnableMinimizedViewForCalls): a 1:1 or
     // group call you accept opens in the small window (Teams' minimized
@@ -1479,183 +1528,191 @@ Window {
             if (!accepted || backend.callMeeting) return
             let mode = "immersive"
             try { mode = ((JSON.parse(backend.settingsJson || "{}").props || {}).callViewMode) || "immersive" } catch (e) {}
-            if (mode === "minimized") { callWindow.smallView = true; callWindow.showMinimized() }
+            if (mode === "minimized") { needCallWindow().smallView = true; needCallWindow().showMinimized() }
         }
     }
-    CallWindow {
-        id: callWindow
-        onOpenPlans: { window.openPlans(true); window.raise(); window.requestActivate() }
-        // --call-window=<w>x<h>: the call window's size (compared with
-        // Teams' at 1280x680).
-        Component.onCompleted: {
-            const a = Qt.application.arguments.find(x => x.startsWith("--call-window="))
-            if (a) { const p = a.slice(14).split("x"); width = parseInt(p[0]); height = parseInt(p[1]) }
+    LazyView {
+        id: callWindowHolder
+        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(backend.callState) >= 0
+        sourceComponent: Component {
+            CallWindow {
+                id: callWindowSelf
+                onOpenPlans: { window.openPlans(true); window.raise(); window.requestActivate() }
+                // --call-window=<w>x<h>: the call window's size (compared with
+                // Teams' at 1280x680).
+                Component.onCompleted: {
+                    const a = Qt.application.arguments.find(x => x.startsWith("--call-window="))
+                    if (a) { const p = a.slice(14).split("x"); width = parseInt(p[0]); height = parseInt(p[1]) }
+                }
+                onGreenScreenSettings: window.showGreenScreenSettings()
+                // The call quality survey's Had issues: Report a problem for the
+                // feedback repo; and its end closes the call window.
+                onQualityFeedback: (text, details) => window.openFeedback("problem", "Call quality", details, text)
+                onQualitySurveyDone: if (backend.callState === "ended") backend.callState = ""
+                // Teams' handoff screen closes the window once it's shown.
+                onHandoffDone: if (backend.callState === "ended") backend.callState = ""
+                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(backend.callState) >= 0 || retryReason !== "" || handoff
+                onRejoin: window.rejoinMeeting()
+                controlsOptions: { const o = {}; (backend.callControlsJson ? JSON.parse(backend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
+                controlsPeople: backend.callControlsJson ? JSON.parse(backend.callControlsJson) : ({})
+                onLoadControls: backend.loadMeetingControls()
+                onSetMeetingOption: (name, value) => backend.setMeetingOption(name, JSON.stringify(value))
+                onApplyMeetingOptions: changes => backend.setMeetingOptions(JSON.stringify(changes))
+                peer: backend.callPeer
+                testCall: backend.callTest
+                copilotAllowed: { const c = backend.composeCopilotJson ? JSON.parse(backend.composeCopilotJson) : {}; return !!c.meeting }
+                testReport: backend.callTestReport ? JSON.parse(backend.callTestReport) : []
+                onTestCallClosed: { backend.callTest = false; backend.callState = "" }
+                selfName: backend.userName
+                state: backend.callState
+                muted: backend.callMuted
+                hasAudio: backend.callHasAudio
+                onLeave: { window.breakoutLeaving = true; window.breakoutMain = null; backend.hangUp() }
+                onToggleMute: backend.toggleMute()
+                onTurnAudioOn: backend.turnAudioOn()
+                canVideo: backend.callCanVideo
+                cameraOn: backend.callCameraOn
+                onToggleCamera: backend.toggleCamera()
+                canShare: backend.callCanShare
+                sharing: backend.callSharing
+                onToggleShare: backend.toggleShare()
+                onStartShare: kind => backend.startShare(kind)
+                presentingState: backend.callPresentingJson ? JSON.parse(backend.callPresentingJson) : ({ mode: "ContentOnly", control: {} })
+                onSetPresenterMode: mode => backend.setPresenterMode(mode)
+                onSetPresenterBackground: json => backend.setPresenterBackground(json)
+                onSetShareOptimize: on => backend.setShareOptimize(on)
+                onScreenControl: (action, arg) => backend.screenControl(action, arg)
+                onShareIncludeSoundChanged: if (backend.callSharing) backend.setShareSound(shareIncludeSound)
+                held: backend.callHeld
+                heldByPeer: backend.callHeldByPeer
+                onToggleHold: backend.toggleHold()
+                handRaised: backend.callHandRaised
+                onToggleHand: backend.toggleHand()
+                optionsUrl: backend.callOptionsUrl
+                chatUrl: backend.callChatUrl
+                onOpenApp: key => { rail.openApp(key); window.raise(); window.requestActivate() }
+                canDtmf: backend.callCanDtmf
+                e2ee: backend.callE2Ee
+                e2eeNumbers: backend.callE2EeNumbers ? backend.callE2EeNumbers.split(" ") : []
+                canPark: backend.callCanPark
+                callContinues: backend.callContinues
+                voicemail: backend.callVoicemail
+                attendantTest: backend.callAttendantTest
+                parkCode: backend.callState === "parked" ? backend.callParkCode : ""
+                onParkCall: backend.parkCall()
+                onDtmf: key => backend.sendDtmf(key)
+                directory: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                onSearchPeople: q => backend.searchPeople(q)
+                onTransfer: (oid, name) => backend.transferCall(oid)
+                consultCall: backend.callConsultJson ? JSON.parse(backend.callConsultJson) : null
+                onConsultByCall: (oid, name) => backend.consultCall(oid, name)
+                onConsultTransfer: backend.consultTransfer()
+                onConsultMerge: backend.consultMerge()
+                onConsultEnd: backend.consultEnd()
+                // Consult, as Teams' chat consult: hold the caller and open a chat
+                // with the person in the call's Chat pane; Transfer finishes it.
+                onConsult: (oid, name) => {
+                    if (!backend.callHeld) backend.toggleHold()
+                    backend.openChatWith(oid, name)
+                    callWindowSelf.side = "chat"
+                }
+                onClosing: if (backend.callState !== "ended") backend.hangUp()
+                meeting: backend.callMeeting
+                roster: backend.callRosterJson ? JSON.parse(backend.callRosterJson) : []
+                videoKeys: backend.callVideoJson ? JSON.parse(backend.callVideoJson) : ({})
+                onIncomingVideoOffChanged: backend.setIncomingVideo(!incomingVideoOff)
+                shareId: backend.callShareMri
+                onVideoWidthsChanged: backend.setVideoWidths(JSON.stringify(videoWidths))
+                onVideoFocusChanged: backend.setVideoFocus(JSON.stringify(videoFocus))
+                chatMembers: backend.callChatMembersJson ? JSON.parse(backend.callChatMembersJson) : []
+                speakerId: backend.callSpeakerMri
+                speakingIds: JSON.parse(backend.callSpeakingJson || "[]")
+                signingIds: JSON.parse(backend.callSigningJson || "[]")
+                mutedRemotely: backend.callMutedRemotely
+                lobby: backend.callLobbyJson ? JSON.parse(backend.callLobbyJson) : []
+                onAdmitLobby: (id, name, notBot) => backend.admitFromLobby(id, name, notBot)
+                onDenyLobby: (id, name) => backend.denyFromLobby(id, name)
+                onAdmitAllLobby: backend.admitAllFromLobby()
+                onEndMeeting: backend.endMeeting()
+                onParticipantAction: (action, id, name, stateId) => backend.participantAction(action, id, name, stateId)
+                onLeaveOnAllDevices: backend.leaveOnAllDevices()
+                locked: backend.callMeetingLocked
+                networkStrength: backend.callNetworkStrength || "Good"
+                scheduled: backend.callScheduled
+                adhocMeeting: backend.callAdhocMeeting
+                meetNow: backend.callMeetNow
+                threadId: backend.callThreadId
+                // The meeting chat pane's Open in new window (Teams' popoutContent
+                // for chats from the calling window).
+                onPopoutChat: (id, name) => window.openChatWindow(id, name, "", "")
+                groupCall: backend.callGroup
+                invites: backend.callInvitesJson ? JSON.parse(backend.callInvitesJson) : []
+                onInvitePerson: (mri, name) => backend.inviteToCall(mri, name)
+                attendeeRestrictions: backend.callAttendeeRestrictions
+                aiIndicator: backend.callAiIndicator
+                aiAvailable: backend.callAiAvailable
+                copilotOnly: backend.callCopilotOnly
+                copilotRunning: backend.callCopilotRunning
+                aiFacilitator: backend.callAiFacilitator
+                aiOn: backend.callAiOn
+                recordingState: backend.callRecordingState
+                recordingTip: backend.callRecordingTip
+                meetingInfo: backend.callMeetingInfoJson ? JSON.parse(backend.callMeetingInfoJson) : null
+                onLoadMeetingInfo: backend.loadMeetingInfo()
+                transcript: backend.callTranscriptJson ? JSON.parse(backend.callTranscriptJson) : []
+                onLoadTranscript: backend.loadTranscript()
+                captionsOn: backend.callCaptionsOn
+                captions: backend.callCaptionsJson ? JSON.parse(backend.callCaptionsJson) : []
+                captionsLanguage: backend.callCaptionsLanguage || backend.setting("spokenLanguage") || "en-us"
+                accessibility: backend.callAccessibilityJson ? JSON.parse(backend.callAccessibilityJson) : ({})
+                captionStyles: { const s = backend.setting("captionStyles"); try { return s ? JSON.parse(s) : {} } catch (e) { return {} } }
+                onSetCaptions: on => backend.setCaptions(on)
+                onSetCaptionsLanguage: code => backend.setCaptionsLanguage(code)
+                timerData: backend.callTimerJson ? JSON.parse(backend.callTimerJson) : null
+                callHealth: backend.callHealthJson ? JSON.parse(backend.callHealthJson) : ({})
+                onRefreshCallHealth: backend.callHealthRefresh()
+                everyonePresents: backend.callEveryonePresents
+                onTimerAction: (name, arg) => backend.meetingTimer(name, arg)
+                onTimerChime: backend.timerChime()
+                rttOn: backend.callRttOn
+                rttInitiator: backend.callRttInitiator
+                privacyUrl: backend.callPrivacyUrl
+                onStartRtt: backend.startRtt()
+                onUpdateAccessibility: patch => backend.updateCallAccessibility(patch)
+                onSaveCaptionStyles: styles => { backend.setSetting("captionStyles", JSON.stringify(styles)); captionStyles = styles }
+                showMutedNotice: backend.setting("showMutedNotice") !== "false"
+                speakingWhileMuted: backend.callSpeakingWhileMuted
+                notificationsMuted: backend.callNotificationsMuted
+                chatBubblesSuppressed: backend.callChatBubblesSuppressed
+                onSetChatBubblesSuppressed: on => backend.callChatBubblesSuppressed = on
+                onSetNotificationsMuted: on => backend.callNotificationsMuted = on
+                onSetShowMutedNotice: on => { backend.setSetting("showMutedNotice", on ? "true" : "false"); showMutedNotice = on }
+                onCopyMeetingJoinInfo: backend.copyMeetingJoinInfo()
+                onRecorderCommand: (command, language, audioOnly) => backend.recorderCommand(command, language, audioOnly)
+                lockNotices: backend.callLockNotices
+                onMeetingAction: action => backend.meetingAction(action)
+                onSetAttendeeRestrictions: bits => backend.setAttendeeRestrictions(bits)
+                onDownloadAttendance: backend.downloadAttendanceList()
+                onMuteAll: backend.muteAll()
+                // Your own reaction plays as your avatar's emote (Teams passes your
+                // reactions to the Avatars app: meeting.meetingReactionReceived).
+                onSendReaction: name => { backend.sendReaction(name); if (videoEffects.avatarCamera && callWindowSelf.cameraOn) avatarHost.reaction(name) }
+                inviteUrl: backend.callInviteUrl
+                selfId: backend.userMri
+                // Chat: the 1:1 chat with the person in the call, or the meeting chat.
+                onOpenChat: {
+                    if (backend.callMeeting) { backend.selectChat(backend.callThreadId, backend.callPeer); return }
+                    const oid = backend.callPeerId.replace(/^8:orgid:/, "")
+                    if (oid) backend.openChatWith(oid, backend.callPeer)
+                }
+                // Its chat pane: the open chat (made once the pane first shows).
+                chatPaneMessages: conversation.messages
+                chatPaneIsGroup: window.chatIsGroup(backend.currentChatId)
+            }
         }
-        onGreenScreenSettings: window.showGreenScreenSettings()
-        // The call quality survey's Had issues: Report a problem for the
-        // feedback repo; and its end closes the call window.
-        onQualityFeedback: (text, details) => window.openFeedback("problem", "Call quality", details, text)
-        onQualitySurveyDone: if (backend.callState === "ended") backend.callState = ""
-        // Teams' handoff screen closes the window once it's shown.
-        onHandoffDone: if (backend.callState === "ended") backend.callState = ""
-        visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(backend.callState) >= 0 || retryReason !== "" || handoff
-        onRejoin: window.rejoinMeeting()
-        controlsOptions: { const o = {}; (backend.callControlsJson ? JSON.parse(backend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
-        controlsPeople: backend.callControlsJson ? JSON.parse(backend.callControlsJson) : ({})
-        onLoadControls: backend.loadMeetingControls()
-        onSetMeetingOption: (name, value) => backend.setMeetingOption(name, JSON.stringify(value))
-        onApplyMeetingOptions: changes => backend.setMeetingOptions(JSON.stringify(changes))
-        peer: backend.callPeer
-        testCall: backend.callTest
-        copilotAllowed: { const c = backend.composeCopilotJson ? JSON.parse(backend.composeCopilotJson) : {}; return !!c.meeting }
-        testReport: backend.callTestReport ? JSON.parse(backend.callTestReport) : []
-        onTestCallClosed: { backend.callTest = false; backend.callState = "" }
-        selfName: backend.userName
-        state: backend.callState
-        muted: backend.callMuted
-        hasAudio: backend.callHasAudio
-        onLeave: { window.breakoutLeaving = true; window.breakoutMain = null; backend.hangUp() }
-        onToggleMute: backend.toggleMute()
-        onTurnAudioOn: backend.turnAudioOn()
-        canVideo: backend.callCanVideo
-        cameraOn: backend.callCameraOn
-        onToggleCamera: backend.toggleCamera()
-        canShare: backend.callCanShare
-        sharing: backend.callSharing
-        onToggleShare: backend.toggleShare()
-        onStartShare: kind => backend.startShare(kind)
-        presentingState: backend.callPresentingJson ? JSON.parse(backend.callPresentingJson) : ({ mode: "ContentOnly", control: {} })
-        onSetPresenterMode: mode => backend.setPresenterMode(mode)
-        onSetPresenterBackground: json => backend.setPresenterBackground(json)
-        onSetShareOptimize: on => backend.setShareOptimize(on)
-        onScreenControl: (action, arg) => backend.screenControl(action, arg)
-        onShareIncludeSoundChanged: if (backend.callSharing) backend.setShareSound(shareIncludeSound)
-        held: backend.callHeld
-        heldByPeer: backend.callHeldByPeer
-        onToggleHold: backend.toggleHold()
-        handRaised: backend.callHandRaised
-        onToggleHand: backend.toggleHand()
-        optionsUrl: backend.callOptionsUrl
-        chatUrl: backend.callChatUrl
-        onOpenApp: key => { rail.openApp(key); window.raise(); window.requestActivate() }
-        canDtmf: backend.callCanDtmf
-        e2ee: backend.callE2Ee
-        e2eeNumbers: backend.callE2EeNumbers ? backend.callE2EeNumbers.split(" ") : []
-        canPark: backend.callCanPark
-        callContinues: backend.callContinues
-        voicemail: backend.callVoicemail
-        attendantTest: backend.callAttendantTest
-        parkCode: backend.callState === "parked" ? backend.callParkCode : ""
-        onParkCall: backend.parkCall()
-        onDtmf: key => backend.sendDtmf(key)
-        directory: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-        onSearchPeople: q => backend.searchPeople(q)
-        onTransfer: (oid, name) => backend.transferCall(oid)
-        consultCall: backend.callConsultJson ? JSON.parse(backend.callConsultJson) : null
-        onConsultByCall: (oid, name) => backend.consultCall(oid, name)
-        onConsultTransfer: backend.consultTransfer()
-        onConsultMerge: backend.consultMerge()
-        onConsultEnd: backend.consultEnd()
-        // Consult, as Teams' chat consult: hold the caller and open a chat
-        // with the person in the call's Chat pane; Transfer finishes it.
-        onConsult: (oid, name) => {
-            if (!backend.callHeld) backend.toggleHold()
-            backend.openChatWith(oid, name)
-            callWindow.side = "chat"
-        }
-        onClosing: if (backend.callState !== "ended") backend.hangUp()
-        meeting: backend.callMeeting
-        roster: backend.callRosterJson ? JSON.parse(backend.callRosterJson) : []
-        videoKeys: backend.callVideoJson ? JSON.parse(backend.callVideoJson) : ({})
-        onIncomingVideoOffChanged: backend.setIncomingVideo(!incomingVideoOff)
-        shareId: backend.callShareMri
-        onVideoWidthsChanged: backend.setVideoWidths(JSON.stringify(videoWidths))
-        onVideoFocusChanged: backend.setVideoFocus(JSON.stringify(videoFocus))
-        chatMembers: backend.callChatMembersJson ? JSON.parse(backend.callChatMembersJson) : []
-        speakerId: backend.callSpeakerMri
-        speakingIds: JSON.parse(backend.callSpeakingJson || "[]")
-        signingIds: JSON.parse(backend.callSigningJson || "[]")
-        mutedRemotely: backend.callMutedRemotely
-        lobby: backend.callLobbyJson ? JSON.parse(backend.callLobbyJson) : []
-        onAdmitLobby: (id, name, notBot) => backend.admitFromLobby(id, name, notBot)
-        onDenyLobby: (id, name) => backend.denyFromLobby(id, name)
-        onAdmitAllLobby: backend.admitAllFromLobby()
-        onEndMeeting: backend.endMeeting()
-        onParticipantAction: (action, id, name, stateId) => backend.participantAction(action, id, name, stateId)
-        onLeaveOnAllDevices: backend.leaveOnAllDevices()
-        locked: backend.callMeetingLocked
-        networkStrength: backend.callNetworkStrength || "Good"
-        scheduled: backend.callScheduled
-        adhocMeeting: backend.callAdhocMeeting
-        meetNow: backend.callMeetNow
-        threadId: backend.callThreadId
-        // The meeting chat pane's Open in new window (Teams' popoutContent
-        // for chats from the calling window).
-        onPopoutChat: (id, name) => window.openChatWindow(id, name, "", "")
-        groupCall: backend.callGroup
-        invites: backend.callInvitesJson ? JSON.parse(backend.callInvitesJson) : []
-        onInvitePerson: (mri, name) => backend.inviteToCall(mri, name)
-        attendeeRestrictions: backend.callAttendeeRestrictions
-        aiIndicator: backend.callAiIndicator
-        aiAvailable: backend.callAiAvailable
-        copilotOnly: backend.callCopilotOnly
-        copilotRunning: backend.callCopilotRunning
-        aiFacilitator: backend.callAiFacilitator
-        aiOn: backend.callAiOn
-        recordingState: backend.callRecordingState
-        recordingTip: backend.callRecordingTip
-        meetingInfo: backend.callMeetingInfoJson ? JSON.parse(backend.callMeetingInfoJson) : null
-        onLoadMeetingInfo: backend.loadMeetingInfo()
-        transcript: backend.callTranscriptJson ? JSON.parse(backend.callTranscriptJson) : []
-        onLoadTranscript: backend.loadTranscript()
-        captionsOn: backend.callCaptionsOn
-        captions: backend.callCaptionsJson ? JSON.parse(backend.callCaptionsJson) : []
-        captionsLanguage: backend.callCaptionsLanguage || backend.setting("spokenLanguage") || "en-us"
-        accessibility: backend.callAccessibilityJson ? JSON.parse(backend.callAccessibilityJson) : ({})
-        captionStyles: { const s = backend.setting("captionStyles"); try { return s ? JSON.parse(s) : {} } catch (e) { return {} } }
-        onSetCaptions: on => backend.setCaptions(on)
-        onSetCaptionsLanguage: code => backend.setCaptionsLanguage(code)
-        timerData: backend.callTimerJson ? JSON.parse(backend.callTimerJson) : null
-        callHealth: backend.callHealthJson ? JSON.parse(backend.callHealthJson) : ({})
-        onRefreshCallHealth: backend.callHealthRefresh()
-        everyonePresents: backend.callEveryonePresents
-        onTimerAction: (name, arg) => backend.meetingTimer(name, arg)
-        onTimerChime: backend.timerChime()
-        rttOn: backend.callRttOn
-        rttInitiator: backend.callRttInitiator
-        privacyUrl: backend.callPrivacyUrl
-        onStartRtt: backend.startRtt()
-        onUpdateAccessibility: patch => backend.updateCallAccessibility(patch)
-        onSaveCaptionStyles: styles => { backend.setSetting("captionStyles", JSON.stringify(styles)); captionStyles = styles }
-        showMutedNotice: backend.setting("showMutedNotice") !== "false"
-        speakingWhileMuted: backend.callSpeakingWhileMuted
-        notificationsMuted: backend.callNotificationsMuted
-        chatBubblesSuppressed: backend.callChatBubblesSuppressed
-        onSetChatBubblesSuppressed: on => backend.callChatBubblesSuppressed = on
-        onSetNotificationsMuted: on => backend.callNotificationsMuted = on
-        onSetShowMutedNotice: on => { backend.setSetting("showMutedNotice", on ? "true" : "false"); showMutedNotice = on }
-        onCopyMeetingJoinInfo: backend.copyMeetingJoinInfo()
-        onRecorderCommand: (command, language, audioOnly) => backend.recorderCommand(command, language, audioOnly)
-        lockNotices: backend.callLockNotices
-        onMeetingAction: action => backend.meetingAction(action)
-        onSetAttendeeRestrictions: bits => backend.setAttendeeRestrictions(bits)
-        onDownloadAttendance: backend.downloadAttendanceList()
-        onMuteAll: backend.muteAll()
-        // Your own reaction plays as your avatar's emote (Teams passes your
-        // reactions to the Avatars app: meeting.meetingReactionReceived).
-        onSendReaction: name => { backend.sendReaction(name); if (videoEffects.avatarCamera && callWindow.cameraOn) avatarHost.reaction(name) }
-        inviteUrl: backend.callInviteUrl
-        selfId: backend.userMri
-        // Chat: the 1:1 chat with the person in the call, or the meeting chat.
-        onOpenChat: {
-            if (backend.callMeeting) { backend.selectChat(backend.callThreadId, backend.callPeer); return }
-            const oid = backend.callPeerId.replace(/^8:orgid:/, "")
-            if (oid) backend.openChatWith(oid, backend.callPeer)
-        }
-        // Its chat pane: the open chat (made once the pane first shows).
-        chatPaneMessages: conversation.messages
-        chatPaneIsGroup: window.chatIsGroup(backend.currentChatId)
     }
+    readonly property var callWindow: callWindowHolder.item
+    function needCallWindow() { return callWindowHolder.get() }
     // Ring while a call is incoming.
     Connections {
         target: backend
@@ -1666,7 +1723,7 @@ Window {
     Timer {
         // The test call's results stay until Close (Teams' Post EchoBot
         // Calling Screen).
-        running: backend.callState === "ended" && !backend.callTest && !callWindow.qualitySurvey
+        running: backend.callState === "ended" && !backend.callTest && !(callWindow && callWindow.qualitySurvey)
         interval: 2000
         onTriggered: backend.callState = ""
     }
@@ -1713,24 +1770,24 @@ Window {
                 })) answer()
             } else if (step === "talk" && window.callPanes) {
                 // --call-panes: open Chat, then People, capturing each.
-                callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call.png")))
-                callWindow.side = "chat"; callWindow.openChat()
+                needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call.png")))
+                needCallWindow().side = "chat"; needCallWindow().openChat()
                 step = "chat"; interval = 5000; restart()
             } else if (step === "chat") {
-                callWindow.contentItem.grabToImage(r => {
+                needCallWindow().contentItem.grabToImage(r => {
                     r.saveToFile(window.shotPath.replace(".png", "-chatpane.png"))
-                    callWindow.side = "people"
+                    needCallWindow().side = "people"
                     callTestTimer.step = "people"; callTestTimer.interval = 1500; callTestTimer.restart()
                 })
             } else if (step === "people") {
-                callWindow.contentItem.grabToImage(r => {
+                needCallWindow().contentItem.grabToImage(r => {
                     r.saveToFile(window.shotPath.replace(".png", "-people.png"))
                     backend.hangUp()
                     quitTimer.start()
                 })
             } else if (step === "talk") {
-                console.warn("CALL video frame shown", callWindow.remoteVideoShown, "can video", backend.callCanVideo, "camera", backend.callCameraOn)
-                callWindow.contentItem.grabToImage(r => {
+                console.warn("CALL video frame shown", needCallWindow().remoteVideoShown, "can video", backend.callCanVideo, "camera", backend.callCameraOn)
+                needCallWindow().contentItem.grabToImage(r => {
                     r.saveToFile(window.shotPath.replace(".png", "-call.png"))
                     if (!window.remoteHangup) {
                         backend.hangUp()
@@ -1755,7 +1812,7 @@ Window {
     Timer {
         id: parkedShot
         interval: 3000
-        onTriggered: callWindow.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-parked.png")); backend.hangUp() })
+        onTriggered: needCallWindow().contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-parked.png")); backend.hangUp() })
     }
     Connections {
         target: backend
@@ -1770,15 +1827,15 @@ Window {
     Timer {
         id: unparkHang
         interval: 25000
-        onTriggered: callWindow.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-unparked.png")); backend.hangUp() })
+        onTriggered: needCallWindow().contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-unparked.png")); backend.hangUp() })
     }
     // In a test call, capture the stage once someone's shared screen shows.
     Connections {
-        target: callWindow
+        target: window.callWindow
         enabled: window.callTest
         function onShareShownChanged() {
-            console.warn("CALL share shown", callWindow.shareShown)
-            if (callWindow.shareShown) shareShot.start()
+            console.warn("CALL share shown", needCallWindow().shareShown)
+            if (needCallWindow().shareShown) shareShot.start()
         }
     }
     // --loop-test --loop-steps=<file>: a Page view (Loop, page only), run
@@ -1838,12 +1895,12 @@ Window {
     property var lastBreakoutRoom: null
     function goToBreakoutRoom(room) {
         breakoutMove.stop()
-        callWindow.breakoutInvite = null
+        needCallWindow().breakoutInvite = null
         if (!room || window.breakoutMain) return
         window.lastBreakoutRoom = room
         // Where the main meeting's time stands, should it be held under a
         // room that refuses us.
-        callWindow.heldElapsedBase = callWindow.seconds
+        needCallWindow().heldElapsedBase = needCallWindow().seconds
         window.breakoutUndo = { main: null }
         window.breakoutMain = JSON.parse(backend.currentMeeting())
         console.warn("BREAKOUT moving to", room.name)
@@ -1853,7 +1910,7 @@ Window {
     }
     // Back to the main meeting held for a room: its time carries on.
     function resumeHeldMeeting() {
-        callWindow.nextConnectedAt = Date.now() - (callWindow.heldElapsedBase + callWindow.mainHeldSeconds) * 1000
+        needCallWindow().nextConnectedAt = Date.now() - (needCallWindow().heldElapsedBase + needCallWindow().mainHeldSeconds) * 1000
         backend.leaveRoom(true)
     }
     // Going back while the main meeting's lobby holds us (we stay in the
@@ -1863,7 +1920,7 @@ Window {
         breakoutReturn.stop()
         if (window.breakoutReturnWaiting) return
         // A room joined over the held main meeting: resume it.
-        if (callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
+        if (callWindow && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
         const main = window.breakoutMain
         if (!main) return
         window.breakoutUndo = { main: main }
@@ -1896,7 +1953,7 @@ Window {
         // Where Teams starts from: the room assigned when the call connects
         // (its breakout details come with the join).
         function onCallStateChanged() {
-            if (backend.callState === "connected" && !window.breakoutMain && !callWindow.heldMeeting) {
+            if (backend.callState === "connected" && !window.breakoutMain && !(callWindow && callWindow.heldMeeting)) {
                 window.breakoutPrevAssigned = window.assignedRoomNow
                 console.warn("BREAKOUT assigned when connected:", window.assignedRoomNow ? window.assignedRoomNow.name + (window.assignedRoomNow.open ? " (open)" : "") : "none")
             }
@@ -1906,43 +1963,43 @@ Window {
         if (window.breakoutMain || backend.callState !== "connected") return
         const change = breakoutChange(window.breakoutPrevAssigned, assignedRoomNow)
         window.breakoutPrevAssigned = assignedRoomNow
-        if (change === "main") { breakoutMove.stop(); callWindow.breakoutInvite = null; return }
+        if (change === "main") { breakoutMove.stop(); needCallWindow().breakoutInvite = null; return }
         if (change !== "room" && change !== "between") return
         const room = assignedRoomNow
         if (breakoutMove.running && breakoutMove.room && breakoutMove.room.join_url === room.join_url) return
         breakoutMove.room = room
         if (room.auto_move) {
-            callWindow.showBreakoutAlert(qsTr("We'll move you to your assigned room in %1 seconds.").arg(breakoutMoveSeconds))
+            needCallWindow().showBreakoutAlert(qsTr("We'll move you to your assigned room in %1 seconds.").arg(breakoutMoveSeconds))
             breakoutMove.interval = breakoutMoveSeconds * 1000 + room.move_jitter_ms
             breakoutMove.restart()
         } else {
             // Teams' invite: Later or Join room (no automatic move).
-            callWindow.breakoutInvite = room
+            needCallWindow().breakoutInvite = room
         }
     }
     onBreakoutRoomStateChanged: {
         // Only the room we're in: a room still being joined (one that
         // refuses us says it's closed) moves nobody back.
         if (backend.callState !== "connected") return
-        if (!(window.breakoutMain || callWindow.heldMeeting) || !breakoutRoomState || !breakoutRoomState.closed || breakoutReturn.running) return
-        callWindow.showBreakoutAlert(qsTr("We'll move you back to the main meeting in %1 seconds.").arg(breakoutMoveSeconds))
+        if (!(window.breakoutMain || (callWindow && callWindow.heldMeeting)) || !breakoutRoomState || !breakoutRoomState.closed || breakoutReturn.running) return
+        needCallWindow().showBreakoutAlert(qsTr("We'll move you back to the main meeting in %1 seconds.").arg(breakoutMoveSeconds))
         breakoutReturn.interval = breakoutMoveSeconds * 1000 + breakoutRoomState.move_jitter_ms
         breakoutReturn.restart()
     }
-    Binding { target: callWindow; property: "roomToJoin"; value: !!window.assignedOpenRoom && !window.breakoutMain }
+    Binding { target: window.callWindow; property: "roomToJoin"; value: !!window.assignedOpenRoom && !window.breakoutMain }
     Binding {
-        target: callWindow; property: "canReturnToMain"
+        target: window.callWindow; property: "canReturnToMain"
         value: !!window.breakoutMain && !!window.breakoutRoomState && window.breakoutRoomState.allow_return && !window.breakoutRoomState.closed
     }
     Timer { id: breakoutMove; property var room: null; onTriggered: window.goToBreakoutRoom(room) }
     Timer { id: breakoutReturn; onTriggered: window.goBackToMainMeeting() }
     Connections {
-        target: callWindow
+        target: window.callWindow
         function onJoinBreakoutRoom() { window.goToBreakoutRoom(window.assignedOpenRoom) }
         function onReturnToMainMeeting() { window.goBackToMainMeeting() }
         // Teams holds the organizer's main meeting while they're in a room.
         function onJoinRoomAsOrganizer(room) {
-            callWindow.heldElapsedBase = callWindow.seconds
+            needCallWindow().heldElapsedBase = needCallWindow().seconds
             window.muteOnJoin = backend.callMuted
             backend.joinRoomHoldingMain(room.join_url, room.name)
         }
@@ -1952,7 +2009,7 @@ Window {
         target: backend
         function onCallStateChanged() {
             // The room ended under the held main meeting: back to it.
-            if (backend.callState === "ended" && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
+            if (backend.callState === "ended" && callWindow && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
             if (!window.breakoutMain) return
             if (backend.callState === "ended" && !window.breakoutLeaving) {
                 // The room ended (closed rooms end for everyone): back
@@ -1963,7 +2020,7 @@ Window {
                 window.breakoutLeaving = false
             }
         }
-        function onBreakoutActionDone(action, error) { callWindow.breakoutDone(action, error) }
+        function onBreakoutActionDone(action, error) { needCallWindow().breakoutDone(action, error) }
         // A room (or the main meeting) couldn't be joined: we're still in
         // the meeting we came from (an organizer's held main meeting comes
         // back), and the window says why.
@@ -1977,7 +2034,7 @@ Window {
             breakoutReturn.stop()
             window.breakoutMain = window.breakoutUndo ? window.breakoutUndo.main : null
             window.breakoutUndo = null
-            callWindow.retryReason = "notAllowedToJoinBreakoutRoom"
+            needCallWindow().retryReason = "notAllowedToJoinBreakoutRoom"
         }
         function onBreakoutReturnWaiting() {
             console.warn("BREAKOUT back to the main meeting: in its lobby; staying in the room until let in")
@@ -1996,8 +2053,8 @@ Window {
             console.warn("BREAKOUT move failed:", title, text)
             breakoutReturn.stop()
             // A participant's failed move shows nothing (Teams).
-            if (text || title) callWindow.showBreakoutAlert(text || title)
-            if (callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
+            if (text || title) needCallWindow().showBreakoutAlert(text || title)
+            if (callWindow && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
             window.breakoutMain = window.breakoutUndo ? window.breakoutUndo.main : null
             window.breakoutUndo = null
         }
@@ -2024,11 +2081,11 @@ Window {
     Timer {
         id: shareStop; interval: 30000
         onTriggered: {
-            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-sharing.png")))
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-sharing.png")))
             console.warn("SHARE stop"); backend.toggleShare()
         }
     }
-    Timer { id: shareShot; interval: 3000; onTriggered: callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-share.png"))) }
+    Timer { id: shareShot; interval: 3000; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-share.png"))) }
     property bool outStarted: false
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.
     readonly property bool cancelRing: Qt.application.arguments.indexOf("--cancel-ring") >= 0
@@ -2155,11 +2212,11 @@ Window {
         onTriggered: {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PRSVP", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const page = () => calendarView.personalPageForTest()
-            const reload = () => backend.loadCalendar(calendarView.iso(calendarView.start), calendarView.iso(new Date(calendarView.start.getTime() + 7 * 86400000)))
-            const ev = () => calendarView.eventBySubject(subject) || calendarView.events.find(e => (e.subject || "").endsWith(subject))
+            const page = () => needCalendar().personalPageForTest()
+            const reload = () => backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000)))
+            const ev = () => needCalendar().eventBySubject(subject) || needCalendar().events.find(e => (e.subject || "").endsWith(subject))
             tick++
-            if (tick === 2) { rail.current = "calendar"; calendarView.view = "week"; calendarView.start = calendarView.startFor(new Date()); reload(); return }
+            if (tick === 2) { rail.current = "calendar"; needCalendar().view = "week"; needCalendar().start = needCalendar().startFor(new Date()); reload(); return }
             if (tick < 4) return
             // Each step: open the page (t 0), log it (t 2), answer (t 3),
             // log the page (t 6), read the calendar (t 7), log the event (t 9).
@@ -2167,9 +2224,9 @@ Window {
             if (done >= steps.length) { if (t === 0) Qt.quit(); return }
             const step = steps[done], e = ev()
             // ("card:<answer>": the same from the event's card.)
-            const card = step.startsWith("card:"), answer = card ? step.slice(5) : step, peek = calendarView.personalPeekForTest()
+            const card = step.startsWith("card:"), answer = card ? step.slice(5) : step, peek = needCalendar().personalPeekForTest()
             const view = () => card ? peek.stateForTest() : (page() ? page().stateForTest() : "closed")
-            if (t === 0) { log("event", step, e ? { subject: e.subject, response: e.response, cancelled: e.is_cancelled, organizer: e.is_organizer } : null); if (!e) done = steps.length; else if (card) peek.show(e, null); else calendarView.openPage(e) }
+            if (t === 0) { log("event", step, e ? { subject: e.subject, response: e.response, cancelled: e.is_cancelled, organizer: e.is_organizer } : null); if (!e) done = steps.length; else if (card) peek.show(e, null); else needCalendar().openPage(e) }
             else if (t === 2) { log(card ? "card before" : "page before", step, view()); shot((done + 1) + "-" + step.replace(":", "-") + "-before") }
             else if (t === 3) { if (card && answer === "remove") peek.removeForTest(); else if (card) peek.pickForTest(["Accept", "Tentative", "Decline"].indexOf(answer)); else if (!page()) return; else if (answer === "remove") page().removeFromCalendar(); else page().respond(answer) }
             else if (t === 6) { log(card ? "card after" : "page after", step, view()); shot((done + 1) + "-" + step.replace(":", "-") + "-after") }
@@ -2346,7 +2403,7 @@ Window {
         property string subject: ""
         property var ev: null
         property int leftAt: -1
-        function shot(n) { preJoin.contentItem.grabToImage(r => r.saveToFile("/tmp/act/rooms-" + n + ".png")) }
+        function shot(n) { needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/rooms-" + n + ".png")) }
         onTriggered: {
             if (meetingMin > 0 && !ev) {
                 const evs = backend.calendarJson ? JSON.parse(backend.calendarJson) : []
@@ -2359,30 +2416,30 @@ Window {
                 }
                 ev = evs.find(x => x.subject === subject && x.join_url) || null
                 if (!ev) { if (step++ > 20) { console.warn("ROOM no meeting"); Qt.quit() } return }
-                preJoin.openFor(ev.join_url, subject, ev.start_utc, ev.end_utc)
+                needPreJoin().openFor(ev.join_url, subject, ev.start_utc, ev.end_utc)
                 step = 1
                 return
             }
             const st = step++
-            const log = () => console.warn("ROOMS", st, "suggested", JSON.stringify(preJoin.suggestedRooms), "nearby", JSON.stringify(preJoin.nearby), "query", JSON.stringify(preJoin.roomQuery), "searched", JSON.stringify(preJoin.searchedRooms), "room", JSON.stringify(preJoin.room), "canJoin", preJoin.canJoin)
-            if (st === 0) preJoin.openMeetNow(joinChannel, "OST rooms test")
-            else if (st === 1) preJoin.audio = "room"
-            else if (st === 4) { log(); preJoin.roomPickerForTest() }
+            const log = () => console.warn("ROOMS", st, "suggested", JSON.stringify(needPreJoin().suggestedRooms), "nearby", JSON.stringify(needPreJoin().nearby), "query", JSON.stringify(needPreJoin().roomQuery), "searched", JSON.stringify(needPreJoin().searchedRooms), "room", JSON.stringify(needPreJoin().room), "canJoin", needPreJoin().canJoin)
+            if (st === 0) needPreJoin().openMeetNow(joinChannel, "OST rooms test")
+            else if (st === 1) needPreJoin().audio = "room"
+            else if (st === 4) { log(); needPreJoin().roomPickerForTest() }
             else if (st === 5) shot("picker")
-            else if (st === 6) preJoin.searchRooms(query)
-            else if (st === 8) { log(); preJoin.roomPickerForTest() }
+            else if (st === 6) needPreJoin().searchRooms(query)
+            else if (st === 8) { log(); needPreJoin().roomPickerForTest() }
             else if (st === 9) shot("search")
             // --rooms-nearby: pick the room heard over Bluetooth (its
             // proximity code goes with the invitation).
             else if (st === 10) {
-                const near = Qt.application.arguments.indexOf("--rooms-nearby") >= 0 ? (preJoin.nearby.rooms || [])[0] : null
-                const r = near || preJoin.searchedRooms[0] || preJoin.suggestedRooms[0]
-                if (r) preJoin.pickTenantRoom(r, !!near)
+                const near = Qt.application.arguments.indexOf("--rooms-nearby") >= 0 ? (needPreJoin().nearby.rooms || [])[0] : null
+                const r = near || needPreJoin().searchedRooms[0] || needPreJoin().suggestedRooms[0]
+                if (r) needPreJoin().pickTenantRoom(r, !!near)
                 log()
             }
             else if (st === 11) shot("picked")
             else if (st === 12 && !joinChannel && !ev) Qt.quit()
-            else if (st === 12) { preJoin.close(); preJoin.join(false, false, false); interval = 4000 }
+            else if (st === 12) { needPreJoin().close(); needPreJoin().join(false, false, false); interval = 4000 }
             else if (st > 12) {
                 console.warn("ROOM call", backend.callState, "muted", backend.callMuted)
                 if (backend.callState === "connected" && joinedAt < 0) joinedAt = st
@@ -2432,9 +2489,9 @@ Window {
         property bool hadCall: false
         onTriggered: {
             const st = step++
-            if (st === 0) { rail.current = "settings"; settingsView.pageForTest("devices") }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("devices") }
             else if (st === 2) window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/headset-devices.png"))
-            else if (st === 3 && mode === "prejoin") preJoin.openMeetNow("", "OST headset test")
+            else if (st === 3 && mode === "prejoin") needPreJoin().openMeetNow("", "OST headset test")
             if (st === 0) console.warn("HEADSET me", backend.userMri)
             // --headset-transfer-at=<step>: Teams' transfer prompt, if it's
             // up then, captured and answered "Transfer controls";
@@ -2453,16 +2510,16 @@ Window {
             if (st === at("--headset-take-at")) {
                 window.contentItem.grabToImage(r => {
                     r.saveToFile(shots + "-before-take.png")
-                    console.warn("HEADSET-TAKE", settingsView.transferControlsForTest() ? "transferred" : "button disabled")
+                    console.warn("HEADSET-TAKE", needSettings().transferControlsForTest() ? "transferred" : "button disabled")
                 })
             }
-            if (st > 0 && st % 5 === 0) console.warn("HEADSET-BUTTON usable", settingsView.transferButtonUsableForTest())
+            if (st > 0 && st % 5 === 0) console.warn("HEADSET-BUTTON usable", needSettings().transferButtonUsableForTest())
             // --headset-mute-steps=<n>,<n>…: OST's own mute toggled at
             // those steps of a connected call (the headset follows it).
             const muteSteps = (Qt.application.arguments.find(a => a.startsWith("--headset-mute-steps=")) || "=").split("=")[1].split(",").filter(s => s !== "").map(Number)
             if (muteSteps.indexOf(st) >= 0 && backend.callState === "connected") { backend.toggleMute(); console.warn("HEADSET-APP-MUTE toggled") }
             if (st === at("--headset-transfer-at") + 3 || st === at("--headset-take-at") + 3) window.contentItem.grabToImage(r => r.saveToFile(shots + "-after-" + st + ".png"))
-            console.warn("HEADSET", st, backend.headsetStatus(), "call", JSON.stringify(backend.callState), "muted", backend.callMuted, "held", backend.callHeld, "prejoin", preJoin.visible, "prejoinMic", preJoin.micOn)
+            console.warn("HEADSET", st, backend.headsetStatus(), "call", JSON.stringify(backend.callState), "muted", backend.callMuted, "held", backend.callHeld, "prejoin", (!!preJoin && preJoin.visible), "prejoinMic", needPreJoin().micOn)
             if (backend.callState !== "" && backend.callState !== "ended") hadCall = true
             if (hadCall && ended < 0 && (backend.callState === "ended" || backend.callState === "")) ended = st
             if ((ended >= 0 && st > ended + 5) || st * 2 > stay) { console.warn("HEADSET done"); Qt.quit() }
@@ -2595,7 +2652,7 @@ Window {
         function onCallStateChanged() { if (backend.callState === "connected") holdTest.start() }
         function onCallHeldByPeerChanged() {
             console.warn("HOLD held by peer", backend.callHeldByPeer)
-            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", backend.callHeldByPeer ? "-peerheld.png" : "-peerresumed.png")))
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", backend.callHeldByPeer ? "-peerheld.png" : "-peerresumed.png")))
         }
     }
     Timer {
@@ -2603,13 +2660,13 @@ Window {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            const cap = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (step === 1) { console.warn("HOLD can dtmf", backend.callCanDtmf); backend.toggleHold() }
             else if (step === 2) { console.warn("HOLD held", backend.callHeld, backend.statusText); cap("held") }
             else if (step === 7) { backend.toggleHold() }
             else if (step === 8) { console.warn("HOLD resumed", !backend.callHeld, backend.statusText) }
-            else if (step === 9) { callWindow.dialPadForTest(); callWindow.pressForTest("123#") }
-            else if (step === 10) { cap("dialpad"); callWindow.closeDialPadForTest(); console.warn("HOLD tones sent") }
+            else if (step === 9) { needCallWindow().dialPadForTest(); needCallWindow().pressForTest("123#") }
+            else if (step === 10) { cap("dialpad"); needCallWindow().closeDialPadForTest(); console.warn("HOLD tones sent") }
             step++
         }
     }
@@ -2640,16 +2697,16 @@ Window {
         repeat: true
         property int step: 0
         onTriggered: {
-            const cap = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             step++
-            if (step === 1) { callWindow.side = "people"; cap("people") }
-            else if (step === 2) { callWindow.inviteTypeForTest(window.inviteQuery) }
-            else if (step === 3) { console.warn("INVITE options", JSON.stringify(callWindow.inviteOptionsForTest())); cap("picker") }
+            if (step === 1) { needCallWindow().side = "people"; cap("people") }
+            else if (step === 2) { needCallWindow().inviteTypeForTest(window.inviteQuery) }
+            else if (step === 3) { console.warn("INVITE options", JSON.stringify(needCallWindow().inviteOptionsForTest())); cap("picker") }
             else if (step === 4) {
                 // --invite-all: everyone suggested, picked at once.
-                const i = callWindow.inviteOptionsForTest().indexOf(window.inviteQuery)
-                if (Qt.application.arguments.indexOf("--invite-all") >= 0) callWindow.invitePickAllForTest()
-                else if (i >= 0) callWindow.invitePickForTest(i)
+                const i = needCallWindow().inviteOptionsForTest().indexOf(window.inviteQuery)
+                if (Qt.application.arguments.indexOf("--invite-all") >= 0) needCallWindow().invitePickAllForTest()
+                else if (i >= 0) needCallWindow().invitePickForTest(i)
                 else console.warn("INVITE no exact match")
             }
             // Captures while they're rung and after; then hang up
@@ -2683,11 +2740,11 @@ Window {
         interval: 5000
         property int step: 0
         onTriggered: {
-            const cap = tag => callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
+            const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (!window.consultFirst) { cap("before"); backend.transferCall(window.transferTarget); return }
-            if (step === 0) { callWindow.consultForTest(window.transferTarget, "OST Test 1"); step = 1; restart() }
-            else if (step === 1) { console.warn("XFER consulting", !!callWindow.consulting, "held", backend.callHeld, "chat", backend.currentChatName); cap("consult"); step = 2; restart() }
-            else if (step === 2) { callWindow.transferFromConsultForTest() }
+            if (step === 0) { needCallWindow().consultForTest(window.transferTarget, "OST Test 1"); step = 1; restart() }
+            else if (step === 1) { console.warn("XFER consulting", !!needCallWindow().consulting, "held", backend.callHeld, "chat", backend.currentChatName); cap("consult"); step = 2; restart() }
+            else if (step === 2) { needCallWindow().transferFromConsultForTest() }
         }
     }
 
@@ -2756,20 +2813,20 @@ Window {
             return [
                 [() => { rail.current = "calendar"; openCalendar() }, null],
                 [() => { log("calendar window toolbar", JSON.parse(cv().narrowStateForTest())); cap("calendar-window", cw) }, () => !!cv() && cw.calendarEvents.length > 0],
-                [() => { log("main before", { start: calendarView.rangeStartIso, events: JSON.parse(backend.calendarJson || "[]").length }); snapshot = JSON.stringify(cw.calendarEvents); cv().shift(-1) }, null],
+                [() => { log("main before", { start: needCalendar().rangeStartIso, events: JSON.parse(backend.calendarJson || "[]").length }); snapshot = JSON.stringify(cw.calendarEvents); cv().shift(-1) }, null],
                 [() => {
                     const keys = Object.keys(JSON.parse(backend.calendarWindowsJson || "{}"))
-                    log("apart", { main: calendarView.rangeStartIso, window: cv().rangeStartIso, mainEvents: calendarView.events.length, windowEvents: cv().events.length, windows: keys,
+                    log("apart", { main: needCalendar().rangeStartIso, window: cv().rangeStartIso, mainEvents: needCalendar().events.length, windowEvents: cv().events.length, windows: keys,
                                    mainShown: JSON.parse(backend.calendarJson || "[]").map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort(),
                                    windowShown: cw.calendarEvents.map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort() })
                     cap("calendar-window-prev", cw)
-                }, () => JSON.stringify(cw.calendarEvents) !== snapshot && cv().rangeStartIso !== calendarView.rangeStartIso],
+                }, () => JSON.stringify(cw.calendarEvents) !== snapshot && cv().rangeStartIso !== needCalendar().rangeStartIso],
                 [() => { cv().shift(1); cv().openForm(null, [], null) }, null],
-                [() => { log("form", { window: cv().formLayerForTest.visible, main: calendarView.formLayerForTest.visible }); cap("calendar-window-new", cw) }, null],
+                [() => { log("form", { window: cv().formLayerForTest.visible, main: needCalendar().formLayerForTest.visible }); cap("calendar-window-new", cw) }, null],
                 [() => { cv().formLayerForTest.visible = false; const e = cw.calendarEvents.find(x => !x.is_all_day && x.join_url); log("card", e ? { subject: e.subject, shown: cv().cardForTest(e.subject) } : "no meeting this week") }, null],
                 [() => { cap("calendar-window-card", cw); cv().detailsForTest.close() }, null],
                 [() => { log("prefs", { window: cv().prefsLoaded, timeScale: cv().timeScale }); cw.close() }, null],
-                [() => log("closed", { windows: Object.keys(JSON.parse(backend.calendarWindowsJson || "{}")), main: calendarView.rangeStartIso }), null]
+                [() => log("closed", { windows: Object.keys(JSON.parse(backend.calendarWindowsJson || "{}")), main: needCalendar().rangeStartIso }), null]
             ]
         }
         function buildPlan() {
@@ -3007,7 +3064,7 @@ Window {
             let r = {}
             try { r = JSON.parse(result) } catch (e) {}
             console.warn("MEETNOWPARITY made", !!r.joinUrl, error)
-            if (r.joinUrl && !preJoin.visible) preJoin.openMeetNowLink(r.joinUrl, r.subject || "Meeting")
+            if (r.joinUrl && !(!!preJoin && preJoin.visible)) needPreJoin().openMeetNowLink(r.joinUrl, r.subject || "Meeting")
         }
     }
 
@@ -3019,7 +3076,7 @@ Window {
             let r = {}
             try { r = JSON.parse(result) } catch (e) {}
             console.warn("MEETCHATPARITY made", !!r.joinUrl, error)
-            if (r.joinUrl && !preJoin.visible) preJoin.openMeetNowLink(r.joinUrl, r.subject || "Meeting")
+            if (r.joinUrl && !(!!preJoin && preJoin.visible)) needPreJoin().openMeetNowLink(r.joinUrl, r.subject || "Meeting")
         }
     }
     Connections {
@@ -3030,7 +3087,7 @@ Window {
             let r = {}
             try { r = JSON.parse(result) } catch (e) {}
             console.warn("MEETINGWINDOW made", !!r.joinUrl, error)
-            if (r.joinUrl && !preJoin.visible) preJoin.openMeetNowLink(r.joinUrl, r.subject || "Meeting")
+            if (r.joinUrl && !(!!preJoin && preJoin.visible)) needPreJoin().openMeetNowLink(r.joinUrl, r.subject || "Meeting")
         }
     }
 
@@ -3309,7 +3366,7 @@ Window {
         onSearchPeople: q => backend.searchPeople(q)
         onOpenChat: (id, name) => { rail.current = "chat"; window.composing = false; backend.selectChat(id, name) }
         onOpenPerson: (oid, name) => { rail.current = "chat"; window.composing = false; backend.openChatWith(oid, name) }
-        onOpenMeeting: (url, uid, start) => { rail.current = "calendar"; if (url || uid) calendarView.showMeeting(url, uid, start, true) }
+        onOpenMeeting: (url, uid, start) => { rail.current = "calendar"; if (url || uid) needCalendar().showMeeting(url, uid, start, true) }
         onOpenMessage: (thread, messageId, parentId, channel, terms) => {
             rail.current = "chat"; window.composing = false
             const c = chatList.chats.find(c => c.id === thread)
@@ -3333,7 +3390,7 @@ Window {
         onShowContactCard: mri => profileCard.show(mri)
         onJoinMeeting: (url, subject) => {
             const ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(e => e.join_url === url)
-            preJoin.openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
+            needPreJoin().openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
         }
         onOpenMeetingRecap: (thread, subject, uid, start, end) => conversation.openRecapRef({ thread_id: thread, subject: subject, ical_uid: uid, start_ms: new Date(start).getTime() || 0, end_ms: new Date(end).getTime() || 0 }, "")
         copilotSearch: !!window.copilotState.search
@@ -3389,7 +3446,7 @@ Window {
         onOpenMobileApp: mobileAppDialog.open()
         // A personal account's Upgrade, Teams Insider and What's new.
         onOpenUpgrade: window.openPlans(true)
-        onOpenInsider: { rail.current = "settings"; settingsView.launchSection("teams_insider") }
+        onOpenInsider: { rail.current = "settings"; needSettings().launchSection("teams_insider") }
         onOpenWhatsNew: backend.openExternal("https://support.microsoft.com/en-us/teams/personal/get-started/what-s-new-in-microsoft-teams-personal")
     }
     // Settings and more's dialogs and windows.
@@ -3410,7 +3467,7 @@ Window {
     property var castPending: null
     function startCast(spec) {
         castPending = spec
-        callWindow.castJoin = true
+        needCallWindow().castJoin = true
         window.muteOnJoin = true; window.noAudioOnJoin = true; window.cameraOnJoin = false
         if (spec.meeting && spec.meeting.joinUrl) backend.joinMeeting(spec.meeting.joinUrl, spec.room.name)
         else backend.calendarAction("castMeetNow", JSON.stringify({ subject: spec.room.name }))
@@ -3451,10 +3508,10 @@ Window {
                 const f = c.content.file || {}
                 backend.contentShareStart("ppt", JSON.stringify({ url: f.url || "", driveId: f.driveId || f.drive_id || "", itemId: f.itemId || f.id || "", people: [] }))
             } else if (k === "screen" || k === "window") {
-                callWindow.shareIncludeSound = !!c.includeSound
+                needCallWindow().shareIncludeSound = !!c.includeSound
                 backend.startShare(k)
             }
-            callWindow.addedRoomName = c.room.name || ""
+            needCallWindow().addedRoomName = c.room.name || ""
             backend.addRoomToMeeting(c.room.mri, c.room.name, -1)
         }
     }
@@ -3501,10 +3558,10 @@ Window {
             // Someone on Teams free, or anyone from a personal account:
             // their chat (a thread), or a new chat to them.
             if (Mri.isConsumer(mri) || backend.personalAccount) {
-                const existing = newChat.chatWith(mri)
+                const existing = needNewChat().chatWith(mri)
                 if (existing) { window.composing = false; backend.selectChat(existing, name); return }
                 window.composing = true
-                Qt.callLater(() => { newChat.picked = [{ id: mri, name: name }] })
+                Qt.callLater(() => { needNewChat().picked = [{ id: mri, name: name }] })
                 return
             }
             window.composing = false; backend.openChatWith(mri.replace("8:orgid:", ""), name)
@@ -3519,7 +3576,7 @@ Window {
             // call goes in their chat thread (made first when there's none),
             // not a 1:1 id built from the two MRIs.
             if (Mri.isConsumer(mri) || backend.personalAccount) {
-                const existing = newChat.chatWith(mri)
+                const existing = needNewChat().chatWith(mri)
                 if (existing) backend.selectChat(existing, name); else { window.newChatAsked = null; backend.startExternalChat(mri, name) }
                 return
             }
@@ -3611,7 +3668,7 @@ Window {
         && (!m.end || window.liveNow < new Date(new Date(m.end).getTime() + 5 * 60000)))
     Connections {
         target: backend
-        function onPrejoinRequested(url, title) { preJoin.openFor(url, title, "", "") }
+        function onPrejoinRequested(url, title) { needPreJoin().openFor(url, title, "", "") }
     }
     // Teams' work location banners (TASK-0249; its PlacesAutoDetectLocation
     // BannersJob, shown only with ECS places.enableAutoDetectLocationBanners,
@@ -3787,7 +3844,7 @@ Window {
             HoverHandler { id: bannerActionHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
-                    if (bannerAction.primary) { const m = window.liveMeetings[0]; preJoin.openFor(m.joinUrl, m.subject, m.start || "", m.end || ""); return }
+                    if (bannerAction.primary) { const m = window.liveMeetings[0]; needPreJoin().openFor(m.joinUrl, m.subject, m.start || "", m.end || ""); return }
                     if (appBanner.kind === "live") { liveMeetingsDialog.open(); return }
                     if (appBanner.kind === "wl") { window.wlBannerAction(); return }
                     // Teams' DND banner: Privacy › Manage priority access.
@@ -3822,7 +3879,7 @@ Window {
     LiveMeetingsDialog {
         id: liveMeetingsDialog
         meetings: window.liveMeetings
-        onJoinMeeting: m => preJoin.openFor(m.joinUrl, m.subject, m.start || "", m.end || "")
+        onJoinMeeting: m => needPreJoin().openFor(m.joinUrl, m.subject, m.start || "", m.end || "")
         onOpenChat: m => { rail.current = "chat"; backend.openFromNotification(m.threadId, m.subject) }
         onMeetingsChanged: if (visible && meetings.length < 2) close()
     }
@@ -3859,15 +3916,23 @@ Window {
         running: backend.hasCredentials
         onTriggered: backend.renewSignIn()
     }
-    SignIn {
+    // Sign-in (its web view is only made when nobody is signed in;
+    // TASK-0505).
+    LazyView {
+        shown: !backend.hasCredentials
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && shown
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         z: 5
-        visible: !backend.hasCredentials
-        page: backend.signInPage
-        webProfile: webAppsProfile
-        busy: backend.busy
-        error: backend.statusText
-        onSignIn: backend.beginSignIn()
+        sourceComponent: Component {
+            SignIn {
+                page: backend.signInPage
+                webProfile: webAppsProfile
+                busy: backend.busy
+                error: backend.statusText
+                onSignIn: backend.beginSignIn()
+            }
+        }
     }
     // A second personal account signed in: Teams' "Multiple personal
     // accounts aren't supported in Teams yet." (the sign-in is dropped).
@@ -3903,7 +3968,7 @@ Window {
         onNewMessageRequested: inWindow => { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(inWindow) }
         // Customize app bar: Settings ▸ Appearance at the App bar card
         // (Teams' openSettingPage settingId "app-bar-settings").
-        onCustomizeRequested: { rail.current = "settings"; settingsView.showSetting("appearance", "app-bar-settings") }
+        onCustomizeRequested: { rail.current = "settings"; needSettings().showSetting("appearance", "app-bar-settings") }
         // Events' Pin / Unpin, kept in Teams' pinned apps.
         onPinRequested: (key, on) => {
             if (eventsView.item) { eventsView.item.setPinned(on); return }
@@ -3943,8 +4008,8 @@ Window {
     // the switch itself put it in the app (a meeting form's field, a
     // chat's message box) it stays.
     function appView(key) {
-        const views = { chat: chatList, calendar: calendarView, calls: callsView, meet: meetView, activity: activityView,
-                        settings: settingsView, search: searchView, add: store, onedrive: oneDrive, office: officeView,
+        const views = { chat: chatList, calendar: calendarHolder, calls: callsView, meet: meetView, activity: activityView,
+                        settings: settingsHolder, search: searchView, add: store, onedrive: oneDrive, office: officeView,
                         help: helpApp, events: eventsView, recaps: recapsView, "tfl-copilot": tflCopilot, "tfl-communities": tflCommunities,
                         people: backend.personalAccount ? personalPeople : peopleApp }
         let v = views[key] || null
@@ -3973,7 +4038,7 @@ Window {
     /// the purchase offer Teams opens with it, in the browser.
     function openPlans(buy) {
         rail.current = "settings"
-        settingsView.launchSection("plans")
+        needSettings().launchSection("plans")
         if (buy) backend.openExternal(window.plansUrl)
     }
     // Teams free's Copilot without a Microsoft 365 plan: its upsell page.
@@ -4069,46 +4134,55 @@ Window {
         return !c || c.isGroup !== false
     }
     property bool composing: Qt.application.arguments.indexOf("--new-chat") >= 0
-    NewChat {
-        id: newChat
-        visible: window.composing && rail.current === "chat"
+    LazyView {
+        id: newChatHolder
+        shown: window.composing
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (window.composing && rail.current === "chat")
         z: 3
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-        suggested: backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({ query: "", items: [] })
-        chats: chatList.chats
-        myMri: backend.userMri
-        myName: backend.userName
-        onSearch: q => backend.newChatPeople(q)
-        // One person you have a chat with: Teams shows that chat under the
-        // To row; its own compose box sends there.
-        onPreviewChat: (id, name) => { if (id && backend.currentChatId !== id) backend.selectChat(id, name) }
-        onEmojiRequested: box => conversation.openEmojiFor(box)
-        // The message goes from the chat's own compose box once it is open
-        // (a new group chat: once it is made).
-        onChosen: (oid, name, message) => {
-            window.composing = false
-            // Someone on Teams free you have no chat with yet: the chat is
-            // made with the first message (a thread, not a 1:1 id).
-            // (A personal account's chats are all made this way.)
-            if ((Mri.isConsumer(oid) || backend.personalAccount) && !newChat.chatWith(oid)) {
-                if (!message) return
-                window.newGroupMessage = message
-                window.newChatAsked = { people: newChat.picked.slice(), topic: "" }
-                backend.startExternalChat(oid, name)
-                return
+        sourceComponent: Component {
+            NewChat {
+                id: newChatSelf
+                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                suggested: backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({ query: "", items: [] })
+                chats: chatList.chats
+                myMri: backend.userMri
+                myName: backend.userName
+                onSearch: q => backend.newChatPeople(q)
+                // One person you have a chat with: Teams shows that chat under the
+                // To row; its own compose box sends there.
+                onPreviewChat: (id, name) => { if (id && backend.currentChatId !== id) backend.selectChat(id, name) }
+                onEmojiRequested: box => conversation.openEmojiFor(box)
+                // The message goes from the chat's own compose box once it is open
+                // (a new group chat: once it is made).
+                onChosen: (oid, name, message) => {
+                    window.composing = false
+                    // Someone on Teams free you have no chat with yet: the chat is
+                    // made with the first message (a thread, not a 1:1 id).
+                    // (A personal account's chats are all made this way.)
+                    if ((Mri.isConsumer(oid) || backend.personalAccount) && !newChatSelf.chatWith(oid)) {
+                        if (!message) return
+                        window.newGroupMessage = message
+                        window.newChatAsked = { people: newChatSelf.picked.slice(), topic: "" }
+                        backend.startExternalChat(oid, name)
+                        return
+                    }
+                    const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
+                    if (existing) backend.selectChat(existing, name)
+                    else backend.openChatWith(oid, name)
+                    if (message) window.sendFirstMessages(message)
+                }
+                onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; window.newChatAsked = { people: newChatSelf.picked.slice(), topic: topic }; backend.createGroupChat(oids, topic, "") }
+                onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
+                // A chat picked from the typed suggestions: Teams opens it.
+                onOpenChat: (id, name) => { window.composing = false; backend.selectChat(id, name) }
+                onCancelled: window.composing = false
             }
-            const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChat.chatWith(oid) : ""
-            if (existing) backend.selectChat(existing, name)
-            else backend.openChatWith(oid, name)
-            if (message) window.sendFirstMessages(message)
         }
-        onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; window.newChatAsked = { people: newChat.picked.slice(), topic: topic }; backend.createGroupChat(oids, topic, "") }
-        onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; calendarView.newMeetingWith(attendees, "", "") }
-        // A chat picked from the typed suggestions: Teams opens it.
-        onOpenChat: (id, name) => { window.composing = false; backend.selectChat(id, name) }
-        onCancelled: window.composing = false
     }
+    readonly property var newChat: newChatHolder.item
+    function needNewChat() { return newChatHolder.get() }
     /// A new group chat's first message, sent once the chat is made.
     property string newGroupMessage: ""
     /// Who the new chat form last asked a chat with: {people, topic}.
@@ -4165,7 +4239,7 @@ Window {
             if (!asked) { window.pendingCall = ""; window.showToast({ text: qsTr("Couldn't start a chat with this person."), intent: "error", duration: 8000 }); return }
             rail.current = "chat"
             window.composing = true
-            Qt.callLater(() => newChat.showRefused(asked.people, asked.topic, message))
+            Qt.callLater(() => needNewChat().showRefused(asked.people, asked.topic, message))
         }
         function onGroupChatCreated(id) {
             window.newChatAsked = null
@@ -4203,7 +4277,7 @@ Window {
                 // A group call outside a chat: a new chat with its people.
                 rail.current = "chat"; window.composing = true
                 const picked = people.map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name }))
-                Qt.callLater(() => { newChat.picked = picked })
+                Qt.callLater(() => { needNewChat().picked = picked })
             }
         }
         onStartCall: (mri, name, thread, video) => {
@@ -4257,7 +4331,8 @@ Window {
             const to = CalPlace.route(from, cw ? cw.calendarKey : "")
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
             if (to === "none") return
-            calendarView.actionDone(op, result, error)
+            // (Not made yet: nothing of it waits for an answer.)
+            if (window.calendarView) window.calendarView.actionDone(op, result, error)
         }
     }
     // Teams for personal use's failed call (teams.live.com, 2026-11-29): the
@@ -4328,12 +4403,12 @@ Window {
         onCalendarAction: (op, args) => backend.calendarAction(op, args)
         onJoinLink: (url, title) => {
             const m = /\/meet\/(\d+)(?:\?(?:.*&)?p=([^&#]*))?/.exec(url)
-            if (m) { window.linkJoinById = true; calendarView.joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "") }
-            else calendarView.joinMeeting(url, title)
+            if (m) { window.linkJoinById = true; needCalendar().joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "") }
+            else needCalendar().joinMeeting(url, title)
         }
         // (its failure is told, as a link's Join with an ID's is)
-        onJoinWithId: (id, pass) => { window.linkJoinById = true; calendarView.joinWithId(id, pass) }
-        onScheduleMeeting: { rail.current = "calendar"; calendarView.newMeeting() }
+        onJoinWithId: (id, pass) => { window.linkJoinById = true; needCalendar().joinWithId(id, pass) }
+        onScheduleMeeting: { rail.current = "calendar"; needCalendar().newMeeting() }
         // Calls: Teams free's recent 1:1 calls (the Calls app's history).
         calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
         onLoadCalls: backend.loadCalls()
@@ -4361,34 +4436,63 @@ Window {
     }
     /// An agent's meeting being scheduled ({m, e}).
     property var agentMeetingPending: null
-    CalendarView {
-        id: calendarView
-        visible: rail.current === "calendar"
-        onUpgradeRequested: window.openPlans(true)
-        onNewEventTemplate: key => eventsView.newFromTemplate(key)
-        // A channel meeting's "+": Teams' Add a tab picker for the meeting
-        // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
-        // the meeting apps first); the tab goes on the meeting's post.
-        onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarView)
-        onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarView; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
+    // The Calendar app, made when it's first opened or asked for
+    // (needCalendar()), or ahead of use once the app is idle (TASK-0505).
+    LazyView {
+        id: calendarHolder
+        shown: rail.current === "calendar"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (shown)
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
-        events: backend.calendarJson ? JSON.parse(backend.calendarJson) : []
-        teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
-        people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-        me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
-        onCalendarAction: (op, args) => backend.calendarAction(op, args)
-        onSearchPeople: q => backend.searchPeople(q)
-        // Join with an ID: Teams' meeting link for the ID and passcode.
-        onJoinWithId: (id, pass) => backend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
-        onRangeChanged: (s, e) => backend.loadCalendar(s, e)
-        onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
-        onDeleteEvent: id => backend.deleteEvent(id)
-        onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
-        // Chat: the meeting's chat thread (from its join link).
-        onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
-        // Join: Teams' pre-join window first, then the meeting.
-        onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
-        onStartMeetNow: (url, subject) => preJoin.openMeetNowLink(url, subject)
+        sourceComponent: Component {
+            CalendarView {
+                id: calendarSelf
+                onUpgradeRequested: window.openPlans(true)
+                onNewEventTemplate: key => eventsView.newFromTemplate(key)
+                // A channel meeting's "+": Teams' Add a tab picker for the meeting
+                // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
+                // the meeting apps first); the tab goes on the meeting's post.
+                onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarSelf)
+                onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
+                events: backend.calendarJson ? JSON.parse(backend.calendarJson) : []
+                teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
+                onCalendarAction: (op, args) => backend.calendarAction(op, args)
+                onSearchPeople: q => backend.searchPeople(q)
+                // Join with an ID: Teams' meeting link for the ID and passcode.
+                onJoinWithId: (id, pass) => backend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
+                onRangeChanged: (s, e) => backend.loadCalendar(s, e)
+                onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
+                onDeleteEvent: id => backend.deleteEvent(id)
+                onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
+                // Chat: the meeting's chat thread (from its join link).
+                onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
+                // Join: Teams' pre-join window first, then the meeting.
+                onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
+                onStartMeetNow: (url, subject) => needPreJoin().openMeetNowLink(url, subject)
+            }
+        }
+    }
+    readonly property var calendarView: calendarHolder.item
+    function needCalendar() { return calendarHolder.get() }
+    // Views made on first use (TASK-0505; LazyView): the window opens
+    // without them. The call and pre-join windows and the calendar (whose
+    // week Teams loads at start, and which room mode and meeting links
+    // read) are made ahead of use in the background once the chat list is
+    // in and the app has had a moment, so a call, a join or Calendar
+    // opens as fast as before.
+    readonly property var lazyViews: ({ calendar: calendarHolder, settings: settingsHolder, callWindow: callWindowHolder,
+                                        preJoin: preJoinHolder, newChat: newChatHolder, followedPost: followedPostHolder,
+                                        activityPost: activityPostHolder, manageTeam: manageTeamHolder })
+    /// The lazy views made so far (the perf harness logs them).
+    function lazyViewsMade() { return Object.keys(lazyViews).filter(k => lazyViews[k].active) }
+    Timer {
+        id: lazyPreload
+        interval: 3000
+        // (--no-lazy-preload, test-harness builds: only first use makes them.)
+        running: backend.signedIn && (chatList.chats.length > 0 || backend.roomMode) && Qt.application.arguments.indexOf("--no-lazy-preload") < 0
+        onTriggered: { callWindowHolder.preload(); preJoinHolder.preload(); calendarHolder.preload() }
     }
     /// A calendar's (the main window's or the Calendar window's) meeting
     /// chat: the chat thread from its join link, or its event's (`evs`, the
@@ -4410,7 +4514,7 @@ Window {
     function calendarJoin(url, subject, evs) {
         if (url.indexOf("/l/meetup-join/") < 0 && !/^https:\/\/teams\.(microsoft|live)\.com\/meet\/\d+/.test(url)) { backend.openExternal(url); return }
         const ev = (evs || []).find(e => e.join_url === url)
-        preJoin.openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
+        needPreJoin().openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
     }
 
     // Apps not built yet: an honest placeholder instead of the chat.
@@ -4500,7 +4604,7 @@ Window {
             // meeting's chat, Upgrade, an event template, a channel
             // meeting's tabs (TASK-0414).
             if (kind === "joinMeeting") { window.calendarJoin(d.url, d.subject, d.events); return }
-            if (kind === "meetNowLink") { preJoin.openMeetNowLink(d.url, d.subject); return }
+            if (kind === "meetNowLink") { needPreJoin().openMeetNowLink(d.url, d.subject); return }
             if (kind === "meetingChat") { window.calendarMeetingChat(d.url, d.subject, d.events); return }
             if (kind === "plans") { window.openPlans(true); return }
             if (kind === "eventTemplate") { eventsView.newFromTemplate(d.key); return }
@@ -4513,7 +4617,7 @@ Window {
             // A missed call or voicemail from the Activity window: Calls,
             // its History on Missed / Voicemail.
             if (kind === "callsHistory") { rail.current = "calls"; callsView.showFilter(d.filter); return }
-            if (kind === "joinEvent") { preJoin.openFor(d.url, d.title, d.start, d.end); return }
+            if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
             if (kind === "appDetails") { appDetails.show(d.id, d.conversation ? { id: d.conversation, channel: !!d.channel } : null); return }
@@ -4803,10 +4907,10 @@ Window {
             // Chat: their chat, or a new one to them (Teams' chatWithUser).
             onChatWith: (mri, name) => {
                 rail.current = "chat"
-                const existing = newChat.chatWith(mri)
+                const existing = needNewChat().chatWith(mri)
                 if (existing) { window.composing = false; backend.selectChat(existing, name); return }
                 window.composing = true
-                Qt.callLater(() => { newChat.picked = [{ id: mri, name: name }] })
+                Qt.callLater(() => { needNewChat().picked = [{ id: mri, name: name }] })
             }
             onCallPerson: (mri, name) => profileCard.startCall(mri, name, false)
         }
@@ -4840,12 +4944,12 @@ Window {
             onPinToggled: on => { backend.setSetting("eventsAppPinned", on ? "true" : "false"); rail.pinned = on ? ["events"] : []; window.loadAppBar() }
             onViewMeetings: rail.current = "calendar"
             onToast: d => window.showToast(d)
-            onJoinEvent: (url, title, start, end) => preJoin.openFor(url, title, start, end)
+            onJoinEvent: (url, title, start, end) => needPreJoin().openFor(url, title, start, end)
             onOpenEventChat: (id, title) => { rail.current = "chat"; window.composing = false; backend.selectChat(id, title) }
             onViewAudioRecaps: { rail.openApp("recaps"); recapsView.openTab("audio") }
             onOpenRecapFor: r => conversation.openRecapRef(r)
             // Manage apps: the event meeting, where its apps are added.
-            onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; calendarView.showMeeting(url, "", start) } }
+            onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; needCalendar().showMeeting(url, "", start) } }
             // A town hall's Manage apps ▸ Add: the app goes into the event
             // meeting's chat, then its tab configuration (Teams' order).
             onAddTownhallApp: (app, thread) => call("townhallAppInstall", { thread: thread, app: app.id }, v => {
@@ -4910,7 +5014,7 @@ Window {
     /// your calendar when it is there, else from the team's (`group`).
     function openChannelMeeting(m, group) {
         rail.current = "calendar"
-        calendarView.showChannelMeeting(group, m)
+        needCalendar().showChannelMeeting(group, m)
     }
     Component { id: channelWindowComponent; ChannelWindow {} }
     property var channelWindows: ({})
@@ -4923,10 +5027,10 @@ Window {
         const ch = team.channels.find(c => c.id === channelId)
         const w = channelWindowComponent.createObject(null, { channelId: channelId, teamId: team.id, teamName: team.name, channelName: ch.name })
         const all = Object.assign({}, window.channelWindows); all[channelId] = w; window.channelWindows = all
-        w.meetNow.connect((id, name) => preJoin.openMeetNow(id, qsTr("Meeting in \"%1\"").arg(name)))
-        w.replyMeetNow.connect((id, name, rootId) => preJoin.openMeetNow(id, qsTr("Meeting in \"%1\"").arg(name), rootId))
+        w.meetNow.connect((id, name) => needPreJoin().openMeetNow(id, qsTr("Meeting in \"%1\"").arg(name)))
+        w.replyMeetNow.connect((id, name, rootId) => needPreJoin().openMeetNow(id, qsTr("Meeting in \"%1\"").arg(name), rootId))
         // Schedule a meeting: Teams' form with this channel filled in.
-        w.scheduleMeeting.connect(() => { rail.current = "calendar"; calendarView.newChannelMeeting(w.teamId, w.teamName, w.channelId, w.channelName) })
+        w.scheduleMeeting.connect(() => { rail.current = "calendar"; needCalendar().newChannelMeeting(w.teamId, w.teamName, w.channelId, w.channelName) })
         w.manageChannel.connect(id => window.openManageChannel(id))
         w.manageTeamMembers.connect(id => window.openManageTeam(id, "members"))
         w.openAgentStore.connect(id => agentStore.show(id, true))
@@ -5008,7 +5112,7 @@ Window {
         window.manage = null
         chatList.yourTeamsOpen = false; chatList.quickOpen = ""
         window.manageTeamId = teamId
-        manageTeam.tab = tab || "channels"
+        needManageTeam().tab = tab || "channels"
         window.raise(); window.requestActivate()
     }
     Connections {
@@ -5100,27 +5204,36 @@ Window {
         onCreateTeam: createTeamDialog.startScratch()
         onJoined: (g, t) => window.teamReady(g, t)
     }
-    ManageTeam {
-        id: manageTeam
-        visible: !!window.manageTeamId && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen
+    LazyView {
+        id: manageTeamHolder
+        shown: !!window.manageTeamId
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (!!window.manageTeamId && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen)
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        teamId: window.manageTeamId
-        onOpenChannel: (id, name) => { window.manageTeamId = ""; backend.selectChat(id, name) }
-        onManageChannel: id => { window.manageTeamId = ""; window.openManageChannel(id) }
-        onManageChannelAnalytics: id => { window.manageTeamId = ""; window.openManageChannel(id); manageChannel.tab = "analytics" }
-        onOpenChannelWindow: id => window.openChannelWindow(id)
-        onChannelWorkflows: id => window.openWorkflows(id)
-        onGetMoreApps: { window.manageTeamId = ""; rail.current = "add" }
-        // Analytics ▸ Analytics across teams: Your teams and channels' Analytics.
-        onAcrossTeams: window.openYourTeams("analytics")
-        myPresence: window.myPresence
-        // Tags ▸ Chat with group: a new chat with the tag's people.
-        onChatWithPeople: people => {
-            window.manageTeamId = ""
-            window.composing = true
-            Qt.callLater(() => { newChat.picked = people })
+        sourceComponent: Component {
+            ManageTeam {
+                id: manageTeamSelf
+                teamId: window.manageTeamId
+                onOpenChannel: (id, name) => { window.manageTeamId = ""; backend.selectChat(id, name) }
+                onManageChannel: id => { window.manageTeamId = ""; window.openManageChannel(id) }
+                onManageChannelAnalytics: id => { window.manageTeamId = ""; window.openManageChannel(id); manageChannel.tab = "analytics" }
+                onOpenChannelWindow: id => window.openChannelWindow(id)
+                onChannelWorkflows: id => window.openWorkflows(id)
+                onGetMoreApps: { window.manageTeamId = ""; rail.current = "add" }
+                // Analytics ▸ Analytics across teams: Your teams and channels' Analytics.
+                onAcrossTeams: window.openYourTeams("analytics")
+                myPresence: window.myPresence
+                // Tags ▸ Chat with group: a new chat with the tag's people.
+                onChatWithPeople: people => {
+                    window.manageTeamId = ""
+                    window.composing = true
+                    Qt.callLater(() => { needNewChat().picked = people })
+                }
+            }
         }
     }
+    readonly property var manageTeam: manageTeamHolder.item
+    function needManageTeam() { return manageTeamHolder.get() }
     ManageChannel {
         id: manageChannel
         visible: !!window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen
@@ -5322,14 +5435,14 @@ Window {
         enterToOpen: window.enterToShow
         // (With the thread view's Copilot open the list takes the chat
         // list's place.)
-        compact: followedPost.visible && followedPost.copilotOpen
+        compact: !!followedPost && followedPost.visible && followedPost.copilotOpen
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: compact ? rail.right : chatList.right; right: parent.right }
         /// The followed post shown beside the list (Teams' single-thread
         /// view), or null.
         property var threadPick: null
         onVisibleChanged: if (!visible) threadPick = null
         onKindChanged: threadPick = null
-        onBackRequested: followedPost.copilotOpen = false
+        onBackRequested: if (followedPost) followedPost.copilotOpen = false
         onOpenItem: item => window.leaving(() => quickView.openPicked(item))
         // A reminder's Open in new window: a channel post's conversation in
         // a thread window, a chat in a chat window.
@@ -5338,8 +5451,8 @@ Window {
             if (c) {
                 const w = followedWindowComponent.createObject(null, { channelId: item.thread_id, rootId: item.reply_chain || item.message_id, teamId: c.team.id, teamName: c.team.name, channelName: c.name, myName: backend.userName })
                 w.closing.connect(() => w.destroy())
-                w.joinMeeting.connect((url, title) => preJoin.openFor(url, title, "", ""))
-                w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) })
+                w.joinMeeting.connect((url, title) => needPreJoin().openFor(url, title, "", ""))
+                w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; needCalendar().showMeeting(url, "", start, true) })
                 w.show()
                 return
             }
@@ -5364,43 +5477,52 @@ Window {
     // Followed threads' single-thread view (Teams' channel L2 from a
     // slice): 512 wide at 1280 beside the list; with Copilot open the list
     // moves to the chat list's place and the post narrows beside the pane.
-    PostThread {
-        id: followedPost
-        canOpenFiles: true
-        onOpenFileRequested: f => fileViewer.show(f)
-        readonly property var pick: quickView.threadPick
-        readonly property var team: pick ? quickView.teams.find(t => (t.channels || []).some(c => c.id === pick.thread_id)) || null : null
-        readonly property var channel: team ? team.channels.find(c => c.id === pick.thread_id) : null
-        visible: quickView.visible && !!pick
-        inPane: true
-        slice: true
+    LazyView {
+        id: followedPostHolder
+        shown: quickView.visible && !!quickView.threadPick
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && shown
         anchors { top: appBanner.bottom; bottom: statusBar.top }
         x: quickView.x + quickView.paneWidth
         width: visible ? parent.width - x : 0
-        channelId: pick ? pick.thread_id : ""
-        rootId: pick ? pick.reply_chain : ""
-        teamId: team ? team.id : ""
-        teamName: team ? team.name : ""
-        channelName: channel ? (channel.general ? qsTr("General") : channel.name) : ""
-        chatThread: !!channel && channel.layout === "Conversational"
-        myName: backend.userName
-        onJoinMeeting: (url, title) => preJoin.openFor(url, title, "", "")
-        onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) } }
-        onGoToChannel: {
-            const id = channelId, name = channelName
-            quickView.threadPick = null
-            chatList.quickOpen = ""
-            backend.selectChat(id, name)
+        sourceComponent: Component {
+            PostThread {
+                id: followedPostSelf
+                canOpenFiles: true
+                onOpenFileRequested: f => fileViewer.show(f)
+                readonly property var pick: quickView.threadPick
+                readonly property var team: pick ? quickView.teams.find(t => (t.channels || []).some(c => c.id === pick.thread_id)) || null : null
+                readonly property var channel: team ? team.channels.find(c => c.id === pick.thread_id) : null
+                inPane: true
+                slice: true
+                channelId: pick ? pick.thread_id : ""
+                rootId: pick ? pick.reply_chain : ""
+                teamId: team ? team.id : ""
+                teamName: team ? team.name : ""
+                channelName: channel ? (channel.general ? qsTr("General") : channel.name) : ""
+                chatThread: !!channel && channel.layout === "Conversational"
+                myName: backend.userName
+                onJoinMeeting: (url, title) => needPreJoin().openFor(url, title, "", "")
+                onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; needCalendar().showMeeting(url, "", start, true) } }
+                onGoToChannel: {
+                    const id = channelId, name = channelName
+                    quickView.threadPick = null
+                    chatList.quickOpen = ""
+                    backend.selectChat(id, name)
+                }
+                onPopOut: {
+                    const w = followedWindowComponent.createObject(null, { channelId: channelId, rootId: rootId, teamId: teamId, teamName: teamName, channelName: channelName, myName: myName })
+                    w.closing.connect(() => w.destroy())
+                    w.joinMeeting.connect((url, title) => needPreJoin().openFor(url, title, "", ""))
+                    w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; needCalendar().showMeeting(url, "", start, true) })
+                    w.show()
+                }
+                onAgentStoreRequested: id => agentStore.open()
+            }
         }
-        onPopOut: {
-            const w = followedWindowComponent.createObject(null, { channelId: channelId, rootId: rootId, teamId: teamId, teamName: teamName, channelName: channelName, myName: myName })
-            w.closing.connect(() => w.destroy())
-            w.joinMeeting.connect((url, title) => preJoin.openFor(url, title, "", ""))
-            w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) })
-            w.show()
-        }
-        onAgentStoreRequested: id => agentStore.open()
     }
+    readonly property var followedPost: followedPostHolder.item
+    function needFollowedPost() { return followedPostHolder.get() }
     // A Threads channel's followed thread (measured on winpc 2026-11-24,
     // TASK-0265): under the post view's header, the thread as a chat
     // (Teams' message pane: 32 in, no "{N} replies" line) with the "Send
@@ -5411,13 +5533,13 @@ Window {
     readonly property var followedChat: followedChatLoader.item
     Loader {
         id: followedChatLoader
-        readonly property bool wanted: followedPost.visible && followedPost.chatThread
+        readonly property bool wanted: !!followedPost && followedPost.visible && followedPost.chatThread
         property bool made: false
         onWantedChanged: if (wanted) made = true
         visible: wanted
         active: made || wanted
-        x: followedPost.x; y: followedPost.y + 61
-        width: visible ? followedPost.viewW : 0; height: followedPost.height - 61
+        x: followedPostHolder.x; y: followedPostHolder.y + 61
+        width: visible ? followedPost.viewW : 0; height: followedPostHolder.height - 61
         sourceComponent: Component {
             Conversation {
                 id: followedChat
@@ -5444,7 +5566,7 @@ Window {
                 onReact: (id, key, on) => backend.toggleReaction(id, key, on)
                 onDeleteMessage: id => backend.deleteMessage(id)
                 onEditMessage: (id, text) => backend.editMessage(id, text)
-                onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
+                onJoinMeetingRequested: (url, title) => needPreJoin().openFor(url, title, "", "")
                 // Ask Copilot: the post view's Copilot pane beside it.
                 askCopilotHere: followedPost.copilotAvailable && visible
                 onAskCopilotElsewhere: m => followedPost.askCopilot(m)
@@ -5469,7 +5591,7 @@ Window {
         const t = teams.find(t => (t.channels || []).some(ch => ch.id === chatId))
         const ch = t ? t.channels.find(ch => ch.id === chatId) : null
         const channel = ch ? { teamId: t.id, teamName: t.name, channelId: ch.id, channelName: ch.name } : null
-        if (op === "edit") { rail.current = "calendar"; calendarView.newAgentMeeting(channel, c.subject, c.start, c.duration, c.body); return }
+        if (op === "edit") { rail.current = "calendar"; needCalendar().newAgentMeeting(channel, c.subject, c.start, c.duration, c.body); return }
         const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
         const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
         window.agentMeetingPending = { m: m, e: e }
@@ -5487,69 +5609,78 @@ Window {
                  teamId: team.id, teamName: team.name, channelName: ch.general ? qsTr("General") : ch.name,
                  threaded: ch.layout === "Conversational" || !!item.threaded }
     }
-    PostThread {
-        id: activityPostView
-        canOpenFiles: true
-        onOpenFileRequested: f => fileViewer.show(f)
-        readonly property var pick: window.activityPost
-        visible: rail.current === "activity" && !!pick && activityView.selectedId.length > 0
-        inPane: true
+    LazyView {
+        id: activityPostHolder
+        shown: rail.current === "activity" && !!window.activityPost && activityView.selectedId.length > 0
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && shown
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: activityView.right; right: parent.right }
-        channelId: pick ? pick.channelId : ""
-        rootId: pick ? pick.rootId : ""
-        deeplinkId: pick && !pick.threaded ? pick.messageId : ""
-        teamId: pick ? pick.teamId : ""
-        teamName: pick ? pick.teamName : ""
-        channelName: pick ? pick.channelName : ""
-        chatThread: !!pick && pick.threaded
-        readsChatThread: true
-        myName: backend.userName
-        onJoinMeeting: (url, title) => preJoin.openFor(url, title, "", "")
-        onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) } }
-        function openChannel() {
-            const id = channelId, name = channelName
-            window.activityPost = null
-            rail.current = "chat"
-            // As picking it in the chat list: the channel shows, not a
-            // Chat subview.
-            window.composing = false
-            chatList.copilotOpen = false; chatList.draftsOpen = false; chatList.mentionsOpen = false; chatList.quickOpen = ""
-            chatList.requestsOpen = false; chatList.yourTeamsOpen = false; chatList.communityOpen = ""; window.manage = null; window.manageTeamId = ""
-            backend.selectChat(id, name)
+        sourceComponent: Component {
+            PostThread {
+                id: activityPostViewSelf
+                canOpenFiles: true
+                onOpenFileRequested: f => fileViewer.show(f)
+                readonly property var pick: window.activityPost
+                inPane: true
+                channelId: pick ? pick.channelId : ""
+                rootId: pick ? pick.rootId : ""
+                deeplinkId: pick && !pick.threaded ? pick.messageId : ""
+                teamId: pick ? pick.teamId : ""
+                teamName: pick ? pick.teamName : ""
+                channelName: pick ? pick.channelName : ""
+                chatThread: !!pick && pick.threaded
+                readsChatThread: true
+                myName: backend.userName
+                onJoinMeeting: (url, title) => needPreJoin().openFor(url, title, "", "")
+                onOpenMeetingDetails: (url, start) => { if (url) { rail.current = "calendar"; needCalendar().showMeeting(url, "", start, true) } }
+                function openChannel() {
+                    const id = channelId, name = channelName
+                    window.activityPost = null
+                    rail.current = "chat"
+                    // As picking it in the chat list: the channel shows, not a
+                    // Chat subview.
+                    window.composing = false
+                    chatList.copilotOpen = false; chatList.draftsOpen = false; chatList.mentionsOpen = false; chatList.quickOpen = ""
+                    chatList.requestsOpen = false; chatList.yourTeamsOpen = false; chatList.communityOpen = ""; window.manage = null; window.manageTeamId = ""
+                    backend.selectChat(id, name)
+                }
+                onGoToChannel: {
+                    const post = rootId
+                    openChannel()
+                    conversation.showChannelPost(post)
+                }
+                // A channel meeting's Attendance card (to its organizer): the
+                // channel's Attendance view, as from the channel.
+                onOpenAttendance: (organizer, message, call) => {
+                    openChannel()
+                    conversation.channelAttendance = { organizer: organizer, message: message, call: call }
+                }
+                onPopOut: {
+                    const w = followedWindowComponent.createObject(null, { channelId: channelId, rootId: rootId, teamId: teamId, teamName: teamName, channelName: channelName, myName: myName })
+                    w.closing.connect(() => w.destroy())
+                    w.joinMeeting.connect((url, title) => needPreJoin().openFor(url, title, "", ""))
+                    w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; needCalendar().showMeeting(url, "", start, true) })
+                    w.show()
+                }
+                onAgentStoreRequested: id => agentStore.show(id, true)
+                onShowInChat: (id, terms) => { if (!activityChat) return; activityChat.findMark = { id: id, terms: terms }; activityChat.jumpToMessage(id) }
+            }
         }
-        onGoToChannel: {
-            const post = rootId
-            openChannel()
-            conversation.showChannelPost(post)
-        }
-        // A channel meeting's Attendance card (to its organizer): the
-        // channel's Attendance view, as from the channel.
-        onOpenAttendance: (organizer, message, call) => {
-            openChannel()
-            conversation.channelAttendance = { organizer: organizer, message: message, call: call }
-        }
-        onPopOut: {
-            const w = followedWindowComponent.createObject(null, { channelId: channelId, rootId: rootId, teamId: teamId, teamName: teamName, channelName: channelName, myName: myName })
-            w.closing.connect(() => w.destroy())
-            w.joinMeeting.connect((url, title) => preJoin.openFor(url, title, "", ""))
-            w.openMeetingDetails.connect((url, start) => { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) })
-            w.show()
-        }
-        onAgentStoreRequested: id => agentStore.show(id, true)
-        onShowInChat: (id, terms) => { if (!activityChat) return; activityChat.findMark = { id: id, terms: terms }; activityChat.jumpToMessage(id) }
     }
+    readonly property var activityPostView: activityPostHolder.item
+    function needActivityPost() { return activityPostHolder.get() }
     // (Made the first time a Threads channel's thread shows here; see
     // followedChat.)
     readonly property var activityChat: activityChatLoader.item
     Loader {
         id: activityChatLoader
-        readonly property bool wanted: activityPostView.visible && activityPostView.chatThread
+        readonly property bool wanted: !!activityPostView && activityPostView.visible && activityPostView.chatThread
         property bool made: false
         onWantedChanged: if (wanted) made = true
         visible: wanted && !(activityPostView.finding && !activityPostView.viewingFound) && !activityPostView.copilotCovers
         active: made || wanted
-        x: activityPostView.x; y: activityPostView.y + 61
-        width: visible ? activityPostView.viewW : 0; height: activityPostView.height - 61
+        x: activityPostHolder.x; y: activityPostHolder.y + 61
+        width: visible ? activityPostView.viewW : 0; height: activityPostHolder.height - 61
         sourceComponent: Component {
             Conversation {
                 id: activityChat
@@ -5610,7 +5741,7 @@ Window {
                 onReact: (id, key, on) => backend.toggleReaction(id, key, on)
                 onDeleteMessage: id => backend.deleteMessage(id)
                 onEditMessage: (id, text) => backend.editMessage(id, text)
-                onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
+                onJoinMeetingRequested: (url, title) => needPreJoin().openFor(url, title, "", "")
                 askCopilotHere: activityPostView.copilotAvailable && visible
                 onAskCopilotElsewhere: m => activityPostView.askCopilot(m)
                 // The item's message (a reply in the thread) brought into view once
@@ -5657,14 +5788,23 @@ Window {
         })()
         onTriggered: backend.refreshReceipts()
     }
-    SettingsView {
-        id: settingsView
-        visible: rail.current === "settings"
-        onShowShortcuts: shortcutsDialog.open()
-        onFeedbackRequested: (kind, area, context) => window.openFeedback(kind, area, context)
-        myPresence: titleBar.presence
+    LazyView {
+        id: settingsHolder
+        shown: rail.current === "settings"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "settings")
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        sourceComponent: Component {
+            SettingsView {
+                id: settingsViewSelf
+                onShowShortcuts: shortcutsDialog.open()
+                onFeedbackRequested: (kind, area, context) => window.openFeedback(kind, area, context)
+                myPresence: titleBar.presence
+            }
+        }
     }
+    readonly property var settingsView: settingsHolder.item
+    function needSettings() { return settingsHolder.get() }
     ActivityView {
         id: activityView
         visible: rail.current === "activity"
@@ -5683,7 +5823,7 @@ Window {
         onOpenItem: item => {
             // (Picking messages to forward in the post view: Teams asks
             // Discard and leave first.)
-            if (activityPostView.visible && activityPostView.selecting) { activityPostView.guardLeave(() => activityView.openItem(item)); return }
+            if (activityPostView && activityPostView.visible && activityPostView.selecting) { activityPostView.guardLeave(() => activityView.openItem(item)); return }
             selectedId = item.id
             selectedKind = item.kind || ""
             backend.markActivityItemRead(item.id)
@@ -5757,7 +5897,7 @@ Window {
     /// A channel meeting's Add a tab: `home` is its post
     /// ("<channel>;messageid=<post>"), where the tab goes.
     function openMeetingTabPicker(home, calendar) {
-        tabConfig.meetingCalendar = calendar || calendarView
+        tabConfig.meetingCalendar = calendar || needCalendar()
         const channel = home.split(";")[0]
         const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
         const t = teams.find(t => (t.channels || []).some(c => c.id === channel))
@@ -5789,11 +5929,11 @@ Window {
         }
         // A tab's Settings saved: the tabs read again and the tab's page
         // framed afresh at its new address.
-        onUpdated: tabId => { if (meetingPost) { (meetingCalendar || calendarView).reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
+        onUpdated: tabId => { if (meetingPost) { (meetingCalendar || needCalendar()).reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
         onSaved: tabId => {
             if (eventApp && eventsView.item) eventsView.item.townhallAppAdded()
-            if (meetingPost) (meetingCalendar || calendarView).reloadMeetingTabs()
+            if (meetingPost) (meetingCalendar || needCalendar()).reloadMeetingTabs()
         }
     }
     TabAboutDialog { id: tabConfigAbout }
@@ -5865,8 +6005,8 @@ Window {
         }
         onShareApp: id => appShare.start(id)
         // Meeting details: the meeting in the calendar.
-        onOpenMeetingDetails: (url, ical, start) => { rail.current = "calendar"; calendarView.showMeeting(url, ical, start) }
-        onOpenMeetingPage: (url, start) => { rail.current = "calendar"; calendarView.showMeeting(url, "", start, true) }
+        onOpenMeetingDetails: (url, ical, start) => { rail.current = "calendar"; needCalendar().showMeeting(url, ical, start) }
+        onOpenMeetingPage: (url, start) => { rail.current = "calendar"; needCalendar().showMeeting(url, "", start, true) }
         onOpenAppById: id => window.openAppById(id, "")
         onOpenAgentStore: (id, isChannel) => agentStore.show(id, isChannel)
         onOpenTabPicker: (id, kind, team) => tabPicker.showTabs(id, kind, team)
@@ -5877,14 +6017,14 @@ Window {
             return t ? (t.thread_id || "") : ""
         }
         // A channel's Meet now: Teams' pre-join, titled for the channel.
-        onChannelMeetNow: preJoin.openMeetNow(conversation.chatId, qsTr("Meeting in \"%1\"").arg(conversation.chatName))
-        onReplyMeetNow: rootId => preJoin.openMeetNow(conversation.chatId, qsTr("Meeting in \"%1\"").arg(conversation.chatName), rootId)
+        onChannelMeetNow: needPreJoin().openMeetNow(conversation.chatId, qsTr("Meeting in \"%1\"").arg(conversation.chatName))
+        onReplyMeetNow: rootId => needPreJoin().openMeetNow(conversation.chatId, qsTr("Meeting in \"%1\"").arg(conversation.chatName), rootId)
         onOpenChannelWindow: id => window.openChannelWindow(id)
         onChannelWorkflows: id => window.openWorkflows(id)
         onManageChannel: id => window.openManageChannel(id)
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         myName: backend.userName
-        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannel.visible && !manageTeam.visible && !yourTeams.visible && !window.teamPage)
+        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannel.visible && !manageTeamHolder.visible && !yourTeams.visible && !window.teamPage)
             || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
@@ -5915,7 +6055,7 @@ Window {
             for (const t of teams) { const c = (t.channels || []).find(c => c.id === backend.currentChatId); if (c) return c.layout || "" }
             return ""
         }
-        onJoinMeetingRequested: (url, title) => preJoin.openFor(url, title, "", "")
+        onJoinMeetingRequested: (url, title) => needPreJoin().openFor(url, title, "", "")
         onOpenThread: rootId => {
             threadsPane.channelId = backend.currentChatId
             threadsPane.openThread(rootId)
@@ -6006,14 +6146,14 @@ Window {
         onOpenChatSettings: window.launchSettings("chats_and_channels", { settingId: "configure-enter-to-send-setting" })
         onOpenPrivacySettings: window.launchSettings("privacy")
         // A suggested reply's meeting: Teams' scheduling form for the chat.
-        onScheduleMeetingWith: (attendees, startIso, endIso) => { rail.current = "calendar"; calendarView.newMeetingWith(attendees, startIso, endIso) }
+        onScheduleMeetingWith: (attendees, startIso, endIso) => { rail.current = "calendar"; needCalendar().newMeetingWith(attendees, startIso, endIso) }
         // From a channel's header: the form with the channel filled in.
         onScheduleMeeting: {
             rail.current = "calendar"
             if (conversation.isChannel) {
                 const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === conversation.chatId)
-                calendarView.newChannelMeeting(conversation.teamId, conversation.teamName, conversation.chatId, ch ? ch.name : backend.currentChatName)
-            } else calendarView.newMeeting()
+                needCalendar().newChannelMeeting(conversation.teamId, conversation.teamName, conversation.chatId, ch ? ch.name : backend.currentChatName)
+            } else needCalendar().newMeeting()
         }
         onOpenInNewWindow: {
             const c = chatList.chats.find(c => c.id === backend.currentChatId) || {}

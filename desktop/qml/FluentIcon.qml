@@ -24,9 +24,10 @@ Image {
 
     /// Colours to swap in the SVG ({"#FFDD57": "#9FDAFF"}): a coloured
     /// folder (OneDrive's Folder color).
-    property var swaps: ({})
+    /// (None by default: thousands of icons are made, so no object each.)
+    property var swaps: null
     source: name
         ? "image://fluent/" + encodeURIComponent(name) + "?c=" + encodeURIComponent(root.color.toString())
-          + (Object.keys(swaps).length ? "&s=" + encodeURIComponent(Object.keys(swaps).map(k => k + "," + swaps[k]).join(";")) : "")
+          + (swaps && Object.keys(swaps).length ? "&s=" + encodeURIComponent(Object.keys(swaps).map(k => k + "," + swaps[k]).join(";")) : "")
         : ""
 }
