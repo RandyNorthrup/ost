@@ -72,7 +72,8 @@ Item {
                 root.win.kRail.current = "chat"
                 root.pickedAt = Date.now()
                 root.lastCount = -1; root.lastJson = ""
-                be.selectChat(id, cc ? cc.name : "")
+                // As a click on its row does (the chat list's signal).
+                root.win.kChatList.chatSelected(id, cc ? cc.name : "")
                 root.phase = 1
             } else if (root.phase === 1) {
                 if (Date.now() - root.pickedAt > 60000) { console.warn("OPENPERF timeout", "round", root.round, "chat", root.at); root.phase = 2 }
