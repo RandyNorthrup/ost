@@ -104,7 +104,7 @@ impl Injector {
         // pointer would move where the controller can't see).
         let area = match shared {
             None => ((0.0, 0.0), size),
-            Some(shared) => match shared.area_within(&controlled) {
+            Some(shared) => match shared.area_within(&controlled, size) {
                 Some(a) => a,
                 None => {
                     let _ = session.close().await;

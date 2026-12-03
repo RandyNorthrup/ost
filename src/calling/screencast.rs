@@ -212,7 +212,12 @@ impl StreamGeometry {
     /// more than one monitor gives the whole workspace (no position, the
     /// layout's size, from its top-left corner): the shared monitor's part
     /// of it. None when the shared screen isn't in it.
-    pub fn area_within(&self, controlled: &Self) -> Option<((f64, f64), (f64, f64))> {
+    /// `fallback`: the stream's size when neither portal said one.
+    pub fn area_within(
+        &self,
+        controlled: &Self,
+        fallback: (f64, f64),
+    ) -> Option<((f64, f64), (f64, f64))> {
         let whole = |s: Option<(i32, i32)>| s.map(|(w, h)| (f64::from(w), f64::from(h)));
         // A controlled stream without a position starts at the layout's
         // top-left: the shared screen has to lie inside it (a stream of the
@@ -222,7 +227,8 @@ impl StreamGeometry {
             && controlled.position.is_none()
             && controlled.size.is_some();
         if !unplaced && self.same_place(controlled) {
-            return Some(((0.0, 0.0), whole(controlled.size.or(self.size))?));
+            let size = whole(controlled.size.or(self.size)).unwrap_or(fallback);
+            return Some(((0.0, 0.0), size));
         }
         let (px, py) = self.position?;
         let (sw, sh) = self.size?;
@@ -601,6 +607,8 @@ mod tests {
         assert!(left.same_place(&StreamGeometry::of(None, None)));
     }
 
+    const FALLBACK: (f64, f64) = (1920.0, 1080.0);
+
     #[test]
     fn the_shared_monitor_is_found_inside_the_controlled_workspace() {
         // linuxlt 2026-12-03: the laptop screen at 0,0 and a second
@@ -610,25 +618,31 @@ mod tests {
         let shared = StreamGeometry::of(Some((1920, 0)), Some((1920, 1080)));
         let workspace = StreamGeometry::of(None, Some((3840, 1080)));
         assert_eq!(
-            shared.area_within(&workspace),
+            shared.area_within(&workspace, FALLBACK),
             Some(((1920.0, 0.0), (1920.0, 1080.0)))
         );
         // The same monitor: all of it.
         assert_eq!(
-            shared.area_within(&shared),
+            shared.area_within(&shared, FALLBACK),
             Some(((0.0, 0.0), (1920.0, 1080.0)))
         );
         // Another monitor alone: not there.
         let laptop = StreamGeometry::of(Some((0, 0)), Some((1920, 1080)));
-        assert_eq!(shared.area_within(&laptop), None);
+        assert_eq!(shared.area_within(&laptop, FALLBACK), None);
+        // Portals that say nothing: the whole stream at the fallback size.
+        let unknown = StreamGeometry::of(None, None);
+        assert_eq!(
+            unknown.area_within(&unknown, (1280.0, 720.0)),
+            Some(((0.0, 0.0), (1280.0, 720.0)))
+        );
         // One monitor: the desktop's stream (no position) is all of it.
         assert_eq!(
-            laptop.area_within(&StreamGeometry::of(None, Some((1920, 1080)))),
+            laptop.area_within(&StreamGeometry::of(None, Some((1920, 1080))), FALLBACK),
             Some(((0.0, 0.0), (1920.0, 1080.0)))
         );
         // A workspace that doesn't reach it: not there.
         assert_eq!(
-            shared.area_within(&StreamGeometry::of(None, Some((1920, 1080)))),
+            shared.area_within(&StreamGeometry::of(None, Some((1920, 1080))), FALLBACK),
             None
         );
     }
