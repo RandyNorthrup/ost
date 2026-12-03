@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-network'
 created_date: '2026-12-03T01:50:00Z'
-updated_date: '2026-12-03T02:55:00Z'
+updated_date: '2026-12-03T03:44:00Z'
 labels:
   - performance
   - network
@@ -78,6 +78,8 @@ Per run, from the `ost_net` debug log (about 160 TeamsClient requests per run):
 
 Left alone on purpose: calling signaling and Trouter clients (another agent is working on SRTP/SDP; these run once per call or session), and cloud_attach.rs (another agent's UTF-8 fix). The read timeout (60 s) is on the API client only; uploads use transfer_client() (no read timeout), because in reqwest 0.13 the read timeout also covers sending the body before the answer's headers arrive.
 CodeQL flagged a second http:// literal added to the plain-http test; the test is back as it was on main.
+
+Codex review (P2): Loop's forceRefresh went through access_token_expiring, which would hand back the kept token. Added oauth::access_token_fresh (mints a new token and replaces the kept one); loop_page::token uses it when forced. Clippy (workspace + desktop, -D warnings) and the token_cache tests pass on testpc1.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
