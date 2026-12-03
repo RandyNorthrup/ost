@@ -56,10 +56,26 @@ unsafe extern "C" {
 ///
 /// # Safety
 /// `text` points to `len` readable bytes (src/native.cpp's handler).
+/// `kind` is Qt's QtMsgType (0 debug, 1 warning, 2 critical, 3 fatal,
+/// 4 info).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ost_qt_message(text: *const core::ffi::c_char, len: usize) {
+pub unsafe extern "C" fn ost_qt_message(kind: i32, text: *const core::ffi::c_char, len: usize) {
     use std::io::Write;
     if text.is_null() {
+        return;
+    }
+    // The organization's policy's maxLogLevel covers Qt's and QML's
+    // messages too.
+    let level = match kind {
+        0 => tracing::Level::DEBUG,
+        4 => tracing::Level::INFO,
+        1 => tracing::Level::WARN,
+        _ => tracing::Level::ERROR,
+    };
+    if teams_cli::policy::current()
+        .log_ceiling()
+        .is_some_and(|ceiling| level > ceiling)
+    {
         return;
     }
     // SAFETY: the caller hands a QByteArray's data and size, alive for

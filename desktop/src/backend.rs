@@ -10254,7 +10254,9 @@ static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mu
 /// the list can show with the first frames. `refresh` takes the result.
 /// Only with stored credentials (a sign-in loads it afterwards anyway).
 pub fn prefetch_overview() {
-    if !teams_cli::auth::has_credentials() {
+    // (Not for an account the organization's policy refuses: refresh signs
+    // it out before anything is read.)
+    if !teams_cli::auth::has_credentials() || account_policy_refusal().is_some() {
         return;
     }
     let load = runtime().spawn(load_overview());
@@ -13630,6 +13632,18 @@ fn allowed_tabs(mut tabs: Vec<api::tabs::Tab>) -> Vec<api::tabs::Tab> {
     tabs
 }
 
+/// Why the organization's policy refuses the signed-in account (None: it
+/// may be used, or nobody is signed in).
+fn account_policy_refusal() -> Option<String> {
+    let config = teams_cli::config::Config::load().ok()?;
+    let me = config.identity()?;
+    policy_refusal(
+        teams_cli::policy::current(),
+        me.is_personal(),
+        config.tenant_id().as_deref(),
+    )
+}
+
 /// Why the organization's policy refuses an account (`personal`, or a
 /// work account of `tenant`), as the sign-in screen says it; None when it
 /// may sign in.
@@ -14799,17 +14813,7 @@ impl qobject::Backend {
     /// is signed out before anything is read with it: its tokens go, and
     /// the sign-in screen says why. True when refused.
     fn refuse_by_policy(mut self: Pin<&mut Self>) -> bool {
-        let Ok(config) = teams_cli::config::Config::load() else {
-            return false;
-        };
-        let Some(me) = config.identity() else {
-            return false;
-        };
-        let Some(why) = policy_refusal(
-            teams_cli::policy::current(),
-            me.is_personal(),
-            config.tenant_id().as_deref(),
-        ) else {
+        let Some(why) = account_policy_refusal() else {
             return false;
         };
         tracing::info!("sign-in refused by the organization's policy");
@@ -24868,6 +24872,10 @@ impl qobject::Backend {
     }
 
     pub fn smart_reply_feedback_url(&self, json: &QString) -> QString {
+        // Feedback turned off by the organization's policy: no report.
+        if !teams_cli::policy::current().feedback_allowed() {
+            return QString::default();
+        }
         let v: serde_json::Value = serde_json::from_str(&json.to_string()).unwrap_or_default();
         let list = |k: &str| -> Vec<String> {
             v[k].as_array()
@@ -37799,6 +37807,12 @@ impl qobject::Backend {
     }
 
     pub fn fetch_link_preview(self: Pin<&mut Self>, url: &QString, chat_id: &QString) {
+        // Link previews are an optional connected experience: none while
+        // the organization's policy turns them off (no app, no preview
+        // service asked).
+        if !teams_cli::policy::current().connected_experiences_allowed() {
+            return;
+        }
         let url = url.to_string();
         let chat = chat_id.to_string();
         let qt = self.qt_thread();

@@ -674,12 +674,12 @@ extern "C" void ost_add_icon_provider(void *engine)
 // Qt's and QML's own messages (console.log/warn, Qt warnings) as Qt formats
 // them ("qml: …"), handed to OST's log sink (main.rs), which takes the
 // credentials out before they reach stderr, as its own logs do.
-extern "C" void ost_qt_message(const char *text, size_t len);
+extern "C" void ost_qt_message(int type, const char *text, size_t len);
 
 static void ostQtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     const QByteArray line = qFormatLogMessage(type, context, message).toUtf8();
-    ost_qt_message(line.constData(), static_cast<size_t>(line.size()));
+    ost_qt_message(static_cast<int>(type), line.constData(), static_cast<size_t>(line.size()));
 }
 
 extern "C" void ost_install_qt_message_handler()
