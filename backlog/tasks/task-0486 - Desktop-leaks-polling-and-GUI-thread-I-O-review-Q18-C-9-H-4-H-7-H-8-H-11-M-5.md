@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T11:36:00Z'
-updated_date: '2026-12-03T11:36:00Z'
+updated_date: '2026-12-03T11:52:00Z'
 labels:
   - perf
   - review
@@ -36,3 +36,12 @@ Perf review batch Q18 (perf-verified rows C-9 recap windows, H-4 GUI-thread I/O,
 - [ ] #12 Chromium anti-throttling flags only when the video filter is in use
 - [ ] #13 Idle CPU 10 min before/after and thread/connection counts after 20 notifications measured on linuxlt
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Re-check each verified row on current main (C-9 recap windows, H-8 notifications, H-7 work location/HID/sign tick, M-5 presenting queue/zombies, H-4 GUI-thread I/O, H-11 link_unfurl/smart_replies/richtext, M-4 profile_card, H-2 Chromium flags).
+2. Fix each in place; unit tests for the notification mapping, child reaping, command queue, link matching (against the old regex form), profile_card concurrency, Chromium flag gating.
+3. Baseline (origin/main) and new harness builds; idle CPU 10 min each on linuxlt, then 20 message notifications (OST_SYSTEM_NOTIFICATIONS=1) and thread/D-Bus connection counts.
+4. PR, CI, Codex.
+<!-- SECTION:PLAN:END -->

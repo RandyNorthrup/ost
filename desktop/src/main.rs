@@ -15,6 +15,7 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+mod notify_bus;
 mod open_timing;
 mod presence_watch;
 mod rich_text;
@@ -328,6 +329,14 @@ fn read_instance_line(stream: impl std::io::Read) -> Option<String> {
     line.ends_with('\n').then_some(line)
 }
 
+/// A filter (Teams' Custom Filters app) is chosen in Video effects.
+fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) -> bool {
+    settings
+        .get("videoFilter")
+        .and_then(|v| v.as_str())
+        .is_some_and(|f| !f.trim().is_empty())
+}
+
 fn main() {
     // Copilot's code-mode sandbox (TASK-0379): before anything else starts
     // (no logging, settings, tokens or Qt), so the process holds nothing.
@@ -364,8 +373,11 @@ fn main() {
 
     // Teams' video filter app runs in a view nobody looks at (and keeps
     // running while OST's main window is hidden): Chromium must not slow
-    // its timers or rendering then.
-    {
+    // its timers or rendering then. The flags are process-wide, so only
+    // when a filter is in use (review H-2): every other web view keeps
+    // Chromium's background throttling. A filter first chosen in this
+    // session gets them from the next start.
+    if video_filter_in_use(&backend::load_settings()) {
         let mut flags = std::env::var("QTWEBENGINE_CHROMIUM_FLAGS").unwrap_or_default();
         for f in [
             "--disable-background-timer-throttling",
@@ -559,6 +571,22 @@ fn exit_without_static_teardown() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Chromium's anti-throttling flags only with a video filter chosen.
+    #[test]
+    fn throttling_flags_only_with_a_filter() {
+        let m = |v: serde_json::Value| v.as_object().unwrap().clone();
+        assert!(!video_filter_in_use(&m(serde_json::json!({}))));
+        assert!(!video_filter_in_use(&m(
+            serde_json::json!({ "videoFilter": "" })
+        )));
+        assert!(!video_filter_in_use(&m(
+            serde_json::json!({ "videoFilter": " " })
+        )));
+        assert!(video_filter_in_use(&m(
+            serde_json::json!({ "videoFilter": "frame-1" })
+        )));
+    }
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()

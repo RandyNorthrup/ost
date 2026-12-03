@@ -242,14 +242,19 @@ QString detectLanguage(const QString &code)
         QStringLiteral("powershell"), QStringLiteral("python"), QStringLiteral("r"), QStringLiteral("ruby"), QStringLiteral("rust"),
         QStringLiteral("scala"), QStringLiteral("scss"), QStringLiteral("sql"), QStringLiteral("swift"), QStringLiteral("typescript"),
         QStringLiteral("vbnet"), QStringLiteral("verilog"), QStringLiteral("vhdl"), QStringLiteral("xml"), QStringLiteral("yaml")};
-    QHash<QString, int> shared; // word -> how many languages know it
-    for (const QString &id : ids) {
-        const CodeLang *l = codeLang(id);
-        for (const QString &w : l->keywords)
-            ++shared[l->noCase ? w.toLower() : w];
-        for (const QString &w : l->builtins)
-            ++shared[l->noCase ? w.toLower() : w];
-    }
+    // word -> how many languages know it; built once (review H-11: it was
+    // rebuilt on every keystroke in a code block).
+    static const QHash<QString, int> shared = [] {
+        QHash<QString, int> h;
+        for (const QString &id : ids) {
+            const CodeLang *l = codeLang(id);
+            for (const QString &w : l->keywords)
+                ++h[l->noCase ? w.toLower() : w];
+            for (const QString &w : l->builtins)
+                ++h[l->noCase ? w.toLower() : w];
+        }
+        return h;
+    }();
     QStringList tokens;
     QString cur;
     for (const QChar ch : code + QLatin1Char(' ')) {

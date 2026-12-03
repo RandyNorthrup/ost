@@ -1726,10 +1726,11 @@ pub mod qobject {
         #[qinvokable]
         fn video_uploads(self: Pin<&mut Backend>) -> QString;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
-        /// a path) as one of your backgrounds: {id} or {error: Teams'
-        /// message}.
+        /// a path) as one of your backgrounds, on a worker (decoding and
+        /// scaling a large picture takes a while); `eventsReply(tag, …)`
+        /// answers {id} or {error: Teams' message}.
         #[qinvokable]
-        fn add_video_background(self: Pin<&mut Backend>, url: &QString) -> QString;
+        fn add_video_background(self: Pin<&mut Backend>, url: &QString, tag: &QString);
         /// Remove one of your backgrounds.
         #[qinvokable]
         fn remove_video_background(self: Pin<&mut Backend>, id: &QString) -> bool;
@@ -4124,9 +4125,7 @@ pub fn open_web_address(url: &str) {
         .unwrap_or("edge")
         == "edge";
     let cmd = if edge { edge_command() } else { None };
-    let _ = std::process::Command::new(cmd.as_deref().unwrap_or("xdg-open"))
-        .arg(url)
-        .spawn();
+    let _ = open_with(cmd.as_deref().unwrap_or("xdg-open"), url);
 }
 
 /// Settings ▸ Files and links ▸ "Always ask where to save downloaded file"
@@ -4306,8 +4305,9 @@ pub struct BackendRust {
     /// When the sign detection model may be fetched (again): one at a
     /// time, waiting longer after each failure.
     sign_model_retry: teams_cli::calling::sign_detection::Retry,
-    /// The 500 ms sign detection ticker runs.
-    sign_ticker: bool,
+    /// The 500 ms sign detection ticker, while it runs: clearing the flag
+    /// stops it.
+    sign_ticker: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     call_muted_by_meeting: bool,
     chat_live_roster_json: QString,
     call_muted_remotely: i32,
@@ -7662,19 +7662,9 @@ fn banners_available() -> bool {
 /// body-markup capability parses the body as markup (<b>, <a>, <img>), so
 /// message text from other people is XML-escaped for it (security review
 /// H-05: a typed "<img src=...>" stays text); a server without it shows the
-/// body as is, so it gets the text unchanged.
-fn notify_body(text: &str) -> String {
-    static MARKUP: OnceLock<bool> = OnceLock::new();
-    let markup = *MARKUP.get_or_init(|| {
-        // Unknown (no answer): escape, the safe side.
-        notify_rust::get_capabilities()
-            .map(|caps| caps.iter().any(|c| c == "body-markup"))
-            .unwrap_or(true)
-    });
-    notify_body_for(text, markup)
-}
-
-fn notify_body_for(text: &str, markup: bool) -> String {
+/// body as is, so it gets the text unchanged. (`notify_bus` asks the server
+/// once.)
+pub(crate) fn notify_body_for(text: &str, markup: bool) -> String {
     if !markup {
         return text.to_string();
     }
@@ -7989,6 +7979,27 @@ pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
             .build()
             .expect("failed to start the engine runtime")
     })
+}
+
+/// Start `cmd` and reap it when it exits (review M-5): a child nobody waits
+/// for (xdg-open, a browser, system settings, another account's window)
+/// stays a zombie until OST quits. Tokio waits for it on its SIGCHLD
+/// driver, with no thread per child.
+pub(crate) fn spawn_reaped(cmd: std::process::Command) -> std::io::Result<u32> {
+    let _rt = runtime().enter();
+    let mut child = tokio::process::Command::from(cmd).spawn()?;
+    let pid = child.id().unwrap_or(0);
+    runtime().spawn(async move {
+        let _ = child.wait().await;
+    });
+    Ok(pid)
+}
+
+/// `program arg`, started and reaped ([`spawn_reaped`]).
+pub(crate) fn open_with(program: &str, arg: impl AsRef<std::ffi::OsStr>) -> std::io::Result<u32> {
+    let mut cmd = std::process::Command::new(program);
+    cmd.arg(arg);
+    spawn_reaped(cmd)
 }
 
 /// Where pasted (and Attach media) pictures wait for their upload.
@@ -8868,7 +8879,7 @@ fn launch_profile_with(profile: &str, link: Option<&str>) {
     } else {
         cmd.env("OST_PROFILE", profile);
     }
-    if let Err(e) = cmd.spawn() {
+    if let Err(e) = spawn_reaped(cmd) {
         tracing::warn!("couldn't start the other account: {e}");
     }
 }
@@ -12904,6 +12915,65 @@ fn desktop_exec_arg(path: &std::path::Path) -> anyhow::Result<String> {
     Ok(quoted.replace('\\', r"\\").replace('%', "%%"))
 }
 
+/// As Teams' tray does: a "<app> Support Logs YYYY MM DD HH MM SS" folder
+/// on the Desktop (local time), then the Desktop opened.
+fn collect_support_files_now() {
+    let result = (|| -> anyhow::Result<std::path::PathBuf> {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let desktop = xdg_user_dir("DESKTOP").unwrap_or_else(|| home.join("Desktop"));
+        let stamp = teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y %m %d %H %M %S");
+        let dir = desktop.join(format!("OST Support Logs {stamp}"));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::copy(crate::log_path(), dir.join("ost-desktop.log"))?;
+        // Extended diagnostics: the earlier sessions too.
+        if crate::previous_log_path().exists() {
+            std::fs::copy(
+                crate::previous_log_path(),
+                dir.join("ost-desktop.previous.log"),
+            )?;
+        }
+        std::fs::write(
+            dir.join("version.txt"),
+            format!("OST desktop {}\n", env!("CARGO_PKG_VERSION")),
+        )?;
+        Ok(desktop)
+    })();
+    match result {
+        Ok(desktop) => {
+            let _ = open_with("xdg-open", desktop);
+        }
+        Err(e) => tracing::warn!("collect support files failed: {e:#}"),
+    }
+}
+
+/// Show `p` selected in the desktop's file manager
+/// (org.freedesktop.FileManager1.ShowItems); false when there is none.
+async fn reveal_in_file_manager(p: &std::path::Path) -> bool {
+    let uri = file_uri(p);
+    let call = async {
+        let conn = zbus::Connection::session().await?;
+        conn.call_method(
+            Some("org.freedesktop.FileManager1"),
+            "/org/freedesktop/FileManager1",
+            Some("org.freedesktop.FileManager1"),
+            "ShowItems",
+            &(vec![uri.as_str()], ""),
+        )
+        .await
+        .map(|_| ())
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(25), call).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::info!("file manager: {e}");
+            false
+        }
+        Err(_) => false,
+    }
+}
+
 /// A local path as a `file://` URI: every byte but RFC 3986's unreserved
 /// characters and `/` percent-encoded, so the path's `%`, `#`, `?`, quotes
 /// and backslashes can't change what it names (or end a GVariant string).
@@ -12968,6 +13038,27 @@ mod desktop_hand_off_tests {
             "file:///home/u/Downloads/a%20b%27c%5Cd%25e%23f%3Fg.txt"
         );
         assert_eq!(file_uri(Path::new("/tmp/ü")), "file:///tmp/%C3%BC");
+    }
+
+    /// A started child (xdg-open and the like) is waited for when it
+    /// exits, not left a zombie until OST quits (review M-5).
+    #[test]
+    fn spawned_children_are_reaped() {
+        let pids: Vec<u32> = (0..3)
+            .map(|_| spawn_reaped(std::process::Command::new("true")).unwrap())
+            .collect();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        for pid in pids {
+            let stat = format!("/proc/{pid}/stat");
+            while Path::new(&stat).exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "child {pid} not reaped: {:?}",
+                    std::fs::read_to_string(&stat)
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
     }
 
     #[test]
@@ -15199,25 +15290,37 @@ impl qobject::Backend {
         }
     }
 
-    pub fn save_recording(mut self: Pin<&mut Self>, path: &QString) {
+    pub fn save_recording(self: Pin<&mut Self>, path: &QString) {
         let path = path.to_string();
         let src = crate::link_gate::file_url_to_path(&path);
         let Some(dir) = download_dir() else { return };
-        let msg = match std::fs::read(&src)
-            .map_err(anyhow::Error::from)
-            .and_then(|b| api::files::save_unique(&dir, RECORDING_DOWNLOAD_NAME, &b))
-        {
-            Ok(p) => tr("Saved %1 to %2")
-                .replace(
-                    "%1",
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or(RECORDING_DOWNLOAD_NAME),
-                )
-                .replace("%2", &dir.display().to_string()),
-            Err(e) => short_error(&e),
-        };
-        self.as_mut().set_status_text(QString::from(msg.as_str()));
+        // Opened here, read and written on a worker (review H-4: tens of
+        // MB on the GUI thread): the recorder may remove its file right
+        // after this call, and the open file stays readable.
+        let file = std::fs::File::open(&src);
+        let qt = self.qt_thread();
+        runtime().spawn_blocking(move || {
+            let msg = match file
+                .and_then(|mut f| {
+                    let mut b = Vec::new();
+                    std::io::Read::read_to_end(&mut f, &mut b).map(|_| b)
+                })
+                .map_err(anyhow::Error::from)
+                .and_then(|b| api::files::save_unique(&dir, RECORDING_DOWNLOAD_NAME, &b))
+            {
+                Ok(p) => tr("Saved %1 to %2")
+                    .replace(
+                        "%1",
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(RECORDING_DOWNLOAD_NAME),
+                    )
+                    .replace("%2", &dir.display().to_string()),
+                Err(e) => short_error(&e),
+            };
+            let _ = qt
+                .queue(move |mut this| this.as_mut().set_status_text(QString::from(msg.as_str())));
+        });
     }
 
     pub fn video_clip_upload(
@@ -15553,16 +15656,27 @@ impl qobject::Backend {
         QString::from(serde_json::Value::Array(list).to_string().as_str())
     }
 
-    pub fn add_video_background(self: Pin<&mut Self>, url: &QString) -> QString {
+    pub fn add_video_background(self: Pin<&mut Self>, url: &QString, tag: &QString) {
         let path = crate::link_gate::file_url_to_path(&url.to_string());
-        let out = match crate::video_effects::add_upload(&path) {
-            Ok(id) => serde_json::json!({ "id": id }),
-            Err(e) => {
-                tracing::warn!("adding a background: {e:?}");
-                serde_json::json!({ "error": e.message() })
-            }
-        };
-        QString::from(out.to_string().as_str())
+        let tag = tag.to_string();
+        let qt = self.qt_thread();
+        // Off the GUI thread (review H-4): Qt decodes, scales and encodes
+        // the picture (QImage is fine on a worker).
+        runtime().spawn_blocking(move || {
+            let out = match crate::video_effects::add_upload(&path) {
+                Ok(id) => serde_json::json!({ "id": id }),
+                Err(e) => {
+                    tracing::warn!("adding a background: {e:?}");
+                    serde_json::json!({ "error": e.message() })
+                }
+            };
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().events_reply(
+                    QString::from(tag.as_str()),
+                    QString::from(out.to_string().as_str()),
+                )
+            });
+        });
     }
 
     pub fn remove_video_background(self: Pin<&mut Self>, id: &QString) -> bool {
@@ -18089,6 +18203,19 @@ impl qobject::Backend {
     /// need); its start / still signing / stop events go to the meeting on
     /// the data channel, and to our own tile (Teams' local echo).
     fn sign_detection_tick(mut self: Pin<&mut Self>) {
+        self.as_mut().sign_detection_step();
+        // The call ended, or we are no longer a Signer: the ticker stops
+        // (review H-7: it ran for the rest of the session). The next
+        // meeting's sign language state starts it again.
+        if (!self.rust().sign_signer || self.rust().call_state.to_string().is_empty())
+            && let Some(run) = self.as_mut().rust_mut().sign_ticker.take()
+        {
+            run.store(false, std::sync::atomic::Ordering::SeqCst);
+            tracing::info!("sign language detection ticker stopped");
+        }
+    }
+
+    fn sign_detection_step(mut self: Pin<&mut Self>) {
         use teams_cli::calling::sign_detection as sd;
         let on = self.rust().sign_signer
             && self.rust().call_camera_on
@@ -19683,14 +19810,17 @@ impl qobject::Backend {
             self.as_mut().rust_mut().sign_model_retry.reset();
         }
         self.as_mut().rust_mut().sign_signer = signer;
-        if !self.rust().sign_ticker {
-            self.as_mut().rust_mut().sign_ticker = true;
+        if self.rust().sign_ticker.is_none() {
+            let run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            self.as_mut().rust_mut().sign_ticker = Some(run.clone());
             let qt = self.qt_thread();
             runtime().spawn(async move {
                 let mut every = tokio::time::interval(std::time::Duration::from_millis(500));
                 loop {
                     every.tick().await;
-                    if qt.queue(|this| this.sign_detection_tick()).is_err() {
+                    if !run.load(std::sync::atomic::Ordering::SeqCst)
+                        || qt.queue(|this| this.sign_detection_tick()).is_err()
+                    {
                         break;
                     }
                 }
@@ -20818,46 +20948,38 @@ impl qobject::Backend {
         } else {
             format!("{subtitle}\n{text}")
         };
-        std::thread::spawn(move || {
-            let shown = notify_rust::Notification::new()
-                .appname("OST")
-                .summary(&title)
-                .body(&notify_body(&body))
-                .icon("io.github.RandyNorthrup.ost")
-                .action("default", &tr("Open"))
-                .hint(notify_rust::Hint::Category("im.received".into()))
-                .hint(notify_rust::Hint::SuppressSound(silent))
-                .timeout(notify_rust::Timeout::Milliseconds(timeout))
-                .show();
-            match shown {
-                Ok(handle) => handle.wait_for_action(|action| {
-                    if action == "default" {
-                        let _ = qt.queue(move |mut this| {
-                            // Settings ▸ General ▸ Opening content in OST
-                            // windows: the chat in a window of its own, or in
-                            // the main window.
-                            if load_settings()
-                                .get("openContentIn")
-                                .and_then(|v| v.as_str())
-                                == Some("popout")
-                            {
-                                this.as_mut().open_chat_window_requested(
-                                    QString::from(chat_id.as_str()),
-                                    QString::from(chat_name.as_str()),
-                                );
-                                return;
-                            }
-                            this.as_mut().select_chat(
-                                &QString::from(chat_id.as_str()),
-                                &QString::from(chat_name.as_str()),
+        let mut toast = crate::notify_bus::Toast::new(title, body).action("default", &tr("Open"));
+        toast.category = Some("im.received");
+        toast.suppress_sound = Some(silent);
+        toast.timeout_ms = i32::try_from(timeout).unwrap_or(-1);
+        crate::notify_bus::spawn_show(
+            toast,
+            Some(Box::new(move |action| {
+                if action == "default" {
+                    let _ = qt.queue(move |mut this| {
+                        // Settings ▸ General ▸ Opening content in OST
+                        // windows: the chat in a window of its own, or in
+                        // the main window.
+                        if load_settings()
+                            .get("openContentIn")
+                            .and_then(|v| v.as_str())
+                            == Some("popout")
+                        {
+                            this.as_mut().open_chat_window_requested(
+                                QString::from(chat_id.as_str()),
+                                QString::from(chat_name.as_str()),
                             );
-                            this.as_mut().activate_requested();
-                        });
-                    }
-                }),
-                Err(e) => tracing::warn!("notification failed: {e}"),
-            }
-        });
+                            return;
+                        }
+                        this.as_mut().select_chat(
+                            &QString::from(chat_id.as_str()),
+                            &QString::from(chat_name.as_str()),
+                        );
+                        this.as_mut().activate_requested();
+                    });
+                }
+            })),
+        );
     }
 
     /// Teams' toast for Meet now started in a chat (527114 `uMe`): the chat's
@@ -21142,43 +21264,36 @@ impl qobject::Backend {
                 .banner_requested(QString::from(banner.to_string().as_str()));
             return;
         }
-        std::thread::spawn(move || {
-            let shown = notify_rust::Notification::new()
-                .appname("OST")
-                .summary(&title)
-                .body(&notify_body(&body))
-                .icon("io.github.RandyNorthrup.ost")
-                .action("join", &tr("Join"))
-                .action(second.0, &second.1)
-                .action("default", &tr("Open"))
-                .hint(notify_rust::Hint::Category("call".into()))
-                .show();
-            match shown {
-                Ok(handle) => handle.wait_for_action(|action| {
-                    let join = action == "join";
-                    if join || action == "message" || action == "chat" || action == "default" {
-                        let _ = qt.queue(move |mut this| {
-                            this.as_mut().select_chat(
-                                &QString::from(chat_id.as_str()),
-                                &QString::from(chat_name.as_str()),
-                            );
-                            this.as_mut().activate_requested();
-                            if join {
-                                if scheduled && !join_url.is_empty() {
-                                    this.as_mut().prejoin_requested(
-                                        QString::from(join_url.as_str()),
-                                        QString::from(chat_name.as_str()),
-                                    )
-                                } else {
-                                    this.as_mut().join_group_call();
-                                }
+        let mut toast = crate::notify_bus::Toast::new(title, body)
+            .action("join", &tr("Join"))
+            .action(second.0, &second.1)
+            .action("default", &tr("Open"));
+        toast.category = Some("call");
+        crate::notify_bus::spawn_show(
+            toast,
+            Some(Box::new(move |action| {
+                let join = action == "join";
+                if join || action == "message" || action == "chat" || action == "default" {
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut().select_chat(
+                            &QString::from(chat_id.as_str()),
+                            &QString::from(chat_name.as_str()),
+                        );
+                        this.as_mut().activate_requested();
+                        if join {
+                            if scheduled && !join_url.is_empty() {
+                                this.as_mut().prejoin_requested(
+                                    QString::from(join_url.as_str()),
+                                    QString::from(chat_name.as_str()),
+                                )
+                            } else {
+                                this.as_mut().join_group_call();
                             }
-                        });
-                    }
-                }),
-                Err(e) => tracing::warn!("notification failed: {e}"),
-            }
-        });
+                        }
+                    });
+                }
+            })),
+        );
     }
 
     /// "Team > Channel" for a channel id, from the teams list.
@@ -26008,7 +26123,11 @@ impl qobject::Backend {
 
     pub fn open_os_settings(&self, kind: &QString) {
         if let Some((program, args)) = os_settings_command(&kind.to_string())
-            && let Err(e) = std::process::Command::new(program).args(args).spawn()
+            && let Err(e) = spawn_reaped({
+                let mut c = std::process::Command::new(program);
+                c.args(args);
+                c
+            })
         {
             tracing::warn!("system settings ({program}): {e}");
         }
@@ -28031,26 +28150,17 @@ impl qobject::Backend {
                     // OST_SYSTEM_NOTIFICATIONS=1): the desktop's notification,
                     // whose click opens Chat ▸ Reminders.
                     let qt = self.qt_thread();
-                    std::thread::spawn(move || {
-                        let shown = notify_rust::Notification::new()
-                            .appname("OST")
-                            .summary(&title)
-                            .body(&notify_body(&text))
-                            .icon("io.github.RandyNorthrup.ost")
-                            .action("default", &tr("Open"))
-                            .show();
-                        match shown {
-                            Ok(handle) => handle.wait_for_action(|action| {
-                                if action == "default" {
-                                    let _ = qt.queue(|mut this| {
-                                        this.as_mut().activate_requested();
-                                        this.as_mut().reminders_requested();
-                                    });
-                                }
-                            }),
-                            Err(e) => tracing::warn!("notification failed: {e}"),
-                        }
-                    });
+                    crate::notify_bus::spawn_show(
+                        crate::notify_bus::Toast::new(title, text).action("default", &tr("Open")),
+                        Some(Box::new(move |action| {
+                            if action == "default" {
+                                let _ = qt.queue(|mut this| {
+                                    this.as_mut().activate_requested();
+                                    this.as_mut().reminders_requested();
+                                });
+                            }
+                        })),
+                    );
                 }
             }
         }
@@ -29006,37 +29116,9 @@ impl qobject::Backend {
     }
 
     pub fn collect_support_files(&self) {
-        // As Teams' tray does: a "<app> Support Logs YYYY MM DD HH MM SS"
-        // folder on the Desktop (local time), then the Desktop opened.
-        let result = (|| -> anyhow::Result<std::path::PathBuf> {
-            let home = std::env::var_os("HOME")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_default();
-            let desktop = xdg_user_dir("DESKTOP").unwrap_or_else(|| home.join("Desktop"));
-            let stamp =
-                teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y %m %d %H %M %S");
-            let dir = desktop.join(format!("OST Support Logs {stamp}"));
-            std::fs::create_dir_all(&dir)?;
-            std::fs::copy(crate::log_path(), dir.join("ost-desktop.log"))?;
-            // Extended diagnostics: the earlier sessions too.
-            if crate::previous_log_path().exists() {
-                std::fs::copy(
-                    crate::previous_log_path(),
-                    dir.join("ost-desktop.previous.log"),
-                )?;
-            }
-            std::fs::write(
-                dir.join("version.txt"),
-                format!("OST desktop {}\n", env!("CARGO_PKG_VERSION")),
-            )?;
-            Ok(desktop)
-        })();
-        match result {
-            Ok(desktop) => {
-                let _ = std::process::Command::new("xdg-open").arg(desktop).spawn();
-            }
-            Err(e) => tracing::warn!("collect support files failed: {e:#}"),
-        }
+        // Off the GUI thread (review H-4): the xdg-user-dir lookup and the
+        // log copies (large with extended diagnostics).
+        runtime().spawn_blocking(collect_support_files_now);
     }
 
     pub fn app_host_page(&self, title: &QString) -> QString {
@@ -33886,7 +33968,7 @@ impl qobject::Backend {
         match crate::link_gate::classify(url) {
             Some(crate::link_gate::LinkKind::Web) => open_web_address(url),
             Some(crate::link_gate::LinkKind::System) => {
-                let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+                let _ = open_with("xdg-open", url);
             }
             None => {
                 tracing::warn!("links: {}", crate::link_gate::refusal_note(url));
@@ -33905,10 +33987,7 @@ impl qobject::Backend {
             tracing::warn!("links: refused a local path outside OST's folders");
             return false;
         };
-        std::process::Command::new("xdg-open")
-            .arg(p)
-            .spawn()
-            .is_ok()
+        open_with("xdg-open", p).is_ok()
     }
 
     pub fn web_browsers(&self) -> QString {
@@ -35970,17 +36049,11 @@ impl qobject::Backend {
                 .banner_requested(QString::from(banner.to_string().as_str()));
             return;
         }
-        std::thread::spawn(move || {
-            let _ = notify_rust::Notification::new()
-                .appname("OST")
-                .summary(&tr("This is a test notification"))
-                .body(&notify_body(&body))
-                .icon("io.github.RandyNorthrup.ost")
-                .hint(notify_rust::Hint::Category("im.received".into()))
-                .hint(notify_rust::Hint::SuppressSound(silent))
-                .timeout(notify_rust::Timeout::Milliseconds(timeout))
-                .show();
-        });
+        let mut toast = crate::notify_bus::Toast::new(tr("This is a test notification"), body);
+        toast.category = Some("im.received");
+        toast.suppress_sound = Some(silent);
+        toast.timeout_ms = i32::try_from(timeout).unwrap_or(-1);
+        crate::notify_bus::spawn_show(toast, None);
     }
 
     pub fn banner_support(&self) -> i32 {
@@ -36675,32 +36748,21 @@ impl qobject::Backend {
     pub fn downloads_action(mut self: Pin<&mut Self>, action: &QString, path: &QString) {
         let (action, path) = (action.to_string(), path.to_string());
         let open = |p: &std::path::Path| {
-            let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+            let _ = open_with("xdg-open", p);
         };
         // Open containing folder with the file selected (the desktop's file
-        // manager, org.freedesktop.FileManager1), else just the folder.
+        // manager, org.freedesktop.FileManager1), else just the folder. On
+        // the engine's runtime: starting the file manager can take a while
+        // (review H-4: this was a blocking gdbus call on the GUI thread).
         let reveal = |p: &std::path::Path| {
-            // A GVariant string array: the URI is percent-encoded, so it
-            // has no quote or backslash to escape.
-            let uri = format!("['{}']", file_uri(p));
-            let shown = std::process::Command::new("gdbus")
-                .args([
-                    "call",
-                    "--session",
-                    "--dest",
-                    "org.freedesktop.FileManager1",
-                    "--object-path",
-                    "/org/freedesktop/FileManager1",
-                    "--method",
-                    "org.freedesktop.FileManager1.ShowItems",
-                    &uri,
-                    "",
-                ])
-                .output()
-                .is_ok_and(|o| o.status.success());
-            if !shown && let Some(d) = p.parent() {
-                let _ = std::process::Command::new("xdg-open").arg(d).spawn();
-            }
+            let p = p.to_path_buf();
+            runtime().spawn(async move {
+                if !reveal_in_file_manager(&p).await
+                    && let Some(d) = p.parent()
+                {
+                    let _ = open_with("xdg-open", d);
+                }
+            });
         };
         match action.as_str() {
             "open" => {
@@ -37116,7 +37178,7 @@ impl qobject::Backend {
             .await;
             match result {
                 Ok(path) => {
-                    let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+                    let _ = open_with("xdg-open", &path);
                 }
                 Err(e) => {
                     let msg = tr("%1 didn't open: %2")

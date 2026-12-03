@@ -539,10 +539,10 @@ Rectangle {
         id: chooser
         title: qsTr("Open")
         nameFilters: [qsTr("Custom files (*.png *.jpeg *.jpg *.bmp)")]
-        onAccepted: root.notice = videoEffects.addUpload(selectedFile)
+        onAccepted: videoEffects.addUpload(selectedFile, m => root.notice = m)
     }
-    /// Test hook: Add new with `path`, as if picked.
-    function addForTest(path) { root.notice = videoEffects.addUpload("file://" + path); return root.notice }
+    /// Test hook: Add new with `path`, as if picked; `done` gets the message.
+    function addForTest(path, done) { videoEffects.addUpload("file://" + path, m => { root.notice = m; if (done) done(m) }) }
 
     component Cell: Item { width: 109.1; height: 58 }
 

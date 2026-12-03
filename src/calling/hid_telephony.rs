@@ -1108,6 +1108,11 @@ fn claim_control() {
 
 // ---- The service ----
 
+/// How often the service looks for a headset while none is open (a scan
+/// still waits 3 s between looks); commands from the app wake it at once.
+#[cfg(target_os = "linux")]
+const IDLE_TICK: Duration = Duration::from_secs(1);
+
 /// What the service is doing (for Settings and the logs).
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Status {
@@ -1329,10 +1334,16 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
     let mut last_pw: Option<Instant> = None;
     let mut prompted = false;
     let mut mine = false;
+    // A command that ended the idle wait, handled first.
+    let mut woke: Option<Cmd> = None;
     loop {
         // Commands from the app.
         loop {
-            match rx.try_recv() {
+            let next = match woke.take() {
+                Some(c) => Ok(c),
+                None => rx.try_recv(),
+            };
+            match next {
                 Ok(Cmd::State(s)) => {
                     app = s;
                     if let Some(o) = open.as_mut()
@@ -1486,7 +1497,14 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
                     st.asp = false;
                 });
             }
-            std::thread::sleep(Duration::from_millis(150));
+            // No device: look again in a while (review H-7: this was a
+            // 150 ms tick, reading the control file and /proc each time),
+            // or at once when the app says something.
+            match rx.recv_timeout(IDLE_TICK) {
+                Ok(c) => woke = Some(c),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
             continue;
         };
         match io::read(&o.fd, 150) {

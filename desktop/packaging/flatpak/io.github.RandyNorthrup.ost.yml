@@ -63,8 +63,8 @@ finish-args:
   # portal can't replace it: it grants one file per dialog, so every
   # download would ask first.
   - --filesystem=xdg-download
-  # Notifications (the desktop's notification server, as notify-rust talks
-  # to it).
+  # Notifications (the desktop's notification server, which notify_bus.rs
+  # talks to).
   - --talk-name=org.freedesktop.Notifications
   # No Secret Service access (org.freedesktop.secrets, which would show the
   # sandbox every app's secrets): the sign-in tokens are sealed in a file in

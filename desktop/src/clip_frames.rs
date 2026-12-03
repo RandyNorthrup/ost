@@ -31,8 +31,9 @@ pub mod qobject {
         /// Get ready to record the parent item at `width` x `height` with
         /// microphone `mic_id` (a unique id `backend.audioDevices()` lists;
         /// "" for the one chosen for this device) if `mic_on`, else silence
-        /// (no microphone is opened). The microphone opens now, so the
-        /// clip's first moments have sound.
+        /// (no microphone is opened). The microphone opens now, on a worker
+        /// (finding one can take seconds: review H-4), so the clip's first
+        /// moments have sound; `mic_device` names it once it is open.
         #[qinvokable]
         fn prepare(
             self: Pin<&mut ClipFrames>,
@@ -66,10 +67,11 @@ pub mod qobject {
     }
 
     impl cxx_qt::Constructor<()> for ClipFrames {}
+    impl cxx_qt::Threading for ClipFrames {}
 }
 
 use core::pin::Pin;
-use cxx_qt::CxxQtType;
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString};
@@ -81,6 +83,9 @@ pub struct ClipFramesRust {
     mic_device: QString,
     /// Where its open microphone is kept in CLIP_MICS.
     mic_key: Option<usize>,
+    /// Counts prepares and closes: a microphone that finishes opening
+    /// after the next one (or after release) is dropped.
+    mic_gen: u64,
 }
 
 /// The clip's sound: mono 16-bit at this rate.
@@ -264,18 +269,34 @@ impl qobject::ClipFrames {
         if !ok {
             return false;
         }
-        let key = helper(self.as_mut()) as usize;
-        match open_mic(mic_on, &mic_id.to_string()) {
-            Some((mic, id)) => {
-                clip_mics().insert(key, mic);
-                self.as_mut().rust_mut().mic_key = Some(key);
-                self.set_mic_device(QString::from(id.as_str()));
-            }
-            None if mic_on => {
-                tracing::warn!("The clip's microphone isn't there; recording silence")
-            }
-            None => {}
+        if !mic_on {
+            return true;
         }
+        // Until the microphone is open the clip records silence
+        // (ost_clip_frames_take_audio finds no microphone).
+        let generation = self.rust().mic_gen;
+        let picked = mic_id.to_string();
+        let qt = self.qt_thread();
+        crate::backend::runtime().spawn_blocking(move || {
+            let opened = open_mic(true, &picked);
+            let _ = qt.queue(move |mut this| {
+                if this.rust().mic_gen != generation {
+                    // Prepared again or released meanwhile: dropped here.
+                    return;
+                }
+                match opened {
+                    Some((mic, id)) => {
+                        let key = helper(this.as_mut()) as usize;
+                        clip_mics().insert(key, mic);
+                        this.as_mut().rust_mut().mic_key = Some(key);
+                        this.set_mic_device(QString::from(id.as_str()));
+                    }
+                    None => {
+                        tracing::warn!("The clip's microphone isn't there; recording silence")
+                    }
+                }
+            });
+        });
         true
     }
     pub fn start(mut self: Pin<&mut Self>, path: &QString) -> bool {
@@ -303,6 +324,9 @@ impl qobject::ClipFrames {
         let key = helper(self.as_mut()) as usize;
         clip_mics().remove(&key);
         self.as_mut().rust_mut().mic_key = None;
+        // A microphone still opening for the last prepare isn't wanted.
+        let generation = self.rust().mic_gen.wrapping_add(1);
+        self.as_mut().rust_mut().mic_gen = generation;
         if !self.mic_device().is_empty() {
             self.set_mic_device(QString::default());
         }

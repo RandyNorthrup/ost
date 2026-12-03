@@ -219,9 +219,10 @@ pub fn feedback_report(
     if let Some((suggestions, last)) = attach {
         context.push_str(&format!("\nSuggestions: {}\n", suggestions.join(" | ")));
         // Teams strips the message's HTML tags.
-        let plain = regex::Regex::new(r"</?[^>]+(>|$)")
-            .map(|re| re.replace_all(last, "").to_string())
-            .unwrap_or_default();
+        static TAGS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"</?[^>]+(>|$)").expect("a valid pattern")
+        });
+        let plain = TAGS.replace_all(last, "").to_string();
         context.push_str(&format!("Last message: {}\n", plain.trim()));
     }
     let text = if comment.trim().is_empty() {

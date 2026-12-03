@@ -329,11 +329,11 @@ pub fn register_desktop_entry() {
             // msteams: handler); desktops that scan entries themselves
             // don't need it.
             if let Some(dir) = target.parent() {
-                let _ = std::process::Command::new("update-desktop-database")
-                    .arg(dir)
+                let mut cmd = std::process::Command::new("update-desktop-database");
+                cmd.arg(dir)
                     .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn();
+                    .stderr(std::process::Stdio::null());
+                let _ = crate::backend::spawn_reaped(cmd);
             }
             crate::backend::runtime().spawn(resend_later());
         }
