@@ -20282,6 +20282,8 @@ impl qobject::Backend {
                 match teams_cli::api::presence::get_presences(&http, &mris).await {
                     Ok(list) => {
                         let _ = qt.queue(move |mut this| {
+                            let applied = std::time::Instant::now();
+                            let answers = list.len();
                             let me = this.rust().my_mri.clone().unwrap_or_default();
                             let people = this.rust().people_presence_json.to_string();
                             if let Some(text) = refreshed_presences(&people, list.iter().map(|p| (p.mri.as_str(), p.availability.as_str()))) {
@@ -20313,6 +20315,11 @@ impl qobject::Backend {
                                     .insert(p.mri, p.availability);
                             }
                             this.as_mut().publish_chats();
+                            tracing::info!(
+                                answers,
+                                ms = applied.elapsed().as_millis() as u64,
+                                "presence poll applied"
+                            );
                         });
                     }
                     Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
@@ -22554,13 +22561,21 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let started = std::time::Instant::now();
             let result = load_overview().await;
+            let read_ms = started.elapsed().as_millis() as u64;
             let _ = qt.queue(move |mut this| {
                 RUNNING.store(false, Ordering::SeqCst);
                 match result {
                     Ok((_, chats)) => {
+                        let shown = std::time::Instant::now();
                         this.as_mut().rust_mut().chats = chats;
                         this.as_mut().publish_chats();
+                        tracing::info!(
+                            read_ms,
+                            publish_ms = shown.elapsed().as_millis() as u64,
+                            "chat list reloaded"
+                        );
                     }
                     Err(e) => tracing::warn!("chat list reload failed: {}", short_error(&e)),
                 }
@@ -22576,8 +22591,13 @@ impl qobject::Backend {
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let started = std::time::Instant::now();
             let result = load_overview().await;
-            tracing::info!(ok = result.is_ok(), "overview loaded");
+            tracing::info!(
+                ok = result.is_ok(),
+                read_ms = started.elapsed().as_millis() as u64,
+                "overview loaded"
+            );
             // Your End-to-end encrypted calls setting (Teams reads it at
             // start): 1:1 calls ask for E2EE while it is on.
             runtime().spawn(async {
@@ -22638,8 +22658,13 @@ impl qobject::Backend {
                             .map(|m| m.to_ascii_lowercase());
                         let mri = this.rust().my_mri.clone().unwrap_or_default();
                         this.as_mut().set_user_mri(QString::from(mri.as_str()));
+                        let shown = std::time::Instant::now();
                         this.as_mut().rust_mut().chats = chats;
                         this.as_mut().publish_chats();
+                        tracing::info!(
+                            publish_ms = shown.elapsed().as_millis() as u64,
+                            "chat list shown"
+                        );
                         this.as_mut().set_status_text(QString::default());
                         this.as_mut().start_push();
                         this.as_mut().start_room_mode();
