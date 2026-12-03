@@ -802,8 +802,6 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
     let mut dump = crate::dev_env("OST_DUMP_MIC").and_then(|p| std::fs::File::create(p).ok());
     tracing::info!(channels = config.channels, rate = device_rate, buffer = ?config.buffer_size, "audio capture config");
     let mut logged = 0u32;
-    // Callbacks seen (the first few may carry a prefill, not a period).
-    let mut callbacks = 0u32;
     let mut acc = Vec::<i16>::with_capacity(frame_device_samples * 2);
     let stream = match device.build_input_stream(
         config,
@@ -884,10 +882,9 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
                     .fetch_max(out_peak * 100 / 32768, std::sync::atomic::Ordering::Relaxed);
                 let _ = frame_tx.try_send(frame);
             }
-            // The device's period in frames: the call's queue keeps that
-            // many (super::mic_queue).
-            callbacks = callbacks.saturating_add(1);
-            if callbacks > 25 && burst > 0 {
+            // The device's period in frames, from the first callback: the
+            // call's queue keeps that many (super::mic_queue).
+            if burst > 0 {
                 super::mic_queue::note_device_burst(burst);
             }
         },
