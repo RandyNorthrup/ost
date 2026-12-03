@@ -6561,16 +6561,39 @@ fn spawn_gui_stall_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
         });
 }
 
-/// Withdraws the call being placed (still ringing the callee or joining).
-/// Apart from the call slot so the Qt thread can set it without waiting;
-/// held only to put or take the sender, never across an await.
-fn cancel_placing() -> std::sync::MutexGuard<'static, Option<tokio::sync::oneshot::Sender<()>>> {
-    static CANCEL: OnceLock<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>> =
-        OnceLock::new();
+/// Withdraws the call being placed (still ringing the callee or joining),
+/// with its placement's number. Apart from the call slot so the Qt thread
+/// can set it without waiting; held only to put or take the sender, never
+/// across an await.
+type PlacingCancel = Option<(u64, tokio::sync::oneshot::Sender<()>)>;
+
+fn cancel_placing() -> std::sync::MutexGuard<'static, PlacingCancel> {
+    static CANCEL: OnceLock<std::sync::Mutex<PlacingCancel>> = OnceLock::new();
     CANCEL
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keep a placement's cancel; its number clears it when it finishes.
+fn set_cancel_placing(tx: tokio::sync::oneshot::Sender<()>) -> u64 {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    *cancel_placing() = Some((id, tx));
+    id
+}
+
+/// A placement finished: forget its cancel, not a later placement's.
+fn clear_cancel_placing(id: u64) {
+    let mut cancel = cancel_placing();
+    if cancel.as_ref().is_some_and(|(placing, _)| *placing == id) {
+        *cancel = None;
+    }
+}
+
+/// Take the cancel of the call being placed (Leave).
+fn take_cancel_placing() -> Option<tokio::sync::oneshot::Sender<()>> {
+    cancel_placing().take().map(|(_, tx)| tx)
 }
 
 /// A scheduled meeting's notes we claimed through Teams' collab object
@@ -15285,7 +15308,7 @@ impl qobject::Backend {
         self.as_mut().set_call_state(QString::from("calling"));
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        *cancel_placing() = Some(cancel_tx);
+        let placing_id = set_cancel_placing(cancel_tx);
         runtime().spawn(async move {
             let unpark = matches!(placement, Placement::Unpark(_));
             let result = match placement {
@@ -15300,7 +15323,7 @@ impl qobject::Backend {
                 Placement::Attendant => outgoing::call_personal_attendant(cancel_rx).await,
             };
             let mut slot = call_slot().lock().await;
-            cancel_placing().take();
+            clear_cancel_placing(placing_id);
             match result {
                 Ok(mut call) => {
                     let has_audio = call.has_audio();
@@ -15607,7 +15630,7 @@ impl qobject::Backend {
         self.as_mut().set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        *cancel_placing() = Some(cancel_tx);
+        let placing_id = set_cancel_placing(cancel_tx);
         // A reply's Meet Now: the meeting in that post's thread.
         let reply_root = std::mem::take(&mut self.as_mut().rust_mut().meet_now_root);
         let call_kind = match kind {
@@ -15631,7 +15654,7 @@ impl qobject::Backend {
                 }
             };
             let mut slot = call_slot().lock().await;
-            cancel_placing().take();
+            clear_cancel_placing(placing_id);
             match result {
                 Ok(call) => {
                     let has_audio = call.has_audio();
@@ -17490,7 +17513,7 @@ impl qobject::Backend {
         tracing::info!("join meeting");
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        *cancel_placing() = Some(cancel_tx);
+        let mut placing_id = set_cancel_placing(cancel_tx);
         let mut call_tag = outgoing::new_call_tag();
         let undo = self.as_mut().rust_mut().move_undo.take();
         // A participant moving from the main meeting into one of its
@@ -17552,12 +17575,12 @@ impl qobject::Backend {
                 }
                 call_tag = outgoing::new_call_tag();
                 let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
-                *cancel_placing() = Some(retry_tx);
+                placing_id = set_cancel_placing(retry_tx);
                 let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio };
                 result = outgoing::join_meeting_with(&link, &call_tag, how, retry_rx).await;
             }
             let mut slot = call_slot().lock().await;
-            cancel_placing().take();
+            clear_cancel_placing(placing_id);
             // Not back after all: we keep the main meeting's conversation.
             if result.is_err()
                 && let Some(k) = kept
@@ -17802,7 +17825,7 @@ impl qobject::Backend {
         // The call being placed as Leave is pressed: its cancel is taken
         // now, so a call placed while this waits for the call slot keeps
         // its own.
-        let placing = cancel_placing().take();
+        let placing = take_cancel_placing();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
             slot.superseded_untagged = false;
@@ -19568,7 +19591,27 @@ impl qobject::Backend {
                 self.wait_for_preheat(join_url, title, mic_on, with_audio);
                 return;
             }
-            PrejoinPick::Preheated(call, breakout) => (*call, breakout),
+            PrejoinPick::Preheated(call, breakout) => {
+                // Another call started while the preheat was looked at:
+                // the preheated call is left, not promoted over it.
+                if !self.rust().call_state.is_empty() {
+                    tracing::info!(
+                        "join meeting: another call started meanwhile; leaving the preheated call"
+                    );
+                    let tag = call.call_tag().to_string();
+                    runtime().spawn(async move {
+                        call_slot().lock().await.left_tags.push(tag);
+                        match call.leave().await {
+                            Ok(()) => tracing::info!("left the preheated call"),
+                            Err(e) => {
+                                tracing::warn!("leaving the preheated call: {}", short_error(&e))
+                            }
+                        }
+                    });
+                    return;
+                }
+                (*call, breakout)
+            }
             PrejoinPick::Fresh => {
                 // No preheat to promote (Add this device, which Teams
                 // doesn't preheat): a fresh join, held from its start when
@@ -39836,18 +39879,32 @@ mod call_slot_tests {
     }
 
     /// The Qt thread puts and takes the placing call's cancel without the
-    /// call slot.
+    /// call slot, and a placement that finishes clears its own cancel, not
+    /// that of a call placed after it. (One test: the cancel is global.)
     #[test]
     fn cancel_placing_is_apart_from_the_slot() {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
-        *cancel_placing() = Some(tx);
+        set_cancel_placing(tx);
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let _slot = rt.block_on(call_slot().lock());
-        let cancel = cancel_placing().take();
+        let slot = rt.block_on(call_slot().lock());
+        let cancel = take_cancel_placing();
+        drop(slot);
         assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
         assert!(rx.try_recv().is_ok());
+
+        let (a, _ra) = tokio::sync::oneshot::channel();
+        let (b, mut rb) = tokio::sync::oneshot::channel();
+        let first = set_cancel_placing(a);
+        let second = set_cancel_placing(b);
+        assert_ne!(first, second);
+        clear_cancel_placing(first);
+        let cancel = take_cancel_placing();
+        assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
+        assert!(rb.try_recv().is_ok());
+        clear_cancel_placing(second);
+        assert!(take_cancel_placing().is_none());
     }
 
     #[test]
