@@ -460,6 +460,7 @@ pub async fn remote_image_file(
     svg: bool,
 ) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
+    let svg = svg || microsoft_static(url);
     let mut h = std::collections::hash_map::DefaultHasher::new();
     url.hash(&mut h);
     let base = cache_dir
@@ -481,7 +482,7 @@ pub async fn remote_image_file(
         "Card pictures load over https only"
     );
     let bytes = fetch_limited(url, client, REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT).await?;
-    let ext = picture_ext(&bytes, svg || microsoft_static(url)).with_context(|| {
+    let ext = picture_ext(&bytes, svg).with_context(|| {
         format!(
             "from {}",
             url::Url::parse(url)
