@@ -3,11 +3,11 @@ id: TASK-0513
 title: >-
   Recording notice and explicit recording consent prompt as Teams
   (ExplicitRecordingConsent)
-status: In Progress
+status: Done
 assignee:
   - '@claude-rec513'
 created_date: '2026-12-03T17:45:00Z'
-updated_date: '2026-12-03T21:08:00Z'
+updated_date: '2026-12-03T21:44:00Z'
 labels:
   - calls
   - meetings
@@ -70,6 +70,10 @@ Live run 2/3 (same meeting, fixed build):
 - Teams names a starter who left (people lookup); OST now looks such names up (people_names_json).
 Cleanup: the meeting was deleted (delete_event), its four recordings deleted from ost-test1's OneDrive and purged from the recycle bin unviewed (linuxlt's real mic was on during the run), the test policy unassigned and deleted. Transcripts stay with the meeting's artifacts (no API used to delete them).
 Not covered live: Share gated by the prompt (same gate as mic/camera, untested on linuxlt's portal), consent off (unit tests only), the prejoin consent Teams can send in the join request.
+
+Codex round 1 (PR #204): Share from camera gated too; the dismissed notice resets when the recording stops; the dialogs escape the privacy link. CI QML text-format lint: rich bindings listed.
+
+Codex round 2: the consent dialogs' No / Yes are keyboard-operable (Tab, Enter/Space, accessible press action, focus ring; Yes has focus on open).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
