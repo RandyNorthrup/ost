@@ -72,6 +72,10 @@ fuzz/run.sh 1800 trouter_frame html_sanitizer
 FUZZ_FEATURES= fuzz/run.sh 300
 ```
 
+With the `video` feature, openh264 links some C++ tables twice, and
+AddressSanitizer stops every target at start-up over that unless
+`ASAN_OPTIONS=detect_odr_violation=0` is set (`fuzz/run.sh` sets it).
+
 `fuzz/run.sh` keeps going after a finding (libFuzzer's fork mode), so one
 run can find several; each one is saved as
 `fuzz/artifacts/<target>/crash-…` (or `oom-…`, `timeout-…`). What a run
