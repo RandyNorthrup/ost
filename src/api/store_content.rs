@@ -1503,6 +1503,10 @@ pub async fn add_app(
     app_id: &str,
     conversation: Option<AddTarget<'_>>,
 ) -> Result<Added> {
+    anyhow::ensure!(
+        crate::policy::current().app_allowed(app_id, false),
+        "This app is blocked by your organization"
+    );
     let base = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;

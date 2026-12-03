@@ -90,6 +90,17 @@ finish-args:
   - --system-talk-name=org.bluez
   # Not a permission: where the spell-check dictionaries are.
   - --env=QTWEBENGINE_DICTIONARIES_PATH=/app/qtwebengine_dictionaries
+# The organization's policy (docs/security/hardening.md, "Admin policy"):
+# Flatpak reserves /etc, so the host's /etc/ost can't be shared with the
+# sandbox. Administrators put policy.json in this unmanaged extension's
+# folder instead, /var/lib/flatpak/extension/io.github.RandyNorthrup.ost.Policy/
+# x86_64/1/policy.json (as Firefox's and Chromium's Flatpaks take their
+# policies); Flatpak mounts it read-only at /app/etc/ost, where OST reads it.
+add-extensions:
+  io.github.RandyNorthrup.ost.Policy:
+    directory: etc/ost
+    version: '1'
+    no-autodownload: true
 cleanup-commands:
   - /app/cleanup-BaseApp.sh
 modules:

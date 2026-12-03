@@ -7,6 +7,25 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Added
+
+- Admin policy: administrators can lock settings and turn features off for
+  every user of a machine with `/etc/ost/policy.json` (the Flatpak reads it
+  from its policy extension): the update check, Better Together, Teams
+  Rooms proximity, apps by ID, Copilot and AI features, optional connected
+  experiences, the log level, Extended diagnostics, feedback and diagnostic
+  data, where files and links open, the download folder, auto-start,
+  cameras and microphones by name, and which accounts may sign in
+  (personal accounts, tenants). Locked settings show "Managed by your
+  organization" with a lock; `ost-desktop --print-policy` shows the policy
+  in force. See docs/security/hardening.md, "Admin policy" (TASK-0501).
+
+### Security
+
+- Meetings: a participant could hide from OST's People pane and stage by
+  marking their own endpoint hidden. Only bots can be hidden now, as in
+  Teams (TASK-0501).
+
 ## [0.4.2] - 2026-12-02
 
 ### Security

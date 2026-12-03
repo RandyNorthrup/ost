@@ -69,10 +69,26 @@ unsafe extern "C" {
 ///
 /// # Safety
 /// `text` points to `len` readable bytes (src/native.cpp's handler).
+/// `kind` is Qt's QtMsgType (0 debug, 1 warning, 2 critical, 3 fatal,
+/// 4 info).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ost_qt_message(text: *const core::ffi::c_char, len: usize) {
+pub unsafe extern "C" fn ost_qt_message(kind: i32, text: *const core::ffi::c_char, len: usize) {
     use std::io::Write;
     if text.is_null() {
+        return;
+    }
+    // The organization's policy's maxLogLevel covers Qt's and QML's
+    // messages too.
+    let level = match kind {
+        0 => tracing::Level::DEBUG,
+        4 => tracing::Level::INFO,
+        1 => tracing::Level::WARN,
+        _ => tracing::Level::ERROR,
+    };
+    if teams_cli::policy::current()
+        .log_ceiling()
+        .is_some_and(|ceiling| level > ceiling)
+    {
         return;
     }
     // SAFETY: the caller hands a QByteArray's data and size, alive for
@@ -239,6 +255,8 @@ Options:
   -h, --help       Show this help and exit
   -V, --version    Show the version and exit
       --room       Run as a Teams Rooms device (also OST_ROOM=1)
+      --print-policy  Show the organization's policy in force
+                   (/etc/ost/policy.json) and exit
 
 Environment:
   OST_PROFILE=<name>   Use another signed-in account's profile, side by side
@@ -276,7 +294,7 @@ fn release_argument_error(args: &[String]) -> Option<String> {
     while i < args.len() {
         let a = args[i].as_str();
         match a {
-            "-h" | "--help" | "-V" | "--version" | "--room" => {}
+            "-h" | "--help" | "-V" | "--version" | "--room" | "--print-policy" => {}
             _ if teams_link::parse(a).is_some() && links == 0 => links += 1,
             _ => match QT_OPTIONS.iter().find(|(o, _)| *o == a) {
                 Some((_, true)) if i + 1 < args.len() => i += 1,
@@ -343,6 +361,12 @@ fn print_and_exit_for(arg: Option<&str>) -> bool {
     match arg {
         Some("-V" | "--version") => println!("ost-desktop {}", env!("CARGO_PKG_VERSION")),
         Some("-h" | "--help") => print!("{USAGE}"),
+        Some("--print-policy") => {
+            print!(
+                "{}",
+                teams_cli::policy::print_text(teams_cli::policy::loaded())
+            )
+        }
         _ => return false,
     }
     true
@@ -537,7 +561,10 @@ fn main() {
                 .with_writer(Masked(std::sync::Mutex::new(f)))
                 .with_filter(EnvFilter::new("info"))
         });
+        // The organization's policy may cap how much is logged
+        // (maxLogLevel), on stderr and in the file alike.
         tracing_subscriber::registry()
+            .with(teams_cli::policy::current().log_ceiling())
             .with(stderr)
             .with(to_file)
             .init();
@@ -545,6 +572,8 @@ fn main() {
     for what in ignored_env {
         tracing::warn!("ignored {what} (test-harness builds only)");
     }
+    teams_cli::policy::log_in_force();
+    backend::apply_policy_at_start();
 
     // Qt's and QML's messages lose credentials as OST's logs do.
     // SAFETY: a plain Qt call, made once, before Qt starts.
@@ -749,6 +778,7 @@ mod tests {
             &[][..],
             &["--room"],
             &["--help"],
+            &["--print-policy"],
             &["-V"],
             &["-platform", "xcb"],
             &["-session", "1234_5678", "-reverse"],

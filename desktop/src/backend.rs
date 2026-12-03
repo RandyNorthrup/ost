@@ -2940,6 +2940,11 @@ pub mod qobject {
         /// A saved app setting ("" when unset).
         #[qinvokable]
         fn setting(self: Pin<&mut Backend>, name: &QString) -> QString;
+        /// What the organization's policy manages (teams_cli::policy
+        /// ui_json): {managed, locked: {setting: value}, account: [...],
+        /// updateCheck, betterTogether, teamsRooms, copilot, ...}.
+        #[qinvokable]
+        fn managed_policy_json(self: &Backend) -> QString;
         /// Your tenant's id (web apps Teams embeds are told it).
         #[qinvokable]
         fn tenant_id(self: &Backend) -> QString;
@@ -5042,6 +5047,10 @@ async fn apply_interpreter_listening() {
 /// licence, or the meeting has it on for everyone (with the policy
 /// "Enabled" or unset).
 async fn interpreter_available(for_all: bool) -> bool {
+    // (An AI feature: off with Copilot by the organization's policy.)
+    if !teams_cli::policy::current().copilot_allowed() {
+        return false;
+    }
     let ecs = |k: &str, d: bool| {
         api::ecs::setting("calling", k)
             .and_then(|v| v.as_bool())
@@ -7065,6 +7074,9 @@ async fn consult_ended(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Ca
 /// The knowledge agent's setup for this account, read once per session
 /// (your OneDrive's library doesn't change while it runs).
 async fn odsp_ka_setup(client: &TeamsClient) -> serde_json::Value {
+    if !teams_cli::policy::current().copilot_allowed() {
+        return json!({ "available": false });
+    }
     static CACHE: std::sync::Mutex<Option<(String, serde_json::Value)>> =
         std::sync::Mutex::new(None);
     let who = client.object_id().unwrap_or_default();
@@ -8024,6 +8036,20 @@ fn graphics_data_uri(path: &std::path::Path, sticker: bool) -> anyhow::Result<(S
 /// Where downloads go: Settings ▸ Files and links' location, else
 /// $XDG_DOWNLOAD_DIR, else ~/Downloads.
 fn download_dir() -> Option<std::path::PathBuf> {
+    // The folder the organization's policy sets, made when it's missing;
+    // never another one (no download when it can't be made).
+    if setting_locked("downloadDir") {
+        let dir = load_settings()
+            .get("downloadDir")
+            .and_then(|d| d.as_str().map(std::path::PathBuf::from))?;
+        if !dir.is_dir()
+            && let Err(e) = std::fs::create_dir_all(&dir)
+        {
+            tracing::warn!("the download folder the policy sets: {e}");
+            return None;
+        }
+        return Some(dir);
+    }
     if let Some(dir) = load_settings()
         .get("downloadDir")
         .and_then(|d| d.as_str())
@@ -9829,6 +9855,13 @@ fn delegation_change(cur: &serde_json::Value, v: &serde_json::Value) -> serde_js
 }
 
 pub fn compose_copilot_state(license: Option<&serde_json::Value>) -> serde_json::Value {
+    // Copilot turned off by the organization's policy: none of it shows
+    // (each flag below is off).
+    if !teams_cli::policy::current().copilot_allowed() {
+        return serde_json::json!({ "allowed": false, "proofread": false, "meeting": false, "rename": false,
+            "licensed": false, "deleteHistory": false, "search": false, "chatList": false,
+            "settingsToggle": false, "chat": false, "channel": false, "managed": true });
+    }
     let on = |ns: &str, key: &str, dflt: bool| {
         api::ecs::setting(ns, key)
             .and_then(|v| v.as_bool())
@@ -10317,7 +10350,9 @@ static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mu
 /// the list can show with the first frames. `refresh` takes the result.
 /// Only with stored credentials (a sign-in loads it afterwards anyway).
 pub fn prefetch_overview() {
-    if !teams_cli::auth::has_credentials() {
+    // (Not for an account the organization's policy refuses: refresh signs
+    // it out before anything is read.)
+    if !teams_cli::auth::has_credentials() || account_policy_refusal().is_some() {
         return;
     }
     let load = runtime().spawn(load_overview());
@@ -13571,12 +13606,245 @@ fn settings_stamp(path: &std::path::Path) -> SettingsStamp {
 }
 
 /// Run `f` on the settings (desktop.json), read again only if the file
-/// changed since it was last read or written.
+/// changed since it was last read or written; a setting the organization's
+/// policy locks reads as the policy sets it, whatever the file says.
 fn with_settings<R>(f: impl FnOnce(&serde_json::Map<String, serde_json::Value>) -> R) -> R {
+    let locked = policy_locked_settings();
+    let f = move |m: &serde_json::Map<String, serde_json::Value>| {
+        if locked.is_empty() {
+            f(m)
+        } else {
+            f(&with_policy(m, locked))
+        }
+    };
     match settings_path() {
         Some(path) => settings_at(path, f),
         None => f(&Default::default()),
     }
+}
+
+/// The settings the organization's policy locks, with their values
+/// (teams_cli::policy; read once at start).
+pub(crate) fn policy_locked_settings() -> &'static serde_json::Map<String, serde_json::Value> {
+    static LOCKED: OnceLock<serde_json::Map<String, serde_json::Value>> = OnceLock::new();
+    LOCKED.get_or_init(|| teams_cli::policy::current().locked_settings())
+}
+
+/// `settings` with the policy's `locked` values over the user's.
+fn with_policy(
+    settings: &serde_json::Map<String, serde_json::Value>,
+    locked: &serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut m = settings.clone();
+    for (k, v) in locked {
+        m.insert(k.clone(), v.clone());
+    }
+    m
+}
+
+/// Whether a change to the account setting `name` (Settings' `setProp`:
+/// the whole value, or a nested patch of it) touches one the
+/// organization's policy locks.
+fn account_setting_locked(
+    locked: &[(&str, &str, serde_json::Value)],
+    name: &str,
+    value: &serde_json::Value,
+) -> bool {
+    locked.iter().any(|(n, path, _)| {
+        *n == name
+            && (path.is_empty()
+                || value
+                    .pointer(&format!("/{}", path.replace('.', "/")))
+                    .is_some())
+    })
+}
+
+/// The synced account settings (`props`) with the values the policy locks
+/// them to.
+fn with_policy_account_settings(
+    props: &mut serde_json::Value,
+    locked: &[(&str, &str, serde_json::Value)],
+) {
+    for (name, path, value) in locked {
+        if path.is_empty() {
+            props[*name] = value.clone();
+            continue;
+        }
+        let mut at = &mut props[*name];
+        for k in path.split('.') {
+            if !at.is_object() {
+                *at = json!({});
+            }
+            at = &mut at[k];
+        }
+        *at = value.clone();
+    }
+}
+
+/// Whether the organization's policy lets the app `app` use its host: apps
+/// on its lists by ID, Teams' core apps (definition `isCoreApp`, asked once
+/// per app and only when the lists would refuse it) whatever the lists say.
+async fn app_host_allowed(app: &str) -> bool {
+    let policy = teams_cli::policy::current();
+    if app.is_empty() || policy.app_allowed(app, false) {
+        return true;
+    }
+    if !policy.app_allowed(app, true) {
+        return false;
+    }
+    let id = app.to_lowercase();
+    if let Some(core) = CORE_APPS.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        return *core;
+    }
+    let Ok(client) = TeamsClient::new().await else {
+        return false;
+    };
+    let core = api::app_details::definitions(&client, std::slice::from_ref(&id))
+        .await
+        .ok()
+        .and_then(|defs| {
+            defs.iter()
+                .find(|d| {
+                    d["id"]
+                        .as_str()
+                        .is_some_and(|i| i.eq_ignore_ascii_case(&id))
+                })
+                .and_then(|d| d["isCoreApp"].as_bool())
+        })
+        .unwrap_or(false);
+    CORE_APPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, core);
+    core
+}
+
+/// Which apps are Teams' core apps, as their definitions said
+/// (`app_host_allowed` asks).
+static CORE_APPS: std::sync::Mutex<std::collections::BTreeMap<String, bool>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Whether `app` is known to be one of Teams' core apps.
+fn known_core_app(app: &str) -> bool {
+    CORE_APPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&app.to_lowercase())
+        .copied()
+        .unwrap_or(false)
+}
+
+/// Whether the organization's policy leaves an embedded app's device
+/// permission `kind` to its saved setting: not for an app it blocks, and
+/// no camera or microphone ("media") while it limits cameras or
+/// microphones by name, since Chromium's own capture can't be held to
+/// those names.
+fn web_permission_allowed_by_policy(app: &str, kind: &str) -> bool {
+    let policy = teams_cli::policy::current();
+    let app_ok =
+        policy.app_allowed(app, false) || (policy.app_allowed(app, true) && known_core_app(app));
+    let devices_limited = policy.allowed_cameras.is_some() || policy.allowed_microphones.is_some();
+    app_ok && (kind != "media" || !devices_limited)
+}
+
+/// A draft's compose HTML and its pictures with each GIF shown as the
+/// editor's stand-in (no network) while the organization's policy turns
+/// optional connected experiences off; the GIF's `url`, what's sent,
+/// stays.
+fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_json::Value>) {
+    let (mut html, mut media) = (html.to_string(), media.to_vec());
+    if teams_cli::policy::current().connected_experiences_allowed() {
+        // A draft saved while they were off keeps the stand-ins: its GIFs
+        // come back from their kept `url` once they're allowed again.
+        for m in media.iter_mut() {
+            let (Some(src), Some(url)) = (m["src"].as_str(), m["url"].as_str()) else {
+                continue;
+            };
+            if src.starts_with(api::messages::BLOCKED_GIF_SRC) && url.starts_with("https://") {
+                let (src, url) = (src.to_string(), url.to_string());
+                html = with_img_src(&html, &src, &url.replace('&', "&amp;"));
+                m["src"] = json!(url);
+            }
+        }
+        return (html, media);
+    }
+    for (i, m) in media.iter_mut().enumerate() {
+        let Some(src) = m["src"].as_str().map(str::to_string) else {
+            continue;
+        };
+        if m["kind"].as_str() != Some("gif") || !src.starts_with("https://") {
+            continue;
+        }
+        let stand_in = format!("{}{i}", api::messages::BLOCKED_GIF_SRC);
+        html = with_img_src(&html, &src, &stand_in);
+        html = with_img_src(&html, &src.replace('&', "&amp;"), &stand_in);
+        m["src"] = json!(stand_in);
+    }
+    (html, media)
+}
+
+/// `html` with `from` replaced by `to` only as an `<img>`'s `src` value
+/// (the same text elsewhere, a link or the message's words, stays).
+fn with_img_src(html: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<img") {
+        let end = rest[i..].find('>').map_or(rest.len(), |e| i + e + 1);
+        out.push_str(&rest[..i]);
+        let tag = &rest[i..end];
+        out.push_str(
+            &tag.replace(&format!("src=\"{from}\""), &format!("src=\"{to}\""))
+                .replace(&format!("src='{from}'"), &format!("src='{to}'")),
+        );
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A conversation's tabs without the app tabs whose app the organization's
+/// policy blocks (Posts, Files, Pages and websites aren't apps).
+fn allowed_tabs(mut tabs: Vec<api::tabs::Tab>) -> Vec<api::tabs::Tab> {
+    let policy = teams_cli::policy::current();
+    tabs.retain(|t| t.kind != api::tabs::Kind::Extension || policy.app_allowed(&t.app_id, false));
+    tabs
+}
+
+/// Why the organization's policy refuses the signed-in account (None: it
+/// may be used, or nobody is signed in).
+fn account_policy_refusal() -> Option<String> {
+    let config = teams_cli::config::Config::load().ok()?;
+    let me = config.identity()?;
+    policy_refusal(
+        teams_cli::policy::current(),
+        me.is_personal(),
+        config.tenant_id().as_deref(),
+    )
+}
+
+/// Why the organization's policy refuses an account (`personal`, or a
+/// work account of `tenant`), as the sign-in screen says it; None when it
+/// may sign in.
+fn policy_refusal(
+    policy: &teams_cli::policy::Policy,
+    personal: bool,
+    tenant: Option<&str>,
+) -> Option<String> {
+    use teams_cli::policy::AccountRefusal;
+    match policy.account_allowed(personal, tenant) {
+        Ok(()) => None,
+        Err(AccountRefusal::Personal) => Some(tr(
+            "Your organization doesn't allow personal accounts in this app. Sign in with your work or school account.",
+        )),
+        Err(AccountRefusal::Tenant) => Some(tr(
+            "Your organization doesn't allow this account in this app. Sign in with an account from your organization.",
+        )),
+    }
+}
+
+/// Whether the organization's policy locks the setting `name`.
+pub(crate) fn setting_locked(name: &str) -> bool {
+    policy_locked_settings().contains_key(name)
 }
 
 /// `with_settings` on the settings file at `path`.
@@ -13625,12 +13893,26 @@ fn update_settings_at(
     path: std::path::PathBuf,
     f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
 ) -> anyhow::Result<()> {
+    update_settings_with(path, policy_locked_settings(), f)
+}
+
+/// `update_settings_at`, refusing (writing nothing) a change to any of the
+/// `locked` settings: the organization's policy decides those.
+fn update_settings_with(
+    path: std::path::PathBuf,
+    locked: &serde_json::Map<String, serde_json::Value>,
+    f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+) -> anyhow::Result<()> {
     let _turn = SETTINGS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = path.parent().expect("settings file has a directory");
     teams_cli::private_fs::create_private_dir(dir)?;
     let _other_processes = teams_cli::private_fs::FileLock::exclusive(&path);
     let mut map = settings_at(path.clone(), |m| m.clone());
+    let before = map.clone();
     f(&mut map);
+    if let Some(k) = locked.keys().find(|k| map.get(*k) != before.get(*k)) {
+        anyhow::bail!("the setting {k} is managed by your organization");
+    }
     teams_cli::private_fs::write_private(&path, serde_json::to_string_pretty(&map)?.as_bytes())?;
     // (Written through: the next read needs no file read.)
     let at = settings_stamp(&path);
@@ -13919,6 +14201,16 @@ fn speaker_spatial_capable() -> bool {
         if e.channels == 0 { 2 } else { e.channels },
         &e.bus,
     )
+}
+
+/// What the organization's policy sets on this device at each start:
+/// auto-start as it says (the autostart entry written or removed).
+pub(crate) fn apply_policy_at_start() {
+    if let Some(on) = teams_cli::policy::current().auto_start
+        && let Err(e) = set_autostart(on)
+    {
+        tracing::warn!("auto-start as the policy sets it: {}", short_error(&e));
+    }
 }
 
 /// Start OST when you sign in to the desktop (an XDG autostart entry).
@@ -14664,6 +14956,9 @@ impl qobject::Backend {
                         if !silent && this.as_mut().refuse_second_personal() {
                             return;
                         }
+                        if this.as_mut().refuse_by_policy() {
+                            return;
+                        }
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
                         // is done again should it fail on the old tokens).
@@ -14688,6 +14983,25 @@ impl qobject::Backend {
                 }
             });
         });
+        true
+    }
+
+    /// An account the organization's policy doesn't allow (a personal one
+    /// where only work accounts may sign in, or a tenant not on its list)
+    /// is signed out before anything is read with it: its tokens go, and
+    /// the sign-in screen says why. True when refused.
+    fn refuse_by_policy(mut self: Pin<&mut Self>) -> bool {
+        let Some(why) = account_policy_refusal() else {
+            return false;
+        };
+        tracing::info!("sign-in refused by the organization's policy");
+        if let Err(e) = teams_cli::auth::sign_out() {
+            tracing::warn!("couldn't drop the refused sign-in: {}", short_error(&e));
+        }
+        self.as_mut().set_busy(false);
+        self.as_mut().set_has_credentials(false);
+        self.as_mut().set_signed_in(false);
+        self.as_mut().set_status_text(QString::from(why.as_str()));
         true
     }
 
@@ -15167,8 +15481,15 @@ impl qobject::Backend {
         let mut events = teams_cli::event_hub::subscribe();
         // Better Together: subscribed before the socket connects, so no
         // phone's command is missed.
-        crate::better_together::start(self.qt_thread());
-        crate::room_remote::start(self.qt_thread());
+        // (Unless the organization's policy turns them off: then they
+        // don't listen at all.)
+        let policy = teams_cli::policy::current();
+        if policy.better_together_allowed() {
+            crate::better_together::start(self.qt_thread());
+        }
+        if policy.teams_rooms_allowed() {
+            crate::room_remote::start(self.qt_thread());
+        }
         self.as_mut().load_recent_reactions();
         // The outbox: redraw the open chat whenever a send changes state, and
         // replay queued sends at startup and every 10 minutes (Teams'
@@ -16149,6 +16470,9 @@ impl qobject::Backend {
     }
 
     pub fn meeting_copilot_launch(self: Pin<&mut Self>, theme: &QString) {
+        if !teams_cli::policy::current().copilot_allowed() {
+            return;
+        }
         let theme = theme.to_string();
         let subject = self.rust().call_peer.to_string();
         let link = outgoing::MeetingLink::parse(&self.rust().last_join.0.to_string());
@@ -16501,6 +16825,12 @@ impl qobject::Backend {
         static CACHE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
         static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static FAILED: AppLoadBackoff = AppLoadBackoff::new();
+        // The filters are an app (Custom Filters): none, and its page never
+        // loads (nor gets camera frames), while the organization's policy
+        // blocks it, saved filter choices included.
+        if !teams_cli::policy::current().app_allowed(crate::video_effects::FILTERS_APP, false) {
+            return QString::from("{}");
+        }
         if let Some(json) = CACHE.lock().unwrap().clone() {
             return QString::from(json.as_str());
         }
@@ -16550,8 +16880,11 @@ impl qobject::Backend {
         static CACHE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
         static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static FAILED: AppLoadBackoff = AppLoadBackoff::new();
-        // Avatars aren't on any plan of Teams for personal use.
-        if teams_cli::calling::consumer::is_personal() {
+        // Avatars aren't on any plan of Teams for personal use; nor are
+        // they there while the organization's policy blocks the app.
+        if teams_cli::calling::consumer::is_personal()
+            || !teams_cli::policy::current().app_allowed(crate::avatars::AVATARS_APP, false)
+        {
             return QString::from("{}");
         }
         if let Some(json) = CACHE.lock().unwrap().clone() {
@@ -17000,7 +17333,11 @@ impl qobject::Backend {
         // A messageBack (a plain Action.Submit, msteams messageBack, or a
         // hero card's button): its displayText goes to the chat first, as
         // Teams' BotMessageBack (a Text message not fanned out to bots).
-        let message_back = api::bot_invoke::message_back(&action, &inputs);
+        // (Not for an app the organization's policy blocks: the invoke
+        // below is refused too.)
+        let blocked = !target.app_id.is_empty()
+            && !teams_cli::policy::current().app_allowed(&target.app_id, false);
+        let message_back = api::bot_invoke::message_back(&action, &inputs).filter(|_| !blocked);
         if let Some(text) = message_back.as_ref().and_then(|m| m.display_text.clone()) {
             let chat = target.thread_id.clone();
             let mut o = self.outgoing(
@@ -24153,6 +24490,11 @@ impl qobject::Backend {
     }
 
     pub fn refresh(mut self: Pin<&mut Self>) {
+        // (Also at start: an account signed in before the policy came is
+        // refused now, before anything is read.)
+        if self.as_mut().refuse_by_policy() {
+            return;
+        }
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         let qt = self.qt_thread();
@@ -24649,6 +24991,11 @@ impl qobject::Backend {
     }
 
     pub fn feedback_issue_url(self: Pin<&mut Self>, report_json: &QString) -> QString {
+        // Feedback turned off by the organization's policy: no report is
+        // written and no form opens.
+        if !teams_cli::policy::current().feedback_allowed() {
+            return QString::default();
+        }
         let text = report_json.to_string();
         let mut report: teams_cli::feedback::Report =
             serde_json::from_str(&text).unwrap_or_default();
@@ -24749,6 +25096,10 @@ impl qobject::Backend {
     }
 
     pub fn smart_reply_feedback_url(&self, json: &QString) -> QString {
+        // Feedback turned off by the organization's policy: no report.
+        if !teams_cli::policy::current().feedback_allowed() {
+            return QString::default();
+        }
         let v: serde_json::Value = serde_json::from_str(&json.to_string()).unwrap_or_default();
         let list = |k: &str| -> Vec<String> {
             v[k].as_array()
@@ -24885,6 +25236,9 @@ impl qobject::Backend {
 
     pub fn call_quality_survey(mut self: Pin<&mut Self>, kind: &QString, video: bool) -> QString {
         use teams_cli::calling::quality_survey as cqf;
+        if !teams_cli::policy::current().feedback_allowed() {
+            return QString::default();
+        }
         let kind = cqf::CallKind::parse(&kind.to_string());
         let (opted_in, always) = self.cqf_opt_in();
         let rand = |n: usize| (uuid::Uuid::new_v4().as_u128() % n.max(1) as u128) as usize;
@@ -27245,6 +27599,9 @@ impl qobject::Backend {
         request: &QString,
         rewrite_json: &QString,
     ) {
+        if !teams_cli::policy::current().copilot_allowed() {
+            return;
+        }
         let request = request.to_string();
         let mut r: api::compose_copilot::Rewrite =
             serde_json::from_str(&rewrite_json.to_string()).unwrap_or_default();
@@ -29131,9 +29488,13 @@ impl qobject::Backend {
             .drafts_mut()
             .get(&id)
             .map(|d| {
+                // (A GIF in a draft isn't loaded from Giphy while the
+                // organization's policy turns connected experiences off.)
+                let (html, media) = without_giphy(&d.html, &d.media);
+                let (edit_html, edit_media) = without_giphy(&d.edit_html, &d.edit_media);
                 json!({
-                    "text": d.text, "html": d.html, "media": d.media,
-                    "editHtml": d.edit_html, "editMedia": d.edit_media,
+                    "text": d.text, "html": html, "media": media,
+                    "editHtml": edit_html, "editMedia": edit_media,
                     "conflict": d.conflict.as_ref().map(|c| json!({
                         "text": c.text, "editHtml": c.edit_html, "editMedia": c.edit_media, "time": c.time,
                     })),
@@ -29680,6 +30041,10 @@ impl qobject::Backend {
         )
     }
 
+    pub fn managed_policy_json(&self) -> QString {
+        QString::from(teams_cli::policy::current().ui_json().to_string().as_str())
+    }
+
     pub fn setting(self: Pin<&mut Self>, name: &QString) -> QString {
         let value = with_settings(|m| {
             m.get(&name.to_string())
@@ -29695,6 +30060,10 @@ impl qobject::Backend {
     pub fn set_setting(mut self: Pin<&mut Self>, name: &QString, value: &QString) {
         let name = name.to_string();
         let value = value.to_string();
+        if setting_locked(&name) {
+            tracing::info!(setting = name, "not changed: managed by your organization");
+            return;
+        }
         if let Err(e) = update_settings(|map| {
             map.insert(name.clone(), serde_json::Value::String(value.clone()));
         }) {
@@ -30003,6 +30372,9 @@ impl qobject::Backend {
 
     pub fn app_permission(mut self: Pin<&mut Self>, app_id: &QString, kind: &QString) -> bool {
         let (app, kind) = (app_id.to_string().to_lowercase(), kind.to_string());
+        if !web_permission_allowed_by_policy(&app, &kind) {
+            return false;
+        }
         let saved = self.as_mut().saved_app_permissions();
         saved
             .pointer(&format!("/{app}/{kind}"))
@@ -30018,7 +30390,10 @@ impl qobject::Backend {
     ) -> QString {
         let app = app_id.to_string();
         let k = kind.to_string();
-        if app.is_empty() || !["media", "geolocation", "notifications"].contains(&k.as_str()) {
+        if app.is_empty()
+            || !["media", "geolocation", "notifications"].contains(&k.as_str())
+            || !web_permission_allowed_by_policy(&app, &k)
+        {
             return QString::from("deny");
         }
         let decide = |facts: &api::app_host::AppFacts| {
@@ -30169,6 +30544,9 @@ impl qobject::Backend {
                             let target = p.get("target").and_then(|t| t.as_i64()).unwrap_or(0);
                             api::app_bar::change(&c, &s("app"), &s("op"), target).await?
                         };
+                        // Apps the organization's policy blocks aren't shown.
+                        let policy = teams_cli::policy::current();
+                        apps.retain(|a| policy.app_allowed(&a.id, a.core));
                         // The app CDN sends icons as application/octet-stream,
                         // which Qt's image loader won't decode: the bar's and
                         // the flyout's icons come from the private image cache.
@@ -30297,7 +30675,8 @@ impl qobject::Backend {
             let _ = qt.queue(move |mut this| {
                 let text = match result {
                     Ok(tabs) => {
-                        json!({ "channel": channel, "kind": "channel", "tabs": tabs }).to_string()
+                        json!({ "channel": channel, "kind": "channel", "tabs": allowed_tabs(tabs) })
+                            .to_string()
                     }
                     Err(e) => {
                         json!({ "channel": channel, "kind": "channel", "error": short_error(&e) })
@@ -30431,6 +30810,20 @@ impl qobject::Backend {
             api::tab_add::meeting_post(&home).map_or_else(|| home.clone(), |(c, _)| c.to_string());
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // An app the organization's policy blocks gets nothing from its
+            // host (no context, no tokens, no personal tab): it doesn't run.
+            // Teams' own core apps (Calendar's forms…) aren't governed by
+            // the app lists.
+            if !app_host_allowed(&app).await {
+                tracing::info!(app, "app blocked by your organization");
+                let answer = json!({ "error": tr("This app is blocked by your organization."), "blocked": true })
+                    .to_string();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .app_host_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
+                });
+                return;
+            }
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
             let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
             let answer = match kind.as_str() {
@@ -30559,6 +30952,12 @@ impl qobject::Backend {
                 // (review H-08.e). Never logged.
                 "odspToken" => {
                     let r = async {
+                        // (Only OneDrive's Copilot pane asks: off with
+                        // Copilot by the organization's policy.)
+                        anyhow::ensure!(
+                            teams_cli::policy::current().copilot_allowed(),
+                            tr("Copilot is turned off by your organization.")
+                        );
                         let c = TeamsClient::new().await?;
                         let hosts = api::app_host::tenant_sharepoint_hosts(&api::app_host::sharepoint_host(&c).await);
                         let resource = api::app_host::odsp_token_resource(&s("type"), &s("resource"), &hosts)?;
@@ -31340,6 +31739,11 @@ impl qobject::Backend {
     ) {
         let app = app_id.to_string();
         let conv = conversation_id.to_string();
+        if !teams_cli::policy::current().app_allowed(&app, false) {
+            self.as_mut()
+                .toast(&tr("This app is blocked by your organization."), "error");
+            return;
+        }
         // A channel's app goes to its team: Teams names the team by its
         // thread id (the teams list has it).
         let team_thread = if channel {
@@ -32656,7 +33060,7 @@ impl qobject::Backend {
             let result = async { api::tab_add::chat_tabs(&TeamsClient::new().await?, &chat).await }.await;
             let _ = qt.queue(move |mut this| {
                 let text = match result {
-                    Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": tabs }).to_string(),
+                    Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string(),
                     Err(e) => json!({ "channel": chat, "kind": "chat", "tabs": [], "error": short_error(&e) }).to_string(),
                 };
                 this.as_mut().set_channel_tabs_json(QString::from(text.as_str()));
@@ -32767,6 +33171,10 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
+                anyhow::ensure!(
+                    teams_cli::policy::current().app_allowed(&app, false),
+                    tr("This app is blocked by your organization.")
+                );
                 let client = TeamsClient::new().await?;
                 api::tab_add::add_app_tab(
                     &client,
@@ -33399,7 +33807,15 @@ impl qobject::Backend {
                             retry_throttled(|| api::store_content::mention_bots(&client, &thread)).await?
                         };
                         let mut out = Vec::new();
-                        for mut b in bots {
+                        // Bots whose app the organization's policy blocks,
+                        // and Copilot's chat agents while it turns Copilot
+                        // off, aren't offered.
+                        let policy = teams_cli::policy::current();
+                        let copilot_agents = api::store_content::chat_agent_copilot_ids();
+                        let is_copilot = |b: &api::store_content::MentionBot| {
+                            copilot_agents.iter().any(|c| c.eq_ignore_ascii_case(&b.app_id) || c.eq_ignore_ascii_case(&b.bot_id))
+                        };
+                        for mut b in bots.into_iter().filter(|b| policy.app_allowed(&b.app_id, false) && (policy.copilot_allowed() || !is_copilot(b))) {
                             if b.icon.starts_with("https://")
                                 && let Ok(path) = public_image_file(&client, &b.icon).await
                             {
@@ -33863,6 +34279,12 @@ impl qobject::Backend {
                     // Copilot pane takes it (updateDataSources), and where
                     // its chat page is (your OneDrive's site).
                     "odspChatSource" => {
+                        // OneDrive's Copilot pane: not while the
+                        // organization's policy turns Copilot off.
+                        anyhow::ensure!(
+                            teams_cli::policy::current().copilot_allowed(),
+                            tr("Copilot is turned off by your organization.")
+                        );
                         let site = api::app_host::sharepoint_host(&client).await;
                         let my_site = site.strip_suffix(".sharepoint.com").map(|t| format!("{t}-my.sharepoint.com")).unwrap_or_default();
                         // (No item: the folder header's Copilot ▸ Ask a
@@ -36913,6 +37335,9 @@ impl qobject::Backend {
     }
 
     pub fn room_remote_open(&self, room_mri: &QString, room_name: &QString) {
+        if !teams_cli::policy::current().teams_rooms_allowed() {
+            return;
+        }
         crate::room_remote::open(
             room_mri.to_string(),
             room_name.to_string(),
@@ -36929,6 +37354,13 @@ impl qobject::Backend {
     }
 
     pub fn nearby_rooms(&self, scan: bool) -> QString {
+        // Teams Rooms proximity turned off by the organization's policy: no
+        // Bluetooth scan, no lookups.
+        if !teams_cli::policy::current().teams_rooms_allowed() {
+            return QString::from(
+                r#"{"supported":false,"radioOn":false,"rooms":[],"managed":true}"#,
+            );
+        }
         crate::room_ble::set_scanning(scan);
         let (state, beacons) = crate::room_ble::snapshot();
         let names = room_names();
@@ -37668,6 +38100,12 @@ impl qobject::Backend {
     }
 
     pub fn fetch_link_preview(self: Pin<&mut Self>, url: &QString, chat_id: &QString) {
+        // Link previews are an optional connected experience: none while
+        // the organization's policy turns them off (no app, no preview
+        // service asked).
+        if !teams_cli::policy::current().connected_experiences_allowed() {
+            return;
+        }
         let url = url.to_string();
         let chat = chat_id.to_string();
         let qt = self.qt_thread();
@@ -37752,7 +38190,8 @@ impl qobject::Backend {
             let policy = api::custom_emoji::messaging_policy(&client)
                 .await
                 .unwrap_or_default();
-            let blocked = api::custom_emoji::find_bool(&policy, "allowUrlPreviews") == Some(false);
+            let blocked = api::custom_emoji::find_bool(&policy, "allowUrlPreviews") == Some(false)
+                || !teams_cli::policy::current().connected_experiences_allowed();
             let _ = qt.queue(move |mut this| this.as_mut().set_url_previews_blocked(blocked));
         });
     }
@@ -38061,6 +38500,14 @@ impl qobject::Backend {
     }
 
     pub fn check_for_updates(mut self: Pin<&mut Self>) {
+        // Turned off by the organization's policy: About says so, and
+        // nothing is asked (not GitHub, not the update policy).
+        if !teams_cli::policy::current().update_check_allowed() {
+            self.as_mut().set_update_json(QString::from(
+                json!({ "state": "managed" }).to_string().as_str(),
+            ));
+            return;
+        }
         let checked: i64 = load_settings()
             .get("updateCheckedAt")
             .and_then(|v| v.as_str())
@@ -38081,7 +38528,7 @@ impl qobject::Backend {
                 Err(_) => false,
             };
             let preview = preview_allowed && load_settings().get("publicPreview").and_then(|v| v.as_str()) == Some("true");
-            let result = if preview { api::updates::latest_preview_release(&http).await } else { api::updates::latest_release(&http).await };
+            let result = api::updates::check(teams_cli::policy::current(), &http, preview).await.unwrap_or(Ok(None));
             let now = teams_cli::clock::now_ms();
             let v = match result {
                 Ok(release) => {
@@ -38525,7 +38972,12 @@ impl qobject::Backend {
             }
             .await;
             let _ = qt.queue(move |mut this| match result {
-                Ok(v) => this.as_mut().set_settings_json(QString::from(v.to_string().as_str())),
+                Ok(mut v) => {
+                    // Account settings the organization's policy locks show
+                    // as it sets them.
+                    with_policy_account_settings(&mut v["props"], &teams_cli::policy::current().locked_account_settings());
+                    this.as_mut().set_settings_json(QString::from(v.to_string().as_str()))
+                }
                 Err(e) => {
                     tracing::warn!("settings unavailable: {}", short_error(&e));
                     this.as_mut().set_settings_error(QString::from(short_error(&e).as_str()));
@@ -38544,6 +38996,16 @@ impl qobject::Backend {
         let raw_value = value_json.to_string();
         let value: serde_json::Value =
             serde_json::from_str(&raw_value).unwrap_or(serde_json::Value::Null);
+        if kind == "prop"
+            && account_setting_locked(
+                &teams_cli::policy::current().locked_account_settings(),
+                &name,
+                &value,
+            )
+        {
+            tracing::info!(setting = name, "not changed: managed by your organization");
+            return;
+        }
         // Shown at once; put back if the save fails.
         let before = self.rust().settings_json.to_string();
         let mut all: serde_json::Value =
@@ -39606,6 +40068,138 @@ mod window_scheduled_tests {
 #[cfg(test)]
 mod settings_cache_tests {
     use super::*;
+
+    /// Sign-in under the organization's policy: personal accounts and
+    /// other tenants are refused with the sign-in screen's reason.
+    #[test]
+    fn policy_refuses_personal_accounts_and_other_tenants() {
+        let ours = "8c2f1a7e-0000-4000-8000-000000000001";
+        let (policy, _, _) = teams_cli::policy::parse(&format!(
+            r#"{{"schemaVersion":1,"personalAccounts":false,"allowedTenants":["{ours}"]}}"#
+        ))
+        .unwrap();
+        assert!(
+            policy_refusal(&policy, true, None)
+                .unwrap()
+                .contains("personal accounts")
+        );
+        assert!(
+            policy_refusal(&policy, false, Some("11111111-0000-4000-8000-000000000000"))
+                .unwrap()
+                .contains("account from your organization")
+        );
+        assert_eq!(policy_refusal(&policy, false, Some(ours)), None);
+        // No policy: anyone signs in.
+        let none = teams_cli::policy::Policy::default();
+        assert_eq!(policy_refusal(&none, true, None), None);
+        assert_eq!(policy_refusal(&none, false, Some("x")), None);
+    }
+
+    #[test]
+    fn draft_gif_masking_touches_only_image_sources() {
+        let url = "https://media.giphy.com/media/x/giphy.gif?a=1&b=2";
+        let esc = url.replace('&', "&amp;");
+        let html =
+            format!(r#"<p>see {esc} <a href="{esc}">{esc}</a><img src="{esc}" width="10"></p>"#);
+        let masked = with_img_src(&html, &esc, "ost-blocked-gif:0");
+        assert!(masked.contains(r#"<img src="ost-blocked-gif:0" width="10">"#));
+        assert_eq!(masked.matches(esc.as_str()).count(), 3, "{masked}");
+        assert_eq!(with_img_src(&masked, "ost-blocked-gif:0", &esc), html);
+    }
+
+    #[test]
+    fn policy_locked_account_settings_show_locked_and_refuse_changes() {
+        let (policy, _, _) =
+            teams_cli::policy::parse(r#"{"connectedExperiences":false,"copilot":false}"#).unwrap();
+        let locked = policy.locked_account_settings();
+        let mut props = json!({"controllerConnectedServicesEnabled": "true",
+            "userPersonalSettings": {"messagingSettings": {"shouldShowMetaOSCopilotApp": true, "other": 1}}});
+        with_policy_account_settings(&mut props, &locked);
+        assert_eq!(props["controllerConnectedServicesEnabled"], "false");
+        assert_eq!(
+            props["userPersonalSettings"]["messagingSettings"]["shouldShowMetaOSCopilotApp"],
+            false
+        );
+        assert_eq!(
+            props["userPersonalSettings"]["messagingSettings"]["other"],
+            1
+        );
+        assert!(account_setting_locked(
+            &locked,
+            "controllerConnectedServicesEnabled",
+            &json!("true")
+        ));
+        assert!(account_setting_locked(
+            &locked,
+            "userPersonalSettings",
+            &json!({"messagingSettings": {"shouldShowMetaOSCopilotApp": true}})
+        ));
+        // Another part of the same account setting still changes.
+        assert!(!account_setting_locked(
+            &locked,
+            "userPersonalSettings",
+            &json!({"filesSettings": {"enableThumbnailPreview": false}})
+        ));
+        assert!(!account_setting_locked(
+            &[],
+            "controllerConnectedServicesEnabled",
+            &json!("true")
+        ));
+    }
+
+    /// The organization's policy (TASK-0501): its locked settings read as
+    /// it sets them over the user's, and a change to one is refused.
+    #[test]
+    fn policy_locked_settings_win_and_cant_be_written() {
+        let dir = std::env::temp_dir().join(format!(
+            "ost-settings-policy-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let path = dir.join("ost").join("desktop.json");
+        let (policy, _, _) = teams_cli::policy::parse(
+            r#"{"schemaVersion":1,"autoStart":false,"downloadFolder":"/srv/dl","updateCheck":false}"#,
+        )
+        .unwrap();
+        let locked = policy.locked_settings();
+        // The user's own choices, from before the policy.
+        update_settings_with(path.clone(), &Default::default(), |m| {
+            m.insert("autoStart".into(), json!("true"));
+            m.insert("theme".into(), json!("dark"));
+        })
+        .unwrap();
+        let read = settings_at(path.clone(), |m| with_policy(m, &locked));
+        assert_eq!(read.get("autoStart"), Some(&json!("false")));
+        assert_eq!(read.get("downloadDir"), Some(&json!("/srv/dl")));
+        assert_eq!(read.get("publicPreview"), Some(&json!("false")));
+        assert_eq!(read.get("theme"), Some(&json!("dark")));
+        // Changing a locked setting is refused, and nothing is written.
+        let err = update_settings_with(path.clone(), &locked, |m| {
+            m.insert("theme".into(), json!("light"));
+            m.insert("autoStart".into(), json!("false"));
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("managed by your organization"));
+        let err = update_settings_with(path.clone(), &locked, |m| {
+            m.insert("downloadDir".into(), json!("/tmp/elsewhere"));
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("managed by your organization"));
+        assert_eq!(
+            settings_at(path.clone(), |m| m.get("theme").cloned()),
+            Some(json!("dark"))
+        );
+        // Other settings still change.
+        update_settings_with(path.clone(), &locked, |m| {
+            m.insert("theme".into(), json!("light"));
+        })
+        .unwrap();
+        assert_eq!(
+            settings_at(path.clone(), |m| m.get("theme").cloned()),
+            Some(json!("light"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn settings_are_read_once_written_through_and_read_again_when_changed_elsewhere() {

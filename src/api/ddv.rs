@@ -95,7 +95,8 @@ fn save(s: &DdvState) {
 /// "Enable data viewing": on keeps the connection string; off ends it.
 pub fn set_enabled(on: bool) {
     let mut s = state();
-    s.enabled = on;
+    // (Not while the organization's policy turns diagnostic data off.)
+    s.enabled = on && crate::policy::current().feedback_allowed();
     s.state = "idle".into();
     s.connected_at = 0;
     save(&s);
@@ -145,6 +146,9 @@ pub fn parse_connection_string(s: &str) -> Result<String> {
 
 /// Teams' Connect: Connecting, then Connected or Couldn't connect.
 pub async fn connect(connection_string: &str) -> Result<DdvState> {
+    if !crate::policy::current().feedback_allowed() {
+        bail!("Diagnostic data is turned off by your organization");
+    }
     let mut s = state();
     s.connection_string = connection_string.trim().to_string();
     s.state = "connecting".into();
@@ -191,7 +195,7 @@ pub fn record(name: &str, data: serde_json::Value) {
         viewing = s.enabled && s.state == "connected",
         "diagnostic data"
     );
-    if s.enabled && s.state == "connected" {
+    if s.enabled && s.state == "connected" && crate::policy::current().feedback_allowed() {
         let name = name.to_string();
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
             rt.spawn(async move {

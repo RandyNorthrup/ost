@@ -705,6 +705,12 @@ pub async fn unfurl_with(
     let Some(app) = app_for(client, url).await? else {
         return Ok(None);
     };
+    // An app the organization's policy blocks isn't asked: the link gets
+    // the plain URL preview (or none), as with no app.
+    if !crate::policy::current().app_allowed(&app.app_id, false) {
+        tracing::info!("app link {}: blocked by your organization", app.name);
+        return Ok(None);
+    }
     if app.needs_install {
         tracing::info!("app link {}: not installed (Show Preview)", app.name);
         return Ok(Some(install_card(&app, url)));

@@ -577,14 +577,14 @@ Item {
                     required property var modelData
                     width: fbCmd.modelData.copilot ? fbCopilot.width : fbBar.width; height: 32
                     BarCommand { id: fbBar; visible: !fbCmd.modelData.copilot; label: fbCmd.modelData.label || ""; icon: fbCmd.modelData.icon || ""; tip: fbCmd.modelData.label || ""; onClicked: actions.actMany([root.hereItem], fbCmd.modelData.label) }
-                    CopilotCommand { id: fbCopilot; visible: !!fbCmd.modelData.copilot }
+                    CopilotCommand { id: fbCopilot; visible: !!fbCmd.modelData.copilot && root.copilotAllowed }
                 }
             }
         }
         // My files' own header (no folder picked): Copilot ▾ 206 from the
         // title, as OneDrive's command bar starts there.
         CopilotCommand {
-            visible: root.selection.length === 0 && root.view === "folder" && !root.hereItem && root.inMyFiles
+            visible: root.copilotAllowed && root.selection.length === 0 && root.view === "folder" && !root.hereItem && root.inMyFiles
             x: 210; y: 26
         }
         // Sort ▾, the view switch and Details at the title's right.
@@ -2259,6 +2259,9 @@ Item {
     // #616161 at 30 and a 12 px chevron at 78.8. Its menu (Fabric, 232
     // wide) has Ask a question (ChatSparkle), which opens the Copilot pane
     // for your files.
+    /// The organization's policy leaves Copilot on (TASK-0501): else no
+    /// Copilot ▾ (Ask a question) and no Summarize.
+    readonly property bool copilotAllowed: { try { return JSON.parse(backend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
     component CopilotCommand: Rectangle {
         id: cc
         width: 102.8; height: 32; radius: 4

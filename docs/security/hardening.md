@@ -7,18 +7,120 @@ desktops. It names the real settings, keys and variables, as of OST 0.4.2
 [data-flows.md](data-flows.md).
 
 **Before you start:**
-- **OST has no admin policy file.** Every local setting is per user and
-  writable by the user. OST reads nothing from `/etc` except `os-release`,
-  the host name, `machine-id` and the time zone. Settings marked *local*
-  below are in `~/.config/ost/desktop.json` (`desktop/src/backend.rs:12136-12176`).
-  Settings marked *account* are stored by Microsoft with the user's Teams
-  settings, so they follow the user to Teams on other devices.
+- **Use the admin policy file** to lock settings and turn features off
+  for every user of a machine: see [Admin policy](#admin-policy). Without
+  one, every local setting is per user and writable by the user. Settings
+  marked *local* below are in `~/.config/ost/desktop.json`. Settings marked
+  *account* are stored by Microsoft with the user's Teams settings, so
+  they follow the user to Teams on other devices.
 - **Your central controls are on the Microsoft 365 side.** Teams policies,
   Entra ID Conditional Access, app policies and licences apply to OST the
   way they apply to Teams, as far as Microsoft's services enforce them.
 - **OST is not certified.** It is not a Microsoft product and holds no
   security certification. Assess it the way you would any open-source
   client.
+
+## Admin policy
+
+OST reads a policy file that administrators control. Each key that is set
+locks that setting, or turns that feature off, for every user of the
+machine; a key that is left out leaves the choice to the user.
+
+**Where it goes:**
+- **Native packages** (.deb, .rpm, AppImage, AUR): `/etc/ost/policy.json`.
+  Make it owned by root and not writable by others (`chmod 644`); OST
+  warns otherwise.
+- **The Flatpak**: Flatpak reserves `/etc`, so `--filesystem=/etc/ost:ro`
+  is refused ("Path /etc is reserved by Flatpak"). OST's Flatpak declares
+  an unmanaged extension point instead, the mechanism Firefox's and
+  Chromium's Flatpaks use for their policies. Put the file at
+  `/var/lib/flatpak/extension/io.github.RandyNorthrup.ost.Policy/x86_64/1/policy.json`;
+  Flatpak mounts that folder read-only at `/app/etc/ost` inside the
+  sandbox. As a fallback, OST also reads `/run/host/etc/ost/policy.json`
+  when you grant the host's `/etc`
+  (`flatpak override --system --filesystem=host-etc:ro io.github.RandyNorthrup.ost`),
+  but that exposes all of `/etc` to the sandbox.
+
+**How it applies:**
+- OST reads the file once, when it starts. Restart OST after you change
+  it.
+- A locked setting reads as the policy sets it, whatever the user chose
+  before; Settings shows it with a lock and "Managed by your
+  organization", its control disabled, and OST refuses to save a change
+  to it.
+- A feature the policy turns off doesn't start: it makes no network
+  calls and runs no background task (for example, with `updateCheck`
+  off, GitHub is never contacted; with `betterTogether` off, no Better
+  Together endpoint is registered with Microsoft).
+- Unknown keys, and keys with a wrong value, are ignored with a warning.
+  A file that isn't a JSON object is ignored as a whole, with a warning in
+  the log. Either way, check with `ost-desktop --print-policy`.
+- **Limits.** The policy governs OST, not the user. A user who can run
+  other software can run another copy of OST, or another client. A
+  Flatpak user can also add a user-level extension or override. Combine
+  the policy with application allow-listing and Microsoft 365's own
+  controls where that matters.
+
+**Check it:** `ost-desktop --print-policy` (or `flatpak run
+io.github.RandyNorthrup.ost --print-policy`) prints the file read, its
+schema version, the policy in force, the settings it locks, and every
+warning, then exits.
+
+### Schema (version 1)
+
+| Key | Value | Effect | Locks (*local* `desktop.json` key / *account* setting) |
+|---|---|---|---|
+| `schemaVersion` | `1` | The schema the file follows. A newer version is read too: known keys apply, others are ignored with a warning. | |
+| `updateCheck` | `false` | No update check: GitHub is never contacted; About says "Updates are managed by your organization." | *local* `publicPreview` (off) |
+| `betterTogether` | `false` | No Better Together: no endpoint registered, no phone pairing; Manage devices is disabled. | |
+| `teamsRooms` | `false` | No Teams Rooms proximity: no Bluetooth scan for nearby rooms, no room remote, no automatic room-audio selection. | *local* `pushToRoomAudio` (off) |
+| `allowedApps` | list of app IDs | Only these apps run (besides Teams' core apps: Chat, Teams, Calendar, Calling, Files…). | |
+| `blockedApps` | list of app IDs | These apps don't run: they're left out of the app bar, conversations' tabs and the compose box's apps, can't be added, get no context or tokens from OST, don't unfurl links, and their cards' bots get no requests. | |
+| `copilot` | `false` | No Copilot or other AI feature: the Copilot app, Write with Copilot, meeting and channel Copilot, a recap's Custom summary, audio recaps, events' AI highlights, Rename's suggested names, Channel Agent, AI interpretation and OneDrive's Ask a question. | *account* `userPersonalSettings.messagingSettings.shouldShowMetaOSCopilotApp` (off) |
+| `connectedExperiences` | `true` / `false` | Optional connected experiences. Off: no GIF search, GIFs in messages aren't loaded from Giphy, no link previews. | *account* `controllerConnectedServicesEnabled` |
+| `maxLogLevel` | `error`, `warn`, `info`, `debug`, `trace` | The most detail OST logs, in its log file and on stderr, whatever `RUST_LOG` says. | |
+| `extendedDiagnostics` | `true` / `false` | Settings ▸ Privacy ▸ Extended diagnostics data. | *local* `shouldPersistLogsIntoIDB` |
+| `feedback` | `false` | No feedback form, call quality surveys or View Diagnostic Data. | *local* `callQualitySurvey` (off) |
+| `fileOpenIn` | `teams`, `desktop`, `web` | Where Word, PowerPoint and Excel files open. | *local* `fileOpenIn` |
+| `linkBrowser` | a browser key (`default`, `edge`, …) | Which browser web links open in. | *local* `linkBrowser` |
+| `downloadFolder` | an absolute path, or one starting `~/` | The download folder. In the Flatpak, it must be inside the Downloads folder. | *local* `downloadDir` |
+| `askDownloadLocation` | `true` / `false` | Always ask where to save downloaded files. | *local* `askDownloadLocation` |
+| `autoStart` | `true` / `false` | Auto-start OST; the autostart entry is written or removed at each start. | *local* `autoStart` |
+| `allowedCameras` | list of name parts | Only cameras whose name contains one of these (any case) are listed or opened; `[]` allows none. | |
+| `allowedMicrophones` | list of name parts | The same for microphones. While either list is set, web apps embedded in OST get no camera or microphone at all (Chromium's own capture can't be held to the names). | |
+| `personalAccounts` | `false` | Personal Microsoft accounts can't sign in. | |
+| `allowedTenants` | list of directory (tenant) IDs | Work accounts only from these tenants. | |
+
+A refused account is signed out before OST reads anything with it, and
+the sign-in screen says why. This also applies to an account that was
+signed in before the policy came.
+
+### Example
+
+[`policy.example.json`](policy.example.json):
+
+```json
+{
+  "schemaVersion": 1,
+  "updateCheck": false,
+  "betterTogether": false,
+  "teamsRooms": false,
+  "blockedApps": ["26bc2873-6023-480c-a11b-76b66605ce8c"],
+  "copilot": false,
+  "connectedExperiences": false,
+  "maxLogLevel": "info",
+  "extendedDiagnostics": false,
+  "feedback": false,
+  "fileOpenIn": "web",
+  "linkBrowser": "default",
+  "downloadFolder": "~/Downloads",
+  "askDownloadLocation": false,
+  "autoStart": false,
+  "allowedCameras": ["Logitech", "Integrated"],
+  "personalAccounts": false,
+  "allowedTenants": ["00000000-0000-0000-0000-000000000000"]
+}
+```
 
 ## Microsoft 365 side controls
 
@@ -83,10 +185,9 @@ For native packages:
 
 - OST never downloads or installs updates. The check calls GitHub's
   `releases/latest` API 20 seconds after start and then every 24 hours, and
-  only shows a notice (`desktop/qml/Main.qml:2851-2856`; `src/api/updates.rs:18-27`).
-- **There is no setting to turn the check off.** If GitHub must not be
-  contacted, block `api.github.com` for these machines at your proxy. OST
-  keeps working without it.
+  only shows a notice.
+- **Turn the check off with the policy** (`"updateCheck": false`): then
+  GitHub is never contacted. Users have no switch for it.
 - **Public preview** (*local*, key `publicPreview`) only switches which
   releases the notice offers, and only if your `teamsUpdateManagementPolicy`
   allows preview. Leave it off on managed machines.
@@ -109,9 +210,9 @@ For native packages:
 
 ## Logging and diagnostics
 
-- **Log level.** The log file is always at `info`, with credentials and
-  personal data masked before writing (`desktop/src/main.rs:325-338`).
-  There is no setting for it.
+- **Log level.** The log file is at `info`, with credentials and
+  personal data masked before writing. The policy's `maxLogLevel` caps
+  it, and stderr, lower.
 - **`RUST_LOG`** only changes what goes to stderr, which the systemd
   journal keeps when OST is started from the desktop. Don't set `RUST_LOG`
   in managed sessions. At `debug`, stderr carries more detail, including
@@ -152,14 +253,17 @@ For native packages:
   a connected USB room device (a room's speaker, microphone and camera)
   automatically (`desktop/src/backend.rs:34790-34795`). Turning it off
   doesn't stop users from finding nearby Teams Rooms or picking a room when
-  they join (`desktop/qml/PreJoin.qml:80-106`); OST has no setting for
-  that. Restrict room use through your Teams Rooms and meeting policies.
-- **Better Together** (Teams phones paired to the PC) has no off switch.
-  It listens once the push channel connects (`desktop/src/backend.rs:13462`).
-  Pairing always asks the user (Connect / Cancel), and paired phones are
-  listed in Settings ▸ Devices ▸ Manage devices. Tell users to accept only
-  phones they own. Removing the Flatpak's BlueZ grant (above) makes the
-  Bluetooth proximity check fail.
+  they join (`desktop/qml/PreJoin.qml:80-106`); the policy's
+  `"teamsRooms": false` stops finding nearby rooms. Restrict room use
+  through your Teams Rooms and meeting policies too.
+- **Better Together** (Teams phones paired to the PC) listens once the
+  push channel connects. Turn it off with the policy
+  (`"betterTogether": false`). Otherwise pairing always asks the user
+  (Connect / Cancel), and paired phones are listed in Settings ▸ Devices ▸
+  Manage devices. Tell users to accept only phones they own. Removing the
+  Flatpak's BlueZ grant (above) makes the Bluetooth proximity check fail.
+- **Teams Rooms proximity** (nearby rooms over Bluetooth, the room
+  remote): turn it off with the policy (`"teamsRooms": false`).
 
 ## Web apps and tabs
 
@@ -239,11 +343,13 @@ TB6). On machines with several local users:
 
 ## Checklist
 
+- [ ] Admin policy in place (`/etc/ost/policy.json`, or the Flatpak's
+      policy extension) and checked with `ost-desktop --print-policy`.
 - [ ] Flatpak, with the KWin grant removed, unless HID or the headset call
       setup is needed.
 - [ ] Release verified with `gh attestation verify` before internal
       publishing; updates through your own channel.
-- [ ] `api.github.com` blocked if the update notice must not reach out.
+- [ ] Update check off in the policy (or `api.github.com` blocked) if the update notice must not reach out.
 - [ ] Keyring or Secret portal working; **Stay signed in without a
       keyring** off; `OST_NO_KEYRING` not set.
 - [ ] No `RUST_LOG`, `QTWEBENGINE_REMOTE_DEBUGGING`,

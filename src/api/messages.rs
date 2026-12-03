@@ -4203,6 +4203,10 @@ fn without_pic_markers(html: &str) -> String {
     out
 }
 
+/// The editor's stand-in for a GIF it doesn't load (connected experiences
+/// off by the organization's policy), numbered as the message's pictures.
+pub const BLOCKED_GIF_SRC: &str = "ost-blocked-gif:";
+
 /// A received message as the edit box takes it (Teams keeps every
 /// emoticon, custom emoji, GIF, sticker and picture when you edit): the
 /// marked HTML with each one as an `<img>` the box shows, and what each is,
@@ -4266,6 +4270,12 @@ pub fn edit_form(
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
+            } else if kind == "gif" && !crate::policy::current().connected_experiences_allowed() {
+                // Giphy's picture isn't loaded while the organization's
+                // policy turns optional connected experiences off: the
+                // editor shows a stand-in (no network), and the GIF is
+                // kept as it was when the message is saved (`url`).
+                format!("{BLOCKED_GIF_SRC}{n}")
             } else {
                 url.clone()
             };
@@ -4654,7 +4664,14 @@ fn message_media(html: &str) -> Vec<MessageMedia> {
         let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
         out.push(MessageMedia {
             kind: kind.to_string(),
-            url: attr(tag, "src").unwrap_or_default(),
+            // A GIF comes from Giphy: not fetched while the organization's
+            // policy turns optional connected experiences off (its place
+            // stays, empty, with its description).
+            url: if kind == "gif" && !crate::policy::current().connected_experiences_allowed() {
+                String::new()
+            } else {
+                attr(tag, "src").unwrap_or_default()
+            },
             width: num("width"),
             height: num("height"),
             alt: attr(tag, "alt")

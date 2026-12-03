@@ -97,8 +97,26 @@ pub fn cameras_with(ids: &[&str]) -> Vec<CameraInfo> {
 }
 
 pub fn cameras_probing(probe: Probe) -> Vec<CameraInfo> {
+    // Under the organization's camera list no node is opened to learn its
+    // name (one whose name isn't known can't be on the list), and with an
+    // empty list nothing is looked at.
+    let policy = crate::policy::current();
+    let probe = match &policy.allowed_cameras {
+        Some(list) if list.is_empty() => return Vec::new(),
+        Some(_) => Probe::Nothing,
+        None => probe,
+    };
     let pw = camera_pw::cameras(PIPEWIRE_WAIT).unwrap_or_default();
-    merge(&pw, v4l2_fallback(&pw, probe), rdev)
+    allowed(merge(&pw, v4l2_fallback(&pw, probe), rdev))
+}
+
+/// The cameras the organization's policy allows (`allowedCameras`, by
+/// name): no other is listed or opened.
+fn allowed(list: Vec<CameraInfo>) -> Vec<CameraInfo> {
+    let policy = crate::policy::current();
+    list.into_iter()
+        .filter(|c| policy.camera_allowed(&c.name))
+        .collect()
 }
 
 /// The camera a call uses when none is chosen: the first one (asking
@@ -109,11 +127,16 @@ pub fn first_camera() -> Option<CameraInfo> {
 }
 
 fn first_of(pw: &[PwCamera]) -> Option<CameraInfo> {
-    merge(pw, v4l2_fallback(pw, Probe::Nothing), rdev)
+    let restricted = crate::policy::current().allowed_cameras.is_some();
+    allowed(merge(pw, v4l2_fallback(pw, Probe::Nothing), rdev))
         .into_iter()
         .next()
         .or_else(|| {
-            merge(pw, v4l2_fallback(pw, Probe::All), rdev)
+            if restricted {
+                // (No probing under the organization's camera list.)
+                return None;
+            }
+            allowed(merge(pw, v4l2_fallback(pw, Probe::All), rdev))
                 .into_iter()
                 .next()
         })
@@ -401,6 +424,15 @@ impl CameraCapture {
             return Ok(Self::avatar(width, height, fps));
         }
         let pw = camera_pw::cameras(PIPEWIRE_WAIT).unwrap_or_default();
+        // A camera the organization's policy doesn't allow isn't opened,
+        // however it was chosen.
+        if let Some(d) = device
+            && crate::policy::current().allowed_cameras.is_some()
+            && find(&cameras_with(&[d]), d).is_none()
+        {
+            super::device_health::note_camera(super::device_health::Open::Failed);
+            anyhow::bail!("This camera is blocked by your organization");
+        }
         let id = match device {
             Some(d) => d.to_string(),
             None => match first_of(&pw) {

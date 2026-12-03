@@ -1669,6 +1669,11 @@ pub async fn custom_summary(
 ) -> Result<String> {
     use futures::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
+    // Copilot, which the organization's policy may turn off.
+    anyhow::ensure!(
+        crate::policy::current().copilot_allowed(),
+        "Copilot is turned off by your organization"
+    );
     let token =
         crate::auth::oauth::access_token_for("https://substrate.office.com/sydney/.default")
             .await?;
