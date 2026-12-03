@@ -8228,16 +8228,16 @@ async fn drive_place(
                             |r: &anyhow::Result<Vec<api::drive::DriveItem>>| {
                                 r.as_ref().map_or(0, Vec::len)
                             },
-                            api::drive::children(&client, &drive_id, &item_id),
+                            api::drive::children(&client, drive_id, item_id),
                         ),
                         async {
                             if !folder_view {
                                 return None;
                             }
                             Some(if item_id.is_empty() {
-                                api::drive::root(&client, &drive_id).await
+                                api::drive::root(&client, drive_id).await
                             } else {
-                                api::drive::item(&client, &drive_id, &item_id).await
+                                api::drive::item(&client, drive_id, item_id).await
                             })
                         },
                     )
@@ -8274,7 +8274,7 @@ async fn drive_place(
                                 >| {
                                     r.as_ref().map_or(0, |m| m.len())
                                 },
-                                api::list_rows::folder_filtered(&site, &list, &path, &me, &filters),
+                                api::list_rows::folder_filtered(&site, &list, &path, &me, filters),
                             ),
                         )
                         .await;
