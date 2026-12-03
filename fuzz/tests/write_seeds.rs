@@ -86,16 +86,20 @@ fn write_builder_seeds() {
     let txn = [0x42u8; 12];
     let addr: SocketAddr = "203.0.113.5:3478".parse().unwrap();
     let addr6: SocketAddr = "[2001:db8::1]:3478".parse().unwrap();
+    // A password made at random, as a call's is.
+    let mut pwd = [0u8; 12];
+    getrandom::fill(&mut pwd).expect("random password");
+    let pwd: String = pwd.iter().map(|x| format!("{x:02x}")).collect();
     let stun: [(&str, Vec<u8>); 5] = [
         ("binding-request", ice::build_stun_binding_request(&txn)),
         (
             "ice-request",
-            ice::build_ice_binding_request(&txn, "ufrag:local", b"remote-ice-password", 1, true, 7),
+            ice::build_ice_binding_request(&txn, "ufrag:local", pwd.as_bytes(), 1, true, 7),
         ),
         ("response", ice::build_binding_response(&txn, addr, None)),
         (
             "response-integrity",
-            ice::build_binding_response(&txn, addr, Some(b"remote-ice-password")),
+            ice::build_binding_response(&txn, addr, Some(pwd.as_bytes())),
         ),
         (
             "response-v6",
