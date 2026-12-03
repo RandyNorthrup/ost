@@ -10473,6 +10473,42 @@ fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
     }
 }
 
+#[cfg(test)]
+mod kept_chat_list_tests {
+    use super::*;
+
+    /// The kept chat list comes back for the same account only, as the
+    /// list that was published, and the file is owner-only.
+    #[test]
+    fn kept_list_round_trips_for_its_account_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "ost-kept-list-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let path = dir.join("chat-list.json");
+        let me = "8:orgid:33333333-3333-3333-3333-00000000000f";
+        let list = r#"[{"id":"19:a@thread.v2","name":"A","unread":true},{"id":"48:notes","name":"Notes"}]"#;
+        write_kept_chat_list(&path, &me.to_ascii_uppercase(), list);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let back = read_kept_chat_list(&path, me).expect("kept list");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&back).unwrap(),
+            serde_json::from_str::<serde_json::Value>(list).unwrap()
+        );
+        assert!(read_kept_chat_list(&path, "8:orgid:someone-else").is_none());
+        // (An empty list isn't shown as a list.)
+        write_kept_chat_list(&path, me, "[]");
+        assert!(read_kept_chat_list(&path, me).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 pub fn prefetch_overview() {
     // (Not for an account the organization's policy refuses: refresh signs
     // it out before anything is read.)
