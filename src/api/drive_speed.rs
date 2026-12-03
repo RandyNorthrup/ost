@@ -143,10 +143,13 @@ impl Kept {
     /// [`Kept::put`], unless the listings were forgotten since `epoch`
     /// (a change happened while the load ran, so its answer may be from
     /// before it).
-    pub fn put_since(&mut self, epoch: u64, key: &str, text: &str) {
-        if epoch == self.epoch {
-            self.put(key, text);
+    /// Whether it was kept.
+    pub fn put_since(&mut self, epoch: u64, key: &str, text: &str) -> bool {
+        if epoch != self.epoch {
+            return false;
         }
+        self.put(key, text);
+        true
     }
 
     /// The listing kept for `key` (now the most recently used) and how
@@ -189,6 +192,84 @@ impl Kept {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+/// Kept listings on disk, so a fresh start shows the places you opened
+/// last time at once, as Teams does (TASK-0511). One owner-only file per
+/// listing in an owner-only folder (`private_fs`), named by a hash of its
+/// key (the key holds the account, so accounts never share one); the
+/// file starts with its key, so a hash collision reads as a miss. At most
+/// `cap` files: the oldest go first.
+pub struct DiskKept {
+    dir: std::path::PathBuf,
+    cap: usize,
+}
+
+impl DiskKept {
+    pub fn new(dir: std::path::PathBuf, cap: usize) -> Self {
+        Self { dir, cap }
+    }
+
+    fn path(&self, key: &str) -> std::path::PathBuf {
+        use sha2::Digest;
+        let hash = sha2::Sha256::digest(key.as_bytes());
+        let name: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join(format!("{name}.json"))
+    }
+
+    /// The listing kept for `key` and how old it is.
+    pub fn get(&self, key: &str) -> Option<(String, std::time::Duration)> {
+        let path = self.path(key);
+        let bytes = std::fs::read(&path).ok()?;
+        let text = String::from_utf8(bytes).ok()?;
+        let (stored, body) = text.split_once('\n')?;
+        if stored != key {
+            return None;
+        }
+        let age = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .unwrap_or(std::time::Duration::MAX);
+        Some((body.to_string(), age))
+    }
+
+    /// Keep `text` for `key` (keys never hold a newline), then drop the
+    /// oldest files beyond the cap.
+    pub fn put(&self, key: &str, text: &str) {
+        if key.contains('\n') || text.len() > KEPT_MAX_BYTES {
+            return;
+        }
+        let body = format!("{key}\n{text}");
+        if let Err(e) = crate::private_fs::write_private(&self.path(key), body.as_bytes()) {
+            tracing::debug!(target: TARGET, "kept listing not written: {e}");
+            return;
+        }
+        let mut files = self.files();
+        if files.len() > self.cap {
+            files.sort_by_key(|(_, t)| *t);
+            for (p, _) in &files[..files.len() - self.cap] {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+
+    /// Forget them all (after a change, or a sign-out).
+    pub fn clear(&self) {
+        for (p, _) in self.files() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    fn files(&self) -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+        std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
+            .collect()
     }
 }
 
@@ -310,6 +391,57 @@ mod tests {
         let now = k.epoch();
         k.put_since(now, "fresh", "F");
         assert_eq!(text(&mut k, "fresh").as_deref(), Some("F"));
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "ost-kept-{tag}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ))
+    }
+
+    #[test]
+    fn disk_listings_round_trip_privately_per_key() {
+        let dir = temp_dir("rt");
+        let d = DiskKept::new(dir.join("listings"), 10);
+        assert!(d.get("a").is_none());
+        d.put(r#"["8:orgid:me","folder","",""]"#, r#"{"items":[1]}"#);
+        let (text, age) = d.get(r#"["8:orgid:me","folder","",""]"#).unwrap();
+        assert_eq!(text, r#"{"items":[1]}"#);
+        assert!(age < std::time::Duration::from_secs(60));
+        // Another account's key is another file.
+        assert!(d.get(r#"["8:orgid:other","folder","",""]"#).is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir.join("listings")), 0o700);
+            let file = d.files().pop().unwrap().0;
+            assert_eq!(mode(&file), 0o600);
+        }
+        d.clear();
+        assert!(d.get(r#"["8:orgid:me","folder","",""]"#).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disk_listings_keep_the_newest_up_to_the_cap() {
+        let dir = temp_dir("cap");
+        let d = DiskKept::new(dir.clone(), 3);
+        for i in 0..5 {
+            d.put(&format!("k{i}"), "x");
+            // (Distinct modification times.)
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(d.files().len(), 3);
+        assert!(d.get("k0").is_none() && d.get("k1").is_none());
+        assert!(d.get("k4").is_some());
+        // A key with a newline can't be kept (the file starts with it).
+        d.put("a\nb", "x");
+        assert!(d.get("a\nb").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

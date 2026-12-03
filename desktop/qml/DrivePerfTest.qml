@@ -137,6 +137,9 @@ Item {
         go(null, () => o.previewCloseForTest())
         go("preview-text", () => fa.actForTest(find("note-001.txt"), "Preview"), () => { const p = o.previewForTest(); return p.item === "note-001.txt" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
         go(null, () => o.previewCloseForTest())
+        // (Its menu opens first, as you'd open it to pick Copy link.)
+        go(null, () => fa.popupForTest(find("data-003.json")))
+        go(null, () => fa.closeAllForTest())
         go("share-link", () => fa.actForTest(find("data-003.json"), "Copy link"), () => !!fa.linkForTest().share_id)
         go(null, () => {
             const l = fa.linkForTest(); fa.closeAllForTest()

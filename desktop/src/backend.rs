@@ -8701,10 +8701,81 @@ fn drive_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
     &KEPT
 }
 
-/// Forget every kept listing: something changed that they may show.
+/// Forget every kept listing, in memory and on disk: something changed
+/// that they may show (or the account signed out).
 fn forget_kept_listings() {
     drive_kept().lock().unwrap().clear();
     channel_files_kept().lock().unwrap().clear();
+    picker_kept().lock().unwrap().clear();
+    share_info_kept().lock().unwrap().clear();
+    if let Some(d) = listings_disk() {
+        d.clear();
+    }
+}
+
+/// Files' sharing information kept for Copy link (TASK-0511), a minute.
+fn share_info_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
+    static KEPT: std::sync::Mutex<api::drive_speed::Kept> =
+        std::sync::Mutex::new(api::drive_speed::Kept::new(40));
+    &KEPT
+}
+const SHARE_INFO_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The attach picker's kept listings (TASK-0511): Home, My files and the
+/// folders it opened, shown at once when it opens there again.
+fn picker_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
+    static KEPT: std::sync::Mutex<api::drive_speed::Kept> =
+        std::sync::Mutex::new(api::drive_speed::Kept::new(20));
+    &KEPT
+}
+
+/// The kept listings on disk (TASK-0511): owner-only files under OST's
+/// cache folder, so a fresh start shows the places opened last time at
+/// once, as Teams does, and revalidates them.
+fn listings_disk() -> Option<&'static api::drive_speed::DiskKept> {
+    static DISK: OnceLock<Option<api::drive_speed::DiskKept>> = OnceLock::new();
+    DISK.get_or_init(|| {
+        api::disk_cache::base().map(|b| api::drive_speed::DiskKept::new(b.join("listings"), 80))
+    })
+    .as_ref()
+}
+
+/// A kept listing and its age: the one in memory, else the one kept on
+/// disk (`kind` keeps the caches' keys apart there).
+fn kept_get(
+    mem: &std::sync::Mutex<api::drive_speed::Kept>,
+    kind: &str,
+    key: &str,
+) -> Option<(String, std::time::Duration)> {
+    if let Some(hit) = mem.lock().unwrap().get(key) {
+        return Some(hit);
+    }
+    listings_disk()?.get(&format!("{kind}:{key}"))
+}
+
+/// Keep a fresh listing in memory and on disk, unless the listings were
+/// forgotten since its load began (`epoch`). The disk write is off the
+/// async workers.
+fn kept_put(
+    mem: &std::sync::Mutex<api::drive_speed::Kept>,
+    kind: &str,
+    epoch: u64,
+    key: &str,
+    text: &str,
+) {
+    if !mem.lock().unwrap().put_since(epoch, key, text) {
+        return;
+    }
+    if let Some(d) = listings_disk() {
+        let (k, t) = (format!("{kind}:{key}"), text.to_string());
+        let write = move || d.put(&k, &t);
+        match tokio::runtime::Handle::try_current() {
+            Ok(h) => {
+                h.spawn_blocking(write);
+            }
+            Err(_) => write(),
+        }
+    }
 }
 
 /// Channel files' kept listings (TASK-0470), as [`drive_kept`].
@@ -15012,8 +15083,10 @@ impl qobject::Backend {
         self.as_mut().set_messages_json(QString::from("[]"));
         self.as_mut().set_messages_cached(false);
         // The messages kept from chats' last visits (shown again when one
-        // reopens) go with the account.
+        // reopens) go with the account, as do the kept OneDrive and
+        // channel Files listings, on disk too (TASK-0511).
         server_timelines().lock().unwrap().clear();
+        forget_kept_listings();
         older_pages().lock().unwrap().clear();
         read_at_open().lock().unwrap().clear();
         self.as_mut().set_current_chat_id(QString::default());
@@ -17048,6 +17121,25 @@ impl qobject::Backend {
         let args: serde_json::Value =
             serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
         let group_chats = group_chat_ids(&self.rust().chats_json.to_string());
+        // A file's sharing information (Copy link's first step), fetched
+        // ahead when its menu opens ("prefetch_info") and kept a minute, so
+        // Copy link is one round trip (TASK-0511). No link is made ahead.
+        let share_kind = op.rsplit(':').next().unwrap_or_default().to_string();
+        let info_key = json!([self.rust().my_mri, item.site, item.list, item.item]).to_string();
+        if matches!(share_kind.as_str(), "info" | "prefetch_info")
+            && let Some((text, age)) = share_info_kept().lock().unwrap().get(&info_key)
+            && age < SHARE_INFO_FOR
+        {
+            if share_kind == "info" {
+                self.share_done(
+                    QString::from(op.as_str()),
+                    QString::from(text.as_str()),
+                    QString::default(),
+                );
+            }
+            return;
+        }
+        let info_epoch = share_info_kept().lock().unwrap().epoch();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
@@ -17056,7 +17148,7 @@ impl qobject::Backend {
                 // "sf:<op>" / "fw:<op>": the same op for Share this file and
                 // Forward (each dialog takes only its own replies).
                 Ok(match op.rsplit(':').next().unwrap_or_default() {
-                    "info" => {
+                    "info" | "prefetch_info" => {
                         let mut info = api::sharing::info(&item).await?;
                         if let Ok(client) = TeamsClient::new().await {
                             api::sharing::with_object_ids(&client, &mut info).await;
@@ -17117,8 +17209,17 @@ impl qobject::Backend {
             let share_op = op.rsplit(':').next().unwrap_or_default();
             api::drive_speed::timing(&format!("share:{share_op}"), started, usize::from(result.is_ok()));
             // (Sharing shows in the lists' Sharing column.)
-            if !matches!(share_op, "info" | "people" | "recipients" | "access" | "frpeople") {
+            if !matches!(share_op, "info" | "prefetch_info" | "people" | "recipients" | "access" | "frpeople") {
                 forget_kept_listings();
+            }
+            if matches!(share_op, "info" | "prefetch_info")
+                && let Ok(v) = &result
+            {
+                share_info_kept().lock().unwrap().put_since(info_epoch, &info_key, &v.to_string());
+            }
+            // (A prefetch answers no one.)
+            if share_op == "prefetch_info" {
+                return;
             }
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
@@ -34306,10 +34407,8 @@ impl qobject::Backend {
         // load runs leaves that older answer out too.)
         static GENERATION: AtomicU64 = AtomicU64::new(0);
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-        let (kept, epoch) = {
-            let mut k = channel_files_kept().lock().unwrap();
-            (k.get(&key), k.epoch())
-        };
+        let epoch = channel_files_kept().lock().unwrap().epoch();
+        let kept = kept_get(channel_files_kept(), "c", &key);
         let fresh = kept
             .as_ref()
             .is_some_and(|(_, age)| *age < api::drive_speed::KEPT_FRESH);
@@ -34370,10 +34469,7 @@ impl qobject::Backend {
                 Ok(v) => {
                     let text = v.to_string();
                     if GENERATION.load(Ordering::SeqCst) == generation {
-                        channel_files_kept()
-                            .lock()
-                            .unwrap()
-                            .put_since(epoch, &key, &text);
+                        kept_put(channel_files_kept(), "c", epoch, &key, &text);
                     }
                     text
                 }
@@ -34692,10 +34788,7 @@ impl qobject::Backend {
         // column filters.)
         let no_filters: Vec<api::list_rows::ColumnFilter> = Vec::new();
         let key = json!([self.rust().my_mri, "folder", drive_id, item_id, no_filters]).to_string();
-        if drive_kept()
-            .lock()
-            .unwrap()
-            .get(&key)
+        if kept_get(drive_kept(), "d", &key)
             .is_some_and(|(_, age)| age < api::drive_speed::KEPT_FRESH)
         {
             return;
@@ -34715,10 +34808,7 @@ impl qobject::Backend {
                     started,
                     v["items"].as_array().map_or(0, Vec::len),
                 );
-                drive_kept()
-                    .lock()
-                    .unwrap()
-                    .put_since(epoch, &key, &v.to_string());
+                kept_put(drive_kept(), "d", epoch, &key, &v.to_string());
             }
             RUNNING.store(false, Ordering::SeqCst);
         });
@@ -34753,10 +34843,7 @@ impl qobject::Backend {
         // The listing kept for this place and its filters, shown at once
         // while it loads again (TASK-0470).
         let key = json!([self.rust().my_mri, view, drive_id, item_id, filters]).to_string();
-        let (shown, age) = match kept
-            .then(|| drive_kept().lock().unwrap().get(&key))
-            .flatten()
-        {
+        let (shown, age) = match kept.then(|| kept_get(drive_kept(), "d", &key)).flatten() {
             Some((text, age)) => (Some(text), Some(age)),
             None => (None, None),
         };
@@ -34799,7 +34886,7 @@ impl qobject::Backend {
             let text = match result {
                 Ok(v) => {
                     let text = v.to_string();
-                    drive_kept().lock().unwrap().put_since(epoch, &key, &text);
+                    kept_put(drive_kept(), "d", epoch, &key, &text);
                     text
                 }
                 Err(e) => {
@@ -35359,6 +35446,24 @@ impl qobject::Backend {
             });
             return;
         }
+        // The attach picker's Home, My files and folders open at once from
+        // what they listed last time (memory, else disk), then refresh
+        // (TASK-0511).
+        let picker_key = (op.starts_with("cloudpicker:")
+            && matches!(kind.as_str(), "attach_recent" | "folders" | "attach_place"))
+        .then(|| json!([self.rust().my_mri, kind, item.drive_id, item.id, args]).to_string());
+        let picker_epoch = picker_kept().lock().unwrap().epoch();
+        let picker_shown = picker_key
+            .as_deref()
+            .and_then(|k| kept_get(picker_kept(), "p", k))
+            .map(|(text, _)| text);
+        if let Some(text) = &picker_shown {
+            self.as_mut().drive_action_done(
+                QString::from(op.as_str()),
+                QString::from(text.as_str()),
+                QString::default(),
+            );
+        }
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let sp = api::sharing::ItemRef { site: item.sp_site.clone(), list: item.sp_list.clone(), item: item.sp_item.clone() };
@@ -35852,6 +35957,22 @@ impl qobject::Backend {
             ];
             if !READS.contains(&kind.as_str()) {
                 forget_kept_listings();
+            }
+            // The picker's listing is kept (not a channel's place, which
+            // opens its folder next); what was shown from it stays when the
+            // answer lists the same files, or fails.
+            if let (Some(k), Ok(v)) = (&picker_key, &result)
+                && v.get("folder").is_none()
+            {
+                kept_put(picker_kept(), "p", picker_epoch, k, &v.to_string());
+            }
+            let unchanged = picker_shown.as_deref().is_some_and(|t| match &result {
+                Ok(v) => serde_json::from_str::<serde_json::Value>(t)
+                    .is_ok_and(|k| api::drive_speed::signature(&k) == api::drive_speed::signature(v)),
+                Err(_) => true,
+            });
+            if unchanged {
+                return;
             }
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),

@@ -47,6 +47,7 @@ Item {
     /// Open the menu for `it` at (x, y) in `source`'s coordinates.
     function popup(it, source, x, y) {
         item = it; others = []
+        prefetchSharing(it)
         menu.items = itemsFor(it)
         const p = source.mapToItem(root, x, y)
         menu.x = Math.max(0, Math.min(p.x, root.width - menu.width))
@@ -54,6 +55,10 @@ Item {
         menu.open()
     }
     function ref(it) { return { site: it.sp_site, list: it.sp_list, item: it.sp_item } }
+    /// Copy link's first step (the file's sharing information) asked for
+    /// ahead, when its menu opens or it is selected, so Copy link takes one
+    /// round trip (TASK-0511). No link is made until you ask.
+    function prefetchSharing(it) { if (it && it.sp_item) backend.shareAction("odprefetch:prefetch_info", JSON.stringify(ref(it)), "{}") }
     /// One of your favorites (by its Graph id or its SharePoint id, as
     /// OneDrive's favorites list it).
     function isFavorite(it) {
