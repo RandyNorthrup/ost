@@ -4,11 +4,11 @@ title: >-
   Review fixes batch 10: desktop QML/JS bugs (cart func, profile-card race,
   stale view loads, file:// paths, drive ids, room BLE/single-instance, meeting
   preview, config-page tab domains)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T08:17:00Z'
-updated_date: '2026-12-03T10:22:00Z'
+updated_date: '2026-12-03T11:08:00Z'
 labels:
   - review
   - desktop
@@ -69,4 +69,24 @@ Re-checked on main 38cf3d4d. All items still present except M7 presenting (stop_
 Live checks on linuxlt (OST Test 3, harness build):
 - --profile-card-race (ost-test1 / OST Test 2, six rounds opening one card then at once the other): all 6 PROFILERACE OK, 8 late answers dropped in the log.
 - Store checkout (--store-devices-test --store-checkout) then marketplace.getCart/addOrUpdateCartItems/updateCartStatus/removeCartItems posted from the Client Store frame via CDP: each answered [null, cart] with the change; the Client Store page's own cart calls (APPHOST cart events) went through too. Cart emptied again afterwards.
+
+Codex on PR #181: Save As decoded twice (QML decodeURIComponent + Rust), fixed by passing the dialog URL as is (27d7d455); file_url_to_path existence-based fallback could change a Save As destination, removed: a well-formed URL is always decoded (3c1e3124).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Review batch 10 (overall-verified.md H9, H7a-d, M2a/b, M3a, H17, M7) plus meeting attachment Preview and config-page tab validDomains. PR #181.
+
+- H9: the device store cart marketplace actions referenced undeclared `func` and never answered; now `f`.
+- Config page new tab: setSettings contentUrl must be on the app domains in every frame; Rust add_app_tab checks it again (tab_add::ensure_app_content_url, shared with saveTab).
+- H7a: profile card generation + `for` tag; ProfileCard/HoverCard use only their person card, so chat/call/quick message cannot go to the person opened before.
+- H7b: pinned banners per chat. H7c: channel Files generation + channel/folder check. H7d: per-instance compose app request ids.
+- M2a/M2b: MessageHost emoji fallback and Read by guard.
+- M3a: link_gate::file_url_to_path (Url::to_file_path) at every Rust file:// site; QML dialogs pass URLs.
+- H17: drive ids . and .. refused.
+- M7: BLE ScanGuard (room remote, Better Together), scan restart race, real proximity re-check, single instance ignores Qt options (release), socket read timeout + 16 KiB cap. Remote-control take back was already fixed by #167.
+- Meeting attachment Preview opens only Office files and viewer kinds; others are refused with a message.
+
+Tests: Rust (link_gate, backend stale answers, room_ble, main, tab_add, drive) and node (cart with red check, config setSettings, profile_card/channel_files/request_ids). Live on linuxlt as OST Test 3: profile card race 6/6 OK, cart actions all answered via CDP from the Client Store frame.
+<!-- SECTION:FINAL_SUMMARY:END -->
