@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
+import "local_date.mjs" as LocalDate
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -693,6 +694,9 @@ Item {
     }
     function sameDay(a, b) { return a.toDateString() === b.toDateString() }
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
+    /// The first of the month the view is on (Month's own month, not the
+    /// week before it its grid starts on).
+    function viewMonth() { const d = monthView ? focusMonth : start; return new Date(d.getFullYear(), d.getMonth(), 1) }
     function iso(d) { return d.toISOString().replace(/\.\d+Z$/, "Z") }
     /// Local time with its offset, as Teams' form sends times.
     function isoLocal(d) {
@@ -777,15 +781,17 @@ Item {
     }
 
     // ── events laid out ─────────────────────────────────────────────────
-    function evStart(e) { return new Date(e.start_utc) }
-    function evEnd(e) { return new Date(e.end_utc) }
+    // (An all-day event's dates are its own days, whatever offset they
+    // carry; local_date.mjs.)
+    function evStart(e) { return e.is_all_day ? LocalDate.allDayDate(e.start_utc) : new Date(e.start_utc) }
+    function evEnd(e) { return e.is_all_day ? LocalDate.allDayDate(e.end_utc) : new Date(e.end_utc) }
     /// Teams' rule for the all-day strip: all-day events, and events over
     /// several days that run a full day or start or end at midnight.
     function inStrip(e) {
         if (e.is_all_day) return true
         const s = evStart(e), en = evEnd(e)
         if (sameDay(s, new Date(en - 1))) return false
-        return (en - s) >= 86400000 || (s.getHours() === 0 && s.getMinutes() === 0) || (en.getHours() === 0 && en.getMinutes() === 0)
+        return LocalDate.fullDayOrMore(s, en) || (s.getHours() === 0 && s.getMinutes() === 0) || (en.getHours() === 0 && en.getMinutes() === 0)
     }
     readonly property var shown: (showCalendar ? events : []).concat(extraEvents.filter(e => otherSelected.indexOf(e.calendar_id) >= 0))
         .filter(e => (!e.is_cancelled || e.is_organizer === false) && passesFilters(e))
@@ -797,7 +803,8 @@ Item {
             if (inStrip(e)) continue
             const s = evStart(e), en = evEnd(e)
             if (en <= d0 || s >= d1) continue
-            const a = Math.max(0, (s - d0) / 60000), b = Math.min(1440, (en - d0) / 60000)
+            // (By the wall clock: 10:00 is 600 on a DST day too.)
+            const a = LocalDate.minuteOfDay(s, d0), b = LocalDate.minuteOfDay(en, d0)
             list.push({ ev: e, s: a, e: Math.max(b, a + 15), lane: 0, lanes: 1 })
         }
         list.sort((x, y) => x.s - y.s || x.e - y.e)
@@ -840,8 +847,10 @@ Item {
         const list = shown.filter(inStrip).sort((a, b) => evStart(a) - evStart(b) || evEnd(b) - evEnd(a))
         for (const e of list) {
             const s = evStart(e), en = evEnd(e)
-            const c0 = Math.max(0, Math.floor((midnight(s) - start) / 86400000))
-            const c1 = Math.min(days - 1, Math.floor((midnight(new Date(en - 1)) - start) / 86400000))
+            // (Calendar days, not 24-hour ones: a DST week has a 23- or
+            // 25-hour day.)
+            const c0 = Math.max(0, LocalDate.dayIndex(start, s))
+            const c1 = Math.min(days - 1, LocalDate.dayIndex(start, new Date(en - 1)))
             if (c1 < 0 || c0 > days - 1) continue
             let row = rows.findIndex(r => r < c0)
             if (row < 0) { row = rows.length; rows.push(c1) } else rows[row] = c1
@@ -1138,7 +1147,15 @@ Item {
                 id: month
                 x: 0; y: 63; width: 234
                 height: !root.monthOpen ? 44 : toggleRow.y + toggleRow.height
-                property date shown: new Date(root.start.getFullYear(), root.start.getMonth(), 1)
+                // The month the view is on; its arrows page on from there, and
+                // the calendar's own moves bring it back (an assignment ends a
+                // binding, so it follows the view by these handlers).
+                property date shown: root.viewMonth()
+                Connections {
+                    target: root
+                    function onStartChanged() { month.shown = root.viewMonth() }
+                    function onFocusMonthChanged() { month.shown = root.viewMonth() }
+                }
                 readonly property date second: new Date(shown.getFullYear(), shown.getMonth() + 1, 1)
                 // Date selector: the month's chevron (collapses the grid).
                 PaneButton {
@@ -1297,10 +1314,7 @@ Item {
         property bool leading: true
         property bool trailing: true
         readonly property date first: { const d = new Date(monthStart); d.setDate(1 - d.getDay()); return d }
-        readonly property int weeks: {
-            const last = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0)
-            return Math.ceil((first.getDay() + (last - first) / 86400000 + 1) / 7)
-        }
+        readonly property int weeks: LocalDate.monthWeeks(monthStart, 0)
         width: 234; height: 20 + weeks * 28
         Row {
             x: 24
@@ -1545,7 +1559,7 @@ Item {
                 id: rangeBtn
                 visible: root.toolbarShows("range")
                 label: root.rangeLabel; chevron: true
-                onClicked: { month.shown = new Date(root.start.getFullYear(), root.start.getMonth(), 1); root.showPane() }
+                onClicked: { month.shown = root.viewMonth(); root.showPane() }
                 Accessible.name: qsTr("%1, Jump to a specific date or date range.").arg(root.rangeLabel)
             }
         }
@@ -2062,8 +2076,8 @@ Item {
                 for (const e of root.shown) {
                     const s = root.evStart(e), en = root.evEnd(e)
                     if (en <= d0 || s >= d7) continue
-                    const c0 = Math.max(0, Math.floor((root.midnight(s) - d0) / 86400000))
-                    const c1 = Math.min(6, Math.floor((root.midnight(new Date(en - 1)) - d0) / 86400000))
+                    const c0 = Math.max(0, LocalDate.dayIndex(d0, s))
+                    const c1 = Math.min(6, LocalDate.dayIndex(d0, new Date(en - 1)))
                     items.push({ ev: e, c0: c0, c1: Math.max(c0, c1), multi: c1 > c0 || root.inStrip(e) })
                 }
                 // Multi-day first, then by start.
@@ -2220,7 +2234,7 @@ Item {
     function showMeeting(joinUrl, icalUid, startIso, page) {
         const e = root.events.find(x => (joinUrl && x.join_url === joinUrl) || (icalUid && x.ical_uid === icalUid))
         if (e) {
-            const d = new Date(e.start_utc)
+            const d = root.evStart(e)
             if (!isNaN(d)) root.start = root.startFor(d)
             pendingMeeting = null
             if (page) openPage(e, ""); else details.show(e, null)
@@ -3014,7 +3028,7 @@ Item {
         else if (a === "today") start = startFor(new Date())
         else if (a === "prev") shift(-1)
         else if (a === "next") shift(1)
-        else if (a === "range") { month.shown = new Date(start.getFullYear(), start.getMonth(), 1); showPane() }
+        else if (a === "range") { month.shown = viewMonth(); showPane() }
         else if (a === "meetNow") meetNowDialog.openFresh()
         else if (a === "joinId") joinId.openFresh()
         else if (a === "newEvent") openEventForm()
@@ -3858,7 +3872,7 @@ Item {
                 width: 258; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
                 textFormat: Text.PlainText
                 text: {
-                    const s = new Date(personalPeek.ev.start_utc), e = new Date(personalPeek.ev.end_utc)
+                    const s = root.evStart(personalPeek.ev), e = root.evEnd(personalPeek.ev)
                     if (isNaN(s)) return ""
                     const day = s.toLocaleDateString(Qt.locale(), "dddd, MMMM d")
                     return personalPeek.ev.is_all_day ? day : day + " " + theme.time(s) + " \u2013 " + theme.time(e)

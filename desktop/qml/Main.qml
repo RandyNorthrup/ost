@@ -6035,12 +6035,13 @@ Window {
             else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); calendarView.formForTest.confirmRsvpNoteForTest(p[1], p[2] || "") }
             else if (arg("cal-rsvp-note") && step === 11) { const s = arg("cal-rsvp-note").split("|")[0], e = ev(s) || ev("Following: " + s); console.warn("CALTEST rsvp-note answered", e ? e.response : "gone", e ? e.show_as : "") }
             else if (arg("cal-rsvp-note") && step === 12) Qt.quit()
-            // --cal-edit=<subject>|<new title>: your meeting's page, a new
+            // --cal-edit=<subject>|<new title>[|<occurrence|series>]: your
+            // meeting's page (a series' occurrence's or all events'), a new
             // title, Send update (Teams' update request).
-            else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", calendarView.pageForTest(arg("cal-edit").split("|")[0]))
+            else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", calendarView.pageForTest(arg("cal-edit").split("|")[0], arg("cal-edit").split("|")[2] || ""))
             else if (arg("cal-edit") && step === 4) calendarView.formForTest.typeTitleForTest(arg("cal-edit").split("|")[1])
             else if (arg("cal-edit") && step === 5) { cap("edit"); calendarView.formForTest.submitForTest() }
-            else if (arg("cal-edit") && step === 11) { console.warn("CALTEST edited", !!ev(arg("cal-edit").split("|")[1])); Qt.quit() }
+            else if (arg("cal-edit") && step === 11) { const t = arg("cal-edit").split("|")[1]; console.warn("CALTEST edited", !!ev(t), JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === t).map(e => e.start_utc))); Qt.quit() }
             // --cal-buttons=<subject>: the event page's primary button as it
             // opens, once changed, and on a new form before and after an
             // attendee (nothing sent).

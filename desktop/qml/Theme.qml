@@ -1,6 +1,7 @@
 import QtQuick
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe
+import "local_date.mjs" as LocalDate
 
 // Design tokens, read from the Teams desktop client (its Fluent CSS
 // variables and computed colours, light and dark, at 1x).
@@ -114,7 +115,7 @@ QtObject {
     /// A date or time in a Qt pattern, in the app language's culture (its
     /// month and day names, AM/PM and digits: Arabic-Indic in ar-SA, as
     /// Teams' Intl formatting shows them).
-    function fmtTime(d, f) { return new Date(d).toLocaleTimeString(Qt.locale(), f) }
+    function fmtTime(d, f) { return LocalDate.parse(d).toLocaleTimeString(Qt.locale(), f) }
     /// Teams' end slot (the contextual panes on the right, such as View
     /// meetings): its width for the window's (--slot-width per breakpoint,
     /// measured in Teams on the web 2026-11-27: 1280 → 360, 1600 → 420,
@@ -125,8 +126,8 @@ QtObject {
         const slot = w >= 2560 ? 720 : w >= 1920 ? 600 : w >= 1680 ? 480 : w >= 1440 ? 420 : w >= 947 ? 360 : 320
         return Math.max(0, Math.min(slot, w - leftWidth - 320))
     }
-    function fmtDate(d, f) { return new Date(d).toLocaleDateString(Qt.locale(), f) }
-    function fmtDateTime(d, f) { return new Date(d).toLocaleString(Qt.locale(), f) }
+    function fmtDate(d, f) { return LocalDate.parse(d).toLocaleDateString(Qt.locale(), f) }
+    function fmtDateTime(d, f) { return LocalDate.parse(d).toLocaleString(Qt.locale(), f) }
     function time(d) { return fmtTime(d, regional.shortTime) }
     function longTime(d) { return fmtTime(d, regional.longTime) }
     function date(d) { return fmtDate(d, regional.shortDate) }
@@ -158,7 +159,7 @@ QtObject {
         default: return dateShortYear(d) + " " + tm
         }
     }
-    function dateMaybeYear(d) { const x = new Date(d); return x.getFullYear() === new Date().getFullYear() ? dateNoYear(x) : date(x) }
+    function dateMaybeYear(d) { const x = LocalDate.parse(d); return x.getFullYear() === new Date().getFullYear() ? dateNoYear(x) : date(x) }
     function longDate(d) { return fmtDate(d, regional.longDate) }
     function longDateNoYear(d) { return fmtDate(d, regional.longDateNoYear) }
     function dateTime(d) { return date(d) + " " + time(d) }
@@ -178,7 +179,7 @@ QtObject {
         for (const r of ranges) {
             const m = s.match(r.re)
             if (m) {
-                const a = new Date(m[1]), b = new Date(m[2])
+                const a = LocalDate.parse(m[1]), b = LocalDate.parse(m[2])
                 const sameDay = a.toDateString() === b.toDateString()
                 const thisYear = a.getFullYear() === now.getFullYear() && b.getFullYear() === now.getFullYear()
                 if (sameDay && !r.withTime) return s.replace(r.re, fmt(a, false, thisYear))
@@ -191,7 +192,7 @@ QtObject {
         for (const r of [{ re: /<DateTime>(.+?)<[/]DateTime>/, withTime: true }, { re: /<Date>(.+?)<[/]Date>/, withTime: false }]) {
             const m = s.match(r.re)
             if (m) {
-                const d = new Date(m[1])
+                const d = LocalDate.parse(m[1])
                 const v = fmt(d, r.withTime, d.getFullYear() === now.getFullYear())
                 return v ? s.replace(r.re, v) : s
             }

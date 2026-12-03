@@ -754,11 +754,11 @@ pub fn people_from(v: Option<&Value>) -> Vec<Person> {
         .collect()
 }
 
-/// The time zone details Teams sends with an event (its time zone keys are
-/// the Windows names shortened: "Pacific Standard Time" → "PacificSt").
+/// The time zone details Teams sends with an event: the key of its zone
+/// list for `iana` ("Europe/Berlin" → "WEuropeSt", never a key the list
+/// lacks) and the IANA zone Teams maps that key to.
 pub fn time_zone_details(iana: &str, utc_offset_minutes: i64) -> Value {
-    let windows = super::search::windows_zone(iana);
-    let key = windows.replace(" Standard Time", "St").replace(' ', "");
+    let key = super::events_tz::key_for_iana(iana);
     let iana = super::events_tz::ZONES
         .iter()
         .find(|z| z.0 == key)
@@ -790,10 +790,7 @@ pub fn zone_details(key: &str) -> Option<Value> {
 
 /// This device's zone as Teams' key.
 pub fn local_zone_key() -> String {
-    let iana = super::find::local_timezone();
-    super::search::windows_zone(&iana)
-        .replace(" Standard Time", "St")
-        .replace(' ', "")
+    super::events_tz::key_for_iana(&super::find::local_timezone()).to_string()
 }
 
 /// Teams' zone list for the picker: [key, label] in Teams' order.
