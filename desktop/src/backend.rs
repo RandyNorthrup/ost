@@ -12259,10 +12259,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         || json.contains("onsentToRecording"))
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
-        let changed = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-            call.apply_recording_consent(&v)
-                .then(|| call.recording_consent())
-        });
+        let mut slot = call_slot().lock().await;
+        let changed = if call_waiting::held_recording_consent(&mut slot, &v) {
+            None
+        } else {
+            slot.outgoing.as_mut().and_then(|call| {
+                call.apply_recording_consent(&v)
+                    .then(|| call.recording_consent())
+            })
+        };
+        drop(slot);
         if let Some(state) = changed {
             tracing::info!(?state, "recording consent changed");
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
