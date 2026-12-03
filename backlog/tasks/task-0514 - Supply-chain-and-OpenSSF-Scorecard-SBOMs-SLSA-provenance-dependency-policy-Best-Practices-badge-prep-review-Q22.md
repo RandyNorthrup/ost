@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q22'
 created_date: '2026-12-03T18:28:00Z'
-updated_date: '2026-12-03T18:44:00Z'
+updated_date: '2026-12-03T20:03:00Z'
 labels:
   - security
   - ci
@@ -59,4 +59,7 @@ Built so far (main 294dd1b9): every action already pinned by SHA with persist-cr
 - SLSA: actions/attest-build-provenance gives SLSA v1.0 provenance, Build L2 (hosted runners, Sigstore-signed, but signing in the same workflow as the build); L3 needs a reusable build+sign workflow. Documented in SECURITY.md with verification commands.
 - Dependency policy: tools/ci/dependency-audit.sh (deny per category + audit + accepted advisories' review dates) used by CI's Dependency audit job and the new daily Advisories workflow. Red drill: a review date set to 2026-11-01 fails with "accepted advisory overdue" and the fix-it message; restored.
 - Q23's sanitizers.yml (origin/task-0509-memory-safety) already pins its actions by SHA, sets persist-credentials: false and top-level permissions; nothing to change here.
+
+- After #196 merged sanitizers.yml: its actions were already pinned by SHA (persist-credentials: false, top-level contents: read), but it piped sh.rustup.rs into sh (Scorecard Pinned-Dependencies 9 again); now the same pinned rustup-init with SHA-256 as fuzz.yml, and matrix.mode reaches the script through env. scorecard --local on the rebased branch: Token-Permissions 10, Pinned-Dependencies 10, Dangerous-Workflow 10.
+- Codex (PR #201): teams-cli's SBOM is now resolved in a copy whose workspace is only teams-cli (ost-desktop's video/screencast features were unified into it: 496 -> 420 components, no openh264/ost-vfx), with a check; the release job creates a missing release as a draft, uploads, then publishes (immutable releases). The sbom job's crates step and checks were run locally from release.yml with the pinned cargo-cyclonedx.
 <!-- SECTION:NOTES:END -->
