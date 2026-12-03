@@ -87,6 +87,13 @@ use core::pin::Pin;
 use cxx_qt_lib::QString;
 use std::ffi::{CStr, CString};
 
+/// A string richtext.cpp made for Rust: null, or `malloc`ed, NUL-terminated
+/// UTF-8 that only `ost_rich_free` may release. Only the declarations
+/// below produce one (its pointer is private to this module), so [`take`]
+/// can be safe: it never sees a pointer from anywhere else.
+#[repr(transparent)]
+struct RichOwned(*mut core::ffi::c_char);
+
 unsafe extern "C" {
     fn ost_rich_apply(
         helper: *mut core::ffi::c_void,
@@ -95,9 +102,9 @@ unsafe extern "C" {
         op: *const core::ffi::c_char,
         arg: *const core::ffi::c_char,
     );
-    fn ost_rich_state(helper: *mut core::ffi::c_void, pos: i32) -> *mut core::ffi::c_char;
-    fn ost_rich_export(helper: *mut core::ffi::c_void) -> *mut core::ffi::c_char;
-    fn ost_rich_regions(helper: *mut core::ffi::c_void) -> *mut core::ffi::c_char;
+    fn ost_rich_state(helper: *mut core::ffi::c_void, pos: i32) -> RichOwned;
+    fn ost_rich_export(helper: *mut core::ffi::c_void) -> RichOwned;
+    fn ost_rich_regions(helper: *mut core::ffi::c_void) -> RichOwned;
     fn ost_rich_import(
         helper: *mut core::ffi::c_void,
         blocks_json: *const core::ffi::c_char,
@@ -111,18 +118,18 @@ unsafe extern "C" {
         to: i32,
         chip: *const core::ffi::c_char,
     ) -> i32;
-    fn ost_rich_chips_raw(helper: *mut core::ffi::c_void) -> *mut core::ffi::c_char;
-    fn ost_rich_chip_boxes(helper: *mut core::ffi::c_void) -> *mut core::ffi::c_char;
+    fn ost_rich_chips_raw(helper: *mut core::ffi::c_void) -> RichOwned;
+    fn ost_rich_chip_boxes(helper: *mut core::ffi::c_void) -> RichOwned;
     fn ost_rich_dpr(helper: *mut core::ffi::c_void) -> f64;
     fn ost_rich_line_ascents(
         helper: *mut core::ffi::c_void,
         positions: *const core::ffi::c_char,
-    ) -> *mut core::ffi::c_char;
+    ) -> RichOwned;
     fn ost_rich_code_runs(
         helper: *mut core::ffi::c_void,
         family: *const core::ffi::c_char,
         room: f64,
-    ) -> *mut core::ffi::c_char;
+    ) -> RichOwned;
 }
 
 #[derive(Default)]
@@ -142,23 +149,27 @@ impl cxx_qt::Constructor<()> for qobject::RichText {
     }
 }
 
-/// A C string from richtext.cpp, freed.
-fn take(p: *mut core::ffi::c_char) -> QString {
+/// A C string from richtext.cpp, copied and freed (once: `p` is moved in).
+fn take(p: RichOwned) -> QString {
+    let p = p.0;
     if p.is_null() {
         return QString::default();
     }
-    // SAFETY: richtext.cpp returns a malloc'd NUL-terminated UTF-8 string,
-    // which ost_rich_free releases once it is copied.
+    // SAFETY: a RichOwned is null (checked) or a NUL-terminated string
+    // richtext.cpp allocated for us, alive until freed below.
     let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+    // SAFETY: freed once, with richtext.cpp's own free, and not used after
+    // (`s` is a copy).
     unsafe { ost_rich_free(p) };
     QString::from(s.as_str())
 }
 
 impl qobject::RichText {
+    /// This item for richtext.cpp, which uses it only during the call that
+    /// passes it (as the QQuickItem it is, on the GUI thread QML calls
+    /// from) and keeps no pointer to it.
     fn this(self: Pin<&mut Self>) -> *mut core::ffi::c_void {
-        // SAFETY: the pointer is only used by richtext.cpp during this call,
-        // as the QQuickItem this object is.
-        unsafe { self.get_unchecked_mut() as *mut Self as *mut core::ffi::c_void }
+        crate::ffi::item_ptr::<_, qobject::QQuickItem>(self)
     }
 
     pub fn apply(self: Pin<&mut Self>, a: i32, b: i32, op: &QString, arg: &QString) {
@@ -377,8 +388,7 @@ mod tests {
     use super::*;
 
     unsafe extern "C" {
-        fn ost_rich_blocks_to_html(blocks_json: *const core::ffi::c_char)
-        -> *mut core::ffi::c_char;
+        fn ost_rich_blocks_to_html(blocks_json: *const core::ffi::c_char) -> RichOwned;
     }
 
     /// compose_blocks' JSON through richtext.cpp's importer and exporter.

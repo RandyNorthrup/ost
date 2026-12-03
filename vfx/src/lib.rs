@@ -4,6 +4,12 @@
 //! tract) finds you in the picture on a worker thread; each frame uses the
 //! newest mask, smoothed over time, so the camera never waits for it.
 
+// Memory safety (docs/security/unsafe-audit.md): every unsafe operation
+// sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
+// sound, also inside an `unsafe fn`.
+#![deny(unsafe_op_in_unsafe_fn)]
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 use std::sync::{Arc, Mutex, mpsc};
 
 use tract_onnx::prelude::*;

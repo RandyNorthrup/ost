@@ -3,6 +3,12 @@
 //! The `teams-cli` binary and the desktop app are both thin front ends over
 //! this library, so protocol fixes land in one place.
 
+// Memory safety (docs/security/unsafe-audit.md): every unsafe operation
+// sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
+// sound, also inside an `unsafe fn`.
+#![deny(unsafe_op_in_unsafe_fn)]
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 pub mod api;
 pub mod auth;
 pub mod calling;

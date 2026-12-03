@@ -10417,24 +10417,31 @@ pub unsafe extern "C" fn ost_i18n_lookup(
     out: *mut core::ffi::c_char,
     cap: usize,
 ) -> usize {
-    // SAFETY: the caller passes NUL-terminated strings.
-    let (s, d) = unsafe {
-        (
-            std::ffi::CStr::from_ptr(source),
-            std::ffi::CStr::from_ptr(disambiguation),
-        )
-    };
-    let (Ok(s), Ok(d)) = (s.to_str(), d.to_str()) else {
-        return 0;
-    };
-    let Some(t) = teams_cli::i18n::lookup(s, d, (n >= 0).then_some(n as i64)) else {
-        return 0;
-    };
-    if t.len() <= cap {
-        // SAFETY: `out` has room for `cap` >= t.len() bytes.
-        unsafe { std::ptr::copy_nonoverlapping(t.as_ptr(), out.cast(), t.len()) };
-    }
-    t.len()
+    crate::ffi::guard("ost_i18n_lookup", 0, || {
+        if source.is_null() || disambiguation.is_null() {
+            return 0;
+        }
+        // SAFETY: the caller's contract: non-null (checked), NUL-terminated
+        // strings alive for the call.
+        let (s, d) = unsafe {
+            (
+                std::ffi::CStr::from_ptr(source),
+                std::ffi::CStr::from_ptr(disambiguation),
+            )
+        };
+        let (Ok(s), Ok(d)) = (s.to_str(), d.to_str()) else {
+            return 0;
+        };
+        let Some(t) = teams_cli::i18n::lookup(s, d, (n >= 0).then_some(n as i64)) else {
+            return 0;
+        };
+        if !out.is_null() && t.len() <= cap {
+            // SAFETY: `out` has room for `cap` >= t.len() bytes (the
+            // caller's contract), and Rust's string doesn't overlap it.
+            unsafe { std::ptr::copy_nonoverlapping(t.as_ptr(), out.cast(), t.len()) };
+        }
+        t.len()
+    })
 }
 
 /// Where Teams' string resources are (desktop/i18n/teams_resources.json).
@@ -10689,10 +10696,56 @@ unsafe extern "C" {
 fn language_display(code: &str) -> Option<(String, String)> {
     let c = std::ffi::CString::new(code).ok()?;
     let mut buf = vec![0u8; 512];
+    // SAFETY: `c` is NUL-terminated and alive for the call; native.cpp
+    // writes at most `buf.len()` bytes into `buf` (QLocale only, any
+    // thread) and returns the full length, clamped below before slicing.
     let n = unsafe { ost_language_display(c.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
     let s = String::from_utf8_lossy(&buf[..n.min(buf.len())]).to_string();
     let (native, english) = s.split_once('\t')?;
     Some((native.to_string(), english.to_string()))
+}
+
+/// The native.cpp helpers that run without a GUI (QLocale, QImage),
+/// through their FFI (docs/security/unsafe-audit.md; under ASan/UBSan in
+/// the sanitizer job).
+#[cfg(test)]
+mod native_helper_tests {
+    use super::*;
+
+    #[test]
+    fn a_language_is_named_in_itself_and_in_english() {
+        let (native, english) = language_display("de").expect("German");
+        assert!(native.starts_with("Deutsch"), "{native}");
+        assert!(english.starts_with("German"), "{english}");
+        // Nothing to name: no crash, no stray bytes.
+        let _ = language_display("");
+        assert_eq!(language_display("a\0b"), None);
+    }
+
+    #[test]
+    fn a_pasted_picture_gets_a_blur_hash() {
+        let dir = std::env::temp_dir().join(format!("ost-blurhash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p.png");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), 96, 48);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let pixels: Vec<u8> = (0..96 * 48)
+            .flat_map(|i: u32| [(i % 96 * 2) as u8, (i / 96 * 5) as u8, 128, 255])
+            .collect();
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&pixels)
+            .unwrap();
+        let hash = picture_blur_hash(path.to_str().unwrap()).expect("a hash");
+        assert!(hash.len() > 6, "{hash}");
+        assert_eq!(
+            picture_blur_hash(dir.join("none.png").to_str().unwrap()),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// Messages Teams translated by itself (Auto-translate all messages): See
@@ -35541,8 +35594,16 @@ impl qobject::Backend {
     pub fn install_link_handler(mut self: Pin<&mut Self>) {
         let refused = crate::link_gate::desktop_schemes().join("\n");
         let refused = std::ffi::CString::new(refused).unwrap_or_default();
+        // SAFETY: only the address is taken; nothing moves out of the pin.
         let ptr =
             unsafe { self.as_mut().get_unchecked_mut() } as *mut Self as *mut core::ffi::c_void;
+        // SAFETY: Backend's QObject base is its primary base, at its address
+        // (cxx-qt: `class Backend : public QObject, ...`), so native.cpp's
+        // QObject * is this live Backend, on the GUI thread (QML calls
+        // this). Qt calls the invokables it registers by name through the
+        // QObject, and drops the handler when that object is destroyed;
+        // the Backend lives as long as the app. `refused` is copied during
+        // the call.
         unsafe { ost_install_link_handler(ptr, refused.as_ptr()) };
     }
 

@@ -10,7 +10,7 @@
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 
-extern "C" void ost_webengine_initialize()
+extern "C" void ost_webengine_initialize() noexcept
 {
     QtWebEngineQuick::initialize();
 }
@@ -115,13 +115,17 @@ extern "C" int ost_quit_web_finish()
 
 // Type text into the window of `item` (a KeyTyper) as real key presses:
 // what has focus there (a web view) gets them as typing.
-extern "C" void ost_type_keys(void *item, const char *utf8)
+extern "C" void ost_type_keys(void *item, const char *utf8) noexcept
 {
     auto *it = static_cast<QQuickItem *>(item);
-    QQuickWindow *window = it ? it->window() : nullptr;
-    if (!window)
+    // A key (Escape, Return) can close the window, and delete it, while
+    // the rest are still to be sent: the guard notices.
+    QPointer<QQuickWindow> window = it ? it->window() : nullptr;
+    if (!window || !utf8)
         return;
     for (const QChar c : QString::fromUtf8(utf8)) {
+        if (!window)
+            return;
         int key = c.toUpper().unicode();
         QString text(c);
         Qt::KeyboardModifiers mods = Qt::NoModifier;
@@ -166,6 +170,8 @@ extern "C" void ost_type_keys(void *item, const char *utf8)
         }
         QKeyEvent press(QEvent::KeyPress, key, mods, text);
         QCoreApplication::sendEvent(window, &press);
+        if (!window)
+            return;
         QKeyEvent release(QEvent::KeyRelease, key, mods, text);
         QCoreApplication::sendEvent(window, &release);
     }
@@ -175,7 +181,7 @@ extern "C" void ost_type_keys(void *item, const char *utf8)
 // (x1, y1) to (x2, y2) in the item's coordinates, as a mouse would (a
 // press, moves, a release): a text selection in a web view. Only this
 // window gets the events.
-extern "C" void ost_mouse_drag(void *item, double x1, double y1, double x2, double y2)
+extern "C" void ost_mouse_drag(void *item, double x1, double y1, double x2, double y2) noexcept
 {
     auto *it = static_cast<QQuickItem *>(item);
     QQuickWindow *window = it ? it->window() : nullptr;
@@ -203,7 +209,7 @@ extern "C" void ost_mouse_drag(void *item, double x1, double y1, double x2, doub
 // Move the mouse to (x, y) in `item`'s coordinates (`press`: 0 none, 1
 // press the left button there, 2 release it): the window's items see a
 // hover, or a click from a press and a release. Only this window gets them.
-extern "C" void ost_mouse_move(void *item, double x, double y, int press)
+extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexcept
 {
     auto *it = static_cast<QQuickItem *>(item);
     QQuickWindow *window = it ? it->window() : nullptr;

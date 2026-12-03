@@ -81,29 +81,23 @@ impl qobject::KeyTyper {
         let Ok(text) = std::ffi::CString::new(text.to_string()) else {
             return;
         };
-        // SAFETY: `self` is the live C++ KeyTyper (a QQuickItem); the call
-        // only reads its window and the string, both valid for the call.
-        unsafe {
-            let item = self.get_unchecked_mut() as *mut Self as *mut core::ffi::c_void;
-            ost_type_keys(item, text.as_ptr());
-        }
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self);
+        // SAFETY: `item` is this live KeyTyper as its QQuickItem; QML calls
+        // this on the GUI thread, where webengine.cpp sends its window key
+        // events (and keeps neither pointer); `text` is NUL-terminated and
+        // outlives the call.
+        unsafe { ost_type_keys(item, text.as_ptr()) }
     }
 
     pub fn drag(self: Pin<&mut Self>, x1: f64, y1: f64, x2: f64, y2: f64) {
-        // SAFETY: `self` is the live C++ KeyTyper (a QQuickItem); the call
-        // only reads its window and sends it mouse events.
-        unsafe {
-            let item = self.get_unchecked_mut() as *mut Self as *mut core::ffi::c_void;
-            ost_mouse_drag(item, x1, y1, x2, y2);
-        }
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self);
+        // SAFETY: as in type_text: the live item, on the GUI thread, not kept.
+        unsafe { ost_mouse_drag(item, x1, y1, x2, y2) }
     }
 
     pub fn hover(self: Pin<&mut Self>, x: f64, y: f64, press: i32) {
-        // SAFETY: `self` is the live C++ KeyTyper (a QQuickItem); the call
-        // only reads its window and sends it a mouse move.
-        unsafe {
-            let item = self.get_unchecked_mut() as *mut Self as *mut core::ffi::c_void;
-            ost_mouse_move(item, x, y, press);
-        }
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self);
+        // SAFETY: as in type_text: the live item, on the GUI thread, not kept.
+        unsafe { ost_mouse_move(item, x, y, press) }
     }
 }

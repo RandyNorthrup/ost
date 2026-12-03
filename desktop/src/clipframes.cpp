@@ -33,14 +33,14 @@
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickItemGrabResult>
 
-extern "C" void ost_clip_frames_recorded(void *helper, long long ms);
-extern "C" void ost_clip_frames_stopped(void *helper, const char *path);
-extern "C" void ost_clip_frames_failed(void *helper, const char *message);
+extern "C" void ost_clip_frames_recorded(void *helper, long long ms) noexcept;
+extern "C" void ost_clip_frames_stopped(void *helper, const char *path) noexcept;
+extern "C" void ost_clip_frames_failed(void *helper, const char *message) noexcept;
 // Up to `max` of the clip microphone's samples (mono 16-bit, at the rate
 // given to prepare) copied to `out`, oldest first (with silence where some
 // had to be let go); the count, or -1 when no microphone is open (the
 // clip's sound is then silence).
-extern "C" long long ost_clip_frames_take_audio(void *helper, qint16 *out, long long max);
+extern "C" long long ost_clip_frames_take_audio(void *helper, qint16 *out, long long max) noexcept;
 
 namespace {
 
@@ -192,7 +192,7 @@ void tick(ClipRecording *r)
 // Get ready to record `helper`'s parent item at `width` x `height`, with
 // sound at `audio_rate` Hz mono (from ost_clip_frames_take_audio). The
 // session and recorder are set up ahead of recording, so it starts at once.
-extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width, int height)
+extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width, int height) noexcept
 {
     auto *item = static_cast<QQuickItem *>(helper);
     if (!item || !item->parentItem() || audio_rate <= 0)
@@ -251,7 +251,7 @@ extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width,
 }
 
 // Start recording to `path` (after prepare).
-extern "C" bool ost_clip_frames_start(void *helper, const char *path)
+extern "C" bool ost_clip_frames_start(void *helper, const char *path) noexcept
 {
     auto *r = recordings().value(helper);
     if (!r)
@@ -279,7 +279,7 @@ extern "C" bool ost_clip_frames_start(void *helper, const char *path)
     return true;
 }
 
-extern "C" void ost_clip_frames_pause(void *helper)
+extern "C" void ost_clip_frames_pause(void *helper) noexcept
 {
     if (auto *r = recordings().value(helper)) {
         // The sound up to the pause goes in whole.
@@ -291,7 +291,7 @@ extern "C" void ost_clip_frames_pause(void *helper)
     }
 }
 
-extern "C" void ost_clip_frames_resume(void *helper)
+extern "C" void ost_clip_frames_resume(void *helper) noexcept
 {
     if (auto *r = recordings().value(helper)) {
         r->paused = false;
@@ -301,7 +301,7 @@ extern "C" void ost_clip_frames_resume(void *helper)
 }
 
 // Stop: the file is finished when ost_clip_frames_stopped is called.
-extern "C" void ost_clip_frames_stop(void *helper)
+extern "C" void ost_clip_frames_stop(void *helper) noexcept
 {
     if (auto *r = recordings().value(helper)) {
         r->ticker.stop();
@@ -317,7 +317,7 @@ extern "C" void ost_clip_frames_stop(void *helper)
 }
 
 // Forget the recording (after it stopped, or when the item goes).
-extern "C" void ost_clip_frames_release(void *helper)
+extern "C" void ost_clip_frames_release(void *helper) noexcept
 {
     if (auto *r = recordings().take(helper))
         delete r;

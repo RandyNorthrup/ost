@@ -69,7 +69,7 @@ bool decode(Player *p)
 } // namespace
 
 // Open `path` to be played at `width` x `height`. Null if it can't be read.
-extern "C" void *ost_vfx_player_open(const char *path, int width, int height)
+extern "C" void *ost_vfx_player_open(const char *path, int width, int height) noexcept
 {
     // Nothing to play into (and the crop divides by the size).
     if (!path || width < 2 || height < 2)
@@ -107,7 +107,7 @@ extern "C" void *ost_vfx_player_open(const char *path, int width, int height)
 }
 
 // Frames a second (0 for a still picture).
-extern "C" double ost_vfx_player_fps(void *player)
+extern "C" double ost_vfx_player_fps(void *player) noexcept
 {
     auto *p = static_cast<Player *>(player);
     if (!p)
@@ -125,7 +125,7 @@ extern "C" double ost_vfx_player_fps(void *player)
 
 // The next frame, scaled to cover the size and written to `out` as I420
 // (width x height x 3/2 bytes). Returns false when nothing could be read.
-extern "C" bool ost_vfx_player_next(void *player, unsigned char *out)
+extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
 {
     auto *p = static_cast<Player *>(player);
     if (!p || !out || !decode(p))
@@ -187,7 +187,7 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out)
     return true;
 }
 
-extern "C" void ost_vfx_player_close(void *player)
+extern "C" void ost_vfx_player_close(void *player) noexcept
 {
     delete static_cast<Player *>(player);
 }

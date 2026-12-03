@@ -142,9 +142,39 @@ struct Ctrl {
     value: i32,
 }
 
-fn ioctl<T>(d: &Device, request: v4l::v4l2::vidioc::_IOC_TYPE, arg: &mut T) -> std::io::Result<()> {
-    // SAFETY: `arg` is the request's own structure (same layout as the
-    // kernel's), live for the call.
+/// A V4L2 structure the kernel may fill with any bytes.
+///
+/// # Safety
+/// Every bit pattern is a valid value of the type: it holds only
+/// integers and arrays of them (no references, enums, bools or padding
+/// that must stay uninitialized).
+unsafe trait Plain {}
+// SAFETY: integers and byte arrays only.
+unsafe impl Plain for QueryCtrl {}
+// SAFETY: integers and byte arrays only.
+unsafe impl Plain for QueryMenu {}
+// SAFETY: integers only.
+unsafe impl Plain for Ctrl {}
+
+/// Whether `request` reads and writes a structure of `T`'s size: a V4L2
+/// request number carries its argument's size in bits 16-29 (_IOC_SIZE),
+/// which is how much the kernel copies in and out.
+fn request_fits<T>(request: v4l::v4l2::vidioc::_IOC_TYPE) -> bool {
+    ((request >> 16) & 0x3fff) as usize == std::mem::size_of::<T>()
+}
+
+fn ioctl<T: Plain>(
+    d: &Device,
+    request: v4l::v4l2::vidioc::_IOC_TYPE,
+    arg: &mut T,
+) -> std::io::Result<()> {
+    if !request_fits::<T>(request) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    // SAFETY: the kernel copies _IOC_SIZE(request) bytes in and out of
+    // `arg`, which is exactly size_of::<T>() (checked above) and live and
+    // exclusively borrowed for the call; whatever it writes is a valid T
+    // (T: Plain). The descriptor is the open device's own.
     unsafe {
         v4l::v4l2::ioctl(
             d.handle().fd(),
@@ -472,6 +502,19 @@ pub fn reset(path: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each structure matches the size its requests carry, so the kernel
+    /// writes within it; any other request is refused before the ioctl.
+    #[test]
+    fn ioctl_structures_match_their_requests() {
+        use v4l::v4l2::vidioc::*;
+        assert!(request_fits::<QueryCtrl>(VIDIOC_QUERYCTRL));
+        assert!(request_fits::<QueryMenu>(VIDIOC_QUERYMENU));
+        assert!(request_fits::<Ctrl>(VIDIOC_G_CTRL));
+        assert!(request_fits::<Ctrl>(VIDIOC_S_CTRL));
+        assert!(!request_fits::<Ctrl>(VIDIOC_QUERYCTRL));
+        assert!(!request_fits::<QueryMenu>(VIDIOC_QUERYCTRL));
+    }
 
     fn desc(id: u32, items: &[u32]) -> Description {
         Description {

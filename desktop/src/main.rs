@@ -1,5 +1,11 @@
 //! OST desktop: a native Qt 6 / QML client on the OST engine.
 
+// Memory safety (docs/security/unsafe-audit.md): every unsafe operation
+// sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
+// sound, also inside an `unsafe fn`.
+#![deny(unsafe_op_in_unsafe_fn)]
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 mod avatars;
 mod backend;
 mod better_together;
@@ -8,6 +14,7 @@ mod camera_feed;
 mod clip_edit;
 mod clip_frames;
 mod clip_mask;
+mod ffi;
 mod help_bundle;
 mod hfp_calls;
 mod ka_sandbox;
@@ -26,6 +33,9 @@ mod settings_search;
 mod teams_link;
 mod tray;
 mod video_effects;
+// SAFETY comments for this file come with TASK-0506 (GPU video), which
+// rewrites it; until then its blocks are exempt from the lint.
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
@@ -67,35 +77,41 @@ unsafe extern "C" {
 /// logs, redacted as they are first ([`teams_cli::redact`],
 /// [`stderr_level`]).
 ///
+/// Qt calls it on whichever thread logs; everything here is thread-safe
+/// (redaction is pure, stderr is locked).
+///
 /// # Safety
-/// `text` points to `len` readable bytes (src/native.cpp's handler).
+/// `text` is null or points to `len` readable bytes for the call
+/// (src/native.cpp's handler passes a QByteArray's data and size).
 /// `kind` is Qt's QtMsgType (0 debug, 1 warning, 2 critical, 3 fatal,
 /// 4 info).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ost_qt_message(kind: i32, text: *const core::ffi::c_char, len: usize) {
     use std::io::Write;
-    if text.is_null() {
-        return;
-    }
-    // The organization's policy's maxLogLevel covers Qt's and QML's
-    // messages too.
-    let level = match kind {
-        0 => tracing::Level::DEBUG,
-        4 => tracing::Level::INFO,
-        1 => tracing::Level::WARN,
-        _ => tracing::Level::ERROR,
-    };
-    if teams_cli::policy::current()
-        .log_ceiling()
-        .is_some_and(|ceiling| level > ceiling)
-    {
-        return;
-    }
-    // SAFETY: the caller hands a QByteArray's data and size, alive for
-    // this call.
-    let bytes = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    let line = teams_cli::redact::redact(&String::from_utf8_lossy(bytes), stderr_level());
-    let _ = writeln!(std::io::stderr().lock(), "{line}");
+    ffi::guard("ost_qt_message", (), || {
+        if text.is_null() || len > isize::MAX as usize {
+            return;
+        }
+        // The organization's policy's maxLogLevel covers Qt's and QML's
+        // messages too.
+        let level = match kind {
+            0 => tracing::Level::DEBUG,
+            4 => tracing::Level::INFO,
+            1 => tracing::Level::WARN,
+            _ => tracing::Level::ERROR,
+        };
+        if teams_cli::policy::current()
+            .log_ceiling()
+            .is_some_and(|ceiling| level > ceiling)
+        {
+            return;
+        }
+        // SAFETY: the caller's contract: `len` readable bytes, alive for
+        // this call (and at most isize::MAX, checked).
+        let bytes = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+        let line = teams_cli::redact::redact(&String::from_utf8_lossy(bytes), stderr_level());
+        let _ = writeln!(std::io::stderr().lock(), "{line}");
+    })
 }
 
 /// What stderr keeps. A release build launched from the desktop has its
@@ -576,13 +592,15 @@ fn main() {
     backend::apply_policy_at_start();
 
     // Qt's and QML's messages lose credentials as OST's logs do.
-    // SAFETY: a plain Qt call, made once, before Qt starts.
+    // SAFETY: no arguments; installs ost_qt_message (thread-safe, as Qt's
+    // handler must be) once, before Qt starts.
     unsafe { ost_install_qt_message_handler() };
     // After a sign-out, this profile's web storage goes before Qt
     // WebEngine opens it again.
     backend::wipe_web_storage_if_signed_out();
     // Before the application: Teams' web apps (Whiteboard…) are embedded.
-    // SAFETY: a plain Qt call with no arguments, made once, before Qt starts.
+    // SAFETY: no arguments; on the main thread, once, before the
+    // QGuiApplication exists, as QtWebEngineQuick::initialize requires.
     unsafe { ost_webengine_initialize() };
     let mut app = QGuiApplication::new();
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
@@ -628,8 +646,11 @@ fn main() {
             .filter(|d| !d.is_empty())
             .and_then(|d| std::ffi::CString::new(d).ok())
         {
-            // SAFETY: the engine is alive and owns the interceptor's use;
-            // only the pointer is passed.
+            // SAFETY: the engine is alive (borrowed here) on the GUI
+            // thread, a QQmlApplicationEngine whose QQmlEngine base is at
+            // its address (single inheritance); native.cpp installs a URL
+            // interceptor it owns for the engine's life (leaked on purpose)
+            // and copies `dir`, NUL-terminated and alive for the call.
             unsafe {
                 ost_dev_qml_dir(
                     engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
@@ -638,7 +659,8 @@ fn main() {
                 )
             };
         }
-        // SAFETY: the engine is alive and takes ownership of the provider.
+        // SAFETY: the engine as above; it takes ownership of the provider
+        // native.cpp makes, and keeps no other pointer.
         unsafe {
             ost_add_icon_provider(
                 engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine

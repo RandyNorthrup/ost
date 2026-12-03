@@ -1,0 +1,61 @@
+# Sanitizers (docs/security/unsafe-audit.md): each week, and by hand, the
+# engine's and the desktop's tests run under AddressSanitizer (the C++
+# glue also under UndefinedBehaviorSanitizer), and the pure-Rust modules
+# under Miri, in the same Ubuntu 26.04 container as CI. Any report fails
+# the run. contrib/sanitizers.sh does the work; run it locally the same way.
+#
+# Nightly Rust is installed here only (-Zsanitizer, -Zbuild-std and Miri
+# need it); the project builds with the distribution's Rust everywhere
+# else.
+name: Sanitizers
+
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanitizers-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # A dated nightly, so a run is reproducible and a new nightly can't break
+  # the weekly job unnoticed; move it forward by hand (with fuzz.yml's).
+  SANITIZER_TOOLCHAIN: nightly-2026-11-20
+
+jobs:
+  sanitizer:
+    name: ${{ matrix.mode == 'asan' && 'AddressSanitizer + UBSan' || 'Miri' }}
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [asan, miri]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies, clang and nightly Rust
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl clang
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install "$SANITIZER_TOOLCHAIN" --profile minimal \
+            --component rust-src --component miri
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: sanitizers-${{ matrix.mode }}
+      - name: Run the tests under ${{ matrix.mode }}
+        run: sh contrib/sanitizers.sh "${{ matrix.mode }}"

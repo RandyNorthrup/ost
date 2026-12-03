@@ -2,6 +2,12 @@
 //!
 //! A terminal-based Teams client for Linux.
 
+// Memory safety (docs/security/unsafe-audit.md): every unsafe operation
+// sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
+// sound, also inside an `unsafe fn`.
+#![deny(unsafe_op_in_unsafe_fn)]
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 use teams_cli::{api, auth, calling, trouter, tui};
 
 use anyhow::Result;

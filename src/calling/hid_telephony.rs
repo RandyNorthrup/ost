@@ -910,7 +910,10 @@ fn hiddev_string(node: &str, index: u8) -> Result<Option<String>, String> {
         | ((std::mem::size_of::<StringDescriptor>() as u64) << 16)
         | ((b'H' as u64) << 8)
         | 0x04;
-    // SAFETY: an open hiddev fd and a buffer of the ioctl's size.
+    // SAFETY: the request number names size_of::<StringDescriptor>(), a
+    // repr(C) struct hiddev_string_descriptor (i32 + 256 bytes) that the
+    // kernel fills within its size; it is a live local, and the file is
+    // open for the call.
     let n = unsafe { libc::ioctl(file.as_raw_fd(), req as _, &mut d) };
     if n < 0 {
         let e = std::io::Error::last_os_error();
@@ -971,7 +974,10 @@ fn usbfs_string(usb: &std::path::Path, index: u8) -> Result<Option<String>, Stri
             timeout: 500,
             data: buf.as_mut_ptr().cast(),
         };
-        // SAFETY: a valid usbfs fd and a control transfer into `buf`.
+        // SAFETY: the request number names size_of::<Ctrl>(), a repr(C)
+        // struct usbdevfs_ctrltransfer; the kernel writes at most `length`
+        // (255) bytes through `data`, which points at the live 255-byte
+        // `buf`; the file is open for the call.
         let n = unsafe { libc::ioctl(file.as_raw_fd(), req as _, &mut c) };
         (n > 0).then(|| buf[..n as usize].to_vec())
     };
@@ -1001,8 +1007,12 @@ fn usbfs_string(usb: &std::path::Path, index: u8) -> Result<Option<String>, Stri
 mod io {
     use std::os::fd::{AsRawFd, OwnedFd};
 
-    fn ioc(dir: u64, nr: u64, size: usize) -> u64 {
-        (dir << 30) | ((size as u64) << 16) | ((b'H' as u64) << 8) | nr
+    /// The largest argument an ioctl number can name (_IOC_SIZEBITS: 14).
+    pub(super) const IOC_SIZE_MAX: usize = (1 << 14) - 1;
+
+    pub(super) fn ioc(dir: u64, nr: u64, size: usize) -> u64 {
+        debug_assert!(size <= IOC_SIZE_MAX);
+        (dir << 30) | ((size.min(IOC_SIZE_MAX) as u64) << 16) | ((b'H' as u64) << 8) | nr
     }
 
     pub fn open(node: &str) -> std::io::Result<OwnedFd> {
@@ -1016,7 +1026,8 @@ mod io {
     }
 
     pub fn write(fd: &OwnedFd, data: &[u8]) -> bool {
-        // SAFETY: writing a buffer to an open hidraw fd.
+        // SAFETY: write reads data.len() bytes of the live slice; the
+        // descriptor is open (`fd` is owned).
         unsafe {
             libc::write(fd.as_raw_fd(), data.as_ptr().cast(), data.len()) == data.len() as isize
         }
@@ -1029,7 +1040,8 @@ mod io {
             events: libc::POLLIN,
             revents: 0,
         };
-        // SAFETY: one pollfd for an open fd.
+        // SAFETY: poll reads and writes the one live local pollfd (count
+        // 1); the descriptor is open (`fd` is owned).
         let n = unsafe { libc::poll(&mut p, 1, ms) };
         if n <= 0 {
             return Ok(None);
@@ -1038,7 +1050,8 @@ mod io {
             return Err(());
         }
         let mut buf = [0u8; 256];
-        // SAFETY: reading into a local buffer.
+        // SAFETY: read writes at most buf.len() bytes into the local
+        // buffer; the descriptor is open (`fd` is owned).
         let r = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
         match r {
             n if n > 0 => Ok(Some(buf[..n as usize].to_vec())),
@@ -1052,8 +1065,15 @@ mod io {
 
     /// HIDIOCSFEATURE: send a feature report (id first).
     pub fn set_feature(fd: &OwnedFd, data: &[u8]) -> bool {
+        // A report the request number can't carry the size of (the kernel
+        // would read another length than the buffer's) isn't sent.
+        if data.is_empty() || data.len() > IOC_SIZE_MAX {
+            return false;
+        }
         let mut buf = data.to_vec();
-        // SAFETY: the ioctl reads `buf.len()` bytes.
+        // SAFETY: the request names buf.len() as its size, so the kernel
+        // reads (and may write back) exactly that many bytes of `buf`, which
+        // is live for the call; the descriptor is open (`fd` is owned).
         unsafe {
             libc::ioctl(
                 fd.as_raw_fd(),
@@ -1065,9 +1085,16 @@ mod io {
 
     /// HIDIOCGFEATURE: read a feature report back (id first).
     pub fn get_feature(fd: &OwnedFd, id: u8, len: usize) -> Option<Vec<u8>> {
+        // Room for the report id at least, and a size the request number
+        // can carry (as in set_feature).
+        if len == 0 || len > IOC_SIZE_MAX {
+            return None;
+        }
         let mut buf = vec![0u8; len];
         buf[0] = id;
-        // SAFETY: the ioctl writes at most `buf.len()` bytes.
+        // SAFETY: the request names buf.len() as its size, so the kernel
+        // writes at most that many bytes into `buf`, which is live for the
+        // call; the descriptor is open (`fd` is owned).
         let n = unsafe {
             libc::ioctl(
                 fd.as_raw_fd(),
@@ -1075,7 +1102,7 @@ mod io {
                 buf.as_mut_ptr(),
             )
         };
-        (n > 0).then(|| buf[..n as usize].to_vec())
+        (n > 0).then(|| buf[..(n as usize).min(len)].to_vec())
     }
 }
 
@@ -1577,6 +1604,22 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Feature reports the request number can't size (empty, or past
+    /// _IOC_SIZE's 14 bits) never reach the ioctl, where the kernel would
+    /// copy another length than the buffer's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn feature_reports_outside_the_ioctl_size_are_refused() {
+        let fd: std::os::fd::OwnedFd = std::fs::File::open("/dev/null").unwrap().into();
+        assert_eq!(io::get_feature(&fd, 1, 0), None);
+        assert_eq!(io::get_feature(&fd, 1, io::IOC_SIZE_MAX + 1), None);
+        assert!(!io::set_feature(&fd, &[]));
+        assert!(!io::set_feature(&fd, &vec![1; io::IOC_SIZE_MAX + 1]));
+        // The size field holds the largest size there is, and no more.
+        assert_eq!((io::ioc(3, 7, io::IOC_SIZE_MAX) >> 16) & 0x3fff, 0x3fff);
+        assert_eq!(io::ioc(3, 7, io::IOC_SIZE_MAX) >> 30, 3);
+    }
 
     /// The emulated Jabra headset's descriptor (the test rig's).
     pub const HEADSET: &[u8] = &[

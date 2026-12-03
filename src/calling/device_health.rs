@@ -96,20 +96,26 @@ pub fn note_camera(o: Open) {
 /// The audio library reports such a refusal only as a device without a
 /// usable configuration, so a failed open asks here.
 pub fn audio_access_denied() -> bool {
-    let path = match std::env::var_os("PIPEWIRE_REMOTE") {
-        Some(p) if std::path::Path::new(&p).is_absolute() => std::path::PathBuf::from(p),
-        Some(p) => match std::env::var_os("XDG_RUNTIME_DIR") {
-            Some(d) => std::path::PathBuf::from(d).join(p),
-            None => return false,
-        },
-        None => match std::env::var_os("XDG_RUNTIME_DIR") {
-            Some(d) => std::path::PathBuf::from(d).join("pipewire-0"),
-            None => return false,
-        },
-    };
+    pipewire_socket(|k| std::env::var_os(k)).is_some_and(|p| socket_refused(&p))
+}
+
+/// The PipeWire socket the environment names (`lookup` reads a variable).
+fn pipewire_socket(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<std::path::PathBuf> {
+    match lookup("PIPEWIRE_REMOTE") {
+        Some(p) if std::path::Path::new(&p).is_absolute() => Some(p.into()),
+        Some(p) => Some(std::path::PathBuf::from(lookup("XDG_RUNTIME_DIR")?).join(p)),
+        None => Some(std::path::PathBuf::from(lookup("XDG_RUNTIME_DIR")?).join("pipewire-0")),
+    }
+}
+
+/// Whether connecting to the socket at `path` is refused for lack of
+/// permission.
+fn socket_refused(path: &std::path::Path) -> bool {
     #[cfg(unix)]
     {
-        matches!(std::os::unix::net::UnixStream::connect(&path), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
+        matches!(std::os::unix::net::UnixStream::connect(path), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
     }
     #[cfg(not(unix))]
     {
@@ -270,9 +276,29 @@ mod tests {
         let sock = dir.join("pw");
         let _ = std::fs::remove_file(&sock);
         let _l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        // SAFETY: tests in this module don't read these variables concurrently.
-        unsafe { std::env::set_var("PIPEWIRE_REMOTE", &sock) };
-        assert!(!audio_access_denied());
+        // The socket from the environment, without changing the process's
+        // own (std::env::set_var races every other test thread's getenv).
+        let env = |remote: Option<&str>, runtime: Option<&str>| {
+            let (remote, runtime) = (remote.map(str::to_owned), runtime.map(str::to_owned));
+            move |k: &str| match k {
+                "PIPEWIRE_REMOTE" => remote.clone().map(Into::into),
+                "XDG_RUNTIME_DIR" => runtime.clone().map(Into::into),
+                _ => None,
+            }
+        };
+        let path = pipewire_socket(env(sock.to_str(), None)).unwrap();
+        assert_eq!(path, sock);
+        assert_eq!(
+            pipewire_socket(env(Some("pw"), dir.to_str())).unwrap(),
+            sock
+        );
+        assert_eq!(
+            pipewire_socket(env(None, Some("/run/user/1"))).unwrap(),
+            std::path::Path::new("/run/user/1/pipewire-0")
+        );
+        assert_eq!(pipewire_socket(env(Some("pw"), None)), None);
+        assert_eq!(pipewire_socket(env(None, None)), None);
+        assert!(!socket_refused(&path));
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Root may connect anyway; then there is nothing to check.
@@ -281,9 +307,8 @@ mod tests {
             .unwrap_or(false)
             && std::fs::read_dir("/root").is_ok();
         if !root {
-            assert!(audio_access_denied());
+            assert!(socket_refused(&path));
         }
-        unsafe { std::env::remove_var("PIPEWIRE_REMOTE") };
         let _ = std::fs::remove_dir_all(&dir);
     }
 

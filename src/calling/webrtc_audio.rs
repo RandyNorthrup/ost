@@ -3651,7 +3651,13 @@ fn dtls_handshake(
                     );
                 }
                 // Let OpenSSL retransmit its flight if its timer expired.
-                // SAFETY: the pointer is the live SSL owned by `mid`.
+                // SAFETY: the pointer is the live SSL owned by `mid`, which
+                // this thread owns, so nothing else uses it during the call.
+                // SslRef is an opaque zero-sized handle: OpenSSL's state
+                // behind it is foreign memory no Rust reference covers, so
+                // SSL_ctrl changing it through the pointer breaks no
+                // aliasing rule. DTLS_CTRL_HANDLE_TIMEOUT takes no argument
+                // (0, null).
                 unsafe {
                     openssl_sys::SSL_ctrl(
                         foreign_types_ptr(mid.ssl()),
