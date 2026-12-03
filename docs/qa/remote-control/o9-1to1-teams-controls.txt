@@ -1,0 +1,265 @@
+# O9, a 1:1 call (TASK-0503), 2026-12-03: OST Test 3 (OST on linuxlt, KDE Plasma 6.6 Wayland) calls
+# OST Test 2 (Teams desktop 26304.1216, testpc2, Windows 11). OST shares Laptop screen (KDE portal) with
+# RC PROBE 503 (PyQt, full screen) on top; Teams views it and controls it with real mouse and keyboard
+# input on testpc2 (RC DRIVE: SetCursorPos/mouse_event/SendKeys over Teams' shared content view).
+# Sequence: Teams' re-offer adds the data line (bundled) -> data channel up -> OST shares -> Teams'
+# Available (from 0xFFFFFFFE, Teams' "no data source yet") -> AvailableAck -> Teams shows Take control ->
+# Request control? Request -> OST's request card -> accept -> KDE Remote Control dialog approved -> Ack ->
+# input (probe log below) -> OST Take back (Terminate 5) -> request again, OST Deny (RejectRequest 1) ->
+# request, accept, OST stops sharing mid-control (control ends) -> share again, request, accept, Teams'
+# Stop control (Terminate 6, acked) -> request, accept, Teams leaves the call mid-control (control and the
+# injector session end).
+
+## OST log (key lines)
+2026-12-03T17:55:50.391175 ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T17:56:58.604378 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T17:56:58.754690 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T17:56:59.399705 teams_cli::calling::webrtc_audio: 1:1 call: taking the data line, opening the data channel mid=data_3 bundled=true source=4043717540
+2026-12-03T17:56:59.404138 teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(28922)
+2026-12-03T17:56:59.404855 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T17:56:59.541803 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T17:56:59.672504Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T17:57:02.429266 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T17:57:02.429979 teams_cli::calling::meeting_media: 1:1 data channel up id=4043717540
+2026-12-03T17:57:02.437527Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T17:57:05.905632 teams_cli::calling::meeting_media: screen control sent to=28922 action=0 reason=0
+2026-12-03T17:57:05.965946 teams_cli::calling::meeting_media: screen control received source=4294967294 action=9 reason=0
+2026-12-03T17:57:11.907687 teams_cli::calling::meeting_media: screen control sent to=28922 action=0 reason=0
+2026-12-03T17:57:11.954832 teams_cli::calling::meeting_media: screen control received source=4294967294 action=9 reason=0
+2026-12-03T17:57:20.405361 teams_cli::calling::meeting_media: screen control sent to=28922 action=0 reason=0
+2026-12-03T17:57:20.452288 teams_cli::calling::meeting_media: screen control received source=4294967294 action=9 reason=0
+2026-12-03T17:57:30.405452 teams_cli::calling::meeting_media: screen control sent to=28922 action=0 reason=0
+2026-12-03T17:57:30.451434 teams_cli::calling::meeting_media: screen control received source=4294967294 action=9 reason=0
+2026-12-03T17:57:42.405788 teams_cli::calling::meeting_media: screen control sent to=28922 action=0 reason=0
+2026-12-03T17:57:42.465412 teams_cli::calling::meeting_media: screen control received source=4294967294 action=9 reason=0
+2026-12-03T17:59:34.161186 teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=None
+2026-12-03T17:59:34.161816 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T17:59:34.604858 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T17:59:59.853444 ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-03T17:59:59.956412 ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-03T18:00:00.058057 teams_cli::calling::meeting_media: screen control received source=4294967294 action=0 reason=0
+2026-12-03T18:00:00.058798 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=9 reason=0
+2026-12-03T18:00:00.209307 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:00:00.379568 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:01:13.726245 teams_cli::calling::meeting_media: screen control received source=4294967294 action=1 reason=0
+2026-12-03T18:01:25.358882 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=3 reason=0
+2026-12-03T18:01:25.393905 teams_cli::calling::meeting_media: screen control received source=4294967294 action=5 reason=0
+2026-12-03T18:01:25.402541 ost_desktop::backend::presenting: screen control changed was="" now=controlled reason=0
+2026-12-03T18:01:38.681870 teams_cli::calling::remote_input: remote control allowed node=159 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) } shared=Some(StreamGeometry
+2026-12-03T18:05:23.358549 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=8 reason=5
+2026-12-03T18:05:23.368453 ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-03T18:05:23.378691 ost_desktop::backend::presenting: remote control session ended
+2026-12-03T18:05:23.396856 teams_cli::calling::meeting_media: screen control received source=4294967294 action=5 reason=0
+2026-12-03T18:05:50.911400 teams_cli::calling::meeting_media: screen control received source=4294967294 action=1 reason=0
+2026-12-03T18:05:58.358501 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=4 reason=1
+2026-12-03T18:06:27.873063 teams_cli::calling::meeting_media: screen control received source=4294967294 action=1 reason=0
+2026-12-03T18:06:35.358408 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=3 reason=0
+2026-12-03T18:06:35.399291 teams_cli::calling::meeting_media: screen control received source=4294967294 action=5 reason=0
+2026-12-03T18:06:35.401828 ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T18:06:49.572967 teams_cli::calling::remote_input: remote control allowed node=159 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) } shared=Some(StreamGeometry
+2026-12-03T18:07:05.822106 ost_desktop::backend::presenting: remote control session ended
+2026-12-03T18:07:05.847150 ost_desktop::backend::presenting: screen control changed was="none" now=none reason=5
+2026-12-03T18:07:06.188513 ost_desktop::backend: media changed camera=None sharing=Some(false)
+2026-12-03T18:07:46.541434 ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-03T18:07:46.565717 ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-03T18:07:47.004483 teams_cli::calling::meeting_media: screen control received source=4294967294 action=0 reason=0
+2026-12-03T18:07:47.005067 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=9 reason=0
+2026-12-03T18:07:47.160144 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:07:47.305118 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:08:01.971978 teams_cli::calling::meeting_media: screen control received source=4294967294 action=1 reason=0
+2026-12-03T18:08:09.358550 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=3 reason=0
+2026-12-03T18:08:09.404853 teams_cli::calling::meeting_media: screen control received source=4294967294 action=5 reason=0
+2026-12-03T18:08:09.406270 ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T18:08:23.084886 teams_cli::calling::remote_input: remote control allowed node=159 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) } shared=Some(StreamGeometry
+2026-12-03T18:08:44.470527 teams_cli::calling::meeting_media: screen control received source=4294967294 action=8 reason=6
+2026-12-03T18:08:44.471629 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=5 reason=0
+2026-12-03T18:08:44.472254 ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=6
+2026-12-03T18:08:44.477145 ost_desktop::backend::presenting: remote control session ended
+2026-12-03T18:09:21.494615 teams_cli::calling::meeting_media: screen control received source=4294967294 action=1 reason=0
+2026-12-03T18:09:29.357935 teams_cli::calling::meeting_media: screen control sent to=4294967294 action=3 reason=0
+2026-12-03T18:09:29.393366 teams_cli::calling::meeting_media: screen control received source=4294967294 action=5 reason=0
+2026-12-03T18:09:29.394333 ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-03T18:09:35.157313 teams_cli::calling::remote_input: remote control allowed node=172 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) } shared=Some(StreamGeometry
+2026-12-03T18:09:46.471049 ost_desktop::backend: call ended by the other side was_ringing=false was_active=true
+2026-12-03T18:09:46.472820 teams_cli::calling::datachannel: Data channel "main-channel" ended: the call's receive loop ended
+2026-12-03T18:09:46.509391 ost_desktop::backend::presenting: remote control session ended
+
+## RC PROBE 503 log (the controlled side)
+10:04:54.338 mouse down LeftButton at screen 44,41 on Target
+10:04:54.338 target TL down LeftButton at 34,31
+10:04:54.396 mouse up LeftButton at screen 44,41
+10:04:54.396 target TL up LeftButton
+10:04:54.781 mouse down LeftButton at screen 1873,41 on Target
+10:04:54.781 target TR down LeftButton at 23,31
+10:04:54.845 mouse up LeftButton at screen 1873,41
+10:04:54.845 target TR up LeftButton
+10:04:55.221 mouse down LeftButton at screen 958,538 on Target
+10:04:55.221 target C down LeftButton at 28,28
+10:04:55.285 mouse up LeftButton at screen 958,538
+10:04:55.285 target C up LeftButton
+10:04:55.663 mouse down LeftButton at screen 44,1036 on Target
+10:04:55.663 target BL down LeftButton at 34,26
+10:04:55.718 mouse up LeftButton at screen 44,1036
+10:04:55.718 target BL up LeftButton
+10:04:56.067 mouse down LeftButton at screen 1873,1036 on Target
+10:04:56.067 target BR down LeftButton at 23,26
+10:04:56.151 mouse up LeftButton at screen 1873,1036
+10:04:56.151 target BR up LeftButton
+10:04:56.521 mouse down LeftButton at screen 501,170 on QLineEdit
+10:04:56.573 mouse up LeftButton at screen 501,170
+10:04:56.841 key down Shift mods=33554432 repeat=False
+10:04:56.842 key down T mods=33554432 repeat=False
+10:04:56.842 typed text now: [T]
+10:04:56.848 key up T
+10:04:56.854 key up Shift
+10:04:56.877 key down E mods=0 repeat=False
+10:04:56.877 typed text now: [Te]
+10:04:56.900 key up E
+10:04:56.936 key down A mods=0 repeat=False
+10:04:56.936 typed text now: [Tea]
+10:04:56.963 key up A
+10:04:56.974 key down M mods=0 repeat=False
+10:04:56.974 typed text now: [Team]
+10:04:57.004 key up M
+10:04:57.036 key down S mods=0 repeat=False
+10:04:57.037 typed text now: [Teams]
+10:04:57.051 key up S
+10:04:57.094 key down Space mods=0 repeat=False
+10:04:57.094 typed text now: [Teams ]
+10:04:57.102 key up Space
+10:04:57.125 key down O mods=0 repeat=False
+10:04:57.125 typed text now: [Teams o]
+10:04:57.146 key up O
+10:04:57.169 key down N mods=0 repeat=False
+10:04:57.169 typed text now: [Teams on]
+10:04:57.192 key up N
+10:04:57.220 key down Space mods=0 repeat=False
+10:04:57.221 typed text now: [Teams on ]
+10:04:57.246 key up Space
+10:04:57.264 key down Shift mods=33554432 repeat=False
+10:04:57.288 key down O mods=33554432 repeat=False
+10:04:57.289 typed text now: [Teams on O]
+10:04:57.330 key up O
+10:04:57.347 key up Shift
+10:04:57.360 key down Shift mods=33554432 repeat=False
+10:04:57.385 key down S mods=33554432 repeat=False
+10:04:57.386 typed text now: [Teams on OS]
+10:04:57.413 key up S
+10:04:57.444 key up Shift
+10:04:57.473 key down Shift mods=33554432 repeat=False
+10:04:57.482 key down T mods=33554432 repeat=False
+10:04:57.482 typed text now: [Teams on OST]
+10:04:57.507 key up T
+10:04:57.533 key up Shift
+10:04:57.554 key down Space mods=0 repeat=False
+10:04:57.554 typed text now: [Teams on OST ]
+10:04:57.581 key up Space
+10:04:57.600 key down 1 mods=0 repeat=False
+10:04:57.600 typed text now: [Teams on OST 1]
+10:04:57.635 key up 1
+10:04:57.663 key down Shift mods=33554432 repeat=False
+10:04:57.675 key down : mods=33554432 repeat=False
+10:04:57.675 typed text now: [Teams on OST 1:]
+10:04:57.703 key up :
+10:04:57.719 key up Shift
+10:04:57.759 key down 1 mods=0 repeat=False
+10:04:57.759 typed text now: [Teams on OST 1:1]
+10:04:57.771 key up 1
+10:04:57.803 key down Shift mods=33554432 repeat=False
+10:04:57.812 key down : mods=33554432 repeat=False
+10:04:57.813 typed text now: [Teams on OST 1:1:]
+10:04:57.845 key up :
+10:04:57.869 key up Shift
+10:04:57.890 key down Space mods=0 repeat=False
+10:04:57.890 typed text now: [Teams on OST 1:1: ]
+10:04:57.913 key up Space
+10:04:57.951 key down Shift mods=33554432 repeat=False
+10:04:57.966 key down H mods=33554432 repeat=False
+10:04:57.966 typed text now: [Teams on OST 1:1: H]
+10:04:57.988 key up H
+10:04:58.015 key up Shift
+10:04:58.041 key down E mods=0 repeat=False
+10:04:58.041 typed text now: [Teams on OST 1:1: He]
+10:04:58.069 key up E
+10:04:58.097 key down L mods=0 repeat=False
+10:04:58.097 typed text now: [Teams on OST 1:1: Hel]
+10:04:58.114 key up L
+10:04:58.129 key down L mods=0 repeat=False
+10:04:58.129 typed text now: [Teams on OST 1:1: Hell]
+10:04:58.156 key up L
+10:04:58.186 key down O mods=0 repeat=False
+10:04:58.186 typed text now: [Teams on OST 1:1: Hello]
+10:04:58.199 key up O
+10:04:58.220 key down Space mods=0 repeat=False
+10:04:58.220 typed text now: [Teams on OST 1:1: Hello ]
+10:04:58.258 key up Space
+10:04:58.279 key down 1 mods=0 repeat=False
+10:04:58.280 typed text now: [Teams on OST 1:1: Hello 1]
+10:04:58.300 key up 1
+10:04:58.342 key down 2 mods=0 repeat=False
+10:04:58.342 typed text now: [Teams on OST 1:1: Hello 12]
+10:04:58.348 key up 2
+10:04:58.373 key down 3 mods=0 repeat=False
+10:04:58.373 typed text now: [Teams on OST 1:1: Hello 123]
+10:04:58.400 key up 3
+10:04:58.436 key down Space mods=0 repeat=False
+10:04:58.436 typed text now: [Teams on OST 1:1: Hello 123 ]
+10:04:58.444 key up Space
+10:04:58.466 key down Shift mods=33554432 repeat=False
+10:04:58.504 key down ! mods=33554432 repeat=False
+10:04:58.505 typed text now: [Teams on OST 1:1: Hello 123 !]
+10:04:58.531 key up !
+10:04:58.537 key up Shift
+10:04:58.558 key down Shift mods=33554432 repeat=False
+10:04:58.598 key down @ mods=33554432 repeat=False
+10:04:58.598 typed text now: [Teams on OST 1:1: Hello 123 !@]
+10:04:58.616 key up @
+10:04:58.635 key up Shift
+10:04:58.658 key down Shift mods=33554432 repeat=False
+10:04:58.683 key down # mods=33554432 repeat=False
+10:04:58.683 typed text now: [Teams on OST 1:1: Hello 123 !@#]
+10:04:58.714 key up #
+10:04:58.737 key up Shift
+10:04:58.772 key down Return mods=0 repeat=False
+10:04:58.782 key up Return
+10:04:58.832 mouse down LeftButton at screen 262,327 on QWidget
+10:04:58.858 mouse up LeftButton at screen 262,327
+10:04:58.884 mouse double-click
+10:04:58.884 lines box selection [alpha]
+10:04:58.911 mouse up LeftButton at screen 262,327
+10:04:59.300 mouse down LeftButton at screen 213,259 on QWidget
+10:04:59.328 lines box selection [n]
+10:04:59.328 lines box selection [n]
+10:05:00.926 lines box selection [ne 2 alpha beta gamma line 3 alpha beta gamma line 4 alpha b]
+10:05:00.926 lines box selection [ne 2 alpha beta gamma line 3 alpha beta gamma line 4 alpha b]
+10:05:01.044 mouse down RightButton at screen 302,498 on QWidget
+10:05:01.045 mouse down RightButton at screen 302,498 on QPlainTextEdit
+10:05:01.045 mouse down RightButton at screen 302,498 on Probe
+10:05:01.045 mouse down RightButton at screen 302,498 on Probe
+10:05:01.045 context menu
+10:05:02.323 wheel -12
+10:05:02.324 wheel -12
+10:05:02.469 wheel -12
+10:05:02.469 wheel -12
+10:05:02.626 wheel -12
+10:05:02.626 wheel -12
+10:05:03.744 wheel 12
+10:05:03.744 wheel 12
+10:05:03.745 wheel 12
+10:05:03.745 wheel 12
+10:05:03.745 wheel 12
+10:05:03.894 wheel 12
+10:05:03.894 wheel 12
+10:05:03.894 wheel 12
+10:05:03.894 wheel 12
+10:05:03.895 wheel 12
+10:05:04.050 wheel 12
+10:05:04.050 wheel 12
+10:05:04.050 wheel 12
+10:05:04.051 wheel 12
+10:05:04.051 wheel 12
+10:05:04.420 key down Control mods=67108864 repeat=False
+10:05:04.428 key down A mods=67108864 repeat=False
+10:05:04.429 lines box selection [line 1 alpha beta gamma line 2 alpha beta gamma line 3 alpha]
+10:05:04.468 key up A
+10:05:04.468 key up Control

@@ -1,0 +1,412 @@
+# W17, a 1:1 call (TASK-0503), 2026-12-03: OST Test 3 (OST on linuxlt, KDE Plasma 6.6 Wayland) calls
+# OST Test 2 (Teams desktop 26304.1216, testpc2, Windows 11), Teams accepts. Teams shares its window
+# "RC PROBE 503" (WinForms test window; logs every key and mouse event it gets); OST controls it with real
+# mouse and keyboard input on linuxlt (RC DRIVE: a uinput device) over OST's 1:1 share view.
+# Sequence: Teams' first re-offer adds the data line (bundled) -> data channel up -> Teams shares -> OST
+# watches the share and sends Available to Teams' data line SSRC -> AvailableAck (Teams sends as 0xFFFFFFFE,
+# taken as the other side) -> OST's Take control shows; Teams' presenter toolbar enables Give control ->
+# OST Request -> Teams' alert "OST Test 3 is requesting control." [Deny] [Give control] -> Give control ->
+# Ack -> input (probe log) -> Teams Take back (Terminate 5, acked) -> Teams Give control > OST Test 3 without
+# a request (GiveControl 6, acked) -> OST Stop control (Terminate 6) -> Give control, Teams stops sharing
+# mid-control (OST sends TerminateNoAck 7, control ends) -> after a hold: control again on the mixer's data
+# channel, and Teams leaving the call mid-control ends it (DataChannelError).
+# Builds: b7 (protocol rows; OST still sent as its own SSRC, so Teams, as the sharer, dropped its input:
+# pluginless processControlMessage takes input only from the controller's source as it knows it, which in a
+# 1:1 call is 0xFFFFFFFE) and b8 (sends as 0xFFFFFFFE: input reaches the probe).
+
+## OST log (key lines)
+2026-12-03T18:30:00.877507 ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T18:30:55.215431 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:30:55.363146 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:30:56.401816 teams_cli::calling::webrtc_audio: 1:1 call: taking the data line, opening the data channel mid=data_3 stream=0 source=3483456288 remote=11617
+2026-12-03T18:30:56.403391 teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(11617)
+2026-12-03T18:30:56.403709 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:30:56.485286 teams_cli::calling::webrtc_video: video frames decoded decoded=1 w=1186 h=752
+2026-12-03T18:30:56.545494 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:30:56.778886Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T18:30:59.447248 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T18:30:59.447666 teams_cli::calling::meeting_media: 1:1 data channel up id=3483456288
+2026-12-03T18:30:59.453760Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T18:31:02.416958 teams_cli::calling::meeting_media: screen control sent to=11617 action=0 reason=0
+2026-12-03T18:31:02.458419 teams_cli::calling::meeting_media: screen control received source=11617 action=9 reason=0
+2026-12-03T18:31:02.458730 teams_cli::calling::meeting_media: screen control sent to=11617 action=11 reason=0
+2026-12-03T18:31:29.468193 teams_cli::calling::meeting_media: screen control sent to=11617 action=1 reason=0
+2026-12-03T18:31:35.796275 teams_cli::calling::webrtc_video: video frames decoded decoded=300 w=1186 h=752
+2026-12-03T18:31:54.582872 teams_cli::calling::meeting_media: screen control received source=11617 action=3 reason=0
+2026-12-03T18:31:54.583135 teams_cli::calling::meeting_media: screen control sent to=11617 action=5 reason=0
+2026-12-03T18:31:54.584023 ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T18:31:54.586138 teams_cli::calling::meeting_media: control key sent to=11617 inputs_sent=1 from=Some(3483456288)
+2026-12-03T18:31:54.586639 teams_cli::calling::meeting_media: control key sent to=11617 inputs_sent=2 from=Some(3483456288)
+2026-12-03T18:31:54.586969 teams_cli::calling::meeting_media: control key sent to=11617 inputs_sent=3 from=Some(3483456288)
+2026-12-03T18:31:54.587281 teams_cli::calling::meeting_media: control key sent to=11617 inputs_sent=4 from=Some(3483456288)
+2026-12-03T18:32:15.796905 teams_cli::calling::webrtc_video: video frames decoded decoded=600 w=1186 h=752
+2026-12-03T18:32:46.449169 teams_cli::calling::meeting_media: control key sent to=11617 inputs_sent=50 from=Some(3483456288)
+2026-12-03T18:32:48.303792 teams_cli::calling::meeting_media: control key sent to=11617 inputs_sent=100 from=Some(3483456288)
+2026-12-03T18:32:55.812661 teams_cli::calling::webrtc_video: video frames decoded decoded=900 w=1186 h=752
+2026-12-03T18:33:35.825654 teams_cli::calling::webrtc_video: video frames decoded decoded=1200 w=1186 h=752
+2026-12-03T18:34:15.833765 teams_cli::calling::webrtc_video: video frames decoded decoded=1500 w=1186 h=752
+2026-12-03T18:34:55.783766 teams_cli::calling::webrtc_video: video frames decoded decoded=1800 w=1186 h=752
+2026-12-03T18:34:58.413111 teams_cli::calling::meeting_media: screen control received source=11617 action=8 reason=5
+2026-12-03T18:34:58.419746 teams_cli::calling::meeting_media: screen control sent to=11617 action=5 reason=0
+2026-12-03T18:34:58.423371 ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=5
+2026-12-03T18:35:35.789332 teams_cli::calling::webrtc_video: video frames decoded decoded=2100 w=1186 h=752
+2026-12-03T18:36:15.779080 teams_cli::calling::webrtc_video: video frames decoded decoded=2400 w=1186 h=752
+2026-12-03T18:36:39.533784 teams_cli::calling::meeting_media: screen control received source=11617 action=6 reason=0
+2026-12-03T18:36:39.534493 teams_cli::calling::meeting_media: screen control sent to=11617 action=5 reason=0
+2026-12-03T18:36:39.538314 ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T18:36:50.455573 teams_cli::calling::meeting_media: screen control sent to=11617 action=8 reason=6
+2026-12-03T18:36:50.472729 ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-03T18:36:50.509415 teams_cli::calling::meeting_media: screen control received source=11617 action=5 reason=0
+2026-12-03T18:36:55.763069 teams_cli::calling::webrtc_video: video frames decoded decoded=2700 w=1186 h=752
+2026-12-03T18:37:10.365743 teams_cli::calling::meeting_media: screen control received source=11617 action=6 reason=0
+2026-12-03T18:37:10.366367 teams_cli::calling::meeting_media: screen control sent to=11617 action=5 reason=0
+2026-12-03T18:37:10.368301 ost_desktop::backend::presenting: screen control changed was="none" now=controlling reason=0
+2026-12-03T18:37:20.531174 teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=None
+2026-12-03T18:37:20.531811 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:37:20.533611 teams_cli::calling::meeting_media: screen control sent to=11617 action=7 reason=6
+2026-12-03T18:37:20.963916 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:37:20.964897 ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-03T18:37:41.566166 teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-03T18:37:41.567798 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=true
+2026-12-03T18:37:42.861538 teams_cli::calling::incoming: media moved to the new offer meeting=true
+2026-12-03T18:37:42.862235 ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-03T18:37:42.862646 teams_cli::calling::datachannel: Data channel "main-channel" ended: the call's receive loop ended
+2026-12-03T18:37:42.970775 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=false
+2026-12-03T18:37:42.971394Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T18:37:43.080847 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T18:37:43.088003 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:37:43.187340 ost_desktop::backend: peer hold state held=true
+2026-12-03T18:37:43.188420Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T18:38:07.488686 ost_desktop::backend: peer hold state held=false
+2026-12-03T18:41:59.987132 teams_cli::calling::datachannel: Data channel "main-channel" ended: the call's receive loop ended
+2026-12-03T18:41:59.987918 ost_desktop::backend: call ended by the other side was_ringing=false was_active=true
+2026-12-03T18:48:19.762695 ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T18:48:20.921645 teams_cli::calling::webrtc_audio: 1:1 call: taking the data line, opening the data channel mid=data_3 stream=0 source=870171568 remote=23069
+2026-12-03T18:48:20.924802 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:48:21.016492 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:48:21.275800Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T18:48:23.964022 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T18:48:23.964476 teams_cli::calling::meeting_media: 1:1 data channel up ssrc=870171568 theirs=23069
+2026-12-03T18:48:23.976062Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T18:48:56.403675 teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(23069)
+2026-12-03T18:48:56.404063 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:48:56.418785 teams_cli::calling::meeting_media: screen control sent to=23069 action=0 reason=0
+2026-12-03T18:48:56.494682 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:48:56.964194 teams_cli::calling::meeting_media: screen control received source=23069 action=9 reason=0
+2026-12-03T18:48:56.964471 teams_cli::calling::meeting_media: screen control sent to=23069 action=11 reason=0
+2026-12-03T18:48:57.951844 teams_cli::calling::webrtc_video: video frames decoded decoded=1 w=1186 h=752
+2026-12-03T18:49:21.187566 teams_cli::calling::meeting_media: screen control sent to=23069 action=1 reason=0
+2026-12-03T18:49:28.714798 teams_cli::calling::meeting_media: screen control received source=23069 action=3 reason=0
+2026-12-03T18:49:28.715013 teams_cli::calling::meeting_media: screen control sent to=23069 action=5 reason=0
+2026-12-03T18:49:28.715809 ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T18:49:28.717594 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=1 from=Some(4294967294)
+2026-12-03T18:49:28.717886 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=2 from=Some(4294967294)
+2026-12-03T18:49:28.718062 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=3 from=Some(4294967294)
+2026-12-03T18:49:28.718247 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=4 from=Some(4294967294)
+2026-12-03T18:49:52.073917 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=50 from=Some(4294967294)
+2026-12-03T18:49:53.928622 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=100 from=Some(4294967294)
+2026-12-03T18:50:22.858545 teams_cli::calling::webrtc_video: video frames decoded decoded=300 w=1186 h=752
+2026-12-03T18:50:28.964381 teams_cli::calling::meeting_media: control key sent to=23069 inputs_sent=200 from=Some(4294967294)
+2026-12-03T18:54:55.145708 ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-03T18:54:55.844010 teams_cli::calling::webrtc_audio: 1:1 call: taking the data line, opening the data channel mid=data_3 stream=0 source=69954152 remote=35141
+2026-12-03T18:54:55.847361 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-1.0 new_offer=false
+2026-12-03T18:54:55.987344 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:54:56.184902Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T18:54:58.861474 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T18:54:58.862122 teams_cli::calling::meeting_media: 1:1 data channel up ssrc=69954152 theirs=35141
+2026-12-03T18:54:58.868117Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T18:55:14.200687 teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-03T18:55:14.201366 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=true
+2026-12-03T18:55:15.616841 teams_cli::calling::incoming: media moved to the new offer meeting=true
+2026-12-03T18:55:15.617084 ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-03T18:55:15.617474 teams_cli::calling::datachannel: Data channel "main-channel" ended: the call's receive loop ended
+2026-12-03T18:55:15.691416Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T18:55:15.732985 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=false
+2026-12-03T18:55:15.876137 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T18:55:15.918221 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T18:55:15.928382 ost_desktop::backend: peer hold state held=true
+2026-12-03T18:55:16.013651Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T18:55:35.551980 ost_desktop::backend: peer hold state held=false
+2026-12-03T18:56:16.547118 ost_desktop::backend::presenting: screen control: watching viewing=Some(426)
+2026-12-03T18:56:16.692719 teams_cli::calling::meeting_media: screen control sent to=426 action=0 reason=0
+2026-12-03T18:56:16.693052 teams_cli::calling::meeting_media: MCP source request source=425 stream=212 max_fs=8160 seq=1
+2026-12-03T18:56:17.498047 teams_cli::calling::meeting_media: screen control received source=426 action=9 reason=0
+2026-12-03T18:56:17.498421 teams_cli::calling::meeting_media: screen control sent to=426 action=11 reason=0
+2026-12-03T18:56:18.307316 teams_cli::calling::webrtc_video: video frames decoded decoded=1 w=1186 h=752
+2026-12-03T18:57:00.609188 ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-03T18:57:01.013462 teams_cli::calling::meeting_media: MCP source request source=-1 stream=212 max_fs=8160 seq=2
+2026-12-03T18:57:40.493364 ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-03T18:57:40.512664 ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-03T19:00:06.389244 ost_desktop::backend: media changed camera=None sharing=Some(false)
+2026-12-03T19:00:38.273336 ost_desktop::backend::presenting: screen control: watching viewing=Some(426)
+2026-12-03T19:00:38.392629 teams_cli::calling::meeting_media: screen control sent to=426 action=0 reason=0
+2026-12-03T19:00:38.393032 teams_cli::calling::meeting_media: MCP source request source=425 stream=212 max_fs=8160 seq=3
+2026-12-03T19:00:38.936334 teams_cli::calling::meeting_media: screen control received source=426 action=9 reason=0
+2026-12-03T19:00:38.936763 teams_cli::calling::meeting_media: screen control sent to=426 action=11 reason=0
+2026-12-03T19:00:54.574524 teams_cli::calling::meeting_media: screen control sent to=426 action=1 reason=0
+2026-12-03T19:01:02.812106 teams_cli::calling::meeting_media: screen control received source=426 action=3 reason=0
+2026-12-03T19:01:02.812526 teams_cli::calling::meeting_media: screen control sent to=426 action=5 reason=0
+2026-12-03T19:01:02.813260 ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-03T19:01:11.961747 teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=2 from=Some(213)
+2026-12-03T19:01:11.962682 teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=3 from=Some(213)
+2026-12-03T19:01:11.963040 teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=4 from=Some(213)
+2026-12-03T19:01:11.963272 teams_cli::calling::meeting_media: control key sent to=426 inputs_sent=5 from=Some(213)
+2026-12-03T19:01:15.465325 teams_cli::calling::webrtc_video: video frames decoded decoded=300 w=1186 h=752
+2026-12-03T19:01:51.230163 teams_cli::calling::datachannel: Data channel "main-channel" ended: the call's receive loop ended
+2026-12-03T19:01:51.231291 ost_desktop::backend: call ended by the other side was_ringing=false was_active=true
+2026-12-03T19:01:51.252732 ost_desktop::backend::presenting: screen control changed was="" now=none reason=7
+
+## RC PROBE 503 log (the controlled side)
+10:49:48.413 target TL down Left at 23,23
+10:49:48.446 target TL up Left
+10:49:48.906 target TR down Left at 24,23
+10:49:48.944 target TR up Left
+10:49:49.527 target C down Left at 24,24
+10:49:49.543 target C up Left
+10:49:50.118 target BL down Left at 23,25
+10:49:50.163 target BL up Left
+10:49:51.082 key down ShiftKey ctrl=False shift=True alt=False
+10:49:51.094 key down O ctrl=False shift=True alt=False
+10:49:51.103 typed text now: [O]
+10:49:51.113 key up O
+10:49:51.136 key up ShiftKey
+10:49:51.197 key down ShiftKey ctrl=False shift=True alt=False
+10:49:51.214 key down S ctrl=False shift=True alt=False
+10:49:51.217 typed text now: [OS]
+10:49:51.229 key up S
+10:49:51.250 key up ShiftKey
+10:49:51.321 key down ShiftKey ctrl=False shift=True alt=False
+10:49:51.342 key down T ctrl=False shift=True alt=False
+10:49:51.346 typed text now: [OST]
+10:49:51.349 key up T
+10:49:51.368 key up ShiftKey
+10:49:51.444 key down Space ctrl=False shift=False alt=False
+10:49:51.447 typed text now: [OST ]
+10:49:51.466 key up Space
+10:49:51.525 key down O ctrl=False shift=False alt=False
+10:49:51.532 typed text now: [OST o]
+10:49:51.541 key up O
+10:49:51.596 key down N ctrl=False shift=False alt=False
+10:49:51.598 typed text now: [OST on]
+10:49:51.618 key up N
+10:49:51.676 key down Space ctrl=False shift=False alt=False
+10:49:51.678 typed text now: [OST on ]
+10:49:51.698 key up Space
+10:49:51.756 key down ShiftKey ctrl=False shift=True alt=False
+10:49:51.779 key down T ctrl=False shift=True alt=False
+10:49:51.781 typed text now: [OST on T]
+10:49:51.805 key up T
+10:49:51.816 key up ShiftKey
+10:49:51.877 key down E ctrl=False shift=False alt=False
+10:49:51.879 typed text now: [OST on Te]
+10:49:51.893 key up E
+10:49:51.961 key down A ctrl=False shift=False alt=False
+10:49:51.963 typed text now: [OST on Tea]
+10:49:51.982 key up A
+10:49:52.047 key down M ctrl=False shift=False alt=False
+10:49:52.049 typed text now: [OST on Team]
+10:49:52.069 key up M
+10:49:52.123 key down S ctrl=False shift=False alt=False
+10:49:52.126 typed text now: [OST on Teams]
+10:49:52.144 key up S
+10:49:52.204 key down Space ctrl=False shift=False alt=False
+10:49:52.208 typed text now: [OST on Teams ]
+10:49:52.226 key up Space
+10:49:52.285 key down D1 ctrl=False shift=False alt=False
+10:49:52.287 typed text now: [OST on Teams 1]
+10:49:52.302 key up D1
+10:49:52.362 key down ShiftKey ctrl=False shift=True alt=False
+10:49:52.383 key down Oem1 ctrl=False shift=True alt=False
+10:49:52.386 typed text now: [OST on Teams 1:]
+10:49:52.399 key up Oem1
+10:49:52.421 key up ShiftKey
+10:49:52.479 key down D1 ctrl=False shift=False alt=False
+10:49:52.481 typed text now: [OST on Teams 1:1]
+10:49:52.495 key up D1
+10:49:52.577 key down ShiftKey ctrl=False shift=True alt=False
+10:49:52.592 key down Oem1 ctrl=False shift=True alt=False
+10:49:52.595 typed text now: [OST on Teams 1:1:]
+10:49:52.608 key up Oem1
+10:49:52.631 key up ShiftKey
+10:49:52.691 key down Space ctrl=False shift=False alt=False
+10:49:52.692 typed text now: [OST on Teams 1:1: ]
+10:49:52.711 key up Space
+10:49:52.762 key down ShiftKey ctrl=False shift=True alt=False
+10:49:52.783 key down H ctrl=False shift=True alt=False
+10:49:52.786 typed text now: [OST on Teams 1:1: H]
+10:49:52.804 key up H
+10:49:52.831 key up ShiftKey
+10:49:52.886 key down E ctrl=False shift=False alt=False
+10:49:52.888 typed text now: [OST on Teams 1:1: He]
+10:49:52.903 key up E
+10:49:52.977 key down L ctrl=False shift=False alt=False
+10:49:52.979 typed text now: [OST on Teams 1:1: Hel]
+10:49:52.982 key up L
+10:49:53.056 key down L ctrl=False shift=False alt=False
+10:49:53.057 typed text now: [OST on Teams 1:1: Hell]
+10:49:53.072 key up L
+10:49:53.135 key down O ctrl=False shift=False alt=False
+10:49:53.138 typed text now: [OST on Teams 1:1: Hello]
+10:49:53.146 key up O
+10:49:53.207 key down Space ctrl=False shift=False alt=False
+10:49:53.209 typed text now: [OST on Teams 1:1: Hello ]
+10:49:53.222 key up Space
+10:49:53.282 key down ShiftKey ctrl=False shift=True alt=False
+10:49:53.304 key down W ctrl=False shift=True alt=False
+10:49:53.336 typed text now: [OST on Teams 1:1: Hello W]
+10:49:53.339 key up W
+10:49:53.342 key up ShiftKey
+10:49:53.400 key down O ctrl=False shift=False alt=False
+10:49:53.402 typed text now: [OST on Teams 1:1: Hello Wo]
+10:49:53.433 key up O
+10:49:53.493 key down R ctrl=False shift=False alt=False
+10:49:53.496 typed text now: [OST on Teams 1:1: Hello Wor]
+10:49:53.503 key up R
+10:49:53.566 key down L ctrl=False shift=False alt=False
+10:49:53.568 typed text now: [OST on Teams 1:1: Hello Worl]
+10:49:53.603 key up L
+10:49:53.658 key down D ctrl=False shift=False alt=False
+10:49:53.664 typed text now: [OST on Teams 1:1: Hello World]
+10:49:53.674 key up D
+10:49:53.741 key down Space ctrl=False shift=False alt=False
+10:49:53.744 typed text now: [OST on Teams 1:1: Hello World ]
+10:49:53.762 key up Space
+10:49:53.819 key down D1 ctrl=False shift=False alt=False
+10:49:53.821 typed text now: [OST on Teams 1:1: Hello World 1]
+10:49:53.828 key up D1
+10:49:53.894 key down D2 ctrl=False shift=False alt=False
+10:49:53.896 typed text now: [OST on Teams 1:1: Hello World 12]
+10:49:53.905 key up D2
+10:49:53.978 key down D3 ctrl=False shift=False alt=False
+10:49:53.981 typed text now: [OST on Teams 1:1: Hello World 123]
+10:49:53.988 key up D3
+10:49:54.060 key down Space ctrl=False shift=False alt=False
+10:49:54.062 typed text now: [OST on Teams 1:1: Hello World 123 ]
+10:49:54.072 key up Space
+10:49:54.132 key down ShiftKey ctrl=False shift=True alt=False
+10:49:54.149 key down D1 ctrl=False shift=True alt=False
+10:49:54.151 typed text now: [OST on Teams 1:1: Hello World 123 !]
+10:49:54.170 key up D1
+10:49:54.191 key up ShiftKey
+10:49:54.254 key down ShiftKey ctrl=False shift=True alt=False
+10:49:54.267 key down D2 ctrl=False shift=True alt=False
+10:49:54.270 typed text now: [OST on Teams 1:1: Hello World 123 !@]
+10:49:54.287 key up D2
+10:49:54.308 key up ShiftKey
+10:49:54.370 key down ShiftKey ctrl=False shift=True alt=False
+10:49:54.402 key down D3 ctrl=False shift=True alt=False
+10:49:54.406 typed text now: [OST on Teams 1:1: Hello World 123 !@#]
+10:49:54.425 key up D3
+10:49:54.440 key up ShiftKey
+10:49:54.494 key down Space ctrl=False shift=False alt=False
+10:49:54.496 typed text now: [OST on Teams 1:1: Hello World 123 !@# ]
+10:49:54.526 key up Space
+10:49:54.582 key down ShiftKey ctrl=False shift=True alt=False
+10:49:54.608 key down D9 ctrl=False shift=True alt=False
+10:49:54.612 typed text now: [OST on Teams 1:1: Hello World 123 !@# (]
+10:49:54.624 key up D9
+10:49:54.642 key up ShiftKey
+10:49:54.695 key down ShiftKey ctrl=False shift=True alt=False
+10:49:54.716 key down D0 ctrl=False shift=True alt=False
+10:49:54.721 typed text now: [OST on Teams 1:1: Hello World 123 !@# ()]
+10:49:54.742 key up D0
+10:49:54.759 key up ShiftKey
+10:49:54.829 key down OemOpenBrackets ctrl=False shift=False alt=False
+10:49:54.831 typed text now: [OST on Teams 1:1: Hello World 123 !@# ()[]
+10:49:54.849 key up OemOpenBrackets
+10:49:54.909 key down Oem6 ctrl=False shift=False alt=False
+10:49:54.912 typed text now: [OST on Teams 1:1: Hello World 123 !@# ()[]]
+10:49:54.924 key up Oem6
+10:49:54.985 key down Return ctrl=False shift=False alt=False
+10:49:55.007 key up Return
+10:49:55.574 lines box mouse up Left: selection start 108 length 0 []
+10:49:55.684 lines box double-click: selected [alpha ]
+10:49:55.685 lines box mouse up Left: selection start 107 length 6 [alpha ]
+10:49:56.983 lines box mouse up Right: selection start 107 length 6 [alpha ]
+10:49:56.999 key up Escape
+10:49:57.361 lines box wheel -120
+10:49:57.498 lines box wheel -120
+10:49:57.649 lines box wheel -120
+10:49:58.305 lines box wheel 120
+10:49:58.450 lines box wheel 120
+10:49:58.608 lines box wheel 120
+10:49:59.247 drag area down Left at 58,59
+10:49:59.252 drag area move Left at 69,70 (#1)
+10:49:59.430 drag area move Left at 132,133 (#11)
+10:49:59.619 drag area move Left at 196,195 (#21)
+10:49:59.814 drag area move Left at 259,258 (#31)
+10:50:00.102 drag area up Left at 309,309 after 40 moves
+10:50:00.611 key down ControlKey ctrl=True shift=False alt=False
+10:50:00.662 key down A ctrl=True shift=False alt=False
+10:50:00.664 key up A
+10:50:00.675 key up ControlKey
+10:50:00.779 key down ControlKey ctrl=True shift=False alt=False
+10:50:00.781 key down C ctrl=True shift=False alt=False
+10:50:00.784 key up C
+10:50:00.806 key up ControlKey
+10:50:00.854 key down End ctrl=False shift=False alt=False
+10:50:00.904 key up End
+10:50:00.937 key down ControlKey ctrl=True shift=False alt=False
+10:50:00.961 key down V ctrl=True shift=False alt=False
+10:50:00.963 typed text now: [OST on Teams 1:1: Hello World 123 !@# ()[]]
+10:50:00.988 key up V
+10:50:01.009 key up ControlKey
+10:50:01.075 key down ShiftKey ctrl=False shift=True alt=False
+10:50:01.076 key down Home ctrl=False shift=True alt=False
+10:50:01.090 key up Home
+10:50:01.111 key up ShiftKey
+10:50:28.810 key down ControlKey ctrl=True shift=False alt=False
+10:50:28.846 key down A ctrl=True shift=False alt=False
+10:50:28.874 key up A
+10:50:28.879 key up ControlKey
+10:50:28.923 key down Delete ctrl=False shift=False alt=False
+10:50:28.925 typed text now: [OST on Teams 1:1: Hello Wrld 123 !@# ()[]]
+10:50:28.949 key up Delete
+10:50:29.009 key down Oem1 ctrl=False shift=False alt=False
+10:50:29.011 typed text now: [OST on Teams 1:1: Hello W;rld 123 !@# ()[]]
+10:50:29.031 key up Oem1
+10:50:29.129 key down Oemcomma ctrl=False shift=False alt=False
+10:50:29.132 typed text now: [OST on Teams 1:1: Hello W;,rld 123 !@# ()[]]
+10:50:29.135 key up Oemcomma
+10:50:29.183 key down OemPeriod ctrl=False shift=False alt=False
+10:50:29.186 typed text now: [OST on Teams 1:1: Hello W;,.rld 123 !@# ()[]]
+10:50:29.219 key up OemPeriod
+10:50:29.251 key down OemQuestion ctrl=False shift=False alt=False
+10:50:29.254 typed text now: [OST on Teams 1:1: Hello W;,./rld 123 !@# ()[]]
+10:50:29.273 key up OemQuestion
+10:50:29.333 key down Space ctrl=False shift=False alt=False
+10:50:29.335 typed text now: [OST on Teams 1:1: Hello W;,./ rld 123 !@# ()[]]
+10:50:29.354 key up Space
+10:50:29.405 key down E ctrl=False shift=False alt=False
+10:50:29.408 typed text now: [OST on Teams 1:1: Hello W;,./ erld 123 !@# ()[]]
+10:50:29.425 key up E
+10:50:29.490 key down N ctrl=False shift=False alt=False
+10:50:29.493 typed text now: [OST on Teams 1:1: Hello W;,./ enrld 123 !@# ()[]]
+10:50:29.509 key up N
+10:50:29.575 key down D ctrl=False shift=False alt=False
+10:50:29.578 typed text now: [OST on Teams 1:1: Hello W;,./ endrld 123 !@# ()[]]
+10:50:29.596 key up D
+10:50:29.650 key down Return ctrl=False shift=False alt=False
+10:50:29.676 key up Return
+10:50:29.782 key down Home ctrl=False shift=False alt=False
+10:50:29.784 key up Home
+10:50:29.813 key down ShiftKey ctrl=False shift=True alt=False
+10:50:29.836 key down End ctrl=False shift=True alt=False
+10:50:29.868 key up End
+10:50:29.885 key up ShiftKey
+10:50:29.933 key down ControlKey ctrl=True shift=False alt=False
+10:50:29.966 key down C ctrl=True shift=False alt=False
+10:50:29.977 key up C
+10:50:30.018 key up ControlKey
+10:50:30.064 key down End ctrl=False shift=False alt=False
+10:50:30.085 key up End
+10:50:30.144 key down ControlKey ctrl=True shift=False alt=False
+10:50:30.198 key down V ctrl=True shift=False alt=False
+10:50:30.204 typed text now: [OST on Teams 1:1: Hello W;,./ endrld 123 !@# ()[]OST on Teams 1:1: Hello W;,./ endrld 123 !@# ()[]]
+10:50:30.210 key up V
+10:50:30.219 key up ControlKey
+10:50:30.263 key down ControlKey ctrl=True shift=False alt=False
+10:50:30.297 key down Z ctrl=True shift=False alt=False
+10:50:30.300 typed text now: [OST on Teams 1:1: Hello W;,./ endrld 123 !@# ()[]]
+10:50:30.303 key up Z
+10:50:30.344 key up ControlKey

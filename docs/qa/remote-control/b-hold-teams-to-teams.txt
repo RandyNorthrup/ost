@@ -1,0 +1,34 @@
+# TASK-0504: does Teams desktop itself lose a shared screen after a hold? (2026-12-03)
+# Teams desktop on testpc1 (ost-test1, Windows 11) calls Teams desktop on testpc2 (OST Test 2, Windows 11),
+# a 1:1 call, both on the LAN. Driven with UI Automation; read with Teams' own Call health and pktmon.
+
+## Hold, resume, then share (testpc2 holds, resumes 15 s later, shares its second monitor)
+testpc2: Hold -> "Resume" shows; testpc1: "On Hold"
+testpc2: Resume; Share -> Screen "Generic PnP Monitor" (second monitor)
+testpc1 (viewer), 20 s and 30 s after the share started:
+  ControlType.MenuItem | Content shared by OST Test 2
+  ControlType.Button   | Take control | enabled=True
+  Call health > Screen Sharing: Received frame rate: 1.99 fps / 1.57 fps
+                                Received resolution: 1920 x 1080 px
+                                Received codec: av1 sw
+=> the share reaches the other side after a hold, and Take control is offered.
+
+## Where the media runs (pktmon on testpc1, UDP, 8 s each; testpc1 = 10.10.11.36, testpc2 = 10.10.11.205)
+Fresh call, no hold (peer to peer on the LAN; audio/video on one port pair, the data line on another):
+   96 10.10.11.36:50004 > 10.10.11.205:50011
+   44 10.10.11.205:50011 > 10.10.11.36:50004
+   80 10.10.11.205:50054 > 10.10.11.36:50052
+   40 10.10.11.36:50052 > 10.10.11.205:50054
+After hold and resume (everything goes through Teams' media relay / mixer, nothing peer to peer):
+   96 10.10.11.36:50011 > 52.115.70.253:3480
+   84 52.115.70.253:3480 > 10.10.11.36:50011
+   44 10.10.11.36:50041 > 52.115.70.253:3481
+   40 52.115.70.253:3481 > 10.10.11.36:50041
+=> after a hold Teams desktop also stays on the mixer for the rest of the call (as OST's dumps showed:
+   its offers keep coming fromMixer), and sharing works there. So TASK-0504 is not a Teams limitation:
+   only OST's path failed (it answered the mixer's offer as a plain call, turning down the data line and
+   the receive slots, so neither side's share was asked for over the media control plane).
+
+## Screen captures
+CopyFromScreen of Teams' share view is black on these PCs in every case (with and without a hold): the
+rendered video isn't captured there, so the check uses Teams' Call health numbers instead.

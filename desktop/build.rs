@@ -343,6 +343,7 @@ fn main() {
         "qml/PptLiveStage.qml",
         "qml/AnnotationOverlay.qml",
         "qml/ControlAlert.qml",
+        "qml/ControlCapture.qml",
         "qml/ContentCameraDialog.qml",
         "qml/MtmaHub.qml",
         "qml/CopilotUpsellView.qml",

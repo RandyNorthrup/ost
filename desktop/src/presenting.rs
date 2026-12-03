@@ -38,6 +38,10 @@ pub struct Control {
     pub controller: String,
     pub request: String,
     pub controllable: Vec<String>,
+    /// A 1:1 call's other side's data source (its data line's SSRC): the
+    /// call's roster names no data sources there (TASK-0503).
+    #[serde(skip)]
+    pub peer_source: Option<u32>,
 }
 
 /// The injector's input channel, numbered so a session that failed to
@@ -221,7 +225,8 @@ async fn run_commands<F, Fut>(
     }
 }
 
-/// Tell the meeting's media control plane, in order (keys and clicks
+/// Tell the call's data channel (a meeting's media control plane or a 1:1
+/// call's channel), in order (keys and clicks
 /// must reach the presenter as they were made).
 fn command(c: ControlCommand) {
     type Queued = (tokio::time::Instant, ControlCommand);
@@ -230,12 +235,19 @@ fn command(c: ControlCommand) {
     let tx = QUEUE.get_or_init(|| {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Queued>();
         runtime().spawn(run_commands(rx, |cmd| async move {
-            match call_slot().lock().await.outgoing.as_ref() {
-                Some(call) => {
+            let slot = call_slot().lock().await;
+            // A call we placed or joined, or one we answered (1:1 calls run
+            // control on their own data channel, TASK-0503).
+            match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+                (Some(call), _) => {
                     call.screen_control(cmd);
                     Ok(())
                 }
-                None => Err(cmd),
+                (None, Some(call)) => {
+                    call.screen_control(cmd);
+                    Ok(())
+                }
+                (None, None) => Err(cmd),
             }
         }));
         tx
@@ -262,26 +274,71 @@ fn publish(mode: Mode, background: Option<Background>) {
     });
 }
 
-/// The MRIs whose data sources are in `sources`.
-fn mris(roster: &[teams_cli::calling::roster::Participant], sources: &[u32]) -> Vec<String> {
-    roster
-        .iter()
-        .filter(|p| {
-            p.data_sources
-                .iter()
-                .chain(p.share_data_source.iter())
-                .any(|d| sources.contains(&(*d as u32)))
-        })
-        .map(|p| p.id.clone())
-        .collect()
+/// Whose data sources (in a meeting, from the roster; in a 1:1 call, the
+/// other side's own, `peer`: their data source and MRI, as a 1:1 call's
+/// roster names no data sources) give / take control talks to.
+struct Sources<'a> {
+    roster: &'a [teams_cli::calling::roster::Participant],
+    peer: Option<(u32, String)>,
 }
 
-/// A participant's data source for give / take control.
-fn source_of(roster: &[teams_cli::calling::roster::Participant], mri: &str) -> Option<u32> {
-    let p = roster.iter().find(|p| p.id.eq_ignore_ascii_case(mri))?;
-    p.share_data_source
-        .or_else(|| p.data_sources.first().copied())
-        .map(|s| s as u32)
+impl Sources<'_> {
+    /// The MRIs whose data sources are in `sources`.
+    fn mris(&self, sources: &[u32]) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .roster
+            .iter()
+            .filter(|p| {
+                p.data_sources
+                    .iter()
+                    .chain(p.share_data_source.iter())
+                    .any(|d| sources.contains(&(*d as u32)))
+            })
+            .map(|p| p.id.clone())
+            .collect();
+        if let Some((source, mri)) = &self.peer
+            && sources.contains(source)
+            && !out.contains(mri)
+        {
+            out.push(mri.clone());
+        }
+        out
+    }
+
+    /// A participant's data source.
+    fn source_of(&self, mri: &str) -> Option<u32> {
+        self.roster
+            .iter()
+            .find(|p| p.id.eq_ignore_ascii_case(mri))
+            .and_then(|p| {
+                p.share_data_source
+                    .or_else(|| p.data_sources.first().copied())
+            })
+            .map(|s| s as u32)
+            .or_else(|| {
+                self.peer
+                    .as_ref()
+                    .filter(|(_, m)| m.eq_ignore_ascii_case(mri))
+                    .map(|(s, _)| *s)
+            })
+    }
+}
+
+/// A 1:1 call's other side as give / take control names them: their data
+/// source (from the call's data line) and MRI (the call's peer id, an
+/// MRI or a bare object id).
+fn one_to_one_peer(meeting: bool, source: Option<u32>, peer_id: &str) -> Option<(u32, String)> {
+    let source = source.filter(|_| !meeting)?;
+    let id = peer_id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let mri = if id.contains(':') {
+        id.to_ascii_lowercase()
+    } else {
+        format!("8:orgid:{}", id.to_ascii_lowercase())
+    };
+    Some((source, mri))
 }
 
 impl qobject::Backend {
@@ -468,7 +525,15 @@ impl qobject::Backend {
                 ControlCommand::Deny
             }
             "give" => {
-                let Some(to) = source_of(&self.rust().roster, &arg.to_string()) else {
+                let sources = Sources {
+                    roster: &self.rust().roster,
+                    peer: one_to_one_peer(
+                        self.rust().call_meeting,
+                        self.rust().presenting.control.peer_source,
+                        &self.rust().call_peer_id.to_string(),
+                    ),
+                };
+                let Some(to) = sources.source_of(&arg.to_string()) else {
                     tracing::warn!("give control: no data source for them");
                     return;
                 };
@@ -577,8 +642,23 @@ impl qobject::Backend {
         let roster = self.rust().roster.clone();
         let share_kind = self.rust().presenting.kind;
         let src = |v: &serde_json::Value| v.as_u64().map(|s| s as u32);
+        // A 1:1 call's other side, named by its data line.
+        if body.get("type").and_then(|t| t.as_str()) == Some("peer") {
+            self.as_mut().rust_mut().presenting.control.peer_source = src(&body["source"]);
+            return;
+        }
+        let peer = one_to_one_peer(
+            self.rust().call_meeting,
+            self.rust().presenting.control.peer_source,
+            &self.rust().call_peer_id.to_string(),
+        );
+        let peer_name = self.rust().call_peer.to_string();
+        let sources = Sources {
+            roster: &roster,
+            peer: peer.clone(),
+        };
         let who = |s: Option<u32>| {
-            s.map(|s| mris(&roster, &[s]).into_iter().next().unwrap_or_default())
+            s.map(|s| sources.mris(&[s]).into_iter().next().unwrap_or_default())
                 .unwrap_or_default()
         };
         let kind = body
@@ -602,7 +682,7 @@ impl qobject::Backend {
                         .flatten()
                         .filter_map(src)
                         .collect();
-                    c.controllable = mris(&roster, &list);
+                    c.controllable = sources.mris(&list);
                 }
                 "request" => {
                     c.request = who(src(&body["source"]));
@@ -683,6 +763,12 @@ impl qobject::Backend {
                 .iter()
                 .find(|p| p.id == mri)
                 .map(|p| p.name.clone())
+                .or_else(|| {
+                    // A 1:1 call's other side (no roster here).
+                    peer.as_ref()
+                        .filter(|(_, m)| *m == mri)
+                        .map(|_| peer_name.clone())
+                })
                 .unwrap_or_default();
             self.as_mut().screen_control_notice(
                 QString::from(kind.as_str()),
@@ -724,6 +810,29 @@ impl qobject::Backend {
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
+
+    /// A 1:1 call's roster has no data sources: the other side is named by
+    /// its data line's SSRC, and given control by it (TASK-0503).
+    #[test]
+    fn a_one_to_one_peer_is_named_by_its_data_line() {
+        let peer = one_to_one_peer(false, Some(60926), "9EDCC62F-2f4b");
+        assert_eq!(peer, Some((60926, "8:orgid:9edcc62f-2f4b".to_string())));
+        assert_eq!(
+            one_to_one_peer(false, Some(1), "8:orgid:ABC"),
+            Some((1, "8:orgid:abc".to_string()))
+        );
+        assert_eq!(
+            one_to_one_peer(true, Some(1), "8:orgid:abc"),
+            None,
+            "a meeting"
+        );
+        assert_eq!(one_to_one_peer(false, None, "8:orgid:abc"), None);
+        let s = Sources { roster: &[], peer };
+        assert_eq!(s.mris(&[60926]), vec!["8:orgid:9edcc62f-2f4b".to_string()]);
+        assert!(s.mris(&[5]).is_empty());
+        assert_eq!(s.source_of("8:orgid:9EDCC62F-2f4b"), Some(60926));
+        assert_eq!(s.source_of("8:orgid:someone"), None);
+    }
 
     /// Losing the focus lets go of Teams' four modifiers and of any key
     /// still held, once each.

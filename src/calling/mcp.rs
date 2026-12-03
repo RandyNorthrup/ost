@@ -155,6 +155,9 @@ pub struct Session {
     /// Source requests are numbered across the call (Teams keeps one
     /// counter for all of its video control messages).
     request_seq: u64,
+    /// A 1:1 call's session: up from the start, whatever our id (Teams'
+    /// "no data source yet" is the same number as UNASSIGNED_ID).
+    peer: bool,
 }
 
 impl Default for Session {
@@ -173,12 +176,13 @@ impl Session {
             control_seq: (0, 0),
             packets: Depacketizer::new(),
             request_seq: 0,
+            peer: false,
         }
     }
 
     /// Whether the processor has acknowledged us.
     pub fn is_up(&self) -> bool {
-        self.id != UNASSIGNED_ID
+        self.peer || self.id != UNASSIGNED_ID
     }
 
     /// Our data source id, once the processor named it.
@@ -269,13 +273,29 @@ impl Session {
 
     /// The opening `syn`; a new data channel starts a new session.
     pub fn syn(&mut self) -> Vec<u8> {
+        self.reset();
+        self.frame(&json!({"type": "syn", "client_capabilities": CLIENT_CAPABILITIES}))
+    }
+
+    /// A 1:1 call's data channel runs between the two clients, with no
+    /// processor to name us: our data source is our data line's SSRC
+    /// (`a=x-ssrc-range`, which the call's roster lists as our data
+    /// stream's sourceId), and the session is up as soon as the channel is.
+    pub fn start_peer(&mut self, source_id: u32) {
+        self.reset();
+        self.id = source_id as i32;
+        self.peer = true;
+    }
+
+    /// A new data channel: a new session.
+    fn reset(&mut self) {
         self.id = UNASSIGNED_ID;
         self.seq = 0;
         self.rtt_seq = 0;
         self.sign_seq = 0;
         self.control_seq = (0, 0);
         self.packets = Depacketizer::new();
-        self.frame(&json!({"type": "syn", "client_capabilities": CLIENT_CAPABILITIES}))
+        self.peer = false;
     }
 
     pub fn heartbeat(&mut self) -> Vec<u8> {
@@ -346,8 +366,9 @@ impl Session {
             }
             RTT_DATA_ID => {
                 // Ours shouldn't come back; if one does, Teams has shown it
-                // already, as it was typed.
-                if Some(m.source_id) == self.source_id() {
+                // already, as it was typed. (A 1:1 peer sends as the same
+                // unknown source as we do: nothing comes back there.)
+                if !self.peer && Some(m.source_id) == self.source_id() {
                     return Vec::new();
                 }
                 return serde_json::from_slice::<Value>(&m.payload)
@@ -363,7 +384,7 @@ impl Session {
             }
             SIGN_LANGUAGE_DATA_ID => {
                 // Ours is shown as we send it (Teams echoes its own).
-                if Some(m.source_id) == self.source_id() {
+                if !self.peer && Some(m.source_id) == self.source_id() {
                     return Vec::new();
                 }
                 return serde_json::from_slice::<Value>(&m.payload)
@@ -557,6 +578,24 @@ mod tests {
         s.split_whitespace()
             .map(|b| u8::from_str_radix(b, 16).unwrap())
             .collect()
+    }
+
+    /// A 1:1 call's session is up at once, even as Teams' "no data source
+    /// yet" (0xFFFFFFFE, the same bits as our unassigned id).
+    #[test]
+    fn a_peer_session_is_up_as_the_unknown_source() {
+        let mut s = Session::new();
+        assert!(!s.is_up());
+        s.start_peer(0xFFFF_FFFE);
+        assert!(s.is_up());
+        assert_eq!(s.source_id(), Some(0xFFFF_FFFE));
+        let m = super::super::screen_control::Message::new(0, 0);
+        let packet = s.screen_control(11617, &m).unwrap();
+        let got = Depacketizer::new().push(&packet).unwrap();
+        assert_eq!(got.source_id, 0xFFFF_FFFE);
+        assert_eq!(got.recipients, vec![11617]);
+        s.syn();
+        assert!(!s.is_up(), "a new channel starts over");
     }
 
     #[test]
