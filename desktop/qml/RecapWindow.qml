@@ -91,7 +91,10 @@ Window {
     function openAudioRecap() {
         if (!audioPlayer) {
             audioPlayer = audioPlayerComponent.createObject(null, { subject: win.recap.subject || "" })
-            audioPlayer.closing.connect(() => { win.audioPlayer = null })
+            // Closed (hidden) players are destroyed, not left behind
+            // with their reply handler and media player (review C-9).
+            const p = audioPlayer
+            p.closing.connect(() => { if (win.audioPlayer === p) win.audioPlayer = null; p.destroy() })
             audioPlayer.x = win.x + Math.round((win.width - audioPlayer.width) / 2) + 200
             audioPlayer.y = win.y + Math.round((win.height - audioPlayer.height) / 2) - 80
         }
@@ -101,6 +104,13 @@ Window {
         console.info("RECAP audio requested")
     }
     Component { id: audioPlayerComponent; AudioRecapPlayer {} }
+    // Closing the window destroys it and its audio player: created with no
+    // parent, it would otherwise stay alive (and answer replies) until the
+    // garbage collector happened to run (review C-9).
+    onClosing: {
+        if (audioPlayer) { const p = audioPlayer; audioPlayer = null; p.close(); p.destroy() }
+        win.destroy()
+    }
     onRightPillChanged: {
         if (rightPill === "Mentions" && mentions === null) backend.eventsRequest("recapMentions", tag + "mentions", JSON.stringify({ recap: win.recap }))
         if (rightPill === "CustomSummary" && templates === null) loadTemplates()

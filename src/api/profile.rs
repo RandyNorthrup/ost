@@ -20,51 +20,72 @@ fn person(v: &serde_json::Value) -> serde_json::Value {
     })
 }
 
+/// Where the card's parts come from: Graph (a fake in tests).
+trait CardSource {
+    async fn get(&self, path: &str) -> Result<serde_json::Value>;
+    /// None when Graph says there is none (404).
+    async fn get_opt(&self, path: &str) -> Result<Option<serde_json::Value>>;
+    async fn post(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value>;
+}
+
+struct Graph<'a>(&'a TeamsClient);
+
+impl CardSource for Graph<'_> {
+    async fn get(&self, path: &str) -> Result<serde_json::Value> {
+        self.0
+            .graph_get(path)
+            .await?
+            .json()
+            .await
+            .context("Profile reply")
+    }
+    async fn get_opt(&self, path: &str) -> Result<Option<serde_json::Value>> {
+        match self.0.graph_get_opt(path).await? {
+            Some(r) => Ok(Some(r.json().await?)),
+            None => Ok(None),
+        }
+    }
+    async fn post(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
+        Ok(self.0.graph_post(path, body).await?.json().await?)
+    }
+}
+
 /// Everything the card shows for the user `oid` (an AAD object id), as
 /// JSON: the profile, `manager`, `reports`, and `schedule` (workingHours
 /// and the free/busy view for the next day), each left out when Graph
 /// won't say.
 pub async fn profile_card(client: &TeamsClient, oid: &str) -> Result<serde_json::Value> {
-    let my_mail = client
-        .graph_get("/me?$select=mail,userPrincipalName")
-        .await
-        .ok()
-        .map(|r| async move { r.json::<serde_json::Value>().await.ok() });
-    let my_mail = match my_mail {
-        Some(f) => f.await.and_then(|v| {
-            v["mail"]
-                .as_str()
-                .or(v["userPrincipalName"].as_str())
-                .map(str::to_string)
-        }),
-        None => None,
-    };
+    card_from(&Graph(client), oid).await
+}
+
+/// The card from `src`: your mail, their profile, manager and reports are
+/// asked for at once (review M-4: one after another they added 300-400
+/// ms), then both schedules.
+async fn card_from(src: &impl CardSource, oid: &str) -> Result<serde_json::Value> {
     anyhow::ensure!(
         oid.len() == 36 && oid.chars().all(|c| c.is_ascii_hexdigit() || c == '-'),
         "Not a user id: {oid}"
     );
-    let mut card: serde_json::Value = client
-        .graph_get(&format!("/users/{oid}?$select={SELECT}"))
-        .await?
-        .json()
-        .await
-        .context("Profile reply")?;
-    if let Ok(Some(r)) = client
-        .graph_get_opt(&format!(
-            "/users/{oid}/manager?$select=id,displayName,jobTitle"
-        ))
-        .await
-        && let Ok(m) = r.json::<serde_json::Value>().await
-    {
+    let user = format!("/users/{oid}?$select={SELECT}");
+    let manager = format!("/users/{oid}/manager?$select=id,displayName,jobTitle");
+    let reports = format!("/users/{oid}/directReports?$select=id,displayName,jobTitle");
+    let (me, profile, manager, reports) = tokio::join!(
+        src.get("/me?$select=mail,userPrincipalName"),
+        src.get(&user),
+        src.get_opt(&manager),
+        src.get(&reports),
+    );
+    let my_mail = me.ok().and_then(|v| {
+        v["mail"]
+            .as_str()
+            .or(v["userPrincipalName"].as_str())
+            .map(str::to_string)
+    });
+    let mut card = profile?;
+    if let Ok(Some(m)) = manager {
         card["manager"] = person(&m);
     }
-    if let Ok(r) = client
-        .graph_get(&format!(
-            "/users/{oid}/directReports?$select=id,displayName,jobTitle"
-        ))
-        .await
-        && let Ok(v) = r.json::<serde_json::Value>().await
-    {
+    if let Ok(v) = reports {
         card["reports"] = serde_json::Value::Array(
             v["value"]
                 .as_array()
@@ -86,8 +107,7 @@ pub async fn profile_card(client: &TeamsClient, oid: &str) -> Result<serde_json:
             "endTime": { "dateTime": crate::clock::format(now + crate::clock::days(2), "%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC" },
             "availabilityViewInterval": 30,
         });
-        if let Ok(r) = client.graph_post("/me/calendar/getSchedule", &body).await
-            && let Ok(v) = r.json::<serde_json::Value>().await
+        if let Ok(v) = src.post("/me/calendar/getSchedule", &body).await
             && let Some(s) = v["value"].get(0)
         {
             card["schedule"] = serde_json::json!({
@@ -466,6 +486,62 @@ pub fn next_free(view: &str, start: jiff::Timestamp) -> Option<jiff::Timestamp> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake Graph whose four first requests only answer once all four
+    /// are waiting (so the card can only finish if it asks at once).
+    struct Fake {
+        gate: tokio::sync::Barrier,
+        posted: std::sync::Mutex<Vec<serde_json::Value>>,
+    }
+
+    impl CardSource for Fake {
+        async fn get(&self, path: &str) -> Result<serde_json::Value> {
+            self.gate.wait().await;
+            Ok(if path.starts_with("/me?") {
+                serde_json::json!({ "mail": "me@contoso.com" })
+            } else if path.contains("/directReports") {
+                serde_json::json!({ "value": [{ "id": "r1", "displayName": "Report" }] })
+            } else {
+                serde_json::json!({ "id": "x", "displayName": "Them", "mail": "them@contoso.com" })
+            })
+        }
+        async fn get_opt(&self, _: &str) -> Result<Option<serde_json::Value>> {
+            self.gate.wait().await;
+            Ok(Some(
+                serde_json::json!({ "id": "m1", "displayName": "Boss" }),
+            ))
+        }
+        async fn post(&self, _: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
+            self.posted.lock().unwrap().push(body.clone());
+            Ok(serde_json::json!({ "value": [{ "availabilityView": "00", "workingHours": {} }] }))
+        }
+    }
+
+    /// The card's independent requests run together (review M-4), and the
+    /// card still has every part.
+    #[tokio::test]
+    async fn profile_card_asks_at_once() {
+        let fake = Fake {
+            gate: tokio::sync::Barrier::new(4),
+            posted: Default::default(),
+        };
+        let oid = "11111111-2222-3333-4444-555555555555";
+        let card = tokio::time::timeout(std::time::Duration::from_secs(5), card_from(&fake, oid))
+            .await
+            .expect("the requests ran one after another")
+            .unwrap();
+        assert_eq!(card["displayName"], "Them");
+        assert_eq!(card["manager"]["name"], "Boss");
+        assert_eq!(card["reports"][0]["name"], "Report");
+        assert_eq!(card["schedule"]["view"], "00");
+        let posted = fake.posted.lock().unwrap();
+        assert_eq!(
+            posted[0]["schedules"],
+            serde_json::json!(["them@contoso.com", "me@contoso.com"])
+        );
+        // Not a user id: refused before any request.
+        assert!(card_from(&fake, "x").await.is_err());
+    }
 
     #[test]
     fn org_chart_merges_lokis_deferred_parts() {

@@ -70,13 +70,31 @@ QtObject {
     function setMirror(on) { mirror = on; backend.setSetting("mirrorMyVideo", on ? "true" : "false") }
     /// Teams' Add new with the chosen file's URL: the picture becomes one
     /// of your backgrounds and is applied. Teams' message for the banner.
-    function addUpload(url) {
+    /// The picture is read on a worker; `done` gets the message.
+    function addUpload(url, done) {
         const path = decodeURIComponent(String(url).replace(/^file:\/\//, ""))
-        const r = JSON.parse(backend.addVideoBackground(path))
-        if (r.error) return r.error
-        uploads = JSON.parse(backend.videoUploads())
-        setBackground(r.id)
-        return qsTr("Background added.")
+        const tag = "videoBackgroundAdd:" + (++addSeq)
+        addPending[tag] = done || null
+        backend.addVideoBackground(path, tag)
+    }
+    property int addSeq: 0
+    property var addPending: ({})
+    property Connections addReplies: Connections {
+        target: backend
+        function onEventsReply(id, json) {
+            if (id.indexOf("videoBackgroundAdd:") !== 0 || !(id in fx.addPending)) return
+            const done = fx.addPending[id]
+            delete fx.addPending[id]
+            let r = {}
+            try { r = JSON.parse(json) } catch (e) { r = { error: qsTr("Couldn't add background.") } }
+            let msg = r.error || ""
+            if (!r.error) {
+                fx.uploads = JSON.parse(backend.videoUploads())
+                fx.setBackground(r.id)
+                msg = qsTr("Background added.")
+            }
+            if (done) done(msg)
+        }
     }
     function removeUpload(id) {
         if (!backend.removeVideoBackground(id)) return qsTr("Couldn't remove background.")

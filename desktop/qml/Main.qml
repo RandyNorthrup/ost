@@ -12206,11 +12206,11 @@ Window {
             case 48: capCall("callpane"); break
             case 49: callWindow.videoEffectsPaneForTest().tab = "settings"; break
             case 50: capCall("settings"); break
-            case 51: { const pane = callWindow.videoEffectsPaneForTest(); pane.tab = "effects"; log("add", pane.addForTest("/tmp/ost-bg-test.jpg"), fx.background) } break
+            case 51: { const pane = callWindow.videoEffectsPaneForTest(); pane.tab = "effects"; pane.addForTest("/tmp/ost-bg-test.jpg", m => log("add", m, fx.background)) } break
             case 52: capCall("added"); break
             case 53: callWindow.videoOptionsForTest(); break
             case 54: capCall("uploadflyout"); break
-            case 55: callWindow.videoFlyoutForTest().close(); log("upload too small", callWindow.videoEffectsPaneForTest().addForTest("/tmp/ost-bg-small.png")); break
+            case 55: callWindow.videoFlyoutForTest().close(); callWindow.videoEffectsPaneForTest().addForTest("/tmp/ost-bg-small.png", m => log("upload too small", m)); break
             case 56: capCall("toosmall"); break
             case 57: callWindow.videoEffectsPaneForTest().showAll = true; break
             case 58: capCall("showall"); break

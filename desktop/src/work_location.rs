@@ -82,14 +82,10 @@ pub enum Network {
     Offline,
 }
 
-/// NetworkManager's primary connection.
-pub async fn current_network() -> Network {
-    let Ok(conn) = zbus::Connection::system().await else {
-        return Network::Offline;
-    };
-    let Ok(nm) = NetworkManagerProxy::new(&conn).await else {
-        return Network::Offline;
-    };
+/// NetworkManager's primary connection, through `nm` (its cached
+/// properties) and its connection for the rest.
+async fn current_network(nm: &NetworkManagerProxy<'_>) -> Network {
+    let conn = nm.inner().connection();
     let Ok(primary) = nm.primary_connection().await else {
         return Network::Offline;
     };
@@ -97,7 +93,8 @@ pub async fn current_network() -> Network {
         return Network::Offline;
     }
     let wifi = async {
-        let active = ActiveConnectionProxy::builder(&conn)
+        let active = ActiveConnectionProxy::builder(conn)
+            .cache_properties(zbus::proxy::CacheProperties::No)
             .path(primary)
             .ok()?
             .build()
@@ -107,7 +104,8 @@ pub async fn current_network() -> Network {
             return Some(None);
         }
         let device = active.devices().await.ok()?.into_iter().next()?;
-        let wireless = WirelessProxy::builder(&conn)
+        let wireless = WirelessProxy::builder(conn)
+            .cache_properties(zbus::proxy::CacheProperties::No)
             .path(device)
             .ok()?
             .build()
@@ -117,7 +115,8 @@ pub async fn current_network() -> Network {
         if ap_path.as_str() == "/" {
             return None;
         }
-        let ap = AccessPointProxy::builder(&conn)
+        let ap = AccessPointProxy::builder(conn)
+            .cache_properties(zbus::proxy::CacheProperties::No)
             .path(ap_path)
             .ok()?
             .build()
@@ -184,18 +183,39 @@ pub fn set_mode(m: Mode, runtime: &tokio::runtime::Runtime, sink: Sink) {
     }
 }
 
-/// Teams reacts to network change events; OST looks at NetworkManager's
-/// primary connection every few seconds and acts when it changes (and once
-/// at the start). A change seen while the machine is locked is handled once
-/// it is unlocked. A changed mode handles the current network again, as
-/// Teams reprocesses it when you opt in (ADL_MANUAL_TRIGGER).
+/// The system bus and NetworkManager, made once and kept (review H-7: a
+/// new system-bus connection was made every 5 s).
+async fn network_manager() -> Option<NetworkManagerProxy<'static>> {
+    let conn = zbus::Connection::system().await.ok()?;
+    NetworkManagerProxy::new(&conn).await.ok()
+}
+
+/// Teams reacts to network change events; OST follows NetworkManager's
+/// primary connection (its PropertiesChanged signal) and also looks every
+/// few seconds (a roam to another access point, a changed mode, an
+/// unlock), acting when the network changes (and once at the start). A
+/// change seen while the machine is locked is handled once it is
+/// unlocked. A changed mode handles the current network again, as Teams
+/// reprocesses it when you opt in (ADL_MANUAL_TRIGGER).
 async fn watch() {
+    use futures::StreamExt;
     let mut seen = Seen::default();
     let mut allow: Option<(Instant, Vec<String>)> = None;
+    let mut nm: Option<NetworkManagerProxy<'static>> = None;
+    let mut changes = None;
     loop {
         let m = mode();
-        if m != Mode::Off && !api::presence::changes().borrow().locked {
-            let now = current_network().await;
+        if m != Mode::Off && nm.is_none() {
+            nm = network_manager().await;
+            if let Some(p) = nm.as_ref() {
+                changes = Some(p.receive_primary_connection_changed().await);
+            }
+        }
+        if m != Mode::Off
+            && !api::presence::changes().borrow().locked
+            && let Some(nm) = nm.as_ref()
+        {
+            let now = current_network(nm).await;
             let state = (m, now.clone());
             if seen.due(&state, Instant::now()) {
                 let result = process(m, &now, &mut allow).await;
@@ -208,7 +228,22 @@ async fn watch() {
         } else if m == Mode::Off {
             seen = Seen::default();
         }
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        let tick = tokio::time::sleep(Duration::from_secs(5));
+        match changes.as_mut() {
+            Some(c) => {
+                tokio::select! {
+                    _ = tick => {}
+                    change = c.next() => {
+                        if change.is_none() {
+                            // NetworkManager went away: connect again.
+                            nm = None;
+                            changes = None;
+                        }
+                    }
+                }
+            }
+            None => tick.await,
+        }
     }
 }
 

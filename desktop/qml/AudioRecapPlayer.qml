@@ -32,6 +32,9 @@ Window {
     property bool liked: false
     property bool disliked: false
     signal closing()
+    // This player's own reply tag: another recap window's player (or one
+    // being torn down) must not take its stream URL (review C-9).
+    readonly property string replyTag: "audiorecap:" + Date.now() + ":" + Math.floor(Math.random() * 1e9) + ":"
     title: qsTr("Audio recap")
     flags: Qt.Tool | Qt.FramelessWindowHint
     width: 399
@@ -50,7 +53,7 @@ Window {
         const file = podcast && podcast.fullAudioFile ? podcast.fullAudioFile.fileUrl : ""
         if (v.status === "COMPLETED" && file) {
             state_ = "playing"
-            backend.eventsRequest("driveStreamUrl", "audiorecap:" + file, JSON.stringify({ url: file }))
+            backend.eventsRequest("driveStreamUrl", win.replyTag + file, JSON.stringify({ url: file }))
         } else {
             errorText = qsTr("Something went wrong. Try again later.")
             state_ = "error"
@@ -59,7 +62,7 @@ Window {
     Connections {
         target: backend
         function onEventsReply(id, json) {
-            if (id.indexOf("audiorecap:") !== 0) return
+            if (id.indexOf(win.replyTag) !== 0) return
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             if (v.url) { player.source = v.url; player.play() }

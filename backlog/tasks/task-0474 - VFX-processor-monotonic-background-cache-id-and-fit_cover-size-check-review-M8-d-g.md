@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T07:22:00Z'
-updated_date: '2026-12-03T11:36:00Z'
+updated_date: '2026-12-03T12:21:00Z'
 labels:
   - vfx
   - review
@@ -22,6 +22,22 @@ Review M8d: vfx::Processor::fitted caches a raw *const Picture; a new picture at
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The fitted-background cache is keyed by a monotonic id, not a pointer, and unsafe impl Send is gone where the pointer was its only reason
-- [ ] #2 fit_cover refuses or safely handles pictures and frames of zero or mismatched size (unit tests)
+- [x] #1 The fitted-background cache is keyed by a monotonic id, not a pointer, and unsafe impl Send is gone where the pointer was its only reason
+- [x] #2 fit_cover refuses or safely handles pictures and frames of zero or mismatched size (unit tests)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Picture gets a process-unique monotonic id; Processor caches the fitted background by (w, h, id) through fit_background.
+2. fit_cover returns a grey frame for pictures under 2x2 or with short data (checked sizes).
+3. Unit tests for both.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- M8d: TASK-0472 (#178) had already replaced the raw pointer with a held Arc and Arc::ptr_eq, and removed the unsafe impl Send. This task keys the cache by a monotonic per-picture id instead (Processor::fit_background), so the old picture is no longer held.
+- M8g: fit_cover returns a neutral grey frame for pictures under 2x2 or with less data than their size (checked arithmetic); the old code underflowed `plane_w - 1` for a 1-pixel-wide picture.
+- Tests: pictures_have_their_own_ids, a_new_picture_refits_the_background, fit_cover_handles_bad_pictures.
+<!-- SECTION:NOTES:END -->

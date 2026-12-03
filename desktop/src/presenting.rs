@@ -177,36 +177,70 @@ pub fn share_screen() -> ShareScreen {
 /// How long a control command waits for its call to be in place.
 const COMMAND_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Until when a command made at `queued` may wait for its call. The
+/// join's first commands (a share already on: watch it) come before the
+/// call is in its slot, so they wait up to [`COMMAND_WAIT`] from when they
+/// were made, not from when the queue reaches them: commands queued while
+/// there is no call all expire together instead of 10 s each (review
+/// M-5). Our own mouse and keyboard events never wait: with no call they
+/// are dropped at once rather than reach a later call.
+fn command_deadline(c: &ControlCommand, queued: tokio::time::Instant) -> tokio::time::Instant {
+    match c {
+        ControlCommand::Input(_) => queued,
+        _ => queued + COMMAND_WAIT,
+    }
+}
+
+/// Deliver queued commands in order through `send`, which gives a command
+/// back while there is no call; a command waits for its call until its
+/// deadline and is then dropped. Returns when the queue closes.
+async fn run_commands<F, Fut>(
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<(tokio::time::Instant, ControlCommand)>,
+    mut send: F,
+) where
+    F: FnMut(ControlCommand) -> Fut,
+    Fut: std::future::Future<Output = Result<(), ControlCommand>>,
+{
+    while let Some((queued, c)) = rx.recv().await {
+        let deadline = command_deadline(&c, queued);
+        let mut c = c;
+        loop {
+            match send(c).await {
+                Ok(()) => break,
+                Err(back) if tokio::time::Instant::now() < deadline => {
+                    c = back;
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                Err(_) => {
+                    // (Not the command: input may be typed secrets.)
+                    tracing::debug!("screen control: no call for a command");
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// Tell the meeting's media control plane, in order (keys and clicks
 /// must reach the presenter as they were made).
 fn command(c: ControlCommand) {
-    static QUEUE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<ControlCommand>> =
+    type Queued = (tokio::time::Instant, ControlCommand);
+    static QUEUE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<Queued>> =
         std::sync::OnceLock::new();
     let tx = QUEUE.get_or_init(|| {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ControlCommand>();
-        runtime().spawn(async move {
-            while let Some(c) = rx.recv().await {
-                // The join's first roster (a share already on: watch it)
-                // comes before the call is in its slot; wait for it, in
-                // order, rather than lose the command.
-                let deadline = std::time::Instant::now() + COMMAND_WAIT;
-                let mut c = Some(c);
-                while let Some(cmd) = c.take() {
-                    if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
-                        call.screen_control(cmd);
-                    } else if std::time::Instant::now() < deadline {
-                        c = Some(cmd);
-                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    } else {
-                        // (Not the command: input may be typed secrets.)
-                        tracing::debug!("screen control: no call for a command");
-                    }
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Queued>();
+        runtime().spawn(run_commands(rx, |cmd| async move {
+            match call_slot().lock().await.outgoing.as_ref() {
+                Some(call) => {
+                    call.screen_control(cmd);
+                    Ok(())
                 }
+                None => Err(cmd),
             }
-        });
+        }));
         tx
     });
-    let _ = tx.send(c);
+    let _ = tx.send((tokio::time::Instant::now(), c));
 }
 
 /// Publish (or take back) our presenter mode for this share.
@@ -700,6 +734,65 @@ mod tests {
             release_on_blur(&[0x10, b'A', 0x25]),
             vec![0x11, 0x10, 0x12, 0x5b, b'A', 0x25]
         );
+    }
+
+    /// With no call, queued commands expire together (10 s from when they
+    /// were made, not 10 s each) and our input is dropped at once; a call
+    /// that appears in time still gets the waiting command (review M-5).
+    #[tokio::test(start_paused = true)]
+    async fn queued_commands_without_a_call_expire_together() {
+        use std::sync::{Arc, Mutex};
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let start = tokio::time::Instant::now();
+        for _ in 0..5 {
+            tx.send((start, ControlCommand::Viewing(Some(7)))).unwrap();
+        }
+        tx.send((start, ControlCommand::Input(vec![1, 2, 3])))
+            .unwrap();
+        drop(tx);
+        let tries = Arc::new(Mutex::new(Vec::new()));
+        let t = tries.clone();
+        run_commands(rx, move |c| {
+            t.lock().unwrap().push(c.clone());
+            async move { Err(c) }
+        })
+        .await;
+        let waited = tokio::time::Instant::now() - start;
+        assert!(
+            waited <= COMMAND_WAIT + std::time::Duration::from_millis(400),
+            "{waited:?}"
+        );
+        // The input was tried once, then dropped.
+        let tries = tries.lock().unwrap();
+        assert_eq!(
+            tries
+                .iter()
+                .filter(|c| matches!(c, ControlCommand::Input(_)))
+                .count(),
+            1
+        );
+
+        // A call appearing within the wait still gets the command.
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let start = tokio::time::Instant::now();
+        tx.send((start, ControlCommand::Request)).unwrap();
+        drop(tx);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let s = sent.clone();
+        run_commands(rx, move |c| {
+            let ready = tokio::time::Instant::now() - start >= std::time::Duration::from_secs(2);
+            let s = s.clone();
+            async move {
+                if ready {
+                    s.lock().unwrap().push(c);
+                    Ok(())
+                } else {
+                    Err(c)
+                }
+            }
+        })
+        .await;
+        assert_eq!(*sent.lock().unwrap(), vec![ControlCommand::Request]);
     }
 
     /// Input is played only while control is granted; take back ends the

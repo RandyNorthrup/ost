@@ -108,29 +108,76 @@ pub fn domains_match(url: &str, domains: &[String]) -> bool {
     let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
-    let href = parsed.as_str();
+    // Teams' host pattern is `(?i)^https://<labels>((/|\?).*)?$`, each `*`
+    // in a label `[^/^.]+`. A parsed https URL always has a path, so that
+    // is: the scheme is https and the whole authority (up to the first
+    // `/`) matches the labels. Compared label by label rather than with a
+    // regex compiled per domain and URL (review H-11).
+    let authority = parsed
+        .as_str()
+        .strip_prefix("https://")
+        .map(|rest| rest.split('/').next().unwrap_or(rest));
     let usable: Vec<&String> = domains.iter().filter(|d| domain_usable(d)).collect();
     let (paths, hosts): (Vec<&String>, Vec<&String>) =
         usable.into_iter().partition(|d| d.contains('/'));
-    let mut seen = std::collections::HashSet::new();
-    for d in hosts {
-        if !seen.insert(d.to_lowercase()) {
-            continue;
-        }
-        let pat: Vec<String> = d
-            .split('.')
-            .map(|l| regex::escape(l).replace("\\*", "[^/^.]+"))
-            .collect();
-        if let Ok(re) = regex::Regex::new(&format!("(?i)^https://{}((/|\\?).*)?$", pat.join("[.]")))
-            && re.is_match(href)
-        {
-            return true;
-        }
+    if let Some(authority) = authority
+        && hosts.iter().any(|d| host_pattern_matches(d, authority))
+    {
+        return true;
     }
-    // Teams turns `*` into `(.*)` and leaves the rest as a pattern.
+    // Teams turns `*` into `(.*)` and leaves the rest as a pattern
+    // (compiled once per pattern).
     paths
         .iter()
-        .any(|d| regex::Regex::new(&d.replace('*', "(.*)")).is_ok_and(|re| re.is_match(url)))
+        .any(|d| path_pattern(d).is_some_and(|re| re.is_match(url)))
+}
+
+/// A host domain pattern (`*.wikipedia.org`) against a URL's authority,
+/// ignoring case: as many labels, each `*` one or more characters other
+/// than `/`, `^` and `.`.
+fn host_pattern_matches(pattern: &str, authority: &str) -> bool {
+    let pattern = pattern.to_lowercase();
+    let authority = authority.to_lowercase();
+    let (mut p, mut a) = (pattern.split('.'), authority.split('.'));
+    loop {
+        match (p.next(), a.next()) {
+            (None, None) => return true,
+            (Some(pl), Some(al)) if label_matches(pl.as_bytes(), al.as_bytes()) => {}
+            _ => return false,
+        }
+    }
+}
+
+/// One label: `*` is one or more bytes other than `/` and `^` (a label
+/// has no `.`); the rest is literal.
+fn label_matches(pat: &[u8], s: &[u8]) -> bool {
+    match pat.split_first() {
+        None => s.is_empty(),
+        Some((b'*', rest)) => (1..=s.len())
+            .take_while(|&n| s[n - 1] != b'/' && s[n - 1] != b'^')
+            .any(|n| label_matches(rest, &s[n..])),
+        Some((c, rest)) => s.first() == Some(c) && label_matches(rest, &s[1..]),
+    }
+}
+
+/// A path pattern's regex, compiled once (None: Teams' pattern isn't a
+/// valid regex, so it never matches).
+fn path_pattern(d: &str) -> Option<regex::Regex> {
+    static CACHE: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<String, Option<regex::Regex>>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(re) = cache.get(d) {
+        return re.clone();
+    }
+    // The link apps' patterns are a few hundred; a runaway index can't
+    // grow the cache for ever.
+    if cache.len() >= 4096 {
+        cache.clear();
+    }
+    let re = regex::Regex::new(&d.replace('*', "(.*)")).ok();
+    cache.insert(d.to_string(), re.clone());
+    re
 }
 
 /// An app definition's link handler: (bot, domains, anonymous access).
@@ -233,13 +280,17 @@ pub fn find_app(
             anonymous,
         ))
     };
-    let all: Vec<(LinkApp, bool)> = catalog.iter().filter_map(candidate).collect();
-    if let Some((a, _)) = all.iter().find(|(a, _)| a.installed) {
-        return Some(a.clone());
+    // The first installed match wins (the walk stops there); else Teams'
+    // uninstalled match is the first: anonymous ones unfurl, the others
+    // are MatchButNotInstalled (the Install permission card).
+    let mut first: Option<(LinkApp, bool)> = None;
+    for (a, anon) in catalog.iter().filter_map(candidate) {
+        if a.installed {
+            return Some(a);
+        }
+        first.get_or_insert((a, anon));
     }
-    // Teams' uninstalled match is the first: anonymous ones unfurl, the
-    // others are MatchButNotInstalled (the Install permission card).
-    all.into_iter().next().map(|(mut a, anon)| {
+    first.map(|(mut a, anon)| {
         a.needs_install = !anon;
         a
     })
@@ -703,6 +754,103 @@ mod tests {
             "messageExtensions": [{ "botId": "25492237-70ef-4c56-a36e-dd3405edd40e",
                 "messageHandlers": [{ "type": "link", "value": { "domains": ["*.wikipedia.org"], "supportsAnonymousAccess": true } }] }]
         })
+    }
+
+    /// Teams' own form of the match (the regexes `domains_match` used to
+    /// compile per domain and URL), kept to check the faster match against.
+    fn domains_match_by_regex(url: &str, domains: &[String]) -> bool {
+        let Ok(parsed) = url::Url::parse(url) else {
+            return false;
+        };
+        let href = parsed.as_str();
+        let usable: Vec<&String> = domains.iter().filter(|d| domain_usable(d)).collect();
+        let (paths, hosts): (Vec<&String>, Vec<&String>) =
+            usable.into_iter().partition(|d| d.contains('/'));
+        for d in hosts {
+            let pat: Vec<String> = d
+                .split('.')
+                .map(|l| regex::escape(l).replace("\\*", "[^/^.]+"))
+                .collect();
+            if let Ok(re) =
+                regex::Regex::new(&format!("(?i)^https://{}((/|\\?).*)?$", pat.join("[.]")))
+                && re.is_match(href)
+            {
+                return true;
+            }
+        }
+        paths
+            .iter()
+            .any(|d| regex::Regex::new(&d.replace('*', "(.*)")).is_ok_and(|re| re.is_match(url)))
+    }
+
+    /// The label match gives what Teams' regexes give (review H-11).
+    #[test]
+    fn domain_match_results_unchanged() {
+        let domains = [
+            "*.wikipedia.org",
+            "wikipedia.org",
+            "*.WikiPedia.ORG",
+            "a*b.example.com",
+            "*-*.example.com",
+            "*.*.example.com",
+            "www.youtube.com",
+            "youtu.be",
+            "*.sharepoint.com",
+            "contoso.sharepoint.com/sites/*",
+            "github.com/*/pull/*",
+            "*.com",
+            "a.*",
+            "example.com:8443",
+            "user@example.com",
+            "x.y.z.example.co.uk",
+            "*",
+            "bad[.example.com",
+            "bad(/*",
+        ];
+        let urls = [
+            "https://en.wikipedia.org/wiki/Rust_(programming_language",
+            "https://EN.Wikipedia.org/wiki/x?y=1",
+            "https://wikipedia.org/wiki/x",
+            "https://wikipedia.org",
+            "http://en.wikipedia.org/wiki/x",
+            "https://en.m.wikipedia.org/",
+            "https://en.wikipedia.org.evil.com/",
+            "https://evil.com/?u=en.wikipedia.org",
+            "https://axb.example.com/",
+            "https://ab.example.com/",
+            "https://a-b.example.com/x",
+            "https://a.b.example.com/",
+            "https://www.youtube.com/watch?v=1",
+            "https://youtu.be/abc",
+            "https://contoso.sharepoint.com/sites/team/doc.docx",
+            "https://contoso.sharepoint.com:443/x",
+            "https://github.com/o/r/pull/1",
+            "https://example.com:8443/x",
+            "https://user@example.com/x",
+            "https://x.y.z.example.co.uk/p",
+            "https://xn--bcher-kva.example.com/",
+            "https://bücher.example.com/",
+            "not a url",
+            "https://a.b.com/",
+        ];
+        for d in domains {
+            for u in urls {
+                let one = vec![d.to_string()];
+                assert_eq!(
+                    domains_match(u, &one),
+                    domains_match_by_regex(u, &one),
+                    "{d} against {u}"
+                );
+            }
+        }
+        let all: Vec<String> = domains.iter().map(|d| d.to_string()).collect();
+        for u in urls {
+            assert_eq!(
+                domains_match(u, &all),
+                domains_match_by_regex(u, &all),
+                "{u}"
+            );
+        }
     }
 
     #[test]

@@ -21,8 +21,7 @@ anyhow = "1"
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Desktop notifications (freedesktop D-Bus)
-notify-rust = "4"
+# Desktop notifications go over zbus (notify_bus.rs).
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 jiff = "=1.0.3"
@@ -54,3 +53,7 @@ test-harness = ["teams-cli/dev-hooks"]
 cxx-qt-build = "0.10"
 # Qt WebEngine from its own prefix (the Flatpak BaseApp), see build.rs.
 pkg-config = "0.3"
+
+[dev-dependencies]
+# Paused-clock tests (`#[tokio::test(start_paused = true)]`).
+tokio = { version = "1", features = ["test-util"] }

@@ -98,6 +98,16 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub data: Vec<u8>,
+    /// Which picture this is: every picture made gets a new one, so a
+    /// cache keyed by it can't mistake a new picture for an old one (as a
+    /// reused address could: review M8d).
+    id: u64,
+}
+
+/// The next picture's id.
+fn next_picture_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Picture {
@@ -107,7 +117,13 @@ impl Picture {
             width,
             height,
             data,
+            id: next_picture_id(),
         }
+    }
+
+    /// This picture's id (unique in the process).
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// From RGBA pixels.
@@ -132,6 +148,7 @@ impl Picture {
             width: w as u32,
             height: h as u32,
             data,
+            id: next_picture_id(),
         }
     }
 }
@@ -440,10 +457,9 @@ pub struct Processor {
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     have_mask: bool,
-    /// The background picture fitted to the frame size (cached), with the
-    /// picture it was fitted from: held, so a new picture can't take its
-    /// place in memory and pass for it.
-    fitted: Option<(usize, usize, Arc<Picture>, Vec<u8>)>,
+    /// The background picture fitted to the frame size (cached): frame
+    /// width and height, the picture's id, the fitted I420.
+    fitted: Option<(usize, usize, u64, Vec<u8>)>,
     blur: Vec<u8>,
     /// Soft focus's running sums, kept from frame to frame.
     soften_sum: Vec<u32>,
@@ -499,6 +515,14 @@ impl Processor {
 
     /// Apply the chosen effects to an I420 frame in place: brightness,
     /// soft focus and the background, then a video app's filter.
+    /// Fit `p` to the frame unless the cache already holds it at this size
+    /// (the cache is keyed by the picture's id).
+    fn fit_background(&mut self, p: &Picture, w: usize, h: usize) {
+        if !matches!(&self.fitted, Some((fw, fh, id, _)) if *fw == w && *fh == h && *id == p.id()) {
+            self.fitted = Some((w, h, p.id(), fit_cover(p, w, h)));
+        }
+    }
+
     /// The Weatherperson effect, after [`Self::process`] (and after the
     /// self-view took its copy): the background cut out into the luma.
     /// Nothing until the first mask is in.
@@ -592,11 +616,7 @@ impl Processor {
                 &self.blur
             }
             (_, Some(p)) => {
-                if !matches!(&self.fitted, Some((fw, fh, k, _)) if *fw == w && *fh == h && Arc::ptr_eq(k, &p))
-                {
-                    let fitted = fit_cover(&p, w, h);
-                    self.fitted = Some((w, h, p, fitted));
-                }
+                self.fit_background(&p, w, h);
                 &self.fitted.as_ref().unwrap().3
             }
             _ => return,
@@ -900,9 +920,21 @@ pub fn blur_i420(data: &[u8], w: usize, h: usize, f: usize, out: &mut Vec<u8>) {
     }
 }
 
-/// The picture scaled to cover w x h (centred, cropped), as I420.
+/// I420 bytes of a `w` x `h` picture.
+fn i420_len(w: usize, h: usize) -> Option<usize> {
+    w.checked_mul(h)?
+        .checked_add((w / 2).checked_mul(h / 2)?.checked_mul(2)?)
+}
+
+/// The picture scaled to cover w x h (centred, cropped), as I420. A
+/// picture too small to sample (under 2 x 2: no chroma) or whose data is
+/// shorter than its size says gives a plain grey frame instead (review
+/// M8g: it underflowed or read past the end).
 pub fn fit_cover(p: &Picture, w: usize, h: usize) -> Vec<u8> {
     let (pw, ph) = (p.width as usize, p.height as usize);
+    if pw < 2 || ph < 2 || i420_len(pw, ph).is_none_or(|n| p.data.len() < n) {
+        return vec![128u8; w * h * 3 / 2];
+    }
     let scale = (w as f32 / pw as f32).max(h as f32 / ph as f32);
     let (ox, oy) = (
         (pw as f32 * scale - w as f32) / 2.0,
@@ -1371,6 +1403,62 @@ mod tests {
         assert_eq!(rgba[(w / 2 - 1) * 4 + 3], 0, "eroded at the edge");
         let back = yuv_to_rgb(100.0, 100.0, 100.0);
         assert!((rgba[0] as i32 - back[0] as i32).abs() <= 2);
+    }
+
+    /// Every picture has its own id, so the fitted background's cache
+    /// never takes a new picture for the last one.
+    #[test]
+    fn pictures_have_their_own_ids() {
+        let a = Picture::from_i420(2, 2, vec![0; 6]);
+        let b = Picture::from_i420(2, 2, vec![0; 6]);
+        assert_ne!(a.id(), b.id());
+        let c = Picture::from_rgba(2, 2, &[0; 16]);
+        assert!(c.id() > b.id());
+    }
+
+    /// A new picture (same size, maybe at the address of the last one)
+    /// replaces the fitted background: an animated background doesn't
+    /// freeze on its first frame.
+    #[test]
+    fn a_new_picture_refits_the_background() {
+        let mut pr = Processor::new();
+        let (w, h) = (8usize, 6usize);
+        let dark = Picture::from_rgba(4, 4, &[0u8; 64]);
+        pr.fit_background(&dark, w, h);
+        let first = pr.fitted.as_ref().map(|f| (f.2, f.3.clone())).unwrap();
+        // The same picture again: kept.
+        pr.fit_background(&dark, w, h);
+        assert_eq!(pr.fitted.as_ref().unwrap().2, first.0);
+        drop(dark);
+        let bright = Picture::from_rgba(4, 4, &[255u8; 64]);
+        pr.fit_background(&bright, w, h);
+        let second = pr.fitted.as_ref().map(|f| (f.2, f.3.clone())).unwrap();
+        assert_ne!(first.0, second.0);
+        assert_ne!(first.1, second.1);
+    }
+
+    /// Pictures too small, or with less data than their size, give a grey
+    /// frame of the right size instead of a panic.
+    #[test]
+    fn fit_cover_handles_bad_pictures() {
+        for p in [
+            Picture::from_i420(0, 0, vec![]),
+            Picture::from_i420(1, 1, vec![9]),
+            Picture::from_i420(1, 8, vec![9; 8]),
+            Picture::from_i420(8, 1, vec![9; 8]),
+            Picture::from_i420(4, 4, vec![9; 10]),
+            Picture::from_i420(u32::MAX, u32::MAX, vec![9; 6]),
+        ] {
+            let out = fit_cover(&p, 8, 6);
+            assert_eq!(out.len(), 8 * 6 * 3 / 2);
+            assert!(out.iter().all(|&v| v == 128));
+        }
+        // A good picture into a zero-sized or odd-sized frame.
+        let ok = Picture::from_rgba(4, 4, &[255u8; 64]);
+        assert!(fit_cover(&ok, 0, 0).is_empty());
+        assert_eq!(fit_cover(&ok, 3, 3).len(), 3 * 3 * 3 / 2);
+        // Smaller than the frame: scaled up.
+        assert_eq!(fit_cover(&ok, 640, 360).len(), 640 * 360 * 3 / 2);
     }
 
     #[test]
