@@ -28781,8 +28781,8 @@ impl qobject::Backend {
                     }
                 }
                 // The app's valid domains (its frame may load only those),
-                // and whether it is one of Teams' full-trust apps (only
-                // those get teams.fullTrust in the runtime answer).
+                // and whether it gets teams.fullTrust in the runtime answer
+                // (full-trust and Microsoft's own apps only).
                 "validDomains" => {
                     let facts = match TeamsClient::new().await {
                         Ok(c) => api::app_host::facts(&c, &app).await.unwrap_or_default(),
@@ -28795,17 +28795,18 @@ impl qobject::Backend {
                     if app.eq_ignore_ascii_case(api::app_bar::CALENDAR) {
                         domains.extend(api::app_host::hosted_calendar_domains());
                     }
-                    json!({ "domains": domains, "fullTrust": facts.full_trust }).to_string()
+                    json!({ "domains": domains, "fullTrust": api::app_host::joined_teams_allowed(&facts) }).to_string()
                 }
                 // teams.fullTrust.joinedTeams.getUserJoinedTeams (Shifts):
-                // every team you're in, for Teams' full-trust apps only
-                // (review M-02.3); any other app gets an empty list.
+                // every team you're in, for Teams' full-trust and
+                // Microsoft's own apps only (review M-02.3); any other app
+                // gets an empty list.
                 "joinedTeams" => {
                     let r = async {
                         let c = TeamsClient::new().await?;
                         let f = api::app_host::facts(&c, &app).await?;
-                        if !f.full_trust {
-                            tracing::warn!("joinedTeams refused for {app}: not a full-trust app");
+                        if !api::app_host::joined_teams_allowed(&f) {
+                            tracing::warn!("joinedTeams refused for {app}: not a full-trust or Microsoft app");
                             return anyhow::Ok(Vec::new());
                         }
                         api::teams::list_teams_csa(&c).await

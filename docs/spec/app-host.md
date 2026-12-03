@@ -143,7 +143,8 @@ doesn't handle gets no answer.
     is invalid"}`; OST checks the saved address again against the app's
     valid domains before writing the tab;
   - `teams.fullTrust` is in the runtime answer, and `getUserJoinedTeams`
-    answered with your teams, for full-trust apps (`isFullTrust`) only;
+    answered with your teams, for full-trust (`isFullTrust`) and
+    Microsoft-owned (`isMicrosoftOwned`: Shifts) apps only;
     others get `{userJoinedTeams: []}`;
   - a frame's print (OST's print hook) is taken from the app's own pages
     only, at most one every 3 s, with the sending page's origin as the
