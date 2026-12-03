@@ -244,12 +244,19 @@ M.scrollback_200 = async c => {
     while (seen.size < base + 200) {
       vp.scrollTop = 0; vp.dispatchEvent(new WheelEvent('wheel', { deltaY: -1000, bubbles: true }));
       await new Promise(r => setTimeout(r, 16));
-      // history exhausted (nothing new for 8 s): report the time to the last new message instead
-      if (Date.now() - last > 8000) { mo.disconnect(); return { short: seen.size - base, ms: last - t0 }; }
+      // Nothing new for 8 s: the history is exhausted only if older messages did come
+      // and nothing is still loading (a progress bar or a busy list); else it stalled.
+      if (Date.now() - last > 8000) {
+        mo.disconnect();
+        const loading = !!vp.querySelector('[role=progressbar], [aria-busy=true]');
+        if (seen.size === base || loading) return { stalled: seen.size - base };
+        return { short: seen.size - base, ms: last - t0 };
+      }
     }
     mo.disconnect(); await __ost.presented(); return { ms: Date.now() - t0 }; })()`, 180000);
   // ost-test1's 1:1 with OST Test 2 had its history removed (2026-11), so fewer than 200 older
   // messages exist; then the record is 'scrollback_all' (to the start of history) with the count.
+  if (r.stalled !== undefined) throw new Error(`history loading stalled after ${r.stalled} older messages`);
   if (r.short !== undefined) return { metric: 'scrollback_all', ms: r.ms, note: `history exhausted after ${r.short} older messages (< 200)` };
   return { ms: r.ms };
 };

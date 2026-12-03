@@ -572,11 +572,18 @@ Item {
     function step_chats20(done) {
         const open = be.currentChatId
         const list = chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 20)
-        let i = 0
+        // RAM is sampled (chats20_done) only after 20 chats all showed their
+        // messages; otherwise chats20_incomplete, and no sample.
+        let i = 0, opened = 0
         const one = () => {
-            if (i >= list.length) { log("chats20_done", list.length); later(5000, done); return }
+            if (i >= list.length) {
+                if (opened === 20) log("chats20_done", opened)
+                else log("chats20_incomplete", "opened", opened, "of", list.length)
+                later(5000, done)
+                return
+            }
             const c = list[i++]
-            openTimed(c.id, c.name, () => later(1500, one))
+            openTimed(c.id, c.name, (ms, ok) => { if (ok) opened++; later(1500, one) })
         }
         one()
     }
