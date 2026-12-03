@@ -81,7 +81,7 @@ Item {
                 if (json === root.lastJson) root.quiet++
                 else { root.quiet = 0; root.lastJson = json }
                 if (root.quiet < 12) return
-                console.warn("OPENPERF settled", "round", root.round, "chat", root.at, "ms", Date.now() - root.pickedAt - 3000, "messages", c.messages.length)
+                console.warn("OPENPERF settled", "round", root.round, "chat", root.at, "ms", Date.now() - root.pickedAt - 3000, "messages", c.messages.length, "older", be.messagesHasOlder)
                 root.at++
                 if (root.at >= root.ids.length) { root.at = 0; root.round++ }
                 if (root.round >= root.rounds) {
