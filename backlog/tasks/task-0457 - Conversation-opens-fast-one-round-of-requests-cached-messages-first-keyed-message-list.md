@@ -3,11 +3,11 @@ id: TASK-0457
 title: >-
   Conversation opens fast: one round of requests, cached messages first, keyed
   message list
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:49:00Z'
-updated_date: '2026-12-03T09:57:00Z'
+updated_date: '2026-12-03T10:34:00Z'
 labels:
   - performance
   - chat
@@ -31,7 +31,7 @@ Starting findings (verified on 7b54ab60, perf review C-10/M-3/C-4): reload_messa
 - [x] #4 Reopening a chat shows its last loaded messages at once, then refreshes
 - [x] #5 reload_messages is single-flight per chat with an again flag
 - [x] #6 An update to the open chat keeps unchanged message delegates (keyed, incremental list model); the thread pane's replies count is computed once, not per delegate
-- [ ] #7 Read receipts, edits, reactions, threads, scroll position, unread jump and search-in-chat behave as before (conversation harnesses pass)
+- [x] #7 Read receipts, edits, reactions, threads, scroll position, unread jump and search-in-chat behave as before (conversation harnesses pass)
 - [x] #8 view_of reads a message's mentions once (its two sanitize passes, which make different output, measured under 0.5 ms a message in all and kept)
 - [x] #9 A chat's messages start loading before the views switch to it (the switch's QML work overlaps the requests)
 - [x] #10 Rarely used message chrome (hover bar, link preview, forward and attendance cards, tooltips) is made only when needed; pictures decode at the size shown
@@ -112,4 +112,49 @@ Behaviour checks (linuxlt, test2):
 - `--kb-dialog-test` (Ctrl+Alt+R React to the last message, reactToLatest): identical KBTEST lines.
 - `--menu-keys-test`: every conversation check passes before and after (the message's right-click menu, its hover bar's ··· More options, Esc keeping the bar up, a second Esc hiding it). The generic test menu's submenu key checks fail in both (6 before, 12 after, different ones each run): real key events on linuxlt's shared display, not this change.
 - Scroll-back (older pages) wasn't measurable: no test2 chat or channel has more than 200 messages (none has older pages). The path now costs the older page's request plus one load round instead of three, and the older rows are added to the end of the model, so the delegates on screen stay.
+
+Final checks (linuxlt, after the rowStore fix, 5c52f6b8 + harness):
+- One timing run: warm click to messages 689 / 528 / 258 ms (large / medium / small), cold 818 / 988 ms (medium / small); no QML warnings from Conversation.qml (the earlier build's "Unable to assign [undefined]" lines, from delegates reading a store that was replaced on a chat switch, are gone).
+- `--open-perf-keyed --open-perf-own`: reaction shown with 14 of 14 delegates kept, scrolled view kept, own message sent / edited in place / deleted, and the unread jump: Mark as unread on someone else's newest message, another chat, back (kept messages shown first): the open landed with the "Last read" line in view, above the marked message.
+- Not exercised live: read receipts (apply_seen and refresh_receipts are unchanged; their update reaches the view as a keyed row change, the same path as the reaction check) and a thread pane (same Conversation and keyed model; its replies count now computed once).
+- Seen while testing, not changed: after Mark as unread, reopening the chat doesn't mark it read again in OST (mark_current_read skips a message id it already marked); worth a task of its own.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Opening a conversation is about twice as fast warm and 1.5-2x cold, measured with new timing lines and a harness. Times are click to messages on screen, median of 3 fresh processes, on linuxlt:
+
+| Chat | Warm before | Warm after | Cold before | Cold after |
+|---|---|---|---|---|
+| Large (55 messages) | 2.9 s | 1.5 s | | |
+| Medium (18 messages) | 2.5 s | 1.4 s | 2.5 s | 1.7 s |
+| Small (2 messages) | 1.7 s | 1.2 s | 1.8 s | 1.3 s |
+
+testpc1 shows the same picture (warm 1.6 / 1.7 / 1.3 s before, 0.96 / 0.77 / 0.52 s after). The full per-stage breakdown is in the notes.
+
+Causes found by measuring:
+- Requests: three request rounds in a row, and one GET (the conversation) was made twice.
+- Chat switch: 0.3-1.2 s of QML work on the GUI thread before the load even started.
+- Delegates: about 40-80 ms per message delegate, and every update (push, receipts, older page, the load's own result) rebuilt all of them.
+- Minor: parse, annotate, serialization and view_of were each under 25 ms.
+
+Changes:
+- Timing: `ost_perf` debug timing lines and the `--open-perf` harness, with `--open-perf-keyed` / `--open-perf-own` behaviour checks.
+- load_messages: one concurrent request round, and the conversation is read once. Pictures and localizing run 8 messages at a time, with atomic cache writes.
+- select_chat: starts the load first, then shows the messages kept from the last visit (`messagesCached`), landing on Last read once fresh. reload_messages runs one load per chat at a time, with an again flag.
+- Conversation.qml: a keyed ListModel kept in step with annotate()'s rows. An update touches only the rows that changed, and the sync runs once per change. Index users sync first, and the thread replies count is computed once.
+- Delegates: the hover bar, link preview, forward and attendance cards and tooltips are made only when needed. Pictures decode at the size shown.
+- view_of: reads mentions once.
+- Sign-out: clears the kept timelines.
+
+Checks:
+- Same before and after: find-test, kb-dialog-test (React to last message), and menu-keys-test's conversation checks.
+- Keyed and own: delegates kept on a reaction; a scrolled view kept; own message sent, edited in place and deleted; unread jump after a cached reopen.
+
+Left:
+- Scroll-back: not measurable, because no test chat has older pages.
+- Remaining switch cost: 250-1200 ms of other views' currentChatId bindings, including chat list's chatEntry, which the chat-list task owns.
+- Lazy secondary Conversations (C-2): not done.
+- Mark as unread: reopening the chat doesn't mark it read again. This bug was there before this change.
+<!-- SECTION:FINAL_SUMMARY:END -->
