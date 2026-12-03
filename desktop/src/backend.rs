@@ -9987,7 +9987,57 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
         .lock()
         .unwrap()
         .insert(thread.to_string(), timeline);
+    keep_timeline(thread);
     Ok(())
+}
+
+#[cfg(test)]
+mod kept_timelines_tests {
+    use super::*;
+
+    #[test]
+    fn lru_touch_keeps_the_most_recent() {
+        let mut order = std::collections::VecDeque::new();
+        for k in ["a", "b", "c"] {
+            assert!(lru_touch(&mut order, k, 3).is_empty());
+        }
+        // "a" used again: "b" is now the oldest.
+        assert!(lru_touch(&mut order, "a", 3).is_empty());
+        assert_eq!(lru_touch(&mut order, "d", 3), ["b"]);
+        assert_eq!(order, ["d", "a", "c"]);
+        assert_eq!(lru_touch(&mut order, "e", 1), ["d", "a", "c"]);
+    }
+
+    #[test]
+    fn loading_past_the_cap_drops_the_oldest_chats_pages() {
+        let key = |i: usize| format!("19:kept-test-{i}@thread.v2");
+        let view = |id: &str| api::messages::MessageView {
+            id: id.into(),
+            ..Default::default()
+        };
+        for i in 0..=KEPT_TIMELINES {
+            server_timelines()
+                .lock()
+                .unwrap()
+                .insert(key(i), vec![view("1")]);
+            older_pages()
+                .lock()
+                .unwrap()
+                .insert(key(i), (vec![view("0")], Some("t".into())));
+            keep_timeline(&key(i));
+            // The first chat, opened again, stays the most recent.
+            if i == KEPT_TIMELINES / 2 {
+                keep_timeline(&key(0));
+            }
+        }
+        let t = server_timelines().lock().unwrap();
+        let o = older_pages().lock().unwrap();
+        assert!(t.contains_key(&key(0)) && o.contains_key(&key(0)));
+        assert!(!t.contains_key(&key(1)) && !o.contains_key(&key(1)));
+        for i in 2..=KEPT_TIMELINES {
+            assert!(t.contains_key(&key(i)) && o.contains_key(&key(i)), "{i}");
+        }
+    }
 }
 
 /// Each chat's older pages loaded so far (scrolling up), and the token
@@ -9996,6 +10046,51 @@ type OlderPages = (Vec<api::messages::MessageView>, Option<String>);
 fn older_pages() -> &'static std::sync::Mutex<HashMap<String, OlderPages>> {
     static MAP: OnceLock<std::sync::Mutex<HashMap<String, OlderPages>>> = OnceLock::new();
     MAP.get_or_init(Default::default)
+}
+
+/// How many chats (and thread windows) keep their timeline and older pages
+/// in memory. Loading one more drops those of the chat loaded longest ago;
+/// it loads again when opened, without the instant cached view.
+const KEPT_TIMELINES: usize = 32;
+
+/// `key` moved to the front of `order` (most recent first); the keys
+/// beyond `cap` are removed and returned, oldest last.
+fn lru_touch(order: &mut std::collections::VecDeque<String>, key: &str, cap: usize) -> Vec<String> {
+    if let Some(i) = order.iter().position(|k| k == key) {
+        order.remove(i);
+    }
+    order.push_front(key.to_string());
+    let keep = cap.max(1);
+    if order.len() > keep {
+        order.split_off(keep).into()
+    } else {
+        Vec::new()
+    }
+}
+
+/// Note `key`'s timeline as just loaded, and drop the timelines and older
+/// pages of the chats beyond `KEPT_TIMELINES` (perf review H-3: they were
+/// kept for every chat opened since start-up).
+fn keep_timeline(key: &str) {
+    static ORDER: OnceLock<std::sync::Mutex<std::collections::VecDeque<String>>> = OnceLock::new();
+    let dropped = lru_touch(
+        &mut ORDER.get_or_init(Default::default).lock().unwrap(),
+        key,
+        KEPT_TIMELINES,
+    );
+    if dropped.is_empty() {
+        return;
+    }
+    {
+        let mut t = server_timelines().lock().unwrap();
+        for k in &dropped {
+            t.remove(k);
+        }
+    }
+    let mut o = older_pages().lock().unwrap();
+    for k in &dropped {
+        o.remove(k);
+    }
 }
 
 /// A chat's timeline: the newest page, under the older pages already
@@ -10129,6 +10224,7 @@ async fn load_messages(
         .lock()
         .unwrap()
         .insert(chat_id.clone(), timeline.clone());
+    keep_timeline(&chat_id);
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);

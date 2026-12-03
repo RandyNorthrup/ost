@@ -1943,8 +1943,8 @@ pub async fn read_message(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     let m: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
@@ -2964,6 +2964,8 @@ pub fn merge_pages(older: &[MessageView], newest: Vec<MessageView>) -> Vec<Messa
         .collect();
     all.extend(newest);
     sort_by_arrival(&mut all);
+    // A retried send can land its two copies on different pages.
+    drop_resends(&mut all);
     all
 }
 
@@ -3217,16 +3219,11 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
             .map(super::files::parse_files)
             .unwrap_or_default()
     };
-    // A forward with no note of its own still shows (its card).
-    if forward.is_some() && text.is_empty() && images.is_empty() && files.is_empty() && !deleted {
-        return Some(MessageView {
-            quote,
-            forward,
-            ..base
-        });
-    }
+    // A forward with no note of its own still shows (its card), with its
+    // reactions, cards and media like any other message.
     if (deleted && !mine)
         || (!deleted
+            && forward.is_none()
             && text.is_empty()
             && images.is_empty()
             && media.is_empty()
@@ -4857,8 +4854,8 @@ pub async fn set_reaction(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=emotions",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -4958,8 +4955,8 @@ pub async fn edit_message_html(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let now = std::time::SystemTime::now()
@@ -5164,7 +5161,7 @@ async fn save_post_edit(
         cross_post_request(
             client,
             reqwest::Method::PUT,
-            &format!("users/me/crossposts/{cross_id}"),
+            &format!("users/me/crossposts/{}", encode_component(&cross_id)),
             &serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
                                  "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false }),
         )
@@ -5409,8 +5406,8 @@ pub async fn edit_message_with(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let now = std::time::SystemTime::now()
@@ -5437,8 +5434,8 @@ pub async fn edit_message(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let (quote, _) = split_quote(original["content"].as_str().unwrap_or_default());
@@ -5460,8 +5457,8 @@ pub async fn delete_message(client: &TeamsClient, chat_id: &str, message_id: &st
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}?behavior=softDelete",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     client
         .chat_request(reqwest::Method::DELETE, &url, &serde_json::json!({}))
@@ -5475,8 +5472,8 @@ pub async fn undelete_message(client: &TeamsClient, chat_id: &str, message_id: &
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}/properties?name=deletetime",
         client.chat_service_url(),
-        chat_id,
-        message_id
+        encode_component(chat_id),
+        encode_component(message_id)
     );
     client
         .chat_request(
@@ -5508,7 +5505,7 @@ pub async fn mark_read(
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=consumptionhorizon",
         client.chat_service_url(),
-        chat_id
+        encode_component(chat_id)
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -5531,7 +5528,7 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
-        chat_id
+        encode_component(chat_id)
     );
     let text = client
         .chat_get(&url)
@@ -5724,7 +5721,7 @@ pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Op
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        thread_id
+        encode_component(thread_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -5742,7 +5739,7 @@ pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<C
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        chat_id
+        encode_component(chat_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -5766,7 +5763,7 @@ pub async fn conversation_state(
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        chat_id
+        encode_component(chat_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -5832,7 +5829,7 @@ async fn latest_message(client: &TeamsClient, chat_id: &str) -> Result<(String, 
     let url = format!(
         "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
         client.chat_service_url(),
-        chat_id
+        encode_component(chat_id)
     );
     let v: serde_json::Value = client
         .chat_get(&url)
@@ -9496,5 +9493,62 @@ mod time_tests {
         assert_eq!(t(json!("Nov 20")), "");
         assert_eq!(t(json!(true)), "");
         assert_eq!(utc_time(None), "");
+    }
+}
+
+#[cfg(test)]
+mod review_m9_tests {
+    use super::*;
+
+    #[test]
+    fn forward_without_note_keeps_reactions() {
+        // M9a: a forward with no note of its own came back as a bare card,
+        // dropping its reactions (and cards, media and edits).
+        let m = serde_json::json!({
+            "id": "1795000000001",
+            "messagetype": "RichText/Html",
+            "from": "https://x/contacts/8:orgid:x",
+            "imdisplayname": "X",
+            "content": "<blockquote itemtype=\"http://schema.skype.com/Forward\"><p>The original</p></blockquote>",
+            "properties": {
+                "originalMessageContext": {"originalSender": "8:orgid:y", "messageId": "1794000000000", "originalSentTime": 1794000000000_i64},
+                "emotions": [{"key": "like", "users": [{"mri": "8:orgid:z", "time": 1, "value": "1"}]}],
+            },
+        });
+        let v = view_of(&m, "8:orgid:me", "Me").unwrap();
+        let f = v.forward.as_ref().unwrap();
+        assert_eq!(f.text, "The original");
+        assert_eq!(v.reactions.len(), 1);
+        assert!(v.text.is_empty());
+        // Nothing at all is still nothing.
+        let mut empty = m.clone();
+        empty["content"] = "".into();
+        assert!(view_of(&empty, "8:orgid:me", "Me").is_none());
+    }
+
+    #[test]
+    fn merge_pages_drops_resends_across_pages() {
+        // M9b: a retried send whose two copies fall on different pages.
+        let msg = |id: &str, cmid: &str| MessageView {
+            id: id.into(),
+            kind: "message".into(),
+            sender_mri: "8:orgid:x".into(),
+            client_message_id: cmid.into(),
+            ..Default::default()
+        };
+        let older = vec![msg("100", "a"), msg("200", "b")];
+        let newest = vec![msg("300", "b"), msg("400", "c")];
+        let ids: Vec<String> = merge_pages(&older, newest)
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, ["100", "300", "400"]);
+    }
+
+    #[test]
+    fn ids_in_paths_are_encoded() {
+        // M9c: chat, thread and message ids go into URL paths encoded.
+        assert_eq!(encode_component("19:a@thread.v2"), "19%3Aa%40thread.v2");
+        assert_eq!(encode_component("1/2?x#y"), "1%2F2%3Fx%23y");
     }
 }

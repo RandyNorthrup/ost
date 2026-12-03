@@ -199,7 +199,7 @@ fn parse_items(rows: &[serde_json::Value]) -> Vec<DriveItem> {
 
 /// Graph's v1.0 and beta addresses (a `@odata.nextLink` is followed only
 /// back to the same one, so the token goes nowhere else).
-const GRAPH_V1: &str = "https://graph.microsoft.com/v1.0";
+pub(crate) const GRAPH_V1: &str = "https://graph.microsoft.com/v1.0";
 const GRAPH_BETA: &str = "https://graph.microsoft.com/beta";
 /// The most pages a list reads (of 200 rows: 10,000 rows).
 const MAX_PAGES: usize = 50;

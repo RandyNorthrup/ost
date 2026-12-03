@@ -95,6 +95,35 @@ pub struct Attendee {
     pub mri: String,
 }
 
+/// The most calendarView pages read (of 250 events: 5,000 events).
+const MAX_VIEW_PAGES: usize = 20;
+
+/// A calendarView, every page of it (Graph pages it at 250 events: a busy
+/// week or month had the rest cut off), as one `{"value": [...]}`.
+async fn calendar_view_get(client: &TeamsClient, path: &str) -> Result<serde_json::Value> {
+    // Immutable ids, as Teams' calendar (Outlook on the web) asks for them.
+    let get = move |p: String| async move {
+        client
+            .graph_get_with(&p, &[("Prefer", "IdType=\"ImmutableId\"")])
+            .await?
+            .json::<serde_json::Value>()
+            .await
+            .context("Calendar reply")
+    };
+    let first = get(path.to_string()).await?;
+    Ok(view_pages(first, get).await)
+}
+
+/// `first` and the pages its `@odata.nextLink`s lead to, as one page.
+async fn view_pages<F, Fut>(first: serde_json::Value, fetch: F) -> serde_json::Value
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<serde_json::Value>>,
+{
+    let rows = super::drive::all_pages(first, super::drive::GRAPH_V1, MAX_VIEW_PAGES, fetch).await;
+    serde_json::json!({ "value": rows })
+}
+
 /// Events overlapping `[start, end)` (UTC, `YYYY-MM-DDTHH:MM:SSZ`).
 pub async fn calendar_view(
     client: &TeamsClient,
@@ -117,13 +146,7 @@ pub async fn calendar_view(
             super::channel_meetings::TEAMS_PROPERTY
         ))
     );
-    // Immutable ids, as Teams' calendar (Outlook on the web) asks for them.
-    let v: serde_json::Value = client
-        .graph_get_with(&path, &[("Prefer", "IdType=\"ImmutableId\"")])
-        .await?
-        .json()
-        .await
-        .context("Calendar reply")?;
+    let v = calendar_view_get(client, &path).await?;
     let mut events = parse_events(&v);
     mark_channel_organizer(&mut events, &v, client);
     if crate::auth::oauth::browser_sign_in() {
@@ -1212,11 +1235,7 @@ pub async fn calendar_view_of(
          &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
          iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,allowNewTimeProposals,isDraft"
     );
-    let v: serde_json::Value = client
-        .graph_get_with(&path, &[("Prefer", "IdType=\"ImmutableId\"")])
-        .await?
-        .json()
-        .await?;
+    let v = calendar_view_get(client, &path).await?;
     let mut events = parse_events(&v);
     for e in &mut events {
         e.calendar_id = calendar.to_string();
@@ -6323,6 +6342,51 @@ mod older_tests {
         assert_eq!(e.attendees[0].proposed_start, "2026-11-20T18:00:00Z");
         assert_eq!(e.attendees[0].proposed_end, "2026-11-20T18:30:00Z");
         assert!(e.attendees[1].proposed_start.is_empty());
+    }
+
+    #[tokio::test]
+    async fn calendar_view_reads_past_its_first_250_events() {
+        // Q29: Graph pages a calendarView at $top=250; the rest come by
+        // @odata.nextLink (on the same Graph address only).
+        let rows = |from: usize, n: usize| -> Vec<serde_json::Value> {
+            (from..from + n)
+                .map(|i| serde_json::json!({"id": format!("E{i}"), "subject": format!("S{i}")}))
+                .collect()
+        };
+        let next = |skip: usize| {
+            format!(
+                "{}/me/calendarView?startDateTime=a&endDateTime=b&$skip={skip}",
+                crate::api::drive::GRAPH_V1
+            )
+        };
+        let first = serde_json::json!({"value": rows(0, 250), "@odata.nextLink": next(250)});
+        let asked = std::cell::RefCell::new(Vec::new());
+        let v = view_pages(first, |p: String| {
+            asked.borrow_mut().push(p.clone());
+            let skip: usize = p.rsplit('=').next().unwrap().parse().unwrap();
+            let page = if skip == 250 {
+                serde_json::json!({"value": rows(250, 250), "@odata.nextLink": next(500)})
+            } else {
+                serde_json::json!({"value": rows(500, 12)})
+            };
+            async move { Ok(page) }
+        })
+        .await;
+        let events = parse_events(&v);
+        assert_eq!(events.len(), 512);
+        assert_eq!(events[511].id, "E511");
+        assert_eq!(
+            asked.borrow().as_slice(),
+            [
+                "/me/calendarView?startDateTime=a&endDateTime=b&$skip=250",
+                "/me/calendarView?startDateTime=a&endDateTime=b&$skip=500"
+            ]
+        );
+        // A link to anywhere else isn't followed (the token stays on Graph).
+        let first =
+            serde_json::json!({"value": rows(0, 1), "@odata.nextLink": "https://evil.example/x"});
+        let v = view_pages(first, |_| async { anyhow::bail!("followed") }).await;
+        assert_eq!(parse_events(&v).len(), 1);
     }
 
     #[test]
