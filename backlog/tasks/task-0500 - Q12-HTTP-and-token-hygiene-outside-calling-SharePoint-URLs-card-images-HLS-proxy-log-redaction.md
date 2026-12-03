@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q12'
 created_date: '2026-12-03T12:15:00Z'
-updated_date: '2026-12-03T12:57:00Z'
+updated_date: '2026-12-03T14:05:00Z'
 labels:
   - security
   - review-fix
@@ -24,14 +24,14 @@ Tokens and server-supplied URLs outside the calling stack: SharePoint addresses 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 SharePoint token requests go only to https *.sharepoint.com hosts checked by one URL-parsing helper (label match, no user info), with the shared https-only client
-- [ ] #2 Card and emoticon pictures are fetched with a byte cap and a timeout; only raster data: URLs pass; remote SVG is refused; url_preview thumbnails go through thumbnail_allowed; svg::for_qt is linear
-- [ ] #3 The HLS proxy fetches only https addresses on public IPs, with a byte cap; ids of . or .. are refused where still used in paths
-- [ ] #4 Trouter's session id is not logged, redaction covers quoted header values and token-like parameter names, the support bundle is masked, the biometric token has no Debug output and its endpoint is checked
-- [ ] #5 knowledge_agent's SharePoint reads stop at the size cap while streaming
-- [ ] #6 Log lines are redacted outside the log lock; the feedback link reads only the log's tail; the Extended-diagnostics log rotates at its cap during the session
-- [ ] #7 Trouter uses the shared client; the select loop no longer drops a frame while a reply is sent
-- [ ] #8 Tests cover the URL helper, caps and timeouts against a local server, quoted-header redaction, redaction outside the lock, log rotation and the HLS proxy refusing private IPs
+- [x] #1 SharePoint token requests go only to https *.sharepoint.com hosts checked by one URL-parsing helper (label match, no user info), with the shared https-only client
+- [x] #2 Card and emoticon pictures are fetched with a byte cap and a timeout; only raster data: URLs pass; remote SVG is refused; url_preview thumbnails go through thumbnail_allowed; svg::for_qt is linear
+- [x] #3 The HLS proxy fetches only https addresses on public IPs, with a byte cap; ids of . or .. are refused where still used in paths
+- [x] #4 Trouter's session id is not logged, redaction covers quoted header values and token-like parameter names, the support bundle is masked, the biometric token has no Debug output and its endpoint is checked
+- [x] #5 knowledge_agent's SharePoint reads stop at the size cap while streaming
+- [x] #6 Log lines are redacted outside the log lock; the feedback link reads only the log's tail; the Extended-diagnostics log rotates at its cap during the session
+- [x] #7 Trouter uses the shared client; the select loop no longer drops a frame while a reply is sent
+- [x] #8 Tests cover the URL helper, caps and timeouts against a local server, quoted-header redaction, redaction outside the lock, log rotation and the HLS proxy refusing private IPs
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -54,4 +54,7 @@ Tokens and server-supplied URLs outside the calling stack: SharePoint addresses 
 - M-08.3: drive check_id done by #181; remaining `.`/`..` names: fetch_music track name and emoticon cache names now refuse dot-only names; custom emoji ids refuse empty. video_effects::local_path (background catalog file names from Microsoft's manifest) not touched (outside this batch).
 - UrlPreviewCard.qml's regex left as is (QML plain-text batch owns that file); the Rust side now clears thumbnails thumbnail_allowed refuses, so the QML regex no longer matters.
 - SharePoint helper accepts only *.sharepoint.com (as the rest of OST already assumes); sovereign clouds (sharepoint.us/.de/.cn) were never supported.
+
+- Live (linuxlt, OST Test 2, harness build): OneDrive Home/For you/Recent/Quick access load through the checked SharePoint calls; Trouter connects on the shared client; --feedback-test reads the masked log tail. First run showed Microsoft's own cards carry SVG icons from its CDNs (refused by raster-only): SVG now kept from Microsoft static content (static.microsoft, office.net, microsoft.com except teams.microsoft.com and its URL proxy) and the app catalog only; rerun had no refusals.
+- Tests: full lib 1494 passed; clippy clean (Actions agent builds). PR #193.
 <!-- SECTION:NOTES:END -->
