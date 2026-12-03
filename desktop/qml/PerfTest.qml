@@ -274,7 +274,9 @@ Item {
     function step_older(done) {
         const c = pickChats()[0]
         if (!c) { log("scrollback_200 none"); done(); return }
-        openTimed(c.id, c.name, () => {
+        openTimed(c.id, c.name, (openMs, opened) => {
+            // A chat whose messages never loaded has nothing to scroll back.
+            if (!opened) { log("scrollback_200 timeout", "open failed"); done(); return }
             later(1500, () => {
                 const lists = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)

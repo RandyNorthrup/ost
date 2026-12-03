@@ -168,12 +168,16 @@ def run_once(args, i, mode, extra):
         r.update(more)
         results.append(r)
 
-    while proc.poll() is None and time.time() < deadline:
-        time.sleep(0.2)
+    def drain():
+        """Read and parse what the app logged since the last call."""
+        nonlocal pos
         with open(log_path, errors="replace") as f:
             f.seek(pos)
             chunk = f.read()
             pos = f.tell()
+        handle(chunk)
+
+    def handle(chunk):
         for line in chunk.splitlines():
             m = PERF.search(line)
             if not m:
@@ -199,6 +203,12 @@ def run_once(args, i, mode, extra):
                 if metric.startswith("startup_"):
                     metric = metric.replace("startup_", f"startup_{mode}_")
                 add(metric, value, **{"detail": more} if more else {})
+
+    while proc.poll() is None and time.time() < deadline:
+        time.sleep(0.2)
+        drain()
+    # What the app wrote just before it quit (its last step's line).
+    drain()
     if proc.poll() is None:
         proc.terminate()
         try:
