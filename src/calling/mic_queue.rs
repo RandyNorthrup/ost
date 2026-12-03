@@ -21,9 +21,13 @@ pub const MAX_QUEUED: usize = 3;
 /// with long periods isn't cut on every one.
 static DEVICE_BURST: AtomicUsize = AtomicUsize::new(1);
 
+/// The most a device period may widen the queue (200 ms): one odd large
+/// callback (a stall in the audio server) mustn't lift the limit.
+pub const MAX_DEVICE_BURST: usize = 10;
+
 /// The capture callback's frames per call (device period), as seen.
 pub fn note_device_burst(frames: usize) {
-    DEVICE_BURST.fetch_max(frames, Ordering::Relaxed);
+    DEVICE_BURST.fetch_max(frames.min(MAX_DEVICE_BURST), Ordering::Relaxed);
 }
 
 /// How many frames may wait.
@@ -122,6 +126,9 @@ mod tests {
     use super::*;
     use std::sync::mpsc::sync_channel;
 
+    /// Tests that read or widen the (process-wide) device period.
+    static CAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn frame(n: i16) -> Vec<i16> {
         vec![n; 960]
     }
@@ -148,25 +155,26 @@ mod tests {
     /// the oldest dropped first, and the order of what's kept holds.
     #[test]
     fn at_most_a_few_frames_wait_the_oldest_dropped_first() {
+        let _cap = CAP.lock().unwrap_or_else(|e| e.into_inner());
         let (tx, rx) = sync_channel(50);
         let mut q = MicQueue::new(rx);
         assert_eq!(q.pop(), None);
-        for i in 0..10 {
+        for i in 0..20 {
             tx.try_send(frame(i)).unwrap();
         }
         let c = cap();
-        assert!(c >= MAX_QUEUED);
+        assert!((MAX_QUEUED..=MAX_DEVICE_BURST + 1).contains(&c));
         // The oldest of the newest `cap` frames goes first.
-        let first = 10 - c as i16;
+        let first = 20 - c as i16;
         assert_eq!(q.pop(), Some(frame(first)));
         assert_eq!(q.waiting(), c - 1);
-        for i in first + 1..10 {
+        for i in first + 1..20 {
             assert_eq!(q.pop(), Some(frame(i)));
         }
         assert_eq!(q.pop(), None);
         let r = q.take_report();
-        assert_eq!(r.peak, 10);
-        assert_eq!(r.dropped, 10 - c);
+        assert_eq!(r.peak, 20);
+        assert_eq!(r.dropped, 20 - c);
         assert_eq!(q.take_report(), Report::default());
     }
 
@@ -201,6 +209,29 @@ mod tests {
             assert_eq!(q.pop_behind(behind), Some(frame(i)));
         }
         assert_eq!(q.take_report().dropped, 0);
+    }
+
+    /// A device with 100 ms periods (five frames per callback) keeps all
+    /// of them from its first callback; an odd huge callback widens the
+    /// queue by no more than [`MAX_DEVICE_BURST`].
+    #[test]
+    fn a_long_device_period_widens_the_queue_up_to_a_limit() {
+        let _cap = CAP.lock().unwrap_or_else(|e| e.into_inner());
+        note_device_burst(5);
+        let (tx, rx) = sync_channel(50);
+        let mut q = MicQueue::new(rx);
+        q.pop();
+        for round in 0..3 {
+            for i in 0..5 {
+                tx.try_send(frame(round * 5 + i)).unwrap();
+            }
+            for i in 0..5 {
+                assert_eq!(q.pop(), Some(frame(round * 5 + i)));
+            }
+        }
+        assert_eq!(q.take_report().dropped, 0);
+        note_device_burst(1000);
+        assert_eq!(cap(), MAX_DEVICE_BURST + 1);
     }
 
     /// A device that hands over two frames per callback (40 ms periods)
