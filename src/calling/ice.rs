@@ -285,7 +285,9 @@ pub fn parse_candidates_from_sdp_section(sdp: &str, section_type: &str) -> Vec<I
     candidates
 }
 
-/// Select the best remote candidate for direct UDP connectivity (no STUN check).
+/// Select the best remote candidate for direct UDP connectivity (no STUN
+/// check). Only IPv4: the legacy media sessions bind an IPv4 socket, which
+/// can't send to an IPv6 candidate.
 pub fn select_remote_candidate(candidates: &[IceCandidate]) -> Option<SocketAddr> {
     let mut udp_rtp: Vec<&IceCandidate> = candidates
         .iter()
@@ -295,7 +297,7 @@ pub fn select_remote_candidate(candidates: &[IceCandidate]) -> Option<SocketAddr
     udp_rtp.sort_by_key(|c| std::cmp::Reverse(c.priority));
 
     for candidate in udp_rtp {
-        if let Some(addr) = candidate.socket_addr() {
+        if let Some(addr) = candidate.socket_addr().filter(SocketAddr::is_ipv4) {
             return Some(addr);
         }
     }
@@ -1472,9 +1474,16 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
         assert_eq!(c.socket_addr(), Some("[2001:db8::7]:3478".parse().unwrap()));
         let v4 = parse_candidate("a=candidate:1 1 UDP 2130706431 10.0.0.1 21730 typ host").unwrap();
         assert_eq!(v4.socket_addr(), Some("10.0.0.1:21730".parse().unwrap()));
+        // The legacy media sockets are IPv4: a higher-priority IPv6
+        // candidate isn't picked over an IPv4 one, and alone isn't picked.
+        assert_eq!(select_remote_candidate(std::slice::from_ref(&c)), None);
+        let low_v4 = IceCandidate {
+            priority: 1,
+            ..v4.clone()
+        };
         assert_eq!(
-            select_remote_candidate(std::slice::from_ref(&c)),
-            Some("[2001:db8::7]:3478".parse().unwrap())
+            select_remote_candidate(&[c.clone(), low_v4]),
+            Some("10.0.0.1:21730".parse().unwrap())
         );
         let named = IceCandidate {
             address: "host.invalid".into(),

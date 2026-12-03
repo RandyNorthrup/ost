@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q6'
 created_date: '2026-12-03T07:22:00Z'
-updated_date: '2026-12-03T07:35:00Z'
+updated_date: '2026-12-03T10:09:00Z'
 labels:
   - calling
   - review
@@ -20,16 +20,16 @@ Verified review findings (overall batch 9, perf B4/M-2/C-9/B2, #161 leftovers): 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Ending a screen share closes the portal session even when the capture is dropped off the tokio runtime
-- [ ] #2 Call tasks spawned for a call are aborted when the start fails or the handle is dropped
-- [ ] #3 A failed resume leaves the resume link in place so resume can be retried; a moved media session applies the offer's hold
-- [ ] #4 ICE uses one socket reader that routes responses by transaction id, verifies MESSAGE-INTEGRITY in constant time on requests and responses
-- [ ] #5 Legacy media loops never treat an unsolicited STUN response as valid; SDES lines with UNENCRYPTED_SRTCP/SRTP or UNAUTHENTICATED_SRTP are refused; evicted-stream ROC behaviour documented
-- [ ] #6 DTLS read reports a closed channel as an error, the DTLS queue is bounded, receive buffers hold a full datagram, FU-A reassembly is capped
-- [ ] #7 TURN binds the server's address family; ICE candidates with IPv6 addresses parse
-- [ ] #8 A WAV voice profile with an invalid sample rate is refused
-- [ ] #9 Avatar viseme inference runs on its own thread; system sound uses atomics and drops stale links; PipeWire queries end on a timer or an error
-- [ ] #10 Unit tests cover each guard; a live 1:1 test call covers hold/resume and share start/stop/start
+- [x] #1 Ending a screen share closes the portal session even when the capture is dropped off the tokio runtime
+- [x] #2 Call tasks spawned for a call are aborted when the start fails or the handle is dropped
+- [x] #3 A failed resume leaves the resume link in place so resume can be retried; a moved media session applies the offer's hold
+- [x] #4 ICE uses one socket reader that routes responses by transaction id, verifies MESSAGE-INTEGRITY in constant time on requests and responses
+- [x] #5 Legacy media loops never treat an unsolicited STUN response as valid; SDES lines with UNENCRYPTED_SRTCP/SRTP or UNAUTHENTICATED_SRTP are refused; evicted-stream ROC behaviour documented
+- [x] #6 DTLS read reports a closed channel as an error, the DTLS queue is bounded, receive buffers hold a full datagram, FU-A reassembly is capped
+- [x] #7 TURN binds the server's address family; ICE candidates with IPv6 addresses parse
+- [x] #8 A WAV voice profile with an invalid sample rate is refused
+- [x] #9 Avatar viseme inference runs on its own thread; system sound uses atomics and drops stale links; PipeWire queries end on a timer or an error
+- [x] #10 Unit tests cover each guard; a live 1:1 test call covers hold/resume and share start/stop/start
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -43,3 +43,17 @@ Verified review findings (overall batch 9, perf B4/M-2/C-9/B2, #161 leftovers): 
 6. Perf: avatar feed on its own thread; system_sound atomics + stale links; PipeWire loops bounded by timer and error.
 7. Unit tests per guard; live 1:1 call on linuxlt (hold/resume, share start/stop/start with portal sessions checked).
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-checked every item on main (ccfd737f): all still present.
+- M8 letters follow the overall report's location order: d (fitted cache keyed by a pointer) and g (fit_cover) are in vfx/src/lib.rs, owned by the native batch (Q9), so they went to TASK-0474. f, h, i, j, l, m and n are fixed here.
+- ICE: IceAgent's STUN responder task removed; check_candidate is the socket's only reader (it answers signed peer checks and takes responses by transaction id with integrity). PendingChecks moved from webrtc_audio to ice.
+- SRTP eviction: documented as safe at MAX_EVICTED (only authenticated packets store or evict streams; a stream returning with ROC > 0 fails authentication).
+- Tests on linuxlt: calling:: 521 passed; ost-vfx avatar/voice_isolation 8 passed.
+- Live on linuxlt (OST Test 2 calling OST Test 3, virtual mics): ICE/DTLS OST to OST on the direct path and to a Teams relay; hold and resume; share, stop, share (restore token), stop, with no portal session of the caller left while it still ran.
+- Found: sharing after a hold/resume ends the call (OfferContentTypeNotConsistent; our re-offers keep OFFER_CONTENT_TYPE after the music-on-hold mixer's sdp-ngc offer). Pre-existing: TASK-0480.
+- Harness --share-cycle added (docs/desktop.md).
+- PR #178.
+<!-- SECTION:NOTES:END -->
