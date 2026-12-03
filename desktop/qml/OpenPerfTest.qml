@@ -37,6 +37,10 @@ Item {
     // reaction must show, and the view must stay where it was scrolled to.
     // OPENPERF keyed lines. (The reaction is taken off again.)
     readonly property bool keyed: args.indexOf("--open-perf-keyed") >= 0
+    // --open-perf-own (with --open-perf-keyed): then in your notes, a test
+    // message sent, edited and deleted (OPENPERF own lines).
+    readonly property bool own: args.indexOf("--open-perf-own") >= 0
+    readonly property string ownText: "OST TEST 457 keyed list " + Date.now()
     property int kstep: 0
     property double kAt: 0
     property var kTarget: null
@@ -74,6 +78,38 @@ Item {
             if (hasMine(c, kTarget.id, "like")) { if (Date.now() - kAt > 20000) { console.warn("OPENPERF keyed FAIL reaction never went"); finish() } return }
             if (Date.now() - kAt < 1500) return
             console.warn("OPENPERF keyed reaction removed; scrolled view", Math.abs(list.contentY - kY) < 1 ? "kept ok" : "moved FAIL", kY, list.contentY)
+            if (!root.own) { finish(); return }
+            // Your own message in your notes (48:notes, no one else's chat):
+            // sent, edited and deleted again.
+            be.selectChat("48:notes", "")
+            kstep = 4; kAt = Date.now()
+        } else if (kstep === 4) {
+            if (c.chatId !== "48:notes" || Date.now() - kAt < 4000) return
+            be.sendMessage(root.ownText)
+            kstep = 5; kAt = Date.now()
+        } else if (kstep === 5) {
+            const m = c.messages.find(m => m.mine && (m.text || "") === root.ownText && /^[0-9]+$/.test(String(m.id)) && !m.send_state)
+            if (!m) { if (Date.now() - kAt > 30000) { console.warn("OPENPERF own FAIL the message never showed"); finish() } return }
+            if (Date.now() - kAt < 2000) return
+            kTarget = m
+            const row0 = c.listRows.length ? c.listRows[0].id : ""
+            console.warn("OPENPERF own sent: newest row", row0 === m.id ? "ok" : "FAIL", "view at the newest", list.atYEnd ? "ok" : "FAIL")
+            for (let i = 0; i < list.count; i++) { const it = list.itemAtIndex(i); if (it) it.objectName = "openperf-kept" }
+            be.editMessage(m.id, root.ownText + " (edited)")
+            kstep = 6; kAt = Date.now()
+        } else if (kstep === 6) {
+            const m = c.messages.find(m => m.id === kTarget.id)
+            if (!m || !m.edited || (m.text || "").indexOf("(edited)") < 0) { if (Date.now() - kAt > 30000) { console.warn("OPENPERF own FAIL the edit never showed"); finish() } return }
+            if (Date.now() - kAt < 2000) return
+            const t = tagged(list)
+            const it = list.itemAtIndex(0)
+            console.warn("OPENPERF own edited: delegates kept", t[0], "of", t[1], t[0] === t[1] ? "ok" : "FAIL", "shown text", it && it.modelData && (it.modelData.text || "").indexOf("(edited)") >= 0 ? "ok" : "FAIL")
+            be.deleteMessage(kTarget.id)
+            kstep = 7; kAt = Date.now()
+        } else if (kstep === 7) {
+            const m = c.messages.find(m => m.id === kTarget.id)
+            if (m && !m.deleted) { if (Date.now() - kAt > 30000) { console.warn("OPENPERF own FAIL the delete never showed"); finish() } return }
+            console.warn("OPENPERF own deleted", m ? "(shown deleted)" : "(gone)")
             finish()
         }
     }
