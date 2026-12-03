@@ -263,6 +263,7 @@ Rectangle {
     // newest message is focused and its hover bar shown with the first
     // quick reaction focused. Returns the message's id ("" for none).
     function reactToLatest() {
+        rowsNow()
         if (!list.visible) return ""
         const i = root.listRows.findIndex(m => m.kind !== "call" && m.kind !== "event" && !m.deleted && !m.scheduled_at)
         if (i < 0) return ""
@@ -1092,6 +1093,7 @@ Rectangle {
     readonly property var cardKinds: ["application/vnd.microsoft.card.adaptive", "application/vnd.microsoft.card.hero", "application/vnd.microsoft.card.thumbnail",
         "application/vnd.microsoft.teams.card.list", "application/vnd.microsoft.teams.card.o365connector", "application/vnd.microsoft.card.fluidEmbedCard"]
     function jumpToMessage(id) {
+        rowsNow()
         const i = root.listRows.findIndex(m => m.id === id)
         if (i >= 0) list.positionViewAtIndex(i, ListView.Center)
     }
@@ -1152,6 +1154,7 @@ Rectangle {
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
+        const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         requestPreview = false
         requestBusy = false
@@ -1180,6 +1183,7 @@ Rectangle {
         if (draftChat) root.saveDraft(draftChat)
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
         root.loadDraft()
+        if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
     // one (Teams' roamed-draft conflict) onto its banner.
@@ -2579,6 +2583,7 @@ Rectangle {
     // An open lands once its messages are in (not the cached ones shown
     // while they load: their "Last read" line is from the last visit).
     function land() {
+        if (root.rowsDirty) return
         if (!root.landing || list.count === 0 || root.messagesStale) return
         root.landing = false
         if (!root.landOnLastRead) return
@@ -2597,7 +2602,12 @@ Rectangle {
         if (root.perfOn) backend.perfMark("qml: annotate", Date.now() - t, out.length)
         return out
     }
-    onListRowsChanged: syncRows()
+    // (Once the change is complete: a chat switch changes the chat, then
+    // its messages, and the rows are made once, for the new chat.)
+    property bool rowsDirty: false
+    onListRowsChanged: { rowsDirty = true; Qt.callLater(rowsNow) }
+    // The model in step with the rows now (before using an index of them).
+    function rowsNow() { if (rowsDirty) syncRows() }
     ListModel { id: rowModel }
     // Each row's message by its key, changed in place (never reassigned
     // but on a fresh start) so delegates read it without depending on it.
@@ -2606,6 +2616,7 @@ Rectangle {
     property var rowJson: []
     property string rowsChat: ""
     function syncRows() {
+        root.rowsDirty = false
         const next = root.listRows
         const t = root.perfOn ? Date.now() : 0
         // Keys: a message's id (a repeated one numbered, so keys stay unique).
@@ -2725,6 +2736,7 @@ Rectangle {
         property real keepOffset: 0
         function topIndex() { return indexAt(width / 2, contentY + 1) }
         onContentYChanged: {
+            if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && backend.messagesHasOlder && !backend.messagesLoadingOlder && keepId === "") {
                 const m = root.listRows[i]
@@ -4737,6 +4749,7 @@ Rectangle {
         Qt.callLater(seek)
     }
     function seek() {
+        rowsNow()
         if (!seekId) return
         // (The chat just opened: its messages are still coming.)
         if (root.messages.length === 0) return
