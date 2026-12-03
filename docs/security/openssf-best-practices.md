@@ -141,7 +141,7 @@ hand against `main` (294dd1b9, 2026-12-03): **5.8 / 10**.
 | License | 10 | — | 10 |
 | Maintained | 0 | The repository is under 90 days old; rises by itself after 2027-02-02 | 10 |
 | Packaging | ? | Detects publishing to package registries; OST publishes GitHub releases and the AUR | ? |
-| Pinned-Dependencies | 9 | fuzz.yml piped the rustup installer into `sh`; now a pinned rustup-init checked against its SHA-256 | 10 |
+| Pinned-Dependencies | 9 | fuzz.yml (and later sanitizers.yml) piped the rustup installer into `sh`; both now run a pinned rustup-init checked against its SHA-256. Every action in every workflow is pinned by full SHA. | 10 |
 | SAST | 10 | — | 10 |
 | Security-Policy | 10 | — | 10 |
 | Signed-Releases | 0 | Releases now attach their Sigstore attestation bundles as `ost-<version>.intoto.jsonl`, which Scorecard counts as provenance; the score rises with each new release (it looks at the last 5). Immutable releases need a setting ([below](#repository-settings-for-the-maintainer)). | 10 after 5 releases |
@@ -150,7 +150,7 @@ hand against `main` (294dd1b9, 2026-12-03): **5.8 / 10**.
 
 Scorecard 5.7.0 run with `--local` on the branch afterwards:
 Token-Permissions 10, Pinned-Dependencies 10, Dangerous-Workflow 10,
-Dependency-Update-Tool 10.
+Dependency-Update-Tool 10 (with sanitizers.yml included, after #196).
 
 ## Repository settings for the maintainer
 
