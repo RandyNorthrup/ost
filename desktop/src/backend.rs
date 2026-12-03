@@ -12571,7 +12571,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
         // The held call's (call waiting) is kept with it, not shown.
-        if call_waiting::held_roster(&mut call_slot().lock().await, json, &delta) {
+        if call_waiting::held_roster(&mut *call_slot().lock().await, json, &delta) {
             return;
         }
         for p in delta.iter().filter(|p| p.room) {
