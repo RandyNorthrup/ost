@@ -70,15 +70,26 @@ def pss_mb(pid):
 
 
 def cpu_ticks(pid):
-    total = 0
+    """CPU ticks (utime + stime) of each process in the tree, by pid."""
+    out = {}
     for p in tree(pid):
         try:
             with open(f"/proc/{p}/stat") as f:
                 fields = f.read().rsplit(")", 1)[1].split()
-            total += int(fields[11]) + int(fields[12])  # utime, stime
+            out[p] = int(fields[11]) + int(fields[12])
         except (OSError, IndexError):
             pass
-    return total
+    return out
+
+
+def cpu_pct(start, pid):
+    """CPU % since `start` = (time, cpu_ticks): a process seen at both ends
+    counts its difference, one started in between its whole time, and one
+    that exited is left out (its share inside the window is unknown)."""
+    t, before = start
+    now = cpu_ticks(pid)
+    used = sum(v - before.get(p, 0) for p, v in now.items())
+    return round(100 * max(used, 0) / CLK / (time.time() - t), 2)
 
 
 def parse(line):
@@ -168,12 +179,12 @@ def run_once(args, i, mode, extra):
                 marks["idle"] = (time.time(), cpu_ticks(proc.pid))
             elif word == "idle_end" and "idle" in marks:
                 t, c = marks.pop("idle")
-                add("idle_cpu_pct", round(100 * (cpu_ticks(proc.pid) - c) / CLK / (time.time() - t), 2), unit="pct")
+                add("idle_cpu_pct", cpu_pct((t, c), proc.pid), unit="pct")
             elif word == "call_cpu_start":
                 marks["call"] = (time.time(), cpu_ticks(proc.pid))
             elif word == "call_cpu_end" and "call" in marks:
                 t, c = marks.pop("call")
-                add("call_cpu_pct", round(100 * (cpu_ticks(proc.pid) - c) / CLK / (time.time() - t), 2), unit="pct")
+                add("call_cpu_pct", cpu_pct((t, c), proc.pid), unit="pct")
             for metric, value, more in parse(body):
                 if value is None:
                     continue

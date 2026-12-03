@@ -32,6 +32,7 @@
 // The rest (calendar, OneDrive, meeting, call) are documented next to their metric below.
 
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 // ---------------------------------------------------------------- args
 const argv = process.argv.slice(2);
@@ -172,8 +173,17 @@ async function timed(c, condSrc, act, timeoutMs = 60000) {
 }
 
 // ---------------------------------------------------------------- output
+// --load-cmd <program>: run before each measurement; its output is that run's
+// load note (the wrappers pass their own `loadnote`), so a batch that starts
+// quiet and gets loaded marks its later runs (summarize.py drops them).
+let runLoad = '';
+function refreshLoad() {
+  if (!opt['load-cmd']) return;
+  try { runLoad = execFileSync(opt['load-cmd'], ['loadnote'], { encoding: 'utf8', timeout: 120000 }).trim(); }
+  catch (e) { runLoad = 'load unknown: ' + e.message.slice(0, 80); }
+}
 function emit(rec) {
-  const line = JSON.stringify({ client: opt.client, host: opt.host, ...rec, load: opt.load || '', ts: new Date().toISOString() });
+  const line = JSON.stringify({ client: opt.client, host: opt.host, ...rec, load: runLoad || opt.load || '', ts: new Date().toISOString() });
   if (opt.out) fs.appendFileSync(opt.out, line + '\n');
   console.log(line);
 }
@@ -575,6 +585,7 @@ async function main() {
   const metrics = opt.metrics ? opt.metrics.split(',') : METRIC_ORDER;
   for (const name of metrics) {
     for (let i = 1; i <= runs; i++) {
+      refreshLoad();
       try {
         const r = await M[name](c);
         if (r.multi) for (const [id, v] of r.multi) emit({ metric: id, run: i, ...v, ...(r.note ? { note: r.note } : {}) });

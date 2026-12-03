@@ -71,7 +71,9 @@ case "$cmd" in
   metrics)
     n=${1:-5}; list=${2:-}; tunnel_up
     L=$(load_note)
-    with_buildlock node "$HERE/teams_cdp.mjs" run --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --runs "$n" --load "$L" ${list:+--metrics "$list"} ;;
+    with_buildlock node "$HERE/teams_cdp.mjs" run --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --runs "$n" --load "$L" --load-cmd "$0" ${list:+--metrics "$list"} ;;
+  loadnote)  # one measurement's load note (teams_cdp.mjs --load-cmd)
+    echo "testpc1 $(rps -Action load | grep cpu_pct)" ;;
   idle)
     tunnel_up; CDP neutral --port "$LPORT"
     echo "idle 10 min"; sleep 600
