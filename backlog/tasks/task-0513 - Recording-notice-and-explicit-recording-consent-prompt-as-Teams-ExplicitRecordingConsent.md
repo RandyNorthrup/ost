@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-rec513'
 created_date: '2026-12-03T17:45:00Z'
-updated_date: '2026-12-03T21:44:00Z'
+updated_date: '2026-12-03T22:04:00Z'
 labels:
   - calls
   - meetings
@@ -74,6 +74,8 @@ Not covered live: Share gated by the prompt (same gate as mic/camera, untested o
 Codex round 1 (PR #204): Share from camera gated too; the dismissed notice resets when the recording stops; the dialogs escape the privacy link. CI QML text-format lint: rich bindings listed.
 
 Codex round 2: the consent dialogs' No / Yes are keyboard-operable (Tab, Enter/Space, accessible press action, focus ring; Yes has focus on open).
+
+Codex round 3: sharing rechecks consent right before media starts (a recording may start while the picker is open: ConsentNeeded asks instead), and the prompt carries the chosen source (share:screen / share:window / share:any) back to start_share after Yes.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
