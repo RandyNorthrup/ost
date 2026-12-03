@@ -60,8 +60,23 @@ pub mod qobject {
 
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
-use cxx_qt_lib::{ClipOperation, QImage, QImageFormat, QPainterRenderHint, QRect, QString};
+use cxx_qt_lib::{ClipOperation, QPainterRenderHint, QRect, QString};
 use teams_cli::calling::frames;
+
+unsafe extern "C" {
+    /// src/native.cpp: draws `rgba` (`fw` x `fh`, RGBA8888) into the
+    /// target rectangle without copying it.
+    fn ost_paint_rgba(
+        painter: *mut core::ffi::c_void,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        rgba: *const u8,
+        fw: i32,
+        fh: i32,
+    );
+}
 
 pub struct VideoFrameRust {
     source: QString,
@@ -129,6 +144,7 @@ impl qobject::VideoFrame {
     /// # Safety
     /// Called by Qt with a valid painter for the duration of the call.
     pub unsafe fn paint(mut self: Pin<&mut Self>, painter: *mut cxx_qt_lib::QPainter) {
+        let raw = painter as *mut core::ffi::c_void;
         let Some(painter) = (unsafe { painter.as_mut() }) else {
             return;
         };
@@ -139,7 +155,8 @@ impl qobject::VideoFrame {
         };
         self.as_mut().rust_mut().shown = f.seq;
         let (w, h) = (self.width(), self.height());
-        if w <= 0.0 || h <= 0.0 {
+        let (fw, fh) = (f.width as usize, f.height as usize);
+        if w <= 0.0 || h <= 0.0 || fw == 0 || fh == 0 || f.rgba.len() < fw * fh * 4 {
             return;
         }
         // Fill and crop (cameras) or fit inside (shared screens).
@@ -156,15 +173,6 @@ impl qobject::VideoFrame {
             dw.round() as i32,
             dh.round() as i32,
         );
-        // QImage takes its own copy of the pixels (it frees them itself).
-        let image = unsafe {
-            QImage::from_raw_bytes(
-                f.rgba.as_ref().clone(),
-                f.width as i32,
-                f.height as i32,
-                QImageFormat::Format_RGBA8888,
-            )
-        };
         let radius = self.rust().radius;
         if radius > 0.0 {
             let mut path = cxx_qt_lib::QPainterPath::default();
@@ -196,6 +204,20 @@ impl qobject::VideoFrame {
         painter
             .as_mut()
             .set_render_hint(QPainterRenderHint::SmoothPixmapTransform, true);
-        painter.as_mut().draw_image(&target, &image);
+        // Drawn from the frame's own pixels (`f` holds them through the
+        // call): no copy of the frame each paint.
+        // SAFETY: Qt's painter for this paint; `rgba` holds fw x fh pixels.
+        unsafe {
+            ost_paint_rgba(
+                raw,
+                target.x(),
+                target.y(),
+                target.width(),
+                target.height(),
+                f.rgba.as_ptr(),
+                f.width as i32,
+                f.height as i32,
+            )
+        };
     }
 }

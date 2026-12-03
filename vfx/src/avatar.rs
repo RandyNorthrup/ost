@@ -124,7 +124,7 @@ pub fn next_request(after: u64, wait: Duration) -> Option<Request> {
 pub fn put_output(f: super::filter::Frame) {
     let (m, _) = state();
     let mut s = m.lock().unwrap();
-    if s.active && f.data.len() >= (f.width * f.height * 3 / 2) as usize {
+    if s.active && crate::yuv420_len(f.width, f.height).is_some_and(|n| f.data.len() >= n) {
         s.output = Some((f, Instant::now()));
     }
 }
@@ -170,7 +170,10 @@ impl VisemeModel {
             tract_ndarray::Array3::<f32>::from_shape_fn((1, 1, WINDOW), |(_, _, i)| window[i])
                 .into();
         let out = self.model.run(tvec!(input.into()))?;
-        Ok(out[0]
+        // An error, not a panic (this runs under the lip-sync lock).
+        Ok(out
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("the viseme model gave no output"))?
             .to_plain_array_view::<f32>()?
             .iter()
             .copied()

@@ -98,6 +98,11 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
         return fail(err(r, "Audio sink"));
     AVFilterInOut *outputs = avfilter_inout_alloc();
     AVFilterInOut *aout = avfilter_inout_alloc();
+    if (!outputs || !aout) {
+        avfilter_inout_free(&outputs);
+        avfilter_inout_free(&aout);
+        return fail("No memory");
+    }
     outputs->name = av_strdup("v");
     outputs->filter_ctx = o.vsink;
     outputs->pad_idx = 0;
@@ -106,6 +111,11 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
     aout->filter_ctx = o.asink;
     aout->pad_idx = 0;
     aout->next = nullptr;
+    if (!outputs->name || !aout->name) {
+        // Frees the list, both entries.
+        avfilter_inout_free(&outputs);
+        return fail("No memory");
+    }
     AVFilterInOut *inputs = nullptr;
     r = avfilter_graph_parse_ptr(o.graph, graph_desc, &outputs, &inputs, nullptr);
     avfilter_inout_free(&outputs);
@@ -127,6 +137,8 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
     if (r < 0 || !o.fmt)
         return fail(err(r, "Output"));
     o.venc = avcodec_alloc_context3(vc);
+    if (!o.venc)
+        return fail("No memory");
     o.venc->width = width;
     o.venc->height = height;
     o.venc->pix_fmt = AV_PIX_FMT_YUV420P;
@@ -143,7 +155,11 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
     if (r < 0)
         return fail(err(r, "Video encoder"));
     o.aenc = avcodec_alloc_context3(ac);
+    if (!o.aenc)
+        return fail("No memory");
     o.aenc->sample_rate = av_buffersink_get_sample_rate(o.asink);
+    if (o.aenc->sample_rate <= 0)
+        return fail("Edit: the sound has no sample rate");
     av_buffersink_get_ch_layout(o.asink, &o.aenc->ch_layout);
     o.aenc->sample_fmt = AV_SAMPLE_FMT_FLTP;
     o.aenc->bit_rate = 128000;
@@ -158,8 +174,13 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
 
     o.vst = avformat_new_stream(o.fmt, nullptr);
     o.ast = avformat_new_stream(o.fmt, nullptr);
-    avcodec_parameters_from_context(o.vst->codecpar, o.venc);
-    avcodec_parameters_from_context(o.ast->codecpar, o.aenc);
+    if (!o.vst || !o.ast)
+        return fail("No memory");
+    r = avcodec_parameters_from_context(o.vst->codecpar, o.venc);
+    if (r >= 0)
+        r = avcodec_parameters_from_context(o.ast->codecpar, o.aenc);
+    if (r < 0)
+        return fail(err(r, "Output"));
     o.vst->time_base = o.venc->time_base;
     o.ast->time_base = o.aenc->time_base;
     r = avio_open(&o.fmt->pb, out, AVIO_FLAG_WRITE);
@@ -175,11 +196,17 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
 
     o.pkt = av_packet_alloc();
     o.frame = av_frame_alloc();
+    if (!o.pkt || !o.frame)
+        return fail("No memory");
     bool vdone = false, adone = false;
     int64_t vlast = -1, alast = -1;
+    // The other stream's turn, after one had nothing to give.
+    bool other = false;
     // Take from whichever stream is behind, so the file interleaves.
     while (!vdone || !adone) {
         bool takeVideo = !vdone && (adone || av_compare_ts(vlast, o.venc->time_base, alast, o.aenc->time_base) <= 0);
+        if (other)
+            takeVideo = !takeVideo;
         AVFilterContext *sink = takeVideo ? o.vsink : o.asink;
         r = av_buffersink_get_frame(sink, o.frame);
         if (r == AVERROR_EOF) {
@@ -189,8 +216,16 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
                 return fail(err(r, "Encoding"));
             continue;
         }
-        if (r == AVERROR(EAGAIN))
+        if (r == AVERROR(EAGAIN)) {
+            // Nothing from this stream just now: its frames may wait on the
+            // other stream's, which is tried once. Both stalled (or the
+            // other one is finished): the edit can't go on.
+            if (other || (takeVideo ? adone : vdone))
+                return fail("Encoding: the edit stopped giving frames");
+            other = true;
             continue;
+        }
+        other = false;
         if (r < 0)
             return fail(err(r, "Reading the clips"));
         if (takeVideo) {

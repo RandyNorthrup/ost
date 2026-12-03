@@ -57,6 +57,9 @@ struct Want {
 
 /// The largest picture sent (PowerPoint scales it into the cameo).
 const MAX_WIDTH: u32 = 1280;
+/// And at most this tall (a portrait slide view's height comes from the
+/// presentation's frame; the picture's bytes stay bounded).
+const MAX_HEIGHT: u32 = 1280;
 /// Teams sends the camera's frames as they come; 15 a second is plenty.
 const INTERVAL: Duration = Duration::from_millis(66);
 
@@ -120,19 +123,28 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
     }
 }
 
-/// The picture's size: the slide view's, at most [`MAX_WIDTH`] wide.
+/// The picture's size: the slide view's, at most [`MAX_WIDTH`] wide and
+/// [`MAX_HEIGHT`] tall (shrunk to fit, its shape kept).
 fn fit(width: u32, height: u32) -> (u32, u32) {
-    if width <= MAX_WIDTH {
-        return (width.max(1), height.max(1));
-    }
-    let h = (height as u64 * MAX_WIDTH as u64 / width as u64).max(1) as u32;
-    (MAX_WIDTH, h)
+    let (w, h) = (width.max(1) as f64, height.max(1) as f64);
+    let s = (MAX_WIDTH as f64 / w).min(MAX_HEIGHT as f64 / h).min(1.0);
+    (
+        ((w * s).round() as u32).clamp(1, MAX_WIDTH),
+        ((h * s).round() as u32).clamp(1, MAX_HEIGHT),
+    )
 }
 
 /// The camera picture covering `w` × `h` (centred, cropped to fill, as a
 /// video tile), as BGRA after the 8-byte size header.
+/// A picture with no pixels (or fewer than its size says) is the blank
+/// picture (a zero size).
 fn compose(f: &teams_cli::calling::frames::Frame, w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity(8 + (w * h * 4) as usize);
+    let (w, h) = (w.min(MAX_WIDTH), h.min(MAX_HEIGHT));
+    let (fw, fh) = (f.width as usize, f.height as usize);
+    if w == 0 || h == 0 || fw == 0 || fh == 0 || f.rgba.len() < fw * fh * 4 {
+        return vec![0u8; 8];
+    }
+    let mut out = Vec::with_capacity(8 + w as usize * h as usize * 4);
     out.extend_from_slice(&w.to_le_bytes());
     out.extend_from_slice(&h.to_le_bytes());
     let (sw, sh) = (f.width as f64, f.height as f64);
@@ -140,7 +152,7 @@ fn compose(f: &teams_cli::calling::frames::Frame, w: u32, h: u32) -> Vec<u8> {
     let (ox, oy) = ((sw - w as f64 / scale) / 2.0, (sh - h as f64 / scale) / 2.0);
     for y in 0..h {
         let sy = ((oy + (y as f64 + 0.5) / scale) as u32).min(f.height - 1);
-        let row = (sy * f.width) as usize * 4;
+        let row = sy as usize * fw * 4;
         for x in 0..w {
             let sx = ((ox + (x as f64 + 0.5) / scale) as u32).min(f.width - 1);
             let i = row + sx as usize * 4;
@@ -159,6 +171,12 @@ mod tests {
     fn fits_and_composes_bgra() {
         assert_eq!(fit(800, 450), (800, 450));
         assert_eq!(fit(2560, 1440), (1280, 720));
+        // A slide view far taller than wide (its size comes from the
+        // presentation's frame) is shrunk to fit, its shape kept.
+        assert_eq!(fit(800, u32::MAX), (1, MAX_HEIGHT));
+        assert_eq!(fit(640, 2560), (320, 1280));
+        assert_eq!(fit(u32::MAX, u32::MAX), (1280, 1280));
+        assert_eq!(fit(0, 0), (1, 1));
         // A 2 × 1 red | blue picture covering 2 × 2: the centre column pair.
         let f = teams_cli::calling::frames::Frame {
             width: 2,
@@ -172,5 +190,23 @@ mod tests {
         // BGRA: red is 0,0,255.
         assert_eq!(&out[8..12], &[0, 0, 255, 255]);
         assert_eq!(&out[12..16], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_picture_without_its_pixels_is_blank() {
+        let f = teams_cli::calling::frames::Frame {
+            width: 4,
+            height: 4,
+            rgba: std::sync::Arc::new(vec![0; 8]),
+            seq: 1,
+        };
+        assert_eq!(compose(&f, 2, 2), vec![0u8; 8]);
+        let empty = teams_cli::calling::frames::Frame {
+            width: 0,
+            height: 0,
+            rgba: std::sync::Arc::new(Vec::new()),
+            seq: 1,
+        };
+        assert_eq!(compose(&empty, 2, 2), vec![0u8; 8]);
     }
 }

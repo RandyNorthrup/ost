@@ -231,7 +231,9 @@ impl SpeakerEmbedder {
         let input: Tensor =
             tract_ndarray::Array3::from_shape_vec((1, frames, MEL_BINS), feats)?.into();
         let out = self.model.run(tvec!(input.into()))?;
-        let mut e = out[0]
+        let mut e = out
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("the voice model gave no output"))?
             .to_plain_array_view::<f32>()?
             .iter()
             .copied()

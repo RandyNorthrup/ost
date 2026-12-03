@@ -293,9 +293,11 @@ const LayerShell *layer_shell()
 
 QWindow *window_titled(const char *title)
 {
+    if (!title)
+        return nullptr;
     const QString t = QString::fromUtf8(title);
     for (QWindow *w : QGuiApplication::allWindows())
-        if (w->title() == t)
+        if (w && w->title() == t)
             return w;
     return nullptr;
 }
@@ -349,22 +351,28 @@ extern "C" bool ost_banner_prepare(const char *title)
 extern "C" void ost_banner_place(const char *title, const char *corner, int margin)
 {
     QWindow *w = window_titled(title);
-    if (!w)
+    if (!w || !corner)
         return;
     const QByteArray c(corner);
     const bool top = c.startsWith('T'), left = c.endsWith('L');
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
         QScreen *screen = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
+        // No screen at all (every output unplugged): nowhere to put it.
+        if (!screen)
+            return;
         const QRect area = screen->availableGeometry();
         const int x = left ? area.left() : area.right() + 1 - w->width();
         const int y = top ? area.top() + margin : area.bottom() + 1 - margin - w->height();
         w->setPosition(x, y);
         return;
     }
+    // Only a Wayland window has a layer-shell surface to anchor.
     const LayerShell *ls = layer_shell();
-    if (!ls)
+    if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
         return;
     void *s = ls->get(w);
+    if (!s)
+        return;
     // Anchors: top 1, bottom 2, left 4, right 8.
     ls->setAnchors(s, (top ? 1 : 2) | (left ? 4 : 8));
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));
@@ -399,7 +407,7 @@ extern "C" void ost_toolbar_place(const char *title, int x, int y)
 {
     QWindow *w = window_titled(title);
     const LayerShell *ls = layer_shell();
-    if (!w || !ls)
+    if (!w || !ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
         return;
     void *s = ls->get(w);
     if (!s)
@@ -667,4 +675,16 @@ static void ostQtMessageHandler(QtMsgType type, const QMessageLogContext &contex
 extern "C" void ost_install_qt_message_handler()
 {
     qInstallMessageHandler(ostQtMessageHandler);
+}
+
+// VideoFrame (src/video_item.rs): draw a stream's RGBA frame into `target`
+// (x, y, w, h) straight from the frame's own pixels. The QImage only
+// borrows them (no copy each paint); they stay alive through the call.
+extern "C" void ost_paint_rgba(void *painter, int x, int y, int w, int h, const unsigned char *rgba, int fw, int fh)
+{
+    auto *p = static_cast<QPainter *>(painter);
+    if (!p || !rgba || fw <= 0 || fh <= 0)
+        return;
+    const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888);
+    p->drawImage(QRect(x, y, w, h), image);
 }

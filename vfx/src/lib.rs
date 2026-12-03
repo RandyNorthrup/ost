@@ -16,6 +16,23 @@ pub mod voice_isolation;
 /// The model's input and mask size.
 pub const MASK: usize = 192;
 
+/// The largest side a frame handed over by a page (a video app's or the
+/// avatar's) may have: 8K.
+pub const MAX_SIDE: u32 = 8192;
+
+/// The bytes in a `w` x `h` NV12 (or I420) frame, `w * h * 3 / 2`; none
+/// for an empty frame or one with a side past [`MAX_SIDE`], whose size
+/// isn't trusted (it comes from a page).
+pub fn yuv420_len(w: u32, h: u32) -> Option<usize> {
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+        return None;
+    }
+    (w as usize)
+        .checked_mul(h as usize)?
+        .checked_mul(3)
+        .map(|n| n / 2)
+}
+
 static MODEL: &[u8] = include_bytes!("../human_segmentation_pphumanseg_2023mar.onnx");
 
 /// What is behind you.
@@ -369,7 +386,10 @@ impl Segmenter {
             })
             .into();
         let out = self.model.run(tvec!(input.into()))?;
-        let logits = out[0].to_plain_array_view::<f32>()?;
+        let logits = out
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("the segmentation model gave no output"))?
+            .to_plain_array_view::<f32>()?;
         let mut mask = vec![0f32; MASK * MASK];
         for y in 0..MASK {
             for x in 0..MASK {
@@ -420,14 +440,15 @@ pub struct Processor {
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     have_mask: bool,
-    /// The background picture fitted to the frame size (cached).
-    fitted: Option<(usize, usize, *const Picture, Vec<u8>)>,
+    /// The background picture fitted to the frame size (cached), with the
+    /// picture it was fitted from: held, so a new picture can't take its
+    /// place in memory and pass for it.
+    fitted: Option<(usize, usize, Arc<Picture>, Vec<u8>)>,
     blur: Vec<u8>,
+    /// Soft focus's running sums, kept from frame to frame.
+    soften_sum: Vec<u32>,
     denoiser: Denoiser,
 }
-
-// The cached picture pointer is only compared, never read through.
-unsafe impl Send for Processor {}
 
 impl Default for Processor {
     fn default() -> Self {
@@ -444,6 +465,7 @@ impl Processor {
             have_mask: false,
             fitted: None,
             blur: Vec::new(),
+            soften_sum: Vec::new(),
             denoiser: Denoiser::default(),
         }
     }
@@ -540,7 +562,14 @@ impl Processor {
             return;
         }
         if s.soft_focus {
-            soften(&mut data[..w * h], &self.mask, w, h, &mut self.blur);
+            soften(
+                &mut data[..w * h],
+                &self.mask,
+                w,
+                h,
+                &mut self.blur,
+                &mut self.soften_sum,
+            );
         }
         if presenter && matches!(s.background, Background::None) {
             return;
@@ -563,10 +592,10 @@ impl Processor {
                 &self.blur
             }
             (_, Some(p)) => {
-                let key = Arc::as_ptr(&p);
-                if !matches!(&self.fitted, Some((fw, fh, k, _)) if *fw == w && *fh == h && *k == key)
+                if !matches!(&self.fitted, Some((fw, fh, k, _)) if *fw == w && *fh == h && Arc::ptr_eq(k, &p))
                 {
-                    self.fitted = Some((w, h, key, fit_cover(&p, w, h)));
+                    let fitted = fit_cover(&p, w, h);
+                    self.fitted = Some((w, h, p, fitted));
                 }
                 &self.fitted.as_ref().unwrap().3
             }
@@ -745,7 +774,7 @@ pub mod filter {
     pub fn put_processed(f: Frame) {
         let (m, _) = state();
         let mut s = m.lock().unwrap();
-        if s.active && f.data.len() >= (f.width * f.height * 3 / 2) as usize {
+        if s.active && crate::yuv420_len(f.width, f.height).is_some_and(|n| f.data.len() >= n) {
             s.outbound = Some((f, Instant::now()));
         }
     }
@@ -905,9 +934,22 @@ pub fn fit_cover(p: &Picture, w: usize, h: usize) -> Vec<u8> {
 
 /// Soft focus: on you (by the mask), small differences in brightness are
 /// evened out (skin smoothed) while edges, eyes and hair stay sharp.
-pub fn soften(yplane: &mut [u8], mask: &[f32], w: usize, h: usize, scratch: &mut Vec<u8>) {
-    // A 5 x 5 box mean from an integral image.
-    let mut sum = vec![0u32; (w + 1) * (h + 1)];
+pub fn soften(
+    yplane: &mut [u8],
+    mask: &[f32],
+    w: usize,
+    h: usize,
+    scratch: &mut Vec<u8>,
+    sum: &mut Vec<u32>,
+) {
+    // A 5 x 5 box mean from an integral image, in `sum` (kept from frame
+    // to frame: 3.5 MiB at 720p). Every entry but the first row and column
+    // is written below; those are zeroed.
+    sum.resize((w + 1) * (h + 1), 0);
+    sum[..=w].fill(0);
+    for y in 1..=h {
+        sum[y * (w + 1)] = 0;
+    }
     for y in 0..h {
         let mut row = 0u32;
         for x in 0..w {
@@ -1069,6 +1111,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frame_sizes_from_a_page_are_checked() {
+        assert_eq!(yuv420_len(4, 2), Some(12));
+        assert_eq!(yuv420_len(1280, 720), Some(1280 * 720 * 3 / 2));
+        assert_eq!(yuv420_len(MAX_SIDE, MAX_SIDE), Some(8192 * 8192 * 3 / 2));
+        // Empty, past 8K, or a size whose u32 product wraps (65536 x 65536
+        // was 0 bytes before): refused.
+        assert_eq!(yuv420_len(0, 720), None);
+        assert_eq!(yuv420_len(1280, 0), None);
+        assert_eq!(yuv420_len(MAX_SIDE + 1, 2), None);
+        assert_eq!(yuv420_len(65536, 65536), None);
+        assert_eq!(yuv420_len(u32::MAX, u32::MAX), None);
+    }
+
+    #[test]
     fn a_dim_picture_is_brightened_and_a_bright_one_kept() {
         let mut dim = vec![40u8; 64];
         brighten(&mut dim);
@@ -1161,7 +1217,39 @@ mod tests {
             })
             .collect();
         let before = y.clone();
-        soften(&mut y, &vec![1.0; MASK * MASK], w, h, &mut Vec::new());
+        // The running sums are kept between frames, also across a size
+        // change: a buffer left from a bigger frame (full of other sums)
+        // gives the same picture as a fresh one.
+        let mut fresh = y.clone();
+        soften(
+            &mut fresh,
+            &vec![1.0; MASK * MASK],
+            w,
+            h,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
+        let mut sum = Vec::new();
+        let mut bigger = vec![200u8; 24 * 20];
+        soften(
+            &mut bigger,
+            &vec![1.0; MASK * MASK],
+            24,
+            20,
+            &mut Vec::new(),
+            &mut sum,
+        );
+        let kept = sum.capacity();
+        soften(
+            &mut y,
+            &vec![1.0; MASK * MASK],
+            w,
+            h,
+            &mut Vec::new(),
+            &mut sum,
+        );
+        assert_eq!(y, fresh);
+        assert_eq!(sum.capacity(), kept, "the buffer is reused");
         let spread = |v: &[u8]| {
             (0..h)
                 .flat_map(|r| v[r * w + 2..r * w + 5].to_vec())

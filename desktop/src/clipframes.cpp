@@ -70,6 +70,8 @@ struct ClipRecording {
     bool paused = false;
     // Stop was asked for: the recorder stops once the sound is all in.
     bool stopping = false;
+    // The encoder took the last frame (or asked for more since): a frame
+    // is made only when it has room.
     bool ready = true;
     // The recording's own clock (paused time left out), which stamps each
     // frame: frames come as fast as the picture can be grabbed, so their
@@ -82,6 +84,14 @@ struct ClipRecording {
 
     ~ClipRecording()
     {
+        // Nothing reaches the item (or this) once it's going: tearing the
+        // session down can make the recorder say it stopped or failed.
+        QObject::disconnect(&recorder, nullptr, nullptr, nullptr);
+        if (audio)
+            QObject::disconnect(audio, nullptr, nullptr, nullptr);
+        if (frames)
+            QObject::disconnect(frames, nullptr, nullptr, nullptr);
+        QObject::disconnect(&ticker, nullptr, nullptr, nullptr);
         ticker.stop();
         session.setRecorder(nullptr);
         session.setVideoFrameInput(nullptr);
@@ -161,7 +171,9 @@ void tick(ClipRecording *r)
 {
     pumpAudio(r, kAudioLagUs);
     grab(r);
-    if (r->paused || r->latest.isNull())
+    // No room in the encoder's queue: this tick's frame would be dropped,
+    // so it isn't made.
+    if (r->paused || r->latest.isNull() || !r->ready)
         return;
     // A frame of its own each time (the encoder keeps frames it is given).
     QVideoFrame frame(r->latest.copy());
@@ -194,6 +206,7 @@ extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width,
     QVideoFrameFormat format(r->size, QVideoFrameFormat::Format_RGBA8888);
     r->frames = new QVideoFrameInput(format);
     r->session.setVideoFrameInput(r->frames);
+    QObject::connect(r->frames, &QVideoFrameInput::readyToSendVideoFrame, &r->ticker, [r]() { r->ready = true; });
     // Sound always goes in (silence with the microphone off): the MP4
     // muxer waits for an audio track to interleave, and stalls without one.
     r->audioFormat.setSampleRate(audio_rate);
@@ -212,19 +225,23 @@ extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width,
     r->recorder.setVideoResolution(r->size);
     r->recorder.setQuality(QMediaRecorder::HighQuality);
     r->session.setRecorder(&r->recorder);
+    // The recorder's news reaches the item from the event loop, never from
+    // inside a call the item made (Stop can stop the recorder at once):
+    // the item is never entered twice, and news for a recording released
+    // in the meantime goes with its ticker.
     QObject::connect(&r->recorder, &QMediaRecorder::durationChanged, &r->ticker, [helper](qint64 ms) {
         ost_clip_frames_recorded(helper, ms);
-    });
+    }, Qt::QueuedConnection);
     QObject::connect(&r->recorder, &QMediaRecorder::recorderStateChanged, &r->ticker, [helper, r](QMediaRecorder::RecorderState s) {
         if (s != QMediaRecorder::StoppedState)
             return;
         const QByteArray file = r->recorder.actualLocation().toLocalFile().toUtf8();
         ost_clip_frames_stopped(helper, file.constData());
-    });
+    }, Qt::QueuedConnection);
     QObject::connect(&r->recorder, &QMediaRecorder::errorOccurred, &r->ticker, [helper](QMediaRecorder::Error, const QString &text) {
         const QByteArray msg = text.toUtf8();
         ost_clip_frames_failed(helper, msg.constData());
-    });
+    }, Qt::QueuedConnection);
     QObject::connect(&r->ticker, &QTimer::timeout, &r->ticker, [r]() { tick(r); });
     r->ticker.setTimerType(Qt::PreciseTimer);
     r->ticker.setInterval(33);
@@ -245,6 +262,7 @@ extern "C" bool ost_clip_frames_start(void *helper, const char *path)
     r->last = -1;
     r->audioSent = 0;
     r->audioQueue.clear();
+    r->ready = true;
     r->clock.start();
     grab(r);
     r->recorder.record();

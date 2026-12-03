@@ -11,6 +11,7 @@ extern "C" {
 #include <libswscale/swscale.h>
 }
 
+#include <new>
 
 namespace {
 
@@ -70,7 +71,12 @@ bool decode(Player *p)
 // Open `path` to be played at `width` x `height`. Null if it can't be read.
 extern "C" void *ost_vfx_player_open(const char *path, int width, int height)
 {
-    auto *p = new Player;
+    // Nothing to play into (and the crop divides by the size).
+    if (!path || width < 2 || height < 2)
+        return nullptr;
+    auto *p = new (std::nothrow) Player;
+    if (!p)
+        return nullptr;
     p->w = width & ~1;
     p->h = height & ~1;
     if (avformat_open_input(&p->fmt, path, nullptr, nullptr) < 0 || avformat_find_stream_info(p->fmt, nullptr) < 0) {
@@ -85,8 +91,7 @@ extern "C" void *ost_vfx_player_open(const char *path, int width, int height)
     }
     AVStream *st = p->fmt->streams[p->stream];
     p->dec = avcodec_alloc_context3(codec);
-    avcodec_parameters_to_context(p->dec, st->codecpar);
-    if (avcodec_open2(p->dec, codec, nullptr) < 0) {
+    if (!p->dec || avcodec_parameters_to_context(p->dec, st->codecpar) < 0 || avcodec_open2(p->dec, codec, nullptr) < 0) {
         delete p;
         return nullptr;
     }
@@ -94,6 +99,10 @@ extern "C" void *ost_vfx_player_open(const char *path, int width, int height)
     p->fps = r.num && r.den ? av_q2d(r) : 0;
     p->pkt = av_packet_alloc();
     p->frame = av_frame_alloc();
+    if (!p->pkt || !p->frame) {
+        delete p;
+        return nullptr;
+    }
     return p;
 }
 
@@ -119,9 +128,17 @@ extern "C" double ost_vfx_player_fps(void *player)
 extern "C" bool ost_vfx_player_next(void *player, unsigned char *out)
 {
     auto *p = static_cast<Player *>(player);
-    if (!p || !decode(p))
+    if (!p || !out || !decode(p))
         return false;
     AVFrame *f = p->frame;
+    // Bitstream formats (a 1-bit PNG's monochrome pixels) pack eight
+    // pixels to a byte: the crop below steps whole bytes per pixel and
+    // would read past the picture, so they're not played.
+    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((AVPixelFormat)f->format);
+    if (!d || (d->flags & AV_PIX_FMT_FLAG_BITSTREAM) || f->width < 2 || f->height < 2) {
+        av_frame_unref(f);
+        return false;
+    }
     // The part of the picture with the frame's shape, centred.
     int cw = f->width, ch = f->height;
     if ((long long)cw * p->h > (long long)ch * p->w)
@@ -141,7 +158,6 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out)
             return false;
     }
     // The crop: each plane's pointer moved to the crop's corner.
-    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((AVPixelFormat)f->format);
     const uint8_t *src[4] = {nullptr, nullptr, nullptr, nullptr};
     for (int i = 0; i < 4 && f->data[i]; ++i) {
         // Bytes from one pixel to the next on this plane (its first

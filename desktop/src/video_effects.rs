@@ -421,12 +421,14 @@ pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
     let height = u32::from_le_bytes(b[4..8].try_into().ok()?);
     let seq = u64::from_le_bytes(b[8..16].try_into().ok()?);
     let data = b[16..].to_vec();
-    (data.len() >= width as usize * height as usize * 3 / 2).then_some(ost_vfx::filter::Frame {
-        width,
-        height,
-        seq,
-        data,
-    })
+    ost_vfx::yuv420_len(width, height)
+        .is_some_and(|n| data.len() >= n)
+        .then_some(ost_vfx::filter::Frame {
+            width,
+            height,
+            seq,
+            data,
+        })
 }
 
 async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
@@ -723,6 +725,58 @@ mod tests {
             (4, 2, 7, vec![1; 12])
         );
         assert!(decode_frame(&[0; 16]).is_none());
+        // Sizes past 8K or empty ones aren't taken from the page.
+        for (width, height) in [(65536u32, 65536u32), (2, 8193), (0, 2)] {
+            let f = ost_vfx::filter::Frame {
+                width,
+                height,
+                seq: 7,
+                data: vec![1; 12],
+            };
+            assert!(
+                decode_frame(&encode_frame(&f)).is_none(),
+                "{width}x{height}"
+            );
+        }
+    }
+
+    /// A 16 x 16 picture as a PBM (1 bit a pixel, FFmpeg's monowhite: a
+    /// bitstream format) or a PGM (8-bit grey) file.
+    fn netpbm(dir: &std::path::Path, name: &str, one_bit: bool) -> std::path::PathBuf {
+        let path = dir.join(name);
+        let mut b = if one_bit {
+            b"P4\n16 16\n".to_vec()
+        } else {
+            b"P5\n16 16\n255\n".to_vec()
+        };
+        b.extend(std::iter::repeat_n(0x5a, if one_bit { 32 } else { 256 }));
+        std::fs::write(&path, b).unwrap();
+        path
+    }
+
+    #[test]
+    fn background_player_refuses_one_bit_pictures() {
+        let dir = std::env::temp_dir().join(format!("ost-vfxplayer-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 8-bit grey plays (covering the camera's frame)...
+        let grey = netpbm(&dir, "grey.pgm", false);
+        let mut p = Player::open(&grey).expect("a PGM opens");
+        let pic = p.next().expect("an 8-bit picture is played");
+        assert_eq!((pic.width, pic.height), (SEND_W, SEND_H));
+        assert_eq!(pic.data.len(), (SEND_W * SEND_H * 3 / 2) as usize);
+        drop(p);
+        // ...a 1-bit one (eight pixels a byte) isn't: its crop would read
+        // past the picture.
+        let mono = netpbm(&dir, "mono.pbm", true);
+        if let Some(mut p) = Player::open(&mono) {
+            assert!(p.next().is_none(), "a 1-bit picture isn't played");
+        }
+        // No size to play into.
+        let c = std::ffi::CString::new(grey.to_string_lossy().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path; a null result is checked.
+        assert!(unsafe { ost_vfx_player_open(c.as_ptr(), 0, 0) }.is_null());
+        assert!(unsafe { ost_vfx_player_open(std::ptr::null(), 640, 360) }.is_null());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

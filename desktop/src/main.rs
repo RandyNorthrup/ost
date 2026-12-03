@@ -283,6 +283,32 @@ fn main() {
         }
         std::process::exit(2);
     }
+    // QML reads local files with XMLHttpRequest: bundled ones (qrc:/:
+    // Loop's glyphs, the sticker catalog, Qt's web channel script) and the
+    // emoji category pictures. All QML here is compiled into the binary, so
+    // no untrusted script can use this to read files.
+    // SAFETY: set first, while main is the only thread: before the
+    // instance socket's listener thread (hand_over_to_running_instance),
+    // Qt and the Tokio runtime start.
+    unsafe { std::env::set_var("QML_XHR_ALLOW_FILE_READ", "1") };
+
+    // Teams' video filter app runs in a view nobody looks at (and keeps
+    // running while OST's main window is hidden): Chromium must not slow
+    // its timers or rendering then.
+    {
+        let mut flags = std::env::var("QTWEBENGINE_CHROMIUM_FLAGS").unwrap_or_default();
+        for f in [
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+        ] {
+            if !flags.contains(f) {
+                flags = format!("{flags} {f}").trim().to_string();
+            }
+        }
+        // SAFETY: as above, while main is the only thread.
+        unsafe { std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags) };
+    }
     let link = link_argument(&args).map(str::to_string);
     let single = single_instance(&args);
     // A plain launch (no test arguments) keeps one instance; a link goes
@@ -344,32 +370,6 @@ fn main() {
             .init();
     }
 
-    // QML reads local files with XMLHttpRequest: bundled ones (qrc:/:
-    // Loop's glyphs, the sticker catalog, Qt's web channel script) and the
-    // emoji category pictures. All QML here is compiled into the binary, so
-    // no untrusted script can use this to read files.
-    // SAFETY: set before Qt or the Tokio runtime start, while main is the
-    // only thread.
-    unsafe { std::env::set_var("QML_XHR_ALLOW_FILE_READ", "1") };
-
-    // Teams' video filter app runs in a view nobody looks at (and keeps
-    // running while OST's main window is hidden): Chromium must not slow
-    // its timers or rendering then.
-    {
-        let mut flags = std::env::var("QTWEBENGINE_CHROMIUM_FLAGS").unwrap_or_default();
-        for f in [
-            "--disable-background-timer-throttling",
-            "--disable-renderer-backgrounding",
-            "--disable-backgrounding-occluded-windows",
-        ] {
-            if !flags.contains(f) {
-                flags = format!("{flags} {f}").trim().to_string();
-            }
-        }
-        // SAFETY: set before Qt or the Tokio runtime start, while main is
-        // the only thread.
-        unsafe { std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags) };
-    }
     // Qt's and QML's messages lose credentials as OST's logs do.
     // SAFETY: a plain Qt call, made once, before Qt starts.
     unsafe { ost_install_qt_message_handler() };

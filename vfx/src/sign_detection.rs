@@ -220,7 +220,10 @@ impl SignDetector {
             tract_ndarray::Array4::from_shape_vec((1, INPUT, INPUT, 3), model_input(i420, w, h))?
                 .into();
         let out = self.model.run(tvec!(input.into()))?;
-        let out = out[0].to_plain_array_view::<f32>()?;
+        let out = out
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("the pose model gave no output"))?
+            .to_plain_array_view::<f32>()?;
         let out = out
             .as_slice()
             .filter(|o| o.len() == KEYPOINTS * 3)
