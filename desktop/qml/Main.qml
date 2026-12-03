@@ -4009,7 +4009,7 @@ Window {
     // chat's message box) it stays.
     function appView(key) {
         const views = { chat: chatList, calendar: calendarHolder, calls: callsView, meet: meetView, activity: activityView,
-                        settings: settingsHolder, search: searchView, add: store, onedrive: oneDrive, office: officeView,
+                        settings: settingsHolder, search: searchView, add: storeHolder, onedrive: oneDrive, office: officeView,
                         help: helpApp, events: eventsView, recaps: recapsView, "tfl-copilot": tflCopilot, "tfl-communities": tflCommunities,
                         people: backend.personalAccount ? personalPeople : peopleApp }
         let v = views[key] || null
@@ -4491,7 +4491,8 @@ Window {
     // opens as fast as before.
     readonly property var lazyViews: ({ calendar: calendarHolder, settings: settingsHolder, callWindow: callWindowHolder,
                                         preJoin: preJoinHolder, newChat: newChatHolder, followedPost: followedPostHolder,
-                                        activityPost: activityPostHolder, manageTeam: manageTeamHolder })
+                                        activityPost: activityPostHolder, manageTeam: manageTeamHolder,
+                                        store: storeHolder, manageChannel: manageChannelHolder })
     /// The lazy views made so far (the perf harness logs them).
     function lazyViewsMade() { return Object.keys(lazyViews).filter(k => lazyViews[k].active) }
     Timer {
@@ -4874,17 +4875,26 @@ Window {
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
         sourceComponent: HelpView {}
     }
-    StoreView {
-        id: store
-        visible: rail.current === "add"
+    LazyView {
+        id: storeHolder
+        shown: rail.current === "add"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "add")
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        reply: backend.storeJson ? JSON.parse(backend.storeJson) : ({})
-        busy: backend.storeBusy
-        onLoad: backend.storeLoad()
-        onOpenApp: key => rail.openApp(key)
-        onToast: d => window.showToast(d)
-        onUseAppIn: (app, place) => window.useAppIn(app, place)
+        sourceComponent: Component {
+            StoreView {
+                id: storeSelf
+                reply: backend.storeJson ? JSON.parse(backend.storeJson) : ({})
+                busy: backend.storeBusy
+                onLoad: backend.storeLoad()
+                onOpenApp: key => rail.openApp(key)
+                onToast: d => window.showToast(d)
+                onUseAppIn: (app, place) => window.useAppIn(app, place)
+            }
+        }
     }
+    readonly property var store: storeHolder.item
+    function needStore() { return storeHolder.get() }
     PeopleView {
         id: peopleApp
         visible: rail.current === "people" && !backend.personalAccount
@@ -5223,7 +5233,7 @@ Window {
                 teamId: window.manageTeamId
                 onOpenChannel: (id, name) => { window.manageTeamId = ""; backend.selectChat(id, name) }
                 onManageChannel: id => { window.manageTeamId = ""; window.openManageChannel(id) }
-                onManageChannelAnalytics: id => { window.manageTeamId = ""; window.openManageChannel(id); manageChannel.tab = "analytics" }
+                onManageChannelAnalytics: id => { window.manageTeamId = ""; window.openManageChannel(id); needManageChannel().tab = "analytics" }
                 onOpenChannelWindow: id => window.openChannelWindow(id)
                 onChannelWorkflows: id => window.openWorkflows(id)
                 onGetMoreApps: { window.manageTeamId = ""; rail.current = "add" }
@@ -5241,20 +5251,29 @@ Window {
     }
     readonly property var manageTeam: manageTeamHolder.item
     function needManageTeam() { return manageTeamHolder.get() }
-    ManageChannel {
-        id: manageChannel
-        visible: !!window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen
+    LazyView {
+        id: manageChannelHolder
+        shown: !!window.manage
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (!!window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen)
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        teamId: window.manage ? window.manage.teamId : ""
-        teamName: window.manage ? window.manage.teamName : ""
-        channelId: window.manage ? window.manage.channelId : ""
-        myPresence: window.myPresence
-        onGoToChannel: window.manage = null
-        onOpenInNewWindow: id => window.openChannelWindow(id)
-        onManageChannel: id => window.openManageChannel(id)
-        // All Channels / Analytics across channels: the team's analytics.
-        onTeamAnalytics: id => window.openManageTeam(id, "analytics")
+        sourceComponent: Component {
+            ManageChannel {
+                id: manageChannelSelf
+                teamId: window.manage ? window.manage.teamId : ""
+                teamName: window.manage ? window.manage.teamName : ""
+                channelId: window.manage ? window.manage.channelId : ""
+                myPresence: window.myPresence
+                onGoToChannel: window.manage = null
+                onOpenInNewWindow: id => window.openChannelWindow(id)
+                onManageChannel: id => window.openManageChannel(id)
+                // All Channels / Analytics across channels: the team's analytics.
+                onTeamAnalytics: id => window.openManageTeam(id, "analytics")
+            }
+        }
     }
+    readonly property var manageChannel: manageChannelHolder.item
+    function needManageChannel() { return manageChannelHolder.get() }
     // A channel's Workflows (Teams' dialog with the Workflows app).
     WorkflowsDialog { id: workflowsDialog }
     function openWorkflows(channelId) {
@@ -5931,7 +5950,7 @@ Window {
         property var meetingCalendar: null
         teamThread: meetingPost ? meetingTeamThread : conversation.isChannel ? conversation.teamThread : ""
         onBack: {
-            if (backTo) { const a = backTo; rail.current = "add"; store.quickStartShow(a) }
+            if (backTo) { const a = backTo; rail.current = "add"; needStore().quickStartShow(a) }
             else tabPicker.reopen()
         }
         // A tab's Settings saved: the tabs read again and the tab's page
@@ -6031,7 +6050,7 @@ Window {
         onManageChannel: id => window.openManageChannel(id)
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         myName: backend.userName
-        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannel.visible && !manageTeamHolder.visible && !yourTeams.visible && !window.teamPage)
+        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !needManageChannel().visible && !manageTeamHolder.visible && !yourTeams.visible && !window.teamPage)
             || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left

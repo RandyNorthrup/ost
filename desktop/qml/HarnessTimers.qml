@@ -11263,41 +11263,41 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const done = () => { if (Qt.application.arguments.indexOf("--store-stay") < 0) Qt.quit() }
             if (step === 0) { rail.current = "add"; step++; return }
-            if (step < 12 && (store.busy || !store.feedCols.length) && !store.reply.error) { step++; return }
+            if (step < 12 && (needStore().busy || !needStore().feedCols.length) && !needStore().reply.error) { step++; return }
             if (step < 12) step = 12
             const s = step - 12
             if (which === "devices") {
-                if (s === 0) store.menuForTest("devices")
-                else if (s === 1) { console.warn("STOREDEV menu", JSON.stringify(store.devicesNav.map(d => d.title + "/" + d.icon))); cap("store-dev-menu"); store.closeMenuForTest(); store.openDevices("headsets") }
-                else if (s === 4) { const d = store.deviceData || {}; console.warn("STOREDEV page", JSON.stringify({ title: d.title, description: d.description, count: (d.devices || []).length, first: (d.devices || []).slice(0, 6).map(x => x.id + " " + x.name + " " + x.price_text), error: d.error || "" })); cap("store-dev-headsets") }
-                else if (s === 5) store.deviceFilterForTest()
+                if (s === 0) needStore().menuForTest("devices")
+                else if (s === 1) { console.warn("STOREDEV menu", JSON.stringify(needStore().devicesNav.map(d => d.title + "/" + d.icon))); cap("store-dev-menu"); needStore().closeMenuForTest(); needStore().openDevices("headsets") }
+                else if (s === 4) { const d = needStore().deviceData || {}; console.warn("STOREDEV page", JSON.stringify({ title: d.title, description: d.description, count: (d.devices || []).length, first: (d.devices || []).slice(0, 6).map(x => x.id + " " + x.name + " " + x.price_text), error: d.error || "" })); cap("store-dev-headsets") }
+                else if (s === 5) needStore().deviceFilterForTest()
                 else if (s === 6) cap("store-dev-filter")
-                else if (s === 7) { store.closeDeviceDialogsForTest(); console.warn("STOREDEV details", store.deviceDetailsForTest(0)) }
-                else if (s === 10) { console.warn("STOREDEV details state", store.deviceDetailsStateForTest()); cap("store-dev-details") }
-                else if (s === 11) store.addFirstToCartForTest()
-                else if (s === 12) { console.warn("STOREDEV after add", store.deviceDetailsStateForTest(), "cart", store.cartCount); cap("store-dev-added") }
-                else if (s === 13) store.openCartForTest()
+                else if (s === 7) { needStore().closeDeviceDialogsForTest(); console.warn("STOREDEV details", needStore().deviceDetailsForTest(0)) }
+                else if (s === 10) { console.warn("STOREDEV details state", needStore().deviceDetailsStateForTest()); cap("store-dev-details") }
+                else if (s === 11) needStore().addFirstToCartForTest()
+                else if (s === 12) { console.warn("STOREDEV after add", needStore().deviceDetailsStateForTest(), "cart", needStore().cartCount); cap("store-dev-added") }
+                else if (s === 13) needStore().openCartForTest()
                 else if (s === 14) cap("store-dev-cart")
                 // (--store-checkout: Check out instead, the Client Store page left open.)
-                else if (s === 15 && Qt.application.arguments.indexOf("--store-checkout") >= 0) { store.checkoutForTest(); console.warn("STOREDEV checkout", store.checkoutCartForTest()); running = false }
-                else if (s === 15) store.emptyCartForTest()
-                else if (s === 16) { console.warn("STOREDEV emptied", store.cartCount); cap("store-dev-cart-empty") }
-                else if (s === 17) { store.closeDeviceDialogsForTest(); store.openDevices("featured") }
-                else if (s === 20) { const d = store.deviceData || {}; console.warn("STOREDEV featured", (d.devices || []).length, JSON.stringify((d.devices || []).slice(0, 4).map(x => x.id))); cap("store-dev-featured"); done() }
+                else if (s === 15 && Qt.application.arguments.indexOf("--store-checkout") >= 0) { needStore().checkoutForTest(); console.warn("STOREDEV checkout", needStore().checkoutCartForTest()); running = false }
+                else if (s === 15) needStore().emptyCartForTest()
+                else if (s === 16) { console.warn("STOREDEV emptied", needStore().cartCount); cap("store-dev-cart-empty") }
+                else if (s === 17) { needStore().closeDeviceDialogsForTest(); needStore().openDevices("featured") }
+                else if (s === 20) { const d = needStore().deviceData || {}; console.warn("STOREDEV featured", (d.devices || []).length, JSON.stringify((d.devices || []).slice(0, 4).map(x => x.id))); cap("store-dev-featured"); done() }
             } else if (which === "filter") {
-                if (s === 0) { const c = store.feedCols.find(c => c.title === "Popular on Teams") || store.feedCols[0]; store.openPage(c.id) }
-                else if (s === 3) { console.warn("STOREFILTER groups", store.appFilterForTest()); cap("store-filter-tree") }
-                else if (s === 4) console.warn("STOREFILTER picked Bot+Free", store.pickForTest(["Bot", "Free"]))
+                if (s === 0) { const c = needStore().feedCols.find(c => c.title === "Popular on Teams") || needStore().feedCols[0]; needStore().openPage(c.id) }
+                else if (s === 3) { console.warn("STOREFILTER groups", needStore().appFilterForTest()); cap("store-filter-tree") }
+                else if (s === 4) console.warn("STOREFILTER picked Bot+Free", needStore().pickForTest(["Bot", "Free"]))
                 else if (s === 5) cap("store-filter-picked")
-                else if (s === 6) store.closeDeviceDialogsForTest()
+                else if (s === 6) needStore().closeDeviceDialogsForTest()
                 else if (s === 7) cap("store-filter-pills")
-                else if (s === 8) { console.warn("STOREFILTER cleared", store.pickForTest([])); done() }
+                else if (s === 8) { console.warn("STOREFILTER cleared", needStore().pickForTest([])); done() }
             } else if (which === "quickstart") {
                 const name = Qt.application.arguments.find(a => a.startsWith("--quick-start-test=")).slice(19).replace(/~/g, " ")
                 const q2 = (Qt.application.arguments.find(a => a.startsWith("--quick-start-search=")) || "--quick-start-search=Test 2").slice(21).replace(/~/g, " ")
                 const queries = ((Qt.application.arguments.find(a => a.startsWith("--quick-start-queries=")) || "").slice(22)).split(",").filter(x => x).map(x => x.replace(/~/g, " "))
                 const log = tag => console.warn("QUICKSTART", tag, qs ? qs.stateForTest() : "no dialog")
-                if (s === 0) { qs = store.quickStartForTest(name); console.warn("QUICKSTART open", name, !!qs) }
+                if (s === 0) { qs = needStore().quickStartForTest(name); console.warn("QUICKSTART open", name, !!qs) }
                 else if (s === 3) { log("main"); cap("quick-start") }
                 else if (s === 4) qs.expandForTest("chat")
                 else if (s === 5) { log("chats-more"); cap("quick-start-chats") }
@@ -11316,13 +11316,13 @@ QtObject {
                 else if (s >= 17) {
                     const i = Math.floor((s - 17) / 3), k = (s - 17) % 3
                     if (i >= queries.length) done()
-                    else if (k === 0) { qs = store.quickStartForTest(name); qs.searchForTest(queries[i]) }
+                    else if (k === 0) { qs = needStore().quickStartForTest(name); qs.searchForTest(queries[i]) }
                     else if (k === 1) qs.scrollForTest(100000)
                     else if (k === 2) { log("query-" + queries[i]); cap("quick-start-query-" + i) }
                 }
             } else if (which === "manage") {
-                const m = store.manageForTest()
-                if (s === 0) store.openManage()
+                const m = needStore().manageForTest()
+                if (s === 0) needStore().openManage()
                 else if (s === 4) { console.warn("MANAGEAPPS rows", JSON.stringify(m.rowsForTest()), m.error); cap("manage-apps") }
                 // --manage-apps-remove=<app name> (~ for spaces): that app's
                 // personal copy removed as its bin does (Teams' dialog
@@ -11357,23 +11357,23 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (step === 0) rail.current = "add"
-            else if (step < 12 && (store.busy || !store.feedCols.length) && !store.reply.error) { step++; return }
+            else if (step < 12 && (needStore().busy || !needStore().feedCols.length) && !needStore().reply.error) { step++; return }
             else if (step < 13) {
-                console.warn("STORE feed", JSON.stringify(store.feedCols.map(c => c.title + ": " + c.apps.slice(0, 4).map(a => a.name).join(", "))))
-                console.warn("STORE menus", JSON.stringify({ featured: store.featuredNav.map(g => g.map(n => n.title + "/" + n.icon)), categories: store.categoryNav.map(n => n.title + "/" + n.icon) }), store.reply.error || "")
+                console.warn("STORE feed", JSON.stringify(needStore().feedCols.map(c => c.title + ": " + c.apps.slice(0, 4).map(a => a.name).join(", "))))
+                console.warn("STORE menus", JSON.stringify({ featured: needStore().featuredNav.map(g => g.map(n => n.title + "/" + n.icon)), categories: needStore().categoryNav.map(n => n.title + "/" + n.icon) }), needStore().reply.error || "")
                 cap("home"); step = 13; return
             }
-            else if (step === 14) store.menuForTest("featured")
+            else if (step === 14) needStore().menuForTest("featured")
             else if (step === 15) cap("featured")
-            else if (step === 16) { store.closeMenuForTest(); store.menuForTest("categories") }
+            else if (step === 16) { needStore().closeMenuForTest(); needStore().menuForTest("categories") }
             else if (step === 17) cap("categories")
-            else if (step === 18) { store.closeMenuForTest(); store.openPage("popularapps") }
-            else if (step === 20) { console.warn("STORE page", store.pageData ? store.pageData.title + " " + (store.pageData.apps || []).length : null); cap("seeall") }
-            else if (step === 21) { const c = store.categoryNav[0]; if (c) store.openPage(c.id) }
-            else if (step === 23) { console.warn("STORE group", store.pageData ? store.pageData.title + ": " + (store.pageData.sections || []).map(x => x.title).join(", ") : null); cap("group") }
-            else if (step === 24) store.searchForTest("planner")
-            else if (step === 26) { console.warn("STORE search", store.found ? (store.found.results || []).slice(0, 5).map(a => a.name).join(", ") : null); cap("search") }
-            else if (step === 27) { store.home(); console.warn("STORE details", store.detailsForTest("Polls")) }
+            else if (step === 18) { needStore().closeMenuForTest(); needStore().openPage("popularapps") }
+            else if (step === 20) { console.warn("STORE page", needStore().pageData ? needStore().pageData.title + " " + (needStore().pageData.apps || []).length : null); cap("seeall") }
+            else if (step === 21) { const c = needStore().categoryNav[0]; if (c) needStore().openPage(c.id) }
+            else if (step === 23) { console.warn("STORE group", needStore().pageData ? needStore().pageData.title + ": " + (needStore().pageData.sections || []).map(x => x.title).join(", ") : null); cap("group") }
+            else if (step === 24) needStore().searchForTest("planner")
+            else if (step === 26) { console.warn("STORE search", needStore().found ? (needStore().found.results || []).slice(0, 5).map(a => a.name).join(", ") : null); cap("search") }
+            else if (step === 27) { needStore().home(); console.warn("STORE details", needStore().detailsForTest("Polls")) }
             else if (step === 29) cap("details")
             else if (step === 30) Qt.quit()
             step++
@@ -11440,7 +11440,7 @@ QtObject {
             // manage:<channel>: Manage channel on it (members, invites), with pictures.
             else if (p[0] === "manage" && ch) { window.openManageChannel(ch.id); Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-share-manage.png")))) }
             else if (p[0] === "shot") window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-share-" + (p[1] || "x") + ".png")))
-            else if (p[0] === "mtab") manageChannel.tab = p[1]
+            else if (p[0] === "mtab") needManageChannel().tab = p[1]
             else if (p[0] === "invites") backend.channelAction("invitations", "", "", "")
             else if (p[0] === "accept") { const o = team(p[2]); backend.channelAction("invitation-answer", "", "", JSON.stringify({ id: p[1], thread: o ? o.thread_id : "" })) }
             else if (p[0] === "decline") backend.channelAction("invitation-answer", "", "", JSON.stringify({ id: p[1] }))
@@ -13734,12 +13734,12 @@ QtObject {
             const pick = (Qt.application.arguments.find(a => a.startsWith("--manage-moderation=")) || "").slice(20)
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) { window.openManageChannel(id); if (!window.manage) return }
-            else if (step === 2) { console.warn("MANAGE general", manageChannel.generalSetting); shot("mc-settings") }
+            else if (step === 2) { console.warn("MANAGE general", needManageChannel().generalSetting); shot("mc-settings") }
             else if (step === 3 && pick !== "") backend.channelAction("moderation", window.manage.teamId, id, pick)
-            else if (step === 6 && pick !== "") { manageChannel.loadModeration() }
-            else if (step === 8) { console.warn("MANAGE general now", manageChannel.generalSetting); manageChannel.tab = "analytics" }
-            else if (step === 11) { const a = manageChannel.analyticsForTest(); console.warn("MANAGE analytics", a.failed, JSON.stringify(a.result)); shot("mc-analytics") }
-            else if (step === 12) { const m = manageChannel.menuForTest(); m.show(manageChannel, manageChannel.width - 7 - m.menu.implicitWidth, 42.2) }
+            else if (step === 6 && pick !== "") { needManageChannel().loadModeration() }
+            else if (step === 8) { console.warn("MANAGE general now", needManageChannel().generalSetting); needManageChannel().tab = "analytics" }
+            else if (step === 11) { const a = needManageChannel().analyticsForTest(); console.warn("MANAGE analytics", a.failed, JSON.stringify(a.result)); shot("mc-analytics") }
+            else if (step === 12) { const m = needManageChannel().menuForTest(); m.show(manageChannel, needManageChannel().width - 7 - m.menu.implicitWidth, 42.2) }
             else if (step === 13) shot("mc-menu")
             else if (step === 14) Qt.quit()
             step++
@@ -13763,7 +13763,7 @@ QtObject {
             const on = Qt.application.arguments.indexOf("--moderation-on") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) { window.openManageChannel(id); if (!window.manage) return }
-            const m = manageChannel.moderationForTest()
+            const m = needManageChannel().moderationForTest()
             if (step === 2) { console.warn("MOD settings", JSON.stringify(m.settings), "owners", JSON.stringify(m.owners)); shot("cm-off") }
             else if (step === 3) { if (!on) Qt.quit(); else m.change({ post: 1, replies: true, pins: true, bots: true, connectors: true, reset: true }) }
             else if (step === 5) { console.warn("MOD on", JSON.stringify(m.settings), JSON.stringify(m.moderators)); shot("cm-on") }
