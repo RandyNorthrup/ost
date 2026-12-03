@@ -3,11 +3,11 @@ id: TASK-0453
 title: >-
   Attach the bundled libraries' exact source to every GitHub release (replaces
   the written offer)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T00:59:00Z'
-updated_date: '2026-12-03T01:42:00Z'
+updated_date: '2026-12-03T03:26:00Z'
 labels:
   - packaging
   - licensing
@@ -25,12 +25,12 @@ Built so far: BUNDLED-LIBRARIES.md (package, version, source package, source ver
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The release workflow fetches every bundled library's Ubuntu source package at the exact version in BUNDLED-LIBRARIES.md (.dsc, orig tarballs, Debian changes), checked against the .dsc's hashes
-- [ ] #2 They are packed into ost-<version>-bundled-libraries-source.tar (split into parts under GitHub's 2 GB asset limit when needed), listed in SHA256SUMS and attached to the release beside the AppImage; dry runs keep it in their release-files artifact
-- [ ] #3 The release fails if any bundled library's source can't be fetched or verified, so no binary goes out without its source
-- [ ] #4 The notices, BUNDLED-LIBRARIES.md and any other place with the written offer point to the source archive attached to the same GitHub release (asset name and release URL pattern) instead; the how-to-replace-a-library text stays; the notices check passes
-- [ ] #5 A workflow_dispatch workflow can build and attach the source archive for an existing tag, including v0.4.0/v0.4.1 (released without BUNDLED-LIBRARIES.md)
-- [ ] #6 A dry run on the branch produces the archive and it holds the source of every library in BUNDLED-LIBRARIES.md
+- [x] #1 The release workflow fetches every bundled library's Ubuntu source package at the exact version in BUNDLED-LIBRARIES.md (.dsc, orig tarballs, Debian changes), checked against the .dsc's hashes
+- [x] #2 They are packed into ost-<version>-bundled-libraries-source.tar (split into parts under GitHub's 2 GB asset limit when needed), listed in SHA256SUMS and attached to the release beside the AppImage; dry runs keep it in their release-files artifact
+- [x] #3 The release fails if any bundled library's source can't be fetched or verified, so no binary goes out without its source
+- [x] #4 The notices, BUNDLED-LIBRARIES.md and any other place with the written offer point to the source archive attached to the same GitHub release (asset name and release URL pattern) instead; the how-to-replace-a-library text stays; the notices check passes
+- [x] #5 A workflow_dispatch workflow can build and attach the source archive for an existing tag, including v0.4.0/v0.4.1 (released without BUNDLED-LIBRARIES.md)
+- [x] #6 A dry run on the branch produces the archive and it holds the source of every library in BUNDLED-LIBRARIES.md
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -54,4 +54,43 @@ Built so far: BUNDLED-LIBRARIES.md (package, version, source package, source ver
 - v0.4.1 backfill dry run (run 47010692233) passed: 247 bundled packages verified (236 against the release run's Setting up lines, 11 from the same base image digest), 157 source packages all from apt/snapshot, archive 1,681,213,440 bytes (one file).
 - Not covered: the AppImage runtime (type2-runtime, static libfuse3/squashfuse) is not an Ubuntu package and not in BUNDLED-LIBRARIES.md.
 - PR #159.
+
+- Release dry run 47009540823 (fedora rerun after a runner shutdown, exit 137): bundled-sources 157 source packages, 0 from Launchpad, ost-0.4.1-dryrun21-bundled-libraries-source.tar 1,681,336,320 bytes; release job check-package-licenses: "157 source packages; their .dsc files checked"; in SHA256SUMS and release-files (2.68 GB). No bundled library lacks its source; the only non-package file is usr/libexec/qt.conf (written by linuxdeploy).
+- Codex P2 (pre-release .deb names in the backfill) fixed in 106da6e0.
+- AC #5: building for v0.4.1 verified; the attach path (dry_run=false on main) is unexercised until the coordinator approves the v0.4.1 backfill.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every release now ships the exact corresponding source of the libraries that the AppImage, the release tarball and AUR ost-bin bundle. This replaces the 3-year written offer.
+
+Changes:
+- desktop/packaging/fetch-bundled-sources.sh (new):
+  - For each source package and version in BUNDLED-LIBRARIES.md, it fetches the Ubuntu source package: .dsc, orig tarballs with their .asc signatures, and Debian/Ubuntu changes.
+  - It uses apt-get source --download-only first, and falls back to Launchpad's publishing history for versions the archive has superseded.
+  - Every file is checked against the .dsc's SHA-256.
+  - It writes a README.md (each package, where it came from, its files) and a copy of BUNDLED-LIBRARIES.md, then packs a reproducible ost-<version>-bundled-libraries-source.tar. A tar of 2 GiB or more is split into 2000 MiB .tar.partNN pieces.
+  - If any package fails, it exits 1 and writes nothing.
+- desktop/packaging/bundled-libraries.sh (new): the file→package mapping, moved unchanged from build-appimage.sh so the backfill can reuse it. Its BUNDLED-LIBRARIES.md text points to the attached archive (asset name, release URL, joining pieces, SHA256SUMS) instead of the offer.
+- release.yml:
+  - New bundled-sources job: it reads the built AppImage's BUNDLED-LIBRARIES.md and runs the fetch script.
+  - The release job needs it, so the archive goes into SHA256SUMS, the attestations, the release assets and the dry run's release-files artifact (now uploaded with compression-level 0). The release notes name the archive.
+- check-package-licenses.sh (runs before publishing): fails unless the archive beside the AppImage holds the .dsc of every source package the AppImage lists.
+- Notices (third_party_notices.py and the regenerated desktop/THIRD-PARTY-NOTICES.md): the written offer is replaced by the pointer. The how-to-replace text is kept. --check passes with cargo-about 0.9.3.
+- Backfill: release.yml -f source_for_tag=<tag> runs only the backfill-* jobs.
+  - A tag whose AppImage has its own list uses it.
+  - For 0.4.0/0.4.1 the list is rebuilt: same base image digest (from the release run's log), apt pinned to snapshot.ubuntu.com at that run's step times, the tag's build dependencies and released .debs installed, the AppImage's files mapped. Every version is checked against the run log's "Setting up" lines, or against the base image for packages the run didn't install.
+  - The archive is attached (with its SHA256SUMS line and attestations) only with -f dry_run=false on main.
+
+Tests:
+- Release dry run on the branch (run 47009540823). The first attempt's fedora runner was shut down (exit 137, infrastructure), so it was re-run.
+  - bundled-sources: 157 source packages, all from apt, 0 from Launchpad. The archive is ost-0.4.1-dryrun21-bundled-libraries-source.tar, 1,681,336,320 bytes, one file.
+  - Release job: "157 source packages; their .dsc files checked". Nothing in BUNDLED-LIBRARIES.md is missing. The archive is in SHA256SUMS and the release-files artifact (2.68 GB).
+- v0.4.1 backfill dry run (run 47010692233): 247 bundled packages verified (236 against the release run's log, 11 from the same base image). 157 source packages; the archive is 1,681,213,440 bytes.
+- Locally: shellcheck and actionlint are clean. The Launchpad path works on a small list. A bogus version exits 1 and writes no archive.
+
+Risks / follow-ups:
+- The backfill's attach path (dry_run=false on main) hasn't run yet. Attaching to v0.4.1/v0.4.0 waits for the coordinator's approval after merge.
+- The AppImage runtime (type2-runtime 20251108, static libfuse3 LGPL-2.1 and squashfuse) is not an Ubuntu package and is not in BUNDLED-LIBRARIES.md, so its source isn't in the archive.
+<!-- SECTION:FINAL_SUMMARY:END -->
