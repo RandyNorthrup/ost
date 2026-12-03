@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude-q8'
 created_date: '2026-12-03T04:19:00Z'
-updated_date: '2026-12-03T09:46:00Z'
+updated_date: '2026-12-03T10:59:00Z'
 labels:
   - review
   - perf
@@ -61,6 +61,8 @@ Built so far: personal_files picker already follows Graph nextLink (up to 10 pag
 - testpc1 (-j 6): lib clippy -D warnings clean; 91 touched lib tests pass (15 new in disk_cache/paging_tests); desktop clippy --features test-harness --all-targets clean; work_location tests pass.
 
 - PR #173. Codex findings (refetch swept pictures; site-logo file name collisions) fixed in a23c8843, threads resolved; CI green at a23c8843.
+
+- Codex round 2 (3b4abfd0): part files get a short name of their own (long file names); photos and open are no longer swept (avatars kept by path in memory; files opened in a desktop app may hold edits). Re-tested on testpc1.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

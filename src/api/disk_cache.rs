@@ -81,9 +81,9 @@ async fn stream_to<S: ChunkSource>(src: &mut S, path: &Path, private: bool) -> R
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut part = path.as_os_str().to_owned();
-    part.push(format!(".{}.part", uuid::Uuid::new_v4().simple()));
-    let part = PathBuf::from(part);
+    // A short name of its own beside it (the file's own name may already
+    // be as long as names can be).
+    let part = path.with_file_name(format!(".ost-{}.part", uuid::Uuid::new_v4().simple()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -156,21 +156,22 @@ pub fn tag(s: &str) -> String {
 // ---------------------------------------------------------------------------
 // The sweeper
 
-/// The cache's folders that hold only re-fetchable copies (pictures,
-/// previews, videos, files opened in an app): the sweeper trims these and
-/// leaves everything else (models, settings, recordings, backgrounds).
+/// The cache's folders that hold only re-fetchable copies whose users
+/// look for the file again before using it (pictures, previews, videos):
+/// the sweeper trims these and leaves everything else. Not swept: models,
+/// recordings, backgrounds; `photos` (the profile pictures OST keeps in
+/// memory by file name for the session) and `open` (files opened in a
+/// desktop app, which you may have edited there).
 pub const SWEPT: &[&str] = &[
     "thumbs",
     "sitelogos",
     "preview",
     "images",
     "videos",
-    "photos",
     "card-images",
     "emoticons",
     "custom-emoji",
     "music",
-    "open",
 ];
 /// The size the swept folders are trimmed to.
 pub const CAP_BYTES: u64 = 512 * 1024 * 1024;
@@ -536,6 +537,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_file_with_the_longest_name_streams_too() {
+        // 250 bytes: as long as most file systems take; the part file
+        // beside it has a short name of its own.
+        let dir = tmp("long");
+        let path = dir.join(format!("{}.mp4", "r".repeat(246)));
+        let mut src = lazy(300 * 1024);
+        assert_eq!(stream_to_path(&mut src, &path).await.unwrap(), 300 * 1024);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn profile_pictures_and_opened_files_are_never_swept() {
+        // Pictures kept by name in memory, and files you may have edited
+        // in a desktop app.
+        for kept in ["photos", "open", "models", "recordings", "backgrounds"] {
+            assert!(!SWEPT.contains(&kept), "{kept}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_prefix_stops_reading_at_its_limit() {
         let mut src = lazy(100 * 1024 * 1024);
         let got = read_prefix(&mut src, 100_000).await.unwrap();
@@ -605,17 +627,17 @@ mod tests {
         file_used(&base.join("thumbs/a.jpg"), 400, days(9));
         file_used(&base.join("images/b.png"), 400, days(7));
         file_used(&base.join("thumbs/c.jpg"), 400, days(5));
-        file_used(&base.join("open/X1/d.docx"), 400, days(3));
+        file_used(&base.join("videos/X1/d.mp4"), 400, days(3));
         file_used(&base.join("images/e.png"), 400, days(1));
         // Not a swept folder: never touched, however old.
         file_used(&base.join("models/m.onnx"), 4000, days(30));
-        let swept = ["thumbs", "images", "open"];
+        let swept = ["thumbs", "images", "videos"];
         let s = sweep(&base, &swept, 1000, MIN_AGE, now);
         assert_eq!((s.files, s.bytes, s.left), (3, 1200, 800));
         for gone in ["thumbs/a.jpg", "images/b.png", "thumbs/c.jpg"] {
             assert!(!base.join(gone).exists(), "{gone} kept");
         }
-        for kept in ["open/X1/d.docx", "images/e.png", "models/m.onnx"] {
+        for kept in ["videos/X1/d.mp4", "images/e.png", "models/m.onnx"] {
             assert!(base.join(kept).exists(), "{kept} removed");
         }
         // Under the cap: nothing more goes.
@@ -624,8 +646,8 @@ mod tests {
         // A lower cap takes the next oldest, and its emptied folder.
         let s = sweep(&base, &swept, 500, MIN_AGE, now);
         assert_eq!((s.files, s.left), (1, 400));
-        assert!(!base.join("open/X1").exists());
-        assert!(base.join("open").exists());
+        assert!(!base.join("videos/X1").exists());
+        assert!(base.join("videos").exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
 
