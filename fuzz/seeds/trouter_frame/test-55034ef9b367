@@ -1,0 +1,6 @@
+{"sessionNotification":{"from":{"id":"8:orgid:a","displayName":null},"to":{"id":"8:orgid:room"},
+            "links":{"accept":"https://r0-api.flightproxy.skype.com/api/v2/cp/cc-usce-01-prod-aks.cc.skype.com/cc/v1/incomingSession/fdb6/3/t/21/accept?i=1",
+            "reject":"https://r0-api.flightproxy.skype.com/api/v2/cp/cc-usce-01-prod-aks.cc.skype.com/cc/v1/incomingSession/fdb6/3/t/21/reject?i=1"},
+            "routingStrategy":"ConsumerFlightingProxy"},
+            "debugContent":{"chainId":"tc","causeId":"tk"},"registrationId":"f648","commandSequenceNumber":1,
+            "command":"sessionStart","commandDetails":{"meetingInfo":{"threadId":"19:meeting_x@thread.v2"}}}

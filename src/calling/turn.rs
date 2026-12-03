@@ -1016,6 +1016,31 @@ fn crc32(data: &[u8]) -> u32 {
     crc ^ 0xFFFFFFFF
 }
 
+/// The TURN server's replies as [`TurnClient`] reads them (a Data
+/// indication, else a response to our request), for the fuzzers in
+/// `fuzz/` only (the `fuzzing` feature; never in a normal build).
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing {
+    use super::*;
+
+    /// One datagram from the TURN server, past the checks the receive
+    /// loops make (a whole STUN header; the magic cookie for a response)
+    /// and into the parser they hand it to.
+    pub fn turn_message(data: &[u8]) {
+        if data.len() < STUN_HEADER_SIZE {
+            return;
+        }
+        let msg_type = u16::from_be_bytes([data[0], data[1]]);
+        if msg_type == DATA_INDICATION {
+            let _ = parse_data_indication(data, &data[8..20]);
+        }
+        if u32::from_be_bytes([data[4], data[5], data[6], data[7]]) == MAGIC_COOKIE {
+            let _ = parse_turn_response(data, msg_type);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------

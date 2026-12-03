@@ -1,0 +1,1 @@
+{"actions": [{"title": "Approve", "type": "Action.Submit", "value": {"name": "task/approve", "value": {"id": 1}}}, {"title": "Open", "type": "openUrl", "value": "ftp://x"}, {"title": "Docs", "type": "OPENURL", "value": "https://learn.microsoft.com"}, {"title": "Send", "type": "action.submit", "value": {"k": "v"}}, {"title": "Fourth", "type": "imBack", "value": "4"}]}

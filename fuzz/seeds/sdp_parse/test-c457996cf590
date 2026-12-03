@@ -1,0 +1,4 @@
+m=audio 9 UDP/TLS/RTP/SAVPF 111 0 126
+a=rtpmap:111 opus/48000/2
+a=rtpmap:110 telephone-event/48000
+a=rtpmap:126 telephone-event/8000

@@ -1,0 +1,5 @@
+m=video 4000 RTP/SAVP 102
+a=setup:active
+a=mid:2
+a=inactive
+a=label:applicationsharing-video

@@ -1,0 +1,1 @@
+{"registrationId": "room-ep", "sessionInvitationAcceptance": {"acceptedBy": {"id": "8:orgid:r", "endpointId": "room-ep"}, "links": {"receive": "https://t/x/bettertogether/session/s/receive", "end": "https://t/x/end"}}}

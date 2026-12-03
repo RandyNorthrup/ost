@@ -1,0 +1,207 @@
+//! Writes the binary seeds (`fuzz/seeds/<target>/builder-*`) from the
+//! packet builders OST's own unit tests use as fixtures: STUN requests and
+//! responses, RTP with extensions, RTCP reports and TWCC feedback, H.264
+//! packetized as Teams sends it, SRTP made with known keys, generated SDP.
+//! The text seeds come from the unit tests' literals
+//! (`fuzz/seeds_from_tests.py`). Run it after changing a builder:
+//!
+//! `cargo test --manifest-path fuzz/Cargo.toml --test write_seeds -- --ignored`
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::time::Instant;
+
+use teams_cli::calling::{ice, rtcp, rtp, sdp, sdp_compress, send_bwe, srtp, twcc, video};
+
+fn write(target: &str, name: &str, data: &[u8]) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("seeds")
+        .join(target);
+    std::fs::create_dir_all(&dir).expect("seed dir");
+    std::fs::write(dir.join(format!("builder-{name}")), data).expect("write seed");
+}
+
+/// Packets framed as the targets read them: a 16-bit length before each.
+fn framed<'a>(packets: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
+    let mut out = Vec::new();
+    for p in packets {
+        out.extend_from_slice(&(p.len() as u16).to_be_bytes());
+        out.extend_from_slice(p);
+    }
+    out
+}
+
+fn keys(n: u8) -> srtp::SrtpKeyingMaterial {
+    srtp::SrtpKeyingMaterial {
+        master_key: [n; 16],
+        master_salt: [n.wrapping_add(1); 14],
+        tag: 1,
+    }
+}
+
+fn av_offer() -> String {
+    let addr: SocketAddr = "192.168.1.100:20000".parse().unwrap();
+    let candidates = ice::gather_host_candidates(addr);
+    sdp::generate_av_sdp_offer(&sdp::AvSdpParams {
+        local_ip: "192.168.1.100",
+        audio_port: 20000,
+        video_port: 20002,
+        audio_ufrag: "auFr",
+        audio_pwd: "audioPassword123456789==",
+        video_ufrag: "viFr",
+        video_pwd: "videoPassword123456789==",
+        audio_candidates: &candidates,
+        video_candidates: &candidates,
+        video_ssrc_base: 1000,
+        audio_ssrc: 2000,
+    })
+    .sdp
+}
+
+#[test]
+#[ignore = "writes fuzz/seeds; run by hand"]
+fn write_builder_seeds() {
+    // SDP: a generated audio/video offer, plain and compressed.
+    let offer = av_offer();
+    write("sdp_parse", "av-offer", offer.as_bytes());
+    write("sdp_compress", "av-offer", offer.as_bytes());
+    if let Ok(Some(blob)) = sdp_compress::compress_sdp(&offer) {
+        write("sdp_compress", "av-offer-compressed", blob.as_bytes());
+        write("sdp_parse", "av-offer-compressed", blob.as_bytes());
+    }
+
+    // STUN: binding requests (plain and ICE), responses with and without
+    // MESSAGE-INTEGRITY.
+    let txn = [0x42u8; 12];
+    let addr: SocketAddr = "203.0.113.5:3478".parse().unwrap();
+    let addr6: SocketAddr = "[2001:db8::1]:3478".parse().unwrap();
+    let stun: [(&str, Vec<u8>); 5] = [
+        ("binding-request", ice::build_stun_binding_request(&txn)),
+        (
+            "ice-request",
+            ice::build_ice_binding_request(&txn, "ufrag:local", b"remote-ice-password", 1, true, 7),
+        ),
+        ("response", ice::build_binding_response(&txn, addr, None)),
+        (
+            "response-integrity",
+            ice::build_binding_response(&txn, addr, Some(b"remote-ice-password")),
+        ),
+        ("response-v6", ice::build_binding_response(&txn, addr6, None)),
+    ];
+    for (name, p) in &stun {
+        write("stun", name, p);
+    }
+
+    // RTP: plain, with a TWCC extension, with Teams' one-byte extensions.
+    let plain = rtp::encode(0, 1, 160, 0x1234, &[0xff; 160]);
+    let mut twcc_rtp = rtp::encode(96, 2, 3000, 0x1234, &[0; 100]);
+    send_bwe::add_extension(&mut twcc_rtp, 77);
+    let ext = rtp::encode_with_extensions(
+        96,
+        3,
+        6000,
+        0x1234,
+        &[(1, &[0x80][..]), (3, &[1, 2, 3][..])],
+        &[0x65, 0x88],
+    );
+    for (name, p) in [("plain", &plain), ("twcc", &twcc_rtp), ("extensions", &ext)] {
+        write("rtp", name, p);
+    }
+
+    // H.264 packetized as OST sends it (PACSI, single NAL, FU-A).
+    let mut pk = video::VideoPacketizer::new(0x5678);
+    let mut frame = video::generate_black_iframe();
+    frame.push([vec![0x65], vec![0xab; 3000]].concat());
+    let rtp_packets = pk.packetize_frame(&frame);
+    write("rtp", "h264", &rtp_packets[0]);
+    let mut fua = Vec::new();
+    let mut depack = Vec::new();
+    for p in &rtp_packets {
+        let decoded = rtp::decode(p).expect("our RTP decodes");
+        let mut one = vec![u8::from(decoded.marker)];
+        one.extend_from_slice(&decoded.payload);
+        fua.push(one.clone());
+        one[0] |= 4; // a new picture where it starts
+        depack.push(one);
+    }
+    write("h264_fua", "black-iframe", &framed(fua.iter().map(Vec::as_slice)));
+    write(
+        "h264_depacketizer",
+        "black-iframe",
+        &framed(depack.iter().map(Vec::as_slice)),
+    );
+
+    // RTCP: sender and receiver reports, TWCC feedback (after 20 sent).
+    let send = rtcp::RtpSendStats {
+        packets_sent: 10,
+        bytes_sent: 1600,
+        ssrc: 0x1234,
+        last_rtp_timestamp: 1600,
+    };
+    let recv = rtcp::RtpRecvStats {
+        packets_received: 10,
+        highest_seq: 10,
+        ..Default::default()
+    };
+    let sr = rtcp::build_sender_report(&send, &recv, 0x5678, "ost@fuzz");
+    let rr = rtcp::build_receiver_report(0x1234, &recv, 0x5678, "ost@fuzz");
+    let mut rec = twcc::Recorder::new();
+    let start = Instant::now();
+    for (i, seq) in [0u16, 1, 2, 4, 5, 9, 10, 11, 12, 19].into_iter().enumerate() {
+        rec.record(seq, start + std::time::Duration::from_millis(i as u64 * 7));
+    }
+    let fb = rec.feedback(0x1111, 0x2222).expect("feedback");
+    for (name, p) in [("sr", &sr), ("rr", &rr), ("twcc", &fb)] {
+        write("rtcp", name, &[[20u8].as_slice(), p].concat());
+    }
+    write(
+        "rtcp",
+        "compound",
+        &[[20u8].as_slice(), &framed([sr.as_slice(), fb.as_slice()])].concat(),
+    );
+
+    // TWCC recorder: sequence numbers in order, with a gap and a wrap.
+    let mut recs = Vec::new();
+    for (seq, dt, report) in [
+        (65530u16, 0u16, 0u8),
+        (65531, 50, 0),
+        (65533, 50, 1),
+        (65535, 70, 0),
+        (0, 40, 0),
+        (3, 90, 1),
+        (2, 10, 1),
+    ] {
+        recs.extend_from_slice(&seq.to_be_bytes());
+        recs.extend_from_slice(&dt.to_be_bytes());
+        recs.push(report);
+    }
+    write("twcc_recorder", "wrap", &recs);
+
+    // SRTP: packets protected with the targets' keys (mode 0, as received),
+    // and plain packets to protect and open again (mode 1).
+    let mut tx = srtp::SrtpStreams::new(&keys(1), &keys(7)).unwrap();
+    let sealed: Vec<Vec<u8>> = [&plain, &twcc_rtp, &ext, &rtp_packets[1]]
+        .into_iter()
+        .map(|p| tx.protect(p).unwrap())
+        .collect();
+    write("srtp", "srtp-in", &[[0u8].as_slice(), &framed(sealed.iter().map(Vec::as_slice))].concat());
+    let sealed_rtcp: Vec<Vec<u8>> = [&sr, &rr]
+        .into_iter()
+        .map(|p| tx.protect_rtcp(p).unwrap())
+        .collect();
+    write(
+        "srtp",
+        "srtcp-in",
+        &[[2u8].as_slice(), &framed(sealed_rtcp.iter().map(Vec::as_slice))].concat(),
+    );
+    write(
+        "srtp",
+        "rtp-round-trip",
+        &[[1u8].as_slice(), &framed([plain.as_slice(), twcc_rtp.as_slice(), ext.as_slice()])].concat(),
+    );
+    write(
+        "srtp",
+        "rtcp-round-trip",
+        &[[3u8].as_slice(), &framed([sr.as_slice(), rr.as_slice(), fb.as_slice()])].concat(),
+    );
+}

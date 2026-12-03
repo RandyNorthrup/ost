@@ -1,0 +1,89 @@
+# Fuzzing (docs/fuzzing.md): every libFuzzer target in fuzz/ runs for a few
+# minutes each week, spread over four runners, in the same Ubuntu 26.04
+# container as CI. Findings (crashes, hangs, running out of memory) are
+# uploaded as the run's artifacts; the run fails when there are any. Run it
+# by hand for longer runs (seconds per target).
+#
+# Nightly Rust is installed here only, for cargo-fuzz; the project builds
+# with the distribution's Rust everywhere else.
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "23 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: How long each target runs, in seconds
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # A dated nightly, so a run is reproducible and a new nightly can't break
+  # the weekly job unnoticed; move it forward by hand.
+  NIGHTLY: nightly-2026-11-20
+  CARGO_FUZZ: "0.13.2"
+
+jobs:
+  fuzz:
+    name: Fuzz (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    defaults:
+      run:
+        shell: bash
+    env:
+      SECONDS_EACH: ${{ inputs.seconds || '300' }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - name: Check inputs
+        run: |
+          case "$SECONDS_EACH" in ''|*[!0-9]*) echo "seconds must be a number"; exit 1;; esac
+          [ "$SECONDS_EACH" -le 14400 ] || { echo "at most 14400 seconds"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies and nightly Rust
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install "$NIGHTLY" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+          shared-key: fuzz
+          cache-bin: "true"
+      - name: Install cargo-fuzz
+        run: |
+          command -v cargo-fuzz >/dev/null && cargo-fuzz --version | grep -q "$CARGO_FUZZ" ||
+            cargo "+$NIGHTLY" install cargo-fuzz --locked --version "$CARGO_FUZZ"
+      # Each target starts with its seeds and regression inputs, so a fixed
+      # finding that comes back fails here too.
+      - name: Fuzz
+        run: FUZZ_TOOLCHAIN="$NIGHTLY" sh fuzz/run.sh "$SECONDS_EACH" "$SHARD" 4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: fuzz-findings-shard-${{ matrix.shard }}
+          path: |
+            fuzz/artifacts/
+            fuzz/logs/
+          retention-days: 30
+          if-no-files-found: ignore

@@ -1,0 +1,3 @@
+{{"callInvitation":{{"callModalities":{modalities},"links":{{"acceptance":"https://cc/accept","end":"https://cc/end"}}}},
+               "participants":{{"from":{{"id":"8:orgid:abc","displayName":"{name}"}}}},
+               "debugContent":{{"callId":"call-1"}}}}

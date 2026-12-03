@@ -1,0 +1,1 @@
+{"action": {"type": "Action.Execute", "verb": "fetchAuthorVoteCard", "data": {"FormId": "F", "QuestionId": null}, "title": "Refresh"}, "trigger": "automatic"}

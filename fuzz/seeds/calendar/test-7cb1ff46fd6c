@@ -1,0 +1,1 @@
+{"objectId": "AQMk1", "bodyContent": "<p>Join</p>", "isReminderSet": true, "reminderMinutesBeforeStart": 15, "isResponseRequested": true, "teamsVtcConferenceId": "933", "attendees": [{"type": "Organizer", "name": "OST Personal 1", "mri": "8:live:.cid.1"}, {"type": "Required", "name": "OST Personal 2", "address": "p2@outlook.com", "response": "Accepted"}]}

@@ -1,0 +1,4 @@
+<p>before</p><p itemtype="http://schema.skype.com/CodeBlockEditor" id="codeBlockEditor-1">&nbsp;</p><pre class="language-rust" itemid="codeBlockEditor-1"><code>fn main() {
+    let s = &quot;a &lt;b&gt; &amp;amp;&quot;;
+
+}</code></pre><p>after</p>

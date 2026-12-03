@@ -1,0 +1,1 @@
+{"id": "1", "messagetype": "RichText/Html", "content": "<p>hello</p>", "from": "https://x/v1/users/ME/contacts/8:orgid:me", "imdisplayname": "", "originalarrivaltime": "2026-11-05T03:55:00Z", "properties": {"emotions": [{"key": "like", "users": [{"mri": "8:orgid:them"}, {"mri": "8:orgid:me"}]}], "edittime": "1793858969344"}}

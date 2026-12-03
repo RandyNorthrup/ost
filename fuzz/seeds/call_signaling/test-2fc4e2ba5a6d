@@ -1,0 +1,1 @@
+{"muteUnmuteResponse": {"8:orgid:A": [{"participantId": "1", "reason": "success", "serverMuteVersion": 2}], "8:orgid:b": [{"participantId": "2", "reason": "success", "serverMuteVersion": 2}, {"participantId": "3", "reason": "notSupported", "serverMuteVersion": 0}], "8:orgid:c": []}}

@@ -1,0 +1,4 @@
+{"callNotification":{"from":{"id":"8:orgid:abc","displayName":"Grace Hopper"},
+            "to":{"participantId":"p-1"},"links":{"attach":"https://cc/attach","reject":"https://cc/reject"}},
+            "conversationInvitation":{"conversationController":"https://conv/1"},
+            "debugContent":{"callId":"call-2"}}

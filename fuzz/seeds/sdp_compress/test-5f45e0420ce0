@@ -1,0 +1,11 @@
+v=0
+m=audio 1 RTP/SAVP 0
+a=setup:actpass
+a=mid:0
+a=sendonly
+m=video 1 RTP/SAVP 107
+a=mid:1
+a=inactive
+m=video 1 RTP/SAVP 107
+a=mid:2
+a=sendrecv

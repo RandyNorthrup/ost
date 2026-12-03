@@ -1,0 +1,1 @@
+{"subject": "Follow", "isAllDay": false, "showAs": "busy", "type": "occurrence", "seriesMasterId": "M", "start": {"dateTime": "2026-12-08T05:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": "2026-12-08T05:30:00.0000000", "timeZone": "UTC"}, "location": {"displayName": ""}, "attendees": [{"type": "required", "emailAddress": {"address": "b@x.com", "name": "B"}}]}

@@ -1,0 +1,543 @@
+//! The bodies of OST's fuzz targets (docs/fuzzing.md). Each `fuzz_targets/`
+//! binary hands libFuzzer's input to one function here, and
+//! `tests/replay.rs` runs the committed seeds and regression inputs through
+//! the same functions on stable Rust.
+//!
+//! Every target feeds input the way it arrives from the network or from
+//! other people: a datagram, a Trouter frame, a message's HTML, a link, a
+//! service's JSON reply. A panic, a hang or unbounded memory is a finding;
+//! some targets also assert properties (SRTP round trips, tampered packets
+//! failing authentication).
+
+use std::borrow::Cow;
+use std::io::Write;
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use serde_json::{Value, json};
+use teams_cli::api;
+use teams_cli::calling;
+
+// The desktop's link handling has no Qt in it: compile it in from
+// desktop/src as it is (teams_link uses crate::link_gate).
+#[allow(dead_code, unexpected_cfgs, clippy::all)]
+#[path = "../../desktop/src/link_gate.rs"]
+mod link_gate;
+#[allow(dead_code, unexpected_cfgs, clippy::all)]
+#[path = "../../desktop/src/teams_link.rs"]
+mod teams_link;
+
+/// The input as text (what isn't UTF-8 becomes U+FFFD, as a lossy
+/// decoder of a network reply would leave it).
+fn text(data: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(data)
+}
+
+/// The input as several packets: each a big-endian 16-bit length, then
+/// that many bytes (the last one takes what is left).
+fn packets(mut data: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    while data.len() >= 2 && out.len() < 256 {
+        let n = usize::from(u16::from_be_bytes([data[0], data[1]]));
+        let rest = &data[2..];
+        let n = n.min(rest.len());
+        out.push(&rest[..n]);
+        data = &rest[n..];
+    }
+    out
+}
+
+fn b64(data: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    e.write_all(data).expect("gzip into memory");
+    e.finish().expect("gzip into memory")
+}
+
+// ---------------------------------------------------------------------------
+// Calling: SDP, SRTP, STUN/TURN, RTP/RTCP/TWCC, H.264
+// ---------------------------------------------------------------------------
+
+/// SDP blobs as call invitations carry them: plain, or base64 of raw
+/// DEFLATE with or without Teams' preset dictionary. Our own compressed
+/// SDP must decompress to what went in.
+pub fn sdp_compress(data: &[u8]) {
+    use calling::sdp_compress::{compress_sdp, decompress_sdp};
+    let s = text(data);
+    let _ = decompress_sdp(&s);
+    // Arbitrary bytes as the deflate stream itself.
+    let _ = decompress_sdp(&b64(data));
+    // Round trip: long enough to be compressed, starting as SDP does.
+    let mut sdp = format!("v=0\r\n{s}");
+    while sdp.len() < 1201 {
+        sdp.push_str("a=x\r\n");
+    }
+    if let Ok(Some(blob)) = compress_sdp(&sdp) {
+        let back = decompress_sdp(&blob).expect("our compressed SDP decompresses");
+        assert_eq!(back, sdp, "SDP compression round trip");
+    }
+}
+
+/// SDP offers and answers (calls, meetings, WebRTC peers) and the lines
+/// read from them on their own.
+pub fn sdp_parse(data: &[u8]) {
+    use calling::{ice, much, sdp, srtp, twcc, webrtc_audio};
+    let s = text(data);
+    let _ = sdp::parse_sdp_offer(&s);
+    let candidates = ice::parse_candidates_from_sdp(&s);
+    let _ = ice::select_remote_candidate(&candidates);
+    for kind in ["audio", "video", "applicationsharing-video"] {
+        let _ = ice::parse_candidates_from_sdp_section(&s, kind);
+    }
+    let _ = webrtc_audio::WebRtcOffer::parse(&s);
+    let _ = twcc::offered_extension_id(&s);
+    let _ = much::payload_type(&s);
+    for line in s.lines().take(64) {
+        let _ = ice::parse_candidate(line.strip_prefix("a=candidate:").unwrap_or(line));
+        let _ = srtp::parse_crypto_line(line);
+        #[cfg(feature = "video")]
+        let _ = calling::webrtc_video::parse_layer(line);
+    }
+}
+
+fn srtp_keys(n: u8) -> calling::srtp::SrtpKeyingMaterial {
+    calling::srtp::SrtpKeyingMaterial {
+        master_key: [n; 16],
+        master_salt: [n.wrapping_add(1); 14],
+        tag: 1,
+    }
+}
+
+/// SRTP and SRTCP from the peer. The first byte picks the mode:
+/// - bit 0 clear: the rest is packets from the network, unprotected as
+///   they come (bit 1: as SRTCP);
+/// - bit 0 set: the rest is plain packets we protect, then unprotect on
+///   the other side; what unprotects must be what was sent, and a copy
+///   with one byte changed must fail authentication.
+pub fn srtp(data: &[u8]) {
+    use calling::srtp::{SrtpStreams, create_context, unprotect, unprotect_rtcp};
+    let Some((&mode, rest)) = data.split_first() else {
+        return;
+    };
+    let (a, b) = (srtp_keys(1), srtp_keys(7));
+    let mut rx = SrtpStreams::new(&b, &a).expect("keys");
+    let rtcp = mode & 2 != 0;
+    if mode & 1 == 0 {
+        let mut ctx = create_context(&b, &a).expect("keys");
+        for p in packets(rest) {
+            if rtcp {
+                let _ = rx.unprotect_rtcp(p);
+                let _ = unprotect_rtcp(&mut ctx, p);
+            } else {
+                let _ = rx.unprotect(p);
+                let _ = unprotect(&mut ctx, p);
+            }
+        }
+        return;
+    }
+    let mut tx = SrtpStreams::new(&a, &b).expect("keys");
+    for (i, p) in packets(rest).into_iter().enumerate() {
+        let sealed = if rtcp {
+            tx.protect_rtcp(p)
+        } else {
+            tx.protect(p)
+        };
+        let Ok(sealed) = sealed else {
+            continue;
+        };
+        // One byte changed (header, payload or tag): must not authenticate.
+        let mut bad = sealed.clone();
+        let at = (usize::from(mode >> 2) * 31 + i * 7) % bad.len();
+        bad[at] ^= 0x01 << (i % 8);
+        let forged = if rtcp {
+            rx.unprotect_rtcp(&bad)
+        } else {
+            rx.unprotect(&bad)
+        };
+        assert!(forged.is_err(), "a changed SRTP packet authenticated");
+        let opened = if rtcp {
+            rx.unprotect_rtcp(&sealed)
+        } else {
+            rx.unprotect(&sealed)
+        };
+        if let Ok(plain) = opened {
+            assert_eq!(plain, p, "SRTP round trip");
+        }
+    }
+}
+
+/// STUN and TURN messages on the media socket.
+pub fn stun(data: &[u8]) {
+    use calling::ice;
+    let _ = ice::is_stun_message(data);
+    let _ = ice::is_stun_request(data);
+    let _ = ice::is_stun_response(data);
+    let _ = ice::username(data);
+    let _ = ice::check_is_from(data, "ufrag");
+    let _ = ice::get_transaction_id(data);
+    let _ = ice::parse_binding_response(data);
+    let _ = ice::verify_message_integrity(data, b"remote-ice-password");
+    calling::turn::fuzzing::turn_message(data);
+}
+
+/// RTP from the peer: the header, its extensions, Teams' H.264 metadata,
+/// the TWCC sequence number and x-much2 (multiplexed audio) payloads.
+pub fn rtp(data: &[u8]) {
+    use calling::{much, rtcp, rtp, twcc};
+    let _ = rtcp::is_rtcp_packet(data);
+    let _ = rtp::full_header_len(data);
+    let _ = rtp::extension_elements(data);
+    let _ = rtp::h264_metadata(data);
+    let _ = twcc::sequence_number(data);
+    if let Ok(p) = rtp::decode(data) {
+        let _ = much::parse(&p.payload);
+    }
+    let _ = much::parse(data);
+}
+
+/// RTCP from the peer (compound packets, transport-wide congestion control
+/// feedback) and the send-side estimator reading it. The first byte is how
+/// many packets we sent before it arrived.
+pub fn rtcp(data: &[u8]) {
+    use calling::{rtcp, rtp, send_bwe};
+    let Some((&sent, rest)) = data.split_first() else {
+        return;
+    };
+    let _ = rtcp::parse_rtcp(rest);
+    let _ = send_bwe::feedback_packets(rest);
+    let _ = send_bwe::feedback_counts(rest);
+    let mut side = send_bwe::SendSide::new();
+    let start = Instant::now();
+    for seq in 0..u16::from(sent) {
+        let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);
+        side.stamp(&mut p, start + Duration::from_millis(u64::from(seq) * 5));
+    }
+    let at = start + Duration::from_millis(u64::from(sent) * 5 + 50);
+    for (i, p) in packets(rest).into_iter().enumerate() {
+        let _ = side.on_rtcp(p, at + Duration::from_millis(i as u64 * 20));
+    }
+}
+
+/// Transport-wide sequence numbers from the peer, recorded and reported
+/// back as TWCC feedback. Five bytes per packet: the sequence number, its
+/// arrival in 0.1 ms after the one before, and whether a report goes out
+/// after it (bit 0).
+pub fn twcc_recorder(data: &[u8]) {
+    use calling::{send_bwe, twcc};
+    let mut rec = twcc::Recorder::new();
+    let mut at = Instant::now();
+    for c in data.chunks_exact(5).take(4096) {
+        let seq = u16::from_be_bytes([c[0], c[1]]);
+        at += Duration::from_micros(u64::from(u16::from_be_bytes([c[2], c[3]])) * 100);
+        rec.record(seq, at);
+        if c[4] & 1 != 0
+            && let Some(fb) = rec.feedback(0x1111, 0x2222)
+        {
+            let _ = send_bwe::feedback_packets(&fb);
+        }
+    }
+    if let Some(fb) = rec.feedback(0x1111, 0x2222) {
+        let _ = send_bwe::feedback_packets(&fb);
+    }
+}
+
+/// H.264 RTP payloads (single NAL, FU-A fragments) reassembled by the
+/// calling stack's depacketizer. Each packet's first byte is its marker
+/// bit (bit 0); the rest is the payload.
+pub fn h264_fua(data: &[u8]) {
+    let mut d = calling::video::VideoDepacketizer::new();
+    for p in packets(data) {
+        if let Some((&flags, payload)) = p.split_first() {
+            let _ = d.depacketize(payload, flags & 1 != 0);
+        }
+    }
+}
+
+/// H.264 RTP payloads (single NAL, STAP-A, FU-A) reassembled into access
+/// units by the desktop's video receiver. Each packet's first byte: bit 0
+/// the marker, bit 1 skip a sequence number (a loss), bit 2 a new
+/// timestamp.
+#[cfg(feature = "video")]
+pub fn h264_depacketizer(data: &[u8]) {
+    use calling::webrtc_video::{Depacketizer, VideoPacket};
+    let mut d = Depacketizer::default();
+    let (mut seq, mut timestamp) = (0u16, 0u32);
+    for p in packets(data) {
+        let Some((&flags, payload)) = p.split_first() else {
+            continue;
+        };
+        seq = seq.wrapping_add(if flags & 2 != 0 { 2 } else { 1 });
+        if flags & 4 != 0 {
+            timestamp = timestamp.wrapping_add(3000);
+        }
+        let _ = d.push(&VideoPacket {
+            payload: payload.to_vec(),
+            marker: flags & 1 != 0,
+            seq,
+            timestamp,
+        });
+    }
+}
+
+/// Call signalling JSON (invitations, callbacks, re-offers, transfers,
+/// parks) as Trouter delivers it.
+pub fn call_signaling(data: &[u8]) {
+    use calling::incoming;
+    let s = text(data);
+    let _ = calling::parse_call_notification(&s);
+    let _ = incoming::IncomingCall::parse(&s);
+    let _ = incoming::reoffer_reply(&s);
+    let _ = incoming::park_pickup_code(&s);
+    let _ = incoming::end_sender(&s);
+    let _ = incoming::replacement_invitation(&s);
+    let _ = incoming::transfer_request(&s);
+    let _ = incoming::transfer_outcome(&s);
+}
+
+// ---------------------------------------------------------------------------
+// Trouter
+// ---------------------------------------------------------------------------
+
+/// Trouter `3:::` data frame payloads: the body found in the frame
+/// (`data_frame_body`, plain or base64 + gzip), chat events in it
+/// (`chat_event_json`, with `cp`/`gp` wrappers) and call payloads. The
+/// input also goes in as the gzip and base64 layers themselves.
+pub fn trouter_frame(data: &[u8]) {
+    use teams_cli::trouter;
+    let s = text(data);
+    let _ = trouter::data_frame_event(&s);
+    let _ = trouter::data_frame_call(&s);
+    let _ = trouter::unwrap_call_payload(&s);
+    // Arbitrary bytes where the gzip stream goes, and arbitrary text inside
+    // a valid one.
+    for body in [b64(data), b64(&gzip(data))] {
+        let frame = json!({
+            "id": 1,
+            "method": "POST",
+            "url": "https://trouter.example/v4/f/x/messaging",
+            "headers": { "X-Microsoft-Skype-Content-Encoding": "gzip" },
+            "body": body,
+        })
+        .to_string();
+        let _ = trouter::data_frame_event(&frame);
+        let _ = trouter::data_frame_call(&frame);
+        let wrapped = json!({ "evt": 1, "cp": body }).to_string();
+        let _ = trouter::unwrap_call_payload(&wrapped);
+        let frame = json!({ "url": "https://x/", "body": wrapped }).to_string();
+        let _ = trouter::data_frame_event(&frame);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Messages, cards, links
+// ---------------------------------------------------------------------------
+
+/// Message HTML from other people: the sanitizer (`sanitize_core` through
+/// every entry point, with and without picture markers), `strip_html`, a
+/// meeting's body (`body_for_display`), link previews and reader text.
+pub fn html_sanitizer(data: &[u8]) {
+    use api::{messages, reader_text, url_preview};
+    use calling::meeting_info;
+    let s = text(data);
+    let _ = messages::sanitize_html(&s);
+    let _ = messages::sanitize_html_marking(&s, &["0".to_string(), "1".to_string()]);
+    let _ = messages::sanitize_note_html(&s);
+    let _ = messages::swift_payload(&s);
+    let _ = api::strip_html(&s);
+    let _ = meeting_info::body_for_display(&s);
+    let _ = meeting_info::text_content(&s);
+    let _ = meeting_info::copy_join_info(&s, "https://teams.microsoft.com/l/meetup-join/x");
+    let _ = url_preview::first_link(&s);
+    let _ = url_preview::unescape(&s);
+    let _ = url_preview::from_message(None, &s);
+    for kind in ["RichText/Html", "RichText/Media_Card"] {
+        let _ = reader_text::reader_html(&s, kind, &[]);
+    }
+    // As a whole message from someone else (pictures marked, mentions).
+    let m = json!({
+        "id": "1",
+        "messagetype": "RichText/Html",
+        "content": s,
+        "from": "https://x/contacts/8:orgid:other",
+        "imdisplayname": "Other",
+        "originalarrivaltime": "2026-01-01T00:00:00.000Z",
+        "properties": { "mentions": "[{\"itemid\":\"0\",\"mri\":\"8:orgid:me\"}]" },
+    });
+    let _ = messages::message_view(&m, "8:orgid:me", "Me");
+}
+
+/// A chat service message as JSON (what `message_view` reads: content,
+/// properties, cards, files, mentions, emotions).
+pub fn chat_message(data: &[u8]) {
+    let Ok(v) = serde_json::from_slice::<Value>(data) else {
+        return;
+    };
+    let _ = api::messages::message_view(&v, "8:orgid:me", "Me");
+    let _ = api::messages::message_view(&v, "", "");
+}
+
+/// Adaptive Cards and other cards from bots and apps: a message's cards
+/// (SWIFT and `properties.cards`), their reader text, a bot's invoke reply
+/// and the values an action sends back.
+pub fn adaptive_card(data: &[u8]) {
+    use api::{bot_invoke, messages, reader_text, url_preview};
+    let Ok(v) = serde_json::from_slice::<Value>(data) else {
+        return;
+    };
+    let _ = messages::swift_cards(&v);
+    let _ = messages::property_cards(Some(&v));
+    let _ = messages::on_behalf_of_name(Some(&v));
+    for kind in [
+        "application/vnd.microsoft.card.adaptive",
+        "application/vnd.microsoft.teams.card.o365connector",
+        "application/vnd.microsoft.card.hero",
+        "application/vnd.microsoft.card.thumbnail",
+        "application/vnd.microsoft.card.signin",
+    ] {
+        let _ = reader_text::card_text(kind, &v);
+        let cards = [(kind.to_string(), v.clone())];
+        let _ = reader_text::reader_html(
+            r#"<span itemid="1"><span></span></span>"#,
+            "RichText/Html",
+            &cards,
+        );
+    }
+    let _ = bot_invoke::outcome(&v);
+    let inputs = v.get("inputs").cloned().unwrap_or(Value::Null);
+    let action = v.get("action").unwrap_or(&v);
+    let _ = bot_invoke::submit_value(action, &inputs);
+    let _ = bot_invoke::execute_value(action, &inputs, false);
+    let _ = bot_invoke::message_back(action, &inputs);
+    let _ = bot_invoke::is_invoke_submit(&v);
+    let _ = url_preview::from_message(Some(&v), "");
+}
+
+/// Every percent-decoding helper, through the function that reads
+/// addresses from the network with it (SharePoint and OneDrive URLs,
+/// SWIFT card payloads, meeting links, Teams links, `file://` links).
+pub fn percent_decode(data: &[u8]) {
+    use api::{cloud_attach, copy_jobs, knowledge_agent, messages, personal_files, quick_access};
+    let s = text(data);
+    let s = s.as_ref();
+    let _ = cloud_attach::site_and_path(s);
+    let _ = cloud_attach::site_and_path(&format!("https://x-my.sharepoint.com/{s}"));
+    let _ = copy_jobs::folder_url(s);
+    for encode in [false, true] {
+        let item = json!({
+            "name": "f",
+            "sharepointIds": { "siteUrl": "https://x.sharepoint.com/sites/a" },
+            "parentReference": { "path": format!("/drive/root:{s}") },
+        });
+        let _ = personal_files::object_url(&item, encode);
+    }
+    let drive = json!({ "webUrl": format!("https://x.sharepoint.com/{s}") });
+    let _ = knowledge_agent::Scope::from_graph(&drive, &json!({}));
+    let pinned = json!({ "d": { "GetItemsBy": { "results": [
+        { "listUrl": s, "listId": "1", "siteUrl": "https://x.sharepoint.com", "title": "t" }
+    ] } } });
+    let _ = quick_access::parse(&pinned, &json!({}));
+    let _ = messages::swift_payload(&format!(r#"<URIObject type="SWIFT.1">{s}</URIObject>"#));
+    for base in [
+        "https://teams.microsoft.com/l/meetup-join/",
+        "https://teams.microsoft.com/meet/",
+    ] {
+        let _ = calling::outgoing::MeetingLink::parse_join(&format!("{base}{s}"));
+    }
+    let _ = calling::outgoing::MeetingLink::parse_join(s);
+    let _ = teams_link::parse(&format!("msteams:/l/chat/0/0?users={s}"));
+    let _ = link_gate::local_path(&format!("file://{s}"), &[]);
+}
+
+/// Teams links (deep links from messages, the command line and the
+/// desktop's URL handler) and the link gate deciding what OST opens.
+pub fn teams_link(data: &[u8]) {
+    let s = text(data);
+    let s = s.as_ref();
+    if let Some(link) = teams_link::parse(s) {
+        let _ = link.to_json();
+    }
+    let _ = teams_link::looks_like_link(s);
+    let _ = link_gate::scheme(s);
+    let _ = link_gate::classify(s);
+    let href = link_gate::link_href(s);
+    assert!(
+        !href.contains(['"', '<', '>', '\'']),
+        "link_href left a quote or angle bracket: {href:?}"
+    );
+    let _ = link_gate::refusal_note(s);
+    let _ = link_gate::schemes_in(s);
+    let _ = link_gate::xdg_download_dir(s, std::path::Path::new("/home/u"));
+    for base in [
+        "https://teams.microsoft.com/l/",
+        "msteams:/l/",
+        "https://teams.live.com/l/",
+    ] {
+        if let Some(link) = teams_link::parse(&format!("{base}{s}")) {
+            let _ = link.to_json();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Calendar, redaction
+// ---------------------------------------------------------------------------
+
+/// Calendar replies (the middle tier's events, Outlook's OWS/EWS schedule
+/// and groups, Graph events, meeting links) and the ids read from them.
+pub fn calendar(data: &[u8]) {
+    use api::calendar::fuzzing;
+    fuzzing::parse_ids(&text(data));
+    if let Ok(v) = serde_json::from_slice::<Value>(data) {
+        fuzzing::parse_replies(&v);
+        // The same items where each reply keeps its list.
+        for key in ["value", "Body", "threads", "events", "Items"] {
+            let mut wrapped = serde_json::Map::new();
+            wrapped.insert(key.to_string(), v.clone());
+            fuzzing::parse_replies(&Value::Object(wrapped));
+        }
+    }
+}
+
+/// Log redaction, on whatever reaches a log line (service replies, URLs,
+/// headers): it must never panic.
+pub fn redact(data: &[u8]) {
+    use teams_cli::redact::{Level, redact};
+    let s = text(data);
+    let _ = redact(&s, Level::Secrets);
+    let _ = redact(&s, Level::Personal);
+}
+
+/// A target's name and body.
+pub type Target = (&'static str, fn(&[u8]));
+
+/// Every target by name, as `fuzz_targets/` names them (the replay test
+/// runs each one's seeds and regression inputs).
+pub fn targets() -> Vec<Target> {
+    let mut all = TARGETS.to_vec();
+    #[cfg(feature = "video")]
+    all.push(("h264_depacketizer", h264_depacketizer));
+    all
+}
+
+const TARGETS: &[Target] = &[
+    ("sdp_compress", sdp_compress),
+    ("sdp_parse", sdp_parse),
+    ("srtp", srtp),
+    ("stun", stun),
+    ("rtp", rtp),
+    ("rtcp", rtcp),
+    ("twcc_recorder", twcc_recorder),
+    ("h264_fua", h264_fua),
+    ("call_signaling", call_signaling),
+    ("trouter_frame", trouter_frame),
+    ("html_sanitizer", html_sanitizer),
+    ("chat_message", chat_message),
+    ("adaptive_card", adaptive_card),
+    ("percent_decode", percent_decode),
+    ("teams_link", teams_link),
+    ("calendar", calendar),
+    ("redact", redact),
+];

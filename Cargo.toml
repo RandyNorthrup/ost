@@ -115,6 +115,9 @@ screencast = ["video", "pipewire"]
 # Protocol research aids that dump traffic or redirect calls (crate::dev_env).
 # Off in every release build; the desktop's test-harness feature turns it on.
 dev-hooks = []
+# Hooks into private parsers for the fuzz targets in fuzz/ (docs/fuzzing.md).
+# Adds `fuzzing` modules only; nothing else changes. Never in a release.
+fuzzing = []
 
 # openh264's YUV to RGB conversion runs per pixel; keep it fast in debug
 # builds too.
