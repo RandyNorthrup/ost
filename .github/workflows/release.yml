@@ -469,11 +469,14 @@ jobs:
         run: |
           case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::$TAG isn't a release tag"; exit 1 ;; esac
           v=${TAG#v}
+          # The .debs' version as published: a pre-release's "-" is "~"
+          # (build-deb.sh), which GitHub shows as ".".
+          dv=$(printf %s "$v" | tr - .)
           mkdir rel
           gh release download "$TAG" -D rel -p "OST-$v-x86_64.AppImage" -p SHA256SUMS \
-            -p "ost-desktop_$v-1.ubuntu26.04_amd64.deb" -p "teams-cli_$v-1.ubuntu26.04_amd64.deb"
+            -p "ost-desktop_$dv-1.ubuntu26.04_amd64.deb" -p "teams-cli_$dv-1.ubuntu26.04_amd64.deb"
           cd rel
-          for f in OST-"$v"-x86_64.AppImage ost-desktop_"$v"-1.ubuntu26.04_amd64.deb teams-cli_"$v"-1.ubuntu26.04_amd64.deb; do
+          for f in OST-"$v"-x86_64.AppImage ost-desktop_"$dv"-1.ubuntu26.04_amd64.deb teams-cli_"$dv"-1.ubuntu26.04_amd64.deb; do
             grep " $f\$" SHA256SUMS | sha256sum -c - || { echo "::error::$f doesn't match the release's SHA256SUMS"; exit 1; }
           done
           echo "version=$v" >> "$GITHUB_OUTPUT"
@@ -581,7 +584,8 @@ jobs:
           # Its released .debs with their dependencies (the Qt modules and
           # plugins the AppImage bundles), as test-deb-install.sh did.
           snapshot "$DEBS_AT"
-          apt-get install -y -q "$PWD/rel/ost-desktop_$V-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$V-1.ubuntu26.04_amd64.deb"
+          dv=$(printf %s "$V" | tr - .)
+          apt-get install -y -q "$PWD/rel/ost-desktop_$dv-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$dv-1.ubuntu26.04_amd64.deb"
           sh ost/desktop/packaging/bundled-libraries.sh rel/squashfs-root "$V" BUNDLED-LIBRARIES.md
           # Every bundled package is at the version the release run's log
           # shows it installing, or, if the run didn't install it, at the
