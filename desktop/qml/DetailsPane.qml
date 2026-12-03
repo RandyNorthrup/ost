@@ -144,6 +144,7 @@ Rectangle {
                     width: 320; height: 180
                     source: root.info ? root.info.thumbnail : ""
                     fillMode: Image.PreserveAspectCrop
+                    sourceSize: Qt.size(640, 360)
                     asynchronous: true
                 }
             }

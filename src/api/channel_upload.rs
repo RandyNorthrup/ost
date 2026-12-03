@@ -154,32 +154,52 @@ fn folder_missing(status: u16, v: &Value) -> bool {
         || code.contains("FileNotFoundException")
 }
 
-/// One call of the upload: POST (or DELETE) with the site's token,
-/// answering the status and the JSON reply.
-async fn call(
-    method: reqwest::Method,
-    url: &str,
-    body: Vec<u8>,
-    extra: &[(&str, &str)],
-) -> Result<(u16, Value)> {
-    let host = crate::auth::token_hosts::ensure_sharepoint(url)?;
-    let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
-    let mut req = crate::auth::token_hosts::transfer_client()
-        .request(method, url)
-        .bearer_auth(token)
-        .header("accept", "application/json")
-        .header("scenario", "ShareUploadFile")
-        .header("scenariotype", "AUO");
-    if !body.is_empty() {
-        req = req.header("content-type", "application/octet-stream");
+/// One upload's connection to the site: one HTTP client and one token for
+/// all its calls (TASK-0470: each 5 MiB chunk minted a token and built a
+/// client of its own).
+struct Session {
+    http: reqwest::Client,
+    token: String,
+}
+
+impl Session {
+    async fn open(target: &Target) -> Result<Self> {
+        // Only a SharePoint site gets its token (#193).
+        let host = crate::auth::token_hosts::ensure_sharepoint(&target.site_url)?;
+        Ok(Self {
+            http: crate::auth::token_hosts::transfer_client(),
+            token: crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?,
+        })
     }
-    for (k, v) in extra {
-        req = req.header(*k, *v);
+
+    /// One call of the upload: POST (or DELETE), answering the status and
+    /// the JSON reply.
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        body: Vec<u8>,
+        extra: &[(&str, &str)],
+    ) -> Result<(u16, Value)> {
+        crate::auth::token_hosts::ensure_sharepoint(url)?;
+        let mut req = self
+            .http
+            .request(method, url)
+            .bearer_auth(&self.token)
+            .header("accept", "application/json")
+            .header("scenario", "ShareUploadFile")
+            .header("scenariotype", "AUO");
+        if !body.is_empty() {
+            req = req.header("content-type", "application/octet-stream");
+        }
+        for (k, v) in extra {
+            req = req.header(*k, *v);
+        }
+        let resp = req.body(body).send().await.context("SharePoint upload")?;
+        let status = resp.status().as_u16();
+        let v = resp.json::<Value>().await.unwrap_or_default();
+        Ok((status, v))
     }
-    let resp = req.body(body).send().await.context("SharePoint upload")?;
-    let status = resp.status().as_u16();
-    let v = resp.json::<Value>().await.unwrap_or_default();
-    Ok((status, v))
 }
 
 fn ok_or_bail(status: u16, v: Value, what: &str) -> Result<Value> {
@@ -220,25 +240,28 @@ fn uploaded(v: &Value) -> Option<Uploaded> {
 
 /// Make the file's stub, under a free name ("{name} 1.{ext}"… when it is
 /// taken), making the folder first when it isn't there.
-async fn stub(target: &Target, name: &str) -> Result<Uploaded> {
+async fn stub(session: &Session, target: &Target, name: &str) -> Result<Uploaded> {
     let mut made_folder = false;
     let mut n = 0;
     loop {
         let try_name = numbered_name(name, n);
-        let (status, v) = call(
-            reqwest::Method::POST,
-            &target.add_stub(&try_name),
-            Vec::new(),
-            &[("prefer", "manualRedirect")],
-        )
-        .await?;
+        let (status, v) = session
+            .call(
+                reqwest::Method::POST,
+                &target.add_stub(&try_name),
+                Vec::new(),
+                &[("prefer", "manualRedirect")],
+            )
+            .await?;
         if name_taken(status, &v) && n < NAME_TRIES {
             n += 1;
             continue;
         }
         if folder_missing(status, &v) && !made_folder {
             made_folder = true;
-            let (s, r) = call(reqwest::Method::POST, &target.add_folder(), Vec::new(), &[]).await?;
+            let (s, r) = session
+                .call(reqwest::Method::POST, &target.add_folder(), Vec::new(), &[])
+                .await?;
             ok_or_bail(s, r, "Making the channel's folder")?;
             continue;
         }
@@ -248,39 +271,47 @@ async fn stub(target: &Target, name: &str) -> Result<Uploaded> {
 }
 
 /// Send the bytes into the stub and close it.
-async fn fill(target: &Target, file: &Uploaded, bytes: &[u8]) -> Result<Uploaded> {
+async fn fill(
+    session: &Session,
+    target: &Target,
+    file: &Uploaded,
+    bytes: &[u8],
+) -> Result<Uploaded> {
     let upload = uuid::Uuid::new_v4().to_string();
     let id = &file.unique_id;
     let total = bytes.len();
     let first = &bytes[..CHUNK.min(total)];
-    let (s, v) = call(
-        reqwest::Method::POST,
-        &target.step(id, &file.name, "StartUpload", &upload, None),
-        first.to_vec(),
-        &[],
-    )
-    .await?;
+    let (s, v) = session
+        .call(
+            reqwest::Method::POST,
+            &target.step(id, &file.name, "StartUpload", &upload, None),
+            first.to_vec(),
+            &[],
+        )
+        .await?;
     ok_or_bail(s, v, "Uploading")?;
     let mut offset = first.len();
     while offset < total {
         let end = (offset + CHUNK).min(total);
-        let (s, v) = call(
-            reqwest::Method::POST,
-            &target.step(id, &file.name, "ContinueUpload", &upload, Some(offset)),
-            bytes[offset..end].to_vec(),
-            &[],
-        )
-        .await?;
+        let (s, v) = session
+            .call(
+                reqwest::Method::POST,
+                &target.step(id, &file.name, "ContinueUpload", &upload, Some(offset)),
+                bytes[offset..end].to_vec(),
+                &[],
+            )
+            .await?;
         ok_or_bail(s, v, "Uploading")?;
         offset = end;
     }
-    let (s, v) = call(
-        reqwest::Method::POST,
-        &target.step(id, &file.name, "FinishUpload", &upload, Some(total)),
-        Vec::new(),
-        &[],
-    )
-    .await?;
+    let (s, v) = session
+        .call(
+            reqwest::Method::POST,
+            &target.step(id, &file.name, "FinishUpload", &upload, Some(total)),
+            Vec::new(),
+            &[],
+        )
+        .await?;
     let v = ok_or_bail(s, v, "Finishing the upload")?;
     Ok(uploaded(&v).unwrap_or_else(|| file.clone()))
 }
@@ -288,21 +319,23 @@ async fn fill(target: &Target, file: &Uploaded, bytes: &[u8]) -> Result<Uploaded
 /// Upload `bytes` as `name` into the channel's folder.
 pub async fn upload(target: &Target, name: &str, bytes: &[u8]) -> Result<Uploaded> {
     let started = std::time::Instant::now();
-    let file = stub(target, name).await?;
-    match fill(target, &file, bytes).await {
+    let session = Session::open(target).await?;
+    let file = stub(&session, target, name).await?;
+    match fill(&session, target, &file, bytes).await {
         Ok(f) => {
             super::drive_speed::timing("channel_upload", started, bytes.len().div_ceil(CHUNK));
             Ok(f)
         }
         Err(e) => {
             // As Teams' cancel: the half-made file goes.
-            let _ = call(
-                reqwest::Method::DELETE,
-                &target.file(&file.unique_id),
-                Vec::new(),
-                &[("if-match", "*")],
-            )
-            .await;
+            let _ = session
+                .call(
+                    reqwest::Method::DELETE,
+                    &target.file(&file.unique_id),
+                    Vec::new(),
+                    &[("if-match", "*")],
+                )
+                .await;
             Err(e)
         }
     }

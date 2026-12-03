@@ -62,7 +62,16 @@ Item {
         if (!asked) return
         // (A failure names its place and filters too, so another view's
         // late error never replaces this view's files.)
-        if (isAnswer(f)) { pending = false; driveData = f; return }
+        if (isAnswer(f)) {
+            pending = false
+            // A fresh answer for the place shown (from its kept listing,
+            // TASK-0470) keeps where you scrolled to.
+            const flick = samePlace(driveData, f) && !root.spartan ? perfFlick() : null
+            const y = flick ? flick.contentY : 0
+            driveData = f
+            if (flick && y > 0) Qt.callLater(() => { flick.contentY = Math.min(y, Math.max(0, flick.contentHeight - flick.height)) })
+            return
+        }
         // Another view's place came in: while this view is the one in use,
         // it asks for its own again.
         if (Place.owner() !== placeToken && inUse()) claim()
@@ -153,6 +162,11 @@ Item {
     readonly property bool sharedView: view === "shared" || view === "people"
     readonly property var libraries: driveData.libraries || []
     readonly property bool canWrite: view === "folder"
+    /// Which list shows the items: the files table, the tiles or the
+    /// spartan list (Home, Shared); the others build no rows (TASK-0470).
+    readonly property bool tableShown: !spartan && view !== "libraries" && view !== "recycle" && (view !== "people" || !!person)
+    readonly property bool tilesShown: listView === "tiles" && view === "folder"
+    readonly property bool filesShown: tableShown && !tilesShown
     /// In a subfolder Teams puts the folder's own command bar on the top
     /// line, the trail under it (68 lower) and the list at 144.67.
     readonly property bool sub: view === "folder" && trail.length > 1
@@ -323,34 +337,19 @@ Item {
     // The Details pane follows the selected item.
     onSelectionChanged: if (details.item && selection.length === 1 && selection[0].id !== details.item.id) details.item = selection[0]
 
-    // File pictures for Tiles (Graph's "medium"), by item id.
-    property var thumbs: ({})
-    property var thumbAsked: ({})
-    readonly property string thumbTag: "odt" + Math.floor(Math.random() * 1e9) + ":"
-    function wantThumb(it) {
-        if (thumbAsked[it.id] || it.is_folder) return
-        thumbAsked[it.id] = true
-        perfThumbAsks++
-        backend.driveAction(thumbTag + "thumb", JSON.stringify(it), JSON.stringify({ size: "medium" }))
-    }
-    Connections {
-        target: backend
-        function onDriveActionDone(op, result, error) {
-            if (!op.startsWith(root.thumbTag) || error) return
-            const t0 = Date.now()
-            const v = JSON.parse(result)
-            if (v.path) { const t = Object.assign({}, root.thumbs); t[v.id] = v.path; root.thumbs = t }
-            root.perfThumbGuiMs += Date.now() - t0
-        }
-    }
+    // File pictures for Tiles and For you (Graph's "medium"): each answer
+    // reaches only the tiles showing that file (ThumbFeed, TASK-0470).
+    ThumbFeed { id: thumbFeed; size: "medium" }
+    function thumbNow(id) { return thumbFeed.now(id) }
+    function watchThumb(it, set) { return thumbFeed.watch(it, set) }
     // --drive-perf-test (TASK-0470): tiles built, thumbnails asked for and
     // the GUI time their answers took; the list or tiles shown; a file's
     // picture.
     property int perfTilesBuilt: 0
-    property int perfThumbAsks: 0
-    property real perfThumbGuiMs: 0
+    readonly property int perfThumbAsks: thumbFeed.asks
+    readonly property real perfThumbGuiMs: thumbFeed.guiMs
     function perfFlick() { return listView === "tiles" && view === "folder" ? tiles : files }
-    function perfThumb(id) { return thumbs[id] || "" }
+    function perfThumb(id) { return thumbFeed.now(id) }
     // A coloured folder: OneDrive's shades in place of the yellow folder
     // drawing's (front gradient, back, its dark stop).
     function folderSwaps(code) {
@@ -878,7 +877,7 @@ Item {
             SpartanList { id: spartanList; visible: root.spartan; anchors.fill: parent; pageScroll: root.view === "recent" }
             Item {
                 id: table
-                visible: !root.spartan && root.view !== "libraries" && root.view !== "recycle" && (root.view !== "people" || !!root.person)
+                visible: root.tableShown
                 anchors.fill: parent
                 // With the Details pane open the list is narrow (Teams: 555
                 // wide): Name and Modified only, rows 63 tall with "Modified
@@ -1078,7 +1077,8 @@ Item {
                     id: files
                     anchors { top: head.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
                     clip: true
-                    model: root.shown
+                    // (Built only while it is the list shown.)
+                    model: root.filesShown ? root.shown : []
                     visible: root.listView !== "tiles" || root.view !== "folder"
                     boundsBehavior: Flickable.StopAtBounds
                     // Wider columns than the view scroll sideways, as Teams' grid.
@@ -1276,28 +1276,27 @@ Item {
             // the item count (#8F3900) and the name and date under it, a file
             // its 74 x 96 picture with the app's badge and its name. Hover:
             // a white card (radius 12, shadow) with the selection circle.
-            Flickable {
+            // Built as rows (onedrive_layout.mjs) in a list, so only the
+            // rows on screen are made, and only in Tiles (TASK-0470).
+            ListView {
                 id: tiles
-                visible: root.listView === "tiles" && root.view === "folder"
+                visible: root.tilesShown
                 anchors.fill: parent; anchors.leftMargin: 4; anchors.topMargin: 12
-                contentHeight: tileCol.height + 16
+                model: root.tilesShown ? Od.tileRows(root.shown, Od.tileColumns(width)) : []
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                Column {
-                    id: tileCol
-                    width: tiles.width
-                    spacing: 40
-                    Repeater {
-                        model: [root.shown.filter(i => i.is_folder), root.shown.filter(i => !i.is_folder)]
-                        Flow {
-                            required property var modelData
-                            visible: modelData.length > 0
-                            width: tileCol.width; spacing: 8
-                            Repeater {
-                                model: parent.modelData
-                                Tile {}
-                            }
+                footer: Item { width: 1; height: 16 }
+                delegate: Item {
+                    id: tileRow
+                    required property var modelData
+                    width: tiles.width; height: modelData.height
+                    Row {
+                        y: tileRow.modelData.top
+                        spacing: Od.TILE_GAP
+                        Repeater {
+                            model: tileRow.modelData.items
+                            Tile {}
                         }
                     }
                 }
@@ -1704,8 +1703,10 @@ Item {
         id: fc
         required property var modelData
         readonly property var it: modelData.item || ({})
-        readonly property string thumb: modelData.thumbnail && it.id ? (root.thumbs[it.id] || "") : ""
-        Component.onCompleted: if (modelData.thumbnail && it.id) root.wantThumb(it)
+        property string thumb: ""
+        property var stopThumb: null
+        Component.onCompleted: if (modelData.thumbnail && it.id) stopThumb = root.watchThumb(it, p => fc.thumb = p)
+        Component.onDestruction: if (stopThumb) stopThumb()
         height: 202.33; radius: 4
         color: theme.surface
         border.width: 0.67; border.color: root.hairline
@@ -1787,7 +1788,7 @@ Item {
             color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
             border.width: 0.67; border.color: theme.pick("#EBEBEB", "#3D3D3D", "#FFFFFF")
             clip: true
-            Image { visible: !!fc.thumb; anchors.fill: parent; anchors.margins: 1; source: fc.thumb; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+            Image { visible: !!fc.thumb; anchors.fill: parent; anchors.margins: 1; source: fc.thumb; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(224, 224) }
             FluentIcon { visible: !fc.thumb; anchors.centerIn: parent; size: 40; name: root.fileIcon(fc.modelData.kind) }
         }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: (ev) => actions.popup(fc.it, fc, ev.position.x, ev.position.y) }
@@ -1936,7 +1937,7 @@ Item {
             anchors { top: slHead.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
             clip: true
             interactive: !sl.pageScroll
-            model: root.shown
+            model: root.spartan ? root.shown : []
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: Math.max(width, sl.gridWidth)
             flickableDirection: contentWidth > width ? Flickable.HorizontalAndVerticalFlick : Flickable.VerticalFlick
@@ -2303,8 +2304,19 @@ Item {
         required property var modelData
         readonly property bool sel: root.selectedIds.indexOf(modelData.id) >= 0
         readonly property bool hot: th.hovered || sel
-        width: 176; height: 171
-        Component.onCompleted: root.perfTilesBuilt++
+        width: Od.TILE_WIDTH; height: Od.TILE_HEIGHT
+        // Its picture: the one that came in, else asked for once the tile
+        // has stayed on screen a moment (tiles flown past ask for none).
+        property string thumb: ""
+        property var stopThumb: null
+        Component.onCompleted: {
+            root.perfTilesBuilt++
+            if (modelData.is_folder) return
+            thumb = root.thumbNow(modelData.id)
+            if (!thumb) thumbDwell.start()
+        }
+        Component.onDestruction: if (stopThumb) stopThumb()
+        Timer { id: thumbDwell; interval: 120; onTriggered: tile.stopThumb = root.watchThumb(tile.modelData, p => tile.thumb = p) }
         FluentSurface {
             visible: tile.hot
             anchors.fill: parent; radius: 12; depth: 4
@@ -2368,7 +2380,9 @@ Item {
             Image {
                 id: thumbImg
                 anchors.fill: parent; anchors.margins: 1
-                source: root.thumbs[tile.modelData.id] || ""
+                source: tile.thumb
+                // Decoded at the tile's size, off the GUI thread.
+                sourceSize: Qt.size(144, 192)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
             }
@@ -2379,7 +2393,6 @@ Item {
                 border.width: 0.67; border.color: theme.hc("#E0E0E0", "#FFFFFF")
                 FluentIcon { anchors.centerIn: parent; size: 16; name: root.badge(tile.modelData.kind) }
             }
-            Component.onCompleted: root.wantThumb(tile.modelData)
         }
         Text {
             x: 8; y: 117; width: parent.width - 16; height: 30

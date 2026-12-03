@@ -276,7 +276,6 @@ Item {
             const rs = /^r(\d+):(.*)$/.exec(kind)
             if (rs) { renameDialog.suggReply(Number(rs[1]), rs[2], v, error); return }
             if (kind === "libraries") { picker.reply(kind, v, error); return }
-            if (kind === "thumb") { if (!error && v && v.path) { const t = Object.assign({}, picker.thumbs); t[v.id] = v.path; picker.thumbs = t } return }
             if (kind === "quick_access") { if (!error) root.quickAccess = v || []; return }
             if (kind === "quick_pin") {
                 const p = root.pendingPin || { title: "", pin: true }
@@ -1294,13 +1293,10 @@ Item {
         readonly property var viewItems: [{ label: qsTr("List"), icon: "list-16", checked: view === "list" },
                                           { label: qsTr("Compact List"), icon: "text-align-left-16", checked: view === "compact" },
                                           { label: qsTr("Tiles"), icon: "grid-16", checked: view === "tiles" }]
-        property var thumbs: ({})
-        property var thumbAsked: ({})
-        function wantThumb(it, size) {
-            if (thumbAsked[it.id] || it.is_folder) return
-            thumbAsked[it.id] = true
-            backend.driveAction(root.tag + "thumb", JSON.stringify(it), JSON.stringify({ size: size }))
-        }
+        // The tiles' pictures (wide cards and file tiles): each answer
+        // reaches only the tiles showing that file (ThumbFeed, TASK-0470).
+        readonly property ThumbFeed wideThumbs: ThumbFeed { size: "c304x171" }
+        readonly property ThumbFeed tileThumbs: ThumbFeed { size: "medium" }
         property int seq: 0
         function ask(op, args) { seq++; backend.driveAction(root.tag + seq + ":" + op, "{}", JSON.stringify(args)) }
         function load(d, i) { if (searching) pkSearch.text = ""; searching = false; newFolder = false; loading = true; ask("folders", { drive_id: d, item_id: i }) }
@@ -2078,7 +2074,8 @@ Item {
                         id: pkTiles
                         width: parent.width - 8; spacing: 8
                         Repeater {
-                            model: pkBody.listItems
+                            // (No tiles built while the list shows.)
+                            model: pk.view === "tiles" ? pkBody.listItems : []
                             PickTile {}
                         }
                     }
@@ -2199,7 +2196,7 @@ Item {
         Rectangle {
             visible: pt.wide
             anchors.fill: parent; radius: 12; clip: true; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000")
-            Image { anchors.fill: parent; source: picker.thumbs[pt.modelData.id] || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+            Image { anchors.fill: parent; source: pt.thumb; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(608, 342) }
             Rectangle {
                 y: parent.height - 76; width: parent.width; height: 76
                 gradient: Gradient {
@@ -2216,7 +2213,7 @@ Item {
             visible: !pt.modelData.is_folder && !pt.wide
             x: 51; y: 16; width: 74; height: 96; radius: 4
             color: theme.surface; border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-            Image { id: ptImg; anchors.fill: parent; anchors.margins: 1; source: picker.thumbs[pt.modelData.id] || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+            Image { id: ptImg; anchors.fill: parent; anchors.margins: 1; source: pt.thumb; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(144, 192) }
             FluentIcon { visible: !ptImg.source.toString(); anchors.centerIn: parent; size: 32; name: root.fileIcon(pt.modelData.kind) }
         }
         Text {
@@ -2232,7 +2229,10 @@ Item {
             textFormat: Text.PlainText
             text: pt.modelData.modified_text || root.ago(pt.modelData.modified); font.family: theme.font; font.pixelSize: 12; color: root.strong
         }
-        Component.onCompleted: if (!modelData.is_folder) picker.wantThumb(modelData, wide ? "c304x171" : "medium")
+        property string thumb: ""
+        property var stopThumb: null
+        Component.onCompleted: if (!modelData.is_folder) stopThumb = (wide ? picker.wideThumbs : picker.tileThumbs).watch(modelData, p => pt.thumb = p)
+        Component.onDestruction: if (stopThumb) stopThumb()
         HoverHandler { id: pth; cursorShape: pt.folder ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: pt.folder; onTapped: picker.into(pt.modelData) }
         Accessible.role: Accessible.Button

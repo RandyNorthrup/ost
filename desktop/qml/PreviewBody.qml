@@ -114,6 +114,8 @@ Item {
         source: root.preview && root.preview.kind === "image" ? root.preview.path : ""
         fillMode: Image.PreserveAspectFit
         asynchronous: true
+        // Decoded at the size shown, not the camera's (TASK-0470).
+        sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
     }
     // PDF pages (and Office files as PDF), with the status line.
     PdfDocument { id: pdf; source: root.preview && root.preview.kind === "pdf" ? root.preview.path : "" }
@@ -138,6 +140,8 @@ Item {
                 width: pages.pageWidth
                 height: implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.294
                 sourceSize.width: width * 2
+                // Rendered off the GUI thread (TASK-0470).
+                asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 Rectangle { anchors.fill: parent; z: -1; color: theme.hc("white", "#000000") }
             }

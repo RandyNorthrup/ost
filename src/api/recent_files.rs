@@ -537,35 +537,19 @@ pub fn drive_item(r: &Recent, graph: Option<DriveItem>) -> DriveItem {
     it
 }
 
-/// Graph's items for these files, in one `$batch` per 20 (None where
-/// Graph has none).
+/// Graph's items for these files, in one `$batch` per 20, a few batches
+/// at once (None where Graph has none).
 pub async fn graph_items(client: &TeamsClient, files: &[Recent]) -> Vec<Option<DriveItem>> {
     let mut out: Vec<Option<DriveItem>> = vec![None; files.len()];
-    let paths: Vec<(usize, String)> = files
+    let (at, paths): (Vec<usize>, Vec<String>) = files
         .iter()
         .enumerate()
-        .filter_map(|(i, r)| graph_path(r).map(|p| (i, p)))
-        .collect();
-    for chunk in paths.chunks(20) {
-        let body = json!({ "requests": chunk.iter().map(|(i, p)| json!({
-            "id": i.to_string(),
-            "method": "GET",
-            "url": format!("{p}?{}", super::drive::SELECT),
-        })).collect::<Vec<_>>() });
-        let reply: Value = match client.graph_post("/$batch", &body).await {
-            Ok(r) => r.json().await.unwrap_or_default(),
-            Err(e) => {
-                tracing::warn!("Recent files' items: {e:#}");
-                continue;
-            }
-        };
-        for r in reply["responses"].as_array().into_iter().flatten() {
-            let Some(i) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()) else {
-                continue;
-            };
-            if r["status"].as_u64() == Some(200) && i < out.len() {
-                out[i] = super::drive::parse_item(&r["body"]);
-            }
+        .filter_map(|(i, r)| graph_path(r).map(|p| (i, format!("{p}?{}", super::drive::SELECT))))
+        .unzip();
+    let bodies = super::drive_speed::graph_gets(client, &paths).await;
+    for (i, body) in at.into_iter().zip(bodies) {
+        if let Some(b) = body {
+            out[i] = super::drive::parse_item(&b);
         }
     }
     out

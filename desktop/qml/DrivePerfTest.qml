@@ -36,7 +36,7 @@ Item {
     // OneDrive's answer for the place asked, in and settled.
     function settled() {
         const o = oneDrive
-        return !!o.asked && !o.pending && !o.busy && o.driveData && o.driveData.view === o.asked.view
+        return !!o.asked && !o.busy && !!o.driveData && o.samePlace(o.driveData, o.asked)
     }
     function items() { return oneDrive.items || [] }
     function find(name) { return items().find(i => i.name === name) }
