@@ -84,18 +84,18 @@ fn app_secret() -> Option<&'static [u8]> {
         not_before: None,
     });
     if let Some(s) = SECRET.get() {
-        return Some(s);
+        return Some(s.as_slice());
     }
     // One caller asks at a time; the others wait for its answer.
     let mut retry = RETRY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(s) = SECRET.get() {
-        return Some(s);
+        return Some(s.as_slice());
     }
     if !retry.due(Instant::now()) {
         return None;
     }
     match retrieve() {
-        Some(s) => Some(SECRET.get_or_init(|| s)),
+        Some(s) => Some(SECRET.get_or_init(|| s).as_slice()),
         None => {
             retry.failed(Instant::now());
             None
