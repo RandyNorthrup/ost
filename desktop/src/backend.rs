@@ -2751,6 +2751,10 @@ pub mod qobject {
         /// stays on hold (callHeldMeetingJson) with Resume.
         #[qsignal]
         fn room_join_refused(self: Pin<&mut Backend>);
+        /// Call waiting: the call window went back to the held call (its
+        /// side pane and private chats were the other call's).
+        #[qsignal]
+        fn call_switched(self: Pin<&mut Backend>);
         /// Going back to the main meeting: its lobby holds us, so we stay
         /// in the room (Teams) until let in (`breakout_returned`).
         #[qsignal]
