@@ -415,13 +415,28 @@ pub fn adaptive_card(data: &[u8]) {
     let _ = url_preview::from_message(Some(&v), "");
 }
 
-/// Every percent-decoding helper, through the function that reads
-/// addresses from the network with it (SharePoint and OneDrive URLs,
-/// SWIFT card payloads, meeting links, Teams links, `file://` links).
+/// The percent-decoding helpers (`teams_cli::text`, which every module
+/// that decodes addresses uses) and the code reading addresses from the
+/// network with them (SharePoint and OneDrive URLs, SWIFT card payloads,
+/// meeting links, Teams links, `file://` links). Text without escapes
+/// decodes to itself, and the strict decoder agrees with the lenient one
+/// whenever it succeeds.
 pub fn percent_decode(data: &[u8]) {
     use api::{cloud_attach, copy_jobs, knowledge_agent, messages, personal_files, quick_access};
+    use teams_cli::text as t;
     let s = text(data);
     let s = s.as_ref();
+    let lenient = t::percent_decode(s);
+    if !s.contains('%') {
+        assert_eq!(lenient, s, "text without escapes changed");
+    }
+    if let Some(strict) = t::percent_decode_strict(s) {
+        assert_eq!(strict, lenient, "strict and lenient decoders disagree");
+    }
+    for max in [0, 1, 2, 3, 7, 20, s.len().saturating_sub(1)] {
+        let cut = t::truncate_utf8(s, max);
+        assert!(cut.len() <= max && s.starts_with(cut));
+    }
     let _ = cloud_attach::site_and_path(s);
     let _ = cloud_attach::site_and_path(&format!("https://x-my.sharepoint.com/{s}"));
     let _ = copy_jobs::folder_url(s);

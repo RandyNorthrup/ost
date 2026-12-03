@@ -64,7 +64,7 @@ TARGETS = {
             k in t for k in ("Card", "card", "contentType", "statusCode", "actions", "msteams")),
     ),
     "percent_decode": (
-        ["src/api/cloud_attach.rs", "src/api/copy_jobs.rs", "src/api/personal_files.rs",
+        ["src/text.rs", "src/api/cloud_attach.rs", "src/api/copy_jobs.rs", "src/api/personal_files.rs",
          "src/api/knowledge_agent.rs", "src/api/quick_access.rs", "src/api/messages.rs",
          "src/api/recaps.rs", "src/api/loop_page.rs", "src/api/url_preview.rs",
          "src/api/attendance.rs", "src/calling/outgoing.rs", "desktop/src/teams_link.rs",
