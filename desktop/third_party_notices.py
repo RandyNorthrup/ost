@@ -11,7 +11,8 @@ licence files (copyright lines included), any licence or NOTICE files
 inside the crate (vendored C code, Apache NOTICE files), and, for the
 desktop, Qt and the libraries the packages bundle (with the LGPL and GPL
 texts, where their source is and how to replace them), the JavaScript and
-model compiled in, and the bundled assets (desktop/assets/NOTICE.md).
+model compiled in, and the bundled assets (desktop/assets/NOTICE.md, and
+each Fluent UI System Icon's source from desktop/assets/icons/fluent-sources.tsv).
 
     python3 desktop/third_party_notices.py          # rewrite both files
     python3 desktop/third_party_notices.py --check  # fail if either is stale
@@ -30,6 +31,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import fluent_icons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CARGO_ABOUT_VERSION = "0.9.3"
@@ -293,12 +296,38 @@ def model_section():
     ]
 
 
+def fluent_icons_list():
+    """Each Fluent UI System Icon's upstream file, from icons/fluent-sources.tsv
+    (fluent_icons.py --check first: every icon must have a source)."""
+    problems = fluent_icons.check()
+    if problems:
+        sys.exit("\n".join(problems))
+    commits, rows = fluent_icons.manifest()
+    out = [
+        "",
+        "### Fluent UI System Icons: each icon's source",
+        "",
+        "From https://github.com/microsoft/fluentui-system-icons (MIT, below), at",
+        "these releases and commits:",
+        "",
+    ]
+    out += [f"- {release}: {commit}" for release, commit in commits.items()]
+    out += ["", "Icon: release, upstream file (and its change, if any; see icons/fluent-sources.tsv):", ""]
+    lines = [
+        f"icons/{icon}: {release} {upstream}" + ("" if change == "-" else f" ({change})")
+        for icon, release, upstream, change in rows
+    ]
+    return out + fence("\n".join(lines))
+
+
 def assets_section():
     notice = (ASSETS / "NOTICE.md").read_text().splitlines()
     out = ["## Bundled assets", "", "Paths are relative to desktop/assets."]
     out += [line for line in notice if not line.startswith("# ")]
+    out += fluent_icons_list()
     for title, path in [
         ("Fluent UI System Icons (icons/LICENSE)", ASSETS / "icons" / "LICENSE"),
+        ("Fluent UI, whose Northstar icons are above (icons/LICENSE-fluentui)", ASSETS / "icons" / "LICENSE-fluentui"),
         ("Selawik (fonts/LICENSE.txt)", ASSETS / "fonts" / "LICENSE.txt"),
         ("Cascadia Code (fonts/CASCADIA-LICENSE.txt)", ASSETS / "fonts" / "CASCADIA-LICENSE.txt"),
     ]:

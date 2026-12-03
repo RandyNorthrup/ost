@@ -1,0 +1,1052 @@
+# The Fluent UI System Icons in this folder and where each one comes from:
+# https://github.com/microsoft/fluentui-system-icons, MIT (see LICENSE here).
+# desktop/fluent_icons.py checks this list (--check, which CI runs through
+# desktop/third_party_notices.py --check) and rebuilds the icons from it
+# (--verify, --write). Every icon not listed here has its own row in
+# ../NOTICE.md.
+#
+# Each release is pinned to the commit its git tag names, except 1.1.272
+# (untagged): the commit its npm package, @fluentui/svg-icons 1.1.272, was
+# built from. Most icons are release 1.1.347's; an icon from an earlier
+# release is the drawing Teams still shows, which Fluent has redrawn since.
+# release 1.1.347: commit 6c2c9075cf8952ef48369b2475233b6e9761efed
+# release 1.1.330: commit bd6f721b26b04c3605e532754125aaa327cdfa86
+# release 1.1.310: commit b40964a62af5c4ff43246f3d83c106023b1705bb
+# release 1.1.272: commit f05ad51ad5fc20c7ec3ea599150bc7c5847253e6
+# release 1.1.231: commit 32b3e3d03e0922ebff8e4baa7d7acbcdfee30d0e
+# release 1.1.198: commit c4451423eaf7f72b4a0531ab3fe799717968492d
+# release 1.1.135: commit c45aafbca7bc956b4de0b308c552ac5a3840df0a
+#
+# Columns (tab-separated): icon, release, upstream file, change.
+# Change: "-" the upstream file byte for byte; "frame W H X Y VW VH" its
+# root's width, height and viewBox set to W, H and "X Y VW VH" (a glyph
+# drawn in a smaller or offset box); "fill #RRGGBB" its #212121 fill set
+# to that colour.
+accessibility-20-filled.svg	1.1.347	assets/Accessibility/SVG/ic_fluent_accessibility_20_filled.svg	-
+accessibility-20.svg	1.1.347	assets/Accessibility/SVG/ic_fluent_accessibility_20_regular.svg	-
+accessibility-checkmark-20.svg	1.1.347	assets/Accessibility Checkmark/SVG/ic_fluent_accessibility_checkmark_20_regular.svg	-
+accordion-caret.svg	1.1.347	assets/Caret Down/SVG/ic_fluent_caret_down_12_filled.svg	frame 16 16 -2 -2 16 16
+add-16.svg	1.1.272	assets/Add/SVG/ic_fluent_add_16_regular.svg	-
+add-20-filled.svg	1.1.347	assets/Add/SVG/ic_fluent_add_20_filled.svg	-
+add-20.svg	1.1.347	assets/Add/SVG/ic_fluent_add_20_regular.svg	-
+add-24.svg	1.1.347	assets/Add/SVG/ic_fluent_add_24_regular.svg	-
+add-app-filled.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_24_filled.svg	-
+add-app.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_24_regular.svg	-
+add-circle-20-filled.svg	1.1.347	assets/Add Circle/SVG/ic_fluent_add_circle_20_filled.svg	-
+add-circle-20.svg	1.1.347	assets/Add Circle/SVG/ic_fluent_add_circle_20_regular.svg	-
+add-square-16.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_16_regular.svg	-
+add-square-20-filled.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_20_filled.svg	-
+add-square-20.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_20_regular.svg	-
+add-subtract-circle-20.svg	1.1.347	assets/Add Subtract Circle/SVG/ic_fluent_add_subtract_circle_20_regular.svg	-
+agents-20.svg	1.1.347	assets/Agents/SVG/ic_fluent_agents_20_regular.svg	-
+ai-recap.svg	1.1.347	assets/Replay/SVG/ic_fluent_replay_20_regular.svg	-
+airplane-20.svg	1.1.347	assets/Airplane/SVG/ic_fluent_airplane_20_regular.svg	-
+alert-20-filled.svg	1.1.347	assets/Alert/SVG/ic_fluent_alert_20_filled.svg	-
+alert-20.svg	1.1.347	assets/Alert/SVG/ic_fluent_alert_20_regular.svg	-
+alert-badge-16.svg	1.1.347	assets/Alert Badge/SVG/ic_fluent_alert_badge_16_regular.svg	-
+alert-badge-20.svg	1.1.347	assets/Alert Badge/SVG/ic_fluent_alert_badge_20_regular.svg	-
+alert-filled.svg	1.1.347	assets/Alert/SVG/ic_fluent_alert_24_filled.svg	-
+alert-off-20.svg	1.1.347	assets/Alert Off/SVG/ic_fluent_alert_off_20_regular.svg	-
+alert-on-20.svg	1.1.347	assets/Alert On/SVG/ic_fluent_alert_on_20_regular.svg	-
+alert-snooze-20.svg	1.1.347	assets/Alert Snooze/SVG/ic_fluent_alert_snooze_20_regular.svg	-
+alert.svg	1.1.347	assets/Alert/SVG/ic_fluent_alert_24_regular.svg	-
+alert-urgent-20-filled.svg	1.1.347	assets/Alert Urgent/SVG/ic_fluent_alert_urgent_20_filled.svg	-
+alert-urgent-20.svg	1.1.347	assets/Alert Urgent/SVG/ic_fluent_alert_urgent_20_regular.svg	-
+alert-warning-16-filled.svg	1.1.135	assets/Warning/SVG/ic_fluent_warning_20_filled.svg	frame 16 16 2 2 16 16
+animal-dog-20-filled.svg	1.1.347	assets/Animal Dog/SVG/ic_fluent_animal_dog_20_filled.svg	-
+animal-dog-20.svg	1.1.347	assets/Animal Dog/SVG/ic_fluent_animal_dog_20_regular.svg	-
+apl-check-20.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_20_filled.svg	-
+app-folder-20.svg	1.1.347	assets/App Folder/SVG/ic_fluent_app_folder_20_regular.svg	-
+apps-20-filled.svg	1.1.347	assets/Apps/SVG/ic_fluent_apps_20_filled.svg	-
+apps-20.svg	1.1.347	assets/Apps/SVG/ic_fluent_apps_20_regular.svg	-
+apps-add.svg	1.1.347	assets/Apps Add In/SVG/ic_fluent_apps_add_in_24_regular.svg	-
+apps-filled.svg	1.1.347	assets/Apps/SVG/ic_fluent_apps_24_filled.svg	-
+apps-list-20.svg	1.1.347	assets/Apps List/SVG/ic_fluent_apps_list_20_regular.svg	-
+apps.svg	1.1.347	assets/Apps/SVG/ic_fluent_apps_24_regular.svg	-
+app-title-20.svg	1.1.347	assets/App Title/SVG/ic_fluent_app_title_20_regular.svg	-
+archive-20.svg	1.1.347	assets/Archive/SVG/ic_fluent_archive_20_regular.svg	-
+archive-arrow-back-20.svg	1.1.347	assets/Archive Arrow Back/SVG/ic_fluent_archive_arrow_back_20_regular.svg	-
+arrow-autofit-height-20.svg	1.1.347	assets/Arrow Autofit Height/SVG/ic_fluent_arrow_autofit_height_20_regular.svg	-
+arrow-clockwise-16.svg	1.1.347	assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_16_regular.svg	-
+arrow-clockwise-20-filled.svg	1.1.347	assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_20_filled.svg	-
+arrow-clockwise-20.svg	1.1.347	assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_20_regular.svg	-
+arrow-collapse-all-20.svg	1.1.347	assets/Arrow Collapse All/SVG/ic_fluent_arrow_collapse_all_20_regular.svg	-
+arrow-counterclockwise-20-filled.svg	1.1.347	assets/Arrow Counterclockwise/SVG/ic_fluent_arrow_counterclockwise_20_filled.svg	-
+arrow-counterclockwise-20.svg	1.1.347	assets/Arrow Counterclockwise/SVG/ic_fluent_arrow_counterclockwise_20_regular.svg	-
+arrow-down-12.svg	1.1.347	assets/Arrow Down/SVG/ic_fluent_arrow_down_12_regular.svg	-
+arrow-down-16.svg	1.1.347	assets/Arrow Down/SVG/ic_fluent_arrow_down_16_regular.svg	-
+arrow-down-20-filled.svg	1.1.347	assets/Arrow Down/SVG/ic_fluent_arrow_down_20_filled.svg	-
+arrow-down-20.svg	1.1.347	assets/Arrow Down/SVG/ic_fluent_arrow_down_20_regular.svg	-
+arrow-down-left-16.svg	1.1.347	assets/Arrow Down Left/SVG/ic_fluent_arrow_down_left_16_regular.svg	-
+arrow-download-16.svg	1.1.347	assets/Arrow Download/SVG/ic_fluent_arrow_download_16_regular.svg	-
+arrow-download-20.svg	1.1.347	assets/Arrow Download/SVG/ic_fluent_arrow_download_20_regular.svg	-
+arrow-enter-20.svg	1.1.347	assets/Arrow Enter/SVG/ic_fluent_arrow_enter_20_regular.svg	-
+arrow-exit-20-filled.svg	1.1.272	assets/Arrow Exit/SVG/ic_fluent_arrow_exit_20_filled.svg	-
+arrow-forward-16.svg	1.1.347	assets/Arrow Forward/SVG/ic_fluent_arrow_forward_16_regular.svg	-
+arrow-forward-20.svg	1.1.347	assets/Arrow Forward/SVG/ic_fluent_arrow_forward_20_regular.svg	-
+arrow-left-20-filled.svg	1.1.347	assets/Arrow Left/SVG/ic_fluent_arrow_left_20_filled.svg	-
+arrow-left-20.svg	1.1.347	assets/Arrow Left/SVG/ic_fluent_arrow_left_20_regular.svg	-
+arrow-maximize-20.svg	1.1.272	assets/Arrow Maximize/SVG/ic_fluent_arrow_maximize_20_regular.svg	-
+arrow-maximize-vertical-20.svg	1.1.347	assets/Arrow Maximize Vertical/SVG/ic_fluent_arrow_maximize_vertical_20_regular.svg	-
+arrow-minimize-20-filled.svg	1.1.347	assets/Arrow Minimize/SVG/ic_fluent_arrow_minimize_20_filled.svg	-
+arrow-minimize-20.svg	1.1.347	assets/Arrow Minimize/SVG/ic_fluent_arrow_minimize_20_regular.svg	-
+arrow-minimize-vertical-20.svg	1.1.347	assets/Arrow Minimize Vertical/SVG/ic_fluent_arrow_minimize_vertical_20_regular.svg	-
+arrow-redo-20.svg	1.1.347	assets/Arrow Redo/SVG/ic_fluent_arrow_redo_20_regular.svg	-
+arrow-repeat-all-16.svg	1.1.347	assets/Arrow Repeat All/SVG/ic_fluent_arrow_repeat_all_16_regular.svg	-
+arrow-repeat-all-20.svg	1.1.347	assets/Arrow Repeat All/SVG/ic_fluent_arrow_repeat_all_20_regular.svg	-
+arrow-repeat-all-off-16.svg	1.1.347	assets/Arrow Repeat All Off/SVG/ic_fluent_arrow_repeat_all_off_16_regular.svg	-
+arrow-reply-16.svg	1.1.347	assets/Arrow Reply/SVG/ic_fluent_arrow_reply_16_regular.svg	-
+arrow-reply-20.svg	1.1.347	assets/Arrow Reply/SVG/ic_fluent_arrow_reply_20_regular.svg	-
+arrow-reply-down-20.svg	1.1.347	assets/Arrow Reply Down/SVG/ic_fluent_arrow_reply_down_20_regular.svg	-
+arrow-reset-20.svg	1.1.347	assets/Arrow Reset/SVG/ic_fluent_arrow_reset_20_regular.svg	-
+arrow-right-20.svg	1.1.347	assets/Arrow Right/SVG/ic_fluent_arrow_right_20_regular.svg	-
+arrow-shuffle-20.svg	1.1.347	assets/Arrow Shuffle/SVG/ic_fluent_arrow_shuffle_20_regular.svg	-
+arrow-sort-20.svg	1.1.347	assets/Arrow Sort/SVG/ic_fluent_arrow_sort_20_regular.svg	-
+arrow-sort-down-lines-16.svg	1.1.347	assets/Arrow Sort Down Lines/SVG/ic_fluent_arrow_sort_down_lines_16_regular.svg	-
+arrow-sort-down-lines-20.svg	1.1.347	assets/Arrow Sort Down Lines/SVG/ic_fluent_arrow_sort_down_lines_20_regular.svg	-
+arrow-sort-up-lines-20.svg	1.1.347	assets/Arrow Sort Up Lines/SVG/ic_fluent_arrow_sort_up_lines_20_regular.svg	-
+arrow-square-up-right-20.svg	1.1.347	assets/Arrow Square Up Right/SVG/ic_fluent_arrow_square_up_right_20_regular.svg	-
+arrow-swap-20.svg	1.1.347	assets/Arrow Swap/SVG/ic_fluent_arrow_swap_20_regular.svg	-
+arrow-sync-16.svg	1.1.347	assets/Arrow Sync/SVG/ic_fluent_arrow_sync_16_regular.svg	-
+arrow-sync-20-filled.svg	1.1.347	assets/Arrow Sync/SVG/ic_fluent_arrow_sync_20_filled.svg	-
+arrow-sync-20.svg	1.1.347	assets/Arrow Sync/SVG/ic_fluent_arrow_sync_20_regular.svg	-
+arrow-trending-20.svg	1.1.347	assets/Arrow Trending/SVG/ic_fluent_arrow_trending_20_regular.svg	-
+arrow-undo-16.svg	1.1.347	assets/Arrow Undo/SVG/ic_fluent_arrow_undo_16_regular.svg	-
+arrow-undo-20.svg	1.1.347	assets/Arrow Undo/SVG/ic_fluent_arrow_undo_20_regular.svg	-
+arrow-up-12.svg	1.1.347	assets/Arrow Up/SVG/ic_fluent_arrow_up_12_regular.svg	-
+arrow-up-16.svg	1.1.347	assets/Arrow Up/SVG/ic_fluent_arrow_up_16_regular.svg	-
+arrow-up-20.svg	1.1.347	assets/Arrow Up/SVG/ic_fluent_arrow_up_20_regular.svg	-
+arrow-upload-16.svg	1.1.347	assets/Arrow Upload/SVG/ic_fluent_arrow_upload_16_regular.svg	-
+arrow-upload-20.svg	1.1.347	assets/Arrow Upload/SVG/ic_fluent_arrow_upload_20_regular.svg	-
+arrow-up-right-16.svg	1.1.347	assets/Arrow Up Right/SVG/ic_fluent_arrow_up_right_16_regular.svg	-
+attach-20-filled.svg	1.1.347	assets/Attach/SVG/ic_fluent_attach_20_filled.svg	-
+attach-20.svg	1.1.347	assets/Attach/SVG/ic_fluent_attach_20_regular.svg	-
+backspace-20.svg	1.1.347	assets/Backspace/SVG/ic_fluent_backspace_20_regular.svg	-
+badge-channel-16.svg	1.1.347	assets/Channel/SVG/ic_fluent_channel_20_regular.svg	frame 16 16 2 2 16 16
+badge-everyone-16.svg	1.1.347	assets/People Audience/SVG/ic_fluent_people_audience_20_filled.svg	frame 16 16 2 2 16 16
+badge-important-16.svg	1.1.347	assets/Important/SVG/ic_fluent_important_20_filled.svg	frame 16 16 2 2 16 16
+badge-mention-16.svg	1.1.347	assets/Mention/SVG/ic_fluent_mention_20_filled.svg	frame 16 16 2 2 16 16
+badge-pin-16.svg	1.1.347	assets/Pin/SVG/ic_fluent_pin_20_regular.svg	frame 16 16 2 2 16 16
+badge-team-16.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_20_regular.svg	frame 16 16 2 2 16 16
+badge-urgent-16.svg	1.1.347	assets/Alert Urgent/SVG/ic_fluent_alert_urgent_20_filled.svg	frame 16 16 2 2 16 16
+balloon-20.svg	1.1.347	assets/Balloon/SVG/ic_fluent_balloon_20_regular.svg	-
+beach-20.svg	1.1.347	assets/Beach/SVG/ic_fluent_beach_20_regular.svg	-
+bluetooth-20.svg	1.1.347	assets/Bluetooth/SVG/ic_fluent_bluetooth_20_regular.svg	-
+bluetooth-disabled-24.svg	1.1.347	assets/Bluetooth Disabled/SVG/ic_fluent_bluetooth_disabled_24_regular.svg	-
+board-20-filled.svg	1.1.347	assets/Board/SVG/ic_fluent_board_20_filled.svg	-
+board-20.svg	1.1.347	assets/Board/SVG/ic_fluent_board_20_regular.svg	-
+board-person-20.svg	1.1.347	assets/Chart Person/SVG/ic_fluent_chart_person_20_regular.svg	-
+book-add-20.svg	1.1.347	assets/Book Add/SVG/ic_fluent_book_add_20_regular.svg	-
+book-contacts-32.svg	1.1.347	assets/Book Contacts/SVG/ic_fluent_book_contacts_32_regular.svg	-
+bookmark-16-filled.svg	1.1.347	assets/Bookmark/SVG/ic_fluent_bookmark_20_filled.svg	-
+bookmark-20-filled.svg	1.1.347	assets/Bookmark/SVG/ic_fluent_bookmark_20_filled.svg	-
+bookmark-20.svg	1.1.347	assets/Bookmark/SVG/ic_fluent_bookmark_20_regular.svg	-
+book-open-20.svg	1.1.347	assets/Book Open/SVG/ic_fluent_book_open_20_regular.svg	-
+bot-20.svg	1.1.347	assets/Bot/SVG/ic_fluent_bot_20_regular.svg	-
+bot-add-20.svg	1.1.347	assets/Bot Add/SVG/ic_fluent_bot_add_20_regular.svg	-
+bot-sparkle-20.svg	1.1.347	assets/Bot Sparkle/SVG/ic_fluent_bot_sparkle_20_regular.svg	-
+braces-20.svg	1.1.347	assets/Braces/SVG/ic_fluent_braces_20_regular.svg	-
+breakout-assign-20.svg	1.1.347	assets/People Add/SVG/ic_fluent_people_add_20_regular.svg	-
+briefcase-20.svg	1.1.347	assets/Briefcase/SVG/ic_fluent_briefcase_20_regular.svg	-
+briefcase-medical-20.svg	1.1.347	assets/Briefcase Medical/SVG/ic_fluent_briefcase_medical_20_regular.svg	-
+bug-20.svg	1.1.347	assets/Bug/SVG/ic_fluent_bug_20_regular.svg	-
+building-20-filled.svg	1.1.347	assets/Building/SVG/ic_fluent_building_20_filled.svg	-
+building-20.svg	1.1.347	assets/Building/SVG/ic_fluent_building_20_regular.svg	-
+building-checkmark-20-filled.svg	1.1.347	assets/Building Checkmark/SVG/ic_fluent_building_checkmark_20_filled.svg	-
+building-checkmark-20.svg	1.1.347	assets/Building Checkmark/SVG/ic_fluent_building_checkmark_20_regular.svg	-
+building-factory-20.svg	1.1.347	assets/Building Factory/SVG/ic_fluent_building_factory_20_regular.svg	-
+building-home-20.svg	1.1.347	assets/Building Home/SVG/ic_fluent_building_home_20_regular.svg	-
+building-multiple-20.svg	1.1.347	assets/Building Multiple/SVG/ic_fluent_building_multiple_20_regular.svg	-
+calendar-20.svg	1.1.347	assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg	-
+calendar-add-20.svg	1.1.347	assets/Calendar Add/SVG/ic_fluent_calendar_add_20_regular.svg	-
+calendar-agenda-20.svg	1.1.347	assets/Calendar Agenda/SVG/ic_fluent_calendar_agenda_20_regular.svg	-
+calendar-arrow-right-20.svg	1.1.347	assets/Calendar Arrow Right/SVG/ic_fluent_calendar_arrow_right_20_regular.svg	-
+calendar-cancel-20.svg	1.1.347	assets/Calendar Cancel/SVG/ic_fluent_calendar_cancel_20_regular.svg	-
+calendar-checkmark-16.svg	1.1.347	assets/Calendar Checkmark/SVG/ic_fluent_calendar_checkmark_16_regular.svg	-
+calendar-clock-20.svg	1.1.347	assets/Calendar Clock/SVG/ic_fluent_calendar_clock_20_regular.svg	-
+calendar-date-20.svg	1.1.330	assets/Calendar Date/SVG/ic_fluent_calendar_date_20_regular.svg	-
+calendar-day-20.svg	1.1.347	assets/Calendar Day/SVG/ic_fluent_calendar_day_20_regular.svg	-
+calendar-edit-20.svg	1.1.347	assets/Calendar Edit/SVG/ic_fluent_calendar_edit_20_regular.svg	-
+calendar-empty-20-filled.svg	1.1.347	assets/Calendar Empty/SVG/ic_fluent_calendar_empty_20_filled.svg	-
+calendar-eye-20.svg	1.1.347	assets/Calendar Eye/SVG/ic_fluent_calendar_eye_20_regular.svg	-
+calendar-filled.svg	1.1.347	assets/Calendar/SVG/ic_fluent_calendar_24_filled.svg	-
+calendar-lock-20.svg	1.1.347	assets/Calendar Lock/SVG/ic_fluent_calendar_lock_20_regular.svg	-
+calendar-ltr-16.svg	1.1.347	assets/Calendar/SVG/ic_fluent_calendar_16_regular.svg	-
+calendar-ltr-20-filled.svg	1.1.347	assets/Calendar LTR/SVG/ic_fluent_calendar_ltr_20_filled.svg	-
+calendar-ltr-20.svg	1.1.347	assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg	-
+calendar-month-20.svg	1.1.347	assets/Calendar Month/SVG/ic_fluent_calendar_month_20_regular.svg	-
+calendar-pattern-20.svg	1.1.347	assets/Calendar Pattern/SVG/ic_fluent_calendar_pattern_20_regular.svg	-
+calendar-person-20.svg	1.1.347	assets/Calendar Person/SVG/ic_fluent_calendar_person_20_regular.svg	-
+calendar-search-20.svg	1.1.347	assets/Calendar Search/SVG/ic_fluent_calendar_search_20_regular.svg	-
+calendar-sparkle-20.svg	1.1.347	assets/Calendar Sparkle/SVG/ic_fluent_calendar_sparkle_20_regular.svg	-
+calendar.svg	1.1.347	assets/Calendar/SVG/ic_fluent_calendar_24_regular.svg	-
+calendar-today-20.svg	1.1.347	assets/Calendar Today/SVG/ic_fluent_calendar_today_20_regular.svg	-
+calendar-video-20-filled.svg	1.1.347	assets/Calendar Video/SVG/ic_fluent_calendar_video_20_filled.svg	-
+calendar-video-20.svg	1.1.347	assets/Calendar Video/SVG/ic_fluent_calendar_video_20_regular.svg	-
+calendar-week-numbers-20.svg	1.1.347	assets/Calendar Week Numbers/SVG/ic_fluent_calendar_week_numbers_20_regular.svg	-
+calendar-work-week-20.svg	1.1.347	assets/Calendar Work Week/SVG/ic_fluent_calendar_work_week_20_regular.svg	-
+call-20-filled.svg	1.1.347	assets/Call/SVG/ic_fluent_call_20_filled.svg	-
+call-20.svg	1.1.347	assets/Call/SVG/ic_fluent_call_20_regular.svg	-
+call-apps-filled.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_20_filled.svg	-
+call-apps.svg	1.1.347	assets/Add Square/SVG/ic_fluent_add_square_20_regular.svg	-
+call-camera-filled.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_filled.svg	-
+call-camera-off-filled.svg	1.1.347	assets/Video Off/SVG/ic_fluent_video_off_20_filled.svg	-
+call-camera-off.svg	1.1.347	assets/Video Off/SVG/ic_fluent_video_off_20_regular.svg	-
+call-camera.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_regular.svg	-
+call-chat-filled.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_filled.svg	-
+call-chat.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_regular.svg	-
+call-chevron.svg	1.1.347	assets/Chevron Down/SVG/ic_fluent_chevron_down_20_regular.svg	-
+call-controls-filled.svg	1.1.347	assets/Shield Settings/SVG/ic_fluent_shield_settings_20_filled.svg	-
+call-controls.svg	1.1.347	assets/Shield Settings/SVG/ic_fluent_shield_settings_20_regular.svg	-
+call-end-24.svg	1.1.347	assets/Call End/SVG/ic_fluent_call_end_24_regular.svg	-
+call-end-filled.svg	1.1.347	assets/Call End/SVG/ic_fluent_call_end_24_filled.svg	-
+call-end.svg	1.1.347	assets/Call End/SVG/ic_fluent_call_end_24_filled.svg	-
+call-filled-24.svg	1.1.347	assets/Call/SVG/ic_fluent_call_24_filled.svg	-
+call-filled.svg	1.1.347	assets/Call/SVG/ic_fluent_call_24_filled.svg	-
+call-forward-20.svg	1.1.347	assets/Call Forward/SVG/ic_fluent_call_forward_20_regular.svg	-
+call-health-20.svg	1.1.347	assets/Pulse/SVG/ic_fluent_pulse_20_regular.svg	-
+call-inbound-16.svg	1.1.347	assets/Call Inbound/SVG/ic_fluent_call_inbound_16_regular.svg	-
+call-inbound-20.svg	1.1.347	assets/Call Inbound/SVG/ic_fluent_call_inbound_20_regular.svg	-
+call-leave-filled.svg	1.1.347	assets/Call End/SVG/ic_fluent_call_end_20_filled.svg	-
+call-leave.svg	1.1.347	assets/Call End/SVG/ic_fluent_call_end_20_regular.svg	-
+call-mic-filled.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_filled.svg	-
+call-mic-off-filled.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_filled.svg	-
+call-mic-off.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_regular.svg	-
+call-mic.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_regular.svg	-
+call-missed-16-filled.svg	1.1.347	assets/Call Missed/SVG/ic_fluent_call_missed_16_filled.svg	-
+call-missed-16.svg	1.1.347	assets/Call Missed/SVG/ic_fluent_call_missed_16_regular.svg	-
+call-missed-20.svg	1.1.347	assets/Call Missed/SVG/ic_fluent_call_missed_20_regular.svg	-
+call-monitor-20.svg	1.1.347	assets/People/SVG/ic_fluent_people_20_filled.svg	-
+call-more-filled.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_filled.svg	-
+call-more.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	-
+call-notes-filled.svg	1.1.347	assets/Document One Page Multiple/SVG/ic_fluent_document_one_page_multiple_20_filled.svg	-
+call-notes.svg	1.1.347	assets/Document One Page Multiple/SVG/ic_fluent_document_one_page_multiple_20_regular.svg	-
+call-outbound-16.svg	1.1.347	assets/Call Outbound/SVG/ic_fluent_call_outbound_16_regular.svg	-
+call-park-20-filled.svg	1.1.347	assets/Call Park/SVG/ic_fluent_call_park_20_filled.svg	fill #242424
+call-park-20.svg	1.1.347	assets/Call Park/SVG/ic_fluent_call_park_20_regular.svg	fill #242424
+call-people-filled.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_filled.svg	-
+call-people.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_regular.svg	-
+call-popout.svg	1.1.310	assets/Window New/SVG/ic_fluent_window_new_20_regular.svg	-
+call-raise-filled.svg	1.1.347	assets/Hand Right/SVG/ic_fluent_hand_right_20_filled.svg	-
+call-raise.svg	1.1.347	assets/Hand Right/SVG/ic_fluent_hand_right_20_regular.svg	-
+call-react-filled.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_20_filled.svg	-
+call-react.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_20_regular.svg	-
+call-rooms-filled.svg	1.1.347	assets/Breakout Room/SVG/ic_fluent_breakout_room_20_filled.svg	-
+call-rooms.svg	1.1.347	assets/Breakout Room/SVG/ic_fluent_breakout_room_20_regular.svg	-
+call-share-filled.svg	1.1.347	assets/Share Screen Start/SVG/ic_fluent_share_screen_start_20_filled.svg	-
+call-share-stop-filled.svg	1.1.347	assets/Share Screen Stop/SVG/ic_fluent_share_screen_stop_20_filled.svg	-
+call-share.svg	1.1.347	assets/Share Screen Start/SVG/ic_fluent_share_screen_start_20_regular.svg	-
+call-shield-filled.svg	1.1.347	assets/Shield/SVG/ic_fluent_shield_20_filled.svg	-
+call-shield.svg	1.1.347	assets/Shield/SVG/ic_fluent_shield_20_regular.svg	-
+call.svg	1.1.347	assets/Call/SVG/ic_fluent_call_24_regular.svg	-
+call-transcript-20.svg	1.1.347	assets/Slide Text Edit/SVG/ic_fluent_slide_text_edit_20_filled.svg	-
+call-transcript-stop-20.svg	1.1.347	assets/Slide Record/SVG/ic_fluent_slide_record_20_regular.svg	-
+call-transfer-20.svg	1.1.347	assets/Call Transfer/SVG/ic_fluent_call_transfer_20_regular.svg	-
+call-transfer.svg	1.1.347	assets/Call Transfer/SVG/ic_fluent_call_transfer_24_regular.svg	-
+call-view-filled.svg	1.1.347	assets/Table Simple/SVG/ic_fluent_table_simple_20_filled.svg	-
+call-view.svg	1.1.347	assets/Table Simple/SVG/ic_fluent_table_simple_20_regular.svg	-
+camera-20-filled.svg	1.1.347	assets/Camera/SVG/ic_fluent_camera_20_filled.svg	-
+camera-20.svg	1.1.347	assets/Camera/SVG/ic_fluent_camera_20_regular.svg	-
+camera-switch-20.svg	1.1.347	assets/Camera Switch/SVG/ic_fluent_camera_switch_20_regular.svg	-
+caption-position-20.svg	1.1.347	assets/Table Simple/SVG/ic_fluent_table_simple_20_regular.svg	-
+captions-pop-out-20.svg	1.1.310	assets/Window New/SVG/ic_fluent_window_new_20_filled.svg	-
+caption-styles-20.svg	1.1.330	assets/Color/SVG/ic_fluent_color_20_regular.svg	-
+caret-down-12-filled.svg	1.1.347	assets/Caret Down/SVG/ic_fluent_caret_down_12_filled.svg	-
+caret-down-20-filled.svg	1.1.347	assets/Caret Down/SVG/ic_fluent_caret_down_20_filled.svg	-
+caret-right-12-filled.svg	1.1.347	assets/Caret Right/SVG/ic_fluent_caret_right_12_filled.svg	-
+caret-right-20-filled.svg	1.1.347	assets/Caret Right/SVG/ic_fluent_caret_right_20_filled.svg	-
+cart-20.svg	1.1.347	assets/Cart/SVG/ic_fluent_cart_20_regular.svg	-
+cast-20.svg	1.1.347	assets/Cast/SVG/ic_fluent_cast_20_regular.svg	-
+cellular-data-1-20.svg	1.1.347	assets/Cellular Data 1/SVG/ic_fluent_cellular_data_1_20_regular.svg	-
+cellular-data-3-20.svg	1.1.347	assets/Cellular Data 3/SVG/ic_fluent_cellular_data_3_20_regular.svg	-
+channel-20-filled.svg	1.1.347	assets/Channel/SVG/ic_fluent_channel_20_filled.svg	-
+channel-20.svg	1.1.347	assets/Channel/SVG/ic_fluent_channel_20_regular.svg	-
+channel-add-20.svg	1.1.347	assets/Channel Add/SVG/ic_fluent_channel_add_20_regular.svg	-
+channel-add-nm-20.svg	1.1.347	assets/Channel Add/SVG/ic_fluent_channel_add_20_regular.svg	-
+channel-arrow-left-20.svg	1.1.347	assets/Channel Arrow Left/SVG/ic_fluent_channel_arrow_left_20_regular.svg	-
+channel-posts-top-20.svg	1.1.347	assets/Text Add Space Before/SVG/ic_fluent_text_add_space_before_20_regular.svg	-
+channel-share-20.svg	1.1.347	assets/Channel Share/SVG/ic_fluent_channel_share_20_regular.svg	-
+chat-20-filled.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_filled.svg	-
+chat-20.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_regular.svg	-
+chat-24.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_24_regular.svg	-
+chat-add-20.svg	1.1.347	assets/Chat Add/SVG/ic_fluent_chat_add_20_regular.svg	-
+chat-bubbles-20.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_regular.svg	-
+chat-bubbles-off-20.svg	1.1.347	assets/Chat Off/SVG/ic_fluent_chat_off_20_regular.svg	-
+chat-bubbles-question-20.svg	1.1.347	assets/Chat Bubbles Question/SVG/ic_fluent_chat_bubbles_question_20_regular.svg	-
+chat-filled.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_24_filled.svg	-
+chat-multiple-20-filled.svg	1.1.347	assets/Chat Multiple/SVG/ic_fluent_chat_multiple_20_filled.svg	-
+chat-multiple-20.svg	1.1.347	assets/Chat Multiple/SVG/ic_fluent_chat_multiple_20_regular.svg	-
+chat-multiple-checkmark-20-filled.svg	1.1.347	assets/Chat Multiple Checkmark/SVG/ic_fluent_chat_multiple_checkmark_20_filled.svg	-
+chat-multiple-minus-20.svg	1.1.347	assets/Chat Multiple Minus/SVG/ic_fluent_chat_multiple_minus_20_regular.svg	-
+chat-sparkle-20.svg	1.1.347	assets/Chat Sparkle/SVG/ic_fluent_chat_sparkle_20_regular.svg	-
+chat.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_24_regular.svg	-
+checkbox-checked-20-filled.svg	1.1.347	assets/Checkbox Checked/SVG/ic_fluent_checkbox_checked_20_filled.svg	-
+checkbox-indeterminate-20.svg	1.1.347	assets/Checkbox Indeterminate/SVG/ic_fluent_checkbox_indeterminate_20_regular.svg	-
+checkbox-unchecked-20.svg	1.1.347	assets/Checkbox Unchecked/SVG/ic_fluent_checkbox_unchecked_20_regular.svg	-
+checkmark-12-filled.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_12_filled.svg	-
+checkmark-12.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_12_regular.svg	-
+checkmark-16.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_16_regular.svg	-
+checkmark-20-filled.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_20_filled.svg	-
+checkmark-20.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_20_regular.svg	-
+checkmark-circle-16-filled.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_16_filled.svg	-
+checkmark-circle-16.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_16_regular.svg	-
+checkmark-circle-20-filled.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_20_filled.svg	-
+checkmark-circle-20.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_20_regular.svg	-
+chevron-circle-down-12.svg	1.1.347	assets/Chevron Circle Down/SVG/ic_fluent_chevron_circle_down_12_regular.svg	-
+chevron-down-12.svg	1.1.347	assets/Chevron Down/SVG/ic_fluent_chevron_down_12_regular.svg	-
+chevron-down-16.svg	1.1.347	assets/Chevron Down/SVG/ic_fluent_chevron_down_16_regular.svg	-
+chevron-down-20.svg	1.1.347	assets/Chevron Down/SVG/ic_fluent_chevron_down_20_regular.svg	-
+chevron-left-12.svg	1.1.347	assets/Chevron Left/SVG/ic_fluent_chevron_left_12_regular.svg	-
+chevron-left-16.svg	1.1.347	assets/Chevron Left/SVG/ic_fluent_chevron_left_16_regular.svg	-
+chevron-left-20.svg	1.1.347	assets/Chevron Left/SVG/ic_fluent_chevron_left_20_regular.svg	-
+chevron-right-12.svg	1.1.347	assets/Chevron Right/SVG/ic_fluent_chevron_right_12_regular.svg	-
+chevron-right-16.svg	1.1.347	assets/Chevron Right/SVG/ic_fluent_chevron_right_16_regular.svg	-
+chevron-right-20.svg	1.1.347	assets/Chevron Right/SVG/ic_fluent_chevron_right_20_regular.svg	-
+chevron-up-16.svg	1.1.347	assets/Chevron Up/SVG/ic_fluent_chevron_up_16_regular.svg	-
+chevron-up-20.svg	1.1.347	assets/Chevron Up/SVG/ic_fluent_chevron_up_20_regular.svg	-
+chevron-up-down-20-filled.svg	1.1.347	assets/Chevron Up Down/SVG/ic_fluent_chevron_up_down_20_filled.svg	-
+chevron-up-down-20.svg	1.1.347	assets/Chevron Up Down/SVG/ic_fluent_chevron_up_down_20_regular.svg	-
+circle-12.svg	1.1.347	assets/Circle/SVG/ic_fluent_circle_12_regular.svg	-
+circle-20-filled.svg	1.1.347	assets/Circle/SVG/ic_fluent_circle_20_filled.svg	-
+circle-20.svg	1.1.347	assets/Radio Button/SVG/ic_fluent_radio_button_20_regular.svg	-
+city-20.svg	1.1.347	assets/City/SVG/ic_fluent_city_20_regular.svg	-
+clipboard-20.svg	1.1.347	assets/Clipboard/SVG/ic_fluent_clipboard_20_regular.svg	-
+clipboard-task-list-20.svg	1.1.347	assets/Clipboard Task List/SVG/ic_fluent_clipboard_task_list_20_regular_ltr.svg	-
+clipboard-task-list-ltr-24-filled.svg	1.1.347	assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_filled.svg	-
+clipboard-task-list-ltr-24.svg	1.1.347	assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_regular.svg	-
+clock-12-filled.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_12_filled.svg	-
+clock-12.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_12_regular.svg	-
+clock-20.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_20_regular.svg	-
+clock-alarm-16-filled.svg	1.1.347	assets/Clock Alarm/SVG/ic_fluent_clock_alarm_16_filled.svg	-
+clock-alarm-16.svg	1.1.347	assets/Clock Alarm/SVG/ic_fluent_clock_alarm_16_regular.svg	-
+clock-alarm-20.svg	1.1.347	assets/Clock Alarm/SVG/ic_fluent_clock_alarm_20_regular.svg	-
+closed-caption-20.svg	1.1.347	assets/Closed Caption/SVG/ic_fluent_closed_caption_20_regular.svg	-
+closed-caption-card-20.svg	1.1.347	assets/Closed Caption/SVG/ic_fluent_closed_caption_20_filled.svg	-
+cloud-16.svg	1.1.347	assets/Cloud/SVG/ic_fluent_cloud_16_regular.svg	-
+cloud-20.svg	1.1.347	assets/Cloud/SVG/ic_fluent_cloud_20_regular.svg	-
+cloud-add-20.svg	1.1.347	assets/Cloud Arrow Up/SVG/ic_fluent_cloud_arrow_up_20_regular.svg	-
+cloud-arrow-up-20.svg	1.1.347	assets/Cloud Arrow Up/SVG/ic_fluent_cloud_arrow_up_20_regular.svg	-
+code-16.svg	1.1.330	assets/Code/SVG/ic_fluent_code_16_regular.svg	-
+code-20.svg	1.1.347	assets/Code/SVG/ic_fluent_code_20_regular.svg	-
+code-block-20.svg	1.1.347	assets/Code Block/SVG/ic_fluent_code_block_20_regular.svg	-
+comment-16-filled.svg	1.1.347	assets/Comment/SVG/ic_fluent_comment_16_filled.svg	-
+comment-16.svg	1.1.347	assets/Comment/SVG/ic_fluent_comment_16_regular.svg	-
+compass-northwest-20-filled.svg	1.1.347	assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_filled.svg	-
+compass-northwest-20.svg	1.1.347	assets/Compass Northwest/SVG/ic_fluent_compass_northwest_20_regular.svg	-
+compose-20.svg	1.1.272	assets/Compose/SVG/ic_fluent_compose_20_regular.svg	-
+conference-room-20.svg	1.1.347	assets/Conference Room/SVG/ic_fluent_conference_room_20_regular.svg	-
+conference-room-24.svg	1.1.347	assets/Conference Room/SVG/ic_fluent_conference_room_24_regular.svg	-
+consult.svg	1.1.347	assets/People Call/SVG/ic_fluent_people_call_24_regular.svg	-
+contact-card-20-filled.svg	1.1.347	assets/Contact Card/SVG/ic_fluent_contact_card_20_filled.svg	-
+contact-card-20.svg	1.1.347	assets/Contact Card/SVG/ic_fluent_contact_card_20_regular.svg	-
+contact-card-24-filled.svg	1.1.347	assets/Contact Card/SVG/ic_fluent_contact_card_24_filled.svg	-
+contact-card-24.svg	1.1.347	assets/Contact Card/SVG/ic_fluent_contact_card_24_regular.svg	-
+contact-card-inline-dark.svg	1.1.347	assets/Contact Card/SVG/ic_fluent_contact_card_20_regular.svg	fill #7F85F5
+contact-card-inline-light.svg	1.1.347	assets/Contact Card/SVG/ic_fluent_contact_card_20_regular.svg	fill #4F52B2
+content-camera-cleanup-on.svg	1.1.347	assets/InPrivate Account/SVG/ic_fluent_inprivate_account_20_filled.svg	frame 14 16 3 2 14 16
+content-camera-rotate.svg	1.1.330	assets/Arrow Rotate Clockwise/SVG/ic_fluent_arrow_rotate_clockwise_20_filled.svg	frame 16 16 2 2 16 16
+cookies-20.svg	1.1.347	assets/Cookies/SVG/ic_fluent_cookies_20_regular.svg	-
+copilot-adjust-20-filled.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_filled.svg	-
+copilot-adjust-20.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	-
+copilot-custom-20-filled.svg	1.1.347	assets/Color Line/SVG/ic_fluent_color_line_20_filled.svg	-
+copilot-custom-20.svg	1.1.347	assets/Color Line/SVG/ic_fluent_color_line_20_regular.svg	-
+copilot-dislike-20-filled.svg	1.1.330	assets/Thumb Dislike/SVG/ic_fluent_thumb_dislike_20_filled.svg	-
+copilot-dislike-20.svg	1.1.330	assets/Thumb Dislike/SVG/ic_fluent_thumb_dislike_20_regular.svg	-
+copilot-like-20-filled.svg	1.1.330	assets/Thumb Like/SVG/ic_fluent_thumb_like_20_filled.svg	-
+copilot-like-20.svg	1.1.330	assets/Thumb Like/SVG/ic_fluent_thumb_like_20_regular.svg	-
+copilot-proofread-20-filled.svg	1.1.347	assets/Document Text Toolbox/SVG/ic_fluent_document_text_toolbox_20_filled.svg	-
+copilot-proofread-20.svg	1.1.347	assets/Document Text Toolbox/SVG/ic_fluent_document_text_toolbox_20_regular.svg	-
+copilot-rewrite-20-filled.svg	1.1.347	assets/Pen Sparkle/SVG/ic_fluent_pen_sparkle_20_filled.svg	-
+copilot-rewrite-20.svg	1.1.347	assets/Pen Sparkle/SVG/ic_fluent_pen_sparkle_20_regular.svg	-
+copilot-send-16.svg	1.1.347	assets/Arrow Right/SVG/ic_fluent_arrow_right_20_regular.svg	-
+copy-16.svg	1.1.347	assets/Copy/SVG/ic_fluent_copy_16_regular.svg	-
+copy-20.svg	1.1.347	assets/Copy/SVG/ic_fluent_copy_20_regular.svg	-
+copy-add-20.svg	1.1.347	assets/Copy Add/SVG/ic_fluent_copy_add_20_regular.svg	-
+cursor-click-20.svg	1.1.347	assets/Cursor Click/SVG/ic_fluent_cursor_click_20_regular.svg	-
+cut-20.svg	1.1.347	assets/Cut/SVG/ic_fluent_cut_20_regular.svg	-
+dark-theme-20.svg	1.1.347	assets/Dark Theme/SVG/ic_fluent_dark_theme_20_regular.svg	-
+data-area-20.svg	1.1.272	assets/Data Area/SVG/ic_fluent_data_area_20_regular.svg	-
+data-bar-vertical-20.svg	1.1.347	assets/Data Bar Vertical/SVG/ic_fluent_data_bar_vertical_20_regular.svg	-
+data-pie-20.svg	1.1.347	assets/Data Pie/SVG/ic_fluent_data_pie_20_regular.svg	-
+delete-16.svg	1.1.347	assets/Delete/SVG/ic_fluent_delete_16_regular.svg	-
+delete-20-filled.svg	1.1.347	assets/Delete/SVG/ic_fluent_delete_20_filled.svg	-
+delete-20.svg	1.1.347	assets/Delete/SVG/ic_fluent_delete_20_regular.svg	-
+delete-menu-20.svg	1.1.347	assets/Delete/SVG/ic_fluent_delete_20_regular.svg	-
+desktop-20.svg	1.1.347	assets/Desktop/SVG/ic_fluent_desktop_20_regular.svg	-
+device-meeting-room-20.svg	1.1.347	assets/Device Meeting Room/SVG/ic_fluent_device_meeting_room_20_regular.svg	-
+device-meeting-room-remote-20.svg	1.1.347	assets/Device Meeting Room Remote/SVG/ic_fluent_device_meeting_room_remote_20_regular.svg	-
+dialpad-20.svg	1.1.347	assets/Dialpad/SVG/ic_fluent_dialpad_20_regular.svg	-
+dialpad.svg	1.1.347	assets/Dialpad/SVG/ic_fluent_dialpad_24_regular.svg	-
+discover-hide-channel-20.svg	1.1.347	assets/Channel Dismiss/SVG/ic_fluent_channel_dismiss_20_regular.svg	-
+discover-hide-person-20.svg	1.1.347	assets/Person Prohibited/SVG/ic_fluent_person_prohibited_20_regular.svg	-
+dismiss-12.svg	1.1.347	assets/Dismiss/SVG/ic_fluent_dismiss_12_regular.svg	-
+dismiss-16-filled.svg	1.1.347	assets/Dismiss/SVG/ic_fluent_dismiss_16_filled.svg	-
+dismiss-16.svg	1.1.347	assets/Dismiss/SVG/ic_fluent_dismiss_16_regular.svg	-
+dismiss-20-filled.svg	1.1.347	assets/Dismiss/SVG/ic_fluent_dismiss_20_filled.svg	-
+dismiss-20.svg	1.1.347	assets/Dismiss/SVG/ic_fluent_dismiss_20_regular.svg	-
+dismiss-circle-20-filled.svg	1.1.347	assets/Dismiss Circle/SVG/ic_fluent_dismiss_circle_20_filled.svg	-
+dismiss-circle-20.svg	1.1.347	assets/Dismiss Circle/SVG/ic_fluent_dismiss_circle_20_regular.svg	-
+dismiss-square-20-filled.svg	1.1.347	assets/Dismiss Square/SVG/ic_fluent_dismiss_square_20_filled.svg	-
+dismiss-square-20.svg	1.1.347	assets/Dismiss Square/SVG/ic_fluent_dismiss_square_20_regular.svg	-
+dismiss-square-multiple-20.svg	1.1.347	assets/Dismiss Square Multiple/SVG/ic_fluent_dismiss_square_multiple_20_regular.svg	-
+document-16.svg	1.1.347	assets/Document/SVG/ic_fluent_document_16_regular.svg	-
+document-20-filled.svg	1.1.347	assets/Document/SVG/ic_fluent_document_20_filled.svg	-
+document-20.svg	1.1.347	assets/Document/SVG/ic_fluent_document_20_regular.svg	-
+document-arrow-up-20.svg	1.1.347	assets/Document Arrow Up/SVG/ic_fluent_document_arrow_up_20_regular.svg	-
+document-edit-20.svg	1.1.347	assets/Document Signature/SVG/ic_fluent_document_signature_20_regular.svg	-
+document-search-20.svg	1.1.347	assets/Document Search/SVG/ic_fluent_document_search_20_regular.svg	-
+document-text-16.svg	1.1.347	assets/Document Text/SVG/ic_fluent_document_text_16_regular.svg	-
+document-text-20.svg	1.1.347	assets/Document Text/SVG/ic_fluent_document_text_20_regular.svg	-
+door-20.svg	1.1.347	assets/Door/SVG/ic_fluent_door_20_regular.svg	-
+door-arrow-left-20.svg	1.1.347	assets/Door Arrow Left/SVG/ic_fluent_door_arrow_left_20_regular.svg	-
+download-20.svg	1.1.347	assets/Arrow Download/SVG/ic_fluent_arrow_download_20_regular.svg	-
+drafts-20.svg	1.1.347	assets/Drafts/SVG/ic_fluent_drafts_20_regular.svg	-
+draw-text-20.svg	1.1.347	assets/Draw Text/SVG/ic_fluent_draw_text_20_regular.svg	-
+dumbbell-20.svg	1.1.347	assets/Dumbbell/SVG/ic_fluent_dumbbell_20_regular.svg	-
+echo-check-20.svg	1.1.347	assets/Presence Available/SVG/ic_fluent_presence_available_20_regular.svg	-
+echo-error-16.svg	1.1.347	assets/Triangle Up/SVG/ic_fluent_triangle_up_20_filled.svg	frame 20 20 2 2 16 16
+echo-speaker-20.svg	1.1.347	assets/Speaker 2/SVG/ic_fluent_speaker_2_20_filled.svg	-
+echo-video-20.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_filled.svg	-
+echo-wifi-20.svg	1.1.347	assets/WiFi 1/SVG/ic_fluent_wifi_1_20_filled.svg	-
+edit-16-filled.svg	1.1.347	assets/Edit/SVG/ic_fluent_edit_16_filled.svg	-
+edit-16.svg	1.1.347	assets/Edit/SVG/ic_fluent_edit_16_regular.svg	-
+edit-20-filled.svg	1.1.347	assets/Edit/SVG/ic_fluent_edit_20_filled.svg	-
+edit-20.svg	1.1.347	assets/Edit/SVG/ic_fluent_edit_20_regular.svg	-
+emoji-16.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_16_regular.svg	-
+emoji-20-filled.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_20_filled.svg	-
+emoji-20.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_20_regular.svg	-
+emoji-24.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_24_regular.svg	-
+emoji-add-16-filled.svg	1.1.347	assets/Emoji Add/SVG/ic_fluent_emoji_add_20_filled.svg	-
+emoji-add-16.svg	1.1.347	assets/Emoji Add/SVG/ic_fluent_emoji_add_20_regular.svg	-
+emoji-add-20-filled.svg	1.1.347	assets/Emoji Add/SVG/ic_fluent_emoji_add_20_filled.svg	-
+emoji-add-20.svg	1.1.347	assets/Emoji Add/SVG/ic_fluent_emoji_add_20_regular.svg	-
+emoji-edit-20-filled.svg	1.1.347	assets/Emoji Edit/SVG/ic_fluent_emoji_edit_20_filled.svg	-
+emoji-edit-20.svg	1.1.347	assets/Emoji Edit/SVG/ic_fluent_emoji_edit_20_regular.svg	-
+emoji-hand-20.svg	1.1.347	assets/Emoji Hand/SVG/ic_fluent_emoji_hand_20_regular.svg	-
+emoji.svg	1.1.347	assets/Emoji/SVG/ic_fluent_emoji_24_regular.svg	-
+eraser-20.svg	1.1.347	assets/Eraser/SVG/ic_fluent_eraser_20_regular.svg	-
+error-circle-12-filled.svg	1.1.347	assets/Error Circle/SVG/ic_fluent_error_circle_12_filled.svg	-
+error-circle-12.svg	1.1.347	assets/Error Circle/SVG/ic_fluent_error_circle_12_regular.svg	-
+error-circle-20-filled.svg	1.1.347	assets/Error Circle/SVG/ic_fluent_error_circle_20_filled.svg	-
+error-circle-20.svg	1.1.347	assets/Error Circle/SVG/ic_fluent_error_circle_20_regular.svg	-
+error-circle-24.svg	1.1.347	assets/Error Circle/SVG/ic_fluent_error_circle_24_regular.svg	-
+eye-16.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_16_regular.svg	-
+eye-20.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_20_regular.svg	-
+eye-off-20.svg	1.1.347	assets/Eye Off/SVG/ic_fluent_eye_off_20_regular.svg	-
+file-32.svg	1.1.347	assets/Document/SVG/ic_fluent_document_32_regular.svg	-
+file-image-32.svg	1.1.347	assets/Image/SVG/ic_fluent_image_32_regular.svg	-
+file-text-32.svg	1.1.347	assets/Document Text/SVG/ic_fluent_document_text_32_regular.svg	-
+file-video-32.svg	1.1.347	assets/Video/SVG/ic_fluent_video_32_regular.svg	-
+file-zip-20.svg	1.1.347	assets/Folder Zip/SVG/ic_fluent_folder_zip_20_regular.svg	-
+filter-20.svg	1.1.347	assets/Filter/SVG/ic_fluent_filter_20_regular.svg	-
+flag-16.svg	1.1.347	assets/Flag/SVG/ic_fluent_flag_16_regular.svg	-
+flag-20.svg	1.1.347	assets/Flag/SVG/ic_fluent_flag_20_regular.svg	-
+flash-20.svg	1.1.347	assets/Flash/SVG/ic_fluent_flash_20_regular.svg	-
+flip-horizontal-20.svg	1.1.347	assets/Flip Horizontal/SVG/ic_fluent_flip_horizontal_20_regular.svg	-
+flyout-mic-16.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_regular.svg	frame 16 16 2 2 16 16
+flyout-speaker-20.svg	1.1.347	assets/Speaker 2/SVG/ic_fluent_speaker_2_20_regular.svg	-
+fmt-announcement-filled.svg	1.1.347	assets/Megaphone/SVG/ic_fluent_megaphone_20_filled.svg	-
+fmt-announcement.svg	1.1.347	assets/Megaphone/SVG/ic_fluent_megaphone_20_regular.svg	-
+fmt-bold.svg	1.1.347	assets/Text Bold/SVG/ic_fluent_text_bold_20_regular.svg	frame 16 16 2 2 16 16
+fmt-bullets.svg	1.1.347	assets/Text Bullet List/SVG/ic_fluent_text_bullet_list_20_regular.svg	frame 16 16 2 1 16 16
+fmt-code-block.svg	1.1.347	assets/Code Block/SVG/ic_fluent_code_block_20_regular.svg	-
+fmt-font-color.svg	1.1.347	assets/Text Color/SVG/ic_fluent_text_color_20_regular.svg	frame 16 16 2 2 16 16
+fmt-font-size.svg	1.1.347	assets/Text Font Size/SVG/ic_fluent_text_font_size_20_regular.svg	frame 16 16 2 2 16 16
+fmt-highlight.svg	1.1.347	assets/Highlight/SVG/ic_fluent_highlight_20_regular.svg	-
+fmt-indent.svg	1.1.347	assets/Text Indent Increase LTR/SVG/ic_fluent_text_indent_increase_ltr_20_regular.svg	frame 16 16 2 2 16 16
+fmt-inline-code.svg	1.1.330	assets/Code/SVG/ic_fluent_code_20_regular.svg	frame 16 16 2 2 16 16
+fmt-italic.svg	1.1.347	assets/Text Italic/SVG/ic_fluent_text_italic_20_regular.svg	frame 16 16 2 2 16 16
+fmt-link.svg	1.1.347	assets/Link/SVG/ic_fluent_link_20_regular.svg	frame 16 16 2 2 16 16
+fmt-more.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	frame 16 16 2 2 16 16
+fmt-outdent.svg	1.1.347	assets/Text Indent Decrease/SVG/ic_fluent_text_indent_decrease_20_regular.svg	frame 16 16 2 2 16 16
+fmt-quote.svg	1.1.347	assets/Text Quote/SVG/ic_fluent_text_quote_20_regular.svg	frame 16 16 2 2 16 16
+fmt-redo.svg	1.1.347	assets/Arrow Redo/SVG/ic_fluent_arrow_redo_20_regular.svg	frame 16 16 2 2 16 16
+fmt-rich-style.svg	1.1.347	assets/Arrow Paragraph/SVG/ic_fluent_arrow_paragraph_20_regular.svg	-
+fmt-strike.svg	1.1.347	assets/Text Strikethrough/SVG/ic_fluent_text_strikethrough_20_regular.svg	frame 16 16 2 2 16 16
+fmt-table-delete.svg	1.1.347	assets/Table Dismiss/SVG/ic_fluent_table_dismiss_20_regular.svg	-
+fmt-table-insert.svg	1.1.347	assets/Table Add/SVG/ic_fluent_table_add_20_regular.svg	-
+fmt-table.svg	1.1.347	assets/Table/SVG/ic_fluent_table_20_regular.svg	frame 16 16 2 2 16 16
+fmt-underline.svg	1.1.347	assets/Text Underline/SVG/ic_fluent_text_underline_20_regular.svg	frame 16 16 2 2 16 16
+fmt-undo.svg	1.1.347	assets/Arrow Undo/SVG/ic_fluent_arrow_undo_20_regular.svg	frame 16 16 2 2 16 16
+folder-16.svg	1.1.347	assets/Folder/SVG/ic_fluent_folder_16_regular.svg	-
+folder-20-filled.svg	1.1.347	assets/Folder/SVG/ic_fluent_folder_20_filled.svg	-
+folder-20.svg	1.1.347	assets/Folder/SVG/ic_fluent_folder_20_regular.svg	-
+folder-32-filled.svg	1.1.347	assets/Folder/SVG/ic_fluent_folder_32_filled.svg	-
+folder-add-20.svg	1.1.347	assets/Folder Add/SVG/ic_fluent_folder_add_20_regular.svg	-
+folder-arrow-right-16.svg	1.1.347	assets/Folder Arrow Right/SVG/ic_fluent_folder_arrow_right_16_regular.svg	-
+folder-arrow-up-16.svg	1.1.347	assets/Folder Arrow Up/SVG/ic_fluent_folder_arrow_up_16_regular.svg	-
+folder-arrow-up-20.svg	1.1.347	assets/Folder Arrow Up/SVG/ic_fluent_folder_arrow_up_20_regular.svg	-
+followed-threads-20.svg	1.1.347	assets/Chat Multiple Checkmark/SVG/ic_fluent_chat_multiple_checkmark_20_regular.svg	-
+font-decrease-20.svg	1.1.347	assets/Font Decrease/SVG/ic_fluent_font_decrease_20_regular.svg	-
+font-increase-20.svg	1.1.347	assets/Font Increase/SVG/ic_fluent_font_increase_20_regular.svg	-
+food-20.svg	1.1.347	assets/Food/SVG/ic_fluent_food_20_regular.svg	-
+food-cake-20.svg	1.1.347	assets/Food Cake/SVG/ic_fluent_food_cake_20_regular.svg	-
+food-pizza-20-filled.svg	1.1.347	assets/Food Pizza/SVG/ic_fluent_food_pizza_20_filled.svg	-
+food-pizza-20.svg	1.1.347	assets/Food Pizza/SVG/ic_fluent_food_pizza_20_regular.svg	-
+format-20-filled.svg	1.1.347	assets/Text Edit Style/SVG/ic_fluent_text_edit_style_20_filled.svg	-
+format-20.svg	1.1.347	assets/Text Edit Style/en/SVG/ic_fluent_text_edit_style_20_regular.svg	-
+frame-20.svg	1.1.347	assets/Frame/SVG/ic_fluent_frame_20_regular.svg	-
+full-screen-maximize-16.svg	1.1.347	assets/Full Screen Maximize/SVG/ic_fluent_full_screen_maximize_16_regular.svg	-
+full-screen-maximize-20.svg	1.1.347	assets/Full Screen Maximize/SVG/ic_fluent_full_screen_maximize_20_regular.svg	-
+gallery-20.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_20_regular.svg	-
+glance-20.svg	1.1.347	assets/Glance/SVG/ic_fluent_glance_20_regular.svg	-
+glance-horizontal-20.svg	1.1.347	assets/Glance Horizontal/SVG/ic_fluent_glance_horizontal_20_regular.svg	-
+glasses-20.svg	1.1.347	assets/Glasses/SVG/ic_fluent_glasses_20_regular.svg	-
+glasses-off-20.svg	1.1.347	assets/Glasses Off/SVG/ic_fluent_glasses_off_20_regular.svg	-
+globe-16.svg	1.1.347	assets/Globe/SVG/ic_fluent_globe_16_regular.svg	-
+globe-20.svg	1.1.347	assets/Globe/SVG/ic_fluent_globe_20_regular.svg	-
+grid-16.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_16_regular.svg	-
+grid-20-filled.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_20_filled.svg	-
+grid-20.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_20_regular.svg	-
+grid.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_24_regular.svg	-
+guest-16-filled.svg	1.1.347	assets/Person Guest/SVG/ic_fluent_person_guest_16_filled.svg	-
+guest-20.svg	1.1.347	assets/Guest/SVG/ic_fluent_guest_20_regular.svg	-
+hand-left-24.svg	1.1.347	assets/Hand Left/SVG/ic_fluent_hand_left_24_regular.svg	-
+hand-multiple-16-filled.svg	1.1.347	assets/Hand Multiple/SVG/ic_fluent_hand_multiple_16_filled.svg	-
+hand-multiple-stack-20-filled.svg	1.1.347	assets/Hand Multiple Stack/SVG/ic_fluent_hand_multiple_stack_20_filled.svg	-
+hand-point-20.svg	1.1.347	assets/Hand Point/SVG/ic_fluent_hand_point_20_regular.svg	-
+hand-right-20-filled.svg	1.1.347	assets/Hand Right/SVG/ic_fluent_hand_right_20_filled.svg	-
+hand-right-20.svg	1.1.347	assets/Hand Right/SVG/ic_fluent_hand_right_20_regular.svg	-
+hand-right-off-20.svg	1.1.347	assets/Hand Right Off/SVG/ic_fluent_hand_right_off_20_regular.svg	-
+hand.svg	1.1.347	assets/Hand Left/SVG/ic_fluent_hand_left_24_regular.svg	-
+hand-wave-16.svg	1.1.347	assets/Hand Wave/SVG/ic_fluent_hand_wave_16_regular.svg	-
+hand-wave-20.svg	1.1.347	assets/Hand Wave/SVG/ic_fluent_hand_wave_20_regular.svg	-
+hat-graduation-20.svg	1.1.347	assets/Hat Graduation/SVG/ic_fluent_hat_graduation_20_regular.svg	-
+headphones-20-filled.svg	1.1.347	assets/Headphones/SVG/ic_fluent_headphones_20_filled.svg	-
+headphones-20.svg	1.1.347	assets/Headphones/SVG/ic_fluent_headphones_20_regular.svg	-
+headset-20-filled.svg	1.1.347	assets/Headset/SVG/ic_fluent_headset_20_filled.svg	-
+headset-20.svg	1.1.347	assets/Headset/SVG/ic_fluent_headset_20_regular.svg	-
+heart-20.svg	1.1.347	assets/Heart/SVG/ic_fluent_heart_20_regular.svg	-
+highlight-20.svg	1.1.347	assets/Highlight/SVG/ic_fluent_highlight_20_regular.svg	-
+history-16.svg	1.1.347	assets/History/SVG/ic_fluent_history_16_regular.svg	-
+history-20.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_regular.svg	-
+history-copilot-20.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_regular.svg	-
+home-20-filled.svg	1.1.347	assets/Home/SVG/ic_fluent_home_20_filled.svg	-
+home-20.svg	1.1.347	assets/Home/SVG/ic_fluent_home_20_regular.svg	-
+image-20.svg	1.1.347	assets/Image/SVG/ic_fluent_image_20_regular.svg	-
+image-add-20.svg	1.1.347	assets/Image Add/SVG/ic_fluent_image_add_20_regular.svg	-
+image-add-24.svg	1.1.347	assets/Image Add/SVG/ic_fluent_image_add_24_regular.svg	-
+image-edit-20.svg	1.1.347	assets/Image Edit/SVG/ic_fluent_image_edit_20_regular.svg	-
+image-sparkle-20.svg	1.1.347	assets/Image Sparkle/SVG/ic_fluent_image_sparkle_20_regular.svg	-
+important-20-filled.svg	1.1.347	assets/Important/SVG/ic_fluent_important_20_filled.svg	-
+important-20.svg	1.1.347	assets/Important/SVG/ic_fluent_important_20_regular.svg	-
+info-12.svg	1.1.347	assets/Info/SVG/ic_fluent_info_12_regular.svg	-
+info-16-regular.svg	1.1.347	assets/Info/SVG/ic_fluent_info_16_regular.svg	-
+info-16.svg	1.1.347	assets/Info/SVG/ic_fluent_info_16_filled.svg	-
+info-20-filled.svg	1.1.347	assets/Info/SVG/ic_fluent_info_20_filled.svg	-
+info-20.svg	1.1.347	assets/Info/SVG/ic_fluent_info_20_regular.svg	-
+ink-stroke-20.svg	1.1.347	assets/Ink Stroke/SVG/ic_fluent_ink_stroke_20_regular.svg	-
+invite-check-16.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_20_regular.svg	frame 16 16 2 2 16 16
+invite-link-16.svg	1.1.347	assets/Link/SVG/ic_fluent_link_20_filled.svg	frame 16 16 2 2 16 16
+invite-mail-16.svg	1.1.347	assets/Mail/SVG/ic_fluent_mail_20_regular.svg	frame 16 16 2 2 16 16
+keyboard-20.svg	1.1.347	assets/Keyboard/SVG/ic_fluent_keyboard_20_regular.svg	-
+laptop-20.svg	1.1.347	assets/Laptop/SVG/ic_fluent_laptop_20_regular.svg	-
+layer-diagonal-add-20-filled.svg	1.1.347	assets/Layer Diagonal Add/SVG/ic_fluent_layer_diagonal_add_20_filled.svg	-
+layer-diagonal-add-20.svg	1.1.347	assets/Layer Diagonal Add/SVG/ic_fluent_layer_diagonal_add_20_regular.svg	-
+library-20.svg	1.1.347	assets/Library/SVG/ic_fluent_library_20_regular.svg	-
+lightbulb-20-filled.svg	1.1.347	assets/Lightbulb/SVG/ic_fluent_lightbulb_20_filled.svg	-
+lightbulb-20.svg	1.1.347	assets/Lightbulb/SVG/ic_fluent_lightbulb_20_regular.svg	-
+lightbulb-filament-20-filled.svg	1.1.347	assets/Lightbulb Filament/SVG/ic_fluent_lightbulb_filament_20_filled.svg	-
+lightbulb-filament-20.svg	1.1.347	assets/Lightbulb Filament/SVG/ic_fluent_lightbulb_filament_20_regular.svg	-
+link-16.svg	1.1.347	assets/Link/SVG/ic_fluent_link_16_regular.svg	-
+link-20.svg	1.1.347	assets/Link/SVG/ic_fluent_link_20_regular.svg	-
+link-square-16.svg	1.1.347	assets/Link Square/SVG/ic_fluent_link_square_16_regular.svg	-
+list-16.svg	1.1.347	assets/List/SVG/ic_fluent_list_16_regular.svg	-
+list-filter-search-20-filled.svg	1.1.272	assets/Search/SVG/ic_fluent_search_20_filled.svg	-
+list-filter-search-20.svg	1.1.272	assets/Search/SVG/ic_fluent_search_20_regular.svg	-
+live-20.svg	1.1.310	assets/Live/SVG/ic_fluent_live_20_regular.svg	-
+live-roster-14.svg	1.1.347	assets/Device EQ/SVG/ic_fluent_device_eq_20_regular.svg	-
+live-roster-20-filled.svg	1.1.347	assets/Device EQ/SVG/ic_fluent_device_eq_20_filled.svg	-
+local-language-20.svg	1.1.347	assets/Local Language/SVG/ic_fluent_local_language_20_filled.svg	-
+location-20-filled.svg	1.1.347	assets/Location/SVG/ic_fluent_location_20_filled.svg	-
+location-20.svg	1.1.272	assets/Location/SVG/ic_fluent_location_20_regular.svg	-
+location-add-20.svg	1.1.347	assets/Location Add/SVG/ic_fluent_location_add_20_regular.svg	-
+location-live-20-filled.svg	1.1.347	assets/Location Live/SVG/ic_fluent_location_live_20_filled.svg	-
+location-settings-20.svg	1.1.347	assets/Location Settings/SVG/ic_fluent_location_settings_20_regular.svg	-
+lock-closed-16-filled.svg	1.1.310	assets/Lock Closed/SVG/ic_fluent_lock_closed_16_filled.svg	-
+lock-closed-16.svg	1.1.310	assets/Lock Closed/SVG/ic_fluent_lock_closed_16_regular.svg	-
+lock-closed-20-filled.svg	1.1.310	assets/Lock Closed/SVG/ic_fluent_lock_closed_20_filled.svg	-
+lock-closed-20.svg	1.1.310	assets/Lock Closed/SVG/ic_fluent_lock_closed_20_regular.svg	-
+lock-open-20.svg	1.1.347	assets/Lock Open/SVG/ic_fluent_lock_open_20_regular.svg	-
+luggage-20.svg	1.1.347	assets/Luggage/SVG/ic_fluent_luggage_20_regular.svg	-
+mail-20.svg	1.1.347	assets/Mail/SVG/ic_fluent_mail_20_regular.svg	-
+mail-unread-20.svg	1.1.347	assets/Glasses Off/SVG/ic_fluent_glasses_off_20_regular.svg	-
+manage-apps-20.svg	1.1.347	assets/App Folder/SVG/ic_fluent_app_folder_20_regular.svg	-
+map-20.svg	1.1.347	assets/Map/SVG/ic_fluent_map_20_regular.svg	-
+meeting-chat-20.svg	1.1.347	assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg	-
+megaphone-16.svg	1.1.347	assets/Megaphone/SVG/ic_fluent_megaphone_16_regular.svg	-
+megaphone-loud-20.svg	1.1.347	assets/Megaphone Loud/SVG/ic_fluent_megaphone_loud_20_regular.svg	-
+mention-16.svg	1.1.347	assets/Mention/SVG/ic_fluent_mention_16_regular.svg	-
+mention-20-filled.svg	1.1.310	assets/Mention/SVG/ic_fluent_mention_20_filled.svg	-
+mention-20.svg	1.1.310	assets/Mention/SVG/ic_fluent_mention_20_regular.svg	-
+mic-20-filled.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_filled.svg	-
+mic-20.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_regular.svg	-
+mic-24.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_24_regular.svg	-
+mic-off-20-filled.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_filled.svg	-
+mic-off-20.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_regular.svg	-
+mic-off-24.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_24_regular.svg	-
+mic-off-card-20.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_filled.svg	-
+mic-off.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_24_regular.svg	-
+mic-prohibited-20.svg	1.1.347	assets/Mic Prohibited/SVG/ic_fluent_mic_prohibited_20_regular.svg	-
+microscope-20.svg	1.1.347	assets/Vote/SVG/ic_fluent_vote_20_regular.svg	-
+mic.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_24_regular.svg	-
+mo-access-filled.svg	1.1.347	assets/Video Person/SVG/ic_fluent_video_person_20_filled.svg	-
+mo-accessibility-filled.svg	1.1.347	assets/Accessibility/SVG/ic_fluent_accessibility_20_filled.svg	-
+mo-accessibility.svg	1.1.347	assets/Accessibility/SVG/ic_fluent_accessibility_20_regular.svg	-
+mo-access.svg	1.1.347	assets/Video Person/SVG/ic_fluent_video_person_20_regular.svg	-
+mo-participation-filled.svg	1.1.347	assets/Comment Multiple/SVG/ic_fluent_comment_multiple_20_filled.svg	-
+mo-participation.svg	1.1.347	assets/Comment Multiple/SVG/ic_fluent_comment_multiple_20_regular.svg	-
+mo-production-filled.svg	1.1.310	assets/Live/SVG/ic_fluent_live_20_filled.svg	-
+mo-production.svg	1.1.310	assets/Live/SVG/ic_fluent_live_20_regular.svg	-
+more-20.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	-
+more-24.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_24_regular.svg	-
+mo-recording-filled.svg	1.1.347	assets/Record/SVG/ic_fluent_record_20_filled.svg	-
+mo-recording.svg	1.1.347	assets/Record/SVG/ic_fluent_record_20_regular.svg	-
+more-filled.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_24_filled.svg	-
+more-horizontal-16.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_16_regular.svg	-
+more-horizontal-20-filled.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_filled.svg	-
+more-horizontal-20.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	-
+more.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_24_regular.svg	-
+mo-roles-filled.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_filled.svg	-
+mo-roles.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_regular.svg	-
+movies-and-tv-20.svg	1.1.347	assets/Movies and TV/SVG/ic_fluent_movies_and_tv_20_regular.svg	-
+music-note-2-20-filled.svg	1.1.347	assets/Music Note 2/SVG/ic_fluent_music_note_2_20_filled.svg	-
+music-note-2-20.svg	1.1.347	assets/Music Note 2/SVG/ic_fluent_music_note_2_20_regular.svg	-
+nmc-accessibility.svg	1.1.347	assets/Accessibility/SVG/ic_fluent_accessibility_20_regular.svg	-
+nmc-audio.svg	1.1.347	assets/Speaker Settings/SVG/ic_fluent_speaker_settings_20_regular.svg	-
+nmc-bubbles.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_regular.svg	-
+nmc-callme.svg	1.1.347	assets/Call/SVG/ic_fluent_call_20_regular.svg	-
+nmc-camera-off.svg	1.1.347	assets/Video Off/SVG/ic_fluent_video_off_20_regular.svg	-
+nmc-camera.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_regular.svg	-
+nmc-captions.svg	1.1.347	assets/Closed Caption/SVG/ic_fluent_closed_caption_20_regular.svg	-
+nmc-chat.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_regular.svg	-
+nmc-controls.svg	1.1.347	assets/Shield Settings/SVG/ic_fluent_shield_settings_20_regular.svg	-
+nmc-effects.svg	1.1.347	assets/Video Person Sparkle/SVG/ic_fluent_video_person_sparkle_20_regular.svg	-
+nmc-focus.svg	1.1.347	assets/Content View/SVG/ic_fluent_content_view_20_regular.svg	-
+nmc-fullscreen.svg	1.1.347	assets/Page Fit/SVG/ic_fluent_page_fit_20_regular.svg	-
+nmc-gallery-right.svg	1.1.347	assets/Panel Right Gallery/SVG/ic_fluent_panel_right_gallery_20_regular.svg	-
+nmc-gallery-size.svg	1.1.347	assets/Slide Grid/SVG/ic_fluent_slide_grid_20_regular.svg	-
+nmc-health.svg	1.1.347	assets/Pulse/SVG/ic_fluent_pulse_20_regular.svg	-
+nmc-help.svg	1.1.347	assets/Question Circle/SVG/ic_fluent_question_circle_20_regular.svg	-
+nmc-hide-me.svg	1.1.347	assets/Eye Off/SVG/ic_fluent_eye_off_20_regular.svg	-
+nmc-info.svg	1.1.347	assets/Info/SVG/ic_fluent_info_20_regular.svg	-
+nmc-leave.svg	1.1.347	assets/Call End/SVG/ic_fluent_call_end_20_filled.svg	-
+nmc-mic-off.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_regular.svg	-
+nmc-mic.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_regular.svg	-
+nmc-more.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	-
+nmc-move-after.svg	1.1.347	assets/Arrow Right/SVG/ic_fluent_arrow_right_20_regular.svg	-
+nmc-move-before.svg	1.1.347	assets/Arrow Left/SVG/ic_fluent_arrow_left_20_regular.svg	-
+nmc-notes.svg	1.1.347	assets/Document One Page Multiple/SVG/ic_fluent_document_one_page_multiple_20_regular.svg	-
+nmc-people.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_regular.svg	-
+nmc-pin.svg	1.1.347	assets/Pin/SVG/ic_fluent_pin_20_regular.svg	-
+nmc-raise.svg	1.1.347	assets/Hand Right/SVG/ic_fluent_hand_right_20_regular.svg	-
+nmc-react-filled.svg	1.1.347	assets/Emoji Hand/SVG/ic_fluent_emoji_hand_20_filled.svg	-
+nmc-react.svg	1.1.347	assets/Emoji Hand/SVG/ic_fluent_emoji_hand_20_regular.svg	-
+nmc-record.svg	1.1.347	assets/Record/SVG/ic_fluent_record_20_regular.svg	-
+nmc-report.svg	1.1.347	assets/Shield Error/SVG/ic_fluent_shield_error_20_regular.svg	-
+nmc-reset.svg	1.1.347	assets/Arrow Reset/SVG/ic_fluent_arrow_reset_20_regular.svg	-
+nmc-rooms.svg	1.1.347	assets/Breakout Room/SVG/ic_fluent_breakout_room_20_regular.svg	-
+nmc-room.svg	1.1.347	assets/Tablet Laptop/SVG/ic_fluent_tablet_laptop_20_regular.svg	-
+nmc-rtt.svg	1.1.347	assets/Slide Text Call/SVG/ic_fluent_slide_text_call_20_regular.svg	-
+nmc-settings.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_20_regular.svg	-
+nmc-share-stop.svg	1.1.347	assets/Share Screen Stop/SVG/ic_fluent_share_screen_stop_20_regular.svg	-
+nmc-share.svg	1.1.347	assets/Share Screen Start/SVG/ic_fluent_share_screen_start_20_regular.svg	-
+nmc-show-me.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_20_regular.svg	-
+nmc-speaker.svg	1.1.347	assets/Person Circle/SVG/ic_fluent_person_circle_20_regular.svg	-
+nmc-timer.svg	1.1.347	assets/Timer/SVG/ic_fluent_timer_20_regular.svg	-
+nmc-transcribe.svg	1.1.347	assets/Slide Text Edit/SVG/ic_fluent_slide_text_edit_20_regular.svg	-
+nmc-unpin.svg	1.1.347	assets/Pin Off/SVG/ic_fluent_pin_off_20_regular.svg	-
+nmc-videos-off.svg	1.1.347	assets/Video Person Off/SVG/ic_fluent_video_person_off_20_regular.svg	-
+nmc-view.svg	1.1.347	assets/Table Simple/SVG/ic_fluent_table_simple_20_regular.svg	-
+note-20.svg	1.1.347	assets/Note/SVG/ic_fluent_note_20_regular.svg	-
+notebook-20-filled.svg	1.1.347	assets/Notebook/SVG/ic_fluent_notebook_20_filled.svg	-
+notebook-20.svg	1.1.347	assets/Notebook/SVG/ic_fluent_notebook_20_regular.svg	-
+note-edit-20.svg	1.1.347	assets/Note Edit/SVG/ic_fluent_note_edit_20_regular.svg	-
+notepad-20.svg	1.1.347	assets/Notepad/SVG/ic_fluent_notepad_20_regular.svg	-
+notepad-24.svg	1.1.272	assets/Notepad/SVG/ic_fluent_notepad_24_regular.svg	-
+notify-available-20.svg	1.1.347	assets/Shifts Availability/SVG/ic_fluent_shifts_availability_20_regular.svg	-
+number-symbol-20.svg	1.1.347	assets/Number Symbol/SVG/ic_fluent_number_symbol_20_regular.svg	-
+number-symbol-square-20.svg	1.1.347	assets/Number Symbol Square/SVG/ic_fluent_number_symbol_square_20_regular.svg	-
+onedrive-filled.svg	1.1.347	assets/Cloud/SVG/ic_fluent_cloud_24_filled.svg	-
+onedrive.svg	1.1.347	assets/Cloud/SVG/ic_fluent_cloud_24_regular.svg	-
+open-16.svg	1.1.347	assets/Open/SVG/ic_fluent_open_16_regular.svg	-
+open-20-filled.svg	1.1.347	assets/Open/SVG/ic_fluent_open_20_filled.svg	-
+open-20.svg	1.1.347	assets/Open/SVG/ic_fluent_open_20_regular.svg	-
+open-window-20.svg	1.1.310	assets/Window New/SVG/ic_fluent_window_new_20_regular.svg	-
+options-20.svg	1.1.347	assets/Options/SVG/ic_fluent_options_20_regular.svg	-
+org-20.svg	1.1.347	assets/Organization/SVG/ic_fluent_organization_20_regular.svg	-
+outlook-share-20.svg	1.1.347	assets/Mail/SVG/ic_fluent_mail_20_regular.svg	-
+page-fit-20.svg	1.1.347	assets/Page Fit/SVG/ic_fluent_page_fit_20_regular.svg	-
+paint-brush-20.svg	1.1.347	assets/Paint Brush/SVG/ic_fluent_paint_brush_20_regular.svg	-
+paint-bucket-16.svg	1.1.347	assets/Paint Bucket/SVG/ic_fluent_paint_bucket_16_regular.svg	-
+panel-left-20.svg	1.1.347	assets/Panel Left/SVG/ic_fluent_panel_left_20_regular.svg	-
+panel-left-contract-20.svg	1.1.347	assets/Panel Left Contract/SVG/ic_fluent_panel_left_contract_20_regular.svg	-
+panel-left-expand-20.svg	1.1.347	assets/Panel Left Expand/SVG/ic_fluent_panel_left_expand_20_regular.svg	-
+panel-left-text-20-filled.svg	1.1.347	assets/Panel Left Text/SVG/ic_fluent_panel_left_text_20_filled.svg	-
+panel-left-text-20.svg	1.1.272	assets/Panel Left Text/SVG/ic_fluent_panel_left_text_20_filled.svg	-
+panel-right-16.svg	1.1.347	assets/Panel Right/SVG/ic_fluent_panel_right_16_regular.svg	-
+panel-right-20.svg	1.1.347	assets/Panel Right/SVG/ic_fluent_panel_right_20_regular.svg	-
+panel-right-contract-20-filled.svg	1.1.347	assets/Panel Right Contract/SVG/ic_fluent_panel_right_contract_20_filled.svg	-
+panel-right-contract-20.svg	1.1.347	assets/Panel Right Contract/SVG/ic_fluent_panel_right_contract_20_regular.svg	-
+panel-right-expand-20-filled.svg	1.1.347	assets/Panel Right Expand/SVG/ic_fluent_panel_right_expand_20_filled.svg	-
+panel-right-expand-20.svg	1.1.347	assets/Panel Right Expand/SVG/ic_fluent_panel_right_expand_20_regular.svg	-
+pause-20-filled.svg	1.1.347	assets/Pause/SVG/ic_fluent_pause_20_filled.svg	-
+pause-20.svg	1.1.347	assets/Pause/SVG/ic_fluent_pause_20_regular.svg	-
+pause.svg	1.1.347	assets/Pause/SVG/ic_fluent_pause_24_regular.svg	-
+payment-20.svg	1.1.347	assets/Payment/SVG/ic_fluent_payment_20_regular.svg	-
+pen-sparkle-16.svg	1.1.347	assets/Pen Sparkle/SVG/ic_fluent_pen_sparkle_16_regular.svg	-
+pen-sparkle-20-filled.svg	1.1.347	assets/Pen Sparkle/SVG/ic_fluent_pen_sparkle_20_filled.svg	-
+pen-sparkle-20.svg	1.1.347	assets/Pen Sparkle/SVG/ic_fluent_pen_sparkle_20_regular.svg	-
+people-12.svg	1.1.272	assets/People/SVG/ic_fluent_people_12_regular.svg	-
+people-16.svg	1.1.347	assets/People/SVG/ic_fluent_people_16_regular.svg	-
+people-20-filled.svg	1.1.347	assets/People/SVG/ic_fluent_people_20_filled.svg	-
+people-20.svg	1.1.347	assets/People/SVG/ic_fluent_people_20_regular.svg	-
+people-add-20-filled.svg	1.1.347	assets/People Add/SVG/ic_fluent_people_add_20_filled.svg	-
+people-add-20.svg	1.1.347	assets/People Add/SVG/ic_fluent_people_add_20_regular.svg	-
+people-checkmark-20.svg	1.1.347	assets/People Checkmark/SVG/ic_fluent_people_checkmark_20_regular.svg	-
+people-community-20.svg	1.1.231	assets/People Community/SVG/ic_fluent_people_community_20_regular.svg	-
+people-community-24-filled.svg	1.1.347	assets/People Community/SVG/ic_fluent_people_community_24_filled.svg	-
+people-community-24.svg	1.1.347	assets/People Community/SVG/ic_fluent_people_community_24_regular.svg	-
+people-community-join-20.svg	1.1.347	assets/Person Add/SVG/ic_fluent_person_add_20_regular.svg	-
+people-error-16-filled.svg	1.1.347	assets/Person Error/SVG/ic_fluent_person_error_16_filled.svg	-
+people-list-20.svg	1.1.347	assets/People List/SVG/ic_fluent_people_list_20_regular.svg	-
+people-settings-20.svg	1.1.347	assets/People Settings/SVG/ic_fluent_people_settings_20_regular.svg	-
+people.svg	1.1.347	assets/People/SVG/ic_fluent_people_24_regular.svg	-
+people-sync-20.svg	1.1.347	assets/People Sync/SVG/ic_fluent_people_sync_20_regular.svg	-
+people-team-16-filled.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_16_filled.svg	-
+people-team-16.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_16_regular.svg	-
+people-team-20-filled.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_20_filled.svg	-
+people-team-20.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_20_regular.svg	-
+people-team-add-20.svg	1.1.347	assets/People Team Add/SVG/ic_fluent_people_team_add_20_regular.svg	-
+people-team-filled.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_24_filled.svg	-
+people-team-join-20.svg	1.1.347	assets/Person Add/SVG/ic_fluent_person_add_20_regular.svg	-
+people-team-new-20.svg	1.1.347	assets/People Add/SVG/ic_fluent_people_add_20_regular.svg	-
+people-team.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_24_regular.svg	-
+person-16.svg	1.1.347	assets/Person/SVG/ic_fluent_person_16_regular.svg	-
+person-20-filled.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_filled.svg	-
+person-20.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_regular.svg	-
+person-add-16.svg	1.1.347	assets/Person Add/SVG/ic_fluent_person_add_16_regular.svg	-
+person-add-20.svg	1.1.347	assets/Person Add/SVG/ic_fluent_person_add_20_regular.svg	-
+person-alert-24-filled.svg	1.1.347	assets/Person Alert/SVG/ic_fluent_person_alert_24_filled.svg	-
+person-alert-24.svg	1.1.347	assets/Person Alert/SVG/ic_fluent_person_alert_24_regular.svg	-
+person-arrow-left-20.svg	1.1.347	assets/Person Arrow Left/SVG/ic_fluent_person_arrow_left_20_regular.svg	-
+person-available-20.svg	1.1.347	assets/Person Available/SVG/ic_fluent_person_available_20_regular.svg	-
+person-call-20.svg	1.1.347	assets/Person Call/SVG/ic_fluent_person_call_20_regular.svg	-
+person-circle-20.svg	1.1.347	assets/Person Circle/SVG/ic_fluent_person_circle_20_regular.svg	-
+person-edit-20.svg	1.1.347	assets/Person Edit/SVG/ic_fluent_person_edit_20_regular.svg	-
+person-feedback-20.svg	1.1.347	assets/Person Feedback/SVG/ic_fluent_person_feedback_20_regular.svg	-
+person-heart-20-filled.svg	1.1.347	assets/Person Heart/SVG/ic_fluent_person_heart_20_filled.svg	-
+person-heart-20.svg	1.1.347	assets/Person Heart/SVG/ic_fluent_person_heart_20_regular.svg	-
+person-prohibited-20.svg	1.1.347	assets/Person Prohibited/SVG/ic_fluent_person_prohibited_20_regular.svg	-
+person-question-mark-20.svg	1.1.347	assets/Person Question Mark/SVG/ic_fluent_person_question_mark_20_regular.svg	-
+person-remove-20.svg	1.1.347	assets/Person Delete/SVG/ic_fluent_person_delete_20_regular.svg	-
+person-search-20.svg	1.1.347	assets/Person Search/SVG/ic_fluent_person_search_20_regular.svg	-
+person-sound-spatial-20.svg	1.1.347	assets/Person Sound Spatial/SVG/ic_fluent_person_sound_spatial_20_regular.svg	-
+person-support-20-filled.svg	1.1.347	assets/Person Support/SVG/ic_fluent_person_support_20_filled.svg	-
+person-unverified-16-dark.svg	1.1.347	assets/Person Question Mark/SVG/ic_fluent_person_question_mark_16_filled.svg	fill #ADADAD
+person-unverified-16-filled.svg	1.1.347	assets/Person Question Mark/SVG/ic_fluent_person_question_mark_16_filled.svg	-
+person-unverified-16-light.svg	1.1.347	assets/Person Question Mark/SVG/ic_fluent_person_question_mark_16_filled.svg	fill #616161
+person-unverified-16.svg	1.1.347	assets/Person Question Mark/SVG/ic_fluent_person_question_mark_16_filled.svg	-
+person-voice-16.svg	1.1.347	assets/Person Voice/SVG/ic_fluent_person_voice_16_regular.svg	-
+person-voice-20.svg	1.1.347	assets/Person Voice/SVG/ic_fluent_person_voice_20_regular.svg	-
+phone-20.svg	1.1.347	assets/Phone/SVG/ic_fluent_phone_20_regular.svg	-
+phone-desktop-20.svg	1.1.347	assets/Phone Desktop/SVG/ic_fluent_phone_desktop_20_regular.svg	-
+phone-desktop-add-20.svg	1.1.347	assets/Phone Desktop Add/SVG/ic_fluent_phone_desktop_add_20_regular.svg	-
+phone-mobile-20.svg	1.1.347	assets/Phone/SVG/ic_fluent_phone_20_filled.svg	frame 20 20 2 2 16 16
+photo-filter-20.svg	1.1.347	assets/Photo Filter/SVG/ic_fluent_photo_filter_20_regular.svg	-
+picture-in-picture-exit-20-filled.svg	1.1.347	assets/Expand Up Right/SVG/ic_fluent_expand_up_right_20_filled.svg	-
+picture-in-picture-exit-20.svg	1.1.347	assets/Expand Up Right/SVG/ic_fluent_expand_up_right_20_regular.svg	-
+pill-20.svg	1.1.347	assets/Pill/SVG/ic_fluent_pill_20_regular.svg	-
+pin-16-filled.svg	1.1.347	assets/Pin/SVG/ic_fluent_pin_16_filled.svg	-
+pin-16.svg	1.1.347	assets/Pin/SVG/ic_fluent_pin_16_regular.svg	-
+pin-20.svg	1.1.347	assets/Pin/SVG/ic_fluent_pin_20_regular.svg	-
+pin-off-20.svg	1.1.347	assets/Pin Off/SVG/ic_fluent_pin_off_20_regular.svg	-
+play-20-filled.svg	1.1.347	assets/Play/SVG/ic_fluent_play_20_filled.svg	-
+play-20.svg	1.1.347	assets/Play/SVG/ic_fluent_play_20_regular.svg	-
+play-circle-20-filled.svg	1.1.347	assets/Play Circle/SVG/ic_fluent_play_circle_20_filled.svg	-
+play-circle-20.svg	1.1.347	assets/Play Circle/SVG/ic_fluent_play_circle_20_regular.svg	-
+plug-connected-20.svg	1.1.347	assets/Plug Connected/SVG/ic_fluent_plug_connected_24_regular.svg	-
+premium-16.svg	1.1.347	assets/Premium/SVG/ic_fluent_premium_16_regular.svg	-
+premium-20.svg	1.1.347	assets/Premium/SVG/ic_fluent_premium_20_regular.svg	-
+premium-24-filled.svg	1.1.347	assets/Premium/SVG/ic_fluent_premium_24_filled.svg	-
+premium-24.svg	1.1.347	assets/Premium/SVG/ic_fluent_premium_24_regular.svg	-
+presence-available-10.svg	1.1.347	assets/Presence Available/SVG/ic_fluent_presence_available_10_filled.svg	-
+presence-available-12.svg	1.1.347	assets/Presence Available/SVG/ic_fluent_presence_available_12_filled.svg	-
+presence-available-16.svg	1.1.347	assets/Presence Available/SVG/ic_fluent_presence_available_16_filled.svg	-
+presence-available-20-regular.svg	1.1.347	assets/Presence Available/SVG/ic_fluent_presence_available_20_regular.svg	-
+presence-available-20.svg	1.1.347	assets/Presence Available/SVG/ic_fluent_presence_available_20_filled.svg	-
+presence-away-10.svg	1.1.347	assets/Presence Away/SVG/ic_fluent_presence_away_10_filled.svg	-
+presence-away-12.svg	1.1.347	assets/Presence Away/SVG/ic_fluent_presence_away_12_filled.svg	-
+presence-away-16.svg	1.1.347	assets/Presence Away/SVG/ic_fluent_presence_away_16_filled.svg	-
+presence-away-20.svg	1.1.347	assets/Presence Away/SVG/ic_fluent_presence_away_20_filled.svg	-
+presence-blocked-10.svg	1.1.347	assets/Presence Blocked/SVG/ic_fluent_presence_blocked_10_regular.svg	-
+presence-blocked-12.svg	1.1.347	assets/Presence Blocked/SVG/ic_fluent_presence_blocked_12_regular.svg	-
+presence-blocked-16.svg	1.1.347	assets/Presence Blocked/SVG/ic_fluent_presence_blocked_16_regular.svg	-
+presence-blocked-20.svg	1.1.347	assets/Presence Blocked/SVG/ic_fluent_presence_blocked_20_regular.svg	-
+presence-busy-10.svg	1.1.347	assets/Presence Busy/SVG/ic_fluent_presence_busy_10_filled.svg	-
+presence-busy-12.svg	1.1.347	assets/Presence Busy/SVG/ic_fluent_presence_busy_12_filled.svg	-
+presence-busy-16.svg	1.1.347	assets/Presence Busy/SVG/ic_fluent_presence_busy_16_filled.svg	-
+presence-busy-20.svg	1.1.347	assets/Presence Busy/SVG/ic_fluent_presence_busy_20_filled.svg	-
+presence-dnd-10.svg	1.1.347	assets/Presence DND/SVG/ic_fluent_presence_dnd_10_filled.svg	-
+presence-dnd-12.svg	1.1.347	assets/Presence DND/SVG/ic_fluent_presence_dnd_12_filled.svg	-
+presence-dnd-16.svg	1.1.347	assets/Presence DND/SVG/ic_fluent_presence_dnd_16_filled.svg	-
+presence-dnd-20.svg	1.1.347	assets/Presence DND/SVG/ic_fluent_presence_dnd_20_filled.svg	-
+presence-offline-10.svg	1.1.347	assets/Presence Offline/SVG/ic_fluent_presence_offline_10_regular.svg	-
+presence-offline-12.svg	1.1.347	assets/Presence Offline/SVG/ic_fluent_presence_offline_12_regular.svg	-
+presence-offline-16.svg	1.1.347	assets/Presence Offline/SVG/ic_fluent_presence_offline_16_regular.svg	-
+presence-offline-20.svg	1.1.347	assets/Presence Offline/SVG/ic_fluent_presence_offline_20_regular.svg	-
+presence-oof-10.svg	1.1.347	assets/Presence OOF/SVG/ic_fluent_presence_oof_10_regular.svg	-
+presence-oof-12.svg	1.1.347	assets/Presence OOF/SVG/ic_fluent_presence_oof_12_regular.svg	-
+presence-oof-16.svg	1.1.347	assets/Presence OOF/SVG/ic_fluent_presence_oof_16_regular.svg	-
+presence-oof-20.svg	1.1.347	assets/Presence OOF/SVG/ic_fluent_presence_oof_20_regular.svg	-
+presence-unknown-10.svg	1.1.347	assets/Presence Unknown/SVG/ic_fluent_presence_unknown_10_regular.svg	-
+presence-unknown-12.svg	1.1.347	assets/Presence Unknown/SVG/ic_fluent_presence_unknown_12_regular.svg	-
+presence-unknown-16.svg	1.1.347	assets/Presence Unknown/SVG/ic_fluent_presence_unknown_16_regular.svg	-
+presence-unknown-20.svg	1.1.347	assets/Presence Unknown/SVG/ic_fluent_presence_unknown_20_regular.svg	-
+presenter-off-20.svg	1.1.347	assets/Presenter Off/SVG/ic_fluent_presenter_off_20_regular.svg	-
+print-20.svg	1.1.347	assets/Print/SVG/ic_fluent_print_20_regular.svg	-
+prohibited-12.svg	1.1.347	assets/Prohibited/SVG/ic_fluent_prohibited_12_regular.svg	-
+prohibited-20-regular.svg	1.1.347	assets/Prohibited/SVG/ic_fluent_prohibited_20_regular.svg	-
+prohibited-20.svg	1.1.347	assets/Prohibited/SVG/ic_fluent_prohibited_20_filled.svg	-
+pulse-20.svg	1.1.347	assets/Pulse/SVG/ic_fluent_pulse_20_regular.svg	-
+question-20.svg	1.1.347	assets/Question/SVG/ic_fluent_question_20_regular.svg	-
+question-circle-20-filled.svg	1.1.347	assets/Question Circle/SVG/ic_fluent_question_circle_20_filled.svg	-
+question-circle-20.svg	1.1.347	assets/Question Circle/SVG/ic_fluent_question_circle_20_regular.svg	-
+quote-reply-20-filled.svg	1.1.347	assets/Text Quote/SVG/ic_fluent_text_quote_20_filled.svg	-
+quote-reply-20.svg	1.1.347	assets/Text Quote/SVG/ic_fluent_text_quote_20_regular.svg	-
+radio-button-20-filled.svg	1.1.347	assets/Radio Button/SVG/ic_fluent_radio_button_20_filled.svg	-
+radio-off-20.svg	1.1.347	assets/Radio Button/SVG/ic_fluent_radio_button_20_regular.svg	-
+radio-on-20.svg	1.1.347	assets/Radio Button/SVG/ic_fluent_radio_button_20_filled.svg	-
+read-aloud-20.svg	1.1.347	assets/Read Aloud/SVG/ic_fluent_read_aloud_20_regular.svg	-
+read-receipt-20.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_20_regular.svg	-
+real-time-text-20.svg	1.1.347	assets/Slide Text Call/SVG/ic_fluent_slide_text_call_20_regular.svg	-
+record-20-filled.svg	1.1.347	assets/Record/SVG/ic_fluent_record_20_filled.svg	-
+record-20.svg	1.1.347	assets/Record/SVG/ic_fluent_record_20_regular.svg	-
+record-stop-20.svg	1.1.347	assets/Record Stop/SVG/ic_fluent_record_stop_20_regular.svg	-
+rectangle-landscape-20-filled.svg	1.1.347	assets/Rectangle Landscape/SVG/ic_fluent_rectangle_landscape_20_filled.svg	-
+rectangle-landscape-20.svg	1.1.347	assets/Rectangle Landscape/SVG/ic_fluent_rectangle_landscape_20_regular.svg	-
+rename-16.svg	1.1.347	assets/Rename/SVG/ic_fluent_rename_16_regular.svg	-
+rename-20.svg	1.1.330	assets/Rename/SVG/ic_fluent_rename_20_regular.svg	-
+re-order-16.svg	1.1.347	assets/Re Order/SVG/ic_fluent_re_order_16_regular.svg	-
+re-order-dots-horizontal-20.svg	1.1.347	assets/Re Order Dots Horizontal/SVG/ic_fluent_re_order_dots_horizontal_20_regular.svg	-
+re-order-dots-vertical-16.svg	1.1.347	assets/Re Order Dots Vertical/SVG/ic_fluent_re_order_dots_vertical_16_regular.svg	-
+replay-20.svg	1.1.347	assets/Replay/SVG/ic_fluent_replay_20_regular.svg	-
+report-message-20.svg	1.1.347	assets/Shield Error/SVG/ic_fluent_shield_error_20_regular.svg	-
+rocket-20.svg	1.1.347	assets/Rocket/SVG/ic_fluent_rocket_20_regular.svg	-
+room-display-16.svg	1.1.347	assets/TV/SVG/ic_fluent_tv_20_regular.svg	-
+room-remote-captions.svg	1.1.347	assets/Closed Caption/SVG/ic_fluent_closed_caption_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-layout.svg	1.1.347	assets/Table Simple/SVG/ic_fluent_table_simple_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-mic-off.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-mic.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-speaker.svg	1.1.347	assets/Speaker 2/SVG/ic_fluent_speaker_2_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-video-off.svg	1.1.198	assets/Video Off/SVG/ic_fluent_video_off_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-video.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_filled.svg	frame 20 20 2 2 16 16
+room-remote-volume-down.svg	1.1.347	assets/Line Horizontal 1/SVG/ic_fluent_line_horizontal_1_16_regular.svg	-
+room-remote-volume-up.svg	1.1.347	assets/Add/SVG/ic_fluent_add_20_filled.svg	frame 20 20 2.25 2.25 16 16
+roster-mic-20.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_filled.svg	-
+run-20.svg	1.1.347	assets/Run/SVG/ic_fluent_run_20_regular.svg	-
+save-20.svg	1.1.347	assets/Save/SVG/ic_fluent_save_20_regular.svg	-
+scale-fill-20.svg	1.1.347	assets/Scale Fill/SVG/ic_fluent_scale_fill_20_regular.svg	-
+scale-fit-20.svg	1.1.347	assets/Scale Fit/SVG/ic_fluent_scale_fit_20_regular.svg	-
+scb-annotate.svg	1.1.347	assets/Pen/SVG/ic_fluent_pen_20_regular.svg	-
+scb-chat.svg	1.1.347	assets/Chat/SVG/ic_fluent_chat_20_regular.svg	-
+scb-dragger.svg	1.1.347	assets/Re Order Dots Vertical/SVG/ic_fluent_re_order_dots_vertical_20_regular.svg	-
+scb-give-control.svg	1.1.347	assets/Cursor Hover/SVG/ic_fluent_cursor_hover_20_regular.svg	-
+scb-layout.svg	1.1.347	assets/Rectangle Landscape/SVG/ic_fluent_rectangle_landscape_20_regular.svg	-
+scb-more.svg	1.1.347	assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg	-
+scb-people.svg	1.1.347	assets/Person/SVG/ic_fluent_person_20_regular.svg	-
+scb-pin.svg	1.1.347	assets/Pin/SVG/ic_fluent_pin_20_filled.svg	-
+scb-share-sound.svg	1.1.347	assets/Desktop Speaker Off/SVG/ic_fluent_desktop_speaker_off_20_regular.svg	-
+scb-stop-sharing.svg	1.1.347	assets/Share Screen Stop/SVG/ic_fluent_share_screen_stop_20_filled.svg	-
+screenshot-20.svg	1.1.347	assets/Screenshot/SVG/ic_fluent_screenshot_20_regular.svg	-
+search-16.svg	1.1.347	assets/Search/SVG/ic_fluent_search_16_regular.svg	-
+search-20-filled.svg	1.1.347	assets/Search/SVG/ic_fluent_search_20_filled.svg	-
+search-20.svg	1.1.347	assets/Search/SVG/ic_fluent_search_20_regular.svg	-
+section-add-20.svg	1.1.347	assets/Collections Add/SVG/ic_fluent_collections_add_20_regular.svg	-
+seen-12.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_12_filled.svg	-
+select-object-20.svg	1.1.347	assets/Select Object/SVG/ic_fluent_select_object_20_regular.svg	-
+send-16.svg	1.1.347	assets/Send/SVG/ic_fluent_send_16_regular.svg	-
+send-20-filled.svg	1.1.347	assets/Send/SVG/ic_fluent_send_20_filled.svg	-
+send-20.svg	1.1.347	assets/Send/SVG/ic_fluent_send_20_regular.svg	-
+send-clock-20.svg	1.1.347	assets/Send Clock/SVG/ic_fluent_send_clock_20_regular.svg	-
+sent-12.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_12_regular.svg	-
+settings-16.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_16_regular.svg	-
+settings-20-filled.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_20_filled.svg	-
+settings-20.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_20_regular.svg	-
+share-16.svg	1.1.347	assets/Share/SVG/ic_fluent_share_16_regular.svg	-
+share-20.svg	1.1.347	assets/Share/SVG/ic_fluent_share_20_regular.svg	-
+share-browse-computer.svg	1.1.347	assets/Arrow Upload/SVG/ic_fluent_arrow_upload_20_filled.svg	-
+share-content-camera.svg	1.1.347	assets/Scan Camera/SVG/ic_fluent_scan_camera_20_filled.svg	-
+share-forward-20.svg	1.1.272	assets/Arrow Forward/SVG/ic_fluent_arrow_forward_20_regular.svg	-
+share-invite-20.svg	1.1.272	assets/Share/SVG/ic_fluent_share_20_regular.svg	-
+share-layout-content-filled.svg	1.1.347	assets/Rectangle Landscape/SVG/ic_fluent_rectangle_landscape_20_filled.svg	-
+share-layout-content.svg	1.1.347	assets/Rectangle Landscape/SVG/ic_fluent_rectangle_landscape_20_regular.svg	-
+share-layout-reporter-filled.svg	1.1.347	assets/Share Screen Person Overlay/SVG/ic_fluent_share_screen_person_overlay_20_filled.svg	-
+share-layout-reporter.svg	1.1.347	assets/Share Screen Person Overlay/SVG/ic_fluent_share_screen_person_overlay_20_regular.svg	-
+share-layout-sidebyside-filled.svg	1.1.347	assets/Share Screen Person Overlay Inside/SVG/ic_fluent_share_screen_person_overlay_inside_20_filled.svg	-
+share-layout-sidebyside.svg	1.1.347	assets/Share Screen Person Overlay Inside/SVG/ic_fluent_share_screen_person_overlay_inside_20_regular.svg	-
+share-layout-standout-filled.svg	1.1.347	assets/Share Screen Person/SVG/ic_fluent_share_screen_person_20_filled.svg	-
+share-layout-standout.svg	1.1.347	assets/Share Screen Person/SVG/ic_fluent_share_screen_person_20_regular.svg	-
+share-screen-start-20.svg	1.1.347	assets/Share Screen Start/SVG/ic_fluent_share_screen_start_20_regular.svg	-
+share-screen-stop-20-filled.svg	1.1.347	assets/Share Screen Stop/SVG/ic_fluent_share_screen_stop_20_filled.svg	-
+share-screen-stop.svg	1.1.347	assets/Share Screen Stop/SVG/ic_fluent_share_screen_stop_24_regular.svg	-
+share-screen.svg	1.1.347	assets/Share Screen Start/SVG/ic_fluent_share_screen_start_24_regular.svg	-
+shield-20-filled.svg	1.1.347	assets/Shield/SVG/ic_fluent_shield_20_filled.svg	-
+shield-20.svg	1.1.347	assets/Shield/SVG/ic_fluent_shield_20_regular.svg	-
+shield-24.svg	1.1.347	assets/Shield/SVG/ic_fluent_shield_24_regular.svg	-
+shield-checkmark-20.svg	1.1.347	assets/Shield Checkmark/SVG/ic_fluent_shield_checkmark_20_regular.svg	-
+shield-error-20.svg	1.1.347	assets/Shield Error/SVG/ic_fluent_shield_error_20_regular.svg	-
+shield-keyhole-20-filled.svg	1.1.347	assets/Shield Keyhole/SVG/ic_fluent_shield_keyhole_20_filled.svg	-
+shield-keyhole-20.svg	1.1.347	assets/Shield Keyhole/SVG/ic_fluent_shield_keyhole_20_regular.svg	-
+shield-task-24.svg	1.1.347	assets/Shield Task/SVG/ic_fluent_shield_task_24_regular.svg	-
+sign-language-20.svg	1.1.347	assets/Hand Multiple Stack/SVG/ic_fluent_hand_multiple_stack_20_filled.svg	-
+skip-back-10-20.svg	1.1.347	assets/Skip Back 10/SVG/ic_fluent_skip_back_10_20_regular.svg	-
+skip-forward-10-20.svg	1.1.347	assets/Skip Forward 10/SVG/ic_fluent_skip_forward_10_20_regular.svg	-
+slide-text-20-filled.svg	1.1.347	assets/Slide Text/SVG/ic_fluent_slide_text_20_filled.svg	-
+slide-text-20.svg	1.1.347	assets/Slide Text/SVG/ic_fluent_slide_text_20_regular.svg	-
+sound-wave-circle-20.svg	1.1.347	assets/Sound Wave Circle/SVG/ic_fluent_sound_wave_circle_20_regular.svg	-
+sound-wave-circle-sparkle-20.svg	1.1.347	assets/Sound Wave Circle Sparkle/SVG/ic_fluent_sound_wave_circle_sparkle_20_regular.svg	-
+sparkle-12.svg	1.1.347	assets/Sparkle/SVG/ic_fluent_sparkle_12_regular.svg	-
+sparkle-16.svg	1.1.347	assets/Sparkle/SVG/ic_fluent_sparkle_16_regular.svg	-
+sparkle-20-filled.svg	1.1.347	assets/Sparkle/SVG/ic_fluent_sparkle_20_filled.svg	-
+sparkle-20.svg	1.1.347	assets/Sparkle/SVG/ic_fluent_sparkle_20_regular.svg	-
+sparkle-off-20-regular.svg	1.1.347	assets/Sparkle Off/SVG/ic_fluent_sparkle_off_20_regular.svg	-
+speaker-2-16.svg	1.1.347	assets/Speaker 2/SVG/ic_fluent_speaker_2_16_regular.svg	-
+speaker-2-20.svg	1.1.347	assets/Speaker 2/SVG/ic_fluent_speaker_2_20_regular.svg	-
+speaker-mute-20-filled.svg	1.1.347	assets/Speaker Mute/SVG/ic_fluent_speaker_mute_20_filled.svg	-
+speaker-mute-20.svg	1.1.347	assets/Speaker Mute/SVG/ic_fluent_speaker_mute_20_regular.svg	-
+speaker-settings-20.svg	1.1.347	assets/Speaker Settings/SVG/ic_fluent_speaker_settings_20_regular.svg	-
+speaker.svg	1.1.347	assets/Speaker 2/SVG/ic_fluent_speaker_2_24_regular.svg	-
+speaker-view-20.svg	1.1.347	assets/Person Square/SVG/ic_fluent_person_square_20_regular.svg	-
+split-vertical-20.svg	1.1.347	assets/Split Vertical/SVG/ic_fluent_split_vertical_20_regular.svg	-
+sport-soccer-20.svg	1.1.347	assets/Sport Soccer/SVG/ic_fluent_sport_soccer_20_regular.svg	-
+spotlight-20.svg	1.1.347	assets/Video Person Star/SVG/ic_fluent_video_person_star_20_regular.svg	-
+square-multiple-20.svg	1.1.347	assets/Square Multiple/SVG/ic_fluent_square_multiple_20_regular.svg	-
+star-12-filled.svg	1.1.347	assets/Star/SVG/ic_fluent_star_12_filled.svg	-
+star-16-filled.svg	1.1.347	assets/Star/SVG/ic_fluent_star_16_filled.svg	-
+star-16.svg	1.1.347	assets/Star/SVG/ic_fluent_star_16_regular.svg	-
+star-20-filled.svg	1.1.347	assets/Star/SVG/ic_fluent_star_20_filled.svg	-
+star-20.svg	1.1.347	assets/Star/SVG/ic_fluent_star_20_regular.svg	-
+star-28-filled.svg	1.1.347	assets/Star/SVG/ic_fluent_star_28_filled.svg	-
+star-28.svg	1.1.347	assets/Star/SVG/ic_fluent_star_28_regular.svg	-
+star-add-20.svg	1.1.347	assets/Star Add/SVG/ic_fluent_star_add_20_regular.svg	-
+star-emphasis-20.svg	1.1.347	assets/Star Emphasis/SVG/ic_fluent_star_emphasis_20_regular.svg	-
+star-emphasis-24.svg	1.1.347	assets/Star Emphasis/SVG/ic_fluent_star_emphasis_24_regular.svg	-
+star-off-20.svg	1.1.347	assets/Star Off/SVG/ic_fluent_star_off_20_regular.svg	-
+status-20.svg	1.1.347	assets/Status/SVG/ic_fluent_status_20_regular.svg	-
+sticker-20.svg	1.1.347	assets/Sticker/SVG/ic_fluent_sticker_20_regular.svg	-
+stop-20-filled.svg	1.1.347	assets/Stop/SVG/ic_fluent_stop_20_filled.svg	-
+storyline-add-20.svg	1.1.347	assets/Person Board/SVG/ic_fluent_person_board_20_regular.svg	-
+subtract-16.svg	1.1.347	assets/Subtract/SVG/ic_fluent_subtract_16_regular.svg	-
+subtract-20-filled.svg	1.1.347	assets/Subtract/SVG/ic_fluent_subtract_20_filled.svg	-
+subtract-20.svg	1.1.347	assets/Subtract/SVG/ic_fluent_subtract_20_regular.svg	-
+subtract-circle-20.svg	1.1.347	assets/Subtract Circle/SVG/ic_fluent_subtract_circle_20_regular.svg	-
+surface-hub-20.svg	1.1.347	assets/Surface Hub/SVG/ic_fluent_surface_hub_20_regular.svg	-
+symbols-20.svg	1.1.347	assets/Symbols/SVG/ic_fluent_symbols_20_regular.svg	-
+tab-desktop-20.svg	1.1.347	assets/Tab Desktop/SVG/ic_fluent_tab_desktop_20_regular.svg	-
+table-20.svg	1.1.347	assets/Table/SVG/ic_fluent_table_20_regular.svg	-
+table-link-20.svg	1.1.347	assets/Table Link/SVG/ic_fluent_table_link_20_regular.svg	-
+tag-20-filled.svg	1.1.347	assets/Tag/SVG/ic_fluent_tag_20_filled.svg	-
+tag-20.svg	1.1.347	assets/Tag/SVG/ic_fluent_tag_20_regular.svg	-
+tag-24.svg	1.1.347	assets/Tag/SVG/ic_fluent_tag_24_regular.svg	-
+take-control-20.svg	1.1.347	assets/Desktop Cursor/SVG/ic_fluent_desktop_cursor_20_filled.svg	-
+target-arrow-20.svg	1.1.347	assets/Target Arrow/SVG/ic_fluent_target_arrow_20_regular.svg	-
+task-list-ltr-20.svg	1.1.347	assets/Task List LTR/SVG/ic_fluent_task_list_ltr_20_regular.svg	-
+task-list-square-20.svg	1.1.347	assets/Task List Square LTR/SVG/ic_fluent_task_list_square_ltr_20_regular.svg	-
+teams-filled.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_24_filled.svg	-
+teams.svg	1.1.347	assets/People Team/SVG/ic_fluent_people_team_24_regular.svg	-
+test-call-20.svg	1.1.347	assets/Video Person Call/SVG/ic_fluent_video_person_call_20_regular.svg	-
+text-align-justify-20.svg	1.1.347	assets/Line Horizontal 3/SVG/ic_fluent_line_horizontal_3_20_regular.svg	-
+text-align-left-16.svg	1.1.347	assets/Text Align Left/SVG/ic_fluent_text_align_left_16_regular.svg	-
+text-align-left-20-filled.svg	1.1.347	assets/List/SVG/ic_fluent_list_20_filled.svg	-
+text-align-left-20.svg	1.1.347	assets/List/SVG/ic_fluent_list_20_regular.svg	-
+text-bold-20.svg	1.1.347	assets/Text Bold/en/SVG/ic_fluent_text_bold_20_regular.svg	-
+textbox-20.svg	1.1.347	assets/TextBox/SVG/ic_fluent_textbox_20_regular.svg	-
+text-bullet-list-20.svg	1.1.347	assets/Text Bullet List LTR/SVG/ic_fluent_text_bullet_list_ltr_20_regular.svg	-
+text-bullets-20.svg	1.1.347	assets/Text Bullet List/SVG/ic_fluent_text_bullet_list_20_regular.svg	-
+text-description-20.svg	1.1.347	assets/Text Description/SVG/ic_fluent_text_description_20_regular.svg	-
+text-edit-style-20.svg	1.1.347	assets/Text Edit Style/en/SVG/ic_fluent_text_edit_style_20_regular.svg	-
+text-font-20.svg	1.1.347	assets/Text Font/SVG/ic_fluent_text_font_20_regular.svg	-
+text-italic-20.svg	1.1.347	assets/Text Italic/en/SVG/ic_fluent_text_italic_20_regular.svg	-
+text-numbers-20.svg	1.1.347	assets/Text Number List LTR/SVG/ic_fluent_text_number_list_ltr_20_regular.svg	-
+text-proofing-tools-20.svg	1.1.347	assets/Text Proofing Tools/en/SVG/ic_fluent_text_proofing_tools_20_regular.svg	-
+text-sort-ascending-16.svg	1.1.347	assets/Text Sort Ascending/en/SVG/ic_fluent_text_sort_ascending_16_regular.svg	-
+text-sort-ascending-20.svg	1.1.347	assets/Text Sort Ascending/SVG/ic_fluent_text_sort_ascending_20_regular.svg	-
+text-sort-descending-16.svg	1.1.347	assets/Text Sort Descending/en/SVG/ic_fluent_text_sort_descending_16_regular.svg	-
+text-sort-descending-20.svg	1.1.347	assets/Text Sort Descending/SVG/ic_fluent_text_sort_descending_20_regular.svg	-
+text-strike-20.svg	1.1.347	assets/Text Strikethrough/en/SVG/ic_fluent_text_strikethrough_20_regular.svg	-
+text-underline-20.svg	1.1.347	assets/Text Underline/en/SVG/ic_fluent_text_underline_20_regular.svg	-
+thumb-dislike-16-filled.svg	1.1.330	assets/Thumb Dislike/SVG/ic_fluent_thumb_dislike_16_filled.svg	-
+thumb-dislike-16.svg	1.1.330	assets/Thumb Dislike/SVG/ic_fluent_thumb_dislike_16_regular.svg	-
+thumb-dislike-20-filled.svg	1.1.330	assets/Thumb Dislike/SVG/ic_fluent_thumb_dislike_20_filled.svg	-
+thumb-dislike-20.svg	1.1.330	assets/Thumb Dislike/SVG/ic_fluent_thumb_dislike_20_regular.svg	-
+thumb-like-16-filled.svg	1.1.330	assets/Thumb Like/SVG/ic_fluent_thumb_like_16_filled.svg	-
+thumb-like-16.svg	1.1.330	assets/Thumb Like/SVG/ic_fluent_thumb_like_16_regular.svg	-
+thumb-like-20-filled.svg	1.1.330	assets/Thumb Like/SVG/ic_fluent_thumb_like_20_filled.svg	-
+thumb-like-20.svg	1.1.330	assets/Thumb Like/SVG/ic_fluent_thumb_like_20_regular.svg	-
+ticket-diagonal-20.svg	1.1.347	assets/Ticket Diagonal/SVG/ic_fluent_ticket_diagonal_20_regular.svg	-
+tile-check-filled.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_12_filled.svg	frame 16 16 1 1 10 10
+tile-check-outline.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_12_regular.svg	frame 16 16 1 1 10 10
+timer-20.svg	1.1.347	assets/Timer/SVG/ic_fluent_timer_20_regular.svg	-
+toolbox-20.svg	1.1.347	assets/Toolbox/SVG/ic_fluent_toolbox_20_regular.svg	-
+top-speed-20.svg	1.1.347	assets/Top Speed/SVG/ic_fluent_top_speed_20_regular.svg	-
+transcript-panel-20.svg	1.1.347	assets/Slide Text/SVG/ic_fluent_slide_text_20_regular.svg	-
+translate-16.svg	1.1.347	assets/Local Language/SVG/ic_fluent_local_language_16_regular.svg	-
+translate-20-filled.svg	1.1.347	assets/Translate/SVG/ic_fluent_translate_20_filled.svg	-
+translate-20.svg	1.1.347	assets/Translate/SVG/ic_fluent_translate_20_regular.svg	-
+translate-auto-20.svg	1.1.347	assets/Translate Auto/SVG/ic_fluent_translate_auto_20_regular.svg	-
+trophy-20.svg	1.1.347	assets/Trophy/SVG/ic_fluent_trophy_20_regular.svg	-
+tv-20.svg	1.1.347	assets/TV/SVG/ic_fluent_tv_20_regular.svg	-
+tv-arrow-right-20.svg	1.1.347	assets/TV Arrow Right/SVG/ic_fluent_tv_arrow_right_20_regular.svg	-
+usb-plug-20.svg	1.1.347	assets/USB Plug/SVG/ic_fluent_usb_plug_20_regular.svg	-
+vehicle-bicycle-20.svg	1.1.347	assets/Vehicle Bicycle/SVG/ic_fluent_vehicle_bicycle_20_regular.svg	-
+vehicle-bus-20.svg	1.1.347	assets/Vehicle Bus/SVG/ic_fluent_vehicle_bus_20_regular.svg	-
+vehicle-car-20.svg	1.1.347	assets/Vehicle Car/SVG/ic_fluent_vehicle_car_20_regular.svg	-
+vehicle-truck-profile-16.svg	1.1.347	assets/Vehicle Truck Profile/SVG/ic_fluent_vehicle_truck_profile_16_regular.svg	-
+vehicle-truck-profile-20.svg	1.1.347	assets/Vehicle Truck Profile/SVG/ic_fluent_vehicle_truck_profile_20_regular.svg	-
+video-16.svg	1.1.347	assets/Video/SVG/ic_fluent_video_16_regular.svg	-
+video-20-filled.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_filled.svg	-
+video-20.svg	1.1.347	assets/Video/SVG/ic_fluent_video_20_regular.svg	-
+video-24-filled.svg	1.1.347	assets/Video/SVG/ic_fluent_video_24_filled.svg	-
+video-24.svg	1.1.347	assets/Video/SVG/ic_fluent_video_24_regular.svg	-
+video-add-20.svg	1.1.347	assets/Video Add/SVG/ic_fluent_video_add_20_regular.svg	-
+video-background-effect-20-filled.svg	1.1.347	assets/Video Background Effect/SVG/ic_fluent_video_background_effect_20_filled.svg	-
+video-background-effect-20.svg	1.1.347	assets/Video Person Sparkle/SVG/ic_fluent_video_person_sparkle_20_regular.svg	-
+video-chat-20.svg	1.1.347	assets/Video Chat/SVG/ic_fluent_video_chat_20_regular.svg	-
+video-clip-20.svg	1.1.347	assets/Video Clip/SVG/ic_fluent_video_clip_20_regular.svg	-
+video-clip-multiple-16.svg	1.1.347	assets/Video Clip Multiple/SVG/ic_fluent_video_clip_multiple_16_regular.svg	-
+video-filled.svg	1.1.347	assets/Video/SVG/ic_fluent_video_24_filled.svg	-
+video-off-20.svg	1.1.347	assets/Video Off/SVG/ic_fluent_video_off_20_regular.svg	-
+video-off.svg	1.1.347	assets/Video Off/SVG/ic_fluent_video_off_24_regular.svg	-
+video-person-20-filled.svg	1.1.347	assets/Video Person/SVG/ic_fluent_video_person_20_filled.svg	-
+video-person-20.svg	1.1.347	assets/Video Person/SVG/ic_fluent_video_person_20_regular.svg	-
+video-person-call-20.svg	1.1.347	assets/Video Person Call/SVG/ic_fluent_video_person_call_20_regular.svg	-
+video-person-off-20.svg	1.1.347	assets/Video Person Off/SVG/ic_fluent_video_person_off_20_regular.svg	-
+video-prohibited-20.svg	1.1.310	assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_regular.svg	-
+video.svg	1.1.347	assets/Video/SVG/ic_fluent_video_24_regular.svg	-
+view-check-16.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_20_regular.svg	-
+view-chevron-16.svg	1.1.347	assets/Chevron Right/SVG/ic_fluent_chevron_right_20_regular.svg	-
+view-focus-20.svg	1.1.347	assets/Content View/SVG/ic_fluent_content_view_20_regular.svg	-
+view-gallery-20.svg	1.1.347	assets/Table Simple/SVG/ic_fluent_table_simple_20_regular.svg	-
+view-gallery-size-20.svg	1.1.347	assets/Slide Grid/SVG/ic_fluent_slide_grid_20_regular.svg	-
+view-speaker-20.svg	1.1.347	assets/Person Circle/SVG/ic_fluent_person_circle_20_regular.svg	-
+view-videos-first-20.svg	1.1.347	assets/Video Multiple/SVG/ic_fluent_video_multiple_20_regular.svg	-
+voicemail-16-filled.svg	1.1.347	assets/Voicemail/SVG/ic_fluent_voicemail_16_filled.svg	-
+voicemail-20.svg	1.1.347	assets/Voicemail/SVG/ic_fluent_voicemail_20_regular.svg	-
+voicemail-arrow-back-20.svg	1.1.347	assets/Voicemail Arrow Back/SVG/ic_fluent_voicemail_arrow_back_20_regular.svg	-
+vote-20.svg	1.1.347	assets/Vote/SVG/ic_fluent_vote_20_regular.svg	-
+waffle-20.svg	1.1.347	assets/Grid Dots/SVG/ic_fluent_grid_dots_20_regular.svg	-
+wand-20-filled.svg	1.1.347	assets/Wand/SVG/ic_fluent_wand_20_filled.svg	-
+wand-20.svg	1.1.347	assets/Wand/SVG/ic_fluent_wand_20_regular.svg	-
+warning-12-filled.svg	1.1.347	assets/Warning/SVG/ic_fluent_warning_12_filled.svg	-
+warning-20-filled.svg	1.1.347	assets/Warning/SVG/ic_fluent_warning_20_filled.svg	-
+warning-20.svg	1.1.310	assets/Warning/SVG/ic_fluent_warning_20_regular.svg	-
+weather-sunny-20.svg	1.1.347	assets/Weather Sunny/SVG/ic_fluent_weather_sunny_20_regular.svg	-
+webhook-20.svg	1.1.347	assets/Molecule/SVG/ic_fluent_molecule_20_regular.svg	-
+whiteboard-20.svg	1.1.347	assets/Whiteboard/SVG/ic_fluent_whiteboard_20_regular.svg	-
+window-layout-20.svg	1.1.347	assets/App Generic/SVG/ic_fluent_app_generic_20_filled.svg	-
+window-new-20.svg	1.1.347	assets/Window New/SVG/ic_fluent_window_new_20_regular.svg	-
+window-new-24.svg	1.1.310	assets/Window New/SVG/ic_fluent_window_new_24_regular.svg	-
+wrench-20.svg	1.1.347	assets/Wrench/SVG/ic_fluent_wrench_20_regular.svg	-
+zoom-in-20.svg	1.1.347	assets/Zoom In/SVG/ic_fluent_zoom_in_20_regular.svg	-
+zoom-out-20.svg	1.1.272	assets/Zoom Out/SVG/ic_fluent_zoom_out_20_regular.svg	-
