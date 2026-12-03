@@ -18139,12 +18139,12 @@ impl qobject::Backend {
                     }
                 });
             }
-            if let Some(cancel) = placing {
-                if cancel.send(()).is_ok() {
-                    tracing::info!("outgoing call cancelled");
-                    return;
-                }
-                // Placed meanwhile: it is hung up below.
+            // (Placed meanwhile, the send fails: it is hung up below.)
+            if let Some(cancel) = placing
+                && cancel.send(()).is_ok()
+            {
+                tracing::info!("outgoing call cancelled");
+                return;
             }
             if let Some(call) = slot.outgoing.take() {
                 drop(slot);
