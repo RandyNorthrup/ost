@@ -169,6 +169,42 @@ pub(super) fn ended(
     false
 }
 
+/// A roster update of the held call: kept with its window for when it
+/// comes back, not applied to the call shown. The held placed call's or
+/// meeting's by its callback tag; an answered 1:1 call's (untagged) when it
+/// only names the held call's other side. Whether it was the held call's.
+pub(super) fn held_roster(
+    slot: &mut CallSlot,
+    json: &str,
+    delta: &[teams_cli::calling::roster::Participant],
+) -> bool {
+    let Some(held) = slot.waiting_held.as_mut() else {
+        return false;
+    };
+    let tag = serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("callTag")?.as_str().map(str::to_string));
+    let mine = match tag {
+        Some(t) => held.outgoing.as_ref().is_some_and(|c| c.call_tag() == t),
+        None => {
+            let peer = held.ui.peer_id.to_string().to_ascii_lowercase();
+            let peer = peer.rsplit(':').next().unwrap_or_default().to_string();
+            held.active.is_some()
+                && !peer.is_empty()
+                && delta
+                    .iter()
+                    .filter(|p| !p.id.starts_with("28:"))
+                    .all(|p| p.id.to_ascii_lowercase().ends_with(&peer))
+                && !delta.is_empty()
+        }
+    };
+    if mine {
+        teams_cli::calling::roster::apply(&mut held.ui.roster, delta.to_vec());
+        tracing::debug!("call waiting: the held call's roster update kept");
+    }
+    mine
+}
+
 /// A re-offer of the held call (its call id, or the held placed call's
 /// callback tag) is answered by the held call's own media, not the one in
 /// the window. Whether it was the held call's.

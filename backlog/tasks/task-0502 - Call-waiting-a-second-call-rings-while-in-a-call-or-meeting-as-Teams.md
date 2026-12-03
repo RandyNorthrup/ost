@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T12:59:00Z'
-updated_date: '2026-12-03T19:22:00Z'
+updated_date: '2026-12-03T20:44:00Z'
 labels:
   - calling
 dependencies: []
@@ -43,4 +43,6 @@ Found in TASK-0481 (2026-12-03). Teams desktop (ost-test1 on testpc1, in a 1:1 c
 - Live (b11, 19:17-19:21 UTC; evidence docs/qa/call-waiting/ost-call-waiting.txt): OST Test 3 in a 1:1 call with Teams desktop (OST Test 2), OST Test 1 calls: the toast shows over the call; Accept puts the call on hold (Hold 202, holdCompletion) and answers the second; Leave on it brings the held call back, on hold (held=true), and Resume resumes it (Resume 202); Decline ends only the second (the call stays connected, not held); unanswered, the toast goes and the call is untouched.
 - Found and fixed while testing: the second call's conversationEnd (untagged, no call id) ended the restored call; its ends are now its own (left_calls, and untagged ends without a call id for 30 s after the restore).
 - Not run live: Accept while in a meeting (implemented as a local hold of the meeting, as the breakout code does, since the service's hold is for 1:1 calls; Teams desktop shows the meeting "On hold" with Resume). Differences: OST has one call window (Teams opens the second call in its own); an unanswered waiting toast goes at OST's 60 s ring time, Teams' when the caller reaches voicemail (about 30 s).
+
+- Codex review fixes (after the live run): the first call is held locally whatever the hold request says; its camera and screen stop under the call lock; a held meeting lets go of its videos and presentation (asked again on the way back); its mic state and give / take control peer come back with it; a failed answer goes back to it; its re-offers are answered by its own media; its end is matched by call id or callback tag; the echo canceller survives either call ending; a call held only locally resumes locally. These came after the b11 live run and were not re-run live.
 <!-- SECTION:NOTES:END -->
