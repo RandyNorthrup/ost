@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "hover_bar.js" as HoverPlace
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -4108,7 +4109,8 @@ Rectangle {
                 visible: can && (msgHover.hovered || actions.hovered || ((msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
                 z: 5
                 y: bubble.y - height
-                x: bubble.x + bubble.width - width
+                // On the bubble's end edge, kept inside the list (TASK-0475).
+                x: HoverPlace.barX(bubble.x, bubble.width, width, msg.width)
             }
             // The delivery option's badge: a 16 px red icon 4 from the bubble,
             // on its start side for your messages (measured), 12 down.
