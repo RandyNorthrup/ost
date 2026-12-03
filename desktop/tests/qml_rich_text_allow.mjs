@@ -204,6 +204,9 @@ export const RICH_TEXT_ALLOW = [
   { file: "RecapWindow.qml", id: "8465d4c743", why: "every outside string in it is escaped in QML first" }, // "<b>" + String(modelData.speaker || "").replace(/&/g, "&amp;").replace
   { file: "RecapWindow.qml", id: "5c43ab60ca", why: "every outside string in it is escaped in QML first" }, // { const t = raw, a = modelData.nameStart, n = modelData.nameLength con
   { file: "RecapWindow.qml", id: "93dce16039", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // theme.safeMarkdown(win.summaryText)
+  // RecordingConsent.qml
+  { file: "RecordingConsent.qml", id: "42885699c7", why: "the notice's HTML is built in Rust (recording_consent::notice), which escapes the starters' names and the privacy link" }, // root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.
+  { file: "RecordingConsent.qml", id: "9d871569b0", why: "translations plus the privacy link, escaped with theme.esc" }, // theme.linkCss(theme.brandLink, true) + dlg.text
   // ReportDialog.qml
   { file: "ReportDialog.qml", id: "9074292fcf", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Information about this message will be shared with your IT admin
   // ReportUserDialog.qml
