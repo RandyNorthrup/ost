@@ -44,6 +44,15 @@ cargo test -p ost-vfx                     # video effects
 node --test desktop/tests/*.test.mjs      # the desktop app's page scripts (Node 20+, no packages)
 ```
 
+**Tests come with the change.** New functionality, and every bug fix, comes
+with automated tests that fail without it: Rust unit tests next to the code
+(`#[cfg(test)]`), Node tests in `desktop/tests` for the desktop app's page
+scripts and other JavaScript, and for UI behaviour a test-harness check
+([docs/desktop.md](docs/desktop.md#test-harness)) described in the pull
+request. CI runs the unit and JavaScript tests on every pull request; a
+change to a parser of network input also adds its fuzz target or seeds
+([docs/fuzzing.md](docs/fuzzing.md)).
+
 `just e2e` runs the terminal client's end-to-end tests, and the desktop app
 drives itself with test flags
 ([docs/desktop.md](docs/desktop.md#test-harness)). Both work on the
@@ -99,8 +108,12 @@ commits and pull request.
 
 ## Pull requests
 
-- Base them on `main`. CI (format, clippy, build and tests) must pass before
-  merging.
+- Base them on `main`. CI (format, clippy with warnings as errors, build,
+  tests and the dependency audit) must pass before merging.
+- Include tests for what changed (see [Test](#test)).
+- A dependency change follows the
+  [dependency policy](SECURITY.md#dependency-policy): crates.io only,
+  allowed licences, and the notices regenerated.
 - Describe what changed, why, and how you tested it; include screenshots for
   UI changes.
 - Contributions are licensed under the project's [MIT License](LICENSE).

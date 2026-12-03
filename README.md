@@ -10,6 +10,7 @@
   <a href="https://github.com/RandyNorthrup/ost/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/RandyNorthrup/ost?style=flat-square&color=E3B341&label=stars"></a>
   <a href="https://github.com/RandyNorthrup/ost/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/RandyNorthrup/ost/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/RandyNorthrup/ost?style=flat-square&color=8957E5"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/RandyNorthrup/ost"><img alt="OpenSSF Scorecard" src="https://img.shields.io/ossf-scorecard/github.com/RandyNorthrup/ost?style=flat-square&label=openssf%20scorecard"></a>
   <a href="https://github.com/sponsors/RandyNorthrup"><img alt="Sponsor on GitHub" src="https://img.shields.io/badge/sponsor-GitHub-DB61A2?style=flat-square&logo=githubsponsors&logoColor=white"></a>
 </p>
 

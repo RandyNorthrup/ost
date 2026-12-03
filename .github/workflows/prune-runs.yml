@@ -13,9 +13,8 @@ on:
     - cron: "17 * * * *"
   workflow_dispatch:
 
-permissions:
-  actions: write
-  pull-requests: read
+# No token permissions at the top; the job asks for what it uses.
+permissions: {}
 
 concurrency:
   group: prune-runs
@@ -26,6 +25,9 @@ jobs:
     name: Prune workflow runs
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      actions: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}

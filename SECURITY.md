@@ -56,8 +56,8 @@ Only the maintainers can see the report. What happens next:
    publish on a date of your own.
 
 You're credited unless you'd rather not be. OST is maintained by a small
-team, so there's no guaranteed response time. If you hear nothing in the
-report for two weeks, it's fine to add a comment there.
+team; we aim to acknowledge every report within 14 days. If you hear
+nothing in the report by then, it's fine to add a comment there.
 
 Please don't put sign-in tokens, passwords, or other people's messages and
 data in a report. If a log is needed, remove personal details first (OST's
@@ -106,22 +106,24 @@ logs don't hold tokens, but check anyway).
 ## Verifying a download
 
 Every file on a release (the AppImage, the tarball, the .deb, .rpm and
-.flatpak packages, and `SHA256SUMS`) has a GitHub build-provenance
-attestation, signed through Sigstore. It proves the file was built by this
-repository's release workflow (`.github/workflows/release.yml`) on
-GitHub's runners from the tagged commit, and that it hasn't changed since.
-Check one with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
+.flatpak packages, the SBOMs and `SHA256SUMS`) has a GitHub
+build-provenance attestation, signed through Sigstore and recorded in its
+public transparency log. It proves the file was built by this repository's
+release workflow (`.github/workflows/release.yml`) on GitHub's hosted
+runners from the tagged commit, and that it hasn't changed since. Check one
+with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
 gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
-To also pin the workflow and the tag:
+To also pin the workflow, the tag and the kind of attestation:
 
 ```sh
 gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.2 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.4.2 --deny-self-hosted-runners \
+  --predicate-type https://slsa.dev/provenance/v1
 ```
 
 `sha256sum -c SHA256SUMS --ignore-missing` in the download folder checks the
@@ -135,12 +137,23 @@ gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-For machines without network access to GitHub's attestation API, download
-the attestation once with `gh attestation download <file> -R
-RandyNorthrup/ost` (it saves a `<digest>.jsonl` bundle) and pass that file
-to `gh attestation verify` with `--bundle`. Organizations that mirror
-releases internally should verify each file before publishing it (see the
-[hardening guide](docs/security/hardening.md#updates)).
+From 0.4.3 on, each release also carries its signed attestations as
+`ost-<version>.intoto.jsonl` (one Sigstore bundle per line: the build
+provenance and the three SBOM attestations), so a machine without network
+access to GitHub's attestation API can verify against it:
+
+```sh
+gh attestation verify OST-0.4.3-x86_64.AppImage -R RandyNorthrup/ost \
+  --bundle ost-0.4.3.intoto.jsonl \
+  --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.4.3
+```
+
+For an older release, download the attestations once with
+`gh attestation download <file> -R RandyNorthrup/ost` (it saves a
+`<digest>.jsonl` bundle) and pass that file to `--bundle`. Organizations
+that mirror releases internally should verify each file before publishing
+it (see the [hardening guide](docs/security/hardening.md#updates)).
 
 The packages themselves aren't GPG-signed, and there is no signed apt, dnf
 or Flatpak repository yet; the attestation is the signature to check.
@@ -153,27 +166,138 @@ checksum from its own download; it doesn't yet compare it with the attested
 `SHA256SUMS` (see the threat model, TB8), so verify the AppImage yourself
 if that matters to you.
 
+## Build provenance (SLSA)
+
+The build-provenance attestations are [SLSA](https://slsa.dev/spec/v1.0/)
+v1.0 provenance (`predicateType` `https://slsa.dev/provenance/v1`), made by
+[`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)
+in the release workflow's `release` job. Their `buildDefinition` names the
+workflow file, the repository, the tag and its commit, and the event that
+started the run; `runDetails` names the run (its log is public on the
+Actions tab). To read one:
+
+```sh
+gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost --format json \
+  | jq '.[0].verificationResult.statement.predicate'
+```
+
+What that amounts to, against the
+[SLSA v1.0 build track](https://slsa.dev/spec/v1.0/levels):
+
+| Level | Requirement | OST |
+| --- | --- | --- |
+| Build L1 | Provenance exists, describing how the package was built | Yes: every released file has it |
+| Build L2 | Hosted build platform; provenance signed by it | Yes: GitHub-hosted runners only (`--deny-self-hosted-runners` checks it); signed with a short-lived Sigstore certificate bound to the workflow's OIDC identity, logged in Rekor |
+| Build L3 | Hardened builds: the provenance can't be forged by the build's own steps; runs isolated from each other | **Not yet.** The attestation step runs in the same workflow (and job) as steps the repository controls, so a compromised workflow could attest a file it didn't build. Caches are keyed by `Cargo.lock` and checked by cargo's checksums, but not isolated per run. |
+
+So OST's releases are **SLSA Build Level 2**. Reaching Level 3 needs the
+build and the signing moved into a reusable workflow that the release
+workflow calls (GitHub's documented path to L3 for artifact attestations),
+verified with `--signer-workflow` pointing at that reusable workflow, and no
+caches shared between runs. Until then, check `--signer-workflow`,
+`--source-ref` and `--deny-self-hosted-runners` as shown above.
+
+## Software bill of materials
+
+Each release (from 0.4.3 on) has three [CycloneDX](https://cyclonedx.org/)
+1.6 SBOMs, listed in `SHA256SUMS` and attested like every other file:
+
+- `ost-desktop-<version>.cdx.json`: every crate compiled into the desktop
+  app (the engine and video effects included), with its version, licence,
+  Package URL and the crates.io SHA-256 from `Cargo.lock`
+  ([cargo-cyclonedx](https://github.com/CycloneDX/cyclonedx-rust-cargo)).
+- `teams-cli-<version>.cdx.json`: the same for the terminal client.
+- `ost-<version>-bundled-libraries.cdx.json`: the Ubuntu 26.04 packages
+  (Qt, OpenSSL, ...) the AppImage, the tarball and AUR `ost-bin` bundle, at
+  their exact versions with their source packages (`pkg:deb` Package URLs),
+  and the AppImage runtime's components. The .deb, .rpm and Flatpak
+  packages use the distribution's or Flathub's own libraries instead, which
+  those publish.
+
+Each package also has SBOM attestations (`predicateType`
+`https://cyclonedx.org/bom`) that bind it to the SBOMs of what it contains,
+so a scanner can trust which SBOM describes which file:
+
+```sh
+gh attestation verify OST-0.4.3-x86_64.AppImage -R RandyNorthrup/ost \
+  --predicate-type https://cyclonedx.org/bom \
+  --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.4.3
+```
+
+Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.4.3.cdx.json`
+or `osv-scanner --sbom ost-desktop-0.4.3.cdx.json` to check a release you
+run against today's advisories.
+
 ## How the releases are built
 
 - Each package is built in a container of the distribution it is for, from
-  that distribution's signed package repositories.
-- The workflows' GitHub Actions are pinned to commit SHAs, the Flatpak
-  builder image to its digest.
+  that distribution's signed package repositories, on GitHub-hosted runners.
+- The workflows' GitHub Actions are pinned to full commit SHAs (with the
+  version in a comment), the Flatpak builder image to its digest. Every
+  workflow starts with read-only token permissions; a job that writes (the
+  release upload, the attestations, the code scanning upload) asks for that
+  permission itself. No workflow runs on `pull_request_target` or puts
+  untrusted input (titles, branch names, inputs) into a script except
+  through environment variables. Checkouts don't keep the token
+  (`persist-credentials: false`).
 - Every tool the build downloads is pinned to an exact version and checked
   against its SHA-256 before it runs: linuxdeploy, appimagetool and the
   AppImage runtime; linuxdeploy-plugin-qt is built from an exact commit
   (`desktop/packaging/build-appimage.sh`); `flatpak-cargo-generator.py` is
   fetched at an exact commit, and its Python dependencies are installed with
   `pip --require-hashes` from
-  `desktop/packaging/flatpak/cargo-generator-requirements.txt`. The Flatpak
-  runtimes come from Flathub, checked against Flathub's signing key, whose
-  hash the workflow pins.
+  `desktop/packaging/flatpak/cargo-generator-requirements.txt`; cargo-deny,
+  cargo-audit, cargo-about, cargo-cyclonedx and rustup-init likewise. The
+  Flatpak runtimes come from Flathub, checked against Flathub's signing key,
+  whose hash the workflow pins.
 - Every crate comes from crates.io at the version and checksum in
-  `Cargo.lock` (`--locked`).
-- CI audits the dependencies on every push and pull request: `cargo audit`
-  and `cargo deny` (RustSec advisories, licenses, sources). An advisory that
-  can't be fixed yet is listed in `deny.toml` and `.cargo/audit.toml` with
-  its reason and a date by which it's reviewed again.
+  `Cargo.lock` (`--locked`); `cargo deny` refuses any other source.
+- [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/RandyNorthrup/ost)
+  checks these practices every week and on every push to `main`
+  (`.github/workflows/scorecard.yml`); its findings are in the repository's
+  code scanning alerts. CodeQL scans the Rust, C++, JavaScript, Python and
+  workflow code, and the parsers of network input are fuzzed every week
+  ([docs/fuzzing.md](docs/fuzzing.md)).
+- [docs/security/openssf-best-practices.md](docs/security/openssf-best-practices.md)
+  maps the OpenSSF Best Practices criteria to where the project meets them.
+
+## Dependency policy
+
+- **What's allowed.** Crates only from crates.io, under the permissive
+  licences `deny.toml` allows (with its per-crate exceptions), no git or
+  other registries, no wildcard versions. The Loop host's bundled
+  JavaScript (`desktop/vendor/fluid-loader`) is locked with integrity hashes
+  in its `package-lock.json`.
+- **Checked on every change.** CI's **Dependency audit** job
+  (`tools/ci/dependency-audit.sh`) runs `cargo deny` (advisories, licences,
+  sources, bans) and `cargo audit` on every push and pull request, and fails
+  with a message saying what failed and how to fix it. It's one of the
+  checks a pull request must pass before it merges.
+- **Checked every day.** The **Advisories** workflow runs the same check on
+  `main` every day against the newest RustSec database, so a new advisory
+  for a crate OST already ships fails a run (and notifies the maintainers)
+  without waiting for the next change. GitHub's Dependabot alerts cover the
+  same crates, the npm packages, the Python tools and the Actions from the
+  GitHub Advisory Database.
+- **Updates.** Dependabot proposes version updates once a week (cargo,
+  GitHub Actions, npm; monthly for the fuzz targets and the Flatpak
+  generator's Python tools), grouped into one pull request per ecosystem
+  for minor and patch updates, and only for releases at least 7 days old.
+  Security updates open as soon as an advisory is published. Every update
+  goes through the same CI as any other change (`.github/dependabot.yml`).
+- **When an advisory affects OST.** A vulnerability in a crate OST uses is
+  fixed by updating the crate (or the crate that pulls it in) or replacing
+  it, and released as soon as possible; the release notes' Security section
+  names the advisory. If no fixed version exists yet, the advisory may be
+  accepted only with its reason and a review date at most three months out,
+  in both `deny.toml` and `.cargo/audit.toml`; the audit fails again on
+  that date until someone looks at it again. Accepted advisories today are
+  "unmaintained" notices, not vulnerabilities (`deny.toml` lists them).
+- **Vulnerabilities reported to OST** follow
+  [Reporting a vulnerability](#reporting-a-vulnerability). The aim is to
+  fix every known vulnerability of medium or higher severity within 60
+  days of it becoming public.
 
 ## Data, tokens and system changes
 
