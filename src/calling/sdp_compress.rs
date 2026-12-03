@@ -334,6 +334,9 @@ mod tests {
     }
 
     #[test]
+    // Deflating and inflating megabytes takes hours under Miri; the cap is
+    // plain safe Rust (the other tests here cover the inflater under Miri).
+    #[cfg_attr(miri, ignore = "megabytes of deflate: hours under Miri")]
     fn an_oversized_blob_is_refused() {
         // About 1 MiB of SDP-looking text deflates to a few KiB.
         let big = format!("v=0\r\n{}", "a".repeat(1024 * 1024));
