@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T01:54:00Z'
-updated_date: '2026-12-03T01:54:00Z'
+updated_date: '2026-12-03T02:17:00Z'
 labels:
   - security
   - qml
@@ -45,3 +45,13 @@ Scope (batch 1, QML plain-text rendering): explicit textFormat on every Text/Lab
 5. strip_html doc + unit tests.
 6. Build, live check on testpc with two test accounts (banner, chat list, conversation; local listener to prove no fetch).
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Rechecked on main 6a611f67: findings unchanged (strip_html decodes entities; banners/chat list AutoText; .text fallbacks rich).
+- Lint desktop/tests/qml_text_format.mjs (+ .test.mjs, run by the JavaScript tests CI job): 1847 Text/Label with non-literal text and no textFormat found; all got textFormat: Text.PlainText (mechanical insertion, no markup found in any of them).
+- 174 rich bindings reviewed one by one and listed with reasons in qml_rich_text_allow.mjs; fixed the unescaped ones with theme.esc (MessageText/Conversation/ForwardCard .text fallback, AvailabilityBox note, TabAboutDialog, ProfileCard, AppDetails/AppLinkCard app name, ratings, ReasoningBlock, Voicemail pstn name, PeopleView phone, privacy URLs, EventPeoplePicker availability, outlook link). 11 raw-HTML views left PENDING for the Rust sanitizer batch.
+- Shared ToolTip made plain (PlainToolTips.qml); Copilot Markdown via theme.safeMarkdown; notify_rust body escaped when the server has body-markup.
+- PR #162.
+<!-- SECTION:NOTES:END -->
