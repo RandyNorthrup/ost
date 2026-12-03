@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-q24'
 created_date: '2026-12-03T02:20:00Z'
-updated_date: '2026-12-03T02:51:00Z'
+updated_date: '2026-12-03T03:52:00Z'
 labels:
   - security
   - docs
@@ -77,6 +77,11 @@ New findings while documenting (not in the review tables; for routing):
 Review batches with no fix task at the time of writing (marked Open in the register): 2 (Rust sanitizer: H-04, C-03 Rust side), 4 (rest of H-12, M-01, M-08.1/.3, M-07.1/.3-.5, L-02), 7 (H-07, M-03), 8 (C-01, C-02, H-09, M-09, L-01), and M-05/H-11 from batch 5. Update the register when those tasks exist.
 
 - Codex P2 (PR #166): Optional connected experiences only empties the GIF picker; GIFs in received messages still load from Giphy (desktop/qml/Conversation.qml:3588-3593). data-flows.md, hardening.md and PRIVACY.md now say so, and the hardening guide says to block media*.giphy.com at a proxy if needed.
+
+- Codex round 2 (PR #166), all verified in the code and fixed:
+  - The Extended diagnostics log is size-checked only at start (desktop/src/main.rs:309-316); in a session it grows without a limit. The earlier "about 128 MB" was wrong; data-flows, hardening and PRIVACY now say startup-only rotation. New finding for routing: no in-session size cap on the log (disk use on long-running sessions), low.
+  - "Removing everything" now covers every keyring entry (teams-tokens:<profile> per added account, Flatpak @ suffix; src/config/mod.rs:132-144) via `secret-tool clear service ost`, plus the Secret-portal secret; PRIVACY likewise.
+  - pushToRoomAudio only drives automatic USB room-device selection (desktop/src/backend.rs:34790-34795); nearby-room discovery and picking stay available (desktop/qml/PreJoin.qml:80-106). The hardening guide no longer presents it as a room-access control.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

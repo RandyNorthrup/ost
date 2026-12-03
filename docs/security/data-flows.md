@@ -65,7 +65,7 @@ The folder itself is made 0700 when `config.toml` is saved
 
 | File | Personal data | Mode | Retention |
 |---|---|---|---|
-| `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:299-319`) | Truncated at each start. With **Extended diagnostics data**, appended across starts and rotated once to `.previous.log` above 64 MB, so up to about 128 MB (`desktop/src/main.rs:100-105,309-316`) |
+| `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:299-319`) | Truncated at each start. With **Extended diagnostics data**, appended across starts. Only at start is a log over 64 MB moved to `.previous.log` (one generation); while OST runs the log has no size limit (`desktop/src/main.rs:100-105,309-316`) |
 | `drafts.json` | Unsent drafts (HTML) per chat | 0600; folder set to 0700 (`desktop/src/backend.rs:12121-12134`) | Until sent or cleared; kept after sign-out |
 | `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:29-46`) | Umask (`src/api/outbox.rs:907-916`) | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept (`src/api/outbox.rs:211,888-890`) |
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | Umask (`desktop/src/backend.rs:8263-8277`) | Kept |
@@ -194,9 +194,16 @@ model (TB1).
   - support bundles on the Desktop;
   - feedback folders;
   - the `/tmp` files above.
-- **Removing everything:** delete the folders listed above, and the `ost`
-  entry in the keyring (Seahorse, KWalletManager or `secret-tool clear
-  service ost username teams-tokens`).
+- **Removing everything:**
+  - Sign out of every account.
+  - Delete the folders listed above.
+  - Delete every keyring entry with service `ost`. There is one per
+    account: `teams-tokens`, `teams-tokens:<profile>` for each added
+    account, and a `@io.github.RandyNorthrup.ost` suffix for the Flatpak's
+    older entries (`src/config/mod.rs:132-144`). `secret-tool clear service
+    ost` removes them all; Seahorse or KWalletManager work too.
+  - In the Flatpak, also remove the secret the Secret portal keeps for OST
+    in the keyring.
 - **Nothing is kept on any OST project server.** OST has none. Data sent
   to Microsoft is governed by your organization's Microsoft 365 retention
   policies.

@@ -121,9 +121,11 @@ For native packages:
   remote-control key codes until TASK-0460 lands.
 - **Extended diagnostics data** (Settings ▸ Privacy; *local*, key
   `shouldPersistLogsIntoIDB`, default off; `desktop/qml/SettingsView.qml:2900-2905`)
-  keeps the log across starts, up to about 128 MB (64 MB plus one previous
-  file). Leave it off unless support asks for it, and turn it off again
-  afterwards.
+  keeps the log across starts. The size is checked only when OST starts: a
+  log over 64 MB is then moved to `.previous.log` (`desktop/src/main.rs:309-313`).
+  While OST runs, the log grows without a limit, so there is no disk-usage
+  bound for long sessions. Leave it off unless support asks for it, and
+  turn it off again afterwards.
 - **Collect Support Files** (the tray menu's Help ▸ Collect Support Files) copies the log to a
   folder on the Desktop that OST never deletes. Review it before sending,
   and delete it afterwards.
@@ -149,9 +151,12 @@ For native packages:
     attempt limit (H-10, being fixed in TASK-0464).
 - **Automatically activate meeting room mode when in a meeting** (Settings
   ▸ Devices; *local*, key `pushToRoomAudio`, default on;
-  `desktop/qml/SettingsView.qml:3866-3872`) lets OST hand a meeting's audio
-  and video to a nearby room. Turn it off where users shouldn't connect to
-  rooms.
+  `desktop/qml/SettingsView.qml:3866-3872`) only controls whether OST picks
+  a connected USB room device (a room's speaker, microphone and camera)
+  automatically (`desktop/src/backend.rs:34790-34795`). Turning it off
+  doesn't stop users from finding nearby Teams Rooms or picking a room when
+  they join (`desktop/qml/PreJoin.qml:80-106`); OST has no setting for
+  that. Restrict room use through your Teams Rooms and meeting policies.
 - **Better Together** (Teams phones paired to the PC) has no off switch.
   It listens once the push channel connects (`desktop/src/backend.rs:13462`).
   Pairing always asks the user (Connect / Cancel), and paired phones are
@@ -247,8 +252,9 @@ the umask's mode. On machines with several local users:
       `QTWEBENGINE_CHROMIUM_FLAGS` or `OST_SCREENCAST_RESTORE` in the
       session.
 - [ ] **Extended diagnostics data** and **View Diagnostic Data** off.
-- [ ] Room mode only on room machines; **Automatically activate meeting
-      room mode** off where rooms aren't used.
+- [ ] Room mode only on room machines; room use limited through Teams
+      Rooms and meeting policies (OST's room switch only controls automatic
+      USB room-device selection).
 - [ ] Apps restricted in the Teams admin center and in Entra ID consent.
 - [ ] Copilot controlled through licences.
 - [ ] Conditional Access tested against OST (it appears as Microsoft
