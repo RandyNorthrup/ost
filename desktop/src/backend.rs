@@ -11035,6 +11035,31 @@ mod kept_timelines_tests {
     use super::*;
 
     #[test]
+    fn filled_search_rows_replace_theirs_and_keep_a_later_page() {
+        // Page 1 shown with the service's rows, then page 2 appended,
+        // then page 1's whole messages arrive.
+        let mut shown = json!({ "key": "k", "page": { "messages": { "hits": [
+            { "thread": "19:a", "id": "1", "text": "cut…" },
+            { "thread": "19:b", "id": "1", "text": "other" },
+            { "thread": "19:a", "id": "9", "text": "page 2" },
+        ] } } });
+        let filled = json!({ "messages": { "hits": [
+            { "thread": "19:a", "id": "1", "text": "whole message" },
+            { "thread": "19:b", "id": "1", "text": "other" },
+        ] } });
+        assert!(fill_search_rows(&mut shown, &filled));
+        let texts: Vec<_> = shown["page"]["messages"]["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(texts, ["whole message", "other", "page 2"]);
+        // Nothing new: nothing to show again.
+        assert!(!fill_search_rows(&mut shown, &filled));
+    }
+
+    #[test]
     fn loaded_thread_is_the_post_and_its_loaded_replies() {
         let m = |id: &str, root: &str| api::messages::MessageView {
             id: id.into(),
@@ -11328,6 +11353,39 @@ async fn load_messages(
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);
     Ok((json, last_id, has_older))
+}
+
+/// The results page `shown` with the rows of `filled` (the same page with
+/// whole messages and pictures) in place of the service's: each message or
+/// picture row with the same conversation and id is replaced, wherever it
+/// is now (a later page may have been added meanwhile). Whether any was.
+fn fill_search_rows(shown: &mut serde_json::Value, filled: &serde_json::Value) -> bool {
+    let mut changed = false;
+    for k in ["messages", "images"] {
+        let by_id: HashMap<(String, String), &serde_json::Value> = filled[k]["hits"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|h| {
+                let s = |f: &str| h[f].as_str().unwrap_or_default().to_string();
+                ((s("thread"), s("id")), h)
+            })
+            .collect();
+        for h in shown["page"][k]["hits"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            let s = |f: &str| h[f].as_str().unwrap_or_default().to_string();
+            if let Some(f) = by_id.get(&(s("thread"), s("id")))
+                && *h != **f
+            {
+                *h = (*f).clone();
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 /// How many messages fetch their pictures (and the rest they show) at once.
@@ -24866,6 +24924,8 @@ impl qobject::Backend {
                 .unwrap()
                 .entry(chat_id.to_string())
                 .or_insert_with(|| t.clone());
+            // (Counted among the kept ones, even if its load fails.)
+            keep_timeline(&chat_id.to_string());
             Some(t)
         });
         let shown = kept
@@ -25549,8 +25609,9 @@ impl qobject::Backend {
             return;
         }
         let qt = self.qt_thread();
-        // The page shown (`result`): the service's rows at once, then
-        // again with whole messages and pictures (TASK-0496).
+        // The service's rows show at once (TASK-0496); the whole messages
+        // and pictures replace those rows in place once read, so a later
+        // page loaded meanwhile stays.
         let show = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>,
                          result: anyhow::Result<api::search::Page>| {
             let (key, mut shown) = (key.clone(), shown.clone());
@@ -25584,12 +25645,30 @@ impl qobject::Backend {
                     .set_search_page_json(QString::from(shown.to_string().as_str()));
             });
         };
+        let fill_key = key.clone();
+        let show_filled = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+                                page: api::search::Page| {
+            let key = fill_key.clone();
+            let _ = qt.queue(move |mut this| {
+                if this.rust().search_page_key != key {
+                    return;
+                }
+                let mut shown: serde_json::Value =
+                    serde_json::from_str(&this.rust().search_page_json.to_string())
+                        .unwrap_or_default();
+                if !fill_search_rows(&mut shown, &json!(page)) {
+                    return;
+                }
+                this.as_mut()
+                    .set_search_page_json(QString::from(shown.to_string().as_str()));
+            });
+        };
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
                 let oid = client.object_id().unwrap_or_default();
                 let tenant = client.tenant_id().unwrap_or_default();
-                let mut page = api::search::search(
+                let page = api::search::search(
                     &tab,
                     &keywords,
                     &filters,
@@ -25599,30 +25678,37 @@ impl qobject::Backend {
                     &tenant,
                 )
                 .await?;
-                show(&qt, Ok(page.clone()));
-                api::search::fill(&client, &mut page).await;
-                // Images: the pictures, cached as the chat caches them.
-                for h in page
-                    .images
-                    .hits
-                    .iter_mut()
-                    .filter(|h| !h.image_ams.is_empty())
-                {
-                    let img = api::messages::InlineImage {
-                        id: h.image_id.clone(),
-                        url: h.image_ams.clone(),
-                        width: 0,
-                        height: 0,
-                        local_path: String::new(),
-                    };
-                    if let Ok(path) = cached_image(&client, &img).await {
-                        h.image_url = format!("file://{}", path.display());
-                    }
-                }
-                anyhow::Ok(page)
+                anyhow::Ok((client, page))
             }
             .await;
-            show(&qt, result);
+            let (client, mut page) = match result {
+                Ok(r) => r,
+                Err(e) => {
+                    show(&qt, Err(e));
+                    return;
+                }
+            };
+            show(&qt, Ok(page.clone()));
+            api::search::fill(&client, &mut page).await;
+            // Images: the pictures, cached as the chat caches them.
+            for h in page
+                .images
+                .hits
+                .iter_mut()
+                .filter(|h| !h.image_ams.is_empty())
+            {
+                let img = api::messages::InlineImage {
+                    id: h.image_id.clone(),
+                    url: h.image_ams.clone(),
+                    width: 0,
+                    height: 0,
+                    local_path: String::new(),
+                };
+                if let Ok(path) = cached_image(&client, &img).await {
+                    h.image_url = format!("file://{}", path.display());
+                }
+            }
+            show_filled(&qt, page);
         });
     }
 
