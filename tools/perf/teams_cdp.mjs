@@ -8,8 +8,6 @@
 //                              [--targets tools/perf/targets.json] [--gap 2000]
 //   node teams_cdp.mjs startup --port P --t0 <epoch ms of launch, same machine as Teams>
 //                              --kind cold|warm --client ... --host ... --out ... --run i [--load ...]
-//   node teams_cdp.mjs js      --port P [--frame <url regex>] '<js expression>'     (debugging)
-//   node teams_cdp.mjs click   --port P '<js expression returning an element>'
 //
 // Timing is done inside the page with Date.now(): the start is the time the page saw the input
 // event (capture-phase pointerdown / keydown / beforeinput listener), the stop is the time the
@@ -182,7 +180,9 @@ function emit(rec) {
 
 // ---------------------------------------------------------------- navigation helpers
 const T = JSON.parse(fs.readFileSync(opt.targets || new URL('./targets.json', import.meta.url), 'utf8'));
-const J = JSON.stringify;
+// A value as a JavaScript literal inside page code: JSON, with the characters
+// that could end a script or a line in it escaped as well.
+const J = v => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 const appBtn = name => `__ost.q('[data-tid=app-bar-wrapper] button[aria-label="${name}"]') || __ost.qa('button').find(b => (b.getAttribute('aria-label')||'').startsWith(${J(name)}) && b.closest('[data-tid=app-bar-wrapper]'))`;
 const NEUTRAL_CHAT = opt.neutral || 'OST Test 3';
 // the chats section shows ~20 rows and then a 'See more' row (needs a real click to expand)
@@ -545,11 +545,8 @@ async function main() {
     const ws = new WebSocket(v.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
     const b = new Cdp(ws); await Promise.race([b.send('Browser.close').catch(() => {}), sleep(5000)]); b.close(); return;
   }
-  if (opt.frame && cmd === 'fclick') { const c = await connect(await findTarget(PORT, 5000)); await lib(c); await frameClick(c, new RegExp(opt.frame), opt.iframe, pos[0]); c.close(); return; }
-  if (opt.frame) { const f = await connect(await frameTarget(PORT, new RegExp(opt.frame), 5000)); console.log(await ev(f, pos[0])); f.close(); return; }
   const c = await connect(await findTarget(PORT, 30000));
   await lib(c);
-  if (cmd === 'js') { console.log(await ev(c, pos[0], 180000)); c.close(); return; }
   if (cmd === 'neutral') { await neutral(c); c.close(); return; }
   if (cmd === 'open20') { // ram_20chats_mb: open 20 different chats (distinct rows; names can repeat), 1.5 s apart
     await neutral(c);
@@ -569,7 +566,6 @@ async function main() {
     console.log('connected=' + t1); c.close(); return;
   }
   if (cmd === 'hangup') { await hangupAll(); await neutral(c).catch(() => {}); c.close(); return; }
-  if (cmd === 'click') { await click(c, pos[0], opt.right ? 'right' : 'left'); c.close(); return; }
   if (cmd === 'key') { await key(c, pos[0], Number(opt.mod || 0)); c.close(); return; }
   if (cmd === 'type') { await typeText(c, pos[0]); c.close(); return; }
   if (cmd !== 'run') throw new Error('unknown command ' + cmd);
