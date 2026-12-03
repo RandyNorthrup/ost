@@ -5933,7 +5933,7 @@ enum PrejoinPick {
     Placing,
     /// Up, for this meeting: promote it (with the breakout rooms its
     /// updates assigned us).
-    Preheated(OutgoingCall, Option<String>),
+    Preheated(Box<OutgoingCall>, Option<String>),
     /// None, or not this meeting's (withdrawn): join afresh.
     Fresh,
 }
@@ -5961,7 +5961,7 @@ async fn pick_prejoin_preheat(url: &str) -> PrejoinPick {
         Some(mut p) if p.url == url && p.call.is_some() => {
             p.stop.notify_one();
             match p.call.take() {
-                Some(c) => PrejoinPick::Preheated(c, p.breakout.take()),
+                Some(c) => PrejoinPick::Preheated(Box::new(c), p.breakout.take()),
                 None => PrejoinPick::Fresh,
             }
         }
@@ -19843,7 +19843,7 @@ impl qobject::Backend {
                 self.wait_for_preheat(join_url, title, mic_on, with_audio);
                 return;
             }
-            PrejoinPick::Preheated(call, breakout) => (call, breakout),
+            PrejoinPick::Preheated(call, breakout) => (*call, breakout),
             PrejoinPick::Fresh => {
                 // No preheat to promote (Add this device, which Teams
                 // doesn't preheat): a fresh join, held from its start when
