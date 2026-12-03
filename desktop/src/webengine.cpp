@@ -90,7 +90,7 @@ extern "C" void ost_quit_web_begin(void *engine, int *views, int *profiles)
             ++closed;
             delete p.data();
         }
-    // Pages and adapters that handed to deleteLater().
+    // What closing the profiles handed to deleteLater() (pages, adapters).
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     if (views)
         *views = int(quitViews.size());
