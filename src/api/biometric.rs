@@ -671,7 +671,7 @@ pub async fn voice_signature(
         urlencode(&token.identifier),
         urlencode(&format!("Bearer {}", token.azure_token)),
     );
-    let (mut ws, _) = tokio_tungstenite::connect_async(url.as_str())
+    let (mut ws, _) = crate::trouter::websocket::connect_with_timeout(url.as_str())
         .await
         .context("CTSConnectionError")?;
     let request = uuid::Uuid::new_v4().simple().to_string().to_uppercase();

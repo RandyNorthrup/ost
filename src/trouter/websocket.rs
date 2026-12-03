@@ -1,16 +1,79 @@
 //! Trouter WebSocket connection and frame handling
 
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use futures::{SinkExt, StreamExt};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Response;
 
+use super::DataFrame;
 use super::session::SessionResponse;
 
-type WsStream =
+pub(crate) type WsStream =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// How long opening a WebSocket (TCP, TLS and the HTTP upgrade) may take
+/// before it is given up as a dead network.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Open a WebSocket, giving up after [`CONNECT_TIMEOUT`] (a black-holed
+/// network otherwise leaves the caller waiting on the kernel's retries).
+pub async fn connect_with_timeout<R>(request: R) -> Result<(WsStream, Response)>
+where
+    R: IntoClientRequest + Unpin,
+{
+    match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request)).await {
+        Ok(r) => r.map_err(anyhow::Error::from),
+        Err(_) => anyhow::bail!(
+            "WebSocket connection timed out after {} s",
+            CONNECT_TIMEOUT.as_secs()
+        ),
+    }
+}
+
+/// The `wss://` address of a socket the negotiate reply names (as `https`
+/// or `wss`). Its path carries the socket.io session id, a credential, so
+/// it may only go encrypted to a Microsoft service: anything else (plain
+/// `http`/`ws`, another host) is refused.
+fn secure_ws_url(url: &str) -> Result<String> {
+    let lower = url.get(..8).unwrap_or_default().to_ascii_lowercase();
+    let rest = if lower.starts_with("https://") {
+        &url[8..]
+    } else if lower.starts_with("wss://") {
+        &url[6..]
+    } else {
+        anyhow::bail!("Refusing a Trouter socket that isn't https/wss");
+    };
+    crate::auth::token_hosts::ensure(
+        &format!("https://{rest}"),
+        crate::auth::token_hosts::Audience::Teams,
+    )
+    .context("Trouter socket")?;
+    Ok(format!("wss://{rest}"))
+}
+
+/// One text frame from the socket. A `3:::` data frame (Trouter's
+/// HTTP-over-WebSocket request) is decoded once, here, and its handlers
+/// read the result instead of parsing the text again.
+pub struct Frame {
+    pub text: String,
+    pub(crate) data: Option<DataFrame>,
+}
+
+impl Frame {
+    pub(crate) fn new(text: String) -> Self {
+        let data = text.strip_prefix("3:::").and_then(DataFrame::parse);
+        Self { text, data }
+    }
+}
 
 pub struct TrouterSocket {
     stream: WsStream,
+    /// When anything (a frame, a ping, a pong) last came in.
+    last_rx: Instant,
 }
 
 impl TrouterSocket {
@@ -19,10 +82,7 @@ impl TrouterSocket {
     /// Auth is handled by the session ID in the URL (obtained via authenticated GET).
     /// No auth headers or messages needed on the WebSocket itself.
     pub async fn connect(session: &SessionResponse, session_id: &str, epid: &str) -> Result<Self> {
-        let ws_url = session.ws_url(session_id, epid);
-        let ws_url = ws_url
-            .replace("https://", "wss://")
-            .replace("http://", "ws://");
+        let ws_url = secure_ws_url(&session.ws_url(session_id, epid))?;
 
         // Only the host: the path carries the socket.io session id.
         tracing::info!(
@@ -32,14 +92,20 @@ impl TrouterSocket {
                 .unwrap_or_default(),
             "Connecting WebSocket"
         );
+        Self::connect_url(&ws_url).await
+    }
 
-        let (stream, response) = connect_async(&ws_url)
+    async fn connect_url(ws_url: &str) -> Result<Self> {
+        let (stream, response) = connect_with_timeout(ws_url)
             .await
             .context("WebSocket connection failed")?;
 
         tracing::info!("WebSocket connected (status={})", response.status());
 
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            last_rx: Instant::now(),
+        })
     }
 
     /// Send a text frame.
@@ -51,6 +117,27 @@ impl TrouterSocket {
             .context("Failed to send WebSocket message")
     }
 
+    /// Receive the next text frame's text, ignoring pings/pongs (see
+    /// [`Self::recv`]).
+    pub async fn recv_frame(&mut self) -> Result<Option<String>> {
+        Ok(self.recv().await?.map(|f| f.text))
+    }
+
+    /// [`Self::recv`], failing once the socket has been silent for `idle`.
+    /// The server answers our heartbeat and pings us, so a socket that
+    /// brings in nothing at all is half-open (a sleeping laptop, a dropped
+    /// NAT mapping), which TCP alone notices only after many minutes.
+    pub async fn recv_live(&mut self, idle: Duration) -> Result<Option<Frame>> {
+        loop {
+            match tokio::time::timeout_at(self.last_rx + idle, self.recv()).await {
+                Ok(r) => return r,
+                // Pings moved the deadline while we waited for a frame.
+                Err(_) if self.last_rx.elapsed() < idle => {}
+                Err(_) => anyhow::bail!("Trouter sent nothing for {} s", idle.as_secs()),
+            }
+        }
+    }
+
     /// Receive the next text frame, ignoring pings/pongs.
     ///
     /// Automatically sends HTTP 200 responses for Trouter data frame deliveries.
@@ -58,15 +145,22 @@ impl TrouterSocket {
     /// The client MUST respond with `3:::{"id":N,"status":200}` to confirm delivery.
     /// Without this, Trouter returns 504 to the sender (e.g. Call Controller),
     /// which kills calls with error 430/10065.
-    pub async fn recv_frame(&mut self) -> Result<Option<String>> {
+    pub async fn recv(&mut self) -> Result<Option<Frame>> {
         loop {
-            match self.stream.next().await {
+            let msg = self.stream.next().await;
+            if let Some(Ok(_)) = msg {
+                self.last_rx = Instant::now();
+            }
+            match msg {
                 Some(Ok(Message::Text(text))) => {
                     tracing::debug!("WS recv: {}", text);
+                    let frame = Frame::new(text.to_string());
 
                     // Auto-respond to Trouter data frame deliveries (3::: HTTP-over-WS)
-                    if let Some(req_id) = extract_trouter_request_id(&text) {
-                        let resp = match super::sync_reply(&text) {
+                    if let Some(data) = &frame.data
+                        && let Some(req_id) = data.id
+                    {
+                        let resp = match super::sync_reply(data) {
                             Some((status, body)) => format!(
                                 "3:::{}",
                                 serde_json::json!({
@@ -86,7 +180,7 @@ impl TrouterSocket {
 
                     // Auto-ack Socket.IO event frames (5:ID::)
                     // Without acks, the server retries indefinitely and blocks new events.
-                    if let Some(ack_id) = extract_socketio_ack_id(&text) {
+                    if let Some(ack_id) = extract_socketio_ack_id(&frame.text) {
                         let ack = format!("6:{}::", ack_id);
                         tracing::debug!("Socket.IO ack: {}", ack);
                         if let Err(e) = self.stream.send(Message::Text(ack.into())).await {
@@ -94,7 +188,7 @@ impl TrouterSocket {
                         }
                     }
 
-                    return Ok(Some(text.to_string()));
+                    return Ok(Some(frame));
                 }
                 Some(Ok(Message::Ping(data))) => {
                     self.stream
@@ -120,17 +214,6 @@ impl TrouterSocket {
     }
 }
 
-/// Extract the Trouter request ID from a `3:::` data frame.
-///
-/// Trouter HTTP-over-WS data frames (`3:::`) contain `"id":NNN` at the JSON top level.
-/// Only `3:::` frames use this mechanism; `5:` event frames use Socket.IO acks instead.
-fn extract_trouter_request_id(frame: &str) -> Option<i64> {
-    let json_str = frame.strip_prefix("3:::")?;
-    // Fast path: find "id": near the start of JSON to avoid full parse
-    let v: serde_json::Value = serde_json::from_str(json_str).ok()?;
-    v.get("id").and_then(|id| id.as_i64())
-}
-
 /// Extract Socket.IO event ack ID from a `5:ID::` frame.
 ///
 /// Socket.IO v1 event frames have format `5:ACK_ID:ENDPOINT:JSON`.
@@ -143,4 +226,111 @@ fn extract_socketio_ack_id(frame: &str) -> Option<u64> {
         return None;
     }
     id_part.parse().ok()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    /// A local WebSocket server: `serve` runs on the accepted socket.
+    pub(crate) async fn local_server<F, Fut>(serve: F) -> String
+    where
+        F: FnOnce(WsServer) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            serve(ws).await;
+        });
+        format!("ws://{addr}/")
+    }
+
+    pub(crate) type WsServer = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+    pub(crate) async fn connect_local(url: &str) -> TrouterSocket {
+        TrouterSocket::connect_url(url).await.unwrap()
+    }
+
+    /// A half-open socket (the server never sends anything) is noticed
+    /// once it has been silent for the liveness window.
+    #[tokio::test]
+    async fn a_silent_socket_fails_the_liveness_deadline() {
+        let url = local_server(|ws| async move {
+            // Hold the connection open, silent.
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            drop(ws);
+        })
+        .await;
+        let mut sock = connect_local(&url).await;
+        let started = std::time::Instant::now();
+        let err = match sock.recv_live(Duration::from_millis(300)).await {
+            Err(e) => e,
+            Ok(_) => panic!("a silent socket returned a frame"),
+        };
+        assert!(err.to_string().contains("sent nothing"), "{err:#}");
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(300), "{waited:?}");
+        assert!(waited < Duration::from_secs(5), "{waited:?}");
+    }
+
+    /// Pings count as life: a socket the server keeps pinging stays up
+    /// past the window until its next frame.
+    #[tokio::test]
+    async fn pings_keep_the_socket_alive() {
+        let url = local_server(|mut ws| async move {
+            for _ in 0..8 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let _ = ws.send(Message::Ping(Vec::new().into())).await;
+            }
+            let _ = ws.send(Message::text("2::")).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        })
+        .await;
+        let mut sock = connect_local(&url).await;
+        let frame = sock
+            .recv_live(Duration::from_millis(300))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame.text, "2::");
+    }
+
+    /// The socket's address (its path holds the session id) is only ever
+    /// opened encrypted, at a Microsoft service.
+    #[test]
+    fn the_socket_is_only_opened_encrypted_at_microsoft() {
+        let path = "/socket.io/1/websocket/SID?v=v4&epid=e";
+        assert_eq!(
+            secure_ws_url(&format!(
+                "https://pub-ent-ussc-05-t.trouter.teams.microsoft.com:3443{path}"
+            ))
+            .unwrap(),
+            format!("wss://pub-ent-ussc-05-t.trouter.teams.microsoft.com:3443{path}")
+        );
+        assert_eq!(
+            secure_ws_url(&format!("wss://pub-csm-x-t.trouter.skype.com{path}")).unwrap(),
+            format!("wss://pub-csm-x-t.trouter.skype.com{path}")
+        );
+        for bad in [
+            format!("http://pub-ent-ussc-05-t.trouter.teams.microsoft.com{path}"),
+            format!("ws://pub-ent-ussc-05-t.trouter.teams.microsoft.com{path}"),
+            format!("https://trouter.example.com{path}"),
+            format!("https://10.0.0.1{path}"),
+            "wss://".to_string(),
+            String::new(),
+        ] {
+            assert!(secure_ws_url(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn socketio_ack_ids() {
+        assert_eq!(extract_socketio_ack_id("5:12::{\"a\":1}"), Some(12));
+        assert_eq!(extract_socketio_ack_id("5:::{\"a\":1}"), None);
+        assert_eq!(extract_socketio_ack_id("3:::{}"), None);
+    }
 }

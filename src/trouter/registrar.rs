@@ -113,6 +113,35 @@ pub async fn register_all(
     epid: Option<&str>,
     better_together: Option<&str>,
 ) -> Result<()> {
+    // The registrar's address comes from the Trouter session's reply; the
+    // Skype token goes only to a Microsoft service address.
+    ensure_registrar(registrar_url)?;
+    post_all(
+        http,
+        skype_token,
+        registrar_url,
+        trouter_surl,
+        epid,
+        better_together,
+    )
+    .await
+}
+
+fn ensure_registrar(registrar_url: &str) -> Result<()> {
+    crate::auth::token_hosts::ensure(registrar_url, crate::auth::token_hosts::Audience::Teams)
+        .context("Trouter registrar")
+}
+
+/// [`register_all`]'s registrations, posted in order; the first failure
+/// is the result.
+async fn post_all(
+    http: &reqwest::Client,
+    skype_token: &str,
+    registrar_url: &str,
+    trouter_surl: &str,
+    epid: Option<&str>,
+    better_together: Option<&str>,
+) -> Result<()> {
     let url = registrar_url.trim_end_matches('/').to_string();
 
     for entry in REGISTRATIONS {
@@ -170,7 +199,12 @@ pub async fn register_all(
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            anyhow::bail!("Registrar {} returned {}: {}", entry.app_id, status, body);
+            anyhow::bail!(
+                "Registrar {} returned {}: {}",
+                entry.app_id,
+                status,
+                crate::feedback::scrub_secrets(&body)
+            );
         }
         tracing::info!("Registrar {} registration succeeded", entry.app_id);
     }
@@ -203,6 +237,7 @@ pub async fn register_cdl(
         "nodeId": "",
         "transports": {"TROUTER": [{"context": "", "path": trouter_surl, "ttl": 86400}]}
     });
+    ensure_registrar(registrar_url)?;
     let resp = http
         .post(registrar_url.trim_end_matches('/'))
         .header("X-Skypetoken", skype_token)
@@ -392,7 +427,7 @@ pub async fn register_personal_calling(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -448,5 +483,115 @@ mod tests {
             r[1]["transports"]["TROUTER"][0]["path"],
             "https://pub-csm-x-f.trouter.skype.com:3443/v4/f/A"
         );
+    }
+
+    /// A local HTTP server answering every request with `status`, and how
+    /// many requests it has had.
+    pub(crate) async fn http_server(
+        status: u16,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::Ordering;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v2/registrations", listener.local_addr().unwrap());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                counter.fetch_add(1, Ordering::SeqCst);
+                let mut got = Vec::new();
+                let mut buf = vec![0u8; 16 * 1024];
+                loop {
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                    let len = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if got.len() >= end + 4 + len {
+                        break;
+                    }
+                }
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                );
+                let _ = s.write_all(reply.as_bytes()).await;
+            }
+        });
+        (url, hits)
+    }
+
+    fn client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
+    /// A registrar that turns a registration down makes the whole
+    /// registration fail (the socket then reconnects), and nothing after
+    /// it is posted.
+    #[tokio::test]
+    async fn a_refused_registration_is_an_error() {
+        let (url, hits) = http_server(500).await;
+        let err = post_all(
+            &client(),
+            "tok",
+            &url,
+            "https://t.example/v4/f/a/",
+            Some("ep"),
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("500"), "{err:#}");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn every_registration_is_posted_when_they_succeed() {
+        let (url, hits) = http_server(201).await;
+        post_all(
+            &client(),
+            "tok",
+            &url,
+            "https://t.example/v4/f/a/",
+            Some("ep"),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            hits.load(std::sync::atomic::Ordering::SeqCst),
+            REGISTRATIONS.len()
+        );
+    }
+
+    /// The registrar's address comes from the session's reply: the Skype
+    /// token goes nowhere but a Microsoft service.
+    #[tokio::test]
+    async fn the_token_goes_only_to_a_microsoft_registrar() {
+        let (url, hits) = http_server(201).await;
+        let surl = "https://t.example/v4/f/a/";
+        assert!(
+            register_all(&client(), "tok", &url, surl, Some("ep"), None)
+                .await
+                .is_err()
+        );
+        assert!(
+            register_cdl(&client(), "tok", &url, surl, "ep", "TeamsCDLWebWorker_1.9")
+                .await
+                .is_err()
+        );
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(
+            ensure_registrar("https://teams.microsoft.com/registrar/prod/V2/registrations").is_ok()
+        );
+        assert!(ensure_registrar("https://prod.registrar.skype.com/v2/registrations").is_ok());
     }
 }

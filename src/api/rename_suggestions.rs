@@ -291,7 +291,7 @@ pub async fn suggest(
         "wss://augloop.svc.cloud.microsoft/",
     )?;
     req.headers_mut().insert("Origin", origin.parse()?);
-    let (mut ws, _) = tokio_tungstenite::connect_async(req).await?;
+    let (mut ws, _) = crate::trouter::websocket::connect_with_timeout(req).await?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let mut n = 0u64;
     let next = |n: &mut u64| {
