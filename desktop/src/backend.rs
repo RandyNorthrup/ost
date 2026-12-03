@@ -9458,6 +9458,23 @@ fn regional_in_effect() -> &'static (String, api::regional::Formats) {
 /// CDN on first use (api::teams_strings) and cached in
 /// ~/.cache/ost/i18n/<locale>.json. Until it has them (offline, say) OST
 /// shows its English, as Teams does without its strings, left to right.
+/// The start's chat list load, begun before the window is made.
+type OverviewLoad = tokio::task::JoinHandle<anyhow::Result<(String, Vec<serde_json::Value>)>>;
+static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mutex::new(None);
+
+/// Start reading the chat list (the overview: you, your chats and their
+/// names) before the window is made (TASK-0484): making it takes seconds,
+/// and the list's ~40 requests then run meanwhile instead of after it, so
+/// the list can show with the first frames. `refresh` takes the result.
+/// Only with stored credentials (a sign-in loads it afterwards anyway).
+pub fn prefetch_overview() {
+    if !teams_cli::auth::has_credentials() {
+        return;
+    }
+    let load = runtime().spawn(load_overview());
+    *OVERVIEW_PREFETCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(load);
+}
+
 pub fn install_app_language() -> &'static str {
     unsafe extern "C" {
         fn ost_install_translator(culture: *const core::ffi::c_char, rtl: bool);
@@ -22933,9 +22950,20 @@ impl qobject::Backend {
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         let qt = self.qt_thread();
+        // The start's first load, begun before the window was made
+        // (prefetch_overview), when there is one.
+        let prefetched = OVERVIEW_PREFETCH
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         runtime().spawn(async move {
             let started = std::time::Instant::now();
-            let result = load_overview().await;
+            let result = match prefetched {
+                Some(load) => load
+                    .await
+                    .unwrap_or_else(|e| Err(anyhow::anyhow!("overview load: {e}"))),
+                None => load_overview().await,
+            };
             tracing::info!(
                 ok = result.is_ok(),
                 read_ms = started.elapsed().as_millis() as u64,
