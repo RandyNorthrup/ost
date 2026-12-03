@@ -67,6 +67,9 @@ fn can_wait(slot: &CallSlot) -> bool {
         && slot.consult.is_none()
         && slot.waiting.is_none()
         && slot.waiting_held.is_none()
+        // Back from a breakout room into the main meeting's lobby: its
+        // admission takes over the window (and the call slot).
+        && slot.lobby_return.is_none()
 }
 
 /// The toast's text for the waiting call.
@@ -302,6 +305,24 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
+            // Waiting for the main meeting's lobby (it rang before we left a
+            // breakout room): the admission would take the window over the
+            // second call; it goes on ringing.
+            if slot.lobby_return.is_some() {
+                if let Some(c) = slot.waiting.as_ref() {
+                    tracing::info!("call waiting: not now, back to a meeting's lobby");
+                    let toast = toast_json(
+                        &c.caller_name(),
+                        &c.caller_id().unwrap_or_default(),
+                        c.has_video(),
+                    );
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut()
+                            .set_call_waiting_json(QString::from(toast.as_str()));
+                    });
+                }
+                return;
+            }
             let Some(call) = slot.waiting.take() else {
                 return;
             };
@@ -366,10 +387,11 @@ impl qobject::Backend {
             CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
             let _ = qt.queue(|mut this| this.as_mut().forget_invites());
             let id = call.call_id();
-            let (peer, peer_id, video) = (
+            let (peer, peer_id, video, thread) = (
                 call.caller_name(),
                 call.caller_id().unwrap_or_default(),
                 call.has_video(),
+                call.thread_id().unwrap_or_default(),
             );
             if first {
                 slot.waiting_held = Some(Held {
@@ -403,6 +425,10 @@ impl qobject::Backend {
                 this.as_mut().set_call_group(false);
                 this.as_mut().set_call_held(false);
                 this.as_mut().set_call_held_by_peer(false);
+                // The second call's chat (bubbles); the first's is kept in
+                // its Ui for the way back.
+                this.as_mut()
+                    .set_call_thread_id(QString::from(thread.as_str()));
                 this.as_mut().rust_mut().roster.clear();
                 this.as_mut().set_call_roster_json(QString::from("[]"));
                 this.as_mut().answer_rung(with_video);
