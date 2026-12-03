@@ -486,7 +486,6 @@ Rectangle {
                     source: root.previewing ? "self" : ""
                     radius: 4
                     transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
-                    Timer { interval: 33; repeat: true; running: root.previewing; onTriggered: preview.refresh() }
                 }
             }
         }

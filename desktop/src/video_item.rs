@@ -1,27 +1,33 @@
 //! `VideoFrame`: a QML item that draws the newest decoded frame of a
 //! video stream ("remote" for the person you're calling), scaled to fill
 //! the item and cropped, as Teams fills its video tiles (or, with `fit`,
-//! letterboxed whole, as Teams shows a shared screen). QML calls
-//! `refresh()` on a timer; it repaints only when there is a new frame.
+//! letterboxed whole, as Teams shows a shared screen).
+//!
+//! It is a scene-graph item: each new frame is uploaded as a texture and
+//! drawn by a shader (src/videonode.cpp, shaders/video_frame.*), which
+//! scales, crops, letterboxes and rounds the corners on the GPU; nothing
+//! is painted on the CPU. It redraws when its stream gets a new frame
+//! (calling::frames tells it, from the media thread), not on a timer.
+//! Qt Quick's software renderer draws the same picture with its own nodes
+//! (square corners).
 
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!(<QtQuick/QQuickPaintedItem>);
-        type QQuickPaintedItem;
-        include!("cxx-qt-lib/qpainter.h");
-        type QPainter = cxx_qt_lib::QPainter;
+        include!(<QtQuick/QQuickItem>);
+        type QQuickItem;
+        include!("videonode.h");
+        type QSGNode;
+        type UpdatePaintNodeData;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
-        include!("cxx-qt-lib/qrect.h");
-        type QRect = cxx_qt_lib::QRect;
     }
 
     #[auto_cxx_name]
     extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[base = QQuickPaintedItem]
+        #[base = QQuickItem]
         #[qproperty(QString, source)]
         #[qproperty(bool, has_frame)]
         #[qproperty(i32, frame_width)]
@@ -37,45 +43,85 @@ pub mod qobject {
 
     unsafe extern "RustQt" {
         #[cxx_override]
-        unsafe fn paint(self: Pin<&mut VideoFrame>, painter: *mut QPainter);
+        #[cxx_name = "updatePaintNode"]
+        unsafe fn update_paint_node(
+            self: Pin<&mut VideoFrame>,
+            old: *mut QSGNode,
+            data: *mut UpdatePaintNodeData,
+        ) -> *mut QSGNode;
 
-        /// Repaint if the stream has a new frame.
+        /// Check the stream for a new frame now (it is redrawn on its own
+        /// when one comes; this is for callers that want it at once).
         #[qinvokable]
         fn refresh(self: Pin<&mut VideoFrame>);
     }
 
-    // QQuickPaintedItem takes a QQuickItem parent, not the QObject one the
+    // QQuickItem takes a QQuickItem parent, not the QObject one the
     // default constructor passes; construct without one (QML parents it).
     impl cxx_qt::Constructor<()> for VideoFrame {}
+    impl cxx_qt::Threading for VideoFrame {}
 
     unsafe extern "RustQt" {
         #[inherit]
-        fn update(self: Pin<&mut VideoFrame>, rect: &QRect);
+        fn update(self: Pin<&mut VideoFrame>);
         #[inherit]
-        fn width(self: &VideoFrame) -> f64;
+        #[cxx_name = "isVisible"]
+        fn is_visible(self: &VideoFrame) -> bool;
+        /// QQuickItem's: it (or an item it is in) was shown or hidden.
         #[inherit]
-        fn height(self: &VideoFrame) -> f64;
+        #[qsignal]
+        #[cxx_name = "visibleChanged"]
+        fn visible_changed(self: Pin<&mut VideoFrame>);
+        /// QQuickItem's: its size changed (the node follows it).
+        #[inherit]
+        #[qsignal]
+        #[cxx_name = "widthChanged"]
+        fn width_changed(self: Pin<&mut VideoFrame>);
+        #[inherit]
+        #[qsignal]
+        #[cxx_name = "heightChanged"]
+        fn height_changed(self: Pin<&mut VideoFrame>);
     }
 }
 
 use core::pin::Pin;
-use cxx_qt::CxxQtType;
-use cxx_qt_lib::{ClipOperation, QPainterRenderHint, QRect, QString};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
+use cxx_qt_lib::QString;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Once};
 use teams_cli::calling::frames;
 
 unsafe extern "C" {
-    /// src/native.cpp: draws `rgba` (`fw` x `fh`, RGBA8888) into the
-    /// target rectangle without copying it.
-    fn ost_paint_rgba(
-        painter: *mut core::ffi::c_void,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
+    /// src/videonode.cpp: update, make or drop the item's node; takes
+    /// `frame` (released with ost_video_frame_release).
+    fn ost_video_update_node(
+        item: *mut core::ffi::c_void,
+        old: *mut core::ffi::c_void,
         rgba: *const u8,
+        frame: *mut core::ffi::c_void,
         fw: i32,
         fh: i32,
-    );
+        fresh: bool,
+        fit: bool,
+        radius: f64,
+        letterbox: bool,
+    ) -> *mut core::ffi::c_void;
+    /// src/videonode.cpp: the item has contents.
+    fn ost_video_item_init(item: *mut core::ffi::c_void);
+}
+
+/// videonode.cpp lets go of a frame's pixels it was handed (once uploaded).
+///
+/// # Safety
+/// `frame` comes from `Arc::into_raw` in `update_paint_node`, released once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ost_video_frame_release(frame: *mut core::ffi::c_void) {
+    if !frame.is_null() {
+        // SAFETY: `frame` is the pointer `Arc::into_raw` gave in
+        // update_paint_node, and videonode.cpp hands each one back exactly
+        // once, so this takes back the one reference it holds.
+        drop(unsafe { Arc::from_raw(frame as *const Vec<u8>) });
+    }
 }
 
 pub struct VideoFrameRust {
@@ -88,12 +134,17 @@ pub struct VideoFrameRust {
     /// Corner radius to clip to (0: square).
     radius: f64,
     letterbox: bool,
-    /// The frame sequence last drawn.
-    shown: u64,
+    /// This item in the frame listeners' list.
+    id: u64,
+    /// The frame sequence last seen, and the last drawn (uploaded), of
+    /// `source`; drawn is reset when the source changes.
+    seen: u64,
+    drawn: Option<u64>,
 }
 
 impl Default for VideoFrameRust {
     fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
             source: QString::default(),
             has_frame: false,
@@ -102,7 +153,63 @@ impl Default for VideoFrameRust {
             fit: false,
             radius: 0.0,
             letterbox: true,
-            shown: 0,
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            seen: 0,
+            drawn: None,
+        }
+    }
+}
+
+impl Drop for VideoFrameRust {
+    fn drop(&mut self) {
+        unwatch(self.id);
+    }
+}
+
+/// An item waiting for its stream's frames: a new one queues one
+/// `refresh` on the GUI thread (only one at a time per item).
+struct Watcher {
+    id: u64,
+    key: String,
+    thread: CxxQtThread<qobject::VideoFrame>,
+    queued: Arc<AtomicBool>,
+}
+
+fn watchers() -> &'static Mutex<Vec<Watcher>> {
+    static W: Mutex<Vec<Watcher>> = Mutex::new(Vec::new());
+    &W
+}
+
+fn unwatch(id: u64) {
+    watchers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|w| w.id != id);
+}
+
+/// calling::frames' listener (on a media thread): wake the items showing
+/// `key`.
+fn frame_arrived(key: &str) {
+    // Queued after the list's lock is let go: queueing takes cxx-qt's own
+    // lock on the item, which an item going away holds while it leaves
+    // the list.
+    let wake: Vec<_> = watchers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|w| w.key == key && !w.queued.swap(true, Ordering::AcqRel))
+        .map(|w| (w.thread.clone(), w.queued.clone()))
+        .collect();
+    for (thread, queued) in wake {
+        let pending = queued.clone();
+        if thread
+            .queue(move |item| {
+                pending.store(false, Ordering::Release);
+                item.refresh();
+            })
+            .is_err()
+        {
+            queued.store(false, Ordering::Release);
         }
     }
 }
@@ -117,107 +224,157 @@ impl cxx_qt::Constructor<()> for qobject::VideoFrame {
     }
 
     fn new(_: ()) -> VideoFrameRust {
+        static LISTEN: Once = Once::new();
+        LISTEN.call_once(|| frames::set_listener(frame_arrived));
         VideoFrameRust::default()
+    }
+
+    fn initialize(mut self: Pin<&mut Self>, _: ()) {
+        // SAFETY: the item itself, alive for the call.
+        unsafe {
+            ost_video_item_init(
+                self.as_mut().get_unchecked_mut() as *mut Self as *mut core::ffi::c_void
+            )
+        };
+        self.as_mut()
+            .on_source_changed(|item| item.watch())
+            .release();
+        // Geometry and drawing options change the node, not the frame.
+        self.as_mut().on_fit_changed(|item| item.update()).release();
+        self.as_mut()
+            .on_radius_changed(|item| item.update())
+            .release();
+        self.as_mut()
+            .on_letterbox_changed(|item| item.update())
+            .release();
+        self.as_mut()
+            .on_width_changed(|item| item.update())
+            .release();
+        self.as_mut()
+            .on_height_changed(|item| item.update())
+            .release();
+        // Hidden, it isn't redrawn (each redraw renders the window); shown
+        // again, it draws the newest frame.
+        self.as_mut()
+            .on_visible_changed(|item| {
+                if item.is_visible() {
+                    item.update();
+                }
+            })
+            .release();
+        // (QQuickItem emits these itself; the emitters cxx-qt generates
+        // for their declarations are only named, never called.)
+        let _ = qobject::VideoFrame::visible_changed;
+        let _ = qobject::VideoFrame::width_changed;
+        let _ = qobject::VideoFrame::height_changed;
     }
 }
 
 impl qobject::VideoFrame {
+    /// Listen for `source`'s frames (and show the one it has now).
+    fn watch(mut self: Pin<&mut Self>) {
+        let id = self.rust().id;
+        let key = self.rust().source.to_string();
+        unwatch(id);
+        if !key.is_empty() {
+            let thread = self.qt_thread();
+            watchers()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(Watcher {
+                    id,
+                    key,
+                    thread,
+                    queued: Arc::new(AtomicBool::new(false)),
+                });
+        }
+        self.as_mut().rust_mut().seen = 0;
+        self.as_mut().rust_mut().drawn = None;
+        self.refresh();
+    }
+
     pub fn refresh(mut self: Pin<&mut Self>) {
         let key = self.rust().source.to_string();
-        match frames::latest(&key) {
-            Some(f) if f.seq != self.rust().shown => {
+        let latest = if key.is_empty() {
+            None
+        } else {
+            frames::latest(&key)
+        };
+        match latest {
+            Some(f) if f.seq != self.rust().seen => {
+                self.as_mut().rust_mut().seen = f.seq;
                 self.as_mut().set_has_frame(true);
                 self.as_mut().set_frame_width(f.width as i32);
                 self.as_mut().set_frame_height(f.height as i32);
-                self.as_mut().update(&QRect::default());
+                if self.is_visible() {
+                    self.as_mut().update();
+                }
             }
             Some(_) => {}
             None if self.rust().has_frame => {
-                self.as_mut().rust_mut().shown = 0;
+                self.as_mut().rust_mut().seen = 0;
+                self.as_mut().rust_mut().drawn = None;
                 self.as_mut().set_has_frame(false);
-                self.as_mut().update(&QRect::default());
+                self.as_mut().update();
             }
             None => {}
         }
     }
 
     /// # Safety
-    /// Called by Qt with a valid painter for the duration of the call.
-    pub unsafe fn paint(mut self: Pin<&mut Self>, painter: *mut cxx_qt_lib::QPainter) {
-        let raw = painter as *mut core::ffi::c_void;
-        let Some(painter) = (unsafe { painter.as_mut() }) else {
-            return;
-        };
-        let mut painter = unsafe { Pin::new_unchecked(painter) };
+    /// Called by Qt on the render thread while the GUI thread waits, with
+    /// the item's previous node (or null).
+    pub unsafe fn update_paint_node(
+        mut self: Pin<&mut Self>,
+        old: *mut qobject::QSGNode,
+        _data: *mut qobject::UpdatePaintNodeData,
+    ) -> *mut qobject::QSGNode {
         let key = self.rust().source.to_string();
-        let Some(f) = frames::latest(&key) else {
-            return;
-        };
-        self.as_mut().rust_mut().shown = f.seq;
-        let (w, h) = (self.width(), self.height());
-        let (fw, fh) = (f.width as usize, f.height as usize);
-        if w <= 0.0 || h <= 0.0 || fw == 0 || fh == 0 || f.rgba.len() < fw * fh * 4 {
-            return;
-        }
-        // Fill and crop (cameras) or fit inside (shared screens).
-        let (sx, sy) = (w / f.width as f64, h / f.height as f64);
-        let scale = if self.rust().fit {
-            sx.min(sy)
+        let frame = if key.is_empty() || !self.rust().has_frame {
+            None
         } else {
-            sx.max(sy)
+            frames::latest(&key)
+        }
+        .filter(|f| {
+            f.width > 0
+                && f.height > 0
+                && f.width <= i32::MAX as u32
+                && f.height <= i32::MAX as u32
+                && f.rgba.len() >= f.width as usize * f.height as usize * 4
+        });
+        let (fit, radius, letterbox) = (self.rust().fit, self.rust().radius, self.rust().letterbox);
+        let (rgba, handle, fw, fh, fresh) = match frame {
+            Some(f) => {
+                let fresh = self.rust().drawn != Some(f.seq);
+                self.as_mut().rust_mut().drawn = Some(f.seq);
+                #[cfg(feature = "test-harness")]
+                if fresh {
+                    crate::video_item_test::drawn(&key, f.seq, &f.rgba, f.width, f.height);
+                }
+                let rgba = f.rgba.as_ptr();
+                let handle = Arc::into_raw(f.rgba) as *mut core::ffi::c_void;
+                (rgba, handle, f.width as i32, f.height as i32, fresh)
+            }
+            None => {
+                self.as_mut().rust_mut().drawn = None;
+                (core::ptr::null(), core::ptr::null_mut(), 0, 0, false)
+            }
         };
-        let (dw, dh) = (f.width as f64 * scale, f.height as f64 * scale);
-        let target = QRect::new(
-            ((w - dw) / 2.0).round() as i32,
-            ((h - dh) / 2.0).round() as i32,
-            dw.round() as i32,
-            dh.round() as i32,
-        );
-        let radius = self.rust().radius;
-        if radius > 0.0 {
-            let mut path = cxx_qt_lib::QPainterPath::default();
-            path.add_rounded_rect(
-                &cxx_qt_lib::QRectF::new(0.0, 0.0, w, h),
-                radius,
-                radius,
-                cxx_qt_lib::SizeMode::AbsoluteSize,
-            );
-            painter
-                .as_mut()
-                .set_render_hint(QPainterRenderHint::Antialiasing, true);
-            painter
-                .as_mut()
-                .set_clip_path(&path, ClipOperation::ReplaceClip);
-        } else {
-            painter.as_mut().set_clip_rect(
-                &QRect::new(0, 0, w as i32, h as i32),
-                ClipOperation::ReplaceClip,
-            );
-        }
-        // Letterbox bars are near-black, as Teams' presenting stage.
-        if self.rust().fit && self.rust().letterbox {
-            painter.as_mut().fill_rect(
-                &cxx_qt_lib::QRectF::new(0.0, 0.0, w, h),
-                &cxx_qt_lib::QColor::from_rgb(0x1f, 0x1f, 0x1f),
-            );
-        }
-        painter
-            .as_mut()
-            .set_render_hint(QPainterRenderHint::SmoothPixmapTransform, true);
-        // Drawn from the frame's own pixels (`f` holds them through the
-        // call): no copy of the frame each paint.
-        // SAFETY: Qt's painter for this paint; `rgba` holds fw x fh pixels.
+        // SAFETY: the item is alive and its old node is Qt's to hand over;
+        // the frame's pixels stay alive until videonode.cpp releases them.
         unsafe {
-            ost_paint_rgba(
-                raw,
-                target.x(),
-                target.y(),
-                target.width(),
-                target.height(),
-                f.rgba.as_ptr(),
-                f.width as i32,
-                f.height as i32,
-            )
-        };
+            ost_video_update_node(
+                self.as_mut().get_unchecked_mut() as *mut Self as *mut core::ffi::c_void,
+                old as *mut core::ffi::c_void,
+                rgba,
+                handle,
+                fw,
+                fh,
+                fresh,
+                fit,
+                radius,
+                letterbox,
+            ) as *mut qobject::QSGNode
+        }
     }
 }

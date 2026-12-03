@@ -687,14 +687,3 @@ extern "C" void ost_install_qt_message_handler()
     qInstallMessageHandler(ostQtMessageHandler);
 }
 
-// VideoFrame (src/video_item.rs): draw a stream's RGBA frame into `target`
-// (x, y, w, h) straight from the frame's own pixels. The QImage only
-// borrows them (no copy each paint); they stay alive through the call.
-extern "C" void ost_paint_rgba(void *painter, int x, int y, int w, int h, const unsigned char *rgba, int fw, int fh)
-{
-    auto *p = static_cast<QPainter *>(painter);
-    if (!p || !rgba || fw <= 0 || fh <= 0)
-        return;
-    const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888);
-    p->drawImage(QRect(x, y, w, h), image);
-}

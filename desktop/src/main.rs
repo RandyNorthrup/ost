@@ -27,6 +27,8 @@ mod teams_link;
 mod tray;
 mod video_effects;
 mod video_item;
+#[cfg(feature = "test-harness")]
+mod video_item_test;
 mod window_tool;
 mod work_location;
 
@@ -559,8 +561,12 @@ fn main() {
     }
     // Teams' App language: its text, direction and culture, before any QML.
     backend::install_app_language();
-    // The chat list's requests start now, while the window is made.
-    if !args.iter().any(|a| a == "--room") {
+    // The chat list's requests start now, while the window is made (not
+    // for a room, or the video tiles' test, which signs nothing in).
+    if !args
+        .iter()
+        .any(|a| a == "--room" || a.starts_with("--video-item-"))
+    {
         backend::prefetch_overview();
     }
     // OST_QML_DEBUG=1 (development, test-harness builds only): QML
@@ -570,6 +576,8 @@ fn main() {
         // SAFETY: a plain Qt call with no arguments, before any engine.
         unsafe { ost_enable_qml_debugging() };
     }
+    #[cfg(feature = "test-harness")]
+    let video_test = video_item_test::start(&args);
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -597,10 +605,29 @@ fn main() {
                     as *mut core::ffi::c_void,
             )
         };
+        // --video-item-test / --video-item-bench: VideoFrame on its own.
+        #[cfg(feature = "test-harness")]
+        if video_test.is_some() {
+            engine.load(&QUrl::from(
+                "qrc:/qt/qml/com/ost/desktop/qml/VideoItemTest.qml",
+            ));
+        } else {
+            engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
+        }
+        #[cfg(not(feature = "test-harness"))]
         engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
     }
     if let Some(app) = app.as_mut() {
         app.exec();
+    }
+    #[cfg(feature = "test-harness")]
+    if let Some(run) = video_test {
+        let status = video_item_test::finish(run);
+        drop(engine);
+        drop(app);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // SAFETY: as exit_without_static_teardown, with the run's status.
+        unsafe { libc::_exit(status) };
     }
     // Teams' Save and restart (and Sign out, which restarts to clear the
     // web storage): start again with the same arguments, straight away.

@@ -194,7 +194,6 @@ Popup {
                 x: 61; y: 22; width: 400; height: 300
                 source: feed.source
                 fit: true; letterbox: false
-                Timer { interval: 33; repeat: true; running: feed.running; onTriggered: preview.refresh() }
                 Connections { target: feed; function onRunningChanged() { preview.refresh() } }
             }
             Image {
