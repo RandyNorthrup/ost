@@ -996,12 +996,47 @@ pub struct UserPresence {
     pub out_of_office: bool,
 }
 
-/// Look up several users' presence by MRI (`8:orgid:<oid>`).
+/// The most people one presence request asks about (larger lists go in
+/// several requests at once).
+const PRESENCE_BATCH: usize = 200;
+
+/// Look up several users' presence by MRI (`8:orgid:<oid>`), at most
+/// PRESENCE_BATCH per request, the requests sent at once. Fails only when
+/// every request failed.
 pub async fn get_presences(http: &reqwest::Client, mris: &[String]) -> Result<Vec<UserPresence>> {
     if mris.is_empty() {
         return Ok(Vec::new());
     }
     let target = Target::current().await?;
+    let replies = futures::future::join_all(
+        mris.chunks(PRESENCE_BATCH)
+            .map(|chunk| presence_batch(http, &target, chunk)),
+    )
+    .await;
+    let mut out = Vec::with_capacity(mris.len());
+    let mut failed = None;
+    for r in replies {
+        match r {
+            Ok(list) => out.extend(list),
+            Err(e) => failed = Some(e),
+        }
+    }
+    match failed {
+        Some(e) if out.is_empty() => Err(e),
+        Some(e) => {
+            tracing::warn!("part of a presence lookup failed: {e:#}");
+            Ok(out)
+        }
+        None => Ok(out),
+    }
+}
+
+/// One presence request (getpresence) for these people.
+async fn presence_batch(
+    http: &reqwest::Client,
+    target: &Target,
+    mris: &[String],
+) -> Result<Vec<UserPresence>> {
     let body: Vec<serde_json::Value> = mris
         .iter()
         .map(|m| serde_json::json!({ "mri": m }))

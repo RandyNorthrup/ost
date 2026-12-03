@@ -82,8 +82,15 @@ Item {
         return it ? it.title : ""
     }
     Component.onCompleted: refresh()
-    // Each account's window rewrites its summary as its activity changes.
-    Timer { interval: 5000; running: true; repeat: true; onTriggered: root.refresh() }
+    // Each account's window rewrites its summary as its activity changes:
+    // read again while the hub is shown (not while it's hidden, there are
+    // no other accounts, or the window is closed to the tray), and at once
+    // when it shows again.
+    Timer {
+        interval: 5000; repeat: true; triggeredOnStart: true
+        running: root.visible && !!root.Window.window && root.Window.window.visible
+        onTriggered: root.refresh()
+    }
 
     // The items a pill and the filter leave.
     function shown(items) {

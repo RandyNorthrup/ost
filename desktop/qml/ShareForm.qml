@@ -39,7 +39,7 @@ Popup {
     readonly property var chats: {
         const q = query.trim().toLowerCase()
         if (q.length < 1) return []
-        const list = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+        const list = chatStore.list
         return list.filter(c => !c.isSelf && !String(c.id).endsWith("@unq.gbl.spaces") && String(c.id).endsWith("@thread.v2") && (c.name || "").toLowerCase().indexOf(q) >= 0 && !picked.some(x => x.id === c.id)).slice(0, 5)
     }
     readonly property var channels: {

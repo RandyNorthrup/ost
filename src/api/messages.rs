@@ -2171,22 +2171,27 @@ pub fn cached_name(mri: &str) -> Option<String> {
     names().lock().unwrap().get(mri).cloned()
 }
 
-/// A person's display name: known, else from Graph (`8:orgid:` users).
+/// Remember a person's display name (learnt from a lookup).
+pub(crate) fn remember_name(mri: &str, name: &str) {
+    names()
+        .lock()
+        .unwrap()
+        .insert(mri.to_string(), name.to_string());
+}
+
+/// A person's display name: known, else looked up (their short profile,
+/// else Graph for `8:orgid:` users). A person no lookup found isn't asked
+/// for again for a while.
 pub async fn person_name(client: &TeamsClient, mri: &str) -> Option<String> {
     if let Some(n) = cached_name(mri) {
         return Some(n);
     }
     let oid = crate::identity::work_object_id(mri)?;
     uuid::Uuid::parse_str(oid).ok()?;
-    let v: serde_json::Value = client
-        .graph_get(&format!("/users/{oid}?$select=displayName"))
+    let n = super::chat::people_names(client, &[mri.to_string()])
         .await
-        .ok()?
-        .json()
-        .await
-        .ok()?;
-    let n = v.get("displayName")?.as_str()?.to_string();
-    names().lock().unwrap().insert(mri.to_string(), n.clone());
+        .remove(&mri.to_ascii_lowercase())?;
+    remember_name(mri, &n);
     Some(n)
 }
 
@@ -2237,8 +2242,15 @@ async fn name_events(client: &TeamsClient, chat_id: &str, out: &mut [MessageView
             wanted.push(u.mri.clone());
         }
     }
-    for id in wanted {
-        person_name(client, &id).await;
+    // (All at once, in batches; people no lookup found lately are skipped.)
+    if !wanted.is_empty() {
+        let found = super::chat::people_names(client, &wanted).await;
+        let mut c = cache.lock().unwrap();
+        for id in &wanted {
+            if let Some(n) = found.get(&id.to_ascii_lowercase()) {
+                c.insert(id.clone(), n.clone());
+            }
+        }
     }
     for u in out
         .iter_mut()
@@ -2254,12 +2266,8 @@ async fn name_events(client: &TeamsClient, chat_id: &str, out: &mut [MessageView
         }
     }
     let meeting = chat_id.starts_with("19:meeting_");
-    let names = cache.lock().unwrap().clone();
     let name = |id: &str| {
-        names
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| crate::i18n::tr_id("Unknown user", "messaging:kmddh5x4"))
+        cached_name(id).unwrap_or_else(|| crate::i18n::tr_id("Unknown user", "messaging:kmddh5x4"))
     };
     let backroom = super::chat::backroom_of(chat_id);
     mark_agent_adds(out);

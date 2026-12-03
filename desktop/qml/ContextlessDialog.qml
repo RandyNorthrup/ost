@@ -264,7 +264,7 @@ Popup {
     }
 
     readonly property var teamsList: { try { return JSON.parse(backend.teamsJson || "[]") } catch (e) { return [] } }
-    readonly property var chatsList: { try { return JSON.parse(backend.chatsJson || "[]") } catch (e) { return [] } }
+    readonly property var chatsList: chatStore.list
     /// Why a channel can't take the app (Teams' unsupported text), or "".
     function unsupported(t, c) {
         if (t.archived || c.archived) return qsTr("Apps can't be added to archived channels. Select an active channel.")

@@ -15,6 +15,7 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+mod presence_watch;
 mod rich_text;
 mod room_ble;
 mod room_host;

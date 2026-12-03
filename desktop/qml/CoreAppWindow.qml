@@ -57,7 +57,7 @@ Window {
         const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
         return all[key] || []
     }
-    readonly property var chats: backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+    readonly property var chats: chatStore.list
     title: appName
     // 946 x 593, as Teams opens them (measured on winpc 2026-11-20).
     width: 946; height: 593
@@ -195,7 +195,7 @@ Window {
             chatId: win.chatId
             chatName: win.chatName
             // (A 19:uni01_… one-on-one the chat list knows as such isn't.)
-            isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((JSON.parse(backend.chatsJson || "[]").find(c => c.id === win.chatId) || {}).isGroup !== false)
+            isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((chatStore.byId[win.chatId] || {}).isGroup !== false)
             isChannel: win.isChannel
             myName: backend.userName
             messages: win.messages

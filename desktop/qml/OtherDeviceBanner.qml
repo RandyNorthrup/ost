@@ -29,8 +29,7 @@ Rectangle {
     /// The call's chat, from the chat list (null when it isn't there).
     readonly property var chat: {
         if (!shown) return null
-        let chats = []
-        try { chats = JSON.parse(backend.chatsJson || "[]") } catch (e) {}
+        const chats = chatStore.list
         if (call.thread) return chats.find(c => c.id === call.thread) || null
         const me = backend.userMri
         const other = (call.participants || []).find(p => p !== me)

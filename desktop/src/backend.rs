@@ -4550,6 +4550,9 @@ pub struct BackendRust {
     /// Others' status messages and out of office, by MRI: {text, html,
     /// pinned, ooo} (Teams' banner over the compose box of a 1:1).
     peer_notes: std::collections::HashMap<String, serde_json::Value>,
+    /// The people views asked presence for (load_presences), by recency:
+    /// the minute poll keeps the latest WATCHED_PRESENCES of them current.
+    presence_watch: crate::presence_watch::PresenceWatch,
     /// The tenant's buildings last loaded (buildings_json), for the
     /// stationary location search.
     buildings: Vec<teams_cli::api::places::Building>,
@@ -11497,23 +11500,6 @@ async fn picker_people(
 /// The most people whose presence `people_presence_json` keeps up to date.
 const WATCHED_PRESENCES: usize = 300;
 
-/// The work users in `people_presence_json` (what load_presences was asked
-/// for), whose presence the minute poll refreshes (at most
-/// WATCHED_PRESENCES of them).
-fn watched_presences(people: &str) -> Vec<String> {
-    let map: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(people).unwrap_or_default();
-    let mut out: Vec<String> = map
-        .keys()
-        .filter(|m| m.to_ascii_lowercase().starts_with("8:orgid:"))
-        .cloned()
-        .collect();
-    if out.len() > WATCHED_PRESENCES {
-        out.drain(..out.len() - WATCHED_PRESENCES);
-    }
-    out
-}
-
 /// `people_presence_json` with the poll's answers for the people it holds,
 /// or None when nothing changed.
 fn refreshed_presences<'a>(
@@ -11521,9 +11507,14 @@ fn refreshed_presences<'a>(
     found: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> Option<String> {
     let mut map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(people).ok()?;
+    // (Its keys by lowercase MRI: answers match in any case.)
+    let keys: std::collections::HashMap<String, String> = map
+        .keys()
+        .map(|k| (k.to_ascii_lowercase(), k.clone()))
+        .collect();
     let mut changed = false;
     for (mri, availability) in found {
-        let Some(key) = map.keys().find(|k| k.eq_ignore_ascii_case(mri)).cloned() else {
+        let Some(key) = keys.get(&mri.to_ascii_lowercase()).cloned() else {
             continue;
         };
         if map[&key].as_str() != Some(availability) {
@@ -12313,17 +12304,70 @@ pub fn extended_diagnostics() -> bool {
         == Some("true")
 }
 
-pub(crate) fn load_settings() -> serde_json::Map<String, serde_json::Value> {
-    settings_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+/// desktop.json as last read or written, with the file's modification
+/// time and size then: it's read again only once the file changed (another
+/// profile's OST shares it), not on every `setting()`.
+type SettingsStamp = Option<(std::time::SystemTime, u64)>;
+type SettingsCache = std::collections::HashMap<
+    std::path::PathBuf,
+    (SettingsStamp, serde_json::Map<String, serde_json::Value>),
+>;
+static SETTINGS: std::sync::LazyLock<std::sync::Mutex<SettingsCache>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// desktop.json's modification time and size, if it's there.
+fn settings_stamp(path: &std::path::Path) -> SettingsStamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Run `f` on the settings (desktop.json), read again only if the file
+/// changed since it was last read or written.
+fn with_settings<R>(f: impl FnOnce(&serde_json::Map<String, serde_json::Value>) -> R) -> R {
+    match settings_path() {
+        Some(path) => settings_at(path, f),
+        None => f(&Default::default()),
+    }
+}
+
+/// `with_settings` on the settings file at `path`.
+fn settings_at<R>(
+    path: std::path::PathBuf,
+    f: impl FnOnce(&serde_json::Map<String, serde_json::Value>) -> R,
+) -> R {
+    let stamp = settings_stamp(&path);
+    let mut cache = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, map)) = cache.get(&path)
+        && at.is_some()
+        && *at == stamp
+    {
+        return f(map);
+    }
+    let map: serde_json::Map<String, serde_json::Value> = std::fs::read_to_string(&path)
+        .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let out = f(&map);
+    cache.insert(path, (stamp, map));
+    out
+}
+
+pub(crate) fn load_settings() -> serde_json::Map<String, serde_json::Value> {
+    with_settings(|m| m.clone())
 }
 
 pub(crate) fn save_settings(
     map: &serde_json::Map<String, serde_json::Value>,
 ) -> anyhow::Result<()> {
     let path = settings_path().ok_or_else(|| anyhow::anyhow!("No config directory"))?;
+    save_settings_at(path, map)
+}
+
+/// `save_settings` to the settings file at `path`.
+fn save_settings_at(
+    path: std::path::PathBuf,
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> anyhow::Result<()> {
     let dir = path.parent().expect("settings file has a directory");
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -12334,6 +12378,12 @@ pub(crate) fn save_settings(
     let tmp = path.with_extension("tmp");
     write_private(&tmp, serde_json::to_string_pretty(map)?.as_bytes())?;
     std::fs::rename(&tmp, &path)?;
+    // (Written through: the next read needs no file read.)
+    let at = settings_stamp(&path);
+    SETTINGS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path, (at, map.clone()));
     Ok(())
 }
 
@@ -16394,11 +16444,16 @@ impl qobject::Backend {
             .set_ddv_json(QString::from(v.to_string().as_str()));
     }
 
-    pub fn load_presences(self: Pin<&mut Self>, mris_json: &QString) {
+    pub fn load_presences(mut self: Pin<&mut Self>, mris_json: &QString) {
         let mris: Vec<String> = serde_json::from_str(&mris_json.to_string()).unwrap_or_default();
         if mris.is_empty() {
             return;
         }
+        // (Asked about just now: the minute poll keeps them current.)
+        self.as_mut()
+            .rust_mut()
+            .presence_watch
+            .touch(mris.iter().map(String::as_str), WATCHED_PRESENCES);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             match teams_cli::api::presence::get_presences(
@@ -20257,25 +20312,22 @@ impl qobject::Backend {
             loop {
                 let (tx, rx) = tokio::sync::oneshot::channel::<Vec<String>>();
                 let _ = qt.queue(move |this| {
-                    let mut mris: Vec<String> = this
+                    // The 1:1 chats' people, you (your status message), and
+                    // the people views asked about lately (load_presences:
+                    // channel posts' authors and the like), so their badges
+                    // keep up; each once.
+                    let peers = this
                         .rust()
                         .chats
                         .iter()
                         .filter_map(|c| c["peerMri"].as_str().map(str::to_string))
-                        .collect();
-                    // Yours too (your status message).
-                    if let Some(me) = this.rust().my_mri.clone()
-                        && !mris.iter().any(|m| m.eq_ignore_ascii_case(&me))
-                    {
-                        mris.push(me);
-                    }
-                    // And the people views asked about (load_presences: channel
-                    // posts' authors and the like), so their badges keep up.
-                    for m in watched_presences(&this.rust().people_presence_json.to_string()) {
-                        if !mris.iter().any(|x| x.eq_ignore_ascii_case(&m)) {
-                            mris.push(m);
-                        }
-                    }
+                        .collect::<Vec<_>>();
+                    let mris = crate::presence_watch::poll_list(
+                        peers
+                            .into_iter()
+                            .chain(this.rust().my_mri.clone())
+                            .chain(this.rust().presence_watch.recent(WATCHED_PRESENCES)),
+                    );
                     let _ = tx.send(mris);
                 });
                 let mris = rx.await.unwrap_or_default();
@@ -20284,6 +20336,7 @@ impl qobject::Backend {
                         let _ = qt.queue(move |mut this| {
                             let applied = std::time::Instant::now();
                             let answers = list.len();
+                            let mut changed = false;
                             let me = this.rust().my_mri.clone().unwrap_or_default();
                             let people = this.rust().people_presence_json.to_string();
                             if let Some(text) = refreshed_presences(&people, list.iter().map(|p| (p.mri.as_str(), p.availability.as_str()))) {
@@ -20308,15 +20361,26 @@ impl qobject::Backend {
                                     }
                                 }
                                 let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "ooo": p.out_of_office });
-                                this.as_mut().rust_mut().peer_notes.insert(p.mri.clone(), note);
-                                this.as_mut()
-                                    .rust_mut()
-                                    .presence
-                                    .insert(p.mri, p.availability);
+                                if this.rust().peer_notes.get(&p.mri) != Some(&note) {
+                                    this.as_mut().rust_mut().peer_notes.insert(p.mri.clone(), note);
+                                    changed = true;
+                                }
+                                if this.rust().presence.get(&p.mri) != Some(&p.availability) {
+                                    this.as_mut()
+                                        .rust_mut()
+                                        .presence
+                                        .insert(p.mri, p.availability);
+                                    changed = true;
+                                }
                             }
-                            this.as_mut().publish_chats();
+                            // (The chat list again only when someone's badge
+                            // or note changed.)
+                            if changed {
+                                this.as_mut().publish_chats();
+                            }
                             tracing::info!(
                                 answers,
+                                changed,
                                 ms = applied.elapsed().as_millis() as u64,
                                 "presence poll applied"
                             );
@@ -26131,7 +26195,8 @@ impl qobject::Backend {
             .await;
             match result {
                 Ok((client, teams)) => {
-                    let text = serde_json::to_string(&teams).unwrap_or_else(|_| "[]".into());
+                    // (As JSON here, off the GUI thread, and written out once.)
+                    let mut v = serde_json::to_value(&teams).unwrap_or_else(|_| json!([]));
                     // A team picture whose ETag changed is fetched again (as
                     // Teams asks for it by ETag).
                     let changed: Vec<String> = teams
@@ -26145,8 +26210,6 @@ impl qobject::Backend {
                         }
                         // Layouts the chat service told us the list lacks.
                         let fixes = this.rust().channel_layouts.clone();
-                        let mut v: serde_json::Value =
-                            serde_json::from_str(&text).unwrap_or_default();
                         let gone = this.rust().deleted_teams.clone();
                         if let Some(a) = v.as_array_mut() {
                             a.retain(|t| {
@@ -26166,9 +26229,20 @@ impl qobject::Backend {
                     // Every team's tags: the @ picker offers them, and a
                     // mention of a tag you are in mentions you (as Teams'
                     // currentUserTagIds).
+                    // (A few teams at once, not one after another.)
+                    use futures::StreamExt;
+                    let client = &client;
+                    let read: Vec<_> =
+                        futures::stream::iter(teams.iter().filter(|t| !t.thread_id.is_empty()))
+                            .map(|t| async move {
+                                (t, api::teams::team_tags(client, &t.thread_id).await)
+                            })
+                            .buffer_unordered(4)
+                            .collect()
+                            .await;
                     let mut all = serde_json::Map::new();
-                    for t in teams.iter().filter(|t| !t.thread_id.is_empty()) {
-                        match api::teams::team_tags(&client, &t.thread_id).await {
+                    for (t, tags) in read {
+                        match tags {
                             Ok(tags) => {
                                 all.insert(t.thread_id.clone(), json!(tags));
                             }
@@ -27993,13 +28067,14 @@ impl qobject::Backend {
     }
 
     pub fn setting(self: Pin<&mut Self>, name: &QString) -> QString {
-        let value = load_settings()
-            .get(&name.to_string())
-            .map(|v| match v {
-                serde_json::Value::String(s) => s.clone(),
-                other => other.to_string(),
-            })
-            .unwrap_or_default();
+        let value = with_settings(|m| {
+            m.get(&name.to_string())
+                .map(|v| match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                })
+                .unwrap_or_default()
+        });
         QString::from(value.as_str())
     }
 
@@ -37901,16 +37976,58 @@ mod window_scheduled_tests {
 }
 
 #[cfg(test)]
+mod settings_cache_tests {
+    use super::*;
+
+    #[test]
+    fn settings_are_read_once_written_through_and_read_again_when_changed_elsewhere() {
+        let dir = std::env::temp_dir().join(format!("ost-settings-test-{}", std::process::id()));
+        let path = dir.join("ost").join("desktop.json");
+        let get = |k: &str| settings_at(path.clone(), |m| m.get(k).cloned());
+        // No file yet: nothing.
+        assert_eq!(get("theme"), None);
+        let mut map = serde_json::Map::new();
+        map.insert("theme".into(), json!("dark"));
+        save_settings_at(path.clone(), &map).unwrap();
+        // Written through: the cache holds it as written.
+        assert_eq!(get("theme"), Some(json!("dark")));
+        {
+            let cache = SETTINGS.lock().unwrap();
+            let (at, m) = cache.get(&path).unwrap();
+            assert_eq!(*at, settings_stamp(&path));
+            assert_eq!(m.get("theme"), Some(&json!("dark")));
+        }
+        // Not read again while the file is unchanged: the same size and
+        // time with other text still reads as cached.
+        let when = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("dark", "DARK");
+        std::fs::write(&path, &text).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+        assert_eq!(get("theme"), Some(json!("dark")));
+        // Another profile's OST rewrites the file: read again.
+        std::fs::write(&path, r#"{"theme":"light","zoom":"110"}"#).unwrap();
+        assert_eq!(get("theme"), Some(json!("light")));
+        assert_eq!(get("zoom"), Some(json!("110")));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(path.parent().unwrap());
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
+
+#[cfg(test)]
 mod presence_watch_tests {
     use super::*;
 
     #[test]
     fn the_minute_poll_keeps_asked_for_people_current() {
         let people = r#"{"8:orgid:aa":"Away","8:orgid:BB":"Available","28:bot":"Available"}"#;
-        let mut w = watched_presences(people);
-        w.sort();
-        assert_eq!(w, vec!["8:orgid:BB".to_string(), "8:orgid:aa".to_string()]);
-        assert!(watched_presences("").is_empty());
         // Only the people it already holds change; MRIs match in any case.
         let found = [("8:orgid:bb", "Busy"), ("8:orgid:cc", "Away")];
         let text = refreshed_presences(people, found.iter().map(|(m, a)| (*m, *a))).unwrap();
