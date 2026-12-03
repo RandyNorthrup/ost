@@ -315,6 +315,9 @@ mod tests {
     }
 
     #[test]
+    // 20,000 arrivals take most of an hour under Miri; the bound is plain
+    // safe Rust (the other tests here run the same code under Miri).
+    #[cfg_attr(miri, ignore = "20,000 arrivals: most of an hour under Miri")]
     fn sequence_jumps_and_the_arrivals_map_are_bounded() {
         let mut r = Recorder::new();
         let t = r.epoch;
