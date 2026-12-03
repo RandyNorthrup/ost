@@ -3356,8 +3356,10 @@ async fn send_loop(mut ctx: SendCtx) {
         },
     );
     loop {
-        tick.tick().await;
-        let frame = mic.as_mut().and_then(|q| q.next());
+        let due = tick.tick().await;
+        // Ticks missed while this one was late (they fire at once next).
+        let behind = (due.elapsed().as_millis() / u128::from(rtp::PACKET_INTERVAL_MS)) as usize;
+        let frame = mic.as_mut().and_then(|q| q.next_behind(behind));
         if tone.is_none()
             && let Some((_, rx)) = ctx.dtmf.as_mut()
             && let Ok(event) = rx.try_recv()

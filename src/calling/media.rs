@@ -335,11 +335,13 @@ async fn send_loop(
     );
 
     loop {
-        interval.tick().await;
+        let due = interval.tick().await;
+        // Ticks missed while this one was late (they fire at once next).
+        let behind = (due.elapsed().as_millis() / u128::from(rtp::PACKET_INTERVAL_MS)) as usize;
 
         // Try to get a frame from the microphone; fall back to silence.
         let payload = if let Some(q) = mic.as_mut() {
-            match q.next() {
+            match q.next_behind(behind) {
                 // Muted: drain the frame so capture doesn't back up, send silence.
                 Some(_) if muted.load(Ordering::Relaxed) => rtp::silence_payload(),
                 Some(samples) => {

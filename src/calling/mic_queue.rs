@@ -73,6 +73,13 @@ impl MicQueue {
     /// The next frame to send, if the microphone has one: the oldest of the
     /// newest [`cap`] waiting. The first call drops what built up before it.
     pub fn next(&mut self) -> Option<Vec<i16>> {
+        self.next_behind(0)
+    }
+
+    /// The same when the sender is `behind` ticks late: it is about to
+    /// catch up (tokio's interval fires the missed ticks at once), so that
+    /// many more frames may wait without being dropped.
+    pub fn next_behind(&mut self, behind: usize) -> Option<Vec<i16>> {
         if self.stale_at_start.is_none() {
             let n = self.drain();
             self.stale_at_start = Some(n);
@@ -86,7 +93,7 @@ impl MicQueue {
             self.waiting.push_back(f);
         }
         self.report.peak = self.report.peak.max(self.waiting.len());
-        let cap = cap();
+        let cap = cap().saturating_add(behind);
         while self.waiting.len() > cap {
             self.waiting.pop_front();
             self.report.dropped += 1;
@@ -174,6 +181,24 @@ mod tests {
             tx.try_send(frame(i)).unwrap();
             assert_eq!(q.next(), Some(frame(i)));
             assert_eq!(q.waiting(), 0);
+        }
+        assert_eq!(q.take_report().dropped, 0);
+    }
+
+    /// A late tick (a busy machine) is followed by the missed ones at once:
+    /// what they will send isn't dropped.
+    #[test]
+    fn a_late_sender_catching_up_loses_nothing() {
+        let (tx, rx) = sync_channel(50);
+        let mut q = MicQueue::new(rx);
+        q.next();
+        // 100 ms late: six frames wait, five ticks are due at once.
+        for i in 0..6 {
+            tx.try_send(frame(i)).unwrap();
+        }
+        assert_eq!(q.next_behind(5), Some(frame(0)));
+        for (i, behind) in (1..6).zip([4, 3, 2, 1, 0]) {
+            assert_eq!(q.next_behind(behind), Some(frame(i)));
         }
         assert_eq!(q.take_report().dropped, 0);
     }
