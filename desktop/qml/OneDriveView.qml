@@ -330,16 +330,27 @@ Item {
     function wantThumb(it) {
         if (thumbAsked[it.id] || it.is_folder) return
         thumbAsked[it.id] = true
+        perfThumbAsks++
         backend.driveAction(thumbTag + "thumb", JSON.stringify(it), JSON.stringify({ size: "medium" }))
     }
     Connections {
         target: backend
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(root.thumbTag) || error) return
+            const t0 = Date.now()
             const v = JSON.parse(result)
             if (v.path) { const t = Object.assign({}, root.thumbs); t[v.id] = v.path; root.thumbs = t }
+            root.perfThumbGuiMs += Date.now() - t0
         }
     }
+    // --drive-perf-test (TASK-0470): tiles built, thumbnails asked for and
+    // the GUI time their answers took; the list or tiles shown; a file's
+    // picture.
+    property int perfTilesBuilt: 0
+    property int perfThumbAsks: 0
+    property real perfThumbGuiMs: 0
+    function perfFlick() { return listView === "tiles" && view === "folder" ? tiles : files }
+    function perfThumb(id) { return thumbs[id] || "" }
     // A coloured folder: OneDrive's shades in place of the yellow folder
     // drawing's (front gradient, back, its dark stop).
     function folderSwaps(code) {
@@ -2293,6 +2304,7 @@ Item {
         readonly property bool sel: root.selectedIds.indexOf(modelData.id) >= 0
         readonly property bool hot: th.hovered || sel
         width: 176; height: 171
+        Component.onCompleted: root.perfTilesBuilt++
         FluentSurface {
             visible: tile.hot
             anchors.fill: parent; radius: 12; depth: 4

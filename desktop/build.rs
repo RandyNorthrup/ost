@@ -359,6 +359,7 @@ fn main() {
         "qml/HarnessScript.qml",
         "qml/KeysTest.qml",
         "qml/KbDialogTest.qml",
+        "qml/DrivePerfTest.qml",
         "qml/MenuKeysTest.qml",
         "qml/FlyoutsTest.qml",
         "qml/QuickViewsTest.qml",
