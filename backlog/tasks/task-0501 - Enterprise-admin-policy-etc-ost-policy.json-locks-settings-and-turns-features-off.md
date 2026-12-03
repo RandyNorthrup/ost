@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-q27'
 created_date: '2026-12-03T12:38:00Z'
-updated_date: '2026-12-03T14:50:00Z'
+updated_date: '2026-12-03T17:45:00Z'
 labels:
   - security
   - enterprise
@@ -83,6 +83,8 @@ Built on origin/main 2dc59b7f. Nothing of this existed before (rg for policy.jso
 - OST Test 3, `--settings-pages-test`: General's Auto-start, Privacy's call-quality survey, Extended diagnostics and Optional connected experiences, Devices' room mode and Manage devices, Files and links' download folder, ask-where-to-save, open-files-in and browser all disabled with the lock and "Managed by your organization"; About says "Updates are managed by your organization."; Copilot state all off (managed); the camera list empty (Integrated Camera not allowed, nothing opened). The log has no update-check request in 2+ minutes. Trouter registered TeamsCDLWebWorker, SkypeSpacesWeb and NextGenCalling; the Better Together transport rides in NextGenCalling's registration and isn't separately visible in the log, so that part rests on the code path (trouter ListenOptions gated by the policy).
 - Personal sign-in: a throwaway profile (own XDG dirs, OST_NO_KEYRING, profile q27pers) signed in as OST Personal 2 through Microsoft's page (email code to ost-test2): log "browser sign-in complete" then "sign-in refused by the organization's policy"; nothing loaded (no "overview loaded"), no tokens left in its config, and the sign-in screen says "Your organization doesn't allow personal accounts in this app. Sign in with your work or school account." OST Personal 1's code couldn't be sent by Microsoft ("We couldn't send the code"), so Personal 2 was used. Throwaway folders removed afterwards.
 - Fixed from the live check: the policy's download folder fell back to ~/Downloads when it didn't exist yet; it's made now. Managed rows under check boxes and radios line up with their labels.
+
+Follow-up filed: TASK-0513 (recording notice and the ExplicitRecordingConsent consent prompt).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
