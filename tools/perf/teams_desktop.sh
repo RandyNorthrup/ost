@@ -92,7 +92,9 @@ case "$cmd" in
     n=${1:-5}; tunnel_up
     for i in $(seq "$n"); do
       L=$(load_note)
-      CDP testcall --port "$LPORT"; sleep 3
+      # (A call that never connects is no sample: skip the run.)
+      if ! CDP testcall --port "$LPORT"; then CDP hangup --port "$LPORT" || true; sleep 30; continue; fi
+      sleep 3
       s=$(rps -Action sample -Seconds 20); echo "$s"
       emit call_cpu_pct pct "$(field cpu_pct <<<"$s")" "$i" "$L" "echo-bot test call, no camera on testpc1, 20 s from 3 s after connect"
       CDP hangup --port "$LPORT"; sleep 30

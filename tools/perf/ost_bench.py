@@ -114,7 +114,7 @@ def run_once(args, i, mode, extra):
     env.setdefault("BROWSER", "/bin/true")
     env["RUST_LOG"] = env.get("RUST_LOG", "warn,ost_net=debug")
     load = loadavg()
-    if load > args.max_load and not args.force:
+    if load > args.max_load and not args.force and i >= 0:
         for _ in range(30):
             time.sleep(20)
             load = loadavg()
@@ -123,8 +123,15 @@ def run_once(args, i, mode, extra):
         else:
             print(f"load {load} stays over {args.max_load}; skipping run {i}", file=sys.stderr)
             return []
+        # A warm start is a relaunch within seconds of quitting: after the
+        # wait, warm the caches again with an unmeasured launch first.
+        if mode == "warm":
+            run_once(args, -1, "warm", extra)
+            load = loadavg()
     if mode == "cold":
-        subprocess.run(["sudo", "-n", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"], check=False)
+        dropped = subprocess.run(["sudo", "-n", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"], check=False)
+        if dropped.returncode != 0:
+            sys.exit("cold run: dropping the page cache failed (needs passwordless sudo); no cold results recorded")
         time.sleep(2)
     log_path = f"{args.out}.run{i}.{mode}.log"
     t0 = int(time.time() * 1000)

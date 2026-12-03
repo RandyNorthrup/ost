@@ -110,7 +110,9 @@ case "$cmd" in
     tunnel_up
     for i in $(seq "$n"); do
       L=$(load_note)
-      CDP testcall --port "$PORT"; sleep 3
+      # (A call that never connects is no sample: skip the run.)
+      if ! CDP testcall --port "$PORT"; then CDP hangup --port "$PORT" || true; sleep 30; continue; fi
+      sleep 3
       emit call_cpu_pct pct "$(cpu_pct 20)" "$i" "$L" "echo-bot test call, fake camera off-by-default, 20 s from 3 s after connect"
       CDP hangup --port "$PORT"; sleep 30
     done ;;
