@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T11:24:00Z'
-updated_date: '2026-12-03T11:25:00Z'
+updated_date: '2026-12-03T12:46:00Z'
 labels:
   - security
 dependencies: []
@@ -48,3 +48,15 @@ Review batch Q14 (security review H-07, M-03, the #166 threat model note and the
 5. main.rs: release builds drop QTWEBENGINE_REMOTE_DEBUGGING and unsafe Chromium flags.
 6. Tests (node, cargo), live checks on linuxlt, PR.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live checks on linuxlt (harness build, own XDG sandbox with OST_NO_KEYRING, ost-test3 then ost-test1):
+- Sign-in persists with AllowPersistentCookies: ESTSAUTHPERSISTENT (Stay signed in) is a persistent cookie; after a restart the silent renewal logged "browser sign-in renewed" through the new renewView rule. (A SIGTERM within ~30 s of sign-in loses the cookie store before Chromium flushes it; same as before.)
+- AppAuthWindow via ComposeBox.openAppAuth: https://3232235777#.contoso.com vs *.contoso.com -> InvalidAuthUrl (the host page's own message accepted, so sourceId matches); example.com vs *.contoso.com -> InvalidAuthUrl; example.com valid: opener.location set from the sign-in page left the host on https://teams.microsoft.com/v2/; a forged OSTAUTH console message -> "APPAUTH: ignored an answer"; window.close -> CancelledByUser.
+- --video-filters-test: the Custom Filters app (res.cdn.office.net) initialized, frames changed (probe), host ready for Sweet and Crystal; no refused pages.
+- Loop (--loop-compose-test --loop-compose-discard as ost-test1): ODSP driver loaded from the CDN, component rendered, typed, discarded. Clipboard: teams.cloud.microsoft asked and was granted (writeText/readText ok); an allowed www.microsoft.com frame was denied ("Read permission denied").
+- Recap window (OST TEST 217 town hall 2): the SharePoint embed player loads and plays (video element); location.href to example.com from the player stays on SharePoint.
+- --sign-out-test: "signed out: removed web storage" for the data and cache folders.
+<!-- SECTION:NOTES:END -->
