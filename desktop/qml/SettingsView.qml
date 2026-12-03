@@ -787,7 +787,7 @@ Rectangle {
                     checked: root.local("autoStart", "false") === "true"
                     onToggled: on => { backend.setSetting("autoStart", on ? "true" : "false"); checked = on }
                 }
-                SettingsParts.Managed { visible: root.locked("autoStart") }
+                SettingsParts.Managed { indent: 28; visible: root.locked("autoStart") }
                 SettingsParts.CheckRow {
                     label: qsTr("Open application in background")
                     checked: root.local("openInBackground", "false") === "true"
@@ -2808,7 +2808,7 @@ Rectangle {
                     checked: optedIn && surveysOn
                     onToggled: on => { backend.setSetting("callQualitySurvey", on ? "true" : "false"); optedIn = on }
                 }
-                SettingsParts.Managed { visible: root.locked("callQualitySurvey") }
+                SettingsParts.Managed { indent: 28; visible: root.locked("callQualitySurvey") }
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage
@@ -5611,7 +5611,7 @@ Rectangle {
                 SettingsParts.RadioRow { visible: !root.personal; usable: !root.locked("fileOpenIn"); label: qsTr("Teams"); checked: openIn.choice === "teams"; onPicked: openIn.pick("teams") }
                 SettingsParts.RadioRow { visible: !!openIn.app; usable: !root.locked("fileOpenIn"); label: qsTr("Desktop app"); checked: openIn.choice === "desktop" && !!openIn.app; onPicked: openIn.pick("desktop") }
                 SettingsParts.RadioRow { usable: !root.locked("fileOpenIn"); label: qsTr("Browser"); checked: openIn.choice === "web" || (openIn.choice === "desktop" && !openIn.app) || (root.personal && openIn.choice === "teams"); onPicked: openIn.pick("web") }
-                SettingsParts.Managed { visible: root.locked("fileOpenIn") }
+                SettingsParts.Managed { indent: 28; visible: root.locked("fileOpenIn") }
             }
             // Teams' "Links open preference": web links open in the default
             // browser or Microsoft Edge (when installed; Teams' default).

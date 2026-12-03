@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q27'
 created_date: '2026-12-03T12:38:00Z'
-updated_date: '2026-12-03T12:38:00Z'
+updated_date: '2026-12-03T13:07:00Z'
 labels:
   - security
   - enterprise
@@ -34,3 +34,42 @@ OST has no admin policy (docs/security/hardening.md, #166): every setting is per
 - [ ] #9 Research notes: recording-consent prompt parity, and roster self-hiding via metadata (fixed if Teams doesn't allow it)
 - [ ] #10 Tests: parsing, precedence, write rejection, disabled feature makes no network call, tenant restriction; live check on linuxlt with a test policy file
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. teams_cli::policy: read /etc/ost/policy.json (Flatpak: /app/etc/ost via an unmanaged extension, else /run/host/etc/ost), versioned schema, warnings for unknown/wrong keys.
+2. Map policy keys to desktop.json keys and account settings; overlay at read time (with_settings), refuse writes in update_settings and change_setting.
+3. Gate features at their entry points (update check, Better Together registration, room BLE/remote, Copilot/AI, Giphy and link previews, feedback/DDV/CQF, apps in app bar, tabs, app host, add app/tab, cameras/mics by name, sign-in by account type and tenant, auto-start at start, log ceiling).
+4. Settings UI: Managed row (lock + "Managed by your organization"), controls disabled.
+5. --print-policy; hardening.md section with schema and example; Flatpak manifest extension point.
+6. Research: recording consent parity, roster self-hiding (fix: only bots may hide).
+7. Tests + live check on linuxlt with OST_POLICY_FILE (test-harness builds only).
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built on origin/main 2dc59b7f. Nothing of this existed before (rg for policy.json, "managed by your organization", print-policy: none).
+
+## Flatpak
+- Checked on linuxlt (Flatpak 1.16.6): `flatpak run --filesystem=/etc/ost-flatpaktest:ro ...` prints `Not sharing "/etc/..." with sandbox: Path "/etc" is reserved by Flatpak`, so `--filesystem=/etc/ost:ro` can't work.
+- Chosen: Flatpak's own mechanism, an unmanaged extension point (`add-extensions: io.github.RandyNorthrup.ost.Policy`, directory etc/ost, version 1, no-autodownload), the way Firefox's (org.mozilla.firefox.systemconfig) and Chromium's Flatpaks take policies. Admins put the file at /var/lib/flatpak/extension/io.github.RandyNorthrup.ost.Policy/x86_64/1/policy.json; it shows read-only at /app/etc/ost/policy.json. Fallback: /run/host/etc/ost/policy.json with `--filesystem=host-etc:ro` (documented as broader).
+- Not live-tested in a Flatpak build (none built in this task); the reading code is the same as native, only the path differs.
+
+## How Teams shows policy-managed settings (Teams 26304 bundles on linuxlt, ~/teams-26304)
+- Settings app: an admin-managed setting keeps its card, its toggle is disabled (allowToggle false) and grey sub-text says so (`location_settings_managed_by_admin`; string "This setting is managed by your administrator.").
+- Meeting options: locked options carry a lock (OST's MeetingOptionsDialog already copies it: lock-closed-16, "This option is locked by admin.") and "Some settings are managed by your organization." / "This content is managed by your organization.".
+- OST now: a Managed row (lock-closed-16 + "Managed by your organization", 12 px secondary text; accessible name "This setting is managed by your organization.") under the disabled control.
+- No visual check on testpc1's Teams: ost-test1 has no admin-managed setting in Settings to look at, so the bundle code was the reference.
+
+## Research: recording-consent prompt parity
+- Teams: everyone gets the recording notice when recording or transcription starts (with the tenant's privacy link). With the meeting policy `ExplicitRecordingConsent` ("Require participant agreement for recording and transcription"), participants are muted with camera and share off until they agree (Yes / No; No leaves them view-only); the starter is auto-consented (docs/parity/meetings.md:111,602; docs/parity/calls.md:414).
+- OST: shows the recording indicator in the call header (CallWindow.qml recordingState, who started it in its tooltip) and Teams' "will begin when the meeting starts" notice, but **no explicit consent prompt** and no "recording has started" notice; ExplicitRecordingConsent isn't read.
+- Gap, not fixed here (research only). Needs a follow-up task: the recording notice, and the consent gate that keeps mic, camera and share off until Yes. Not filed: ids 0502/0503 are being created in other worktrees right now, so the coordinator should file it.
+
+## Research: roster self-hiding (src/calling/roster.rs is_hidden)
+- OST hid anyone whose roster entry had `details.hidden`, any endpoint's `endpointMetadata.__platform.ui.hidden`, or `endpointMetadata.botData.hiddenParticipant`. Endpoint metadata (and a guest's details) come from the participant's own client, so a person could sit in a meeting unseen in OST.
+- Teams 26304: its participant filter checks visibility only for bots when `enableParticipantVisibilityCheckOnlyForBots` is on (visible is read only when the id is a bot MRI), botData comes from bots' mcrData, and isInvisibleBot is used for bot callers. Whether Microsoft's service passes a person's `__platform` metadata through is unverified, so OST no longer relies on that.
+- Fixed: only `28:` (application/bot) participants can be hidden by those flags; the call recorder and Teams' blacklisted bots stay hidden as before. Test: a_person_cant_hide_from_the_roster_with_their_own_metadata.
+<!-- SECTION:NOTES:END -->
