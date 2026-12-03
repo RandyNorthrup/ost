@@ -54,6 +54,8 @@ pub(super) struct Ui {
     can_share: bool,
     thread: QString,
     roster: Vec<teams_cli::calling::roster::Participant>,
+    /// A 1:1 call's other side's data source (give / take control).
+    peer_source: Option<u32>,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -118,14 +120,33 @@ pub(super) fn ended(
     qt: &cxx_qt::CxxQtThread<qobject::Backend>,
     slot: &mut CallSlot,
     ended_id: Option<&str>,
-    tagged: bool,
+    tag: Option<&str>,
 ) -> bool {
+    // The held call's end: by its call id, or a held placed call's or
+    // meeting's callback tag (its conversation's end may name no call id).
+    let held_end = slot.waiting_held.as_ref().is_some_and(|h| {
+        ended_id.is_some_and(|id| h.call_id().as_deref() == Some(id))
+            || tag.is_some_and(|t| h.outgoing.as_ref().is_some_and(|c| c.call_tag() == t))
+    });
+    if held_end {
+        if let Some(held) = slot.waiting_held.take() {
+            // The call on now keeps the echo canceller and send estimate.
+            if let Some(c) = &held.active {
+                c.supersede_media();
+            }
+            if let Some(c) = &held.outgoing {
+                c.supersede_media();
+            }
+        }
+        tracing::info!("call waiting: the held call ended");
+        return true;
+    }
     let Some(id) = ended_id else {
         // The second call's conversation ends too, untagged and with no
         // call id (live: conversationEnd "all participants left the
         // audio-video modality"): just after going back to the held call,
         // that's the second call's, not the held one's.
-        if !tagged
+        if tag.is_none()
             && slot
                 .waiting_restored_at
                 .is_some_and(|t| t.elapsed() < SECOND_CALL_ENDS)
@@ -143,23 +164,6 @@ pub(super) fn ended(
         slot.waiting = None;
         tracing::info!("call waiting: the second call ended before it was answered");
         let _ = qt.queue(|mut this| this.as_mut().set_call_waiting_json(QString::default()));
-        return true;
-    }
-    if slot
-        .waiting_held
-        .as_ref()
-        .is_some_and(|h| h.call_id().as_deref() == Some(id))
-    {
-        if let Some(held) = slot.waiting_held.take() {
-            // The call on now keeps the echo canceller and send estimate.
-            if let Some(c) = &held.active {
-                c.supersede_media();
-            }
-            if let Some(c) = &held.outgoing {
-                c.supersede_media();
-            }
-        }
-        tracing::info!("call waiting: the held call ended");
         return true;
     }
     false
@@ -253,14 +257,8 @@ impl qobject::Backend {
             can_share: r.call_can_share,
             thread: r.call_thread_id.clone(),
             roster: r.roster.clone(),
+            peer_source: r.presenting.control.peer_source,
         };
-        // Our camera and screen don't go to the second call.
-        if r.call_sharing {
-            self.as_mut().toggle_share();
-        }
-        if self.rust().call_camera_on {
-            self.as_mut().toggle_camera();
-        }
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -284,12 +282,24 @@ impl qobject::Backend {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));
             }
             // Whatever the service said, nothing of the first call is sent
-            // or played while the second is on (its media's own hold).
-            if let Some(c) = slot.active.as_ref() {
+            // or played while the second is on (its media's own hold); our
+            // camera and screen stop now, before the second call's media
+            // exists; a meeting's videos and presentation stop coming.
+            if let Some(c) = slot.active.as_mut() {
                 c.set_held(true);
+                if let Err(e) = c.set_camera(false, None) {
+                    tracing::debug!("call waiting: camera: {}", short_error(&e));
+                }
+                c.stop_share();
             }
-            if let Some(c) = slot.outgoing.as_ref() {
+            if let Some(c) = slot.outgoing.as_mut() {
                 c.set_held(true);
+                if let Err(e) = c.set_camera(false, None) {
+                    tracing::debug!("call waiting: camera: {}", short_error(&e));
+                }
+                c.stop_share();
+                c.show_share(None);
+                let _ = c.show_videos(&[]);
             }
             let id = call.call_id();
             let (peer, peer_id, video) = (
@@ -316,6 +326,8 @@ impl qobject::Backend {
                 "call waiting: answering the second call"
             );
             let _ = qt.queue(move |mut this| {
+                this.as_mut().set_call_camera_on(false);
+                this.as_mut().set_call_sharing(false);
                 this.as_mut().set_call_peer(QString::from(peer.as_str()));
                 this.as_mut()
                     .set_call_peer_id(QString::from(peer_id.as_str()));
@@ -355,6 +367,7 @@ impl qobject::Backend {
         teams_cli::calling::meeting_media::clear_control_role();
         self.as_mut().rust_mut().presenting_viewing = None;
         self.as_mut().rust_mut().presenting.control = Default::default();
+        self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
         self.as_mut().set_call_held_by_peer(false);
         self.as_mut().set_call_e2ee(false);
         self.as_mut().set_call_e2ee_numbers(QString::default());
@@ -378,6 +391,11 @@ impl qobject::Backend {
         self.as_mut().rust_mut().roster = ui.roster;
         self.as_mut()
             .set_call_roster_json(QString::from(json.as_str()));
+        // A meeting asks for its videos and presentation again (they were
+        // let go while it was held).
+        if ui.meeting {
+            self.as_mut().apply_roster(Vec::new());
+        }
         self.as_mut().set_call_held(true);
         self.as_mut().set_call_state(QString::from("connected"));
     }
