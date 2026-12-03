@@ -5414,7 +5414,7 @@ async fn start_tagged(
         recording_consent: serde_json::from_str::<serde_json::Value>(&created.response_body)
             .map(|v| {
                 let d = super::recording_consent::details(&v).unwrap_or_default();
-                let c = super::recording_consent::own_consent(&v, &params.caller_mri)
+                let c = super::recording_consent::own_consent(&v, params.caller_mri)
                     .unwrap_or_default();
                 tracing::info!(
                     enabled = d.enabled,
