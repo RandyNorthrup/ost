@@ -33911,6 +33911,10 @@ impl qobject::Backend {
         // H7c; channel_files_place).
         let key = json!([self.rust().my_mri, team, channel, drive, item]).to_string();
         self.as_mut().rust_mut().channel_files_place = key.clone();
+        // (And only the newest request: going A → B → A while A's first
+        // load runs leaves that older answer out too.)
+        static GENERATION: AtomicU64 = AtomicU64::new(0);
+        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let kept = channel_files_kept().lock().unwrap().get(&key);
         let fresh = kept
             .as_ref()
@@ -33971,14 +33975,18 @@ impl qobject::Backend {
             let text = match result {
                 Ok(v) => {
                     let text = v.to_string();
-                    channel_files_kept().lock().unwrap().put(&key, &text);
+                    if GENERATION.load(Ordering::SeqCst) == generation {
+                        channel_files_kept().lock().unwrap().put(&key, &text);
+                    }
                     text
                 }
                 Err(e) => json!({ "channel": channel, "error": short_error(&e) }).to_string(),
             };
             let _ = qt.queue(move |mut this| {
                 // (Not over a channel or folder opened since.)
-                if this.rust().channel_files_place != key {
+                if this.rust().channel_files_place != key
+                    || GENERATION.load(Ordering::SeqCst) != generation
+                {
                     return;
                 }
                 this.as_mut().set_channel_files_busy(false);
