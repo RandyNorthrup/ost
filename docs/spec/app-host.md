@@ -136,10 +136,25 @@ doesn't handle gets no answer.
   OST mints only for the app's own pages and limits full-trust apps
   without a list to the resources on those lists
   (`FULL_TRUST_RESOURCES`, src/api/app_host.rs).
+- OST's own limits beyond what was measured (security review, TASK-0462):
+  - a dialog's page (`tasks.startTask` url) and the address a content page
+    saves (`settings.setSettings` contentUrl) must be the app's own (its
+    first origin or valid domains), else `{errorCode: 4000, message: "Url
+    is invalid"}`; OST checks the saved address again against the app's
+    valid domains before writing the tab;
+  - `teams.fullTrust` is in the runtime answer, and `getUserJoinedTeams`
+    answered with your teams, for full-trust apps (`isFullTrust`) only;
+    others get `{userJoinedTeams: []}`;
+  - a frame's print (OST's print hook) is taken from the app's own pages
+    only, at most one every 3 s, with the sending page's origin as the
+    base; it prints in an off-the-record profile that can't navigate, and
+    the PDF is offered ("Saved … to Downloads", Open), not opened;
+  - deeply nested NAA is off unless the app's context says it is on.
 - Tests: the host's side (which pages are answered, where events go,
-  nested NAA, navigateCrossDomain, the origin passed for tokens) in
-  desktop/tests/app_host.test.mjs (`node --test`, run in CI); OST's token
-  checks in src/api/app_host.rs's unit tests.
+  nested NAA, navigateCrossDomain, the origin passed for tokens, dialogs,
+  saved addresses, joined teams, prints) in desktop/tests/app_host.test.mjs
+  (`node --test`, run in CI); OST's token checks in src/api/app_host.rs's
+  unit tests.
 
 The runtime Teams answers (apiVersion 4):
 `{apiVersion: 4, hostVersionsInfo: {adaptiveCardSchemaVersion: {1, 5}},
@@ -189,7 +204,13 @@ The context for the General channel's Notes tab: `locale "en"`,
   valid domains (its definition's `validDomains` plus the hosts of its
   tabs' addresses; `^https://<domain>((/|\?).*)?$`, `*` = one label), or
   the app added it with `manageNAATrustedOrigins`. Trust only decides
-  whether GetInitContext tells the account; tokens are minted either way.
+  whether GetInitContext tells the account; tokens are minted either way
+  (Office add-ins' untrusted `*.resources.office.net` frames got them).
+  OST is stricter for nested frames (TASK-0462, review H-01): a nested
+  frame gets tokens only from a trusted origin or, in a Microsoft-owned
+  app, from one of Microsoft's own service hosts (the add-ins); any other
+  gets `{status: API_CONTRACT_VIOLATION, description: "The origin is not
+  trusted."}` (`api::app_host::nested_naa_tokens_allowed`).
 - Answers (`NestedAppAuthResponse`):
   - GetInitContext: `{success: true, initContext: {sdkName: "Teams Auth
     SDK", sdkVersion: "V1", accountContext?: {homeAccountId (the user's

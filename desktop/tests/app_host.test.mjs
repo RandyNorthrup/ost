@@ -19,7 +19,7 @@ const FOREIGN = "https://evil.example";
 const DOMAINS = ["*.sharepoint.com", "outlook.office.com"];
 
 // Load the host with `source` (app_host.js unless a test changes it).
-async function host({ source = SOURCE, cfg = {} } = {}) {
+async function host({ source = SOURCE, cfg = {}, fullTrust = false } = {}) {
     const posted = [];
     const requests = [];
     const events = [];
@@ -33,9 +33,11 @@ async function host({ source = SOURCE, cfg = {} } = {}) {
     }, cfg);
     let reply = null;
     const answers = {
-        validDomains: () => JSON.stringify(DOMAINS),
+        validDomains: () => JSON.stringify({ domains: DOMAINS, fullTrust }),
         sso: () => JSON.stringify({ token: "token" }),
-        naa: () => "naa-answer"
+        naa: () => "naa-answer",
+        joinedTeams: () => JSON.stringify({ userJoinedTeams: [{ teamId: "t1" }] }),
+        saveTab: () => JSON.stringify({ ok: true })
     };
     const ost = {
         config: JSON.stringify(config),
@@ -185,7 +187,7 @@ test("getAuthToken asks OST with the asking origin", async () => {
 });
 
 test("frames nested in the app may only use nestedAppAuth, with their own origin for the broker", async () => {
-    const h = await host();
+    const h = await host({ cfg: { deepNaa: true } });
     const nested = h.nestedWindow();
     // NAA's broker checks the nested page's origin itself: OST passes it on.
     const r = await h.ask("nestedAppAuth.execute", FOREIGN, { source: nested, extra: { data: "{\"request\":1}" } });
@@ -206,6 +208,101 @@ test("nested NAA is off for an app without deeply nested auth", async () => {
     const h = await host({ cfg: { deepNaa: false } });
     assert.deepEqual(await h.ask("nestedAppAuth.execute", APP, { source: h.nestedWindow(), extra: { data: "{}" } }), []);
     assert.equal(h.requests.filter(q => q.kind === "naa").length, 0);
+});
+
+test("nested NAA is off unless the host says it is on (H-01)", async () => {
+    // No deepNaa in the configuration (the context call failed): off, and
+    // the runtime doesn't offer it either.
+    const h = await host();
+    assert.deepEqual(await h.ask("nestedAppAuth.execute", APP, { source: h.nestedWindow(), extra: { data: "{}" } }), []);
+    assert.equal(h.requests.filter(q => q.kind === "naa").length, 0);
+    const [init] = await h.ask("initialize", APP, { args: ["2.0"] });
+    const runtime = JSON.parse(init.data.args[3]);
+    assert.equal(runtime.isDeeplyNestedAuthSupported, false);
+    assert.equal(runtime.canParentManageNAATrustedOrigins, false);
+    // The app's own frame still has NAA, and says it isn't nested.
+    await h.ask("nestedAppAuth.execute", APP, { extra: { data: "{}" } });
+    assert.deepEqual(h.requests.filter(q => q.kind === "naa").map(q => q.payload.nested), [false]);
+});
+
+test("teams.fullTrust and joinedTeams are for full-trust apps only (M-02.3)", async () => {
+    const supportsTeams = async h => {
+        const [init] = await h.ask("initialize", APP, { args: ["2.0"] });
+        return "teams" in JSON.parse(init.data.args[3]).supports;
+    };
+    const plain = await host();
+    assert.equal(await supportsTeams(plain), false, "not advertised to other apps");
+    const r = await plain.ask("getUserJoinedTeams", APP);
+    assert.deepEqual(r.map(p => p.data.args), [[{ userJoinedTeams: [] }]]);
+    assert.equal(plain.requests.filter(q => q.kind === "joinedTeams").length, 0, "OST isn't even asked");
+
+    const trusted = await host({ fullTrust: true });
+    assert.equal(await supportsTeams(trusted), true);
+    const t = await trusted.ask("getUserJoinedTeams", APP);
+    assert.deepEqual(t.map(p => p.data.args), [[{ userJoinedTeams: [{ teamId: "t1" }] }]]);
+});
+
+test("a dialog's page must be on the app's domains (M-02.2a)", async () => {
+    const h = await host();
+    const started = () => h.events.filter(e => e.name === "startTask");
+    for (const url of [FOREIGN + "/dialog", "http://contoso.sharepoint.com/x", "javascript:alert(1)", "https://contoso.sharepoint.com.evil.example/x"]) {
+        const r = await h.ask("tasks.startTask", APP, { args: [{ url, title: "x" }] });
+        assert.deepEqual(r.map(p => p.data.args), [[{ errorCode: 4000, message: "Url is invalid" }, null]], url);
+    }
+    assert.equal(started().length, 0);
+    // The app's own pages and valid domains open; a card dialog (no url)
+    // goes on as before.
+    for (const info of [{ url: APP + "/dialog" }, { url: VALID + "/sites/x/dialog" }, { card: {} }]) {
+        assert.deepEqual(await h.ask("tasks.startTask", APP, { args: [info] }), [], "answered when the dialog closes");
+    }
+    assert.deepEqual(started().map(e => e.data.taskInfo.url), [APP + "/dialog", VALID + "/sites/x/dialog", undefined]);
+});
+
+test("a content page saves only an address on the app's domains (M-02.2c)", async () => {
+    const h = await host();
+    const r = await h.ask("settings.setSettings", APP, { args: [{ entityId: "e", contentUrl: FOREIGN + "/tab" }] });
+    assert.deepEqual(r.map(p => p.data.args), [[false, { errorCode: 4000, message: "Url is invalid" }]]);
+    assert.equal(h.requests.filter(q => q.kind === "saveTab").length, 0);
+    const ok = await h.ask("settings.setSettings", APP, { args: [{ entityId: "e", contentUrl: VALID + "/tab" }] });
+    assert.deepEqual(ok.map(p => p.data.args), [[true]]);
+    const saved = h.requests.filter(q => q.kind === "saveTab");
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].payload.settings.contentUrl, VALID + "/tab");
+    assert.ok("teamSiteDomain" in saved[0].payload, "OST gets the context's sites to check it again");
+});
+
+test("prints: the app's own pages only, under their own origin, a few seconds apart (H-06)", async () => {
+    const prints = h => h.events.filter(e => e.name === "printHtml").map(e => e.data);
+    const print = (h, origin, base, source) => { h.message({ ostPrint: "<!DOCTYPE html><html></html>", base }, origin, source); return settle(); };
+    // The app's frame, with its own document's address.
+    let h = await host();
+    await print(h, APP, APP + "/Home/Print?x=1");
+    assert.deepEqual(prints(h).map(p => p.base), [APP + "/Home/Print?x=1"]);
+    // Again at once: refused.
+    await print(h, APP, APP + "/again");
+    assert.equal(prints(h).length, 1);
+    assert.ok(h.logs.some(l => l.startsWith("print refused: too soon")));
+    // Another site's address as the base: the sender's own origin instead.
+    h = await host();
+    await print(h, APP, "https://bank.example/account");
+    assert.deepEqual(prints(h).map(p => p.base), [APP + "/"]);
+    h = await host();
+    await print(h, APP, "javascript:alert(1)");
+    assert.deepEqual(prints(h).map(p => p.base), [APP + "/"]);
+    // A frame nested in the app on a valid domain prints; one from another
+    // site, or a window outside the app, doesn't.
+    h = await host();
+    await print(h, VALID, VALID + "/doc", h.nestedWindow());
+    assert.deepEqual(prints(h).map(p => p.base), [VALID + "/doc"]);
+    for (const [origin, from] of [[FOREIGN, "nested"], [FOREIGN, "frame"], ["http://tasks.office.com", "frame"], [APP, "other"]]) {
+        const g = await host();
+        const source = from === "nested" ? g.nestedWindow() : from === "other" ? g.otherWindow() : undefined;
+        await print(g, origin, origin + "/x", source);
+        assert.equal(prints(g).length, 0, origin + " " + from);
+    }
+    // A nested print doesn't make its origin the frame's current one.
+    await h.ask("registerHandler", APP, { args: ["themeChange"] });
+    assert.deepEqual(await eventTargets(h), [APP]);
 });
 
 test("navigateCrossDomain loads only the app's valid domains", async () => {

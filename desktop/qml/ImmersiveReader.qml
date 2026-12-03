@@ -45,21 +45,24 @@ Popup {
         }
     }
     property string pendingToken: ""
+    /// The reader's origin: the content and token go to it only, and only
+    /// its messages are taken (review H-08.a).
+    readonly property string readerOrigin: "https://learningtools.onenote.com"
     // The SDK's launch (launchAsync), from the token and content.
     function launchScript(token, chunks) {
-        return "(() => { const token = " + JSON.stringify(token) + ", chunks = " + JSON.stringify(chunks) + ", start = Date.now();"
+        return "(() => { const token = " + JSON.stringify(token) + ", chunks = " + JSON.stringify(chunks) + ", start = Date.now(), READER = " + JSON.stringify(readerOrigin) + ";"
             + " const box = document.createElement('div');"
             + " box.style.cssText = 'position: fixed; width: 100vw; height: 100vh; left: 0px; top: 0px; border-width: 0px; perspective: 1px; z-index: 1000; background: white; overflow: hidden;';"
             + " const f = document.createElement('iframe'); f.allow = 'autoplay; microphone'; f.title = 'Immersive Reader Frame';"
             + " f.setAttribute('aria-modal', 'true'); f.setAttribute('allowfullscreen', '');"
             + " f.style.cssText = 'position: static; width: 100%; height: 100%; left: 0px; top: 0px; border-width: 0px;';"
-            + " addEventListener('message', e => { if (e.source !== f.contentWindow || typeof e.data !== 'string') return;"
+            + " addEventListener('message', e => { if (e.source !== f.contentWindow || e.origin !== READER || typeof e.data !== 'string') return;"
             + "  if (e.data === 'ImmersiveReader-ReadyForContent') f.contentWindow.postMessage(JSON.stringify({ messageType: 'Content', messageValue: {"
             + "   cogSvcsAccessToken: token, request: { chunks }, launchToPostMessageSentDurationInMs: Date.now() - start, sendPreferences: false,"
-            + "   internalSdkUseAADBearerTokenForGcmCall: true } }), '*');"
+            + "   internalSdkUseAADBearerTokenForGcmCall: true } }), READER);"
             + "  else if (e.data === 'ImmersiveReader-Exit') document.title = 'ost-ir-exit';"
             + "  else if (e.data.indexOf('ImmersiveReader-LaunchResponse:') === 0) document.title = JSON.parse(e.data.slice(31)).success ? 'ost-ir-launched' : 'ost-ir-failed'; });"
-            + " f.src = 'https://learningtools.onenote.com/learningtoolsapp/cognitive/reader?exitCallback=ImmersiveReader-Exit&sdkPlatform=js&sdkVersion=0.8.0&cookiePolicy=disable&cognitiveAppId=Teams';"
+            + " f.src = READER + '/learningtoolsapp/cognitive/reader?exitCallback=ImmersiveReader-Exit&sdkPlatform=js&sdkVersion=0.8.0&cookiePolicy=disable&cognitiveAppId=Teams';"
             + " box.appendChild(f); document.body.appendChild(box);"
             + " const st = document.createElement('style'); st.innerText = 'body{height:100%;overflow:hidden;}'; document.head.appendChild(st); })()"
     }
@@ -73,9 +76,12 @@ Popup {
             root.pendingToken = ""
             web.runJavaScript(root.launchScript(t, root.chunks), WebEngineScript.ApplicationWorld)
         }
-        // Only the host page loads in the view itself.
+        // Only the host page loads in the view itself; its frames (the
+        // reader's) may load https pages only (and empty about: documents).
         onNavigationRequested: req => {
-            if (!req.isMainFrame || root.pendingToken || /^(about:|data:)/.test(req.url.toString())) return
+            const u = req.url.toString()
+            if (!req.isMainFrame) { if (!/^https:\/\//.test(u) && !/^about:(blank|srcdoc)$/.test(u)) req.reject(); return }
+            if (root.pendingToken || /^(about:|data:)/.test(u)) return
             req.reject()
             if (/^https:\/\//.test(req.url.toString())) backend.openExternal(String(req.url))
         }

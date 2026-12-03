@@ -76,6 +76,8 @@ FluentSurface {
         console.info("ODSPCHAT ask a question")
     }
     function close() { open = false; closed() }
+    /// The host page's address (OST's own page on your OneDrive's origin).
+    function hostPageUrl() { return "https://" + mySite + "/_layouts/15/ostchathost.aspx" }
 
     // OneDrive's instruction and prompts as its host sends them (captured
     // 2026-11-26).
@@ -159,8 +161,11 @@ FluentSurface {
             // (The knowledge agent's notifications carry their payload.)
             + "  else if (d.type === 'notification') { const n = d.data || {}; const name = n.notification || '';"
             + "   toHost({ event: 'notification', name, data: /^(request-tool-|complete-code-mode-)/.test(name) ? n : undefined }); } };"
-            + " addEventListener('message', e => { if (e.source !== f.contentWindow) return; const d = e.data;"
-            + "  if (d && d.type === 'initialize' && d.channelId === channelId && d.replyTo) { clearInterval(identify); port = d.replyTo;"
+            // (Only chat.aspx's own messages, from your OneDrive's origin;
+            // the first initialize binds the port and no later one can
+            // take it over, review H-08.b.)
+            + " addEventListener('message', e => { if (e.source !== f.contentWindow || e.origin !== location.origin) return; const d = e.data;"
+            + "  if (d && d.type === 'initialize' && !port && d.channelId === channelId && d.replyTo) { clearInterval(identify); port = d.replyTo;"
             + "   port.onmessage = onPort; port.postMessage({ type: 'activate' }); toHost(Object.assign({ event: 'kaContext' }, readCtx())); toHost({ event: 'ready' }); }"
             + "  else if (d && d.type === 'chat-pane-ready') toHost({ event: 'paneReady' }); });"
             + " f.addEventListener('load', () => { clearInterval(identify); identify = setInterval(() => { if (port) return clearInterval(identify);"
@@ -226,7 +231,7 @@ FluentSurface {
             pane.state_ = "loading"; pane.framed = false; pane.fileSent = false; pane.kaStateSent = false
             web.loadHtml("<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><title>Copilot</title>"
                          + "<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}</style></head><body></body></html>",
-                         "https://" + pane.mySite + "/_layouts/15/ostchathost.aspx")
+                         pane.hostPageUrl())
         }
         function onAppHostReply(id, json) {
             if (id.indexOf(pane.tag + ":") !== 0) return
@@ -307,10 +312,12 @@ FluentSurface {
                 else if (/close|dismiss/i.test(m.name)) pane.close()
             }
         }
-        // Only the host page loads in the view; the chat's links open in
-        // the browser, as Teams opens them.
+        // Only the host page loads in the view (on your OneDrive's own
+        // host, review H-08.c); the chat's links open in the browser, as
+        // Teams opens them.
         onNavigationRequested: req => {
-            if (!req.isMainFrame || /^(about:|data:)/.test(req.url.toString()) || /ostchathost\.aspx$/.test(req.url.toString())) return
+            const u = req.url.toString()
+            if (!req.isMainFrame || /^(about:|data:)/.test(u) || (pane.mySite && u.toLowerCase() === pane.hostPageUrl().toLowerCase())) return
             req.reject()
         }
         onNewWindowRequested: req => backend.openExternal(String(req.requestedUrl))
