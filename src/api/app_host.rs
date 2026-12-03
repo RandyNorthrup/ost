@@ -185,6 +185,14 @@ pub fn personal_tab<'a>(f: &'a AppFacts, entity: &str) -> Option<&'a StaticTab> 
         .or_else(|| f.static_tabs.iter().find(usable))
 }
 
+/// Whether an app gets teams.fullTrust (getUserJoinedTeams: every team
+/// you're in, review M-02.3): Teams' full-trust apps and Microsoft's own
+/// (Shifts, `42f6c1da`, calls it as it starts and isn't flagged
+/// `isFullTrust`); no third-party app.
+pub fn joined_teams_allowed(f: &AppFacts) -> bool {
+    f.full_trust || f.microsoft_owned
+}
+
 /// Teams' answer to `getUserJoinedTeams` (teams.fullTrust.joinedTeams,
 /// measured for Shifts): `{userJoinedTeams: [{teamId, teamName, groupId,
 /// isTeamLocked, isTeamArchived, teamDescription, thumbnailUri,
@@ -1279,6 +1287,19 @@ pub fn board_frame_url(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joined_teams_only_for_full_trust_or_microsoft_apps() {
+        assert!(!joined_teams_allowed(&AppFacts::default()));
+        assert!(joined_teams_allowed(&AppFacts {
+            full_trust: true,
+            ..Default::default()
+        }));
+        assert!(joined_teams_allowed(&AppFacts {
+            microsoft_owned: true,
+            ..Default::default()
+        }));
+    }
 
     #[test]
     fn nested_frames_get_tokens_only_when_trusted() {

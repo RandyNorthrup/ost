@@ -32,7 +32,8 @@
             teamsCore: {}, thirdPartyCloudStorage: {}, webStorage: {}, shortcutRelay: {}
         }
     };
-    // What Teams adds for its full-trust apps only (Shifts): the teams you
+    // What OST adds for full-trust and Microsoft's own apps only (Shifts;
+    // the host's `fullTrust` from validDomains): the teams you
     // are in (teams.fullTrust.joinedTeams). Other apps don't get it.
     const FULL_TRUST_SUPPORTS = { teams: { fullTrust: { joinedTeams: {} } } };
     // A frame's print (OST's print hook): at most one per this long, and
@@ -475,7 +476,8 @@
             }
             case "getUserJoinedTeams": {
                 // teams.fullTrust.joinedTeams (Shifts): your teams, for
-                // Teams' full-trust apps only (OST checks it again).
+                // full-trust and Microsoft's own apps only (OST checks it
+                // again).
                 await domainsReady;
                 if (!fullTrust) {
                     ost.log("getUserJoinedTeams refused: not a full-trust app");
