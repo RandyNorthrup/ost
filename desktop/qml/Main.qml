@@ -22612,7 +22612,7 @@ Window {
         teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
         // The new chat form selects nothing but its own row.
         currentId: window.composing ? "" : backend.currentChatId
-        onChatSelected: (id, name) => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; requestsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; backend.selectChat(id, name) })
+        onChatSelected: (id, name) => { if (window.perfOn) backend.perfClick(); window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; requestsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; backend.selectChat(id, name) }) }
         onNewChat: window.leaving(() => { copilotOpen = false; draftsOpen = false; mentionsOpen = false; requestsOpen = false; yourTeamsOpen = false; window.startNewChat() })
         // Teams free's Requests: the requests beside the list, none open.
         onOpenRequests: window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; requestsOpen = true; requestsView.selectedId = "" })
