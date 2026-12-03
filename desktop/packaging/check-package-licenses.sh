@@ -6,7 +6,10 @@
 #   sh desktop/packaging/check-package-licenses.sh <dir>
 #
 # <dir> holds the .debs, .rpms, AppImage and tarball (the Flatpak is
-# checked in its own job, where flatpak can install the bundle). Needs
+# checked in its own job, where flatpak can install the bundle), and the
+# AppImage's bundled libraries' source, ost-<version>-bundled-libraries-
+# source.tar (or its .partNN pieces), which must hold the .dsc of every
+# source package the AppImage's BUNDLED-LIBRARIES.md names. Needs
 # dpkg-deb, rpm2cpio and cpio. Fails if any package misses a file.
 set -eu
 DIR=$(cd "$1" && pwd)
@@ -75,6 +78,29 @@ for f in "$DIR"/*; do
         [ -s "$r/usr/share/doc/$p/copyright" ] || { echo "::error::$b has no usr/share/doc/$p/copyright"; fail=1; }
       done
       echo "  $(ls "$r/usr/share/doc" | grep -vc '^ost$') bundled packages' copyright files"
+      # Their source goes out beside it (fetch-bundled-sources.sh): the
+      # .dsc of every source package BUNDLED-LIBRARIES.md names, at its
+      # version (file names drop the epoch), is in the source archive.
+      v=${b#OST-}
+      v=${v%-x86_64.AppImage}
+      n=ost-$v-bundled-libraries-source
+      if [ -f "$DIR/$n.tar" ]; then
+        tar -tf "$DIR/$n.tar" > "$T/src.list"
+      elif [ -f "$DIR/$n.tar.part00" ]; then
+        cat "$DIR/$n.tar".part* | tar -tf - > "$T/src.list"
+      else
+        echo "::error::no $n.tar beside $b (the bundled libraries' source)"
+        fail=1
+        : > "$T/src.list"
+      fi
+      nsrc=0
+      for sv in $(awk -F' [|] ' 'NF >= 5 && $1 ~ /^[|] [a-z0-9]/ { s = $4; sub(/^[0-9]+:/, "", s); print $3 "_" s }' \
+                    "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md" | sort -u); do
+        nsrc=$((nsrc + 1))
+        grep -qxF "$n/$sv/$sv.dsc" "$T/src.list" || { echo "::error::$n.tar has no $sv/$sv.dsc"; fail=1; }
+      done
+      [ "$nsrc" -gt 0 ] || { echo "::error::$b's BUNDLED-LIBRARIES.md lists no source packages"; fail=1; }
+      echo "  $nsrc source packages; their .dsc files checked in $n.tar"
       # Qt is linked as shared libraries, not compiled in.
       if readelf -d "$r/usr/bin/ost-desktop" | grep -q 'NEEDED.*libQt6Core\.so\.6'; then
         echo "  ok  ost-desktop links libQt6Core.so.6 dynamically"
