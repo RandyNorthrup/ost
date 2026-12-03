@@ -629,16 +629,28 @@ pub async fn upload_as(
             super::files::MAX_FILE_BYTES / 1024 / 1024
         );
     }
-    let bytes = tokio::fs::read(path)
-        .await
-        .with_context(|| format!("Cannot read {}", path.display()))?;
+    let read = || async {
+        tokio::fs::read(path)
+            .await
+            .with_context(|| format!("Cannot read {}", path.display()))
+    };
     if let Err(e) = ensure_file_site(client).await {
         tracing::warn!("personalFileSite: {e:#}");
     }
     let item_path = format!("/me/drive/root:/{}/{}:", seg(CHAT_FILES_FOLDER), seg(&name));
-    let preview_bytes = is_preview_image(&name).then(|| bytes.clone());
+    // Only a picture (for its preview) or a small file is read whole; a
+    // large file goes up a chunk at a time from disk (TASK-0470).
+    let preview_bytes = if is_preview_image(&name) {
+        Some(read().await?)
+    } else {
+        None
+    };
     let uploaded: Result<Value> = async {
-        if bytes.len() <= 4 * 1024 * 1024 {
+        if meta.len() <= 4 * 1024 * 1024 {
+            let bytes = match &preview_bytes {
+                Some(b) => b.clone(),
+                None => read().await?,
+            };
             client
                 .graph_put_bytes(
                     &format!(
@@ -653,9 +665,13 @@ pub async fn upload_as(
                 .await
                 .context("Upload reply")
         } else {
-            let item =
-                super::files::upload_in_session_as(client, &item_path, bytes, conflict.graph())
-                    .await?;
+            let item = super::files::upload_file_in_session_as(
+                client,
+                &item_path,
+                path,
+                conflict.graph(),
+            )
+            .await?;
             // The session's reply has no SharePoint ids: read them.
             let id = item["id"].as_str().context("Upload reply has no id")?;
             client
