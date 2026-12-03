@@ -22708,6 +22708,13 @@ impl qobject::Backend {
                 match result {
                     Ok((name, chats)) => {
                         this.as_mut().rust_mut().reload_after_renewal = false;
+                        // Signed out meanwhile (the start's silent renewal
+                        // found the browser session ended, or the user
+                        // signed out): this load is of no use any more.
+                        if !this.rust().has_credentials {
+                            tracing::info!("overview dropped: signed out while it read");
+                            return;
+                        }
                         this.as_mut().set_signed_in(true);
                         let personal = teams_cli::config::Config::load()
                             .ok()
