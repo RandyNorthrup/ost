@@ -19416,7 +19416,11 @@ impl qobject::Backend {
                     "mic" if this.rust().call_muted => this.as_mut().toggle_mute(),
                     "camera" if !this.rust().call_camera_on => this.as_mut().toggle_camera(),
                     "share" if !this.rust().call_sharing => this.as_mut().toggle_share(),
-                    _ => {}
+                    a => {
+                        if let Some(device) = a.strip_prefix("contentCamera:") {
+                            this.as_mut().start_content_camera(&QString::from(device));
+                        }
+                    }
                 }
             });
         });
@@ -21422,6 +21426,14 @@ impl qobject::Backend {
 
     pub fn start_content_camera(mut self: Pin<&mut Self>, device: &QString) {
         if self.rust().call_sharing {
+            return;
+        }
+        // Sharing content from a camera is sharing too: it waits on our
+        // agreement to be recorded, then starts with that camera.
+        if self.rust().call_recording_consent_required {
+            let action = format!("contentCamera:{}", String::from(device));
+            self.as_mut()
+                .recording_consent_asked(QString::from(action.as_str()));
             return;
         }
         // The dialog's camera, with its effects as they were (Teams'

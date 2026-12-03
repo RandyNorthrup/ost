@@ -31,8 +31,10 @@ Item {
         if (!j) return null
         try { return JSON.parse(j) } catch (e) { return null }
     }
-    /// The start the notice was closed for: a new start shows it again.
+    /// The start the notice was closed for: a new start shows it again,
+    /// and so does the next recording once this one stops.
     property string closedKey: ""
+    onInfoChanged: if (!info) closedKey = ""
     /// Sending our answer failed: Teams' error alert in the notice's place.
     property var failure: null
     /// What waits on our answer ("mic", "camera", "share").
@@ -81,8 +83,9 @@ Item {
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: root.failure ? Text.PlainText : Text.RichText
-            text: root.failure ? root.failure.text
-                : "<style>a { color: " + theme.brandLink + "; text-decoration: underline; }</style>" + (root.info ? root.info.text : "")
+            // The notice's HTML comes from Rust (recording_consent::notice),
+            // which escapes the names and the link.
+            text: root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.text : "")
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             font.family: theme.font; font.pixelSize: 14
@@ -139,7 +142,7 @@ Item {
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: Text.RichText
-            text: "<style>a { color: " + theme.brandLink + "; text-decoration: none; }</style>" + dlg.text
+            text: theme.linkCss(theme.brandLink, true) + dlg.text
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: dlgBody.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             font.family: theme.font; font.pixelSize: 14
@@ -180,7 +183,7 @@ Item {
         id: dialog
         title: qsTr("Do you agree to the use of your audio and video?")
         text: qsTr("By unmuting, turning on your camera, or sharing your screen, you agree to allow your content to be processed for features like recording, transcription and Copilot.")
-              + " <a href=\"" + root.privacyUrl + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
+              + " <a href=\"" + theme.esc(root.privacyUrl) + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
         confirmText: qsTr("Yes")
         cancelText: qsTr("No")
         cancelName: qsTr("No. Reject to be recorded and transcribed.")
@@ -192,7 +195,7 @@ Item {
         id: starterDialog
         title: qsTr("First we'll need everyone to agree")
         text: qsTr("We'll turn off others' mic, camera, and content sharing until they agree to the use of their audio and video.")
-              + " <a href=\"" + root.privacyUrl + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
+              + " <a href=\"" + theme.esc(root.privacyUrl) + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
         confirmText: qsTr("Continue")
         cancelText: qsTr("Cancel")
         onConfirmed: { const f = root.afterContinue; root.afterContinue = null; if (f) f() }
