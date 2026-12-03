@@ -1,0 +1,1 @@
+<p onclick="x()" onmouseover=x() style="color:red">a</p><td background="https://e.example/bg.png" bgcolor="#fff">b</td><table background="file:///etc/passwd"></table><a href="https://ok.example/" onfocus="x" ping="https://e.example">c</a>
