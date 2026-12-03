@@ -590,6 +590,8 @@ Item {
         be.makeTestCall()
         timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
             log("call_connect", ok ? ms : "timeout")
+            // (The call window is made on first use, TASK-0505: it shows.)
+            log("call_window", win.kCallWindow ? (win.kCallWindow.visible ? "shown" : "hidden") : "none")
             if (!ok) { endCall(done); return }
             later(2000, () => {
                 log("call_cpu_start")
