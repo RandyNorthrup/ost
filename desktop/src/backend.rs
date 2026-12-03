@@ -3121,7 +3121,7 @@ pub mod qobject {
             origin: &QString,
         ) -> QString;
         /// Whether a Loop page's frame from `origin` may use the clipboard
-        /// (Loop's and Microsoft's own pages only).
+        /// (Loop's own sites and the host page only, token_hosts.rs).
         #[qinvokable]
         fn loop_clipboard_allowed(self: &Backend, origin: &QString) -> bool;
         /// Turn one of an app's device permissions on or off (kept on this
@@ -9476,12 +9476,10 @@ fn remove_web_storage(dirs: &[std::path::PathBuf]) {
     }
 }
 
-/// The note sign-out leaves for the next start: wipe this profile's web
-/// storage before Qt WebEngine opens it.
+/// The note sign-out (here or `teams-cli logout`) leaves for the next
+/// start: wipe this profile's web storage before Qt WebEngine opens it.
 fn web_wipe_marker() -> Option<std::path::PathBuf> {
-    teams_cli::config::Config::config_dir()
-        .ok()
-        .map(|d| d.join("wipe-web-storage"))
+    teams_cli::config::web_wipe_marker()
 }
 
 /// After a sign-out, delete this profile's web storage (cookies, local
@@ -29262,8 +29260,7 @@ impl qobject::Backend {
     }
 
     pub fn loop_clipboard_allowed(&self, origin: &QString) -> bool {
-        let o = origin.to_string();
-        teams_cli::auth::token_hosts::redirect_allowed(&o)
+        teams_cli::auth::token_hosts::loop_clipboard_allowed(&origin.to_string())
     }
 
     pub fn set_app_permission(

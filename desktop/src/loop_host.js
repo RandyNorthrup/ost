@@ -446,6 +446,8 @@
         const manifest = await json(CDN + "/odsp-driver/versionless/deploymentManifestOdspDriver.json");
         win.FluidOdspDriver = win.FluidOdspDriver || {};
         win.FluidOdspDriver.scriptLoadingStarted = true;
+        // Only from the Fluid CDN itself, as the container files below.
+        if (!String(manifest.jsBaseUrl).startsWith(CDN + "/")) throw new Error("Unsupported ODSP driver location, check that CDN is on allow list");
         await script(manifest.jsBaseUrl + "/" + manifest.v1.index);
         if (typeof win.FluidOdspDriver.getDocumentServiceFactory !== "function") throw new Error("Could not load service-delivered ODSP Driver Code");
         // Teams' host storage policy (chat-app 627924).
