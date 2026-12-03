@@ -314,6 +314,13 @@ enum State {
     Failed(Instant, u32),
 }
 
+/// Whether `value` is a local file's URL whose file is gone.
+fn swept_away(value: &str) -> bool {
+    value
+        .strip_prefix("file://")
+        .is_some_and(|p| !Path::new(p).exists())
+}
+
 /// Things fetched once by key (a picture's address → its file URL). A
 /// failed fetch isn't kept as an answer: it is tried again after a pause
 /// that doubles with each failure in a row (from [`FetchMap::RETRY`], up to
@@ -342,11 +349,14 @@ impl FetchMap {
             .min(Self::RETRY_MAX)
     }
 
-    /// Look `key` up as of `now`; [`Fetch::Start`] marks it in flight.
+    /// Look `key` up as of `now`; [`Fetch::Start`] marks it in flight. A
+    /// value that is a local file (`file://…`) the sweeper has removed since
+    /// is fetched again.
     pub fn begin_at(&self, key: &str, now: Instant) -> Fetch {
         let mut m = self.lock();
         let failures = match m.get(key) {
-            Some(State::Ready(v)) => return Fetch::Ready(v.clone()),
+            Some(State::Ready(v)) if !swept_away(v) => return Fetch::Ready(v.clone()),
+            Some(State::Ready(_)) => 0,
             Some(State::Pending(_)) => return Fetch::Wait,
             Some(State::Failed(at, n)) => {
                 if now.saturating_duration_since(*at) < Self::backoff(*n) {
@@ -692,11 +702,28 @@ mod tests {
         assert_eq!(m.begin_at("u", t1 + FetchMap::RETRY), Fetch::Wait);
         let t2 = t1 + FetchMap::RETRY * 2;
         assert_eq!(m.begin_at("u", t2), Fetch::Start);
-        m.done("u", "file:///x.png".into());
-        assert_eq!(m.begin_at("u", t2), Fetch::Ready("file:///x.png".into()));
+        m.done("u", "qrc:/x.png".into());
+        assert_eq!(m.begin_at("u", t2), Fetch::Ready("qrc:/x.png".into()));
         // The pause stops growing.
         assert_eq!(FetchMap::backoff(40), FetchMap::RETRY_MAX);
         // Other keys are their own.
         assert_eq!(m.begin_at("v", t0), Fetch::Start);
+    }
+
+    #[test]
+    fn a_fetched_file_the_sweeper_removed_is_fetched_again() {
+        let dir = tmp("fetch-swept");
+        let file = dir.join("emoji.png");
+        std::fs::write(&file, b"png").unwrap();
+        let url = format!("file://{}", file.display());
+        let m = FetchMap::new();
+        let t0 = Instant::now();
+        assert_eq!(m.begin_at("e", t0), Fetch::Start);
+        m.done("e", url.clone());
+        assert_eq!(m.begin_at("e", t0), Fetch::Ready(url.clone()));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(m.begin_at("e", t0), Fetch::Start);
+        assert_eq!(m.begin_at("e", t0), Fetch::Wait);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
