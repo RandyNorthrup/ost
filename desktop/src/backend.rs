@@ -25273,6 +25273,12 @@ impl qobject::Backend {
                         {
                             tracing::info!("the account's session ended: signing in again");
                             this.as_mut().set_has_credentials(false);
+                            // (The list kept from the last run isn't shown
+                            // behind the sign-in: it may be another account's
+                            // next.)
+                            if this.rust().chats.is_empty() {
+                                this.as_mut().set_chats_json(QString::from("[]"));
+                            }
                             this.as_mut().begin_sign_in();
                             return;
                         }
