@@ -13,6 +13,7 @@ pub mod feedback;
 pub mod help;
 pub mod i18n;
 pub mod identity;
+pub mod log_file;
 pub mod models;
 pub mod net;
 pub mod private_fs;

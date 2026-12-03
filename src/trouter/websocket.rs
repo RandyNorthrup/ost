@@ -74,6 +74,15 @@ pub struct TrouterSocket {
     stream: WsStream,
     /// When anything (a frame, a ping, a pong) last came in.
     last_rx: Instant,
+    /// Replies (delivery confirmations, acks, pongs) owed for frames read
+    /// but not yet handed to the sink.
+    outbox: std::collections::VecDeque<Message>,
+    /// A frame read whose replies were still going out when the caller
+    /// stopped waiting (a `select!` taking another branch): handed out by
+    /// the next [`Self::recv`] instead of being lost.
+    ready: Option<Frame>,
+    /// Replies are in the sink but its flush hasn't finished.
+    unflushed: bool,
 }
 
 impl TrouterSocket {
@@ -105,6 +114,9 @@ impl TrouterSocket {
         Ok(Self {
             stream,
             last_rx: Instant::now(),
+            outbox: std::collections::VecDeque::new(),
+            ready: None,
+            unflushed: false,
         })
     }
 
@@ -145,8 +157,22 @@ impl TrouterSocket {
     /// The client MUST respond with `3:::{"id":N,"status":200}` to confirm delivery.
     /// Without this, Trouter returns 504 to the sender (e.g. Call Controller),
     /// which kills calls with error 430/10065.
+    ///
+    /// Cancel safe, so it can sit in a `select!`: a frame is kept in
+    /// `ready` from the moment it is read and its replies are queued in
+    /// `outbox`, each taken off only once the sink has it, so dropping the
+    /// future while a reply is going out loses neither (the next call
+    /// sends what is left and returns the frame).
     pub async fn recv(&mut self) -> Result<Option<Frame>> {
         loop {
+            if let Err(e) = self.send_owed().await {
+                tracing::warn!("Failed to send a Trouter reply: {:#}", e);
+                self.outbox.clear();
+                self.unflushed = false;
+            }
+            if let Some(frame) = self.ready.take() {
+                return Ok(Some(frame));
+            }
             let msg = self.stream.next().await;
             if let Some(Ok(_)) = msg {
                 self.last_rx = Instant::now();
@@ -173,9 +199,7 @@ impl TrouterSocket {
                             None => format!("3:::{{\"id\":{},\"status\":200}}", req_id),
                         };
                         tracing::debug!("Trouter response: {}", resp);
-                        if let Err(e) = self.stream.send(Message::Text(resp.into())).await {
-                            tracing::warn!("Failed to send Trouter response: {:#}", e);
-                        }
+                        self.outbox.push_back(Message::Text(resp.into()));
                     }
 
                     // Auto-ack Socket.IO event frames (5:ID::)
@@ -183,18 +207,14 @@ impl TrouterSocket {
                     if let Some(ack_id) = extract_socketio_ack_id(&frame.text) {
                         let ack = format!("6:{}::", ack_id);
                         tracing::debug!("Socket.IO ack: {}", ack);
-                        if let Err(e) = self.stream.send(Message::Text(ack.into())).await {
-                            tracing::warn!("Failed to send Socket.IO ack: {:#}", e);
-                        }
+                        self.outbox.push_back(Message::Text(ack.into()));
                     }
 
-                    return Ok(Some(frame));
+                    // Returned on the next turn, once its replies are out.
+                    self.ready = Some(frame);
                 }
                 Some(Ok(Message::Ping(data))) => {
-                    self.stream
-                        .send(Message::Pong(data))
-                        .await
-                        .context("Failed to send pong")?;
+                    self.outbox.push_back(Message::Pong(data));
                 }
                 Some(Ok(Message::Close(frame))) => {
                     tracing::info!("WebSocket closed: {:?}", frame);
@@ -211,6 +231,26 @@ impl TrouterSocket {
                 }
             }
         }
+    }
+
+    /// Hand every owed reply to the sink and flush it. Each step is
+    /// cancel safe: waiting for room holds nothing, a reply leaves the
+    /// queue only in the same (synchronous) step that gives it to the
+    /// sink, and a flush can be repeated.
+    async fn send_owed(&mut self) -> Result<()> {
+        if self.outbox.is_empty() && !self.unflushed {
+            return Ok(());
+        }
+        while !self.outbox.is_empty() {
+            std::future::poll_fn(|cx| self.stream.poll_ready_unpin(cx)).await?;
+            if let Some(m) = self.outbox.pop_front() {
+                self.stream.start_send_unpin(m)?;
+                self.unflushed = true;
+            }
+        }
+        self.stream.flush().await?;
+        self.unflushed = false;
+        Ok(())
     }
 }
 
@@ -275,6 +315,78 @@ pub(crate) mod tests {
         let waited = started.elapsed();
         assert!(waited >= Duration::from_millis(300), "{waited:?}");
         assert!(waited < Duration::from_secs(5), "{waited:?}");
+    }
+
+    /// `recv` in a `select!` that keeps taking another branch (here a
+    /// timeout that fires almost at once) loses no frame and no reply: a
+    /// frame read while its delivery confirmation was going out comes from
+    /// the next call.
+    #[tokio::test]
+    async fn a_cancelled_recv_loses_no_frame_or_reply() {
+        const N: i64 = 200;
+        let (tx, mut got) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let url = local_server(move |mut ws| async move {
+            for i in 1..=N {
+                let f = serde_json::json!({"id": i, "method": "POST", "url": "/x", "headers": {}, "body": "{}"});
+                let _ = ws.send(Message::text(format!("3:::{f}"))).await;
+            }
+            while let Some(Ok(m)) = ws.next().await {
+                if let Message::Text(t) = m {
+                    let _ = tx.send(t.to_string());
+                }
+            }
+        })
+        .await;
+        let mut sock = connect_local(&url).await;
+        let mut ids = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while (ids.len() as i64) < N && std::time::Instant::now() < deadline {
+            tokio::select! {
+                f = sock.recv() => {
+                    let f = f.unwrap().unwrap();
+                    ids.push(f.data.and_then(|d| d.id).unwrap());
+                }
+                _ = tokio::time::sleep(Duration::from_micros(20)) => {}
+            }
+        }
+        assert_eq!(ids, (1..=N).collect::<Vec<_>>());
+        let mut replies = Vec::new();
+        while replies.len() < N as usize {
+            let r = tokio::time::timeout(Duration::from_secs(5), got.recv())
+                .await
+                .expect("a reply for every frame")
+                .unwrap();
+            replies.push(r);
+        }
+        for (i, r) in replies.iter().enumerate() {
+            assert_eq!(r, &format!("3:::{{\"id\":{},\"status\":200}}", i + 1));
+        }
+    }
+
+    /// A frame left by a dropped `recv` (its reply still owed) comes out
+    /// of the next call, after the reply has gone out.
+    #[tokio::test]
+    async fn a_frame_left_by_a_dropped_recv_comes_next() {
+        let (tx, mut got) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let url = local_server(move |mut ws| async move {
+            while let Some(Ok(m)) = ws.next().await {
+                if let Message::Text(t) = m {
+                    let _ = tx.send(t.to_string());
+                }
+            }
+        })
+        .await;
+        let mut sock = connect_local(&url).await;
+        sock.ready = Some(Frame::new("5:3::{}".into()));
+        sock.outbox.push_back(Message::text("6:3::"));
+        let f = sock.recv().await.unwrap().unwrap();
+        assert_eq!(f.text, "5:3::{}");
+        let r = tokio::time::timeout(Duration::from_secs(5), got.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(r, "6:3::");
+        assert!(sock.outbox.is_empty() && !sock.unflushed);
     }
 
     /// Pings count as life: a socket the server keeps pinging stays up

@@ -301,7 +301,9 @@ where
         .filter(|t| !t.is_expired())
         .context("No usable Skype token for the calling socket")?
         .token;
-    let http = reqwest::Client::new();
+    // The shared https-only client: its redirects stay on Microsoft's
+    // services, so the Skype token in Teams' own header can't follow one off.
+    let http = crate::auth::token_hosts::http_client();
     let (session, epid) = session::negotiate_at(&http, &token, session::WORK_HOST).await?;
     let session_id = session::get_session_id(&session, &token, &epid).await?;
     let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
@@ -379,7 +381,8 @@ where
     );
 
     let skype_token_str = &skype_token.token;
-    let http = reqwest::Client::new();
+    // The shared https-only client (see `calling_session`).
+    let http = crate::auth::token_hosts::http_client();
     // A personal account's pushes come over the Skype Trouter and its own
     // registrar, as Teams free's web client gets them.
     let personal = crate::auth::is_personal_flow(config.auth_flow.as_deref());

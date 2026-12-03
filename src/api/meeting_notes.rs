@@ -675,12 +675,8 @@ pub async fn edit_link(client: &TeamsClient, drive_id: &str, item_id: &str) -> R
     };
     anyhow::ensure!(ok(drive_id) && ok(item_id), "Not a page");
     let site = meetings_target(client).await?.site_url;
-    let host = url::Url::parse(&site)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .context("Your OneDrive")?;
-    anyhow::ensure!(host.ends_with(".sharepoint.com"), "Your OneDrive");
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let origin = crate::auth::token_hosts::sharepoint_origin(&site).context("Your OneDrive")?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let v: Value = client
         .http()
         .post(create_link_url(&site, drive_id, item_id))

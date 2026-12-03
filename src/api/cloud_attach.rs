@@ -621,7 +621,7 @@ pub async fn suggest(query: &str, context: &Value) -> Result<Vec<RecentFile>> {
                     "Scenario": { "Name": "slimpicker.compose" }, "Cvid": uuid::Uuid::new_v4().to_string(), "AppName": "Microsoft Teams", "LogicalId": id }),
         )
     };
-    let resp = reqwest::Client::new()
+    let resp = crate::auth::token_hosts::http_client()
         .post(url)
         .bearer_auth(token)
         .json(&body)

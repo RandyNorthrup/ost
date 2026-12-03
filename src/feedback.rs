@@ -225,6 +225,50 @@ pub fn masked_tail(log: &str, n: usize) -> String {
         .join("\n")
 }
 
+/// How much of the log's end a feedback report reads: plenty for its last
+/// lines, without reading a long session's whole log.
+pub const LOG_TAIL_BYTES: u64 = 256 * 1024;
+
+/// The last `max` bytes of the file at `path`, from the first whole line
+/// in them (invalid UTF-8 replaced).
+pub fn read_tail(path: &std::path::Path, max: u64) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let start = len.saturating_sub(max);
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    f.take(max).read_to_end(&mut buf)?;
+    let from = if start > 0 {
+        buf.iter()
+            .position(|&b| b == b'\n')
+            .map_or(buf.len(), |i| i + 1)
+    } else {
+        0
+    };
+    Ok(String::from_utf8_lossy(&buf[from..]).into_owned())
+}
+
+/// A copy of the log at `from`, every line through [`mask_line`], written
+/// owner-only to `to` (Help > Collect Support Files: the file log is
+/// already redacted as it is written; this takes out the ids, addresses'
+/// queries and quoted text too, as a feedback report's log does).
+pub fn copy_masked(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    use std::io::{BufRead, Write};
+    let reader = std::io::BufReader::new(std::fs::File::open(from)?);
+    let mut open = std::fs::OpenOptions::new();
+    open.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let mut out = std::io::BufWriter::new(open.open(to)?);
+    for line in reader.split(b'\n') {
+        let line = line?;
+        out.write_all(mask_line(&String::from_utf8_lossy(&line)).as_bytes())?;
+        out.write_all(b"\n")?;
+    }
+    out.flush()
+}
+
 /// The operating system as the issue names it (os-release's PRETTY_NAME).
 pub fn os_name() -> String {
     let pretty = std::fs::read_to_string("/etc/os-release")
@@ -241,6 +285,42 @@ pub fn os_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_tail_is_read_from_a_whole_line() {
+        let d = std::env::temp_dir().join(format!("ost-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("ost.log");
+        let text: String = (0..1000).map(|i| format!("line {i:04}\n")).collect();
+        std::fs::write(&p, &text).unwrap();
+        let tail = read_tail(&p, 100).unwrap();
+        assert!(tail.len() <= 100 && tail.starts_with("line "), "{tail:?}");
+        assert!(tail.ends_with("line 0999\n"));
+        assert_eq!(read_tail(&p, 1 << 20).unwrap(), text);
+        // The bundle's copy is masked line by line, owner-only.
+        std::fs::write(
+            &p,
+            "INFO chat 19:abc@thread.v2 from 8:orgid:0f1e2d3c-aaaa-bbbb-cccc-111122223333\nINFO get https://x.example/a?sig=1&q=2\n",
+        )
+        .unwrap();
+        let out = d.join("copy.log");
+        copy_masked(&p, &out).unwrap();
+        let copy = std::fs::read_to_string(&out).unwrap();
+        assert!(
+            !copy.contains("19:abc") && !copy.contains("0f1e2d3c") && !copy.contains("q=2"),
+            "{copy}"
+        );
+        assert_eq!(copy.lines().count(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn report() -> Report {
         Report {

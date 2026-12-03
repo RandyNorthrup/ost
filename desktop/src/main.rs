@@ -136,11 +136,12 @@ fn prepare_private_folders() {
     }
 }
 
-/// With extended diagnostics, the log grows across sessions to this size
-/// before the older part moves to `previous_log_path`.
+/// The log grows to this size before the older part moves to
+/// `previous_log_path`: across sessions with extended diagnostics, and
+/// within one session either way (teams_cli::log_file).
 const EXTENDED_LOG_LIMIT: u64 = 64 * 1024 * 1024;
 
-/// The older half of an extended-diagnostics log.
+/// The older half of the log.
 pub fn previous_log_path() -> std::path::PathBuf {
     log_path().with_extension("previous.log")
 }
@@ -407,30 +408,21 @@ fn main() {
         backend::request_open_link(l);
     }
     let log = log_path();
+    // Owner-only. Settings ▸ Privacy ▸ Extended diagnostics data: keep
+    // earlier sessions' logs (Teams persists its logs past the in-memory
+    // buffer); otherwise each start begins a fresh log. Either way it
+    // rotates at the limit while OST runs.
     let file = log
         .parent()
         .and_then(|d| teams_cli::private_fs::create_private_dir(d).ok())
         .and_then(|_| {
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            // Owner-only, like the folder (an older log may have been
-            // made with the umask's mode).
-            let mut open = std::fs::OpenOptions::new();
-            open.create(true).write(true).mode(0o600);
-            // Settings ▸ Privacy ▸ Extended diagnostics data: keep earlier
-            // sessions' logs (Teams persists its logs past the in-memory
-            // buffer); otherwise each start begins a fresh log.
-            let f = if backend::extended_diagnostics() {
-                if std::fs::metadata(&log).is_ok_and(|m| m.len() > EXTENDED_LOG_LIMIT) {
-                    let _ = std::fs::rename(&log, previous_log_path());
-                }
-                open.append(true).open(&log).ok()
-            } else {
-                let _ = std::fs::remove_file(previous_log_path());
-                open.truncate(true).open(&log).ok()
-            };
-            let f = f?;
-            let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
-            Some(f)
+            teams_cli::log_file::RotatingLog::open(
+                log.clone(),
+                previous_log_path(),
+                EXTENDED_LOG_LIMIT,
+                backend::extended_diagnostics(),
+            )
+            .ok()
         });
     {
         use tracing_subscriber::prelude::*;

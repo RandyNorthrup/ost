@@ -42,8 +42,9 @@ const TEAMS_DOMAINS: &[&str] = &[
 ];
 
 /// Exact hosts the Skype token also goes to: the URL preview proxy's
-/// picture host.
-const TEAMS_HOSTS: &[&str] = &["urlp.sfbassets.com"];
+/// picture host, and the Trouter registrar a work account's negotiate
+/// names (checked live 2026-12-03).
+const TEAMS_HOSTS: &[&str] = &["urlp.sfbassets.com", "communications.svc.cloud.microsoft"];
 
 const GRAPH_HOSTS: &[&str] = &["graph.microsoft.com"];
 
@@ -97,6 +98,37 @@ fn under(host: &str, domain: &str) -> bool {
 /// A host under Microsoft's own top-level domain (`.microsoft`).
 fn microsoft_tld(host: &str) -> bool {
     host.rsplit('.').next() == Some("microsoft") && host.contains('.')
+}
+
+/// SharePoint Online's domain: every tenant's sites are on a subdomain.
+const SHAREPOINT_DOMAIN: &str = "sharepoint.com";
+
+/// The `https://{host}` origin of a SharePoint Online address, the one
+/// form a SharePoint token's audience (`{origin}/.default`) and request
+/// may take: the address must parse as `https` with no user name or
+/// password and a DNS host that is a subdomain of `sharepoint.com` on a
+/// label boundary (`contoso.sharepoint.com`, `contoso-my.sharepoint.com`;
+/// not `sharepoint.com` itself, `evilsharepoint.com` or
+/// `contoso.sharepoint.com.evil.example`). The port is dropped (https's
+/// own); the address is checked as a parser reads it, not split on `/`,
+/// so `https://evil.example\@x.sharepoint.com` can't pass as one host and
+/// be sent to another.
+pub fn sharepoint_origin(url: &str) -> Option<String> {
+    let host = https_host(url)?;
+    (host != SHAREPOINT_DOMAIN && under(&host, SHAREPOINT_DOMAIN))
+        .then(|| format!("https://{host}"))
+}
+
+/// [`sharepoint_origin`], as an error naming only the host.
+pub fn ensure_sharepoint(url: &str) -> Result<String> {
+    if let Some(origin) = sharepoint_origin(url) {
+        return Ok(origin);
+    }
+    let host = url::Url::parse(url.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default();
+    bail!("Not a SharePoint address: {host:?}")
 }
 
 /// Whether a request to `url` may carry a token for `audience`.
@@ -412,6 +444,76 @@ mod tests {
             .is_err()
         );
         assert!(service_url("https://evil.example/api", Audience::Teams, &["x"], &[]).is_err());
+    }
+
+    #[test]
+    fn sharepoint_addresses_are_parsed_not_split() {
+        for (u, origin) in [
+            (
+                "https://contoso.sharepoint.com/sites/T/_api/web",
+                "https://contoso.sharepoint.com",
+            ),
+            (
+                "https://contoso-my.sharepoint.com:443/_api/v2.0/drives/b!d/items/X?a=1",
+                "https://contoso-my.sharepoint.com",
+            ),
+            (
+                "HTTPS://Contoso.SharePoint.com",
+                "https://contoso.sharepoint.com",
+            ),
+            (
+                "  https://a.b.sharepoint.com/x  ",
+                "https://a.b.sharepoint.com",
+            ),
+        ] {
+            assert_eq!(sharepoint_origin(u).as_deref(), Some(origin), "{u}");
+            assert_eq!(ensure_sharepoint(u).unwrap(), origin);
+        }
+        for u in [
+            // Plain http, or no scheme.
+            "http://contoso.sharepoint.com/x",
+            "contoso.sharepoint.com/x",
+            "//contoso.sharepoint.com/x",
+            // The bare domain and lookalikes.
+            "https://sharepoint.com/x",
+            "https://evilsharepoint.com/x",
+            "https://contoso.sharepoint.com.evil.example/x",
+            "https://contoso.sharepoint.com./x",
+            "https://contoso.sharepoint.co/x",
+            // The host hidden behind user info, a backslash, a fragment or a query.
+            "https://evil.example@contoso.sharepoint.com/x",
+            "https://contoso.sharepoint.com@evil.example/x",
+            "https://user:pw@contoso.sharepoint.com/x",
+            "https://evil.example\\@contoso.sharepoint.com/x",
+            "https://evil.example\\.sharepoint.com/x",
+            "https://evil.example#.sharepoint.com",
+            "https://evil.example?.sharepoint.com",
+            "https://evil.example/.sharepoint.com",
+            // IP literals and nothing at all.
+            "https://10.0.0.1/x",
+            "",
+        ] {
+            assert_eq!(sharepoint_origin(u), None, "{u}");
+            assert!(ensure_sharepoint(u).is_err(), "{u}");
+        }
+        let e = ensure_sharepoint("https://evil.example/a?access_token=secret").unwrap_err();
+        assert!(!e.to_string().contains("secret"), "{e}");
+    }
+
+    #[test]
+    fn the_work_registrar_gets_the_skype_token() {
+        assert!(allowed(
+            "https://communications.svc.cloud.microsoft/registrar/prod/V2/registrations",
+            Audience::Teams
+        ));
+        assert!(!allowed(
+            "https://x.communications.svc.cloud.microsoft/registrar",
+            Audience::Teams
+        ));
+        assert!(!allowed(
+            "http://communications.svc.cloud.microsoft/registrar",
+            Audience::Teams
+        ));
     }
 
     #[test]

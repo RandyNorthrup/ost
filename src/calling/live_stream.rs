@@ -426,9 +426,7 @@ impl StreamProxy {
         let secret = uuid::Uuid::new_v4().simple().to_string();
         let prefix = format!("http://127.0.0.1:{port}/{secret}");
         let state = std::sync::Arc::new(ProxyState {
-            http: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(20))
-                .build()?,
+            http: upstream_client()?,
             urls: std::sync::Mutex::new(Vec::new()),
             auth,
             served: Default::default(),
@@ -514,11 +512,109 @@ fn extension_of(url: &str) -> &str {
         .unwrap_or("bin")
 }
 
-/// The SharePoint host of an https file address.
+/// The SharePoint host of an https file address (no user info, a
+/// `*.sharepoint.com` host on a label boundary).
 fn site_host(url: &str) -> Option<String> {
-    let u = url::Url::parse(url).ok()?;
-    let host = u.host_str()?.to_ascii_lowercase();
-    (u.scheme() == "https" && host.ends_with(".sharepoint.com")).then_some(host)
+    crate::auth::token_hosts::sharepoint_origin(url)
+        .and_then(|o| o.strip_prefix("https://").map(str::to_string))
+}
+
+/// The most one upstream answer (a playlist, key or media segment) may
+/// weigh; a segment is a few seconds of media, well under it.
+pub const MAX_UPSTREAM_BYTES: usize = 32 * 1024 * 1024;
+
+/// Whether an address is on the public internet: not loopback, private,
+/// link-local, carrier-grade NAT, multicast, documentation or reserved.
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(a) => {
+            let [b0, b1, ..] = a.octets();
+            !(a.is_private()
+                || a.is_loopback()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.is_documentation()
+                || a.is_multicast()
+                || b0 == 0
+                || (b0 == 100 && (64..128).contains(&b1))
+                || (b0 == 192 && b1 == 0 && a.octets()[2] == 0)
+                || (b0 == 198 && (b1 == 18 || b1 == 19))
+                || b0 >= 240)
+        }
+        IpAddr::V6(a) => {
+            if let Some(v4) = a.to_ipv4_mapped() {
+                return public_ip(IpAddr::V4(v4));
+            }
+            let s0 = a.segments()[0];
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (s0 & 0xfe00) == 0xfc00
+                || (s0 & 0xffc0) == 0xfe80
+                || (s0 == 0x2001 && a.segments()[1] == 0x0db8)
+                || (s0 == 0x0064 && a.segments()[1] == 0xff9b))
+        }
+    }
+}
+
+/// Whether the proxy may fetch `url` at all: https with no user info, to a
+/// named host (checked again once resolved, see [`PublicDns`]) or a public
+/// IP address. A playlist names its own variants, segments and keys, so
+/// without this a stream could point OST's loopback proxy at the local
+/// network.
+fn upstream_allowed(url: &url::Url) -> bool {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(d)) => !d.is_empty(),
+        Some(url::Host::Ipv4(a)) => public_ip(a.into()),
+        Some(url::Host::Ipv6(a)) => public_ip(a.into()),
+        None => false,
+    }
+}
+
+/// Name resolution for the proxy's upstream requests that keeps only
+/// public addresses: a host that resolves only to loopback or a private
+/// network is not connected to.
+struct PublicDns;
+
+impl reqwest::dns::Resolve for PublicDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| public_ip(a.ip()))
+                .collect();
+            if addrs.is_empty() {
+                return Err("the stream's host has no public address".into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// The proxy's upstream client: https only, public addresses only (also
+/// after a redirect), and a time limit per request.
+fn upstream_client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .https_only(true)
+        .dns_resolver(std::sync::Arc::new(PublicDns))
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if a.previous().len() >= 10 {
+                a.error("too many redirects")
+            } else if upstream_allowed(a.url()) {
+                a.follow()
+            } else {
+                a.stop()
+            }
+        }))
+        .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
+        .timeout(std::time::Duration::from_secs(20))
+        .build()?)
 }
 
 async fn fetch(
@@ -526,6 +622,10 @@ async fn fetch(
     upstream: &str,
     prefix: &str,
 ) -> anyhow::Result<(String, Vec<u8>)> {
+    anyhow::ensure!(
+        url::Url::parse(upstream).is_ok_and(|u| upstream_allowed(&u)),
+        "Not a public https address"
+    );
     let mut req = state.http.get(upstream);
     match &state.auth {
         ProxyAuth::Key(token) if is_key_request(upstream) && !token.is_empty() => {
@@ -552,7 +652,7 @@ async fn fetch(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let body = r.bytes().await?.to_vec();
+    let body = crate::net::read_capped(r, MAX_UPSTREAM_BYTES).await?;
     let is_playlist = ctype.contains("mpegurl")
         || upstream
             .split('?')
@@ -657,6 +757,72 @@ mod tests {
         assert_eq!(site_host("https://t-my.sharepoint.com/personal/u/_api/v2.1/drives/b/items/i/versions/current/streams/a.m3u8/content").as_deref(), Some("t-my.sharepoint.com"));
         assert_eq!(site_host("http://t-my.sharepoint.com/x"), None);
         assert_eq!(site_host("https://evil.example/x.sharepoint.com"), None);
+    }
+
+    #[test]
+    fn the_proxy_fetches_only_public_https_addresses() {
+        let ok = |u: &str| upstream_allowed(&url::Url::parse(u).unwrap());
+        assert!(ok("https://cdn.example/live/abc/master.m3u8"));
+        assert!(ok("https://52.113.194.132/x.ts"));
+        assert!(ok("https://[2606:4700::1111]/x.ts"));
+        for u in [
+            "http://cdn.example/live/abc/master.m3u8",
+            "ftp://cdn.example/x",
+            "https://user@cdn.example/x",
+            "https://127.0.0.1/x.m3u8",
+            "https://10.1.2.3/x.ts",
+            "https://172.16.0.1/x.ts",
+            "https://192.168.1.1/x.ts",
+            "https://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/x",
+            "https://0.0.0.0/x",
+            "https://[::1]/x",
+            "https://[fd00::1]/x",
+            "https://[fe80::1]/x",
+            "https://[::ffff:127.0.0.1]/x",
+            "https://[::ffff:192.168.0.1]/x",
+        ] {
+            assert!(!ok(u), "{u}");
+        }
+    }
+
+    /// The proxy itself refuses a private or loopback upstream, by address
+    /// or by a name that resolves only to one, and plain http, before
+    /// anything is sent.
+    #[tokio::test]
+    async fn the_proxy_refuses_private_upstreams() {
+        use tokio::io::AsyncReadExt;
+        // A local server that records whether anything reached it.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (hit_tx, mut hit) = tokio::sync::mpsc::unbounded_channel::<()>();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let _ = hit_tx.send(());
+                let mut b = [0u8; 16];
+                let _ = s.read(&mut b).await;
+            }
+        });
+        let state = ProxyState {
+            http: upstream_client().unwrap(),
+            urls: Default::default(),
+            auth: ProxyAuth::Key(String::new()),
+            served: Default::default(),
+        };
+        for u in [
+            format!("https://127.0.0.1:{port}/x.m3u8"),
+            format!("http://127.0.0.1:{port}/x.m3u8"),
+            format!("https://localhost:{port}/x.m3u8"),
+            format!("https://[::1]:{port}/x.m3u8"),
+        ] {
+            let e = fetch(&state, &u, "http://127.0.0.1:1/s").await.unwrap_err();
+            assert!(!e.to_string().is_empty(), "{u}");
+        }
+        assert!(hit.try_recv().is_err(), "a private upstream was contacted");
+        // The resolver drops private answers.
+        use reqwest::dns::Resolve;
+        let r = PublicDns.resolve("localhost".parse().unwrap()).await;
+        assert!(r.is_err());
     }
 
     #[test]

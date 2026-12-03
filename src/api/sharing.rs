@@ -208,10 +208,7 @@ pub(crate) async fn send_text(
     body: &Value,
     headers: &[(&str, &str)],
 ) -> Result<String> {
-    let host = url.split('/').take(3).collect::<Vec<_>>().join("/");
-    if !host.starts_with("https://") {
-        bail!("Not a SharePoint address: {url}");
-    }
+    let host = crate::auth::token_hosts::ensure_sharepoint(url)?;
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
     // OData-verbose unless the caller gives its own Accept / Content-Type
     // (SharePoint's v2.x API takes plain JSON).
@@ -560,7 +557,7 @@ pub async fn stop_sharing(item: &ItemRef) -> Result<()> {
     ))
     .await?;
     let rel = s(&root["d"]["ServerRelativeUrl"]);
-    let host = item.site.split('/').take(3).collect::<Vec<_>>().join("/");
+    let host = crate::auth::token_hosts::ensure_sharepoint(&item.site)?;
     post(
         &item.method("UnshareObject"),
         &json!({ "url": format!("{host}{rel}") }),
@@ -571,7 +568,7 @@ pub async fn stop_sharing(item: &ItemRef) -> Result<()> {
 
 /// DELETE a SharePoint REST resource with a token for the site's host.
 pub(crate) async fn delete(url: &str) -> Result<()> {
-    let host = url.split('/').take(3).collect::<Vec<_>>().join("/");
+    let host = crate::auth::token_hosts::ensure_sharepoint(url)?;
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
     let resp = crate::auth::token_hosts::http_client()
         .delete(url)
@@ -602,7 +599,7 @@ pub(crate) async fn get(url: &str) -> Result<Value> {
 
 /// `get` with extra headers.
 pub(crate) async fn get_with(url: &str, headers: &[(&str, &str)]) -> Result<Value> {
-    let host = url.split('/').take(3).collect::<Vec<_>>().join("/");
+    let host = crate::auth::token_hosts::ensure_sharepoint(url)?;
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
     // OData-verbose unless the caller asks for another Accept (SharePoint's
     // v2.x API answers plain JSON, as OneDrive asks for it).

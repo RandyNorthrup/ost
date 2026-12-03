@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-q12'
 created_date: '2026-12-03T12:15:00Z'
-updated_date: '2026-12-03T12:15:00Z'
+updated_date: '2026-12-03T12:57:00Z'
 labels:
   - security
   - review-fix
@@ -33,3 +33,25 @@ Tokens and server-supplied URLs outside the calling stack: SharePoint addresses 
 - [ ] #7 Trouter uses the shared client; the select loop no longer drops a frame while a reply is sent
 - [ ] #8 Tests cover the URL helper, caps and timeouts against a local server, quoted-header redaction, redaction outside the lock, log rotation and the HLS proxy refusing private IPs
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. token_hosts::sharepoint_origin/ensure_sharepoint (parse, https, no userinfo, label match) at every SharePoint token site; shared https-only client at the remaining token-bearing bare clients (cloud_attach substrate, Trouter), https-only + timeouts on Trouter's no-redirect client; work registrar host in TEAMS_HOSTS.
+2. net::read_capped (streamed byte cap); card/emoticon/app-icon pictures capped + timed, raster-only by magic bytes, data: raster-only, SVG only for catalog icons; url_preview from_message calls thumbnail_allowed; svg::for_qt linear with input/output caps.
+3. live_stream proxy: https only, public IPs only (literal check, resolver filter, redirect policy), byte cap; `.`/`..` names refused in fetch_music/emoticon cache names.
+4. Logging: header regex quoted/unquoted alternatives + Authentication header; PARAMS compound names; ScrubWriter redacts before taking the writer (lock); RotatingLog rotates at the cap in-session; feedback reads the log tail; support bundle masked (copy_masked) off the GUI thread; biometric token Debug redacted, endpoint host checked.
+5. knowledge_agent sp_text streamed cap.
+6. Trouter recv cancel-safe (ready frame + outbox).
+7. Tests for each; build/test on linuxlt; PR.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Re-checked on main (590d927e): most bare clients were already replaced by #165 (sharing, event_highlights, recaps, zip_download, drive use token_hosts clients). Left: cloud_attach substrate POST, Trouter's two session clients (now http_client), Trouter's no-redirect session-id client (now https-only with timeouts). backend.rs strings fetch (no token, its own runtime) and emoticons' anonymous client (no token) stay.
+- M-07.1 already done by #176 (session id no longer logged, WS URL logs host only). M-07.2 (meeting_media keystroke logging) is calling code: not touched (calling batch).
+- M-08.3: drive check_id done by #181; remaining `.`/`..` names: fetch_music track name and emoticon cache names now refuse dot-only names; custom emoji ids refuse empty. video_effects::local_path (background catalog file names from Microsoft's manifest) not touched (outside this batch).
+- UrlPreviewCard.qml's regex left as is (QML plain-text batch owns that file); the Rust side now clears thumbnails thumbnail_allowed refuses, so the QML regex no longer matters.
+- SharePoint helper accepts only *.sharepoint.com (as the rest of OST already assumes); sovereign clouds (sharepoint.us/.de/.cn) were never supported.
+<!-- SECTION:NOTES:END -->

@@ -1090,16 +1090,13 @@ pub async fn transcript(client: &TeamsClient, drive_id: &str, item_id: &str) -> 
         .get("webUrl")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let host = url::Url::parse(web)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .context("The recording's site")?;
-    anyhow::ensure!(host.ends_with(".sharepoint.com"), "The recording's site");
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let origin =
+        crate::auth::token_hosts::sharepoint_origin(web).context("The recording's site")?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let http = crate::auth::token_hosts::http_client();
     let list: Value = http
         .get(format!(
-            "https://{host}/_api/v2.1/drives/{drive_id}/items/{item_id}/media/transcripts"
+            "{origin}/_api/v2.1/drives/{drive_id}/items/{item_id}/media/transcripts"
         ))
         .bearer_auth(&token)
         .send()
@@ -1111,7 +1108,7 @@ pub async fn transcript(client: &TeamsClient, drive_id: &str, item_id: &str) -> 
         return Ok(Vec::new());
     };
     let content: Value = http
-        .get(format!("https://{host}/_api/v2.1/drives/{drive_id}/items/{item_id}/media/transcripts/{}/streamContent?format=json", enc(id)))
+        .get(format!("{origin}/_api/v2.1/drives/{drive_id}/items/{item_id}/media/transcripts/{}/streamContent?format=json", enc(id)))
         .bearer_auth(&token)
         .send()
         .await?
@@ -1173,10 +1170,7 @@ pub async fn file_info(client: &TeamsClient, drive_id: &str, item_id: &str) -> R
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let host = url::Url::parse(&web)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_default();
+    let origin = crate::auth::token_hosts::sharepoint_origin(&web);
     let path = url::Url::parse(&web)
         .ok()
         .map(|u| crate::text::percent_decode(u.path()))
@@ -1184,11 +1178,10 @@ pub async fn file_info(client: &TeamsClient, drive_id: &str, item_id: &str) -> R
     // The file's expiration and your rights, as ODSP's v2.1 item gives them.
     let mut expiration = String::new();
     let mut can_edit = false;
-    if host.ends_with(".sharepoint.com") {
-        let token =
-            crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    if let Some(origin) = &origin {
+        let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
         let v: Value = crate::auth::token_hosts::http_client()
-            .get(format!("https://{host}/_api/v2.1/drives/{drive_id}/items/{item_id}?$select=id,expiration,permissions&$expand=permissions"))
+            .get(format!("{origin}/_api/v2.1/drives/{drive_id}/items/{item_id}?$select=id,expiration,permissions&$expand=permissions"))
             .bearer_auth(token)
             .send()
             .await?
@@ -1240,12 +1233,9 @@ pub fn remaining_days(expiration: &str, now: jiff::Timestamp) -> i64 {
 /// `POST {site}/_api/web/GetFileByServerRelativePath(DecodedUrl=@url)/
 /// SetExpirationDate?@url='{path}'` with `{"expirationDate": ISO|null}`.
 pub async fn set_expiration(site: &str, path: &str, date: Option<&str>) -> Result<()> {
-    let host = url::Url::parse(site)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .context("The recording's site")?;
-    anyhow::ensure!(host.ends_with(".sharepoint.com"), "The recording's site");
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let origin =
+        crate::auth::token_hosts::sharepoint_origin(site).context("The recording's site")?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let quoted = path.replace('\'', "''");
     let url = format!(
         "{}/_api/web/GetFileByServerRelativePath(DecodedUrl=@url)/SetExpirationDate?@url='{}'",
