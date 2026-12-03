@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::client::TeamsClient;
-use super::files::{MAX_FILE_BYTES, save_unique_stream, seg, upload_in_session};
+use super::files::{MAX_FILE_BYTES, save_unique_stream, seg, upload_file_in_session};
 
 /// One file or folder.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -322,29 +322,57 @@ pub async fn children(
 /// Document libraries: each of your teams' SharePoint library (its
 /// group drive, which holds the channels' files).
 pub async fn libraries(client: &TeamsClient) -> Result<Vec<Library>> {
-    let mut out = Vec::new();
-    for team in super::list_teams_data(client).await?.into_iter().take(50) {
-        // Team (group) ids are GUIDs.
-        if team.id.is_empty() || !team.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-            continue;
-        }
-        let Ok(r) = client
-            .graph_get(&format!("/groups/{}/drive?$select=id,name,webUrl", team.id))
-            .await
-        else {
-            continue;
-        };
-        let d: serde_json::Value = r.json().await.unwrap_or_default();
-        if let (Some(id), Some(name)) = (d["id"].as_str(), d["name"].as_str()) {
-            out.push(Library {
-                drive_id: id.to_string(),
-                name: name.to_string(),
+    // Kept five minutes by account: Libraries, the pickers' More places and
+    // Quick access all list them (TASK-0470).
+    type KeptLibraries = Option<(String, std::time::Instant, Vec<Library>)>;
+    static KEPT: std::sync::Mutex<KeptLibraries> = std::sync::Mutex::new(None);
+    const FOR: std::time::Duration = std::time::Duration::from_secs(300);
+    let account = client.user_principal_name().unwrap_or_default();
+    if let Some((who, at, libs)) = KEPT.lock().unwrap().as_ref()
+        && *who == account
+        && at.elapsed() < FOR
+    {
+        return Ok(libs.clone());
+    }
+    let libs = fetch_libraries(client).await?;
+    *KEPT.lock().unwrap() = Some((account, std::time::Instant::now(), libs.clone()));
+    Ok(libs)
+}
+
+async fn fetch_libraries(client: &TeamsClient) -> Result<Vec<Library>> {
+    // Team (group) ids are GUIDs.
+    let teams: Vec<_> = super::list_teams_data(client)
+        .await?
+        .into_iter()
+        .filter(|t| !t.id.is_empty() && t.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        .take(50)
+        .collect();
+    // Each team's drive, 20 to a Graph $batch (TASK-0470: they were one
+    // GET each, one after another).
+    let paths: Vec<String> = teams
+        .iter()
+        .map(|t| format!("/groups/{}/drive?$select=id,name,webUrl", t.id))
+        .collect();
+    let drives = super::drive_speed::graph_gets(client, &paths).await;
+    Ok(libraries_from(&teams, &drives))
+}
+
+/// The libraries for these teams from their drives (None where Graph had
+/// none), in the teams' order.
+fn libraries_from(teams: &[super::TeamInfo], drives: &[Option<serde_json::Value>]) -> Vec<Library> {
+    teams
+        .iter()
+        .zip(drives)
+        .filter_map(|(team, d)| {
+            let d = d.as_ref()?;
+            Some(Library {
+                drive_id: d["id"].as_str()?.to_string(),
+                name: d["name"].as_str()?.to_string(),
                 site: team.name.clone(),
                 web_url: d["webUrl"].as_str().unwrap_or_default().to_string(),
-            });
-        }
-    }
-    Ok(out)
+            })
+        })
+        .collect()
 }
 
 /// Favorites: the files and folders you favorited, as Teams' OneDrive app
@@ -367,17 +395,68 @@ pub async fn favorites(client: &TeamsClient) -> Result<Vec<DriveItem>> {
         .collect();
     let mut items = recent_files::graph_items(client, &files).await;
     // (One the batch couldn't place: by its address, so its row's actions
-    // and opening get Graph's ids.)
-    for (r, g) in files.iter().zip(items.iter_mut()) {
-        if g.is_none() && !r.web_url.is_empty() {
-            *g = item_by_url(client, &r.web_url).await.ok();
-        }
+    // and opening get Graph's ids; a few at once.)
+    let missing: Vec<usize> = (0..files.len())
+        .filter(|&i| items[i].is_none() && !files[i].web_url.is_empty())
+        .collect();
+    let found = super::drive_speed::ordered(missing.clone(), super::drive_speed::IN_FLIGHT, |i| {
+        let url = files[i].web_url.clone();
+        async move { item_by_url(client, &url).await.ok() }
+    })
+    .await;
+    for (i, g) in missing.into_iter().zip(found) {
+        items[i] = g;
     }
-    Ok(files
+    let list: Vec<DriveItem> = files
         .iter()
         .zip(items)
         .map(|(r, g)| recent_files::drive_item(r, g))
-        .collect())
+        .collect();
+    // (The marks every folder shows, fresh from here.)
+    *FAVORITE_IDS.lock().unwrap() = Some((
+        client.user_principal_name().unwrap_or_default(),
+        std::time::Instant::now(),
+        favorite_ids_of(&list),
+    ));
+    Ok(list)
+}
+
+/// Which items are favorites (Graph's ids and SharePoint's unique ids,
+/// lower-cased), as every OneDrive folder marks them: kept a minute,
+/// and dropped when OST changes a favorite (TASK-0470: each folder opened
+/// fetched the whole favorites list again).
+pub async fn favorite_ids(client: &TeamsClient) -> Result<Vec<String>> {
+    let account = client.user_principal_name().unwrap_or_default();
+    {
+        let kept = FAVORITE_IDS.lock().unwrap();
+        if let Some((who, at, ids)) = kept.as_ref()
+            && *who == account
+            && at.elapsed() < FAVORITE_IDS_FOR
+        {
+            return Ok(ids.clone());
+        }
+    }
+    let ids = favorite_ids_of(&favorites(client).await?);
+    *FAVORITE_IDS.lock().unwrap() = Some((account, std::time::Instant::now(), ids.clone()));
+    Ok(ids)
+}
+
+type KeptIds = Option<(String, std::time::Instant, Vec<String>)>;
+static FAVORITE_IDS: std::sync::Mutex<KeptIds> = std::sync::Mutex::new(None);
+const FAVORITE_IDS_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn forget_favorite_ids() {
+    *FAVORITE_IDS.lock().unwrap() = None;
+}
+
+/// The ids that mark these favorites (by Graph id and by SharePoint id:
+/// a favorite Graph couldn't find keeps its SharePoint one).
+pub fn favorite_ids_of(favorites: &[DriveItem]) -> Vec<String> {
+    favorites
+        .iter()
+        .flat_map(|f| [f.id.clone(), f.sp_item.to_ascii_lowercase()])
+        .filter(|id| !id.is_empty())
+        .collect()
 }
 
 /// The favorites body for a favorite's entry found by its SharePoint
@@ -459,12 +538,14 @@ pub async fn set_favorite(
         ("accept", "application/json"),
         ("content-type", "application/json"),
     ];
-    super::sharing::post_with(
+    let posted = super::sharing::post_with(
         &format!("{host}/_api/v2.1/favorites/followedListItems/oneDrive.{action}"),
         &body,
         &json,
     )
-    .await?;
+    .await;
+    forget_favorite_ids();
+    posted?;
     Ok(())
 }
 
@@ -518,12 +599,14 @@ pub async fn set_favorite_by_url(
         ("accept", "application/json"),
         ("content-type", "application/json"),
     ];
-    super::sharing::post_with(
+    let posted = super::sharing::post_with(
         &format!("{host}/_api/v2.1/favorites/followedListItems/oneDrive.{action}"),
         &body,
         &json,
     )
-    .await?;
+    .await;
+    forget_favorite_ids();
+    posted?;
     Ok(())
 }
 
@@ -856,6 +939,30 @@ pub async fn channel_folder(
     if !ok {
         bail!("Not a channel");
     }
+    // A channel's folder stays where it is: kept for the session after the
+    // first look (TASK-0470: two Graph calls, the first often slow, each
+    // time the Files tab opened).
+    static KEPT: std::sync::Mutex<Vec<((String, String), DriveItem)>> =
+        std::sync::Mutex::new(Vec::new());
+    let place = (team_id.to_ascii_lowercase(), channel_id.to_string());
+    if let Some((_, f)) = KEPT.lock().unwrap().iter().find(|(p, _)| *p == place) {
+        return Ok(f.clone());
+    }
+    let folder = fetch_channel_folder(client, team_id, channel_id).await?;
+    let mut kept = KEPT.lock().unwrap();
+    kept.retain(|(p, _)| *p != place);
+    if kept.len() >= 64 {
+        kept.remove(0);
+    }
+    kept.push((place, folder.clone()));
+    Ok(folder)
+}
+
+async fn fetch_channel_folder(
+    client: &TeamsClient,
+    team_id: &str,
+    channel_id: &str,
+) -> Result<DriveItem> {
     let channel = channel_id.replace(':', "%3A").replace('@', "%40");
     let path = format!("/teams/{team_id}/channels/{channel}/filesFolder");
     // The first look at a channel's folder can make SharePoint create it,
@@ -928,7 +1035,6 @@ pub async fn upload(
     if meta.len() > MAX_FILE_BYTES {
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
-    let bytes = tokio::fs::read(path).await?;
     let parent = if folder_id.is_empty() && drive_id.is_empty() {
         "/me/drive/root".to_string()
     } else if folder_id.is_empty() {
@@ -937,11 +1043,11 @@ pub async fn upload(
         item_path(drive_id, folder_id)?
     };
     let target = format!("{parent}:/{}:", seg(&name));
-    let v: serde_json::Value = if bytes.len() <= 4 * 1024 * 1024 {
+    let v: serde_json::Value = if meta.len() <= 4 * 1024 * 1024 {
         client
             .graph_put_bytes(
                 &format!("{target}/content?@microsoft.graph.conflictBehavior=rename"),
-                bytes,
+                tokio::fs::read(path).await?,
                 "application/octet-stream",
             )
             .await?
@@ -949,7 +1055,9 @@ pub async fn upload(
             .await
             .context("Upload reply")?
     } else {
-        upload_in_session(client, &target, bytes).await?
+        // A large file goes up a chunk at a time, read from disk as it
+        // goes (TASK-0470).
+        upload_file_in_session(client, &target, path).await?
     };
     parse_item(&v).context("Upload reply had no item")
 }
@@ -1570,6 +1678,32 @@ pub async fn local_copy(client: &TeamsClient, item: &DriveItem) -> Result<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn libraries_come_from_one_batch_in_the_teams_order() {
+        let team = |id: &str, name: &str| super::super::TeamInfo {
+            id: id.into(),
+            name: name.into(),
+            channels: Vec::new(),
+            expanded: false,
+        };
+        let teams = [team("a", "Alpha"), team("b", "Beta"), team("c", "Gamma")];
+        // Graph's $batch answered Beta's drive with an error (None).
+        let drives = [
+            Some(serde_json::json!({ "id": "d-a", "name": "Documents", "webUrl": "https://x/a" })),
+            None,
+            Some(serde_json::json!({ "id": "d-c", "name": "Documents" })),
+        ];
+        let libs = libraries_from(&teams, &drives);
+        assert_eq!(
+            libs.iter()
+                .map(|l| (l.drive_id.as_str(), l.site.as_str()))
+                .collect::<Vec<_>>(),
+            [("d-a", "Alpha"), ("d-c", "Gamma")]
+        );
+        assert_eq!(libs[0].web_url, "https://x/a");
+        assert_eq!(libs[1].web_url, "");
+    }
 
     #[test]
     fn copilot_source_is_onedrives() {

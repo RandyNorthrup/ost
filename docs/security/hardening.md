@@ -215,8 +215,8 @@ user's `~/.config/environment.d/` and any wrapper scripts.
 | `OST_NO_KEYRING` | Tokens go to a plain 0600 file | Don't set |
 | `OST_SCREENCAST_RESTORE` | Test builds only (release builds ignore it): names a file with a screen-share restore token, so later shares skip the picker (`src/calling/screencast.rs`) | Don't set |
 | `OST_ROOM`, `OST_ROOM_AUTO_ACCEPT`, `OST_ROOM_VIDEO` | Room mode and its auto-accept | Room machines only |
-| `QTWEBENGINE_REMOTE_DEBUGGING` | Qt opens a DevTools port onto OST's signed-in web profile; other local users can reach it on 127.0.0.1 | Don't set |
-| `QTWEBENGINE_CHROMIUM_FLAGS` | Passed to Chromium; OST only adds to it (`desktop/src/main.rs:356-370`), so it can turn the sandbox off (`--no-sandbox`) | Don't set |
+| `QTWEBENGINE_REMOTE_DEBUGGING` | Ignored by release builds (a warning in the log). Test-harness builds open a DevTools port onto OST's signed-in web profile, which other local users can reach on 127.0.0.1 | Don't set |
+| `QTWEBENGINE_CHROMIUM_FLAGS` | Release builds keep only the GPU workarounds `--disable-gpu`, `--disable-gpu-compositing`, `--disable-gpu-rasterization`, `--enable-gpu-rasterization` and `--ignore-gpu-blocklist`, and log the rest as ignored (`desktop/src/main.rs` `webengine_env`). Test-harness builds pass everything to Chromium | Only those GPU workarounds, when a driver needs them |
 | `RUST_LOG` | stderr verbosity | Don't set |
 | `OST_PROFILE` | Selects a second account's profile | As needed |
 | `OST_MIC_DEVICE`, `OST_SPEAKER_DEVICE`, `OST_CAMERA_DEVICE` | Device selection | As needed |

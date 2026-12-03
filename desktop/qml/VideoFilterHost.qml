@@ -1,5 +1,6 @@
 import QtQuick
 import QtWebEngine
+import "pinned_nav.mjs" as PinnedNav
 
 // Teams' Filters (Frames, Styles) are Teams' Custom Filters video app: a
 // web page (its videoAppContentUrl) that Teams hosts out of sight and feeds
@@ -26,20 +27,38 @@ Item {
     // (TASK-0484).
     property bool hostAdded: false
     readonly property var web: viewLoader.item
+    /// The app's origin ("" when appUrl isn't https): the only one the view
+    /// shows and the only one given the TeamsJS host and frame socket.
+    readonly property string appOrigin: PinnedNav.originOf(appUrl)
+    /// The origin the TeamsJS host and frame socket are in for (put in
+    /// again when the app's origin changes).
+    property string hostOrigin: ""
     onRunningChanged: {
         ready = false
         backend.setVideoFilterActive(false)
         if (running && !hostAdded) hostAdded = true
-        else if (web) web.url = running ? appUrl : "about:blank"
+        else if (web) {
+            if (running) setHostScript(web)
+            web.url = running && appOrigin ? appUrl : "about:blank"
+        }
     }
-    function addHost(web) {
+    // The TeamsJS host and frame socket, for documents of the app's origin
+    // only.
+    function setHostScript(web) {
+        if (hostOrigin === appOrigin) return
+        for (const old of web.userScripts.find("ost-teamsjs-host")) web.userScripts.remove(old)
+        hostOrigin = appOrigin
         const script = WebEngine.script()
         script.name = "ost-teamsjs-host"
-        script.sourceCode = "window.ostSocket = " + JSON.stringify(backend.videoFilterSocket()) + ";\n" + host.shim
+        script.sourceCode = "if (location.origin === " + JSON.stringify(appOrigin) + ") {\nwindow.ostSocket = "
+            + JSON.stringify(backend.videoFilterSocket()) + ";\n" + host.shim + "\n}"
         script.injectionPoint = WebEngineScript.DocumentCreation
         script.worldId = WebEngineScript.MainWorld
         script.runsOnSubFrames = false
         web.userScripts.insert(script)
+    }
+    function addHost(web) {
+        setHostScript(web)
         // Its frames come from OST: it never needs a camera device
         // (src/media_gate.js; this view isn't in OST's web profile).
         const gate = WebEngine.script()
@@ -49,7 +68,7 @@ Item {
         gate.worldId = WebEngineScript.MainWorld
         gate.runsOnSubFrames = true
         web.userScripts.insert(gate)
-        web.url = running ? appUrl : "about:blank"
+        web.url = running && appOrigin ? appUrl : "about:blank"
     }
     /// Test hook: log what the next `n` frames look like after the app.
     function probe(n) { if (web) web.runJavaScript("window.ostProbe = " + n) }
@@ -142,6 +161,15 @@ Item {
         sourceComponent: WebEngineView {
             settings.webGLEnabled: true
             settings.localContentCanAccessRemoteUrls: false
+            // The app's own pages only; nothing it asks for is granted (its
+            // frames come from OST, not a camera).
+            onNavigationRequested: req => {
+                if (PinnedNav.navigation(req.url.toString(), req.isMainFrame, host.appOrigin) === "reject") {
+                    if (req.isMainFrame) console.warn("filter app: refused a page off", host.appOrigin)
+                    req.reject()
+                }
+            }
+            onPermissionRequested: p => p.deny()
             onJavaScriptConsoleMessage: (level, message, line, source) => {
                 if (message.startsWith("OSTVFX") || level === WebEngineView.ErrorMessageLevel) console.warn("filter app:", message)
             }

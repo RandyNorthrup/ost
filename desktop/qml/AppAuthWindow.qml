@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtWebEngine
+import "app_auth_domain.mjs" as AuthDomain
 
 // An app's sign-in window for a link card (Teams' app-based link "Sign in",
 // module 961755, opened by 24575 for 707715). Teams' own page opens it with
@@ -49,11 +50,13 @@ Window {
     flags: Qt.Window
     onClosing: finish(false, "CancelledByUser")
 
-    // Teams' F6: https on one of the domains, `*` for one label, without
-    // case; Teams' local.teams.office.com always passes.
-    readonly property string domainCheck: "const okDomain = (u, list) => { const esc = s => s.replace(/[.+?^${}()|[\\]\\\\]/g, '\\\\$&');"
-        + " return list.concat(['local.teams.office.com']).some(d => { d = String(d || '').trim().replace(/^https:\\/\\//i, '').replace(/\\/$/, ''); if (!d) return false;"
-        + " const w = d.split('*').map(esc).join('[^/^.]+'); return new RegExp('^https://' + w + '((/|\\\\?).*)?$', 'i').test(u) }) };"
+    // Teams' F6 (app_auth_domain.mjs): https on one of the domains, matched
+    // label by label on the parsed address.
+    readonly property string domainCheck: AuthDomain.OK_DOMAIN_SOURCE
+
+    // The host page's address: only its console messages count, and the
+    // view stays on it (the sign-in page, its opener, can't send it on).
+    readonly property string hostUrl: "https://teams.microsoft.com/v2/"
 
     // The opener: Teams' side of the window, as 961755 runs it.
     readonly property string hostPage: "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body><script>(() => {"
@@ -69,7 +72,7 @@ Window {
         + " let origin = '', initialized = false;"
         + " window.addEventListener('message', ev => {"
         + "  if (!auth || ev.source !== auth) return;"
-        + "  if (!origin) { if (!okDomain(ev.origin, domains)) return; origin = ev.origin } else if (ev.origin !== origin) return;"
+        + "  if (!origin) { if (!okDomain(ev.origin, domains, true)) return; origin = ev.origin } else if (ev.origin !== origin) return;"
         + "  const d = ev.data || {}; if (typeof d !== 'object') return;"
         + "  const reply = args => { if (d.id !== undefined) auth.postMessage({ id: d.id, args: args, origin: origin }, origin) };"
         + "  switch (d.func) {"
@@ -85,9 +88,20 @@ Window {
     WebEngineView {
         id: host
         width: 1; height: 1; visible: false
+        /// The host page has loaded: nothing else loads in this view.
+        property bool hostLoaded: false
         onNewWindowRequested: request => request.openIn(view)
+        onNavigationRequested: req => {
+            const u = req.url.toString()
+            if (hostLoaded || (u !== win.hostUrl && u.indexOf("data:") !== 0)) req.reject()
+        }
+        onLoadingChanged: req => { if (req.status === WebEngineView.LoadSucceededStatus) hostLoaded = true }
+        onPermissionRequested: p => p.deny()
+        // Only the host page's own answer counts, not one from a page the
+        // sign-in window sent the view to.
         onJavaScriptConsoleMessage: (level, message, line, source) => {
             if (message.indexOf("OSTAUTH ") !== 0) return
+            if (source !== win.hostUrl) { console.warn("APPAUTH: ignored an answer from", String(source).split(/[?#]/)[0].slice(0, 120)); return }
             let o = null
             try { o = JSON.parse(message.slice(8)) } catch (e) { return }
             win.finish(!!o.ok, String(o.result || ""))
@@ -101,7 +115,8 @@ Window {
         // The page closing itself (window.close) ends the sign-in as Teams'
         // closed-window check does.
         onWindowCloseRequested: win.finish(false, "CancelledByUser")
+        onPermissionRequested: p => p.deny()
         Component.onCompleted: profile = webAppsProfile.instance()
     }
-    Component.onCompleted: if (url.indexOf("https://") === 0) host.loadHtml(hostPage, "https://teams.microsoft.com/v2/")
+    Component.onCompleted: if (url.indexOf("https://") === 0) host.loadHtml(hostPage, hostUrl)
 }

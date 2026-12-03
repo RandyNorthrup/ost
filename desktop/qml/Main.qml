@@ -5,6 +5,7 @@ import QtWebEngine
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
+import "sign_in_nav.mjs" as SignInNav
 
 Window {
     id: window
@@ -53,7 +54,10 @@ Window {
     WebEngineProfilePrototype {
         id: webAppsProfile
         storageName: backend.webStorageName()
-        persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
+        // As a browser keeps them: persistent cookies on disk (Microsoft's
+        // "Stay signed in" session, which the silent renewal uses), session
+        // cookies only for this run.
+        persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
         // Every page and frame: no camera device is touched until the page
         // holds the camera or microphone (src/media_gate.js). Added while
@@ -2573,6 +2577,14 @@ Window {
         }
     }
 
+    // --drive-perf-test (TASK-0470): OneDrive and SharePoint timings, DPERF
+    // lines.
+    Loader {
+        active: backend.testHarness() && Qt.application.arguments.indexOf("--drive-perf-test") >= 0
+        source: "DrivePerfTest.qml"
+        onLoaded: { item.oneDrive = oneDrive; item.rail = rail; item.conversation = conversation; item.win = window }
+    }
+
     // --hold-test: in a call, hold and resume, send dial-pad tones, and
     // capture when the other side holds; stays until they hang up.
     Connections {
@@ -3829,10 +3841,13 @@ Window {
             property bool ready: false
             Component.onCompleted: { profile = webAppsProfile.instance(); ready = true }
             url: ready && backend.renewPage ? backend.renewPage : "about:blank"
+            // As SignIn.qml: only the page itself answers the renewal; a
+            // frame going to the return address is refused (sign_in_nav.mjs).
             onNavigationRequested: req => {
-                const u = req.url.toString()
-                if (backend.signInNavigated(u, true)) req.reject()
-                else if (u.indexOf("https://") !== 0 && u !== "about:blank") req.reject()
+                if (SignInNav.navigation(req.url.toString(), req.isMainFrame,
+                                         u => backend.signInReturnAddress(u),
+                                         u => backend.signInNavigated(u, true)) === "reject")
+                    req.reject()
             }
             onPermissionRequested: p => p.deny()
         }

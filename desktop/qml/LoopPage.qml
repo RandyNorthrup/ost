@@ -188,8 +188,9 @@ Item {
         id: web
         anchors.fill: parent
         settings.javascriptCanOpenWindows: true
-        settings.javascriptCanAccessClipboard: true
-        settings.javascriptCanPaste: true
+        // No view-wide clipboard settings (with both on, Qt grants every
+        // frame the clipboard without asking): Loop's own pages get it
+        // through onPermissionRequested below.
         settings.localContentCanAccessRemoteUrls: false
         settings.localContentCanAccessFileUrls: false
         webChannel: channel
@@ -216,9 +217,12 @@ Item {
             const u = req.requestedUrl.toString()
             if (u.indexOf("https://") === 0) backend.openExternal(u)
         }
-        // The clipboard for Loop's own pages (Microsoft's hosts) only.
+        // The clipboard for Loop's own sites and the host page only
+        // (token_hosts.rs's loop_clipboard_allowed).
         onPermissionRequested: p => {
-            if (p.permissionType === WebEnginePermission.PermissionType.ClipboardReadWrite && backend.loopClipboardAllowed(p.origin.toString())) p.grant()
+            const ok = p.permissionType === WebEnginePermission.PermissionType.ClipboardReadWrite && backend.loopClipboardAllowed(p.origin.toString())
+            console.info("LOOPHOST", root.kind, "permission", p.permissionType, p.origin.toString().slice(0, 80), ok ? "granted" : "denied")
+            if (ok) p.grant()
             else p.deny()
         }
     }

@@ -39,6 +39,7 @@ pub mod disk_cache;
 pub mod downloads;
 pub mod drafts;
 pub mod drive;
+pub mod drive_speed;
 pub mod ecs;
 pub mod editor;
 pub mod emoticons;

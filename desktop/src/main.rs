@@ -276,6 +276,55 @@ fn release_argument_error(args: &[String]) -> Option<String> {
     None
 }
 
+/// Chromium switches a release build still takes from
+/// `QTWEBENGINE_CHROMIUM_FLAGS`: the graphics workarounds for a GPU or
+/// driver that misdraws. Nothing that opens the web profile to another
+/// program (`--remote-debugging-*`), points it elsewhere or turns off its
+/// protections.
+const RELEASE_CHROMIUM_FLAGS: &[&str] = &[
+    "--disable-gpu",
+    "--disable-gpu-compositing",
+    "--disable-gpu-rasterization",
+    "--enable-gpu-rasterization",
+    "--ignore-gpu-blocklist",
+];
+
+/// Qt WebEngine's environment as this build takes it.
+#[derive(Debug, PartialEq)]
+struct WebEngineEnv {
+    /// `QTWEBENGINE_REMOTE_DEBUGGING` (kept only by test-harness builds).
+    remote_debugging: Option<String>,
+    /// The Chromium flags kept.
+    chromium_flags: String,
+    /// The flags left out.
+    dropped: Vec<String>,
+}
+
+/// `QTWEBENGINE_REMOTE_DEBUGGING` and `QTWEBENGINE_CHROMIUM_FLAGS` as a
+/// build takes them: all of both with the test harness; otherwise no
+/// debugging port and only [`RELEASE_CHROMIUM_FLAGS`].
+fn webengine_env(
+    harness: bool,
+    remote_debugging: Option<&str>,
+    chromium_flags: &str,
+) -> WebEngineEnv {
+    if harness {
+        return WebEngineEnv {
+            remote_debugging: remote_debugging.map(str::to_string),
+            chromium_flags: chromium_flags.trim().to_string(),
+            dropped: vec![],
+        };
+    }
+    let (kept, dropped): (Vec<&str>, Vec<&str>) = chromium_flags
+        .split_whitespace()
+        .partition(|f| RELEASE_CHROMIUM_FLAGS.contains(f));
+    WebEngineEnv {
+        remote_debugging: None,
+        chromium_flags: kept.join(" "),
+        dropped: dropped.into_iter().map(str::to_string).collect(),
+    }
+}
+
 /// `--version` / `--help`: print and exit before anything starts.
 fn print_and_exit_for(arg: Option<&str>) -> bool {
     match arg {
@@ -376,25 +425,58 @@ fn main() {
     // Qt and the Tokio runtime start.
     unsafe { std::env::set_var("QML_XHR_ALLOW_FILE_READ", "1") };
 
-    // Teams' video filter app runs in a view nobody looks at (and keeps
-    // running while OST's main window is hidden): Chromium must not slow
-    // its timers or rendering then. The flags are process-wide, so only
-    // when a filter is in use (review H-2): every other web view keeps
-    // Chromium's background throttling. A filter first chosen in this
-    // session gets them from the next start.
-    if video_filter_in_use(&backend::load_settings()) {
-        let mut flags = std::env::var("QTWEBENGINE_CHROMIUM_FLAGS").unwrap_or_default();
-        for f in [
-            "--disable-background-timer-throttling",
-            "--disable-renderer-backgrounding",
-            "--disable-backgrounding-occluded-windows",
-        ] {
-            if !flags.contains(f) {
-                flags = format!("{flags} {f}").trim().to_string();
+    // Release builds: no debugging port or Chromium switches onto the
+    // signed-in web profile from the environment (test-harness builds keep
+    // them: the test tooling drives OST's pages through
+    // QTWEBENGINE_REMOTE_DEBUGGING). Logged once the log is open.
+    let mut ignored_env = Vec::new();
+    {
+        let env = webengine_env(
+            cfg!(feature = "test-harness"),
+            std::env::var("QTWEBENGINE_REMOTE_DEBUGGING")
+                .ok()
+                .as_deref(),
+            &std::env::var("QTWEBENGINE_CHROMIUM_FLAGS").unwrap_or_default(),
+        );
+        if env.remote_debugging.is_none()
+            && std::env::var_os("QTWEBENGINE_REMOTE_DEBUGGING").is_some()
+        {
+            ignored_env.push("QTWEBENGINE_REMOTE_DEBUGGING".to_string());
+            // SAFETY: as above, while main is the only thread.
+            unsafe { std::env::remove_var("QTWEBENGINE_REMOTE_DEBUGGING") };
+        }
+        if !env.dropped.is_empty() {
+            ignored_env.push(format!(
+                "QTWEBENGINE_CHROMIUM_FLAGS {}",
+                env.dropped.join(" ")
+            ));
+        }
+        let mut flags = env.chromium_flags;
+        // Teams' video filter app runs in a view nobody looks at (and keeps
+        // running while OST's main window is hidden): Chromium must not
+        // slow its timers or rendering then. The flags are process-wide,
+        // so only when a filter is in use (review H-2): every other web
+        // view keeps Chromium's background throttling. A filter first
+        // chosen in this session gets them from the next start.
+        if video_filter_in_use(&backend::load_settings()) {
+            for f in [
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                "--disable-backgrounding-occluded-windows",
+            ] {
+                if !flags.contains(f) {
+                    flags = format!("{flags} {f}").trim().to_string();
+                }
             }
         }
         // SAFETY: as above, while main is the only thread.
-        unsafe { std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags) };
+        unsafe {
+            if flags.is_empty() {
+                std::env::remove_var("QTWEBENGINE_CHROMIUM_FLAGS");
+            } else {
+                std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+            }
+        }
     }
     let link = link_argument(&args).map(str::to_string);
     let single = single_instance(&args);
@@ -446,6 +528,9 @@ fn main() {
             .with(stderr)
             .with(to_file)
             .init();
+    }
+    for what in ignored_env {
+        tracing::warn!("ignored {what} (test-harness builds only)");
     }
 
     // Qt's and QML's messages lose credentials as OST's logs do.
@@ -647,6 +732,55 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn release_builds_drop_the_debugging_port_and_chromium_switches() {
+        let env = webengine_env(
+            false,
+            Some("9222"),
+            " --remote-debugging-port=9333 --disable-gpu --remote-allow-origins=* \
+              --disable-web-security --user-data-dir=/tmp/x --ignore-gpu-blocklist ",
+        );
+        assert_eq!(env.remote_debugging, None);
+        assert_eq!(env.chromium_flags, "--disable-gpu --ignore-gpu-blocklist");
+        assert_eq!(
+            env.dropped,
+            [
+                "--remote-debugging-port=9333",
+                "--remote-allow-origins=*",
+                "--disable-web-security",
+                "--user-data-dir=/tmp/x"
+            ]
+        );
+        // A safe switch with a value isn't the switch itself.
+        assert_eq!(
+            webengine_env(false, None, "--disable-gpu=0 --remote-debugging-pipe").dropped,
+            ["--disable-gpu=0", "--remote-debugging-pipe"]
+        );
+        assert_eq!(
+            webengine_env(false, None, ""),
+            WebEngineEnv {
+                remote_debugging: None,
+                chromium_flags: String::new(),
+                dropped: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn harness_builds_keep_the_debugging_port_and_chromium_switches() {
+        let env = webengine_env(
+            true,
+            Some("9222"),
+            "--remote-debugging-port=9333 --disable-gpu",
+        );
+        assert_eq!(env.remote_debugging.as_deref(), Some("9222"));
+        assert_eq!(
+            env.chromium_flags,
+            "--remote-debugging-port=9333 --disable-gpu"
+        );
+        assert!(env.dropped.is_empty());
     }
 
     #[test]

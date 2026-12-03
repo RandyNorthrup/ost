@@ -39,6 +39,21 @@ pub struct QuickLibrary {
 
 /// Your OneDrive's site address ("https://x-my.sharepoint.com/personal/you").
 pub async fn personal_site(client: &TeamsClient) -> Result<String> {
+    // Kept for the session, by account: Favorites, Home, the recycle bin
+    // and every folder's favorite marks start from it (TASK-0470).
+    static KEPT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+    let account = client.user_principal_name().unwrap_or_default();
+    if let Some((_, site)) = KEPT.lock().unwrap().iter().find(|(a, _)| *a == account) {
+        return Ok(site.clone());
+    }
+    let site = fetch_personal_site(client).await?;
+    let mut kept = KEPT.lock().unwrap();
+    kept.retain(|(a, _)| *a != account);
+    kept.push((account, site.clone()));
+    Ok(site)
+}
+
+async fn fetch_personal_site(client: &TeamsClient) -> Result<String> {
     let d: Value = client
         .graph_get("/me/drive?$select=webUrl")
         .await?

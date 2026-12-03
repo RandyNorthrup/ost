@@ -5,6 +5,7 @@ import QtWebEngine
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
+import "sign_in_nav.mjs" as SignInNav
 
 // The desktop test harness's timers (the --*-test launch flags and the
 // harness runs docs/desktop.md describes), moved out of Main.qml: built in

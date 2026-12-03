@@ -1119,7 +1119,13 @@ fn clear_stored_sign_in() -> Result<()> {
 
 /// Clear stored credentials
 pub async fn logout() -> Result<()> {
-    sign_out()?;
+    let signed_out = sign_out();
+    // The desktop app's web storage (the embedded pages' Microsoft
+    // session) goes too, at its next start, as its own sign-out does.
+    if let Err(e) = crate::config::request_web_storage_wipe() {
+        tracing::warn!("couldn't leave the web storage wipe marker: {e}");
+    }
+    signed_out?;
     println!("Logged out.");
     Ok(())
 }

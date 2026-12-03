@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtWebEngine
+import "pinned_nav.mjs" as PinnedNav
 import com.ost.desktop
 
 // Teams' Events app, drawn natively as Teams draws it itself (it is not a
@@ -3250,6 +3251,15 @@ Rectangle {
                             settings.javascriptCanOpenWindows: false
                             settings.localContentCanAccessRemoteUrls: false
                             onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) backend.openExternal(u) }
+                            // The player stays on its own site
+                            // (pinned_nav.mjs); a link off it opens in the
+                            // browser.
+                            onNavigationRequested: req => {
+                                const u = req.url.toString()
+                                if (PinnedNav.navigation(u, req.isMainFrame, PinnedNav.originOf(root.hl && root.hl.player || "")) !== "reject") return
+                                req.reject()
+                                if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) backend.openExternal(u)
+                            }
                             Component.onCompleted: profile = webAppsProfile.instance()
                         }
                     }

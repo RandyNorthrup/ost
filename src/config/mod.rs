@@ -1152,6 +1152,62 @@ pub fn profile_folders() -> Vec<String> {
         .collect()
 }
 
+/// The note a sign-out leaves for the desktop app's next start (in the
+/// profile's config folder): wipe this profile's web storage (the embedded
+/// pages' Microsoft session, cookies and site data) before Qt WebEngine
+/// opens it.
+pub const WEB_WIPE_MARKER: &str = "wipe-web-storage";
+
+/// Where this profile's [`WEB_WIPE_MARKER`] goes.
+pub fn web_wipe_marker() -> Option<PathBuf> {
+    Config::config_dir().ok().map(|d| d.join(WEB_WIPE_MARKER))
+}
+
+/// Leave the [`WEB_WIPE_MARKER`] in this config folder.
+pub fn write_web_wipe_marker_in(dir: &std::path::Path) -> std::io::Result<PathBuf> {
+    crate::private_fs::create_private_dir(dir)?;
+    let marker = dir.join(WEB_WIPE_MARKER);
+    crate::private_fs::write_private(&marker, b"")?;
+    Ok(marker)
+}
+
+/// Ask the desktop app to wipe this profile's web storage at its next
+/// start (`teams-cli logout`, as the desktop's own sign-out does).
+pub fn request_web_storage_wipe() -> Result<PathBuf> {
+    Ok(write_web_wipe_marker_in(&Config::config_dir()?)?)
+}
+
+#[cfg(test)]
+mod web_wipe_marker_tests {
+    use super::*;
+
+    #[test]
+    fn the_marker_lands_in_the_config_folder_it_is_given() {
+        let dir = std::env::temp_dir().join(format!(
+            "ost-wipe-marker-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let nested = dir.join("profiles").join("test3");
+        let marker = write_web_wipe_marker_in(&nested).unwrap();
+        assert_eq!(marker, nested.join("wipe-web-storage"));
+        assert!(marker.is_file());
+        // Again (a second logout) is fine.
+        write_web_wipe_marker_in(&nested).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_marker_is_per_profile() {
+        let m = web_wipe_marker().expect("a config folder");
+        assert!(m.ends_with(WEB_WIPE_MARKER));
+        assert_eq!(m.parent(), Config::config_dir().ok().as_deref());
+    }
+}
+
 #[cfg(test)]
 mod account_tests {
     use super::*;

@@ -37,7 +37,7 @@ depends on the folder's mode, which is listed where it matters.
 | `~/.config/teams-cli/config.toml`, only with **Stay signed in without a keyring** or `OST_NO_KEYRING=1` (`src/config/mod.rs:43-47,148-150`) | All tokens, unencrypted | 0600, atomic (`src/config/mod.rs:753-781`) | At sign-out |
 | Memory only, when there is no keyring and no opt-in (`src/config/mod.rs:577-588`) | All tokens | Process memory | When OST quits |
 | Brokered tokens for embedded apps (`src/auth/broker.rs:26-28`) | Per-app NAA tokens | Process memory only | At sign-out or quit |
-| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8949-8988`) | Microsoft sign-in cookies; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies are kept too (`ForcePersistentCookies`, `desktop/qml/Main.qml:55`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9003-9022,13379-13399`). `teams-cli logout` doesn't (`src/auth/oauth.rs:766-774`). |
+| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8949-8988`) | Microsoft sign-in cookies; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies stay in memory for the run (`AllowPersistentCookies`, `desktop/qml/Main.qml`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9003-9022,13379-13399`). `teams-cli logout` writes the same marker, so the desktop deletes it at its next start (`src/auth/oauth.rs` `logout`). |
 
 ### Configuration and account state (`~/.config/teams-cli/`, `profiles/<name>/` for another account)
 
