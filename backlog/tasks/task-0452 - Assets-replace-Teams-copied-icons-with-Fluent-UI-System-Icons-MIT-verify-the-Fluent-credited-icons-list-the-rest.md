@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-fluent-icons'
 created_date: '2026-12-03T00:55:00Z'
-updated_date: '2026-12-03T00:55:00Z'
+updated_date: '2026-12-03T01:35:00Z'
 labels:
   - legal
   - assets
@@ -32,3 +32,16 @@ Built so far: desktop/assets/NOTICE.md lists the Microsoft-copied assets per row
 - [ ] #6 Changed icons are rendered in OST at their real sizes, before and after, on a test PC
 - [ ] #7 Illustrations, dialog pictures, stickers and captured data are listed (what, where used, MIT/CC0 equivalent or not) without changing them; sounds unchanged
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Pin Fluent UI System Icons 1.1.347 (tag commit 6c2c9075); fetch its SVG assets and the npm build
+2. Compare every icons/*.svg with it: byte match, then a raster match in OST's frame (and bbox-aligned for a changed viewBox), at OST's real size
+3. Icons that only match an earlier release: check releases 1.1.135-1.1.330 (npm builds, then the tagged repo files)
+4. Record each icon's upstream file in icons/fluent-sources.tsv; desktop/fluent_icons.py checks coverage and rebuilds/verifies from upstream; write the upstream SVGs
+5. NOTICE.md rows: drop replaced icons, add the non-Fluent ones found, Northstar row; notices generator lists every icon's source
+6. Before/after gallery of every changed icon through OST's FluentIcon at real size (harness build, testpc1 WSL); comparison sheet for kept icons
+7. List illustrations, dialog pictures, stickers and captured data with use and MIT/CC0 equivalents
+8. PR, CI, Codex
+<!-- SECTION:PLAN:END -->
