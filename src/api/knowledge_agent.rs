@@ -268,10 +268,7 @@ fn encode_path(rel: &str) -> String {
 
 /// A SharePoint GET's body as text, up to `max` bytes.
 async fn sp_text(url: &str, accept: &str, max: u64) -> Result<String> {
-    let host = url.split('/').take(3).collect::<Vec<_>>().join("/");
-    if !host.starts_with("https://") || !host.ends_with(".sharepoint.com") {
-        bail!("Not a SharePoint address");
-    }
+    let host = crate::auth::token_hosts::ensure_sharepoint(url)?;
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
     let resp = crate::auth::token_hosts::http_client()
         .get(url)
@@ -285,13 +282,17 @@ async fn sp_text(url: &str, accept: &str, max: u64) -> Result<String> {
     if !status.is_success() {
         bail!("SharePoint {status}");
     }
-    if resp.content_length().is_some_and(|n| n > max) {
-        bail!("too large");
-    }
-    let bytes = resp.bytes().await.context("SharePoint")?;
-    if bytes.len() as u64 > max {
-        bail!("too large");
-    }
+    // Counted as it streams: a chunked body (no length) stops at `max`
+    // instead of being read whole first (review L-02).
+    let bytes = crate::net::read_capped(resp, usize::try_from(max).unwrap_or(usize::MAX))
+        .await
+        .map_err(|e| {
+            if e.to_string().contains("larger than") {
+                anyhow::anyhow!("too large")
+            } else {
+                e.context("SharePoint")
+            }
+        })?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

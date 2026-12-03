@@ -271,13 +271,18 @@ fn secret_patterns() -> &'static [(Regex, &'static str)] {
     static RES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     RES.get_or_init(|| {
         // Address, fragment and form parameters that carry a credential.
-        const PARAMS: &str = "access_?token|refresh_?token|id_?token|auth_?token|sso_?token|token|skypetoken|code|client_?secret|client_?assertion|assertion|password|passwd|pwd|passcode|sig|signature|tempauth|key|api_?key|auth_?key|otc|session_?token|sharing_?token";
+        // Any `…token`, `…secret` or `…verifier` (`driveAccessToken`,
+        // `proofToken`, `code_verifier`) and the OAuth device and user codes.
+        const PARAMS: &str = "[a-z0-9_]*token|[a-z0-9_]*secret|[a-z0-9_]*verifier|device_?code|user_?code|code|client_?assertion|assertion|password|passwd|pwd|passcode|sig|signature|tempauth|key|api_?key|auth_?key|otc";
         // JSON keys that carry one (any `…token`, `…secret`, `…password`).
         const KEYS: &str = "[a-z0-9_.-]*token|[a-z0-9_.-]*secret|[a-z0-9_.-]*password|passwd|pwd|passcode|meeting_?passcode|authorization|proxy-authorization|cookie|set-cookie|assertion|client_?assertion|sig|signature|tempauth|api_?key|auth_?key|access_?key|otc|credentials?";
         compile(vec![
-            // Headers and their values, to the end of the value.
+            // Headers and their values, to the end of the value: a quoted
+            // value to its closing quote (escaped quotes inside it, anything stuck
+            // to it and a cookie's `; more=…` after it included), any other to the
+            // end of the line (quotes inside it included: `session="…"`).
             (
-                r#"(?i)\b(authorization|proxy-authorization|x-skypetoken|cookie|set-cookie|x-ms-auth[a-z-]*)(\s*[:=]\s*)"?[^\r\n"]+"?"#.into(),
+                r#"(?i)\b(authorization|proxy-authorization|authentication|x-skypetoken|cookie|set-cookie|x-ms-auth[a-z-]*)(\s*[:=]\s*)(?:"(?:[^"\\\r\n]|\\.)*"[^\s;]*(?:\s*;[^\r\n]*)?|[^\r\n]+)"#.into(),
                 "$1$2<redacted>",
             ),
             (
@@ -426,64 +431,69 @@ pub struct Scrubbed<M>(pub M);
 /// ([`mask_personal`]): for log files kept on disk.
 pub struct Masked<M>(pub M);
 
-impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::MakeWriter<'a>
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> tracing_subscriber::fmt::MakeWriter<'a>
     for Scrubbed<M>
 {
-    type Writer = ScrubWriter<M::Writer>;
+    type Writer = ScrubWriter<'a, M>;
     fn make_writer(&'a self) -> Self::Writer {
-        ScrubWriter::new(self.0.make_writer(), Level::Secrets)
+        ScrubWriter::new(&self.0, Level::Secrets)
     }
 }
 
-impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::MakeWriter<'a>
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> tracing_subscriber::fmt::MakeWriter<'a>
     for Masked<M>
 {
-    type Writer = ScrubWriter<M::Writer>;
+    type Writer = ScrubWriter<'a, M>;
     fn make_writer(&'a self) -> Self::Writer {
-        ScrubWriter::new(self.0.make_writer(), Level::Personal)
+        ScrubWriter::new(&self.0, Level::Personal)
     }
 }
 
 /// A log writer factory at a level chosen at run time.
 pub struct Redacting<M>(pub Level, pub M);
 
-impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a>> tracing_subscriber::fmt::MakeWriter<'a>
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> tracing_subscriber::fmt::MakeWriter<'a>
     for Redacting<M>
 {
-    type Writer = ScrubWriter<M::Writer>;
+    type Writer = ScrubWriter<'a, M>;
     fn make_writer(&'a self) -> Self::Writer {
-        ScrubWriter::new(self.1.make_writer(), self.0)
+        ScrubWriter::new(&self.1, self.0)
     }
 }
 
-/// One event's writer: collects the event, then writes it redacted.
-pub struct ScrubWriter<W: std::io::Write> {
-    inner: W,
+/// One event's writer: collects the event, redacts it, and only then asks
+/// the wrapped factory for its writer (for a log file, the file's lock) to
+/// write it in one piece: the redaction, the slow part, runs outside the
+/// lock, so threads logging at once don't wait on each other's patterns.
+pub struct ScrubWriter<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> {
+    make: &'a M,
     buf: Vec<u8>,
     level: Level,
 }
 
-impl<W: std::io::Write> ScrubWriter<W> {
-    fn new(inner: W, level: Level) -> Self {
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> ScrubWriter<'a, M> {
+    fn new(make: &'a M, level: Level) -> Self {
         Self {
-            inner,
+            make,
             buf: Vec::new(),
             level,
         }
     }
 
     fn emit(&mut self) -> std::io::Result<()> {
+        use std::io::Write;
         if self.buf.is_empty() {
             return Ok(());
         }
         let text = redact(&String::from_utf8_lossy(&self.buf), self.level);
         self.buf.clear();
-        self.inner.write_all(text.as_bytes())?;
-        self.inner.flush()
+        let mut inner = self.make.make_writer();
+        inner.write_all(text.as_bytes())?;
+        inner.flush()
     }
 }
 
-impl<W: std::io::Write> std::io::Write for ScrubWriter<W> {
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> std::io::Write for ScrubWriter<'a, M> {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
         self.buf.extend_from_slice(b);
         Ok(b.len())
@@ -495,7 +505,7 @@ impl<W: std::io::Write> std::io::Write for ScrubWriter<W> {
     }
 }
 
-impl<W: std::io::Write> Drop for ScrubWriter<W> {
+impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> Drop for ScrubWriter<'a, M> {
     fn drop(&mut self) {
         let _ = self.emit();
     }
@@ -524,6 +534,44 @@ mod tests {
                 && out.contains("\"tokenType\":\"Bearer\"")
         );
         assert!(out.starts_with("INFO reply {"));
+    }
+
+    /// Quoted header values go whole (review H13.1: the value used to end
+    /// at its first quote, leaving the rest of a cookie in the log).
+    #[test]
+    fn quoted_header_values_go_whole() {
+        for (line, keep) in [
+            (r#"Cookie: session="SECRETa"; other=SECRETb"#, ""),
+            (r#"cookie: "SECRETa SECRETb""#, ""),
+            (r#"Set-Cookie: "SECRETa"; Path=/; x=SECRETb"#, ""),
+            (
+                r#"authorization="Bearer SECRETa \"SECRETb\"" status=200"#,
+                "status=200",
+            ),
+            (r#"x-ms-auth-token: "SECRETa"SECRETb"#, ""),
+            (r#"Authentication: skypetoken=SECRETa"#, ""),
+            (r#"Authorization: Basic "SECRETa":SECRETb"#, ""),
+            ("cookie=SECRETa\nnext line stays", "next line stays"),
+        ] {
+            let out = gone(line, Level::Secrets, &["SECRET"]);
+            assert!(out.contains("<redacted>"), "{out}");
+            assert!(out.contains(keep), "{out}");
+        }
+    }
+
+    /// Parameters whose names end in token, secret or verifier go, however
+    /// they are compounded (review M-07.3); error codes and page sizes stay.
+    #[test]
+    fn compound_credential_parameters_go() {
+        let out = gone(
+            "GET https://x.example/a?driveAccessToken=SECRETa&proofToken=SECRETb&code_verifier=SECRETc&device_code=SECRETd&client_secret=SECRETe&$top=50&errorcode=403",
+            Level::Secrets,
+            &["SECRET"],
+        );
+        assert!(
+            out.contains("$top=50") && out.contains("errorcode=403"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -638,6 +686,62 @@ mod tests {
         assert_eq!(redact(&line, Level::Personal), line);
     }
 
+    /// The wrapped writer (a log file's lock) is taken only to write the
+    /// redacted event, not while the event is formatted or redacted.
+    #[test]
+    fn redaction_runs_outside_the_writers_lock() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tracing_subscriber::fmt::MakeWriter;
+        struct Counting(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl Write for Counting {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        struct Make<'c>(&'c AtomicUsize, std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl<'w, 'c> MakeWriter<'w> for Make<'c> {
+            type Writer = Counting;
+            fn make_writer(&'w self) -> Self::Writer {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Counting(self.1.clone())
+            }
+        }
+        let opened = AtomicUsize::new(0);
+        let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let make = Masked(Make(&opened, out.clone()));
+        {
+            let mut w = make.make_writer();
+            w.write_all(b"INFO Authorization: Bearer SECRET").unwrap();
+            w.write_all(b"token and more\n").unwrap();
+            w.flush().unwrap();
+            // Formatting the event: the file isn't touched yet.
+            assert_eq!(opened.load(Ordering::SeqCst), 0);
+        }
+        // Written once, redacted, when the event is complete.
+        assert_eq!(opened.load(Ordering::SeqCst), 1);
+        let text = String::from_utf8(out.lock().unwrap().clone()).unwrap();
+        assert!(
+            !text.contains("SECRET") && text.contains("<redacted>"),
+            "{text}"
+        );
+        // A file behind a Mutex: its lock is free while an event is being
+        // collected (another thread could write meanwhile).
+        let make = Masked(std::sync::Mutex::new(Vec::<u8>::new()));
+        let mut w = make.make_writer();
+        w.write_all(b"INFO one\n").unwrap();
+        assert!(
+            make.0.try_lock().is_ok(),
+            "the lock is held while collecting"
+        );
+        drop(w);
+        assert_eq!(make.0.lock().unwrap().as_slice(), b"INFO one\n");
+    }
+
     #[test]
     fn the_file_writer_masks_people_and_the_terminal_writer_keeps_them() {
         use std::io::Write;
@@ -657,11 +761,15 @@ mod tests {
         let (file, term) = (Sink::default(), Sink::default());
         {
             let f = file.clone();
-            let mut w = Masked(move || f.clone()).make_writer();
+            let to_file = Masked(move || f.clone());
+            let mut w = to_file.make_writer();
             w.write_all(line).unwrap();
+            drop(w);
             let t = term.clone();
-            let mut w = Scrubbed(move || t.clone()).make_writer();
+            let to_term = Scrubbed(move || t.clone());
+            let mut w = to_term.make_writer();
             w.write_all(line).unwrap();
+            drop(w);
         }
         let file = String::from_utf8(file.0.lock().unwrap().clone()).unwrap();
         let term = String::from_utf8(term.0.lock().unwrap().clone()).unwrap();

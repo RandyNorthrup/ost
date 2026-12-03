@@ -162,10 +162,7 @@ async fn call(
     body: Vec<u8>,
     extra: &[(&str, &str)],
 ) -> Result<(u16, Value)> {
-    let host = url.split('/').take(3).collect::<Vec<_>>().join("/");
-    if !host.starts_with("https://") {
-        bail!("Not a SharePoint address");
-    }
+    let host = crate::auth::token_hosts::ensure_sharepoint(url)?;
     let token = crate::auth::oauth::access_token_for(&format!("{host}/.default")).await?;
     let mut req = crate::auth::token_hosts::transfer_client()
         .request(method, url)

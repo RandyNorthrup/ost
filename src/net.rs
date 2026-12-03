@@ -173,9 +173,112 @@ pub async fn timed<T, F: Future<Output = T>>(what: &str, f: F) -> T {
     r
 }
 
+/// A response's body, read piece by piece and given up as soon as it
+/// passes `max` bytes (a declared `Content-Length` over `max` is refused
+/// before anything is read), so a server can't make OST buffer, or write
+/// to disk, more than the caller expects; a chunked body without a length
+/// is counted as it comes.
+pub async fn read_capped(mut resp: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        anyhow::bail!("The answer is larger than {max} bytes");
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if out.len() + chunk.len() > max {
+            anyhow::bail!("The answer is larger than {max} bytes");
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+/// A local HTTP server for tests of capped and timed reads.
+#[cfg(test)]
+pub(crate) mod mock {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Answers every connection with `head` (status line and headers,
+    /// without the blank line) and then `body`, written in pieces with
+    /// `gap` between them. Its `http://127.0.0.1:port/` address.
+    pub(crate) async fn serve(
+        head: &'static str,
+        body: Vec<Vec<u8>>,
+        gap: std::time::Duration,
+    ) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let body = body.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let _ = s.read(&mut buf).await;
+                    if s.write_all(format!("{head}\r\n\r\n").as_bytes())
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    for piece in body {
+                        if s.write_all(&piece).await.is_err() {
+                            return;
+                        }
+                        let _ = s.flush().await;
+                        tokio::time::sleep(gap).await;
+                    }
+                });
+            }
+        });
+        format!("http://{addr}/")
+    }
+
+    /// `piece` as one chunk of a chunked body.
+    pub(crate) fn chunk(piece: &[u8]) -> Vec<u8> {
+        let mut c = format!("{:x}\r\n", piece.len()).into_bytes();
+        c.extend_from_slice(piece);
+        c.extend_from_slice(b"\r\n");
+        c
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bodies_stop_at_the_cap() {
+        use mock::{chunk, serve};
+        let ms = std::time::Duration::from_millis(1);
+        // A declared length over the cap is refused before the body.
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ncontent-length: 1000000",
+            vec![vec![b'x'; 10]],
+            ms,
+        )
+        .await;
+        let r = reqwest::get(&url).await.unwrap();
+        assert!(read_capped(r, 1000).await.is_err());
+        // A chunked body with no length is cut off once it passes the cap.
+        let piece = vec![b'x'; 400];
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked",
+            vec![chunk(&piece); 100],
+            ms,
+        )
+        .await;
+        let r = reqwest::get(&url).await.unwrap();
+        let e = read_capped(r, 1000).await.unwrap_err();
+        assert!(e.to_string().contains("larger than 1000"), "{e}");
+        // Under the cap, the whole body.
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked",
+            vec![chunk(&piece), chunk(&piece), b"0\r\n\r\n".to_vec()],
+            ms,
+        )
+        .await;
+        let r = reqwest::get(&url).await.unwrap();
+        assert_eq!(read_capped(r, 1000).await.unwrap().len(), 800);
+    }
 
     #[test]
     fn a_request_is_named_without_its_query() {

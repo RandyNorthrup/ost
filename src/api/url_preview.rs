@@ -264,7 +264,13 @@ pub fn from_message(props: Option<&serde_json::Value>, html: &str) -> Option<Url
         url: safe_url(&url),
     };
     let first = first_link(html)?;
-    (p.enabled && p.is_valid() && unescape(&first) == unescape(&p.url)).then_some(p)
+    let mut p = (p.enabled && p.is_valid() && unescape(&first) == unescape(&p.url)).then_some(p)?;
+    // Only pictures Teams itself shows (its URL proxy and media hosts); any
+    // other address gets the link placeholder, and isn't fetched.
+    if !thumbnail_allowed(&p.thumbnail) {
+        p.thumbnail.clear();
+    }
+    Some(p)
 }
 
 /// Teams' sanitising of a preview's addresses: web links only.
@@ -359,6 +365,24 @@ mod tests {
         let off = serde_json::json!({ "links": links_property(Some(&UrlPreview { enabled: false, ..rust() })) });
         assert!(from_message(Some(&off), html).is_none());
         assert!(from_message(Some(&props), r#"<a href="https://example.com/">x</a>"#).is_none());
+        // A picture from anywhere else is dropped (the card shows the link
+        // placeholder), the preview kept.
+        let elsewhere = serde_json::json!({ "links": links_property(Some(&UrlPreview {
+            thumbnail: "https://tracker.example/p.png".into(),
+            ..rust()
+        })) });
+        let p = from_message(Some(&elsewhere), html).unwrap();
+        assert_eq!(p.thumbnail, "");
+        assert_eq!(p.title, "Rust Programming Language");
+        let lookalike = serde_json::json!({ "links": links_property(Some(&UrlPreview {
+            thumbnail: "https://evil.example?.asm.skype.com/p.png".into(),
+            ..rust()
+        })) });
+        assert_eq!(from_message(Some(&lookalike), html).unwrap().thumbnail, "");
+        assert_eq!(
+            from_message(Some(&props), html).unwrap().thumbnail,
+            rust().thumbnail
+        );
         // Two of picture, title and description.
         let thin = UrlPreview {
             thumbnail: String::new(),
