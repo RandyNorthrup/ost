@@ -9,7 +9,6 @@ The audit was done for TASK-0509 (review Q23) against `main` at `2f4baf1f`. Sani
 - **Lints:**
   - Every crate root (`src/lib.rs`, `src/main.rs`, `desktop/src/main.rs`, `vfx/src/lib.rs`) sets `#![deny(unsafe_op_in_unsafe_fn)]` and `#![warn(clippy::undocumented_unsafe_blocks)]`.
   - CI's clippy runs with `-D warnings`, so an unsafe block without a `// SAFETY:` comment fails CI. The same goes for an `unsafe impl` without one, and for an unsafe operation in an `unsafe fn` that isn't inside its own block.
-  - The only exemption is `mod video_item;`. TASK-0506 (GPU video) is rewriting that file, so the lint is allowed on it until that work lands.
 - **Every `unsafe fn` has a `# Safety` section** stating what its caller must uphold. Every call site has a `// SAFETY:` comment saying how it upholds that.
 - **Functions C++ calls are `unsafe extern "C" fn`.** They dereference raw pointers that only the caller can vouch for, so declaring them safe would be unsound. Their bodies run inside `ffi::guard` (`desktop/src/ffi.rs`), which catches a panic, logs it, and returns a fallback value. Without the guard, a panic reaching the `extern "C"` boundary would abort the app.
 - **Every C++ function Rust calls is `noexcept`.** If a C++ exception (in practice `std::bad_alloc`) unwound into Rust's `extern "C"` frames, that would be undefined behaviour. With `noexcept` it ends in `std::terminate` instead.
@@ -88,7 +87,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `ka_sandbox.rs`: `child_main`, `confine`, the test constructor and probes | Process setup for Copilot's code sandbox: rlimits, `close_range`, `tzset`, `_exit`, raw syscalls for seccomp probes, and `.init_array`. | Integer-only syscalls; live local structs; `_exit` ends the process. `.init_array` holds an `extern "C" fn()`, run once before `main`. | `ka_sandbox` tests (seccomp kills, rlimits, fds, env) |
 | `key_typer.rs`, `window_tool.rs`, `rich_text.rs` | `webengine.cpp`, `native.cpp`, `richtext.cpp`. | `item_ptr` of the live item on the GUI thread; nothing kept after the call. richtext's returned strings are `malloc`ed and freed once with `ost_rich_free` (`take`). | `rich_text::tests::exported_code_blocks` (ASan and UBSan over richtext.cpp); harness |
 | `video_effects.rs`: `add_upload`, `Player`, `unsafe impl Send for Player` | `vfxpicture.cpp`, `vfxplayer.cpp` (FFmpeg). | The handle is non-null from `open` and closed once. Frames are `SEND_W * SEND_H * 3 / 2` bytes. Send: FFmpeg state only, and `Player` is not Sync. | `background_player_refuses_one_bit_pictures` and the player tests |
-| `video_item.rs`: `paint` | Qt's painter and `ost_paint_rgba`. | Same contract as `clip_mask::paint`. The `# Safety` docs are in place; per-block SAFETY comments come with TASK-0506. | Harness |
+| `video_item.rs`: `update_paint_node`, `initialize`, `ost_video_frame_release` | Qt's scene graph through `videonode.cpp` (GPU textures, TASK-0506). | `item_ptr` of the live item. `update_paint_node` runs on the render thread while the GUI thread waits. The frame's pixels go to C++ as one `Arc` reference (`Arc::into_raw`), and `videonode.cpp` hands that back exactly once to `ost_video_frame_release`. | Harness (`video_item_test`, which checks the drawn frames) |
 
 `vfx/src/` has no unsafe code.
 
@@ -107,7 +106,8 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `ost_vfx_player_open`, `_fps`, `_next`, `_close` | A handle from `open`, used by one thread at a time, closed once. `out` is one I420 frame of the open size. |
 | `ost_type_keys`, `ost_mouse_drag`, `ost_mouse_move` | GUI thread. The live KeyTyper. `utf8` is NUL-terminated. |
 | `ost_rich_*` | GUI thread. The live RichText. Every returned `char *` is freed once with `ost_rich_free`. |
-| `ost_install_translator`, `ost_webengine_initialize`, `ost_enable_qml_debugging`, `ost_dev_qml_dir`, `ost_add_icon_provider`, `ost_install_qt_message_handler`, `ost_paint_rgba` | Main or GUI thread, at the point in start-up each needs (see `main.rs`). |
+| `ost_video_update_node`, `ost_video_item_init` | The live VideoFrame. `update_node` is called on the render thread while the GUI thread waits, with Qt's old node and one frame reference, which it releases once. |
+| `ost_install_translator`, `ost_webengine_initialize`, `ost_enable_qml_debugging`, `ost_dev_qml_dir`, `ost_add_icon_provider`, `ost_install_qt_message_handler` | Main or GUI thread, at the point in start-up each needs (see `main.rs`). |
 
 ## Sanitizers
 

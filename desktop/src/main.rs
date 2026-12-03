@@ -33,9 +33,6 @@ mod settings_search;
 mod teams_link;
 mod tray;
 mod video_effects;
-// SAFETY comments for this file come with TASK-0506 (GPU video), which
-// rewrites it; until then its blocks are exempt from the lint.
-#[allow(clippy::undocumented_unsafe_blocks)]
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;

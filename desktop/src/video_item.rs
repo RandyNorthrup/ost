@@ -230,12 +230,10 @@ impl cxx_qt::Constructor<()> for qobject::VideoFrame {
     }
 
     fn initialize(mut self: Pin<&mut Self>, _: ()) {
-        // SAFETY: the item itself, alive for the call.
-        unsafe {
-            ost_video_item_init(
-                self.as_mut().get_unchecked_mut() as *mut Self as *mut core::ffi::c_void
-            )
-        };
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self.as_mut());
+        // SAFETY: `item` is this live item as its QQuickItem (GUI thread,
+        // during construction); videonode.cpp only sets a flag on it.
+        unsafe { ost_video_item_init(item) };
         self.as_mut()
             .on_source_changed(|item| item.watch())
             .release();
@@ -360,11 +358,14 @@ impl qobject::VideoFrame {
                 (core::ptr::null(), core::ptr::null_mut(), 0, 0, false)
             }
         };
-        // SAFETY: the item is alive and its old node is Qt's to hand over;
-        // the frame's pixels stay alive until videonode.cpp releases them.
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self.as_mut());
+        // SAFETY: `item` is this live item as its QQuickItem, on the render
+        // thread while the GUI thread waits (the contract above); its old
+        // node is Qt's to hand over; the frame's pixels stay alive until
+        // videonode.cpp releases them (it takes `handle`'s reference).
         unsafe {
             ost_video_update_node(
-                self.as_mut().get_unchecked_mut() as *mut Self as *mut core::ffi::c_void,
+                item,
                 old as *mut core::ffi::c_void,
                 rgba,
                 handle,
