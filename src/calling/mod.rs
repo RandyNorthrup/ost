@@ -70,6 +70,7 @@ pub mod pw_defaults;
 pub mod quality_survey;
 pub mod recorder;
 pub mod recording;
+pub mod recording_consent;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
 #[cfg(feature = "audio")]

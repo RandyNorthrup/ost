@@ -452,6 +452,17 @@ pub mod qobject {
         /// live (an auto-recorded event's green room): "RecordingAndTranscript",
         /// "Recording", "Transcript" or "".
         #[qproperty(QString, call_recording_waiting)]
+        /// Teams' recording notice: {key, title, text (HTML)} while a
+        /// recording or transcript runs ("" otherwise); a new key shows it
+        /// again (another start).
+        #[qproperty(QString, call_recording_notice)]
+        /// The meeting needs our agreement to be recorded and we haven't
+        /// given it (Teams' consentRequiredAndNotGiven): the mic, camera
+        /// and sharing stay off until we agree.
+        #[qproperty(bool, call_recording_consent_required)]
+        /// The meeting asks participants to agree to recording (Teams asks
+        /// whoever starts it "First we'll need everyone to agree").
+        #[qproperty(bool, call_recording_consent_enabled)]
         /// Teams' Meeting info pane: {title, hours, schedule, location,
         /// body (HTML), canCopy}, or "" before it's loaded.
         #[qproperty(QString, call_meeting_info_json)]
@@ -2139,6 +2150,19 @@ pub mod qobject {
         /// Mute or unmute the microphone in the current call.
         #[qinvokable]
         fn toggle_mute(self: Pin<&mut Backend>);
+        /// Answer Teams' recording consent prompt: Yes (`agree`) or No;
+        /// after Yes, `action` ("mic", "camera", "share") is done.
+        #[qinvokable]
+        fn recording_consent(self: Pin<&mut Backend>, agree: bool, action: &QString);
+        /// The meeting needs our agreement before `action` ("mic",
+        /// "camera", "share"): Teams' "Do you agree to the use of your
+        /// audio and video?".
+        #[qsignal]
+        fn recording_consent_asked(self: Pin<&mut Backend>, action: QString);
+        /// Sending our answer failed (Teams' ConsentToRecordingError /
+        /// DenyConsentToRecordingError alerts).
+        #[qsignal]
+        fn recording_consent_failed(self: Pin<&mut Backend>, agree: bool);
 
         /// Turn the camera on or off in the current call.
         #[qinvokable]
@@ -4375,6 +4399,16 @@ pub struct BackendRust {
     call_recording_state: QString,
     call_recording_tip: QString,
     call_recording_waiting: QString,
+    call_recording_notice: QString,
+    call_recording_consent_required: bool,
+    call_recording_consent_enabled: bool,
+    /// Recording starters whose names were looked up (once each).
+    recording_names_asked: std::collections::HashSet<String>,
+    /// The meeting's recording consent and where we stand on it.
+    recording_consent: (
+        teams_cli::calling::recording_consent::Details,
+        teams_cli::calling::recording_consent::Consent,
+    ),
     call_meeting_info_json: QString,
     call_phone_json: QString,
     call_interpreter_json: QString,
@@ -5718,6 +5752,11 @@ struct JoinedView {
     thread: String,
     capability: teams_cli::calling::meeting_options::MeetingCapability,
     processing: teams_cli::calling::roster::Processing,
+    /// The meeting's recording consent and where we stand on it.
+    recording_consent: (
+        teams_cli::calling::recording_consent::Details,
+        teams_cli::calling::recording_consent::Consent,
+    ),
     ai_indicator: bool,
     meet_now: bool,
     has_audio: bool,
@@ -5840,6 +5879,7 @@ impl JoinedView {
             thread: call.thread().to_string(),
             capability: call.capability(),
             processing: call.processing(),
+            recording_consent: call.recording_consent(),
             ai_indicator: call.shows_ai_indicator(),
             meet_now: call.is_meet_now(),
             has_audio: call.has_audio(),
@@ -12148,6 +12188,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             return;
         }
     }
+    // The meeting's recording consent, or our answer to it.
+    if (json.contains("recordingConsentDetails")
+        || json.contains("meetingCapability")
+        || json.contains("onsentToRecording"))
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+    {
+        let changed = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
+            call.apply_recording_consent(&v)
+                .then(|| call.recording_consent())
+        });
+        if let Some(state) = changed {
+            tracing::info!(?state, "recording consent changed");
+            let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
+        }
+    }
     // The meeting locked or unlocked, or changed what attendees may do.
     if json.contains("conversationUpdate")
         || json.contains("meetingCapability")
@@ -15779,6 +15834,7 @@ impl qobject::Backend {
         // the last one's running captions aren't this one's).
         self.as_mut().reset_captions();
         self.as_mut().show_processing(Default::default());
+        self.as_mut().reset_recording_consent();
         // The ringing call's group chat, mirrored from the call slot (the
         // Qt thread doesn't wait on its lock).
         let group = self.rust().call_ids.ringing_group.clone().filter(|_| !room);
@@ -16217,6 +16273,7 @@ impl qobject::Backend {
         self.as_mut().set_call_group(false);
         self.as_mut().set_call_ai_indicator(false);
         self.as_mut().show_processing(Default::default());
+        self.as_mut().reset_recording_consent();
         self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
         self.as_mut().set_call_muted(false);
@@ -16537,6 +16594,7 @@ impl qobject::Backend {
         ));
         self.as_mut().set_call_ai_indicator(false);
         self.as_mut().show_processing(Default::default());
+        self.as_mut().reset_recording_consent();
         self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
         self.as_mut().set_call_meeting(true);
@@ -18364,6 +18422,10 @@ impl qobject::Backend {
                         let text = serde_json::Value::Object(map).to_string();
                         this.as_mut()
                             .set_people_names_json(QString::from(text.as_str()));
+                        // A recording's starter who isn't in the meeting.
+                        if !this.rust().processing.indicator_state().is_empty() {
+                            this.as_mut().show_recording_indicator();
+                        }
                     });
                 }
                 Ok(_) => {}
@@ -19047,6 +19109,7 @@ impl qobject::Backend {
         self.as_mut().set_call_ai_facilitator_voice(false);
         self.as_mut().set_call_ai_on(false);
         self.as_mut().show_processing(Default::default());
+        self.as_mut().reset_recording_consent();
         self.as_mut().set_call_meeting_info_json(QString::default());
         self.as_mut().set_call_phone_json(QString::default());
         self.as_mut().set_call_event_json(QString::default());
@@ -19073,6 +19136,7 @@ impl qobject::Backend {
         self.as_mut().rust_mut().timer_skew_ms = 0;
         self.as_mut().show_timers(v.timers, false);
         self.as_mut().show_processing(v.processing);
+        self.as_mut().show_recording_consent(v.recording_consent);
         self.as_mut().load_call_accessibility(true);
         self.as_mut().set_call_ai_indicator(v.ai_indicator);
         self.as_mut().set_call_has_audio(v.has_audio);
@@ -19167,28 +19231,57 @@ impl qobject::Backend {
         self.as_mut().publish_captions_if_started();
     }
 
+    /// Someone's display name: from the roster, ours, or a lookup
+    /// (people_names_json); "" if not known yet.
+    fn known_name(&self, id: &str) -> String {
+        let id = id.to_ascii_lowercase();
+        if let Some(n) = self
+            .rust()
+            .roster
+            .iter()
+            .find(|x| x.id == id)
+            .map(|x| x.name.clone())
+            .filter(|n| !n.is_empty())
+        {
+            return n;
+        }
+        if id == self.rust().user_mri.to_string().to_ascii_lowercase() {
+            return self.rust().user_name.to_string();
+        }
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(
+            &self.rust().people_names_json.to_string(),
+        )
+        .ok()
+        .and_then(|m| {
+            m.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(&id))
+                .and_then(|(_, v)| v.as_str().map(str::to_string))
+        })
+        .unwrap_or_default()
+    }
+
     /// The recording indicator's state and tooltip, with the starters'
-    /// names from the roster (or ours).
+    /// names from the roster (or ours, or looked up).
     fn show_recording_indicator(mut self: Pin<&mut Self>) {
-        let me = self.rust().user_mri.to_string().to_ascii_lowercase();
-        let my_name = self.rust().user_name.to_string();
-        let roster = &self.rust().roster;
-        let p = &self.rust().processing;
-        let tip = p.indicator_tooltip(|id| {
-            let id = id.to_ascii_lowercase();
-            roster
-                .iter()
-                .find(|x| x.id == id)
-                .map(|x| x.name.clone())
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| {
-                    if id == me {
-                        my_name.clone()
-                    } else {
-                        String::new()
-                    }
-                })
-        });
+        // Teams names the starters even once they've left: whoever isn't
+        // in the roster is looked up (people_names_json).
+        let p = self.rust().processing.clone();
+        let unknown: Vec<String> = [p.recording.as_deref(), p.transcript.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|id| id.starts_with("8:") && self.known_name(id).is_empty())
+            .map(str::to_string)
+            .filter(|id| !self.rust().recording_names_asked.contains(id))
+            .collect();
+        if !unknown.is_empty() {
+            self.as_mut()
+                .rust_mut()
+                .recording_names_asked
+                .extend(unknown.iter().cloned());
+            let json = QString::from(serde_json::to_string(&unknown).unwrap_or_default().as_str());
+            self.as_mut().resolve_names(&json);
+        }
+        let tip = p.indicator_tooltip(|id| self.known_name(id));
         let state = QString::from(p.indicator_state());
         let tip = QString::from(tip.as_str());
         if self.rust().call_recording_state != state {
@@ -19201,6 +19294,132 @@ impl qobject::Backend {
         if self.rust().call_recording_waiting != waiting {
             self.as_mut().set_call_recording_waiting(waiting);
         }
+        self.as_mut().refresh_recording_notice();
+    }
+
+    /// Teams' recording notice for what the recorder does and where we
+    /// stand on consent (call_recording_notice).
+    fn refresh_recording_notice(mut self: Pin<&mut Self>) {
+        use teams_cli::calling::recording_consent as rc;
+        let p = self.rust().processing.clone();
+        let key = rc::started_key(&p);
+        if !key.is_empty() && self.rust().call_privacy_url.is_empty() {
+            self.as_mut().ensure_call_privacy_url();
+        }
+        let me = self.rust().user_mri.to_string().to_ascii_lowercase();
+        // The tenant's privacy statement, else Teams' own (its recording
+        // privacy link's default).
+        let privacy = match self.rust().call_privacy_url.to_string() {
+            u if u.is_empty() || u == api::directory::MICROSOFT_PRIVACY_STATEMENT => {
+                rc::DEFAULT_PRIVACY_URL.to_string()
+            }
+            u => u,
+        };
+        let (mut details, consent) = self.rust().recording_consent;
+        // Teams' AI archive wording is behind its ECS flag (off for the
+        // test tenant on 2026-12-03: its notice said only "AI uses meeting
+        // data to generate content.").
+        details.ai_archive &= api::ecs::setting("calling", "enableCruxAiArchiveUFD")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let notice = rc::notice(
+            &p,
+            details,
+            consent,
+            &me,
+            |id| self.known_name(id),
+            &privacy,
+        );
+        let json = notice
+            .map(|n| {
+                serde_json::json!({ "key": key, "title": n.title, "text": n.text }).to_string()
+            })
+            .unwrap_or_default();
+        let json = QString::from(json.as_str());
+        if self.rust().call_recording_notice != json {
+            self.as_mut().set_call_recording_notice(json);
+        }
+    }
+
+    /// What the meeting says of recording consent, and where we stand:
+    /// while our agreement is needed and not given, Teams stops our camera
+    /// and sharing and mutes us (ExplicitRecordingConsentMixin's
+    /// _stopAVOutput).
+    fn show_recording_consent(
+        mut self: Pin<&mut Self>,
+        state: (
+            teams_cli::calling::recording_consent::Details,
+            teams_cli::calling::recording_consent::Consent,
+        ),
+    ) {
+        self.as_mut().rust_mut().recording_consent = state;
+        if self.rust().call_recording_consent_enabled != state.0.enabled {
+            self.as_mut()
+                .set_call_recording_consent_enabled(state.0.enabled);
+        }
+        let required = state.0.required(state.1);
+        let was = self.rust().call_recording_consent_required;
+        if required != was {
+            tracing::info!(required, ?state, "recording consent");
+            self.as_mut().set_call_recording_consent_required(required);
+        }
+        if required && !was {
+            if self.rust().call_camera_on {
+                self.as_mut().toggle_camera();
+            }
+            if self.rust().call_sharing {
+                self.as_mut().toggle_share();
+            }
+            if !self.rust().call_muted {
+                self.as_mut().toggle_mute();
+            }
+        }
+        self.as_mut().refresh_recording_notice();
+    }
+
+    fn reset_recording_consent(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().recording_consent = Default::default();
+        self.as_mut().rust_mut().recording_names_asked.clear();
+        self.as_mut().set_call_recording_consent_required(false);
+        self.as_mut().set_call_recording_consent_enabled(false);
+        self.as_mut().set_call_recording_notice(QString::default());
+    }
+
+    pub fn recording_consent(self: Pin<&mut Self>, agree: bool, action: &QString) {
+        let action = action.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = match call_slot().lock().await.outgoing.as_mut() {
+                Some(call) => call
+                    .publish_recording_consent(agree)
+                    .await
+                    .map(|()| call.recording_consent()),
+                None => Err(anyhow::anyhow!("No call")),
+            };
+            let state = match result {
+                Ok(state) => state,
+                Err(e) => {
+                    tracing::warn!("recording consent: {}", short_error(&e));
+                    let _ = qt.queue(move |mut this| this.as_mut().recording_consent_failed(agree));
+                    return;
+                }
+            };
+            // Then what we asked for: unmuting while the meeting still
+            // holds its mute asks the meeting (its unmute link), which it
+            // grants once we've agreed (measured 2026-12-03).
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().show_recording_consent(state);
+                if !agree {
+                    return;
+                }
+                match action.as_str() {
+                    "mic" if this.rust().call_muted => this.as_mut().toggle_mute(),
+                    "camera" if !this.rust().call_camera_on => this.as_mut().toggle_camera(),
+                    "share" if !this.rust().call_sharing => this.as_mut().toggle_share(),
+                    _ => {}
+                }
+            });
+        });
     }
 
     pub fn meeting_action(self: Pin<&mut Self>, action: &QString) {
@@ -19808,7 +20027,8 @@ impl qobject::Backend {
             };
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
-                    .set_call_privacy_url(QString::from(url.as_str()))
+                    .set_call_privacy_url(QString::from(url.as_str()));
+                this.as_mut().refresh_recording_notice();
             });
         });
     }
@@ -20930,8 +21150,13 @@ impl qobject::Backend {
         }
     }
 
-    pub fn toggle_camera(self: Pin<&mut Self>) {
+    pub fn toggle_camera(mut self: Pin<&mut Self>) {
         let on = !self.rust().call_camera_on;
+        if on && self.rust().call_recording_consent_required {
+            self.as_mut()
+                .recording_consent_asked(QString::from("camera"));
+            return;
+        }
         let device = camera_device();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -21005,6 +21230,10 @@ impl qobject::Backend {
 
     pub fn toggle_mute(mut self: Pin<&mut Self>) {
         let muted = !self.rust().call_muted;
+        if !muted && self.rust().call_recording_consent_required {
+            self.as_mut().recording_consent_asked(QString::from("mic"));
+            return;
+        }
         let qt = self.qt_thread();
         self.as_mut().rust_mut().unmute_pending = false;
         runtime().spawn(async move {
@@ -21244,6 +21473,11 @@ impl qobject::Backend {
 
     fn share_kind(mut self: Pin<&mut Self>, kind: teams_cli::calling::screencast::Source) {
         let on = !self.rust().call_sharing;
+        if on && self.rust().call_recording_consent_required {
+            self.as_mut()
+                .recording_consent_asked(QString::from("share"));
+            return;
+        }
         if on {
             self.as_mut().rust_mut().presenting.kind = Some(kind);
         }
