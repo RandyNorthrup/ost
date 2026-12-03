@@ -1022,10 +1022,17 @@ pub(crate) fn data_frame_call(data: &DataFrame) -> Option<(String, bool)> {
             .next()
             .and_then(|seg| seg.strip_prefix('x'))
             .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_hexdigit()));
-        // The body as it came (it parsed, so it is JSON), not re-serialized.
-        let body_json = if data.json.is_some() { body } else { "null" };
+        // The body as its parsed value serializes (compact, keys sorted),
+        // in the event's sorted key order: the desktop matches this text
+        // (`"code":487` for a missed call), so whitespace in the pushed
+        // body must not reach it. Serialized from the value parsed once,
+        // not parsed again.
+        let body_json = data
+            .json
+            .as_ref()
+            .map_or_else(|| "null".to_string(), |v| v.to_string());
         let mut v = format!(
-            "{{\"callAgentPath\":{},\"body\":{body_json}",
+            "{{\"body\":{body_json},\"callAgentPath\":{}",
             serde_json::Value::from(path)
         );
         if let Some(t) = tag {
@@ -1490,6 +1497,26 @@ mod data_frame_tests {
         let v: serde_json::Value = serde_json::from_str(&data_frame_call(&f).unwrap()).unwrap();
         assert_eq!(v["callAgentPath"], "call/end/");
         assert_eq!(v["body"]["callEnd"]["code"], 0);
+    }
+
+    /// The desktop matches a callback's text (`"code":487` is a missed
+    /// call), so the event is the normalized JSON it always was, whatever
+    /// whitespace the pushed body had.
+    #[test]
+    fn call_agent_callbacks_are_normalized_json() {
+        let body = "{ \"callEnd\" : { \"code\": 487,\n \"subCode\": 0 } }";
+        let f = serde_json::json!({"id": 4, "method": "POST",
+            "url": "/v4/f/abc/x0f3a/callAgent/ep-1/0a1b2c3d/call/end/", "headers": {},
+            "body": body})
+        .to_string();
+        let got = data_frame_call(&f).unwrap();
+        assert!(got.contains("\"code\":487"), "{got}");
+        let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
+        let before = serde_json::json!({
+            "callAgentPath": "call/end/", "body": parsed, "callTag": "0f3a"
+        })
+        .to_string();
+        assert_eq!(got, before);
     }
 
     /// A push on one of OST's own event paths (`ost/controlInput/`, which
