@@ -3,11 +3,11 @@ id: TASK-0474
 title: >-
   VFX processor: monotonic background cache id and fit_cover size check (review
   M8 d, g)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T07:22:00Z'
-updated_date: '2026-12-03T12:21:00Z'
+updated_date: '2026-12-03T13:59:00Z'
 labels:
   - vfx
   - review
@@ -41,3 +41,9 @@ Review M8d: vfx::Processor::fitted caches a raw *const Picture; a new picture at
 - M8g: fit_cover returns a neutral grey frame for pictures under 2x2 or with less data than their size (checked arithmetic); the old code underflowed `plane_w - 1` for a 1-pixel-wide picture.
 - Tests: pictures_have_their_own_ids, a_new_picture_refits_the_background, fit_cover_handles_bad_pictures.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Picture has a process-unique monotonic id. Processor::fit_background caches the fitted background by (w, h, id) instead of holding an Arc and comparing pointers; the unsafe impl Send was already removed by #178. fit_cover gives a grey frame for pictures under 2x2 or with less data than their size, instead of underflowing. Tests: pictures_have_their_own_ids, a_new_picture_refits_the_background, fit_cover_handles_bad_pictures; the vfx suite passed (47).
+<!-- SECTION:FINAL_SUMMARY:END -->
