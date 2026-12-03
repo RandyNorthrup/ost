@@ -4074,7 +4074,14 @@ Window {
     property var otherAccounts: []
     Timer {
         interval: 10000; running: backend.signedIn; repeat: true; triggeredOnStart: true
-        onTriggered: { try { window.otherAccounts = JSON.parse(backend.otherAccountsJson()) } catch (e) { window.otherAccounts = [] } }
+        // (Read again only when the device's accounts changed; TASK-0492.)
+        property string stamp: ""
+        onTriggered: {
+            const st = backend.hubStamp()
+            if (st === stamp) return
+            stamp = st
+            try { window.otherAccounts = JSON.parse(backend.otherAccountsJson()) } catch (e) { window.otherAccounts = [] }
+        }
     }
     MtmaHub {
         id: mtmaHub
