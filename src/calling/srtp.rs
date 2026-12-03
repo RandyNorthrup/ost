@@ -125,13 +125,33 @@ impl ReplayWindow {
     }
 }
 
+impl ReplayWindow {
+    /// What to keep of an evicted stream: its highest index, with every
+    /// index at or below it taken as received (which of them arrived is
+    /// forgotten, so none of them may be taken again).
+    fn forgotten(&self) -> Self {
+        Self {
+            highest: self.highest,
+            seen: if self.highest.is_some() { u64::MAX } else { 0 },
+        }
+    }
+}
+
+/// Most evicted inbound streams whose replay state is remembered.
+const MAX_EVICTED: usize = 1024;
+
 /// The SRTP streams of one direction, by SSRC, with when each was last
-/// used: a new SSRC past `MAX_STREAMS` takes the place of the least
-/// recently used one.
+/// used. Inbound, a new SSRC past `MAX_STREAMS` takes the place of the
+/// least recently used one; that one's highest indices are kept, so if it
+/// comes back it keeps its rollover counter and its old packets still
+/// count as replays.
 #[derive(Default)]
 struct StreamMap {
     streams: std::collections::HashMap<u32, (SrtpContext, u64)>,
     clock: u64,
+    /// Evicted streams' (SRTP, SRTCP) replay state, oldest first.
+    evicted: std::collections::HashMap<u32, (ReplayWindow, ReplayWindow)>,
+    evicted_order: std::collections::VecDeque<u32>,
 }
 
 impl StreamMap {
@@ -149,7 +169,19 @@ impl StreamMap {
         })
     }
 
-    /// Store a new stream, evicting the least recently used when full.
+    /// A new inbound context for `ssrc`: the template, with the replay
+    /// state it had if it was evicted.
+    fn fresh(&self, ssrc: u32, template: &SrtpContext) -> SrtpContext {
+        let mut ctx = template.clone();
+        if let Some((rtp, rtcp)) = self.evicted.get(&ssrc) {
+            ctx.remote_replay = rtp.clone();
+            ctx.remote_srtcp_replay = rtcp.clone();
+        }
+        ctx
+    }
+
+    /// Store a new inbound stream, evicting the least recently used when
+    /// full (and remembering its replay state).
     fn insert(&mut self, ssrc: u32, ctx: SrtpContext) -> &mut SrtpContext {
         if !self.streams.contains_key(&ssrc)
             && self.streams.len() >= MAX_STREAMS
@@ -158,8 +190,26 @@ impl StreamMap {
                 .iter()
                 .min_by_key(|(_, (_, used))| *used)
                 .map(|(s, _)| *s)
+            && let Some((gone, _)) = self.streams.remove(&oldest)
         {
-            self.streams.remove(&oldest);
+            let kept = (
+                gone.remote_replay.forgotten(),
+                gone.remote_srtcp_replay.forgotten(),
+            );
+            if self.evicted.insert(oldest, kept).is_none() {
+                self.evicted_order.push_back(oldest);
+            }
+            while self.evicted.len() > MAX_EVICTED {
+                match self.evicted_order.pop_front() {
+                    Some(s) => {
+                        self.evicted.remove(&s);
+                    }
+                    None => break,
+                }
+            }
+        }
+        if self.evicted.remove(&ssrc).is_some() {
+            self.evicted_order.retain(|s| *s != ssrc);
         }
         let now = self.tick();
         let slot = self.streams.entry(ssrc).or_insert((ctx, now));
@@ -198,16 +248,23 @@ impl SrtpStreams {
         })
     }
 
-    /// The outbound stream for `ssrc`, created on first use.
+    /// The outbound stream for `ssrc`, created on first use. Outbound
+    /// streams are never evicted: one started again would reuse its
+    /// rollover counter and SRTCP index under the same key, and with them
+    /// the keystream. (Only we pick these SSRCs, and we use a handful.)
     fn stream<'a>(
         map: &'a mut StreamMap,
         template: &SrtpContext,
         ssrc: u32,
-    ) -> &'a mut SrtpContext {
+    ) -> Result<&'a mut SrtpContext> {
         if !map.streams.contains_key(&ssrc) {
-            return map.insert(ssrc, template.clone());
+            if map.streams.len() >= MAX_STREAMS {
+                bail!("Too many SRTP streams");
+            }
+            let now = map.tick();
+            map.streams.insert(ssrc, (template.clone(), now));
         }
-        map.get_mut(ssrc).expect("present")
+        Ok(map.get_mut(ssrc).expect("present"))
     }
 
     /// Decrypt with the inbound stream for `ssrc`; a new SSRC is only
@@ -223,7 +280,7 @@ impl SrtpStreams {
         if let Some(ctx) = map.get_mut(ssrc) {
             return unprotect(ctx, packet);
         }
-        let mut ctx = template.clone();
+        let mut ctx = map.fresh(ssrc, template);
         let plain = unprotect(&mut ctx, packet)?;
         map.insert(ssrc, ctx);
         Ok(plain)
@@ -231,7 +288,7 @@ impl SrtpStreams {
 
     pub fn protect(&mut self, rtp: &[u8]) -> Result<Vec<u8>> {
         let ssrc = ssrc_at(rtp, 8)?;
-        protect(Self::stream(&mut self.outbound, &self.template, ssrc), rtp)
+        protect(Self::stream(&mut self.outbound, &self.template, ssrc)?, rtp)
     }
 
     pub fn unprotect(&mut self, srtp_packet: &[u8]) -> Result<Vec<u8>> {
@@ -248,7 +305,7 @@ impl SrtpStreams {
     pub fn protect_rtcp(&mut self, rtcp: &[u8]) -> Result<Vec<u8>> {
         let ssrc = ssrc_at(rtcp, 4)?;
         protect_rtcp(
-            Self::stream(&mut self.outbound_rtcp, &self.template, ssrc),
+            Self::stream(&mut self.outbound_rtcp, &self.template, ssrc)?,
             rtcp,
         )
     }
@@ -955,16 +1012,28 @@ mod tests {
 
     #[test]
     fn a_65th_ssrc_evicts_the_least_recently_used_and_survives_its_wrap() {
-        let (mut tx, mut rx) = pair();
-        for ssrc in 1..=MAX_STREAMS as u32 {
-            let p = rtp_packet(ssrc, 1);
-            rx.unprotect(&tx.protect(&p).unwrap()).unwrap();
+        // Each sender has its own outbound streams (one SSRC per sender
+        // here, as a media processor forwards many senders' streams).
+        let mut senders: std::collections::HashMap<u32, SrtpStreams> = Default::default();
+        let (_, mut rx) = pair();
+        let mut send = |ssrc: u32, seq: u16| {
+            let tx = senders.entry(ssrc).or_insert_with(|| pair().0);
+            tx.protect(&rtp_packet(ssrc, seq)).unwrap()
+        };
+        // SSRC 2 wraps first; then 64 streams fill the map.
+        for s in [65534u16, 65535, 0, 1] {
+            let sealed = send(2, s);
+            assert_eq!(rx.unprotect(&sealed).unwrap(), rtp_packet(2, s));
+        }
+        let old = send(1, 1);
+        rx.unprotect(&old).unwrap();
+        for ssrc in 3..=MAX_STREAMS as u32 {
+            rx.unprotect(&send(ssrc, 1)).unwrap();
         }
         // SSRC 1 is used again, so 2 is now the least recently used.
-        let p = rtp_packet(1, 2);
-        rx.unprotect(&tx.protect(&p).unwrap()).unwrap();
+        rx.unprotect(&send(1, 2)).unwrap();
         // A forged packet on a new SSRC evicts nothing.
-        let mut bad = tx.protect(&rtp_packet(999, 1)).unwrap();
+        let mut bad = send(999, 1);
         let n = bad.len();
         bad[n - 1] ^= 1;
         assert!(rx.unprotect(&bad).is_err());
@@ -973,8 +1042,7 @@ mod tests {
         // The 65th SSRC is stored and keeps its rollover counter.
         let ssrc = MAX_STREAMS as u32 + 1;
         for s in [65533u16, 65534, 65535, 0, 1, 2] {
-            let p = rtp_packet(ssrc, s);
-            assert_eq!(rx.unprotect(&tx.protect(&p).unwrap()).unwrap(), p);
+            assert_eq!(rx.unprotect(&send(ssrc, s)).unwrap(), rtp_packet(ssrc, s));
         }
         assert!(rx.inbound.get(ssrc).is_some());
         assert!(rx.inbound.get(1).is_some());
@@ -985,13 +1053,40 @@ mod tests {
             Some(packet_index(1, 2))
         );
 
-        // Outbound too: a 65th SSRC is protected, not refused.
-        for ssrc in 100..100 + MAX_STREAMS as u32 + 1 {
+        // The evicted SSRC 2 comes back after its wrap: it keeps its
+        // rollover counter, and its old packets are still replays.
+        let replay = send(2, 1);
+        assert!(rx.unprotect(&replay).is_err());
+        assert_eq!(rx.unprotect(&send(2, 2)).unwrap(), rtp_packet(2, 2));
+        assert!(rx.unprotect(&replay).is_err());
+        assert_eq!(
+            rx.inbound.get(2).unwrap().remote_replay.highest,
+            Some(packet_index(1, 2))
+        );
+        // (It took the least recently used place: SSRC 3's.)
+        assert!(rx.inbound.get(3).is_none());
+        // SSRC 1 is evicted in turn; its old packet stays refused.
+        for ssrc in 1000..1000 + MAX_STREAMS as u32 {
+            rx.unprotect(&send(ssrc, 1)).unwrap();
+        }
+        assert!(rx.inbound.get(1).is_none());
+        assert!(rx.unprotect(&old).is_err());
+    }
+
+    #[test]
+    fn outbound_streams_are_never_evicted() {
+        // Starting one again would reuse its counters, and so the
+        // keystream, under the same key: a 65th of ours is refused.
+        let (mut tx, _) = pair();
+        for ssrc in 1..=MAX_STREAMS as u32 {
             tx.protect(&rtp_packet(ssrc, 1)).unwrap();
             tx.protect_rtcp(&make_test_rtcp_sr(ssrc)).unwrap();
         }
-        assert_eq!(tx.outbound.streams.len(), MAX_STREAMS);
-        assert_eq!(tx.outbound_rtcp.streams.len(), MAX_STREAMS);
+        let ssrc = MAX_STREAMS as u32 + 1;
+        assert!(tx.protect(&rtp_packet(ssrc, 1)).is_err());
+        assert!(tx.protect_rtcp(&make_test_rtcp_sr(ssrc)).is_err());
+        assert_eq!(tx.outbound.get(1).unwrap().local_last_seq, Some(1));
+        assert_eq!(tx.outbound_rtcp.get(1).unwrap().local_srtcp_index, 1);
     }
 
     #[test]
