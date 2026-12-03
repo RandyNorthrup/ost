@@ -110,6 +110,32 @@ Item {
             const m = c.messages.find(m => m.id === kTarget.id)
             if (m && !m.deleted) { if (Date.now() - kAt > 30000) { console.warn("OPENPERF own FAIL the delete never showed"); finish() } return }
             console.warn("OPENPERF own deleted", m ? "(shown deleted)" : "(gone)")
+            // Unread jump: a message four from the end marked unread (as
+            // Teams' Mark as unread), another chat, then this one again
+            // (its kept messages show first): it must land on "Last read".
+            root.win.kChatList.chatSelected(root.ids[0], "")
+            kstep = 8; kAt = Date.now()
+        } else if (kstep === 8) {
+            if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 4000) return
+            const msgs = c.messages.filter(m => m.kind === "message" && !m.deleted && /^[0-9]+$/.test(String(m.id)))
+            if (msgs.length < 5) { console.warn("OPENPERF unread skipped: too few messages"); finish(); return }
+            kTarget = msgs[msgs.length - 4]
+            be.markMessageUnread(kTarget.id, kTarget.client_message_id || "")
+            kstep = 9; kAt = Date.now()
+        } else if (kstep === 9) {
+            if (Date.now() - kAt < 4000) return
+            root.win.kChatList.chatSelected(root.ids[1], "")
+            kstep = 10; kAt = Date.now()
+        } else if (kstep === 10) {
+            if (c.chatId !== root.ids[1] || be.messagesCached || Date.now() - kAt < 4000) return
+            root.win.kChatList.chatSelected(root.ids[0], "")
+            kstep = 11; kAt = Date.now()
+        } else if (kstep === 11) {
+            if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 3000) return
+            const i = c.listRows.findIndex(m => m.lastRead === true)
+            const it = i >= 0 ? list.itemAtIndex(i) : null
+            const shown = !!it && it.y + it.height > list.contentY && it.y < list.contentY + list.height
+            console.warn("OPENPERF unread: Last read line", i >= 0 ? "at row " + i : "missing FAIL", "in view", shown ? "ok" : "FAIL", "above the marked message", i >= 0 && c.listRows[i].id === kTarget.id ? "ok" : "(row " + (i >= 0 ? c.listRows[i].id : "") + ")")
             finish()
         }
     }
