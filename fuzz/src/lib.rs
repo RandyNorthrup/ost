@@ -393,13 +393,86 @@ pub fn trouter_frame(data: &[u8]) {
 // Messages, cards, links
 // ---------------------------------------------------------------------------
 
-/// Message HTML from other people: the sanitizer (`sanitize_core` through
-/// every entry point, with and without picture markers), `strip_html`, a
-/// meeting's body (`body_for_display`), link previews and reader text.
+/// What the one sanitizer for HTML from outside (`teams_cli::html_safe`)
+/// may write, checked on every output: only the policy's tags, each
+/// attribute one it keeps, written as ` name="value"`, links only to web,
+/// mail and phone addresses, pictures only as raster `data:` images, no
+/// `url()` or script anywhere in a tag; tags balanced; and sanitizing the
+/// output again changes nothing.
+fn check_safe_html(out: &str, policy: &teams_cli::html_safe::Policy) {
+    const ATTRS: [&str; 33] = [
+        "href", "src", "style", "class", "id", "name", "title", "alt", "dir", "lang", "align",
+        "valign", "width", "height", "border", "cellpadding", "cellspacing", "colspan", "rowspan",
+        "span", "start", "value", "type", "color", "bgcolor", "face", "size", "nowrap", "target",
+        "rel", "itemtype", "itemid", "data-",
+    ];
+    let mut open: Vec<String> = Vec::new();
+    for (i, chunk) in out.split('<').enumerate() {
+        if i == 0 {
+            assert!(!chunk.contains('>'), "stray > in {out:?}");
+            continue;
+        }
+        let (tag, after) = chunk.split_once('>').unwrap_or_else(|| panic!("unclosed tag in {out:?}"));
+        assert!(!after.contains('>'), "stray > in {out:?}");
+        if let Some(name) = tag.strip_prefix('/') {
+            assert_eq!(open.pop().as_deref(), Some(name), "unbalanced {out:?}");
+            continue;
+        }
+        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        assert!(policy.tags().contains(&name.as_str()), "tag {name:?} in {out:?}");
+        let mut rest = &tag[name.len()..];
+        while !rest.is_empty() {
+            let r = rest.strip_prefix(' ').unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let (attr, r) = r.split_once("=\"").unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let (value, r) = r.split_once('"').unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            assert!(
+                ATTRS.contains(&attr) || attr.starts_with("data-"),
+                "attribute {attr:?} in {tag:?}"
+            );
+            match attr {
+                "href" => assert!(teams_cli::html_safe::link_ok(&value.replace("&amp;", "&")), "href {value:?}"),
+                "src" => assert!(
+                    name == "img"
+                        && ["png", "jpeg", "jpg", "gif", "webp", "bmp"]
+                            .iter()
+                            .any(|k| value.starts_with(&format!("data:image/{k};base64,"))),
+                    "src {value:?}"
+                ),
+                "style" => {
+                    let v = value.to_ascii_lowercase();
+                    for bad in ["url", "image", "expression", "\\", "/", "@"] {
+                        assert!(!v.contains(bad), "{bad} in style {value:?}");
+                    }
+                }
+                _ => {}
+            }
+            rest = r;
+        }
+        if !["br", "hr", "img", "col"].contains(&name.as_str()) {
+            open.push(name);
+        }
+    }
+    assert!(open.is_empty(), "unclosed {open:?} in {out:?}");
+    assert_eq!(
+        teams_cli::html_safe::sanitize_with(out, policy),
+        out,
+        "not idempotent"
+    );
+}
+
+/// HTML from other people: the one sanitizer for HTML from outside
+/// (`html_safe`, both policies, checked by `check_safe_html`) and its
+/// text; the message sanitizer (`sanitize_core` through every entry point,
+/// with and without picture markers), `strip_html`, a meeting's body
+/// (`body_for_display`), link previews and reader text.
 pub fn html_sanitizer(data: &[u8]) {
     use api::{messages, reader_text, url_preview};
     use calling::meeting_info;
+    use teams_cli::html_safe;
     let s = text(data);
+    check_safe_html(&html_safe::sanitize(&s), &html_safe::RICH);
+    check_safe_html(&html_safe::sanitize_card(&s), &html_safe::CARD);
+    let _ = html_safe::text(&s);
     let _ = messages::sanitize_html(&s);
     let _ = messages::sanitize_html_marking(&s, &["0".to_string(), "1".to_string()]);
     let _ = messages::sanitize_note_html(&s);

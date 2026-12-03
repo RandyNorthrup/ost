@@ -598,8 +598,9 @@ fn tui_message(view: super::messages::MessageView, own_name: Option<&str>) -> Op
     })
 }
 
-/// Strip HTML tags from message content and decode the common entities.
-/// `&amp;` is decoded last so `&amp;lt;` stays the text `&lt;`.
+/// The text of message HTML: tags dropped, script and style elements
+/// dropped with their content, entities read (`crate::html_safe::text`,
+/// the HTML standard's tokenizer).
 ///
 /// The result is plain text, not HTML: what someone typed as `<img src=..>`
 /// arrives as `&lt;img src=..&gt;` and comes out as the literal `<img
@@ -607,23 +608,7 @@ fn tui_message(view: super::messages::MessageView, own_name: Option<&str>) -> Op
 /// Text.PlainText`, enforced by desktop/tests/qml_text_format.mjs), or
 /// escape it before it goes into rich text (security review H-05).
 pub fn strip_html(html: &str) -> String {
-    let mut result = String::with_capacity(html.len());
-    let mut in_tag = false;
-    for ch in html.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => result.push(ch),
-            _ => {}
-        }
-    }
-    result
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
+    crate::html_safe::text(html)
 }
 
 /// Display name for a conversation.
@@ -3425,6 +3410,23 @@ mod strip_html_tests {
             "write &lt;b&gt;"
         );
         assert_eq!(strip_html("a&nbsp;&lt;b&gt;"), "a <b>");
+    }
+
+    #[test]
+    fn style_and_script_bodies_are_not_text() {
+        // C-03: `<style>&lt;img …&gt;</style>` left a live `<img>` in the
+        // text of a forward or a status note.
+        assert_eq!(
+            strip_html(r#"<style>&lt;img src="https://e.example/p"&gt;</style>hi"#),
+            "hi"
+        );
+        assert_eq!(
+            strip_html("a<script>&lt;b&gt;</script>b<STYLE>x</STYLE>c"),
+            "abc"
+        );
+        // A comment-split tag name is no style tag (as a browser reads it:
+        // the tag `st<!--x--`, then text).
+        assert_eq!(strip_html("<st<!--x-->yle>x</style>"), "yle>x");
     }
 
     #[test]

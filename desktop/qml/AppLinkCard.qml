@@ -94,6 +94,8 @@ Rectangle {
         // The app's hero or thumbnail card, as Teams lays it out in a link
         // card: the picture first (a thumbnail's 100 x 100, 8 down; a hero's
         // 16:9 across), then the title and text.
+        // The app's HTML in them goes through the engine's one sanitizer for
+        // HTML from outside (security review H-04).
         Column {
             id: body
             visible: !adaptive.visible && !connector.visible && !!card.appCard && !!card.appCard.content_type
@@ -120,7 +122,7 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 // Teams' links aren't underlined.
                 textFormat: Text.RichText
-                text: "<style>a { text-decoration: none; color: " + theme.brandForeground1 + "; }</style>" + (body.content.title || "")
+                text: "<style>a { text-decoration: none; color: " + theme.brandForeground1 + "; }</style>" + backend.safeCardHtml(body.content.title || "")
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
                 // A linked title is a 16 px brand link (Teams: 400 inside the
                 // semibold title).
@@ -134,7 +136,7 @@ Rectangle {
                 visible: !!body.content.subtitle
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
-                text: body.content.subtitle || ""
+                text: backend.safeCardHtml(body.content.subtitle || "")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
             }
@@ -144,7 +146,7 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
                 linkColor: theme.brandForeground1
-                text: body.content.text || ""
+                text: backend.safeCardHtml(body.content.text || "")
                 lineHeight: 15; lineHeightMode: Text.FixedHeight
                 font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
                 onLinkActivated: link => card.openLink(link)

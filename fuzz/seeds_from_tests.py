@@ -50,7 +50,8 @@ TARGETS = {
     ),
     "html_sanitizer": (
         ["src/api/messages.rs", "src/api/chat.rs", "src/calling/meeting_info.rs",
-         "src/api/url_preview.rs", "src/api/reader_text.rs", "src/api/compose_blocks.rs"],
+         "src/api/url_preview.rs", "src/api/reader_text.rs", "src/api/compose_blocks.rs",
+         "src/html_safe.rs", "src/api/events.rs", "src/api/calendar.rs"],
         lambda t: "<" in t and ">" in t,
     ),
     "chat_message": (

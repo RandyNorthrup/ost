@@ -84,13 +84,14 @@ Item {
     readonly property string passcode: { const m = /[?&]p=([^&#]+)/.exec(joinUrl); return m ? decodeURIComponent(m[1]) : "" }
     function spacedCode(c) { return String(c || "").replace(/(\d{3})(?=\d)/g, "$1 ") }
     /// The details as the organizer wrote them: the body up to the line
-    /// Teams puts above its join block.
+    /// Teams puts above its join block. (The body comes through the
+    /// engine's one sanitizer for HTML from outside: no document head,
+    /// styles, scripts or pictures from elsewhere.)
     function ownDetails(html) {
         let h = String(html || "")
         const cut = h.search(/<div[^>]*>\s*<span[^>]*white-space:\s*nowrap[^>]*>_{10,}/i)
         if (cut >= 0) h = h.slice(0, cut)
         else { const u = h.indexOf("________"); if (u >= 0) h = h.slice(0, u) }
-        h = h.replace(/<\/?(html|head|body)[^>]*>/gi, "").replace(/<meta[^>]*>/gi, "")
         // (Teams' empty lines before the separator.)
         return h.replace(/(<br\s*\/?>|\s|<div>\s*<\/div>)+$/i, "").replace(/(<div>)+$/i, "").trim()
     }

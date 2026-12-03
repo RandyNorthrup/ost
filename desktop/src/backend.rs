@@ -3612,6 +3612,13 @@ pub mod qobject {
         #[qinvokable]
         fn link_href(self: &Backend, url: &QString) -> QString;
 
+        /// HTML from a card (an app's link card, a connector card) as it
+        /// may go into rich text: the engine's one sanitizer for HTML from
+        /// outside, keeping a card's paragraphs, emphasis, lists and links
+        /// (security review H-04).
+        #[qinvokable]
+        fn safe_card_html(self: &Backend, html: &QString) -> QString;
+
         /// Open a local file or folder OST saved itself (a download, a
         /// printed page, feedback details), as a path or a file:// URL, in
         /// the desktop's app for it. True when it exists and was opened.
@@ -34364,6 +34371,10 @@ impl qobject::Backend {
 
     pub fn link_href(&self, url: &QString) -> QString {
         QString::from(crate::link_gate::link_href(&url.to_string()).as_str())
+    }
+
+    pub fn safe_card_html(&self, html: &QString) -> QString {
+        QString::from(teams_cli::html_safe::sanitize_card(&html.to_string()).as_str())
     }
 
     pub fn open_local_path(&self, path: &QString) -> bool {

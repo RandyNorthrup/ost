@@ -296,7 +296,9 @@ fn personal_detail_json(id: &str, v: &serde_json::Value) -> serde_json::Value {
         .collect();
     serde_json::json!({
         "id": id,
-        "body_html": s(v, "bodyContent"),
+        // Shown as rich text (the event page and form): through the one
+        // sanitizer for HTML from outside (an invite's organizer wrote it).
+        "body_html": crate::html_safe::sanitize(&s(v, "bodyContent")),
         "attendees": attendees,
         // (The middle tier's repeat isn't the form's Graph shape; the form
         // shows none and a save keeps the event's own.)
@@ -1918,7 +1920,7 @@ pub async fn event_detail(
     Ok(serde_json::json!({
         "id": id,
         "teams_organizer": organizer,
-        "body_html": v.pointer("/body/content").and_then(|c| c.as_str()).unwrap_or_default(),
+        "body_html": crate::html_safe::sanitize(v.pointer("/body/content").and_then(|c| c.as_str()).unwrap_or_default()),
         "attendees": attendees_of(&v),
         "recurrence": recurrence,
         "conference_id": v.pointer("/onlineMeeting/conferenceId").and_then(|c| c.as_str()).unwrap_or_default(),
@@ -4713,6 +4715,13 @@ mod tests {
                           {"type": "Required", "name": "OST Personal 2", "address": "p2@outlook.com", "response": "Accepted"}]});
         let d = super::personal_detail_json("AQMk1", &v);
         assert_eq!(d["body_html"], "<p>Join</p>");
+        // An external organizer's crafted body (H-04): nothing that loads.
+        let crafted = serde_json::json!({"objectId": "AQMk1", "bodyContent":
+            "<html><head><style>p{}</style></head><body><p onmouseover=\"x\">Hi<img src=\"https://e.example/p\" alt=\"logo\"></p></body></html>"});
+        assert_eq!(
+            super::personal_detail_json("AQMk1", &crafted)["body_html"],
+            "<p>Hilogo</p>"
+        );
         assert_eq!(d["reminder"], 15);
         assert_eq!(d["attendees"].as_array().unwrap().len(), 1);
         assert_eq!(d["attendees"][0]["response"], "accepted");

@@ -386,6 +386,9 @@ async fn run(
                                 if status != 0 || html.trim().is_empty() {
                                     events(Event::Failed { request, error: format!("Copilot status {status}") });
                                 } else {
+                                    // Shown in rich text and put into the draft: through
+                                    // the one sanitizer for HTML from outside.
+                                    let html = crate::html_safe::sanitize(&html);
                                     events(Event::Done { request, html });
                                 }
                             }
@@ -439,20 +442,7 @@ pub fn streaming_text(html: &str) -> String {
         (Some(a), None) => &html[..a],
         _ => html,
     };
-    let mut out = String::new();
-    let mut in_tag = false;
-    for c in cut.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out.replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
+    crate::html_safe::text(cut)
 }
 
 #[cfg(test)]

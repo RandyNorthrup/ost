@@ -1229,6 +1229,17 @@ mod presence_tests {
     }
 
     #[test]
+    fn a_style_note_leaves_no_markup_in_its_text() {
+        // C-03/H-04: `<style>&lt;img …&gt;</style>` sanitized to an empty
+        // note HTML, and its text fallback was a live `<img>`.
+        let v = serde_json::json!([{"mri": "8:orgid:a", "presence": {"availability": "Available", "activity": "Available",
+            "note": {"message": "<style>&lt;img src=&quot;https://e.example/p&quot;&gt;</style><p>Out today</p>"}}}]);
+        let p = &parse_presences(&v, false)[0];
+        assert_eq!(p.note_text, "Out today");
+        assert!(!p.note_html.contains("img"), "{}", p.note_html);
+    }
+
+    #[test]
     fn reads_status_notes_with_mentions() {
         // The service's reply after OST set a note (2026-11-09).
         let v = serde_json::json!([{"mri": "8:orgid:a", "presence": {"availability": "Available", "activity": "Available",
