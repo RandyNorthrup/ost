@@ -3149,6 +3149,11 @@ pub mod qobject {
         /// (src/media_gate.js).
         #[qinvokable]
         fn media_gate_script(self: &Backend) -> QString;
+        /// The script a view whose app has its Media permission on adds
+        /// for its own frames: it opens the media gate for video, with
+        /// this run's key, which the page never sees (review L-03).
+        #[qinvokable]
+        fn media_allow_script(self: &Backend) -> QString;
         /// A meeting board's address in the Whiteboard tab: the stored
         /// address with Teams' parameters (`params` JSON: tabStart,
         /// correlation, initiator, meetingId, user, tenant).
@@ -6657,6 +6662,99 @@ async fn odsp_ka_setup(client: &TeamsClient) -> serde_json::Value {
     }
 }
 
+/// This run's media gate key (src/media_gate.js): random, made once, and
+/// only ever baked into OST's own injected scripts.
+fn media_gate_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        )
+    })
+}
+
+/// The media gate with `key` baked in.
+fn media_gate_source(key: &str) -> String {
+    include_str!("media_gate.js").replacen(
+        "\"__OST_MEDIA_KEY__\"",
+        &serde_json::to_string(key).unwrap_or_default(),
+        1,
+    )
+}
+
+/// A view's script that opens the media gate for video in its frames.
+fn media_allow_source(key: &str) -> String {
+    format!(
+        "typeof window.__ostMediaAllow === \"function\" && window.__ostMediaAllow({});",
+        serde_json::to_string(key).unwrap_or_default()
+    )
+}
+
+#[cfg(test)]
+mod media_gate_key_tests {
+    use super::*;
+
+    #[test]
+    fn the_gate_and_the_view_script_share_the_runs_key() {
+        let key = media_gate_key();
+        assert_eq!(key, media_gate_key(), "one key per run");
+        assert_eq!(key.len(), 64);
+        let gate = media_gate_source(key);
+        assert!(
+            !gate.contains("\"__OST_MEDIA_KEY__\""),
+            "the placeholder is filled"
+        );
+        assert!(gate.contains(&format!("const KEY = \"{key}\";")));
+        assert!(media_allow_source(key).contains(&format!("__ostMediaAllow(\"{key}\")")));
+        // The gate the page could read back (a function's text) holds the
+        // key's name only.
+        assert_eq!(gate.matches(key).count(), 1);
+    }
+}
+
+/// How many of Copilot's execute_plan runs may be in their sandboxes at
+/// once (each may take minutes of CPU and over a GiB), and how long a
+/// further run waits for one of them to end before it is refused.
+const KA_PARALLEL_PLANS: usize = 2;
+const KA_PLAN_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+static KA_PLAN_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(KA_PARALLEL_PLANS);
+
+/// One of the [`KA_PARALLEL_PLANS`] plan slots, waiting up to `wait` for
+/// one; None when all stay taken.
+async fn ka_plan_slot(wait: std::time::Duration) -> Option<tokio::sync::SemaphorePermit<'static>> {
+    tokio::time::timeout(wait, KA_PLAN_SLOTS.acquire())
+        .await
+        .ok()?
+        .ok()
+}
+
+#[cfg(test)]
+mod ka_plan_slot_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_a_few_plans_run_at_once() {
+        let short = std::time::Duration::from_millis(50);
+        let held: Vec<_> =
+            futures::future::join_all((0..KA_PARALLEL_PLANS).map(|_| ka_plan_slot(short))).await;
+        assert!(
+            held.iter().all(Option::is_some),
+            "the first plans get a slot"
+        );
+        assert!(
+            ka_plan_slot(short).await.is_none(),
+            "a further plan is refused while they run"
+        );
+        drop(held);
+        assert!(
+            ka_plan_slot(short).await.is_some(),
+            "a slot is free again once one ends"
+        );
+    }
+}
+
 /// Copilot's execute_plan in the knowledge agent's sandbox (TASK-0379):
 /// each `tools.*` call the host announced runs with your token, its
 /// progress goes to the pane as `{id}#progress` (codeModePrimitiveProgress),
@@ -6676,14 +6774,15 @@ async fn odsp_ka_run(
     let started = teams_cli::clock::now_ms();
     let args: serde_json::Value = serde_json::from_str(args_json).unwrap_or_default();
     let code = args["code"].as_str().unwrap_or_default().to_string();
-    let refuse = |message: String| {
+    let fail = |code: &str, message: String, retriable: bool| {
         let end = ka::PlanEnd::Failed {
-            code: "INVALID_INPUT".into(),
+            code: code.into(),
             message,
-            retriable: false,
+            retriable,
         };
         Ok(json!({ "resultJSON": ka::plan_output(&end, &[], 0, false, 0, 0).to_string() }))
     };
+    let refuse = |message: String| fail("INVALID_INPUT", message, false);
     if code.trim().is_empty() || code.len() > 50_000 {
         return refuse(
             "code must be a non-empty plain JavaScript string of at most 50000 characters.".into(),
@@ -6692,6 +6791,17 @@ async fn odsp_ka_run(
     let data = match ka::plan_data(&args) {
         Ok(d) => d,
         Err(m) => return refuse(m),
+    };
+    // Only a few plans run at once, each in its own sandbox (review
+    // H-08.f): a page asking for plan after plan waits, then is told to
+    // try again, instead of starting sandboxes without end.
+    let Some(_slot) = ka_plan_slot(KA_PLAN_SLOT_WAIT).await else {
+        tracing::warn!("knowledge agent plan refused: {KA_PARALLEL_PLANS} already running");
+        return fail(
+            "THROTTLED",
+            "Another plan is still running; try again shortly.".into(),
+            true,
+        );
     };
     let scope = Arc::new(ka::Scope::load(client).await?);
     let records: Arc<Mutex<Vec<ka::CallRecord>>> = Arc::new(Mutex::new(Vec::new()));
@@ -28552,7 +28662,11 @@ impl qobject::Backend {
     }
 
     pub fn media_gate_script(&self) -> QString {
-        QString::from(include_str!("media_gate.js"))
+        QString::from(media_gate_source(media_gate_key()).as_str())
+    }
+
+    pub fn media_allow_script(&self) -> QString {
+        QString::from(media_allow_source(media_gate_key()).as_str())
     }
 
     pub fn meeting_tab_moves(
@@ -28666,8 +28780,9 @@ impl qobject::Backend {
                         }
                     }
                 }
-                // teams.fullTrust.joinedTeams.getUserJoinedTeams (Shifts).
-                // The app's valid domains (its frame may load only those).
+                // The app's valid domains (its frame may load only those),
+                // and whether it is one of Teams' full-trust apps (only
+                // those get teams.fullTrust in the runtime answer).
                 "validDomains" => {
                     let facts = match TeamsClient::new().await {
                         Ok(c) => api::app_host::facts(&c, &app).await.unwrap_or_default(),
@@ -28680,10 +28795,22 @@ impl qobject::Backend {
                     if app.eq_ignore_ascii_case(api::app_bar::CALENDAR) {
                         domains.extend(api::app_host::hosted_calendar_domains());
                     }
-                    json!(domains).to_string()
+                    json!({ "domains": domains, "fullTrust": facts.full_trust }).to_string()
                 }
+                // teams.fullTrust.joinedTeams.getUserJoinedTeams (Shifts):
+                // every team you're in, for Teams' full-trust apps only
+                // (review M-02.3); any other app gets an empty list.
                 "joinedTeams" => {
-                    let r = async { api::teams::list_teams_csa(&TeamsClient::new().await?).await }.await;
+                    let r = async {
+                        let c = TeamsClient::new().await?;
+                        let f = api::app_host::facts(&c, &app).await?;
+                        if !f.full_trust {
+                            tracing::warn!("joinedTeams refused for {app}: not a full-trust app");
+                            return anyhow::Ok(Vec::new());
+                        }
+                        api::teams::list_teams_csa(&c).await
+                    }
+                    .await;
                     api::app_host::joined_teams_from(&r.unwrap_or_default()).to_string()
                 }
                 // The token Teams posts with a server-rendered app's first
@@ -28729,22 +28856,31 @@ impl qobject::Backend {
                         .unwrap_or_default();
                     let sites = api::app_host::HostSites { team_site_domain: s("teamSiteDomain"), my_site_domain: s("mySiteDomain"), ..Default::default() };
                     let trusted = requested || api::app_host::sso_origin_allowed(&origin, &facts, &sites, &launch);
-                    teams_cli::auth::broker::execute(&s("request"), &origin, trusted).await
+                    // A frame nested in the app's frame (deeply nested NAA)
+                    // gets tokens only from a trusted origin (review H-01).
+                    let nested = p.get("nested").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let may_mint = api::app_host::nested_naa_tokens_allowed(&origin, &facts, trusted, nested);
+                    teams_cli::auth::broker::execute(&s("request"), &origin, trusted, may_mint).await
                 }
                 // OneDrive's Copilot pane (chat.aspx) asks its host for
                 // tokens (fetchAuthToken {type, resource}); OST answers
-                // as Teams' OneDrive does, for Microsoft's own services
-                // only. Never logged.
+                // as Teams' OneDrive does, for the tenant's own SharePoint
+                // sites and the services the pane names by type only
+                // (review H-08.e). Never logged.
                 "odspToken" => {
                     let r = async {
-                        let resource = api::app_host::odsp_token_resource(&s("type"), &s("resource"))?;
+                        let c = TeamsClient::new().await?;
+                        let hosts = api::app_host::tenant_sharepoint_hosts(&api::app_host::sharepoint_host(&c).await);
+                        let resource = api::app_host::odsp_token_resource(&s("type"), &s("resource"), &hosts)?;
                         teams_cli::auth::oauth::access_token_for(&format!("{resource}/.default")).await
                     }
                     .await;
                     match r {
                         Ok(t) => json!({ "token": t }).to_string(),
                         Err(e) => {
-                            tracing::warn!(kind = %s("type"), "OneDrive Copilot token failed: {}", short_error(&e));
+                            // (The resource's host only: never a token.)
+                            let host = reqwest::Url::parse(&s("resource")).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+                            tracing::warn!(kind = %s("type"), host = %host, "OneDrive Copilot token failed: {}", short_error(&e));
                             json!({ "error": short_error(&e) }).to_string()
                         }
                     }
@@ -28897,7 +29033,24 @@ impl qobject::Backend {
                 }
                 "saveTab" => {
                     let settings = p.get("settings").cloned().unwrap_or_default();
-                    let r = async { api::tab_add::set_settings(&TeamsClient::new().await?, &home, &tab, &settings).await }.await;
+                    let r = async {
+                        let c = TeamsClient::new().await?;
+                        // The address must be one of the app's valid
+                        // domains, as Teams checks it (review M-02.2c): it
+                        // is saved for the channel, and every member's OST
+                        // then frames it as the app's own page.
+                        let f = api::app_host::facts(&c, &app).await?;
+                        let tenant = api::app_host::tenant_sharepoint_hosts(&api::app_host::sharepoint_host(&c).await);
+                        let or = |k: &str, d: Option<&String>| Some(s(k)).filter(|v| !v.is_empty()).or_else(|| d.cloned()).unwrap_or_default();
+                        let sites = api::app_host::HostSites { team_site_domain: or("teamSiteDomain", tenant.first()), my_site_domain: or("mySiteDomain", tenant.get(1)), ..Default::default() };
+                        let url = settings.get("contentUrl").and_then(|v| v.as_str()).unwrap_or_default();
+                        anyhow::ensure!(
+                            api::tab_add::content_url_allowed(url, &sites, &api::app_host::app_domains(&f, &sites)),
+                            "The tab's address is not one of the app's valid domains"
+                        );
+                        api::tab_add::set_settings(&c, &home, &tab, &settings).await
+                    }
+                    .await;
                     match r {
                         Ok(()) => json!({ "ok": true }).to_string(),
                         Err(e) => {

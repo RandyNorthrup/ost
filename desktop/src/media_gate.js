@@ -15,21 +15,35 @@
 // - devicechange listeners wait (kept here) until then too: adding one makes
 //   Chromium list the devices at once;
 // - getUserMedia() asking for video is refused (NotAllowedError, as a refusal
-//   reads) unless the app's Media permission is on: the view marks its pages
-//   (window.__ostMediaApp, WebApp.qml); OST's permission handler still
-//   decides every request that gets through (WebApp.qml decidePermission).
+//   reads) unless the app's Media permission is on: then the view's own
+//   script (backend media_allow_script, WebApp.qml markMedia), which runs
+//   right after this one and before any of the page's, calls
+//   __ostMediaAllow with the key OST bakes into both scripts for this run.
+//   The decision lives in this script's closure: nothing the page can set
+//   or read turns it on (a page-writable global did before, review L-03).
+//   OST's permission handler still decides every request that gets through
+//   (WebApp.qml decidePermission).
 // Microphone-only requests don't touch cameras and go through as they are.
 // Each window (realm) has its own MediaDevices: the page's, and those of
 // frames a page makes and reaches into before any script of ours runs there
-// (an about:blank frame it lists devices in), gated as the page reaches them.
+// (an about:blank frame it lists devices in), gated as the page reaches them;
+// such a frame goes by its maker's decision.
 (() => {
     const LOG = typeof __OST_MEDIA_LOG !== "undefined" && __OST_MEDIA_LOG;
-    const install = (win, how) => {
+    // This run's key (backend media_gate_script fills it in). Unfilled, no
+    // key opens the gate.
+    const KEY = "__OST_MEDIA_KEY__";
+    const KEYED = KEY !== "__OST_" + "MEDIA_KEY__" && KEY.length >= 32;
+    const install = (win, how, inherited) => {
         let md;
+        // The app's Media permission is on for this window.
+        let allowed = false;
         try {
-            if (win.__ostMediaGate || !win.MediaDevices || !win.navigator.mediaDevices) return;
-            md = win.navigator.mediaDevices;
+            if (win.__ostMediaGate) return;
             Object.defineProperty(win, "__ostMediaGate", { value: true });
+            Object.defineProperty(win, "__ostMediaAllow", { value: k => { if (KEYED && k === KEY) allowed = true; } });
+            if (!win.MediaDevices || !win.navigator.mediaDevices) return;
+            md = win.navigator.mediaDevices;
         } catch (e) {
             return;
         }
@@ -100,9 +114,9 @@
             return o;
         });
         const wantsVideo = c => !!(c && c.video);
-        // The app's Media permission is on (WebApp.qml marks the view's
-        // frames; a frame made by script goes by its maker's mark).
-        const appAllows = () => window.__ostMediaApp === true || win.__ostMediaApp === true;
+        // The app's Media permission is on (the view's own script said so;
+        // a frame made by script goes by its maker's decision).
+        const appAllows = () => allowed || (typeof inherited === "function" && inherited());
         const denied = () => new win.DOMException("Permission denied", "NotAllowedError");
         const wrap = (name, fn) => {
             Object.defineProperty(fn, "name", { value: name });
@@ -153,7 +167,7 @@
                 configurable: true, enumerable: d.enumerable,
                 get() {
                     const v = d.get.call(this);
-                    try { const w = toWin(v); if (w) install(w, "child"); } catch (e) {}
+                    try { const w = toWin(v); if (w) install(w, "child", appAllows); } catch (e) {}
                     return v;
                 }
             });

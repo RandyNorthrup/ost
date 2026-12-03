@@ -29,9 +29,16 @@
             messageChannels: { telemetry: {}, dataLayer: {} }, monetization: {}, nestedAppAuth: {}, otherAppStateChange: {},
             pages: { appButton: {}, backStack: {}, config: {}, fullTrust: {}, tabs: {}, currentApp: {} }, people: {},
             permissions: {}, remoteCamera: {}, sharing: { history: {} }, stageView: { self: {} }, store: {},
-            teams: { fullTrust: { joinedTeams: {} } }, teamsCore: {}, thirdPartyCloudStorage: {}, webStorage: {}, shortcutRelay: {}
+            teamsCore: {}, thirdPartyCloudStorage: {}, webStorage: {}, shortcutRelay: {}
         }
     };
+    // What Teams adds for its full-trust apps only (Shifts): the teams you
+    // are in (teams.fullTrust.joinedTeams). Other apps don't get it.
+    const FULL_TRUST_SUPPORTS = { teams: { fullTrust: { joinedTeams: {} } } };
+    // A frame's print (OST's print hook): at most one per this long, and
+    // documents up to this many characters.
+    const PRINT_GAP_MS = 3000;
+    const PRINT_MAX_CHARS = 32 * 1024 * 1024;
     // Teams' shortcuts as it lists them to apps (shortcutRelay, measured
     // for Storyline).
     const HOST_SHORTCUTS = ["ctrl+.", "alt+/", "ctrl+alt+e", "ctrl+/", "ctrl+shift+/", "ctrl+alt+g", "alt+shift+n", "ctrl+shift+f", "ctrl+shift+,",
@@ -137,12 +144,16 @@
         // A Microsoft-owned launch's own valid domains (Teams' launch input
         // for a task module, as for the workflow suggestion's dialog).
         const launchDomains = cfg.launchMicrosoftOwned && Array.isArray(cfg.launchDomains) ? cfg.launchDomains : [];
-        // The app's valid domains, read once (Teams' isValidOriginForApp).
+        // The app's valid domains, read once (Teams' isValidOriginForApp),
+        // and whether it is one of Teams' full-trust apps.
         let domains = null;
+        let fullTrust = false;
         const domainsReady = native("validDomains", sites()).then(json => {
-            let d = [];
-            try { d = JSON.parse(json) } catch (e) { d = [] }
-            domains = (Array.isArray(d) ? d : []).concat(launchDomains);
+            let r = {};
+            try { r = JSON.parse(json) } catch (e) { r = {} }
+            const d = Array.isArray(r) ? r : r && Array.isArray(r.domains) ? r.domains : [];
+            fullTrust = !!(r && r.fullTrust === true);
+            domains = d.concat(launchDomains);
             return domains;
         });
         // Whether a message from the frame's document at `from` is the
@@ -153,6 +164,12 @@
             await domainsReady;
             if (from !== current && (from === firstOrigin || onValidDomain(from, domains))) current = from;
             return from === current;
+        };
+        // The same test without making `from` the current origin (for a
+        // frame nested in the app's, which isn't the app's frame).
+        const isAppOrigin = async from => {
+            await domainsReady;
+            return from === current || from === firstOrigin || onValidDomain(from, domains);
         };
         // Teams' answer (its sendResponseMessage): the request's id, its
         // uuid, the result and the app's origin.
@@ -325,13 +342,16 @@
             case "initialize":
                 // A new document in the frame: its handlers start afresh.
                 handlers = new Set();
+                // (Whether the app is a full-trust one, read with its domains.)
+                await domainsReady;
                 // Teams offers deeply nested NAA to some apps only (Notes,
                 // Storyline: yes; meeting Q&A and Whiteboard: no).
                 // Some apps get more capabilities (Copilot: copilot.eligibility
-                // and appPerformanceMetrics, measured).
+                // and appPerformanceMetrics, measured); full-trust apps get
+                // teams.fullTrust.
                 respond(source, from, d, [cfg.frameContext, cfg.hostClientType, "2.0.0", JSON.stringify(Object.assign({}, RUNTIME,
-                    { canParentManageNAATrustedOrigins: cfg.deepNaa !== false, isDeeplyNestedAuthSupported: cfg.deepNaa !== false,
-                      supports: Object.assign({}, RUNTIME.supports, cfg.supports || {}) }))]);
+                    { canParentManageNAATrustedOrigins: cfg.deepNaa === true, isDeeplyNestedAuthSupported: cfg.deepNaa === true,
+                      supports: Object.assign({}, RUNTIME.supports, fullTrust ? FULL_TRUST_SUPPORTS : {}, cfg.supports || {}) }))]);
                 ost.event("initialize", JSON.stringify({ version: String(args[0] || "") }));
                 return;
             case "getContext":
@@ -397,8 +417,15 @@
                 if (cfg.frameContext === "content") {
                     // A content page setting its tab up (the Notes page once
                     // it has made the channel's section): Teams saves the
-                    // tab, answers, then loads the new address.
-                    const r = JSON.parse(await native("saveTab", { settings: s }));
+                    // tab, answers, then loads the new address, which must
+                    // be one of the app's own (OST checks it again).
+                    await domainsReady;
+                    if (!appAddress(fill(s.contentUrl), firstOrigin, domains)) {
+                        ost.log("setSettings refused: the address is not one of the app's");
+                        respond(source, from, d, [false, { errorCode: 4000, message: "Url is invalid" }]);
+                        return;
+                    }
+                    const r = JSON.parse(await native("saveTab", Object.assign({ settings: s }, sites())));
                     respond(source, from, d, r.ok ? [true] : [false, { errorCode: 500, message: r.error || "" }]);
                     if (r.ok) { ost.event("tabSaved", JSON.stringify({ entityId: String(s.entityId || "") })); relaunch(s.entityId, s.contentUrl); }
                 } else {
@@ -447,7 +474,14 @@
                 return;
             }
             case "getUserJoinedTeams": {
-                // teams.fullTrust.joinedTeams (Shifts): your teams.
+                // teams.fullTrust.joinedTeams (Shifts): your teams, for
+                // Teams' full-trust apps only (OST checks it again).
+                await domainsReady;
+                if (!fullTrust) {
+                    ost.log("getUserJoinedTeams refused: not a full-trust app");
+                    respond(source, from, d, [{ userJoinedTeams: [] }]);
+                    return;
+                }
                 const r = JSON.parse(await native("joinedTeams", {}));
                 respond(source, from, d, [r]);
                 return;
@@ -489,6 +523,17 @@
                 // A dialog (dialog.url.open / tasks.startTask): Teams shows
                 // it and answers when it closes.
                 const info = args[0] && typeof args[0] === "object" ? args[0] : {};
+                // A page dialog's address must be one of the app's own, as
+                // Teams requires (its valid domains): the dialog's page is
+                // answered as the app.
+                if (info.url !== undefined && info.url !== null && info.url !== "") {
+                    await domainsReady;
+                    if (!appAddress(fill(info.url), firstOrigin, domains)) {
+                        ost.log("startTask refused: the dialog's address is not one of the app's");
+                        respond(source, from, d, [{ errorCode: 4000, message: "Url is invalid" }, null]);
+                        return;
+                    }
+                }
                 const callId = cfg.hostId + ":task:" + (++seq);
                 tasks.set(callId, { source, from, d });
                 ost.event("startTask", JSON.stringify({ callId, taskInfo: info }));
@@ -632,6 +677,8 @@
             }
         };
 
+        // When the app's frame last printed (OST's print hook).
+        let lastPrint = -Infinity;
         addEventListener("message", e => {
             const d = e.data;
             // A frame a video app drew (from its frame's texture stream).
@@ -640,18 +687,31 @@
             if (!d || typeof d !== "object" || !frame) return;
             const fromFrame = e.source === frame.contentWindow;
             // A print from the app's frame or a frame in it (OST's print
-            // hook): its document, for the host to print.
+            // hook): its document, for the host to print. Only from a page
+            // of the app's own (its origin or valid domains), a few seconds
+            // apart, and under the sending page's own origin: the printed
+            // document's address can't be another site's.
             if (typeof d.ostPrint === "string") {
                 let inApp = fromFrame;
                 if (!inApp) { try { inApp = !!e.source && e.source !== window && e.source.top === window } catch (x) { inApp = false } }
-                if (inApp) ost.event("printHtml", JSON.stringify({ html: d.ostPrint, base: String(d.base || "") }));
+                const from = origin(e.origin);
+                if (!inApp || !from.startsWith("https://") || d.ostPrint.length > PRINT_MAX_CHARS) return;
+                const html = d.ostPrint, asked = String(d.base || "");
+                isAppOrigin(from).then(ok => {
+                    if (!ok) { ost.log("print refused: from a page outside the app's domains"); return; }
+                    const t = now();
+                    if (t - lastPrint < PRINT_GAP_MS) { ost.log("print refused: too soon after the last one"); return; }
+                    lastPrint = t;
+                    const base = asked.startsWith("https://") && origin(asked) === from ? asked : from + "/";
+                    ost.event("printHtml", JSON.stringify({ html, base }));
+                });
                 return;
             }
             if (typeof d.func !== "string") return;
             let nested = false;
             if (!fromFrame) { try { nested = !!e.source && e.source !== window && e.source.top === window } catch (x) { nested = false } }
             if (!fromFrame && !nested) return;
-            if (nested && (cfg.deepNaa === false || !NESTED_FUNCS.has(d.func))) return;
+            if (nested && (cfg.deepNaa !== true || !NESTED_FUNCS.has(d.func))) return;
             const from = origin(e.origin);
             if (!from.startsWith("https://")) return;
             // Frames nested in the app may only do NAA, whose broker checks

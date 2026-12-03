@@ -631,6 +631,25 @@ pub fn device_origin_allowed(origin: &str, facts: &AppFacts) -> bool {
         || (facts.microsoft_owned && crate::auth::token_hosts::redirect_allowed(origin))
 }
 
+/// Whether a NAA token request may be answered with a token (review H-01):
+/// always from the app's own frame; from a frame nested in it (deeply
+/// nested NAA) only when its origin is trusted (`trusted`: the app's valid
+/// domains, or one a Microsoft app added with manageNAATrustedOrigins), or,
+/// in one of Microsoft's own apps, one of Microsoft's own services (Teams
+/// minted tokens for Office add-ins' `*.resources.office.net` frames in
+/// the Notes tab without trusting them, docs/spec/app-host.md). Any other
+/// page the app frames gets none.
+pub fn nested_naa_tokens_allowed(
+    origin: &str,
+    facts: &AppFacts,
+    trusted: bool,
+    nested: bool,
+) -> bool {
+    !nested
+        || trusted
+        || (facts.microsoft_owned && crate::auth::token_hosts::redirect_allowed(origin))
+}
+
 /// Whether Teams offers deeply nested NAA (and managing trusted origins)
 /// to an app: its id in ECS `extensibility.deeplyNestedAppAuthAllowList`
 /// (Teams' NAA service, module 985817: `isDeeplyNestedAuthSupported()` is
@@ -821,38 +840,62 @@ fn iana_zone() -> String {
         .unwrap_or_else(|| "UTC".into())
 }
 
+/// The tenant's own SharePoint hosts from its root site's host
+/// (`<tenant>.sharepoint.com`): that host and your OneDrive's
+/// (`<tenant>-my.sharepoint.com`, where OneDrive's Copilot pane lives).
+pub fn tenant_sharepoint_hosts(root_host: &str) -> Vec<String> {
+    let root = root_host.trim().to_ascii_lowercase();
+    match root.strip_suffix(".sharepoint.com") {
+        Some(t) if !t.is_empty() && !t.contains('.') => {
+            vec![root.clone(), format!("{t}-my.sharepoint.com")]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The services a OneDrive Copilot pane's fetchAuthToken may name by
+/// `type` (OneDrive's SDK token kinds), and the resource each one is.
+const ODSP_TOKEN_KINDS: &[(&str, &str)] = &[
+    ("graph", "https://graph.microsoft.com"),
+    ("msgraph", "https://graph.microsoft.com"),
+    ("substrate", "https://substrate.office.com"),
+    ("mssubstrate", "https://substrate.office.com"),
+    ("mssubstratetenantfeedback", "https://substrate.office.com"),
+    ("augloop", "https://augloop.office.com"),
+    ("ocps", "https://clients.config.office.net"),
+];
+
 /// The service a OneDrive Copilot pane's fetchAuthToken asks for: its
-/// `resource` when that is a Microsoft service's address (SharePoint
-/// sends the site), else the service its `type` names. Anything else is
-/// refused.
-pub fn odsp_token_resource(kind: &str, resource: &str) -> Result<String> {
-    const ALLOWED: &[&str] = &[
-        ".sharepoint.com",
-        ".microsoft.com",
-        ".office.com",
-        ".office.net",
-        ".cloud.microsoft",
-        ".microsoftonline.com",
-    ];
+/// `resource` when that is one of the tenant's own SharePoint hosts
+/// (`tenant_hosts`: your OneDrive's and the tenant's root site; SharePoint
+/// sends the site) or one of the services the pane names by type; else
+/// the service its `type` names. Anything else (another tenant's site,
+/// Outlook, any other Microsoft service) is refused.
+pub fn odsp_token_resource(kind: &str, resource: &str, tenant_hosts: &[String]) -> Result<String> {
     if let Ok(u) = reqwest::Url::parse(resource.trim()) {
         let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+        let tenant = tenant_hosts
+            .iter()
+            .any(|h| !h.is_empty() && h.eq_ignore_ascii_case(&host));
+        let named = ODSP_TOKEN_KINDS
+            .iter()
+            .any(|(_, r)| r.strip_prefix("https://") == Some(host.as_str()));
         anyhow::ensure!(
             u.scheme() == "https"
-                && ALLOWED
-                    .iter()
-                    .any(|d| host.ends_with(d) || format!(".{host}") == *d),
-            "Not a Microsoft service"
+                && u.port().is_none()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && (tenant || named),
+            "Not one of the tenant's SharePoint sites or the pane's services"
         );
         return Ok(format!("https://{host}"));
     }
-    let by_type = match kind.to_ascii_lowercase().as_str() {
-        "graph" | "msgraph" => "https://graph.microsoft.com",
-        "substrate" | "mssubstrate" | "mssubstratetenantfeedback" => "https://substrate.office.com",
-        "augloop" => "https://augloop.office.com",
-        "ocps" => "https://clients.config.office.net",
-        _ => anyhow::bail!("Unknown token kind"),
-    };
-    Ok(by_type.into())
+    let kind = kind.to_ascii_lowercase();
+    ODSP_TOKEN_KINDS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, r)| (*r).to_string())
+        .context("Unknown token kind")
 }
 
 /// The tenant's SharePoint host (`<tenant>.sharepoint.com`), from Graph's
@@ -1238,18 +1281,108 @@ mod tests {
     use super::*;
 
     #[test]
-    fn odsp_tokens_only_for_microsoft() {
+    fn nested_frames_get_tokens_only_when_trusted() {
+        let third_party = AppFacts::default();
+        let microsoft = AppFacts {
+            microsoft_owned: true,
+            ..Default::default()
+        };
+        // The app's own frame: as before (the broker's other checks).
+        assert!(nested_naa_tokens_allowed(
+            "https://evil.example",
+            &third_party,
+            false,
+            false
+        ));
+        // A trusted nested frame.
+        assert!(nested_naa_tokens_allowed(
+            "https://app.example",
+            &third_party,
+            true,
+            true
+        ));
+        // An untrusted one: refused (H-01), in any app.
+        assert!(!nested_naa_tokens_allowed(
+            "https://evil.example",
+            &third_party,
+            false,
+            true
+        ));
+        assert!(!nested_naa_tokens_allowed(
+            "https://evil.example",
+            &microsoft,
+            false,
+            true
+        ));
+        // Office add-ins in a Microsoft app (measured in Teams' Notes tab).
+        assert!(nested_naa_tokens_allowed(
+            "https://fa000000128.resources.office.net",
+            &microsoft,
+            false,
+            true
+        ));
+        assert!(!nested_naa_tokens_allowed(
+            "https://fa000000128.resources.office.net",
+            &third_party,
+            false,
+            true
+        ));
+    }
+
+    #[test]
+    fn odsp_tokens_only_for_the_tenant_and_the_pane_services() {
+        let tenant = [
+            "x-my.sharepoint.com".to_string(),
+            "x.sharepoint.com".to_string(),
+        ];
+        let r = |kind: &str, resource: &str| odsp_token_resource(kind, resource, &tenant);
         assert_eq!(
-            odsp_token_resource("SharePoint", "https://x-my.sharepoint.com/personal/a").unwrap(),
+            r("SharePoint", "https://x-my.sharepoint.com/personal/a").unwrap(),
             "https://x-my.sharepoint.com"
         );
         assert_eq!(
-            odsp_token_resource("MSGraph", "").unwrap(),
+            r("SharePoint", "https://X.sharepoint.com/sites/team").unwrap(),
+            "https://x.sharepoint.com"
+        );
+        assert_eq!(r("MSGraph", "").unwrap(), "https://graph.microsoft.com");
+        assert_eq!(
+            r("msSubstrate", "").unwrap(),
+            "https://substrate.office.com"
+        );
+        // The services the pane names by type, also as a resource.
+        assert_eq!(
+            r("MSGraph", "https://graph.microsoft.com").unwrap(),
             "https://graph.microsoft.com"
         );
-        assert!(odsp_token_resource("SharePoint", "https://evil.example/x").is_err());
-        assert!(odsp_token_resource("SharePoint", "http://x.sharepoint.com").is_err());
-        assert!(odsp_token_resource("Other", "").is_err());
+        assert!(r("SharePoint", "https://evil.example/x").is_err());
+        assert!(r("SharePoint", "http://x.sharepoint.com").is_err());
+        assert!(r("Other", "").is_err());
+        // Another tenant's site, or any other Microsoft service, is not
+        // the pane's (H-08.e).
+        for other in [
+            "https://other.sharepoint.com",
+            "https://other-my.sharepoint.com/personal/a",
+            "https://outlook.office.com",
+            "https://login.microsoftonline.com",
+            "https://teams.cloud.microsoft",
+            "https://x.sharepoint.com.evil.example",
+            "https://x.sharepoint.com:444",
+            "https://user@x.sharepoint.com",
+        ] {
+            assert!(r("SharePoint", other).is_err(), "{other}");
+        }
+        assert_eq!(
+            tenant_sharepoint_hosts("X.sharepoint.com"),
+            ["x.sharepoint.com", "x-my.sharepoint.com"]
+        );
+        assert!(tenant_sharepoint_hosts("").is_empty());
+        assert!(tenant_sharepoint_hosts("x.example.com").is_empty());
+        // Without the tenant's hosts no site is anyone's.
+        assert!(odsp_token_resource("SharePoint", "https://x.sharepoint.com", &[]).is_err());
+        assert!(
+            odsp_token_resource("SharePoint", "https://x.sharepoint.com", &[String::new()])
+                .is_err()
+        );
     }
 
     #[test]

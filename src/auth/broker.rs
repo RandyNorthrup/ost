@@ -271,8 +271,14 @@ pub fn stored_account() -> Option<Account> {
 
 /// Answer one `NestedAppAuthRequest` from a frame served from `origin`.
 /// `trusted`: whether Teams trusts that origin for this app (it then
-/// tells the app which account is signed in).
-pub async fn execute(request: &str, origin: &str, trusted: bool) -> String {
+/// tells the app which account is signed in). `may_mint`: whether that
+/// origin may have tokens at all; false for a frame nested in the app's
+/// frame (deeply nested NAA) that is neither trusted nor one of
+/// Microsoft's own services in a Microsoft app (see
+/// `api::app_host::nested_naa_tokens_allowed`), so a page the app merely
+/// frames can't mint tokens through it. Its GetInitContext is still
+/// answered (without the account).
+pub async fn execute(request: &str, origin: &str, trusted: bool, may_mint: bool) -> String {
     match Request::parse(request) {
         Request::InitContext { request_id } => {
             let account = if trusted { stored_account() } else { None };
@@ -291,6 +297,12 @@ pub async fn execute(request: &str, origin: &str, trusted: bool) -> String {
         } => {
             if !origin.starts_with("https://") {
                 return contract_error(&request_id, "Missing parameters.");
+            }
+            if !may_mint {
+                tracing::warn!(
+                    "NAA token for {client_id} refused: a nested frame from {origin} is not trusted"
+                );
+                return contract_error(&request_id, "The origin is not trusted.");
             }
             let key = cache_key(&client_id, origin, &scope, claims.as_deref());
             let cached = (!force_refresh)
@@ -481,6 +493,35 @@ mod tests {
             .0,
             PERSISTENT_ERROR
         );
+    }
+
+    #[tokio::test]
+    async fn nested_untrusted_frames_get_no_token() {
+        let untrusted = |r: String| async move {
+            serde_json::from_str::<Value>(&execute(&r, "https://evil.example", false, false).await)
+                .unwrap()
+        };
+        // Refused before any token is asked for (no network here).
+        let v = untrusted(req(
+            "GetToken",
+            json!({ "clientId": "x", "scope": "api://x/.default" }),
+        ))
+        .await;
+        assert_eq!(v["success"], false);
+        assert_eq!(v["requestId"], "r1");
+        assert_eq!(v["error"]["status"], API_CONTRACT_VIOLATION);
+        assert_eq!(v["error"]["description"], "The origin is not trusted.");
+        // The popup form is a token request too.
+        let v = untrusted(req(
+            "GetTokenPopup",
+            json!({ "clientId": "x", "scope": "api://x/.default" }),
+        ))
+        .await;
+        assert_eq!(v["error"]["description"], "The origin is not trusted.");
+        // A nested frame still gets the init context, without the account.
+        let v = untrusted(req("GetInitContext", Value::Null)).await;
+        assert_eq!(v["success"], true);
+        assert!(v["initContext"].get("accountContext").is_none());
     }
 
     #[test]

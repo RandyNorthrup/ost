@@ -90,14 +90,16 @@ Item {
     function reload() { markMedia(); if (root.teamsHost) root.startHost(); else web.reload() }
     // The app's Media permission is on: its pages may ask for a camera
     // (src/media_gate.js refuses video requests otherwise, before Chromium
-    // opens any camera device). Read again whenever the page loads anew, so
-    // a permission turned on in App permissions holds from the next load.
+    // opens any camera device). This view's own script opens the gate in its
+    // frames, with a key the page never sees (no global the page could set
+    // itself). Read again whenever the page loads anew, so a permission
+    // turned on in App permissions holds from the next load.
     function markMedia() {
         for (const old of web.userScripts.find("ost-media-app")) web.userScripts.remove(old)
         if (!root.appId || !backend.appPermission(root.appId, "media")) return
         const media = WebEngine.script()
         media.name = "ost-media-app"
-        media.sourceCode = "Object.defineProperty(window, '__ostMediaApp', { value: true })"
+        media.sourceCode = backend.mediaAllowScript()
         media.injectionPoint = WebEngineScript.DocumentCreation
         media.worldId = WebEngineScript.MainWorld
         media.runsOnSubFrames = true
@@ -126,8 +128,9 @@ Item {
     property string frameContext: "content"
     /// Whether frames nested in the app may use NAA (Teams' runtime
     /// isDeeplyNestedAuthSupported: on for Notes and Storyline, off for
-    /// meeting Q&A and Whiteboard).
-    property bool deepNaa: true
+    /// meeting Q&A and Whiteboard). Off unless the app's context says it
+    /// is on Teams' allow list, so a failed context call leaves it off.
+    property bool deepNaa: false
     /// Where the tab lives: its channel (or chat) thread, its team's thread
     /// and its id (the app saving its settings rewrites it there).
     property string hostThread: ""
@@ -516,30 +519,50 @@ Item {
     /// Where the page is shared (for Shared locations), e.g. "General · Team".
     property string location: ""
     /// Teams desktop prints an app's page with WebView2's print; OST prints
-    /// it to a PDF in Downloads and opens that for printing. `json`: {html,
-    /// base} of the document a frame asked to print.
+    /// it to a PDF in Downloads and offers to open it. `json`: {html, base}
+    /// of the document a frame asked to print (app_host.js passes only the
+    /// app's own pages' prints, a few seconds apart, with the sending
+    /// page's origin as the base).
     function printHtml(json) {
         let d = {}
         try { d = JSON.parse(json) } catch (e) { return }
-        if (!d.html) return
+        if (!d.html || printer.pending) return
         console.info("APPHOST " + root.appName + " print " + d.html.length)
         // The document is a frame's snapshot: it prints without running
-        // its scripts (javascriptEnabled false), under an https base only.
+        // its scripts (javascriptEnabled false), under an https base only,
+        // in a profile of its own that keeps nothing and holds no sign-in
+        // (no site's cookies go with what it loads), and it can't go to
+        // another page (printer's onNavigationRequested).
         const base = String(d.base || "")
+        printer.useOwnProfile()
         printer.pending = true
+        printer.expectLoad = true
         printer.loadHtml(d.html, /^https:\/\//.test(base) ? base : String(root.home))
     }
     signal pagePrinted(string filePath, bool success)
     function printed(filePath, success) {
         console.warn("WEBAPP printed", filePath, success)
         root.pagePrinted(filePath, success)
-        if (success && !root.printQuietly) backend.openLocalPath(filePath)
+        // Offered, not opened: a page can't make OST open a file by itself.
+        if (success && !root.printQuietly) printedBar.offer(filePath)
     }
-    /// Tests: print without opening the PDF.
+    /// Tests: print without offering the PDF.
     property bool printQuietly: false
+    // The printer's own profile: off the record (no storage name), so
+    // nothing it loads carries the apps' sign-in or keeps anything. Made
+    // at the view's first print only.
+    Component { id: printProfileMaker; WebEngineProfilePrototype {} }
     WebEngineView {
         id: printer
         property bool pending: false
+        property var ownProfile: null
+        function useOwnProfile() {
+            if (ownProfile) return
+            ownProfile = printProfileMaker.createObject(root)
+            profile = ownProfile.instance()
+        }
+        // The one load printHtml started may begin; nothing after it.
+        property bool expectLoad: false
         visible: false
         settings.javascriptEnabled: false
         settings.javascriptCanOpenWindows: false
@@ -547,10 +570,53 @@ Item {
         settings.localContentCanAccessFileUrls: false
         width: 816; height: 1056
         onLoadingChanged: req => {
+            if (req.status === WebEngineView.LoadSucceededStatus || req.status === WebEngineView.LoadFailedStatus) expectLoad = false
             if (pending && req.status === WebEngineView.LoadSucceededStatus) { pending = false; printToPdf(web.printTo()) }
+            else if (pending && req.status === WebEngineView.LoadFailedStatus) pending = false
         }
+        // The snapshot itself only: no refresh to another page, no frames
+        // loading other sites.
+        onNavigationRequested: req => {
+            if (req.isMainFrame && expectLoad) { expectLoad = false; return }
+            if (!req.isMainFrame && /^about:(blank|srcdoc)$/.test(req.url.toString())) return
+            req.reject()
+        }
+        onNewWindowRequested: req => {}
+        onPermissionRequested: p => p.deny()
         onPdfPrintingFinished: (filePath, success) => root.printed(filePath, success)
     }
+    // "Saved to Downloads" with Open, after a print (the PDF is never
+    // opened without a click).
+    Rectangle {
+        id: printedBar
+        property string filePath: ""
+        function offer(path) { filePath = path; visible = true; printedHide.restart() }
+        visible: false
+        z: 20
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 }
+        width: Math.min(parent.width - 32, printedRow.implicitWidth + 32)
+        height: 48; radius: 8
+        color: theme.menu; border.color: theme.dividerSoft
+        Timer { id: printedHide; interval: 15000; onTriggered: printedBar.visible = false }
+        Row {
+            id: printedRow
+            anchors.centerIn: parent
+            spacing: 12
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, printedBar.parent.width - 240)
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+                text: qsTr("Saved %1 to Downloads").arg(printedBar.filePath.replace(/^.*\//, ""))
+                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            }
+            HeaderButton { anchors.verticalCenter: parent.verticalCenter; icon: "open-20"; label: qsTr("Open")
+                onClicked: { printedBar.visible = false; backend.openLocalPath(printedBar.filePath) } }
+            HeaderButton { anchors.verticalCenter: parent.verticalCenter; icon: "dismiss-20"; label: qsTr("Dismiss")
+                onClicked: printedBar.visible = false }
+        }
+    }
+    function printedOfferForTest() { return printedBar.visible ? printedBar.filePath : "" }
     // Catches window.print in every frame and in the child frames they make
     // (a same-origin iframe they fill and print), and hands the document to
     // the host page, which passes it to OST (printHtml).
@@ -562,7 +628,6 @@ Item {
         + "  try { if (w && w.__ostPrint !== w.print) { w.__ostPrint = () => send(w.document); w.print = w.__ostPrint } } catch (e) {} return w } }); })()"
     Component.onCompleted: {
         web.profile = webAppsProfile.instance()
-        printer.profile = web.profile
         if (root.teamsHost) {
             const hook = WebEngine.script()
             hook.name = "ost-print-hook"

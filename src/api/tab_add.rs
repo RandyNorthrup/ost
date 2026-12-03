@@ -394,6 +394,29 @@ pub fn configured_property(old: &serde_json::Value, settings: &serde_json::Value
     .unwrap_or_default()
 }
 
+/// Whether a content address an app saves for its tab (settings.setSettings)
+/// is on one of the app's valid domains (`domains`, Teams'
+/// isValidOriginForApp), its host's `{teamSiteDomain}` / `{mySiteDomain}`
+/// filled from the context's `sites` (Lists saves
+/// `https://{teamSiteDomain}{teamSitePath}/…`). The address is saved on the
+/// channel and every member's OST frames it as the app's own page, so a
+/// page elsewhere is refused (review M-02.2c).
+pub fn content_url_allowed(
+    url: &str,
+    sites: &super::app_host::HostSites,
+    domains: &[String],
+) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    let host = sites.fill(&rest[..end]);
+    if host.is_empty() || host.contains(['@', '{', '}', '%']) {
+        return false;
+    }
+    super::app_host::origin_valid_for_app(&format!("https://{host}/"), domains)
+}
+
 /// Save a tab's new settings from its app, as Teams does: the thread
 /// property rewritten. A tab Teams' client made (it has a `dateAdded`,
 /// e.g. a channel's New list) is updated in place, Teams' updatePlatformTab
@@ -1774,6 +1797,38 @@ pub async fn tab_store_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_content_addresses_are_the_apps() {
+        let sites = super::super::app_host::HostSites {
+            team_site_domain: "contoso.sharepoint.com".into(),
+            ..Default::default()
+        };
+        let domains = vec!["*.onenote.com".to_string(), "{teamSiteDomain}".to_string()];
+        // The app's valid domains (as Teams fills them from the context).
+        let domains: Vec<String> = domains.iter().map(|d| sites.fill(d)).collect();
+        let ok = |u: &str| content_url_allowed(u, &sites, &domains);
+        assert!(ok("https://www.onenote.com/teams/ChannelNotes?ui={locale}"));
+        assert!(ok(
+            "https://{teamSiteDomain}{teamSitePath}/_layouts/15/list.aspx"
+        ));
+        assert!(ok("https://contoso.sharepoint.com/sites/x"));
+        assert!(ok("https://WWW.onenote.com"));
+        for bad in [
+            "https://evil.example/x",
+            "http://www.onenote.com/x",
+            "https://www.onenote.com.evil.example/x",
+            "https://user@www.onenote.com/x",
+            "https://evil.example\\@www.onenote.com/x",
+            "https://{mySiteDomain}/x",
+            "https://%77ww.onenote.com/x",
+            "https:///x",
+            "javascript:alert(1)",
+            "",
+        ] {
+            assert!(!ok(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn configured_notes_tab_is_teams_property() {
