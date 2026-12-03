@@ -971,16 +971,17 @@ Window {
     component LazyView: Loader {
         /// The view is on screen (its app picked, its pane opened).
         property bool shown: false
-        /// Made (or being made) for good.
-        property bool wanted: false
-        active: wanted || shown
-        onLoaded: wanted = true
+        // (Set, never bound: once made it stays, and making it doesn't
+        // re-enter a binding.)
+        active: false
+        onShownChanged: if (shown) active = true
+        Component.onCompleted: if (shown) active = true
         /// The view, made now if it isn't yet (a background preload under
         /// way is finished at once).
         function get() {
             if (!item) {
                 asynchronous = false
-                wanted = true
+                active = true
             }
             return item
         }
@@ -988,7 +989,7 @@ Window {
         function preload() {
             if (active) return
             asynchronous = true
-            wanted = true
+            active = true
         }
     }
     // Resize from the edges when we draw our own frame.
@@ -3904,9 +3905,11 @@ Window {
         id: renewView
         visible: false
         width: 1; height: 1
-        active: used || !!backend.renewPage
-        property bool used: false
-        onLoaded: used = true
+        // (Set, not bound: once made it stays, and making it inside its
+        // own binding was a binding loop.)
+        active: false
+        Component.onCompleted: if (backend.renewPage) active = true
+        Connections { target: backend; function onRenewPageChanged() { if (backend.renewPage) renewView.active = true } }
         sourceComponent: WebEngineView {
             // The shared profile exists once everything is complete (WebApp).
             property bool ready: false
