@@ -1,0 +1,150 @@
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 0, "ms": 34519.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 0, "ms": 37316.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 0, "ms": 46849.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 0, "ms": 53699.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p50", "run": 0, "ms": 17.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"frames": "121", "px": "865"}}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p90", "run": 0, "ms": 19.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_jank", "run": 0, "ms": 0.8, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_0", "run": 0, "ms": 1389.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"name": "OST Test 2"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_1", "run": 0, "ms": 1729.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"name": "OST group test"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_channel", "run": 0, "ms": 3945.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"name": "OST Test Team/OST test channel"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_thread", "run": 0, "ms": 3129.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"replies": "13"}}
+{"client": "ost", "host": "linuxlt", "metric": "search_people", "run": 0, "ms": 847.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "search_messages", "run": 0, "ms": 778.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "calendar_week", "run": 0, "ms": 171.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"preloaded": "1"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 0, "ms": 3990.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "join_meeting", "run": 0, "ms": 4073.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 14581.0, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 36.97, "mode": "cold", "load": 3.72, "ts": "2026-12-03T10:38:28+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 1, "ms": 43160.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 1, "ms": 45509.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 1, "ms": 56215.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 1, "ms": 62752.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p50", "run": 1, "ms": 17.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"frames": "124", "px": "865"}}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p90", "run": 1, "ms": 18.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_jank", "run": 1, "ms": 1.6, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_0", "run": 1, "ms": 2221.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"name": "OST Test 2"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_1", "run": 1, "ms": 2390.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"name": "OST group test"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_channel", "run": 1, "ms": 2393.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"name": "OST Test Team/OST test channel"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_thread", "run": 1, "ms": 2362.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"replies": "13"}}
+{"client": "ost", "host": "linuxlt", "metric": "search_people", "run": 1, "ms": 708.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "search_messages", "run": 1, "ms": 709.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "calendar_week", "run": 1, "ms": 87.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"preloaded": "1"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 1, "ms": 4636.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "join_meeting", "run": 1, "ms": 4407.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 1, "ms": 15448.0, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 1, "pct": 21.71, "mode": "cold", "load": 6.67, "ts": "2026-12-03T10:42:25+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 2, "ms": 31491.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 2, "ms": 34247.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 2, "ms": 47821.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 2, "ms": 52832.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p50", "run": 2, "ms": 17.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"frames": "126", "px": "865"}}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p90", "run": 2, "ms": 19.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_jank", "run": 2, "ms": 2.4, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_0", "run": 2, "ms": 2320.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"name": "OST Test 2"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_1", "run": 2, "ms": 2380.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"name": "OST group test"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_channel", "run": 2, "ms": 3519.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"name": "OST Test Team/OST test channel"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_thread", "run": 2, "ms": 2474.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"replies": "13"}}
+{"client": "ost", "host": "linuxlt", "metric": "search_people", "run": 2, "ms": 2185.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "search_messages", "run": 2, "ms": 642.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "calendar_week", "run": 2, "ms": 251.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"preloaded": "1"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 2, "ms": 2624.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "join_meeting", "run": 2, "ms": 3542.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 2, "ms": 15501.0, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 2, "pct": 35.34, "mode": "cold", "load": 2.38, "ts": "2026-12-03T10:46:26+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 3, "ms": 53790.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 3, "ms": 57147.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 3, "ms": 68504.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 3, "ms": 76438.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p50", "run": 3, "ms": 17.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"frames": "121", "px": "865"}}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p90", "run": 3, "ms": 19.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_jank", "run": 3, "ms": 1.7, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_0", "run": 3, "ms": 1209.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"name": "OST Test 2"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_1", "run": 3, "ms": 1762.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"name": "OST group test"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_channel", "run": 3, "ms": 3000.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"name": "OST Test Team/OST test channel"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_thread", "run": 3, "ms": 2465.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"replies": "13"}}
+{"client": "ost", "host": "linuxlt", "metric": "search_people", "run": 3, "ms": 1049.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "search_messages", "run": 3, "ms": 798.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "calendar_week", "run": 3, "ms": 224.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"preloaded": "1"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 3, "ms": 3552.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "join_meeting", "run": 3, "ms": 2635.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 3, "ms": 17259.0, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 3, "pct": 27.6, "mode": "cold", "load": 8.18, "ts": "2026-12-03T10:50:24+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 4, "ms": 34406.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 4, "ms": 37133.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 4, "ms": 47778.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 4, "ms": 54600.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p50", "run": 4, "ms": 17.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"frames": "120", "px": "865"}}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_p90", "run": 4, "ms": 20.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "chatlist_scroll_jank", "run": 4, "ms": 2.5, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_0", "run": 4, "ms": 1357.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"name": "OST Test 2"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_chat_1", "run": 4, "ms": 1789.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"name": "OST group test"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_channel", "run": 4, "ms": 2077.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"name": "OST Test Team/OST test channel"}}
+{"client": "ost", "host": "linuxlt", "metric": "open_thread", "run": 4, "ms": 1665.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"replies": "13"}}
+{"client": "ost", "host": "linuxlt", "metric": "search_people", "run": 4, "ms": 550.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "search_messages", "run": 4, "ms": 765.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "calendar_week", "run": 4, "ms": 86.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"preloaded": "1"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 4, "ms": 2049.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "join_meeting", "run": 4, "ms": 8822.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 4, "ms": 12769.0, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 4, "pct": 23.7, "mode": "cold", "load": 6.17, "ts": "2026-12-03T10:54:41+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 0, "ms": 19638.0, "mode": "warm", "load": 0.75, "ts": "2026-12-03T11:04:21+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 0, "ms": 20550.0, "mode": "warm", "load": 0.75, "ts": "2026-12-03T11:04:21+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_chatlist", "run": 0, "ms": 30531.0, "mode": "warm", "load": 0.75, "ts": "2026-12-03T11:04:21+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_interactive", "run": 0, "ms": 33247.0, "mode": "warm", "load": 0.75, "ts": "2026-12-03T11:04:21+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 0, "ms": 1899.0, "mode": "warm", "load": 0.75, "ts": "2026-12-03T11:04:21+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_folder300", "run": 0, "ms": 3504.0, "mode": "warm", "load": 0.75, "ts": "2026-12-03T11:04:21+00:00", "detail": {"items": "200"}}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 1, "ms": 19103.0, "mode": "warm", "load": 1.0, "ts": "2026-12-03T11:05:08+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 1, "ms": 20007.0, "mode": "warm", "load": 1.0, "ts": "2026-12-03T11:05:08+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_chatlist", "run": 1, "ms": 29919.0, "mode": "warm", "load": 1.0, "ts": "2026-12-03T11:05:08+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_interactive", "run": 1, "ms": 32707.0, "mode": "warm", "load": 1.0, "ts": "2026-12-03T11:05:08+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 1, "ms": 1392.0, "mode": "warm", "load": 1.0, "ts": "2026-12-03T11:05:08+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_folder300", "run": 1, "ms": 2679.0, "mode": "warm", "load": 1.0, "ts": "2026-12-03T11:05:08+00:00", "detail": {"items": "200"}}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 2, "ms": 19670.0, "mode": "warm", "load": 1.05, "ts": "2026-12-03T11:05:53+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 2, "ms": 20605.0, "mode": "warm", "load": 1.05, "ts": "2026-12-03T11:05:53+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_chatlist", "run": 2, "ms": 28980.0, "mode": "warm", "load": 1.05, "ts": "2026-12-03T11:05:53+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_interactive", "run": 2, "ms": 32202.0, "mode": "warm", "load": 1.05, "ts": "2026-12-03T11:05:53+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 2, "ms": 1669.0, "mode": "warm", "load": 1.05, "ts": "2026-12-03T11:05:53+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_folder300", "run": 2, "ms": 2454.0, "mode": "warm", "load": 1.05, "ts": "2026-12-03T11:05:53+00:00", "detail": {"items": "200"}}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 3, "ms": 19893.0, "mode": "warm", "load": 1.36, "ts": "2026-12-03T11:06:37+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 3, "ms": 20892.0, "mode": "warm", "load": 1.36, "ts": "2026-12-03T11:06:37+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_chatlist", "run": 3, "ms": 28712.0, "mode": "warm", "load": 1.36, "ts": "2026-12-03T11:06:37+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_interactive", "run": 3, "ms": 32219.0, "mode": "warm", "load": 1.36, "ts": "2026-12-03T11:06:37+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 3, "ms": 1764.0, "mode": "warm", "load": 1.36, "ts": "2026-12-03T11:06:37+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_folder300", "run": 3, "ms": 2411.0, "mode": "warm", "load": 1.36, "ts": "2026-12-03T11:06:37+00:00", "detail": {"items": "200"}}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 4, "ms": 18494.0, "mode": "warm", "load": 1.53, "ts": "2026-12-03T11:07:22+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 4, "ms": 19414.0, "mode": "warm", "load": 1.53, "ts": "2026-12-03T11:07:22+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_chatlist", "run": 4, "ms": 31533.0, "mode": "warm", "load": 1.53, "ts": "2026-12-03T11:07:22+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_warm_interactive", "run": 4, "ms": 34895.0, "mode": "warm", "load": 1.53, "ts": "2026-12-03T11:07:22+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_root", "run": 4, "ms": 1471.0, "mode": "warm", "load": 1.53, "ts": "2026-12-03T11:07:22+00:00", "detail": {"items": "14"}}
+{"client": "ost", "host": "linuxlt", "metric": "onedrive_folder300", "run": 4, "ms": 3082.0, "mode": "warm", "load": 1.53, "ts": "2026-12-03T11:07:22+00:00", "detail": {"items": "200"}}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 0, "ms": 21424.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 0, "ms": 22496.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 0, "ms": 30481.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 0, "ms": 33778.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "send_delivered", "run": 0, "ms": 623.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00", "detail": {"run": "0"}}
+{"client": "ost", "host": "linuxlt", "metric": "send_delivered", "run": 0, "ms": 600.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00", "detail": {"run": "1"}}
+{"client": "ost", "host": "linuxlt", "metric": "send_delivered", "run": 0, "ms": 609.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00", "detail": {"run": "2"}}
+{"client": "ost", "host": "linuxlt", "metric": "send_delivered", "run": 0, "ms": 656.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00", "detail": {"run": "3"}}
+{"client": "ost", "host": "linuxlt", "metric": "send_delivered", "run": 0, "ms": 690.0, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00", "detail": {"run": "4"}}
+{"client": "ost", "host": "linuxlt", "metric": "ram_20chats_mb", "run": 0, "mb": 2557.5, "mode": "cold", "load": 1.45, "ts": "2026-12-03T11:11:31+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 0, "ms": 36207.0, "mode": "cold", "load": 7.76, "ts": "2026-12-03T11:40:48+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 0, "ms": 37534.0, "mode": "cold", "load": 7.76, "ts": "2026-12-03T11:40:48+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 0, "ms": 47803.0, "mode": "cold", "load": 7.76, "ts": "2026-12-03T11:40:48+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 0, "ms": 50044.0, "mode": "cold", "load": 7.76, "ts": "2026-12-03T11:40:48+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "idle_ram_mb", "run": 0, "mb": 2542.2, "mode": "cold", "load": 7.76, "ts": "2026-12-03T11:40:48+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "idle_cpu_pct", "run": 0, "pct": 2.27, "mode": "cold", "load": 7.76, "ts": "2026-12-03T11:40:48+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "receive_latency", "run": 0, "ms": 4583.0, "mode": "cold", "load": 13.86, "detail": {"id": "1796299241223"}}
+{"client": "ost", "host": "linuxlt", "metric": "receive_latency", "run": 0, "ms": 3865.0, "mode": "cold", "load": 13.86, "detail": {"id": "1796299257382"}}
+{"client": "ost", "host": "linuxlt", "metric": "receive_latency", "run": 0, "ms": 2958.0, "mode": "cold", "load": 13.86, "detail": {"id": "1796299273207"}}
+{"client": "ost", "host": "linuxlt", "metric": "receive_latency", "run": 0, "ms": 4792.0, "mode": "cold", "load": 13.86, "detail": {"id": "1796299289087"}}
+{"client": "ost", "host": "linuxlt", "metric": "receive_latency", "run": 0, "ms": 4371.0, "mode": "cold", "load": 13.86, "detail": {"id": "1796299304689"}}
+{"client": "ost", "host": "linuxlt", "metric": "receive_latency", "run": 0, "ms": 5048.0, "mode": "cold", "load": 13.86, "detail": {"id": "1796299320308"}}
+{"client": "ost", "host": "github-release", "metric": "download_mb", "mb": 45.3, "run": 0, "detail": "ost-desktop_0.4.2-1.ubuntu26.04_amd64.deb, Qt 6 from the distribution; the self-contained AppImage is 277.2 MB"}
+{"client": "ost", "host": "github-release", "metric": "install_mb", "mb": 174.4, "run": 0, "detail": "dpkg Installed-Size of the .deb, without the distribution's Qt 6 and QtWebEngine packages"}
+{"client": "ost", "host": "linuxlt", "metric": "qml_ready", "run": 0, "ms": 64379.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "first_frame", "run": 0, "ms": 68698.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_chatlist", "run": 0, "ms": 72782.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00", "detail": {"chats": "380"}}
+{"client": "ost", "host": "linuxlt", "metric": "startup_cold_interactive", "run": 0, "ms": 82835.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 11394.0, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}
+{"client": "ost", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 42.42, "mode": "cold", "load": 13.86, "ts": "2026-12-03T11:58:42+00:00"}

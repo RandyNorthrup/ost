@@ -43,7 +43,7 @@ emit() { # metric key value run load [note]
   printf '{"client":"teams-desktop","host":"testpc1","metric":"%s","run":%s,"%s":%s,"load":"%s","ts":"%s"%s}\n' \
     "$1" "$4" "$2" "$3" "$5" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "${6:+,\"note\":\"$6\"}" | tee -a "$OUT"
 }
-field() { sed -n "s/.*$1=\([0-9.]*\).*/\1/p"; }
+field() { tr -d , | sed -n "s/.*$1=\([0-9.]*\).*/\1/p"; }   # PowerShell prints 1,538.6
 with_buildlock() { # run "$@" holding the build lock if it is free (never wait for it)
   exec 8>"$BUILDLOCK"
   if flock -n 8; then echo "holding $BUILDLOCK" >&2; timeout 1200 "$@" || true; flock -u 8; else echo "build lock busy; not taking it" >&2; "$@"; fi

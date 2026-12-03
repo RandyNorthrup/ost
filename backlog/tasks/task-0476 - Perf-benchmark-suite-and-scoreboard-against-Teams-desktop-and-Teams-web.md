@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-perf-bench'
 created_date: '2026-12-03T08:00:00Z'
-updated_date: '2026-12-03T08:01:00Z'
+updated_date: '2026-12-03T12:08:00Z'
 labels:
   - perf
 dependencies: []
@@ -20,13 +20,13 @@ Randy wants OST's performance to exceed the original Teams client wherever possi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Metrics defined precisely (start/stop points, cold vs warm, runs, median/p90) in docs/perf/benchmarks.md
-- [ ] #2 tools/perf/ scripts rerun the OST, Teams desktop and Teams web measurements
-- [ ] #3 Harness-only instrumentation added for the metrics --perf-test lacked, without changing behaviour
-- [ ] #4 Scoreboard with OST, Teams desktop, Teams web, winner and gap, plus environment and machine load
-- [ ] #5 Where-OST-loses analysis with log or profile evidence per loss
+- [x] #1 Metrics defined precisely (start/stop points, cold vs warm, runs, median/p90) in docs/perf/benchmarks.md
+- [x] #2 tools/perf/ scripts rerun the OST, Teams desktop and Teams web measurements
+- [x] #3 Harness-only instrumentation added for the metrics --perf-test lacked, without changing behaviour
+- [x] #4 Scoreboard with OST, Teams desktop, Teams web, winner and gap, plus environment and machine load
+- [x] #5 Where-OST-loses analysis with log or profile evidence per loss
 - [ ] #6 CI regression guard with generous thresholds runs in CI
-- [ ] #7 A Perf: beat Teams on <metric> task for every loss
+- [x] #7 A Perf: beat Teams on <metric> task for every loss
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -39,3 +39,13 @@ Randy wants OST's performance to exceed the original Teams client wherever possi
 5. CI guard job
 6. Loss tasks, PR
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- PerfTest.qml: --perf-suite steps (scroll, chats, older, send, receive, teams, channel, thread, search, calendar, onedrive, seed300/unseed300, join, call, chats20, idle, unmeeting), --perf-startup for CI; frame-presented waits with a 250 ms fallback for unexposed windows. Main.qml: kOneDrive, kPreJoin aliases (harness access only).
+- tools/perf: ost_bench.py (runs + /proc RAM/CPU), teams_cdp.mjs + teams_web.sh + teams_desktop.sh/.ps1 (Teams via DevTools), summarize.py (scoreboard, clean runs first), explain.py (requests per measurement), ping.sh (receive sender), ci_guard.sh, targets.json.
+- Baseline 2026-12-03 in docs/perf/benchmarks.md + docs/perf/results/2026-12-03. Neither machine met the load rule all day (linuxlt 4-19, testpc1 23-100% CPU); loaded cells are marked.
+- OST wins: chat-list scroll, send to delivered, calendar week, download/install size. Loses: startup (QML creation 19.7 s; perf: 53% libQt6Qml), RAM (2.4 GB main process), chat/channel/thread open, search, call connect (waits 8 s on the invite POST), join, OneDrive. Tasks TASK-0491..0499.
+- Not done: OST under WSL on testpc1 (testpc1 building all day); Teams receive latency; scrollback_200 (no 200-message chat).
+<!-- SECTION:NOTES:END -->
