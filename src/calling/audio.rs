@@ -354,6 +354,12 @@ fn open_chosen_input(
             .ok()
             .and_then(|mut it| it.find(|d| d.id().is_ok_and(|d| d.id() == id.as_str()))),
         MicChoice::Named(name) => find_named(&host, true, name),
+        // Under the organization's microphone list, the default as the
+        // endpoint it is (PipeWire's default is a placeholder), so its own
+        // name is checked; never another one.
+        MicChoice::SystemDefault if mics_restricted() => default_devices()
+            .0
+            .and_then(|n| find_named(&host, true, &n)),
         MicChoice::SystemDefault => host.default_input_device(),
     };
     let device = device.filter(|d| !mics_restricted() || mic_permitted(d));

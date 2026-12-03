@@ -30884,6 +30884,12 @@ impl qobject::Backend {
                 // (review H-08.e). Never logged.
                 "odspToken" => {
                     let r = async {
+                        // (Only OneDrive's Copilot pane asks: off with
+                        // Copilot by the organization's policy.)
+                        anyhow::ensure!(
+                            teams_cli::policy::current().copilot_allowed(),
+                            tr("Copilot is turned off by your organization.")
+                        );
                         let c = TeamsClient::new().await?;
                         let hosts = api::app_host::tenant_sharepoint_hosts(&api::app_host::sharepoint_host(&c).await);
                         let resource = api::app_host::odsp_token_resource(&s("type"), &s("resource"), &hosts)?;
@@ -34197,6 +34203,12 @@ impl qobject::Backend {
                     // Copilot pane takes it (updateDataSources), and where
                     // its chat page is (your OneDrive's site).
                     "odspChatSource" => {
+                        // OneDrive's Copilot pane: not while the
+                        // organization's policy turns Copilot off.
+                        anyhow::ensure!(
+                            teams_cli::policy::current().copilot_allowed(),
+                            tr("Copilot is turned off by your organization.")
+                        );
                         let site = api::app_host::sharepoint_host(&client).await;
                         let my_site = site.strip_suffix(".sharepoint.com").map(|t| format!("{t}-my.sharepoint.com")).unwrap_or_default();
                         // (No item: the folder header's Copilot ▸ Ask a

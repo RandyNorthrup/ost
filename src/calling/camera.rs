@@ -97,6 +97,15 @@ pub fn cameras_with(ids: &[&str]) -> Vec<CameraInfo> {
 }
 
 pub fn cameras_probing(probe: Probe) -> Vec<CameraInfo> {
+    // Under the organization's camera list no node is opened to learn its
+    // name (one whose name isn't known can't be on the list), and with an
+    // empty list nothing is looked at.
+    let policy = crate::policy::current();
+    let probe = match &policy.allowed_cameras {
+        Some(list) if list.is_empty() => return Vec::new(),
+        Some(_) => Probe::Nothing,
+        None => probe,
+    };
     let pw = camera_pw::cameras(PIPEWIRE_WAIT).unwrap_or_default();
     allowed(merge(&pw, v4l2_fallback(&pw, probe), rdev))
 }
@@ -118,10 +127,15 @@ pub fn first_camera() -> Option<CameraInfo> {
 }
 
 fn first_of(pw: &[PwCamera]) -> Option<CameraInfo> {
+    let restricted = crate::policy::current().allowed_cameras.is_some();
     allowed(merge(pw, v4l2_fallback(pw, Probe::Nothing), rdev))
         .into_iter()
         .next()
         .or_else(|| {
+            if restricted {
+                // (No probing under the organization's camera list.)
+                return None;
+            }
             allowed(merge(pw, v4l2_fallback(pw, Probe::All), rdev))
                 .into_iter()
                 .next()
