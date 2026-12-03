@@ -23412,6 +23412,7 @@ Window {
         }
         messages: window.parseMessages(backend.messagesJson)
         perfTimed: true
+        messagesStale: backend.messagesCached
         busy: backend.busy
         onSend: text => backend.sendMessage(text)
         onCall: backend.startCall()
