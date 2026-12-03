@@ -216,7 +216,7 @@ user's `~/.config/environment.d/` and any wrapper scripts.
 | Variable | Effect | Recommendation |
 |---|---|---|
 | `OST_NO_KEYRING` | Tokens go to a plain 0600 file | Don't set |
-| `OST_SCREENCAST_RESTORE` | Names a file with a screen-share restore token, so later shares skip the picker (`src/calling/screencast.rs:181-200`) | Don't set |
+| `OST_SCREENCAST_RESTORE` | Test builds only (release builds ignore it): names a file with a screen-share restore token, so later shares skip the picker (`src/calling/screencast.rs`) | Don't set |
 | `OST_ROOM`, `OST_ROOM_AUTO_ACCEPT`, `OST_ROOM_VIDEO` | Room mode and its auto-accept | Room machines only |
 | `QTWEBENGINE_REMOTE_DEBUGGING` | Qt opens a DevTools port onto OST's signed-in web profile; other local users can reach it on 127.0.0.1 | Don't set |
 | `QTWEBENGINE_CHROMIUM_FLAGS` | Passed to Chromium; OST only adds to it (`desktop/src/main.rs:356-370`), so it can turn the sandbox off (`--no-sandbox`) | Don't set |
@@ -231,10 +231,11 @@ test-harness flags do nothing in release builds (`src/lib.rs:28-39`;
 
 ## Multi-user machines
 
-Until M-09 is fixed (threat model, TB6), some state files are created with
-the umask's mode. On machines with several local users:
-- Set a umask of 077 for user sessions, or make sure `~/.local/state`
-  isn't readable by others.
+OST writes its settings and state files 0600 and makes `~/.config/ost`,
+`~/.local/state/ost` and `~/.cache/ost` 0700 at start-up (threat model,
+TB6). On machines with several local users:
+- A session umask of 077 still helps for what OST doesn't create itself
+  (downloads, autostart entry, support bundles).
 - Keep `fs.protected_regular` and `fs.protected_symlinks` on (most
   distributions' default). They blunt the `/tmp` races listed in the
   threat model.

@@ -29,10 +29,7 @@ pub struct Listed {
 const KEEP: usize = 200;
 
 fn history_path() -> Option<PathBuf> {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("state")))
-        .map(|b| b.join("ost").join("downloads.json"))
+    crate::private_fs::state_dir().map(|d| d.join("downloads.json"))
 }
 
 fn load_from(file: &Path) -> Vec<Download> {
@@ -42,9 +39,10 @@ fn load_from(file: &Path) -> Vec<Download> {
         .unwrap_or_default()
 }
 
+/// Owner-only: the list names the files you downloaded.
 fn save_to(file: &Path, all: &[Download]) -> Result<()> {
-    std::fs::create_dir_all(file.parent().context("History folder")?)?;
-    std::fs::write(file, serde_json::to_vec(all)?)?;
+    file.parent().context("History folder")?;
+    crate::private_fs::write_private(file, &serde_json::to_vec(all)?)?;
     Ok(())
 }
 

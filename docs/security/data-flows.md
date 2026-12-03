@@ -44,43 +44,42 @@ depends on the folder's mode, which is listed where it matters.
 | File | Personal data | Mode | Written | Retention |
 |---|---|---|---|---|
 | `config.toml` | Tenant, name, sign-in address, service endpoints, licences (`src/config/mod.rs:361-373`) | 0600, atomic | On save | Tokens cleared at sign-out; the rest stays |
-| `accounts.json` | UPN, name, object id, presence and organization of each signed-in account | 0600 (`src/config/mod.rs:875-916`) | Sign-in, presence changes | The account's entry is removed at sign-out (`desktop/src/backend.rs:13354`) |
-| `hub.json`, `hub-pins.json` | Unread counts, recent chats, pinned accounts | 0600 (`src/config/mod.rs:962-971,1007-1014`) | When they change | Kept |
-| `topn-people.json` | Microsoft's "top people" list: colleagues' names | Umask (`src/api/search.rs:1362-1367,1431-1438`) | On refresh | Kept |
-| `calling-endpoint-id` | A random id for this device's calls | Umask (`src/trouter/registrar.rs:80-96`) | Once | Kept |
+| `accounts.json` | UPN, name, object id, presence and organization of each signed-in account | 0600; each OST's change is made under a lock (`.accounts.json.lock`) so profiles don't drop each other's (`src/config/mod.rs` `record_account`) | Sign-in, presence changes | The account's entry is removed at sign-out (`desktop/src/backend.rs:13354`) |
+| `hub.json`, `hub-pins.json` | Unread counts, recent chats, pinned accounts | 0600; `hub-pins.json` changed under a lock (`src/config/mod.rs`) | When they change | Kept |
+| `topn-people.json` | Microsoft's "top people" list: colleagues' names | 0600 (`src/api/search.rs`) | On refresh | Kept |
+| `calling-endpoint-id` | A random id for this device's calls | 0600 (`src/trouter/registrar.rs`) | Once | Kept |
 
-The folder itself is made 0700 when `config.toml` is saved
-(`src/config/mod.rs:517-518,832-841`). `accounts.json`, `hub.json` and
-`hub-pins.json` create it with the umask's mode if they get there first
-(`src/config/mod.rs:913,968,1011`).
+Every file here is written by `write_private` (a new 0600 file, synced,
+renamed over the old one; `src/private_fs.rs`, `src/config/mod.rs`), and the
+folder is made 0700 by whichever write gets there first.
 
 ### Desktop settings (`~/.config/ost/`)
 
 | File | Contents | Mode | Retention |
 |---|---|---|---|
 | `desktop.json` | OST's settings, paired Better Together phones (`BTPairedDevices`, `desktop/src/better_together.rs:31`), app device permissions (`appDevicePermissions`) | 0600 in a 0700 folder (`desktop/src/backend.rs:12136-12176`) | Kept |
-| `ddv.json` | Diagnostic Data Viewer state and connection string | Umask (`src/api/ddv.rs:84-91`), in the 0700 folder | Kept; the connection lasts 24 hours (`src/api/ddv.rs:24`) |
+| `ddv.json` | Diagnostic Data Viewer state and connection string | 0600 (`src/api/ddv.rs`), in the 0700 folder | Kept; the connection lasts 24 hours (`src/api/ddv.rs:24`) |
 
 ### State (`~/.local/state/ost/`)
 
 | File | Personal data | Mode | Retention |
 |---|---|---|---|
 | `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:299-319`) | Truncated at each start. With **Extended diagnostics data**, appended across starts. Only at start is a log over 64 MB moved to `.previous.log` (one generation); while OST runs the log has no size limit (`desktop/src/main.rs:100-105,309-316`) |
-| `drafts.json` | Unsent drafts (HTML) per chat | 0600; folder set to 0700 (`desktop/src/backend.rs:12121-12134`) | Until sent or cleared; kept after sign-out |
-| `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:29-46`) | Umask (`src/api/outbox.rs:907-916`) | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept (`src/api/outbox.rs:211,888-890`) |
-| `chat-requests.json` | Chat ids and the user's answers to chat requests | Umask (`desktop/src/backend.rs:8263-8277`) | Kept |
-| `downloads.json` | Names and paths of files downloaded with OST | Umask (`src/api/downloads.rs:31-48`) | The last 200 (`src/api/downloads.rs:29,62`) |
+| `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; kept after sign-out |
+| `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:29-46`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept (`src/api/outbox.rs:211,888-890`) |
+| `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Kept |
+| `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:29,62`) |
 
-The folder becomes 0700 only when drafts are first saved
-(`desktop/src/backend.rs:12124-12129`). Until then the log creates it with
-the umask's mode (`desktop/src/main.rs:299`), so the umask-mode files above
-can be readable by other local users (threat model TB6, M-09).
+The folder is made 0700 at start-up, before anything is written to it
+(`desktop/src/main.rs` `prepare_private_folders`), as are `~/.config/ost`
+and `~/.cache/ost`.
 
 ### Cache (`~/.cache/ost/`)
 
-The folder is set to 0700 whenever OST writes a cached image or picture
-(`desktop/src/backend.rs:11662-11675,11940,12629-12637`). Files inside are
-0600 or umask; the 0700 folder keeps both private.
+The folder is made 0700 at start-up (`desktop/src/main.rs`
+`prepare_private_folders`) and whenever OST writes a cached image or
+picture. Files inside are 0600 or umask; the 0700 folder keeps both
+private.
 
 | Folder | Contents | Retention |
 |---|---|---|
@@ -106,14 +105,15 @@ No cache has a size limit or expiry (perf review H-3). Everything in
 | `~/.local/share/applications/io.github.RandyNorthrup.ost.desktop` | Only for builds not installed by a package, and not in the Flatpak or Snap (`desktop/src/launcher_badge.rs:262-316`) | Umask | Kept |
 | `~/Desktop/OST Support Logs <time>/` | Collect Support Files: copies of the log (keeping 0600) and `version.txt` (`desktop/src/backend.rs:28321-28352`) | Folder umask | Never cleaned |
 | `~/.local/share/ost/hfp-calls/` | Only after the headset setup: what it changed | Umask | Removed by `--uninstall` |
-| `/tmp/ost-branding-*.jpg` | Cropped event branding pictures (`desktop/qml/EventsView.qml:3879-3883`) | Umask | Never deleted |
-| `$TMPDIR/ost-graphics/` | Stock event pictures (`src/api/event_form.rs:1108-1126`) | Umask | Not deleted |
+| `~/.cache/ost/capture/branding-*.jpg` | Cropped event branding pictures (`desktop/qml/EventsView.qml` `saveCrop`) | In the 0700 folder | Never deleted |
+| `$XDG_RUNTIME_DIR/ost/graphics/` | Stock event pictures (`src/api/event_form.rs` `graphics_file`) | 0600 in a 0700 folder | Until logout |
 | `$TMPDIR/ost-exclude-<pid>.js` | KWin script with a window title, for about a second (`desktop/src/backend.rs:38007-38036`) | Umask | Deleted after use |
-| `$XDG_RUNTIME_DIR/ost-desktop[-<profile>].sock`, `ost-hid-control` | Single-instance socket; headset control PID (`desktop/src/backend.rs:84-99`; `src/calling/hid_telephony.rs:1085-1105`) | In the 0700 runtime folder | Until logout |
+| `$XDG_RUNTIME_DIR/ost-desktop[-<profile>].sock`, `ost/hid-control` | Single-instance socket; headset control PID (`desktop/src/backend.rs:84-99`; `src/calling/hid_telephony.rs` `control_file`) | In the 0700 runtime folder; the PID file 0600 | Until logout |
 | `teams-cli call-test` only: `/tmp/received_audio.*`, `/tmp/add_recorder_response.json`, raw Trouter frames | Received call audio and call data (`src/calling/call_test.rs:631,1128`; `src/calling/recording.rs:184,611,619`) | Umask, fixed names | Never deleted |
 
-With `HOME` unset, the log, state files and uploads fall back to `$TMPDIR`
-(`desktop/src/main.rs:84-96`; `desktop/src/backend.rs:8292-8299`).
+With `HOME` unset, OST takes the home folder from the password database;
+without one it doesn't start, rather than keep its files in `$TMPDIR`
+(`desktop/src/main.rs` `prepare_private_folders`; `src/private_fs.rs`).
 
 ## What the log keeps
 

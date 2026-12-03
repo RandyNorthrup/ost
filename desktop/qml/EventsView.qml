@@ -3884,7 +3884,9 @@ Rectangle {
         function saveCrop() {
             const which = view
             const n = ++savedSeq
-            const out = "/tmp/ost-branding-" + which + "-" + n + ".jpg"
+            // (OST's private cache folder, not the shared /tmp.)
+            const out = backend.capturePath("branding-" + which + "-" + n + ".jpg")
+            if (!out) { error = qsTr("Couldn't save the picture."); return }
             const scale = cropImg.sourceSize.width > 0 ? cropImg.sourceSize.width / cropImg.paintedWidth : 1
             cropBox.grabToImage(r => {
                 r.saveToFile(out)

@@ -878,6 +878,10 @@ pub struct Outbox {
     entries: Mutex<Vec<Outgoing>>,
     path: Option<PathBuf>,
     running: Mutex<HashSet<String>>,
+    /// Held while a snapshot is taken and written: saves land in the order
+    /// their snapshots were taken, so the file never goes back to an
+    /// older one.
+    persist: Mutex<()>,
     changed: tokio::sync::watch::Sender<u64>,
 }
 
@@ -889,11 +893,7 @@ impl Outbox {
     /// Open the outbox stored at `path` (None: memory only). Messages that
     /// were in flight when OST stopped are replayed like Retrying ones.
     pub fn open(path: Option<PathBuf>) -> Arc<Self> {
-        let mut entries: Vec<Outgoing> = path
-            .as_ref()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut entries: Vec<Outgoing> = path.as_deref().map(load).unwrap_or_default();
         let now = now_ms();
         entries.retain(|o| {
             !(o.state == SendState::Delivered && now - o.arrival_ms > DELIVERED_KEEP_MS)
@@ -902,6 +902,7 @@ impl Outbox {
             entries: Mutex::new(entries),
             path,
             running: Mutex::new(HashSet::new()),
+            persist: Mutex::new(()),
             changed: tokio::sync::watch::channel(0).0,
         })
     }
@@ -913,14 +914,13 @@ impl Outbox {
 
     fn save_and_notify(&self) {
         if let Some(p) = &self.path {
+            let _order = self.persist.lock().unwrap_or_else(|e| e.into_inner());
             let entries = self.entries.lock().unwrap().clone();
             let write = || -> Result<()> {
-                if let Some(dir) = p.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                let tmp = p.with_extension("tmp");
-                std::fs::write(&tmp, serde_json::to_vec(&entries)?)?;
-                std::fs::rename(&tmp, p).context("outbox rename")
+                // (Owner-only, atomic: a unique temporary file, synced and
+                // renamed, so a crash or a second save never tears it.)
+                crate::private_fs::write_private(p, &serde_json::to_vec(&entries)?)
+                    .context("outbox write")
             };
             if let Err(e) = write() {
                 tracing::warn!("outbox not saved: {e:#}");
@@ -1062,19 +1062,17 @@ impl Outbox {
                 self.update(&o.client_message_id, |e| {
                     e.failures += 1;
                     e.pipeline_status = pipeline;
-                    if failure == Failure::Terminal || final_retry {
+                    // An expired action is not replayed again: it fails
+                    // (so Retry, which takes failed messages, can send it).
+                    if failure == Failure::Terminal || final_retry || expired {
                         e.state = SendState::Error;
                         e.queued = false;
                     } else {
                         e.state = SendState::Retrying;
-                        // An expired action is not replayed again.
-                        if expired {
-                            e.queued = false;
-                        }
                     }
                 });
                 self.save_and_notify();
-                failure == Failure::Terminal || final_retry
+                failure == Failure::Terminal || final_retry || expired
             }
         }
     }
@@ -1088,21 +1086,24 @@ impl Outbox {
         let me = Arc::clone(self);
         tokio::spawn(async move {
             loop {
-                let head = me
-                    .entries
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|o| {
-                        o.conversation_id == conv
-                            && o.queued
-                            && matches!(o.state, SendState::Sending | SendState::Retrying)
-                    })
-                    .min_by_key(|o| o.arrival_ms)
-                    .cloned();
-                let Some(head) = head else { break };
+                // The queue is found empty and the run ends under one lock
+                // on `running`: a message submitted meanwhile either is
+                // seen here or starts a run of its own (no lost wakeup).
+                let head = {
+                    let mut running = me.running.lock().unwrap();
+                    let head = me.queue_head(&conv);
+                    if head.is_none() {
+                        running.remove(&conv);
+                    }
+                    head
+                };
+                let Some(head) = head else { return };
                 if head.failures > MAX_CROSS_SESSION_RETRIES {
-                    me.update(&head.client_message_id, |e| e.queued = false);
+                    // (Failed for good: Retry takes it from here.)
+                    me.update(&head.client_message_id, |e| {
+                        e.queued = false;
+                        e.state = SendState::Error;
+                    });
                     me.save_and_notify();
                     continue;
                 }
@@ -1132,6 +1133,40 @@ impl Outbox {
             }
             me.running.lock().unwrap().remove(&conv);
         });
+    }
+
+    /// A conversation's next queued message, oldest first.
+    fn queue_head(&self, conv: &str) -> Option<Outgoing> {
+        self.entries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|o| {
+                o.conversation_id == conv
+                    && o.queued
+                    && matches!(o.state, SendState::Sending | SendState::Retrying)
+            })
+            .min_by_key(|o| o.arrival_ms)
+            .cloned()
+    }
+}
+
+/// The outbox stored at `path`. A file that can't be read as one (cut short
+/// by a crash in an older OST) is kept aside as `<name>.bad` rather than
+/// overwritten by the next save, and the outbox starts empty.
+fn load(path: &std::path::Path) -> Vec<Outgoing> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            let aside = path.with_extension("json.bad");
+            tracing::warn!("outbox unreadable ({e}); kept as {}", aside.display());
+            let _ = std::fs::rename(path, &aside);
+            crate::private_fs::make_private(&aside);
+            Vec::new()
+        }
     }
 }
 
@@ -1591,5 +1626,158 @@ mod tests {
         .unwrap();
         assert_eq!((a.image_width, a.image_height), (1317, 366));
         assert!(a.image_url.ends_with("/imgpsh_fullsize"));
+    }
+
+    fn queued(conv: &str, cmid: &str) -> Outgoing {
+        Outgoing {
+            conversation_id: conv.into(),
+            client_message_id: cmid.into(),
+            content: "<p>hi</p>".into(),
+            display_name: "Me".into(),
+            sender_mri: "8:orgid:x".into(),
+            compose_time: "2026-01-01T00:00:00.000Z".into(),
+            arrival_ms: now_ms(),
+            created_ms: now_ms(),
+            state: SendState::Retrying,
+            pipeline_status: None,
+            failures: 0,
+            queued: true,
+            server_id: None,
+            quote: None,
+            importance: String::new(),
+            mentions: String::new(),
+            subject: String::new(),
+            title: String::new(),
+            banner_theme: None,
+            banner_image: None,
+            shared_in_main: false,
+            threads_layout: false,
+            ams_references: Vec::new(),
+            blur_hash: Vec::new(),
+            url_preview: None,
+            url_preview_on_send: false,
+            app_card: None,
+            bot_message_back: false,
+            loop_component: None,
+            reply_permission: String::new(),
+            cross_post_channels: Vec::new(),
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "ost-outbox-{name}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// Saves from many threads at once (per-conversation runs, Retry and
+    /// new sends) leave a whole file holding every message, owner-only.
+    #[test]
+    fn concurrent_saves_keep_every_message() {
+        let dir = scratch("concurrent");
+        let path = dir.join("outbox.json");
+        let ob = Outbox::open(Some(path.clone()));
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let ob = Arc::clone(&ob);
+                std::thread::spawn(move || {
+                    for i in 0..25 {
+                        ob.entries
+                            .lock()
+                            .unwrap()
+                            .push(queued(&format!("19:c{t}"), &format!("{t}-{i}")));
+                        ob.save_and_notify();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let saved: Vec<Outgoing> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.len(), 200);
+        assert_eq!(
+            Outbox::open(Some(path.clone()))
+                .entries
+                .lock()
+                .unwrap()
+                .len(),
+            200
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&dir), 0o700);
+        }
+        // No temporary file is left next to it.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A file cut short isn't wiped by the next save: it's kept aside.
+    #[test]
+    fn an_unreadable_outbox_is_kept_aside() {
+        let dir = scratch("torn");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("outbox.json");
+        std::fs::write(&path, b"[{\"conversation_id\":\"19:a").unwrap();
+        let ob = Outbox::open(Some(path.clone()));
+        assert!(ob.entries.lock().unwrap().is_empty());
+        let aside = dir.join("outbox.json.bad");
+        assert_eq!(
+            std::fs::read(&aside).unwrap(),
+            b"[{\"conversation_id\":\"19:a"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An expired message fails (Error, out of the queue) rather than
+    /// staying Retrying where neither the queue nor Retry would take it.
+    #[test]
+    fn an_expired_message_fails_so_retry_takes_it() {
+        let ob = Outbox::open(None);
+        let o = queued("19:a", "1");
+        ob.entries.lock().unwrap().push(o.clone());
+        let failed = || PostResult::Failed {
+            status: Some(503),
+            body: String::new(),
+        };
+        // Not expired: it waits for a replay.
+        assert!(!ob.settle(&o, failed(), false, false));
+        assert_eq!(ob.for_conversation("19:a")[0].state, SendState::Retrying);
+        assert!(ob.for_conversation("19:a")[0].queued);
+        // Expired: it fails, and the queue goes on.
+        assert!(ob.settle(&o, failed(), false, true));
+        let e = &ob.for_conversation("19:a")[0];
+        assert_eq!(e.state, SendState::Error);
+        assert!(!e.queued);
+    }
+
+    /// One failed in more sessions than Teams retries also ends in Error,
+    /// and the run ends (the conversation is free for the next send).
+    #[tokio::test]
+    async fn a_message_past_its_retries_fails_and_the_run_ends() {
+        let ob = Outbox::open(None);
+        let mut o = queued("19:a", "1");
+        o.failures = MAX_CROSS_SESSION_RETRIES + 1;
+        ob.entries.lock().unwrap().push(o);
+        ob.run("19:a".into());
+        for _ in 0..100 {
+            if !ob.running.lock().unwrap().contains("19:a") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!ob.running.lock().unwrap().contains("19:a"));
+        let e = &ob.for_conversation("19:a")[0];
+        assert_eq!(e.state, SendState::Error);
+        assert!(!e.queued);
     }
 }

@@ -84,16 +84,50 @@ fn stderr_level() -> teams_cli::redact::Level {
 /// OST's log file (what Help › Collect Support Files packs up):
 /// `$XDG_STATE_HOME/ost/ost-desktop.log`, started afresh each run.
 pub fn log_path() -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))
-        })
-        .unwrap_or_else(std::env::temp_dir);
+    // (Never the shared temp folder: `main` makes sure there is a home.)
+    let dir = teams_cli::private_fs::state_dir().unwrap_or_default();
     // (A second account's profile, OST_PROFILE, logs on its own.)
     match teams_cli::config::profile() {
-        Some(p) => base.join("ost").join(format!("ost-desktop-{p}.log")),
-        None => base.join("ost").join("ost-desktop.log"),
+        Some(p) => dir.join(format!("ost-desktop-{p}.log")),
+        None => dir.join("ost-desktop.log"),
+    }
+}
+
+/// Start-up: a home folder to keep OST's files in (from the password
+/// database when HOME isn't set; none, and OST doesn't start rather than
+/// keep them in the shared temp folder), and OST's own folders made
+/// owner-only (0700) at once rather than when each is first written.
+fn prepare_private_folders() {
+    if std::env::var_os("HOME").is_none_or(|h| h.is_empty()) {
+        match teams_cli::private_fs::passwd_home() {
+            // SAFETY: called first thing in `main`, before any other
+            // thread exists to read the environment.
+            Some(h) => unsafe { std::env::set_var("HOME", h) },
+            None => {
+                eprintln!(
+                    "ost-desktop: no home folder (HOME is unset and the user has none); OST keeps its settings and state there"
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let xdg = |var: &str, fallback: &str| {
+        std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(fallback))
+            .join("ost")
+    };
+    let dirs = [
+        teams_cli::private_fs::state_dir(),
+        Some(xdg("XDG_CONFIG_HOME", ".config")),
+        Some(xdg("XDG_CACHE_HOME", ".cache")),
+    ];
+    for d in dirs.into_iter().flatten() {
+        if let Err(e) = teams_cli::private_fs::create_private_dir(&d) {
+            eprintln!("ost-desktop: couldn't make {} private: {e}", d.display());
+        }
     }
 }
 
@@ -300,6 +334,7 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
     }
+    prepare_private_folders();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }
@@ -358,7 +393,7 @@ fn main() {
     let log = log_path();
     let file = log
         .parent()
-        .and_then(|d| std::fs::create_dir_all(d).ok())
+        .and_then(|d| teams_cli::private_fs::create_private_dir(d).ok())
         .and_then(|_| {
             use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
             // Owner-only, like the folder (an older log may have been

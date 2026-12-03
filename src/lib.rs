@@ -15,6 +15,7 @@ pub mod i18n;
 pub mod identity;
 pub mod models;
 pub mod net;
+pub mod private_fs;
 pub mod redact;
 pub mod svg;
 pub mod text;

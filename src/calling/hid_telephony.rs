@@ -1082,15 +1082,14 @@ mod io {
 // ---- Which OST answers the buttons (Teams' HID2 multi-app control) ----
 
 /// The file naming the OST process that has the headset's buttons.
-fn control_file() -> std::path::PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("ost-hid-control")
+/// In OST's own runtime folder (owner-only), not the shared temp folder
+/// where another user could name the holder.
+fn control_file() -> Option<std::path::PathBuf> {
+    crate::private_fs::runtime_dir().map(|d| d.join("hid-control"))
 }
 
 fn control_holder() -> Option<u32> {
-    let pid: u32 = std::fs::read_to_string(control_file())
+    let pid: u32 = std::fs::read_to_string(control_file()?)
         .ok()?
         .trim()
         .parse()
@@ -1102,7 +1101,9 @@ fn control_holder() -> Option<u32> {
 }
 
 fn claim_control() {
-    let _ = std::fs::write(control_file(), std::process::id().to_string());
+    if let Some(f) = control_file() {
+        let _ = crate::private_fs::write_private(&f, std::process::id().to_string().as_bytes());
+    }
 }
 
 // ---- The service ----

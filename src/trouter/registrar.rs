@@ -93,7 +93,7 @@ pub fn calling_registration_id() -> &'static str {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = std::fs::write(&p, &id);
+            let _ = crate::private_fs::write_private(&p, id.as_bytes());
         }
         id
     })
