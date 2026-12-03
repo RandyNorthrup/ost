@@ -271,12 +271,16 @@ M.send_delivered = async c => {
   const text = 'OST perf ' + nonce;
   await click(c, `__ost.q('[data-tid=ckeditor]')`);
   await typeText(c, text); await sleep(300);
-  const ms = await timed(c, `() => { const m = __ost.qa('[data-tid=chat-pane-message]').find(m => m.textContent.includes(${J(text)})); if (!m) return false;
-      const it = m.closest('[data-tid=chat-pane-item]') || m.parentElement; return /^\\d+$/.test(m.dataset.mid || '') && __ost.qa('span,[aria-label]', it).some(s => /^(Sent|Seen)$/.test((s.getAttribute('aria-label') || s.textContent).trim())); }`,
-    () => key(c, 'Enter'));
+  // The test message is deleted again even when timing it fails.
   sent.push(text);
-  await sleep(1500); await deleteMine(c, text);
-  return { ms };
+  try {
+    const ms = await timed(c, `() => { const m = __ost.qa('[data-tid=chat-pane-message]').find(m => m.textContent.includes(${J(text)})); if (!m) return false;
+      const it = m.closest('[data-tid=chat-pane-item]') || m.parentElement; return /^\\d+$/.test(m.dataset.mid || '') && __ost.qa('span,[aria-label]', it).some(s => /^(Sent|Seen)$/.test((s.getAttribute('aria-label') || s.textContent).trim())); }`,
+      () => key(c, 'Enter'));
+    return { ms };
+  } finally {
+    await sleep(1500); await deleteMine(c, text).catch(e => log('send_delivered: delete failed: ' + e.message));
+  }
 };
 async function deleteMine(c, text) {
   for (let i = 0; i < 3; i++) {

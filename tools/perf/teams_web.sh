@@ -36,7 +36,8 @@ tunnel_up() {
   if ss -ltn "sport = :$PORT" | grep -q LISTEN; then return 0; fi
   ssh -f -N -o ExitOnForwardFailure=yes -L "$PORT:127.0.0.1:$PORT" "$H"
 }
-chrome_pid() { rsh "cat $RDIR/chrome.pid 2>/dev/null && kill -0 \$(cat $RDIR/chrome.pid) 2>/dev/null" || true; }
+# Chrome's pid, only while it runs (a stale chrome.pid prints nothing).
+chrome_pid() { rsh "p=\$(cat $RDIR/chrome.pid 2>/dev/null) && kill -0 \"\$p\" 2>/dev/null && echo \"\$p\"" || true; }
 # launch Chrome; prints the launch wall clock (epoch ms on linuxlt, taken right before exec)
 chrome_launch() {
   rsh "mkdir -p $RDIR; cd $RDIR; t0=\$(date +%s%3N); $ENVS setsid nohup google-chrome --user-data-dir=$RDIR/profile \
