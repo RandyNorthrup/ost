@@ -35,6 +35,11 @@ pub async fn search_raw(
     rating: &str,
     lang: &str,
 ) -> Result<serde_json::Value> {
+    // GIF search goes to Giphy: not while the organization's policy turns
+    // optional connected experiences off.
+    if matches!(kind, FunKind::Gifs) && !crate::policy::current().connected_experiences_allowed() {
+        anyhow::bail!("GIFs are turned off by your organization");
+    }
     let mt = client
         .middle_tier_url()
         .context("No middle-tier address for this account")?;
