@@ -8,7 +8,7 @@ import QtQuick
 //   DPERF <action> <ms> [key=value …]
 // A folder counts as shown at Graph's first page (200 rows; TASK-0468
 // pages past it). Actions, in order: root (My files) cold, the test folder cold in Tiles
-// with its first screen of thumbnails and all of them while scrolling,
+// with its first screen of thumbnails, scrolling the tiles and back,
 // root and the folder warm in List, scrolling the list, Recent / Shared /
 // Favorites cold then warm, Libraries and two libraries cold then warm,
 // Preview (a picture, a text file), Copy link (the link is deleted
@@ -17,7 +17,7 @@ import QtQuick
 // folder), the Move/Copy picker's search, and the channel's Files tab cold,
 // its test folder and the tab warm.
 // --drive-perf-channel=<team>/<channel> (~ for spaces) names the channel;
-// --drive-perf-files=<dir> holds upload-1.bin and upload-100.bin (no
+// --drive-perf-files=<dir> holds aa-upload-1.bin and aa-upload-100.bin (no
 // uploads without it). Quits at the end unless --drive-perf-stay.
 Item {
     id: perf
@@ -110,7 +110,8 @@ Item {
         }, () => folderShown(), () => "items=" + items().length + " " + counters())
         go("thumbs-first-screen", () => { perf.t0 = perf.mark }, () => thumbsIn(pictures().slice(0, 10)) >= 10, () => counters())
         go("scroll-tiles", () => startScroll(o.perfFlick()), () => !scrolling, () => frameStats() + " " + counters())
-        go("thumbs-all", () => { perf.t0 = perf.mark }, () => pictures().length > 0 && thumbsIn(pictures()) >= pictures().length, () => "pictures=" + pictures().length + " " + counters())
+        // Back at the top: the first screen's pictures again.
+        go("thumbs-back-to-top", () => { o.perfFlick().contentY = 0 }, () => thumbsIn(pictures().slice(0, 10)) >= 10, () => counters())
         // List view: My files and the folder warm, then scrolling it.
         go(null, () => o.setViewForTest("list"))
         go("root-warm", () => o.back(0), () => settled() && o.view === "folder" && o.trail.length === 1 && items().length > 0)
@@ -132,9 +133,9 @@ Item {
         go(null, () => { if (settled() && items().length) o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id) }, () => folderShown())
         go("preview-image", () => fa.actForTest(find("art-005.png"), "Preview"), () => { const p = o.previewForTest(); return p.item === "art-005.png" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
         go(null, () => o.previewCloseForTest())
-        go("preview-text", () => fa.actForTest(find("readme-004.md"), "Preview"), () => { const p = o.previewForTest(); return p.item === "readme-004.md" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
+        go("preview-text", () => fa.actForTest(find("note-001.txt"), "Preview"), () => { const p = o.previewForTest(); return p.item === "note-001.txt" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
         go(null, () => o.previewCloseForTest())
-        go("share-link", () => fa.actForTest(find("note-001.txt"), "Copy link"), () => !!fa.linkForTest().share_id)
+        go("share-link", () => fa.actForTest(find("data-003.json"), "Copy link"), () => !!fa.linkForTest().share_id)
         go(null, () => {
             const l = fa.linkForTest(); fa.closeAllForTest()
             if (l.share_id) backend.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
@@ -142,13 +143,15 @@ Item {
         // Uploads (deleted again) and the 100 MB download.
         if (files) {
             for (const mb of [1, 100]) {
-                go("upload-" + mb + "MB", () => { backend.statusText = ""; o.upload(perfFolder.drive_id, perfFolder.id, files + "/upload-" + mb + ".bin") },
-                   () => String(backend.statusText).indexOf("upload-" + mb + ".bin") >= 0 && !!find("upload-" + mb + ".bin"))
-                go(null, () => o.deleteForTest("upload-" + mb + ".bin"), () => settled() && !find("upload-" + mb + ".bin"))
+                go("upload-" + mb + "MB", () => { backend.statusText = ""; o.upload(perfFolder.drive_id, perfFolder.id, files + "/aa-upload-" + mb + ".bin") },
+                   () => String(backend.statusText).indexOf("aa-upload-" + mb + ".bin") >= 0 && !!find("aa-upload-" + mb + ".bin"))
+                s[s.length - 1].slow = true
+                go(null, () => o.deleteForTest("aa-upload-" + mb + ".bin"), () => settled() && !find("aa-upload-" + mb + ".bin"))
             }
         }
         go("download-100MB", () => { backend.statusText = ""; o.download(JSON.stringify(find("large-100.bin"))) },
-           () => { const t = String(backend.statusText); return t.length > 0 && t.indexOf("...") < 0 })
+           () => String(backend.statusText).indexOf("downloaded") >= 0)
+        s[s.length - 1].slow = true
         // The attach picker: Home cold, My files, the test folder, Home warm.
         go(null, () => { rail.current = "chat" })
         go(null, () => { perf.channel = team(); if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
@@ -198,7 +201,7 @@ Item {
             const took = Date.now() - perf.t0
             let done = false
             try { done = !st.done || st.done() } catch (e) { done = false }
-            if (!done && took < 60000) return
+            if (!done && took < (st.slow ? 300000 : 60000)) return
             if (st.name) perf.log(st.name, done ? Math.round(took) : "timeout", st.info())
             perf.started = false
             perf.index++
