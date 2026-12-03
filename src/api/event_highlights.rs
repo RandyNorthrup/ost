@@ -135,13 +135,9 @@ pub async fn download(
     name: &str,
     dir: &std::path::Path,
 ) -> Result<std::path::PathBuf> {
-    let u = url::Url::parse(location).context("Not a file address")?;
-    let host = u.host_str().unwrap_or_default().to_string();
-    anyhow::ensure!(
-        u.scheme() == "https" && host.ends_with(".sharepoint.com"),
-        "Not a file address"
-    );
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let origin =
+        crate::auth::token_hosts::sharepoint_origin(location).context("Not a file address")?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let base = location.split('?').next().unwrap_or_default();
     let url = if docx {
         format!("{base}?format=docx")
@@ -365,10 +361,9 @@ pub fn recording_body(
 /// The video's length in milliseconds, as Teams reads it before
 /// publishing (its fetchOdspVideoItem: the file's `video.duration`).
 pub async fn video_duration(location: &str, drive_id: &str, item_id: &str) -> Result<Option<f64>> {
-    let u = url::Url::parse(location).context("Not a file address")?;
-    let host = u.host_str().unwrap_or_default().to_string();
-    anyhow::ensure!(host.ends_with(".sharepoint.com"), "Not a file address");
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let origin =
+        crate::auth::token_hosts::sharepoint_origin(location).context("Not a file address")?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let base = location
         .split('?')
         .next()
@@ -382,7 +377,7 @@ pub async fn video_duration(location: &str, drive_id: &str, item_id: &str) -> Re
     let url = if base.contains("/_api/") {
         format!("{base}?select=video")
     } else if ok(drive_id) && ok(item_id) {
-        format!("https://{host}/_api/v2.0/drives/{drive_id}/items/{item_id}?select=video")
+        format!("{origin}/_api/v2.0/drives/{drive_id}/items/{item_id}?select=video")
     } else {
         anyhow::bail!("Not a file address")
     };

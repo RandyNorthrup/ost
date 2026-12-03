@@ -12220,10 +12220,11 @@ async fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing
 
 /// Where a custom emoji's picture is cached (~/.cache/ost/custom-emoji).
 fn custom_emoji_path(document_id: &str) -> Option<std::path::PathBuf> {
-    document_id
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-        .then(|| cache_base().join("custom-emoji").join(document_id))
+    (!document_id.is_empty()
+        && document_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-'))
+    .then(|| cache_base().join("custom-emoji").join(document_id))
 }
 
 fn custom_emoji_cached(document_id: &str) -> Option<std::path::PathBuf> {
@@ -12550,15 +12551,14 @@ async fn public_image_file(client: &TeamsClient, url: &str) -> anyhow::Result<st
         }
         return Ok(path);
     }
-    let fetched = client
-        .http()
-        .get(url)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-    let bytes: Vec<u8> = teams_cli::svg::for_qt(&fetched).unwrap_or_else(|| fetched.to_vec());
+    // App icons are small: capped like card pictures, in size and time.
+    let fetched = tokio::time::timeout(api::emoticons::REMOTE_IMAGE_TIMEOUT, async {
+        let resp = client.http().get(url).send().await?.error_for_status()?;
+        teams_cli::net::read_capped(resp, api::emoticons::REMOTE_IMAGE_MAX_BYTES).await
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("The picture took too long"))??;
+    let bytes: Vec<u8> = teams_cli::svg::for_qt(&fetched).unwrap_or(fetched);
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]
     {
@@ -13274,12 +13274,14 @@ fn collect_support_files_now() {
         let stamp = teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y %m %d %H %M %S");
         let dir = desktop.join(format!("OST Support Logs {stamp}"));
         std::fs::create_dir_all(&dir)?;
-        std::fs::copy(crate::log_path(), dir.join("ost-desktop.log"))?;
+        // The logs are copied masked line by line (feedback::mask_line), as
+        // a feedback report's log is (review M-07.4).
+        teams_cli::feedback::copy_masked(&crate::log_path(), &dir.join("ost-desktop.log"))?;
         // Extended diagnostics: the earlier sessions too.
         if crate::previous_log_path().exists() {
-            std::fs::copy(
-                crate::previous_log_path(),
-                dir.join("ost-desktop.previous.log"),
+            teams_cli::feedback::copy_masked(
+                &crate::previous_log_path(),
+                &dir.join("ost-desktop.previous.log"),
             )?;
         }
         std::fs::write(
@@ -16037,8 +16039,9 @@ impl qobject::Backend {
         runtime().spawn(async move {
             let result = async {
                 let name = url.rsplit('/').next().unwrap_or_default().to_string();
+                // A file name, never `.` or `..` (a path step).
                 anyhow::ensure!(
-                    !name.is_empty()
+                    name.chars().any(|c| c != '.')
                         && name
                             .chars()
                             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'),
@@ -23837,7 +23840,9 @@ impl qobject::Backend {
         report.area = teams_cli::i18n::english(&report.area);
         report.context = teams_cli::i18n::english(&report.context);
         let logs = if report.share_logs {
-            std::fs::read_to_string(crate::log_path())
+            // Only the log's end is read (a long session's log is big, and
+            // this runs on the GUI thread).
+            teams_cli::feedback::read_tail(&crate::log_path(), teams_cli::feedback::LOG_TAIL_BYTES)
                 .map(|l| teams_cli::feedback::masked_tail(&l, 400))
                 .unwrap_or_default()
         } else {
@@ -27363,8 +27368,16 @@ impl qobject::Backend {
 
     pub fn card_image(self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
-        if url.starts_with("data:") {
-            return QString::from(url.as_str());
+        // An inline picture only as a base64 raster image: an SVG (Qt's
+        // own loader) or anything else is not shown.
+        if url
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
+        {
+            if api::emoticons::raster_data_url(&url) {
+                return QString::from(url.as_str());
+            }
+            return QString::default();
         }
         // https only: Teams doesn't load a card's plain-http pictures
         // (mixed content), and nothing goes over plain http.
@@ -27379,7 +27392,9 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let client = TeamsClient::new().await.ok();
-            match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref()).await {
+            match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref(), false)
+                .await
+            {
                 Ok(path) => {
                     emoticon_files().done(&url, format!("file://{}", path.display()));
                     emoticon_landed(&qt);
@@ -27659,8 +27674,10 @@ impl qobject::Backend {
                         };
                         let icon = api::app_details::evergreen_asset_url(&icon);
                         anyhow::ensure!(!icon.is_empty(), "no icon");
+                        // Microsoft's app catalog icons may be SVG.
                         let path =
-                            api::emoticons::remote_image_file(&icon, &cache_base(), None).await?;
+                            api::emoticons::remote_image_file(&icon, &cache_base(), None, true)
+                                .await?;
                         anyhow::Ok(format!("file://{}", path.display()))
                     }
                     .await;

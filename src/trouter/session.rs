@@ -178,7 +178,10 @@ pub async fn get_session_id(
 
     // Squads uses a no-redirect client for this request
     let no_redirect = reqwest::Client::builder()
+        .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
+        .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
         .build()
         .context("Failed to build HTTP client")?;
 

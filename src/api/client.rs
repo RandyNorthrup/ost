@@ -674,6 +674,24 @@ impl TeamsClient {
         Ok(resp.bytes().await.context("Media body")?.to_vec())
     }
 
+    /// [`Self::ams_get`], giving up once the body passes `max` bytes
+    /// (pictures that come through Teams' URL proxy are third-party).
+    pub async fn ams_get_capped(&self, url: &str, max: usize) -> Result<Vec<u8>> {
+        let token = self.skype_token()?;
+        token_hosts::ensure(url, Audience::Teams)?;
+        let resp = self
+            .http
+            .get(url)
+            .header("Authorization", format!("skype_token {}", token))
+            .send_timed()
+            .await
+            .context("Media GET failed")?;
+        let resp = check_response(resp, url).await?;
+        crate::net::read_capped(resp, max)
+            .await
+            .context("Media body")
+    }
+
     /// Upload a picture to AMS for the members of `conv`, as Teams does for
     /// inline pictures: `POST {ams}/v1/objects/` with type `pish/image` and
     /// read permission for the conversation, then `PUT …/content/imgpsh`

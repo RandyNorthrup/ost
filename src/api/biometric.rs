@@ -52,13 +52,50 @@ pub struct Status {
 }
 
 /// The short-lived token for Microsoft's signature service.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 pub struct CognitionToken {
     #[serde(rename = "endPointUrl")]
     pub endpoint: String,
     #[serde(rename = "azureToken")]
     pub azure_token: String,
     pub identifier: String,
+}
+
+/// Never the token itself (review M-07.5).
+impl std::fmt::Debug for CognitionToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CognitionToken")
+            .field("endpoint", &self.endpoint)
+            .field("azure_token", &"<redacted>")
+            .field("identifier", &self.identifier)
+            .finish()
+    }
+}
+
+/// Whether the signature service's endpoint (a host and path, no scheme:
+/// the token goes there as `https://` and `wss://`) is one of Microsoft's
+/// Azure AI services: a DNS name under `microsoft.com`, `azure.com` or the
+/// `.microsoft` top-level domain, with no user name, password or port
+/// trickery in it.
+fn endpoint_allowed(endpoint: &str) -> bool {
+    if endpoint.contains("://") || endpoint.trim() != endpoint {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(&format!("https://{endpoint}")) else {
+        return false;
+    };
+    if !u.username().is_empty() || u.password().is_some() || u.port().is_some() {
+        return false;
+    }
+    let Some(url::Host::Domain(host)) = u.host() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let under = |d: &str| {
+        host.strip_suffix(d)
+            .is_some_and(|rest| rest.ends_with('.') && rest.len() > 1)
+    };
+    under("microsoft.com") || under("azure.com") || under("microsoft")
 }
 
 /// A head pose Teams asks for (center first).
@@ -184,6 +221,9 @@ impl Biometric {
             serde_json::from_value(v["Data"].clone()).context("cognition token")?;
         if t.endpoint.is_empty() || t.azure_token.is_empty() || t.identifier.is_empty() {
             bail!("malformed cognition token");
+        }
+        if !endpoint_allowed(&t.endpoint) {
+            bail!("The signature service's address isn't one of Microsoft's");
         }
         Ok(t)
     }
@@ -762,6 +802,38 @@ fn urlencode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cognition_token_stays_out_of_logs_and_goes_only_to_microsoft() {
+        let t = CognitionToken {
+            endpoint: "westus.api.cognitive.microsoft.com/face/v1.0/x".into(),
+            azure_token: "SECRETtoken".into(),
+            identifier: "id-1".into(),
+        };
+        let d = format!("{t:?}");
+        assert!(!d.contains("SECRET") && d.contains("id-1"), "{d}");
+        for e in [
+            "westus.api.cognitive.microsoft.com/face/v1.0/x",
+            "westus.stt.speech.microsoft.com/speech/recognition",
+            "x.cognitiveservices.azure.com/path",
+        ] {
+            assert!(endpoint_allowed(e), "{e}");
+        }
+        for e in [
+            "evil.example/x",
+            "microsoft.com.evil.example/x",
+            "evilmicrosoft.com/x",
+            "user@westus.api.cognitive.microsoft.com/x",
+            "evil.example@westus.api.cognitive.microsoft.com/x",
+            "westus.api.cognitive.microsoft.com:8443/x",
+            "https://westus.api.cognitive.microsoft.com/x",
+            "10.0.0.1/x",
+            "microsoft.com",
+            "",
+        ] {
+            assert!(!endpoint_allowed(e), "{e}");
+        }
+    }
 
     #[test]
     fn status_from_teams_replies() {

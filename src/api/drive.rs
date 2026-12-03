@@ -652,12 +652,8 @@ pub async fn photos(client: &TeamsClient) -> Result<Vec<(DriveItem, serde_json::
         .map(|(s, _)| s)
         .unwrap_or(web)
         .to_string();
-    let host = url::Url::parse(&site)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .context("Your OneDrive")?;
-    anyhow::ensure!(host.ends_with(".sharepoint.com"), "Your OneDrive");
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let origin = crate::auth::token_hosts::sharepoint_origin(&site).context("Your OneDrive")?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let url = format!(
         "{site}/_api/v2.1/drives/me/items/root/items?%24filter=photo+ne+null+and+photo%2FtakenDateTime+ge+1900-01-01T00%3A00%3A00.000Z&orderby=photo%2FtakenDateTime+desc&select=createdBy%2CcreatedDateTime%2CcTag%2Cdescription%2CdriveId%2Cfile%2CfileSystemInfo%2Cid%2Cimage%2ClastModifiedDateTime%2Clocation%2Cname%2CparentReference%2Cphoto%2Cshared%2CsharepointIds%2Csize%2Cvideo%2CwebUrl&top=100"
     );
@@ -1502,7 +1498,7 @@ pub async fn location_picture(
         "{}/_api/siteiconmanager/getsitelogo?siteUrl={q}",
         personal.trim_end_matches('/')
     );
-    let phost = url.split('/').take(3).collect::<Vec<_>>().join("/");
+    let phost = crate::auth::token_hosts::ensure_sharepoint(&url)?;
     let token = crate::auth::oauth::access_token_for(&format!("{phost}/.default")).await?;
     let resp = crate::auth::token_hosts::http_client()
         .get(&url)

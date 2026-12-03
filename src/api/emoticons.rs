@@ -378,40 +378,99 @@ pub async fn load_catalog(cache_dir: &Path, locale: &str) -> Result<Catalog> {
         return Ok(c);
     }
     let url = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{locale}.json");
-    let bytes = reqwest::get(&url)
-        .await
-        .context("emoticon metadata request")?
-        .error_for_status()
-        .context("emoticon metadata")?
-        .bytes()
-        .await?;
+    let bytes = tokio::time::timeout(
+        REMOTE_IMAGE_TIMEOUT,
+        fetch_anonymous(&url, REMOTE_IMAGE_MAX_BYTES),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("emoticon metadata took too long"))?
+    .context("emoticon metadata")?;
     let catalog = Catalog::from_json(&bytes)?;
     std::fs::create_dir_all(cache_dir)?;
     std::fs::write(&file, &bytes)?;
     Ok(catalog)
 }
 
+/// The most a remote card picture (or bot icon) may weigh. Teams' own
+/// card pictures are well under it; a bigger answer is given up while it
+/// streams, so a card can't make OST download or keep an arbitrary amount.
+pub const REMOTE_IMAGE_MAX_BYTES: usize = 10 * 1024 * 1024;
+/// How long fetching one remote picture may take in all.
+pub const REMOTE_IMAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The raster formats a remote picture may be in, by their magic bytes,
+/// with the extension the cached file gets (Qt picks its decoder by it).
+fn raster_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else if bytes.starts_with(b"BM") {
+        Some("bmp")
+    } else {
+        None
+    }
+}
+
+/// Every extension [`raster_kind`] gives, plus `svg` for icons that may be.
+const CACHED_EXTS: &[&str] = &["png", "jpg", "gif", "webp", "bmp", "svg"];
+
+/// Whether a card's `data:` picture may be shown: a base64 raster image
+/// (PNG, JPEG, GIF, WebP or BMP) no bigger than a remote one may be. An SVG
+/// (which Qt renders with its own loader) or any other type is refused.
+pub fn raster_data_url(url: &str) -> bool {
+    let Some(rest) = url
+        .get(..5)
+        .filter(|p| p.eq_ignore_ascii_case("data:"))
+        .map(|_| &url[5..])
+    else {
+        return false;
+    };
+    let Some((meta, data)) = rest.split_once(',') else {
+        return false;
+    };
+    let meta = meta.to_ascii_lowercase();
+    let Some(mime) = meta.strip_suffix(";base64") else {
+        return false;
+    };
+    matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/bmp"
+    ) && data.len() <= REMOTE_IMAGE_MAX_BYTES / 3 * 4
+        && data
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
+}
+
 /// A card's remote image on disk (Teams fetches these through its URL
-/// proxy), downloading it the first time; named by a hash of its URL.
+/// proxy), downloading it the first time; named by a hash of its URL and
+/// the format its bytes are in. Only raster pictures are kept (an SVG is
+/// refused unless `svg`, for icons from Microsoft's app catalog, or it comes from
+/// Microsoft's static content, see [`microsoft_static`]), and the
+/// download gives up past [`REMOTE_IMAGE_MAX_BYTES`] or
+/// [`REMOTE_IMAGE_TIMEOUT`].
 pub async fn remote_image_file(
     url: &str,
     cache_dir: &Path,
     client: Option<&super::client::TeamsClient>,
+    svg: bool,
 ) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
+    let svg = svg || microsoft_static(url);
     let mut h = std::collections::hash_map::DefaultHasher::new();
     url.hash(&mut h);
-    let ext = url
-        .split(['?', '#'])
-        .next()
-        .and_then(|p| p.rsplit('.').next())
-        .filter(|e| e.len() <= 4 && e.chars().all(|c| c.is_ascii_alphanumeric()))
-        .unwrap_or("img");
-    let path = cache_dir
+    let base = cache_dir
         .join("card-images")
-        .join(format!("{:016x}.{ext}", h.finish()));
-    if path.exists() {
-        return Ok(path);
+        .join(format!("{:016x}", h.finish()));
+    for ext in CACHED_EXTS {
+        let p = base.with_extension(ext);
+        if (svg || *ext != "svg") && p.exists() {
+            return Ok(p);
+        }
     }
     // The service rewrites card images to Teams' URL proxy
     // (`…asyncgw.teams.microsoft.com/urlp/v1/url/content?url=…`), which, like
@@ -422,28 +481,110 @@ pub async fn remote_image_file(
         url::Url::parse(url).is_ok_and(|u| u.scheme() == "https"),
         "Card pictures load over https only"
     );
-    let bytes: Vec<u8> =
-        if crate::auth::token_hosts::allowed(url, crate::auth::token_hosts::Audience::Teams) {
-            match client {
-                Some(c) => c.ams_get(url).await?,
-                None => anyhow::bail!("Not signed in"),
-            }
-        } else {
-            anonymous_client()
-                .get(url)
-                .header(reqwest::header::USER_AGENT, "Mozilla/5.0")
-                .send()
-                .await?
-                .error_for_status()?
-                .bytes()
-                .await?
-                .to_vec()
-        };
+    let bytes = fetch_limited(url, client, REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT).await?;
+    let ext = picture_ext(&bytes, svg).with_context(|| {
+        format!(
+            "from {}",
+            url::Url::parse(url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default()
+        )
+    })?;
+    let path = base.with_extension(ext);
     std::fs::create_dir_all(path.parent().unwrap_or(cache_dir))?;
-    let tmp = path.with_extension("part");
+    let tmp = base.with_extension("part");
     std::fs::write(&tmp, &bytes)?;
     std::fs::rename(&tmp, &path)?;
     Ok(path)
+}
+
+/// The extension a fetched picture is kept under: its raster format, or
+/// `svg` for an SVG when `svg` allows one; anything else is refused.
+fn picture_ext(bytes: &[u8], svg: bool) -> Result<&'static str> {
+    match raster_kind(bytes) {
+        Some(ext) => Ok(ext),
+        None if svg && looks_like_svg(bytes) => Ok("svg"),
+        None => anyhow::bail!("Not a picture OST shows ({})", content_kind(bytes)),
+    }
+}
+
+/// Whether a picture comes from Microsoft's own static content (Teams'
+/// and Office's CDNs, Microsoft's sites), where Microsoft's cards keep
+/// their SVG icons: https, a DNS name under `static.microsoft`,
+/// `office.net` or `microsoft.com`. Not Teams' services under
+/// `teams.microsoft.com` (its URL proxy relays any site's picture), and
+/// not the hosts of people's own files (SharePoint, OneDrive, the media
+/// store), which aren't on these domains.
+fn microsoft_static(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else {
+        return false;
+    };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    let Some(url::Host::Domain(host)) = u.host() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let under = |d: &str| host == d || host.strip_suffix(d).is_some_and(|rest| rest.ends_with('.'));
+    (under("static.microsoft") || under("office.net") || under("microsoft.com"))
+        && !under("teams.microsoft.com")
+}
+
+/// What a refused picture's bytes look like, for the log (never the bytes).
+fn content_kind(bytes: &[u8]) -> &'static str {
+    if bytes.is_empty() {
+        "empty"
+    } else if looks_like_svg(bytes) {
+        "SVG"
+    } else if bytes.trim_ascii_start().starts_with(b"<") {
+        "markup"
+    } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        "ISO media (AVIF/HEIC)"
+    } else {
+        "unknown"
+    }
+}
+
+/// An SVG document (its `<svg` within the first KiB).
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_ascii_lowercase();
+    head.contains("<svg")
+}
+
+/// A picture's bytes: with the Skype token from Teams' own services, with
+/// no credentials from anywhere else; up to `max` bytes and `timeout` in all.
+async fn fetch_limited(
+    url: &str,
+    client: Option<&super::client::TeamsClient>,
+    max: usize,
+    timeout: std::time::Duration,
+) -> Result<Vec<u8>> {
+    let fetch = async {
+        if crate::auth::token_hosts::allowed(url, crate::auth::token_hosts::Audience::Teams) {
+            match client {
+                Some(c) => c.ams_get_capped(url, max).await,
+                None => anyhow::bail!("Not signed in"),
+            }
+        } else {
+            fetch_anonymous(url, max).await
+        }
+    };
+    tokio::time::timeout(timeout, fetch)
+        .await
+        .map_err(|_| anyhow::anyhow!("The picture took too long"))?
+}
+
+/// A third-party picture's bytes, with no credentials, up to `max`.
+async fn fetch_anonymous(url: &str, max: usize) -> Result<Vec<u8>> {
+    let resp = anonymous_client()
+        .get(url)
+        .header(reqwest::header::USER_AGENT, "Mozilla/5.0")
+        .send()
+        .await?
+        .error_for_status()?;
+    crate::net::read_capped(resp, max).await
 }
 
 /// A client for third-party pictures: no cookies or credentials, and no
@@ -484,11 +625,20 @@ pub async fn image_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
             }
         })
         .collect();
+    anyhow::ensure!(
+        !name.is_empty() && name.chars().any(|c| c != '.'),
+        "Not an emoticon address"
+    );
     let path = cache_dir.join("emoticons").join(name);
     if path.exists() {
         return Ok(path);
     }
-    let bytes = reqwest::get(url).await?.error_for_status()?.bytes().await?;
+    let bytes = tokio::time::timeout(
+        REMOTE_IMAGE_TIMEOUT,
+        fetch_anonymous(url, REMOTE_IMAGE_MAX_BYTES),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("The emoticon took too long"))??;
     std::fs::create_dir_all(path.parent().unwrap_or(cache_dir))?;
     let tmp = path.with_extension("part");
     std::fs::write(&tmp, &bytes)?;
@@ -509,6 +659,112 @@ mod tests {
                 {"id":"1f603_grinningfacewithbigeyes","description":"Grinning face with big eyes","etag":"v11"}]}]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn only_raster_data_urls_pass() {
+        for u in [
+            "data:image/png;base64,iVBORw0KGgo=",
+            "DATA:IMAGE/JPEG;BASE64,/9j/4AAQ",
+            "data:image/gif;base64,R0lGODlh",
+            "data:image/webp;base64,UklGRg==",
+        ] {
+            assert!(raster_data_url(u), "{u}");
+        }
+        for u in [
+            "data:image/svg+xml;base64,PHN2Zz4=",
+            "data:image/svg+xml,<svg onload=x>",
+            "data:text/html;base64,PGh0bWw+",
+            "data:image/png,rawbytes",
+            "data:image/png;base64,abc<def",
+            "data:;base64,AAAA",
+            "https://example.com/a.png",
+            "",
+        ] {
+            assert!(!raster_data_url(u), "{u}");
+        }
+        let big = format!(
+            "data:image/png;base64,{}",
+            "A".repeat(REMOTE_IMAGE_MAX_BYTES / 3 * 4 + 4)
+        );
+        assert!(!raster_data_url(&big));
+    }
+
+    #[test]
+    fn pictures_are_kept_by_their_bytes_not_their_name() {
+        assert_eq!(picture_ext(b"\x89PNG\r\n\x1a\nrest", false).unwrap(), "png");
+        assert_eq!(
+            picture_ext(&[0xff, 0xd8, 0xff, 0xe0], false).unwrap(),
+            "jpg"
+        );
+        assert_eq!(picture_ext(b"GIF89a....", false).unwrap(), "gif");
+        assert_eq!(picture_ext(b"RIFF\0\0\0\0WEBPVP8 ", false).unwrap(), "webp");
+        let svg = b"<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+        assert!(picture_ext(svg, false).is_err());
+        assert_eq!(picture_ext(svg, true).unwrap(), "svg");
+        assert!(picture_ext(b"<html>", true).is_err());
+        // Microsoft's own card icons may be SVG; a card's picture from
+        // anywhere else, or relayed by Teams' URL proxy, may not.
+        for u in [
+            "https://statics.teams.cdn.office.net/evergreen-assets/icons/x.svg",
+            "https://teams.public.onecdn.static.microsoft/evergreen-assets/x.svg",
+            "https://res.cdn.office.net/x.svg",
+            "https://adaptivecards.microsoft.com/x.svg",
+        ] {
+            assert!(microsoft_static(u), "{u}");
+        }
+        for u in [
+            "https://evil.example/x.svg",
+            "https://office.net.evil.example/x.svg",
+            "https://evilmicrosoft.com/x.svg",
+            "https://us-prod.asyncgw.teams.microsoft.com/urlp/v1/url/content?url=https%3a%2f%2fevil.example%2fx.svg",
+            "https://us-api.asm.skype.com/v1/objects/x/views/imgo",
+            "https://contoso.sharepoint.com/x.svg",
+            "http://res.cdn.office.net/x.svg",
+            "https://user@res.cdn.office.net/x.svg",
+        ] {
+            assert!(!microsoft_static(u), "{u}");
+        }
+        assert!(picture_ext(b"", false).is_err());
+    }
+
+    /// Card pictures stop at the byte cap and the time limit, against a
+    /// local server (plain http is refused by the function itself, so the
+    /// fetch helper is driven directly).
+    #[tokio::test]
+    async fn remote_pictures_are_capped_and_timed() {
+        use crate::net::mock::{chunk, serve};
+        let ms = std::time::Duration::from_millis(1);
+        let piece = vec![0u8; 64 * 1024];
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked",
+            vec![chunk(&piece); 400],
+            ms,
+        )
+        .await;
+        let e = fetch_anonymous(&url, 1024 * 1024).await.unwrap_err();
+        assert!(e.to_string().contains("larger than"), "{e}");
+        // A server that trickles its body forever is cut off by the timeout.
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked",
+            vec![chunk(b"x"); 1000],
+            std::time::Duration::from_millis(50),
+        )
+        .await;
+        let started = std::time::Instant::now();
+        let e = fetch_limited(
+            &url,
+            None,
+            REMOTE_IMAGE_MAX_BYTES,
+            std::time::Duration::from_millis(300),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("too long"), "{e}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // Plain http never goes out.
+        let dir = std::env::temp_dir().join(format!("ost-card-{}", std::process::id()));
+        assert!(remote_image_file(&url, &dir, None, false).await.is_err());
     }
 
     #[test]
