@@ -120,6 +120,7 @@ Item {
     // been drawn since.
     Connections {
         target: root.win
+        ignoreUnknownSignals: true
         function onFrameSwapped() {
             const c = root.win.kConversation
             if (root.phase === 1 && c.messages.length > 0 && c.chatId === root.ids[root.at]) {
