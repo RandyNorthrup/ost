@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@perf-agent'
 created_date: '2026-12-03T13:02:00Z'
-updated_date: '2026-12-03T19:46:00Z'
+updated_date: '2026-12-03T20:41:00Z'
 labels:
   - perf
   - desktop
@@ -27,9 +27,9 @@ Left from TASK-0484 (review batch Q17, perf C-2/L2). After TASK-0484 the main wi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Opening the window makes none of the listed views until first use, with their callers and harness checks working
-- [ ] #2 MessageHost's popups are made on first use
-- [ ] #3 Group chats' generated names show without member reads on a start where their rosters are unchanged
+- [x] #1 Opening the window makes none of the listed views until first use, with their callers and harness checks working
+- [x] #2 MessageHost's popups are made on first use
+- [x] #3 Group chats' generated names show without member reads on a start where their rosters are unchanged
 - [ ] #4 Before/after numbers recorded with --open-perf-startup on linuxlt
 <!-- AC:END -->
 
