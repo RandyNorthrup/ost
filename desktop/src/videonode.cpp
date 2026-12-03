@@ -26,7 +26,7 @@
 #include <memory>
 
 // video_item.rs: lets go of a frame's pixels (handed over with them).
-extern "C" void ost_video_frame_release(void *frame);
+extern "C" void ost_video_frame_release(void *frame) noexcept;
 
 namespace {
 
@@ -138,7 +138,7 @@ public:
 // shown yet, so it's uploaded; otherwise only the geometry follows the item.
 extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *rgba,
                                        void *frame, int fw, int fh, bool fresh, bool fit,
-                                       double radius, bool letterbox)
+                                       double radius, bool letterbox) noexcept
 {
     auto *item = static_cast<QQuickItem *>(itemPtr);
     auto *old = static_cast<QSGNode *>(oldPtr);
@@ -229,7 +229,7 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
 }
 
 // The item draws (QQuickItem's ItemHasContents).
-extern "C" void ost_video_item_init(void *itemPtr)
+extern "C" void ost_video_item_init(void *itemPtr) noexcept
 {
     if (auto *item = static_cast<QQuickItem *>(itemPtr))
         item->setFlag(QQuickItem::ItemHasContents, true);
