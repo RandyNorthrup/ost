@@ -13741,10 +13741,10 @@ fn known_core_app(app: &str) -> bool {
 /// those names.
 fn web_permission_allowed_by_policy(app: &str, kind: &str) -> bool {
     let policy = teams_cli::policy::current();
-    if !policy.app_allowed(app, false) && !(policy.app_allowed(app, true) && known_core_app(app)) {
-        return false;
-    }
-    !(kind == "media" && (policy.allowed_cameras.is_some() || policy.allowed_microphones.is_some()))
+    let app_ok =
+        policy.app_allowed(app, false) || (policy.app_allowed(app, true) && known_core_app(app));
+    let devices_limited = policy.allowed_cameras.is_some() || policy.allowed_microphones.is_some();
+    app_ok && (kind != "media" || !devices_limited)
 }
 
 /// A draft's compose HTML and its pictures with each GIF shown as the
