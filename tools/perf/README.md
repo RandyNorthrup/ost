@@ -53,4 +53,4 @@ This prints the median and p90 per client, the winner and OST's gap to the faste
 
 ## CI guard
 
-`ci_guard.sh` runs in CI's "Build and test" job (`.github/workflows/ci.yml`). It starts the harness build headless three times with `--perf-test --perf-startup`, and fails when the median time to Main.qml created (`qml_ready`) or to the first frame is over a generous limit. Override the limits with `PERF_GUARD_QML_READY_MS` and `PERF_GUARD_FIRST_FRAME_MS`.
+`ci_guard.sh` runs in CI's "Build and test" job (`.github/workflows/ci.yml`). It starts the harness build headless three times with `--perf-test --perf-startup`, and fails when the median time to Main.qml created (`qml_ready`) or to the first frame is over a generous limit: 60 s and 65 s, about 2.5 times what CI measured on 2026-12-03 (23.3 s and 24.2 s). Override the limits with `PERF_GUARD_QML_READY_MS` and `PERF_GUARD_FIRST_FRAME_MS`.
