@@ -17,6 +17,9 @@ type HmacSha1 = Hmac<Sha1>;
 /// SRTP auth tag length for HMAC-SHA1-80 (80 bits = 10 bytes).
 pub const SRTP_AUTH_TAG_LEN: usize = 10;
 
+/// The SDES crypto suite this module implements.
+const CRYPTO_SUITE: &str = "AES_CM_128_HMAC_SHA1_80";
+
 /// Master key length for AES-128 (16 bytes).
 const MASTER_KEY_LEN: usize = 16;
 
@@ -63,18 +66,110 @@ pub struct SrtpContext {
     /// a later one that is far lower has wrapped, even when the packets
     /// around the wrap were never sent.
     pub local_last_seq: Option<u16>,
-    /// Rollover counter for inbound packets.
-    pub remote_roc: u32,
-    /// Highest sequence number seen inbound.
-    pub remote_highest_seq: u16,
+    /// Inbound packet indices (48-bit ROC || SEQ) received: the highest
+    /// one carries the rollover counter and last sequence number the
+    /// estimate starts from (RFC 3711, 3.3.1 and appendix A).
+    pub remote_replay: ReplayWindow,
     /// SRTCP session keys for local (outbound) RTCP.
     pub local_srtcp_keys: SrtpSessionKeys,
     /// SRTCP session keys for remote (inbound) RTCP.
     pub remote_srtcp_keys: SrtpSessionKeys,
     /// SRTCP index for outbound packets (31-bit).
     pub local_srtcp_index: u32,
-    /// SRTCP index for inbound packets (31-bit).
-    pub remote_srtcp_index: u32,
+    /// Inbound SRTCP indices (31-bit) received.
+    pub remote_srtcp_replay: ReplayWindow,
+}
+
+/// Packets an index may lag the highest one received and still be taken
+/// (RFC 3711, 3.3.2: at least 64).
+const REPLAY_WINDOW: u64 = 64;
+
+/// Which packet indices have arrived (RFC 3711, 3.3.2): the highest, and
+/// a bitmap of the `REPLAY_WINDOW` before it. A packet seen before, or
+/// older than the window, is a replay.
+#[derive(Debug, Clone, Default)]
+pub struct ReplayWindow {
+    highest: Option<u64>,
+    /// Bit k: index `highest - k` arrived.
+    seen: u64,
+}
+
+impl ReplayWindow {
+    /// Whether `index` hasn't arrived before and is inside the window.
+    fn is_new(&self, index: u64) -> bool {
+        match self.highest {
+            None => true,
+            Some(h) if index > h => true,
+            Some(h) => h - index < REPLAY_WINDOW && self.seen & (1 << (h - index)) == 0,
+        }
+    }
+
+    /// Mark `index` arrived (after it authenticated; `is_new` held).
+    fn accept(&mut self, index: u64) {
+        match self.highest {
+            Some(h) if index <= h => self.seen |= 1 << (h - index),
+            Some(h) => {
+                let ahead = index - h;
+                self.seen = if ahead >= REPLAY_WINDOW {
+                    1
+                } else {
+                    (self.seen << ahead) | 1
+                };
+                self.highest = Some(index);
+            }
+            None => {
+                self.seen = 1;
+                self.highest = Some(index);
+            }
+        }
+    }
+}
+
+/// The SRTP streams of one direction, by SSRC, with when each was last
+/// used: a new SSRC past `MAX_STREAMS` takes the place of the least
+/// recently used one.
+#[derive(Default)]
+struct StreamMap {
+    streams: std::collections::HashMap<u32, (SrtpContext, u64)>,
+    clock: u64,
+}
+
+impl StreamMap {
+    fn tick(&mut self) -> u64 {
+        self.clock += 1;
+        self.clock
+    }
+
+    /// The stream for `ssrc`, marked used now.
+    fn get_mut(&mut self, ssrc: u32) -> Option<&mut SrtpContext> {
+        let now = self.tick();
+        self.streams.get_mut(&ssrc).map(|(ctx, used)| {
+            *used = now;
+            &mut *ctx
+        })
+    }
+
+    /// Store a new stream, evicting the least recently used when full.
+    fn insert(&mut self, ssrc: u32, ctx: SrtpContext) -> &mut SrtpContext {
+        if !self.streams.contains_key(&ssrc)
+            && self.streams.len() >= MAX_STREAMS
+            && let Some(oldest) = self
+                .streams
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(s, _)| *s)
+        {
+            self.streams.remove(&oldest);
+        }
+        let now = self.tick();
+        let slot = self.streams.entry(ssrc).or_insert((ctx, now));
+        &mut slot.0
+    }
+
+    #[cfg(test)]
+    fn get(&self, ssrc: u32) -> Option<&SrtpContext> {
+        self.streams.get(&ssrc).map(|(c, _)| c)
+    }
 }
 
 /// SRTP for a bundled session (RFC 3711 keeps the rollover counter, the
@@ -83,10 +178,10 @@ pub struct SrtpContext {
 /// and keys but must not share counters.
 pub struct SrtpStreams {
     template: SrtpContext,
-    inbound: std::collections::HashMap<u32, SrtpContext>,
-    outbound: std::collections::HashMap<u32, SrtpContext>,
-    inbound_rtcp: std::collections::HashMap<u32, SrtpContext>,
-    outbound_rtcp: std::collections::HashMap<u32, SrtpContext>,
+    inbound: StreamMap,
+    outbound: StreamMap,
+    inbound_rtcp: StreamMap,
+    outbound_rtcp: StreamMap,
 }
 
 /// Most SSRCs tracked per direction (a peer can't make us grow without end).
@@ -103,57 +198,70 @@ impl SrtpStreams {
         })
     }
 
+    /// The outbound stream for `ssrc`, created on first use.
     fn stream<'a>(
-        map: &'a mut std::collections::HashMap<u32, SrtpContext>,
+        map: &'a mut StreamMap,
         template: &SrtpContext,
         ssrc: u32,
-    ) -> Result<&'a mut SrtpContext> {
-        if !map.contains_key(&ssrc) && map.len() >= MAX_STREAMS {
-            bail!("Too many SRTP streams");
+    ) -> &'a mut SrtpContext {
+        if !map.streams.contains_key(&ssrc) {
+            return map.insert(ssrc, template.clone());
         }
-        Ok(map.entry(ssrc).or_insert_with(|| template.clone()))
+        map.get_mut(ssrc).expect("present")
+    }
+
+    /// Decrypt with the inbound stream for `ssrc`; a new SSRC is only
+    /// stored once a packet of it authenticates (a forged packet makes
+    /// no stream and evicts none).
+    fn open(
+        map: &mut StreamMap,
+        template: &SrtpContext,
+        packet: &[u8],
+        ssrc: u32,
+        unprotect: fn(&mut SrtpContext, &[u8]) -> Result<Vec<u8>>,
+    ) -> Result<Vec<u8>> {
+        if let Some(ctx) = map.get_mut(ssrc) {
+            return unprotect(ctx, packet);
+        }
+        let mut ctx = template.clone();
+        let plain = unprotect(&mut ctx, packet)?;
+        map.insert(ssrc, ctx);
+        Ok(plain)
     }
 
     pub fn protect(&mut self, rtp: &[u8]) -> Result<Vec<u8>> {
         let ssrc = ssrc_at(rtp, 8)?;
-        protect(Self::stream(&mut self.outbound, &self.template, ssrc)?, rtp)
+        protect(Self::stream(&mut self.outbound, &self.template, ssrc), rtp)
     }
 
     pub fn unprotect(&mut self, srtp_packet: &[u8]) -> Result<Vec<u8>> {
         let ssrc = ssrc_at(srtp_packet, 8)?;
-        // Only keep a stream for packets that authenticate.
-        let mut ctx = self
-            .inbound
-            .get(&ssrc)
-            .cloned()
-            .unwrap_or_else(|| self.template.clone());
-        let plain = unprotect(&mut ctx, srtp_packet)?;
-        if self.inbound.contains_key(&ssrc) || self.inbound.len() < MAX_STREAMS {
-            self.inbound.insert(ssrc, ctx);
-        }
-        Ok(plain)
+        Self::open(
+            &mut self.inbound,
+            &self.template,
+            srtp_packet,
+            ssrc,
+            unprotect,
+        )
     }
 
     pub fn protect_rtcp(&mut self, rtcp: &[u8]) -> Result<Vec<u8>> {
         let ssrc = ssrc_at(rtcp, 4)?;
         protect_rtcp(
-            Self::stream(&mut self.outbound_rtcp, &self.template, ssrc)?,
+            Self::stream(&mut self.outbound_rtcp, &self.template, ssrc),
             rtcp,
         )
     }
 
     pub fn unprotect_rtcp(&mut self, srtcp: &[u8]) -> Result<Vec<u8>> {
         let ssrc = ssrc_at(srtcp, 4)?;
-        let mut ctx = self
-            .inbound_rtcp
-            .get(&ssrc)
-            .cloned()
-            .unwrap_or_else(|| self.template.clone());
-        let plain = unprotect_rtcp(&mut ctx, srtcp)?;
-        if self.inbound_rtcp.contains_key(&ssrc) || self.inbound_rtcp.len() < MAX_STREAMS {
-            self.inbound_rtcp.insert(ssrc, ctx);
-        }
-        Ok(plain)
+        Self::open(
+            &mut self.inbound_rtcp,
+            &self.template,
+            srtcp,
+            ssrc,
+            unprotect_rtcp,
+        )
     }
 }
 
@@ -188,6 +296,14 @@ pub fn parse_crypto_line(line: &str) -> Result<SrtpKeyingMaterial> {
     let inline_pos = line
         .find("inline:")
         .context("no inline: key in crypto line")?;
+
+    // The suite is the word before the key: only the one we implement
+    // (an HMAC_SHA1_32 or AEAD key used as this suite would not match
+    // what the peer protects with).
+    let suite = line[..inline_pos].split_whitespace().next_back();
+    if suite != Some(CRYPTO_SUITE) {
+        bail!("unsupported SRTP crypto suite {:?}", suite.unwrap_or(""));
+    }
     let key_part = &line[inline_pos + "inline:".len()..];
 
     // Key is everything up to the first '|' or end of string
@@ -329,12 +445,11 @@ pub fn create_context(
         remote_keys,
         local_roc: 0,
         local_last_seq: None,
-        remote_roc: 0,
-        remote_highest_seq: 0,
+        remote_replay: ReplayWindow::default(),
         local_srtcp_keys,
         remote_srtcp_keys,
         local_srtcp_index: 0,
-        remote_srtcp_index: 0,
+        remote_srtcp_replay: ReplayWindow::default(),
     })
 }
 
@@ -412,16 +527,21 @@ pub fn unprotect(ctx: &mut SrtpContext, srtp_packet: &[u8]) -> Result<Vec<u8>> {
         srtp_packet[11],
     ]);
 
-    // Estimate ROC (simple: if seq < highest and diff is large, ROC may have incremented)
-    let estimated_roc = estimate_roc(ctx.remote_roc, ctx.remote_highest_seq, seq);
+    // The packet's index (RFC 3711, appendix A), then the replay check
+    // (3.3.2) before spending a MAC on it.
+    let estimated_roc =
+        estimate_roc(&ctx.remote_replay, seq).context("SRTP packet index out of range")?;
+    let index = packet_index(estimated_roc, seq);
+    if !ctx.remote_replay.is_new(index) {
+        bail!("SRTP packet replayed or too old");
+    }
 
     // Verify auth tag
-    let expected_tag = compute_auth_tag(
+    if !auth_tag_matches(
         &ctx.remote_keys.auth_key,
-        authenticated_portion,
-        estimated_roc,
-    );
-    if received_tag != expected_tag.as_slice() {
+        &[authenticated_portion, &estimated_roc.to_be_bytes()],
+        received_tag,
+    ) {
         bail!("SRTP auth tag mismatch");
     }
 
@@ -438,11 +558,9 @@ pub fn unprotect(ctx: &mut SrtpContext, srtp_packet: &[u8]) -> Result<Vec<u8>> {
     let mut cipher = Aes128Ctr::new((&ctx.remote_keys.cipher_key).into(), &iv.into());
     cipher.apply_keystream(&mut decrypted);
 
-    // Update ROC tracking
-    if seq > ctx.remote_highest_seq || estimated_roc > ctx.remote_roc {
-        ctx.remote_highest_seq = seq;
-        ctx.remote_roc = estimated_roc;
-    }
+    // Authenticated: note it (the highest index, and with it the ROC and
+    // s_l of the next estimate, only ever moves forward).
+    ctx.remote_replay.accept(index);
 
     let mut rtp_packet = Vec::with_capacity(header_len + decrypted.len());
     rtp_packet.extend_from_slice(header);
@@ -494,25 +612,46 @@ fn compute_auth_tag(auth_key: &[u8; 20], authenticated_portion: &[u8], roc: u32)
     result[..SRTP_AUTH_TAG_LEN].to_vec()
 }
 
-/// Estimate ROC for incoming packet (RFC 3711, appendix A).
-fn estimate_roc(current_roc: u32, highest_seq: u16, received_seq: u16) -> u32 {
-    // If we haven't seen any packets yet, ROC is 0
-    if highest_seq == 0 && current_roc == 0 {
-        return 0;
+/// Whether `tag` is the HMAC-SHA1-80 of `parts` (concatenated), compared
+/// in constant time.
+fn auth_tag_matches(auth_key: &[u8; 20], parts: &[&[u8]], tag: &[u8]) -> bool {
+    if tag.len() != SRTP_AUTH_TAG_LEN {
+        return false;
     }
+    let mut mac = HmacSha1::new_from_slice(auth_key).expect("HMAC key length is valid");
+    for p in parts {
+        mac.update(p);
+    }
+    mac.verify_truncated_left(tag).is_ok()
+}
 
-    let diff = (received_seq as i32) - (highest_seq as i32);
-    if diff > 0 {
-        // Normal progression
-        current_roc
-    } else if diff < -0x7FFF {
-        // Sequence wrapped forward
-        current_roc.wrapping_add(1)
-    } else if diff > 0x7FFF {
-        // Sequence wrapped backward (late packet from previous ROC)
-        current_roc.wrapping_sub(1)
+/// The 48-bit SRTP packet index, ROC || SEQ (RFC 3711, 3.3.1).
+fn packet_index(roc: u32, seq: u16) -> u64 {
+    (u64::from(roc) << 16) | u64::from(seq)
+}
+
+/// Estimate the ROC of an incoming packet from the highest index received
+/// (RFC 3711, appendix A): s_l is that index's sequence number. None when
+/// the guess would be before the stream's start (ROC -1) or past ROC 2^32-1.
+fn estimate_roc(received: &ReplayWindow, seq: u16) -> Option<u32> {
+    // The first packet of a stream starts at ROC 0.
+    let Some(highest) = received.highest else {
+        return Some(0);
+    };
+    let roc = (highest >> 16) as u32;
+    let s_l = (highest & 0xFFFF) as u16;
+    if s_l < 0x8000 {
+        if seq > s_l && seq - s_l > 0x8000 {
+            // A late packet from before the last wrap.
+            roc.checked_sub(1)
+        } else {
+            Some(roc)
+        }
+    } else if s_l - 0x8000 > seq {
+        // The sequence number wrapped.
+        roc.checked_add(1)
     } else {
-        current_roc
+        Some(roc)
     }
 }
 
@@ -574,13 +713,6 @@ pub fn unprotect_rtcp(ctx: &mut SrtpContext, srtcp_packet: &[u8]) -> Result<Vec<
     let received_tag = &srtcp_packet[auth_tag_offset..];
     let authenticated_portion = &srtcp_packet[..auth_tag_offset];
 
-    // Verify auth tag
-    let expected_tag =
-        compute_srtcp_auth_tag(&ctx.remote_srtcp_keys.auth_key, authenticated_portion);
-    if received_tag != expected_tag.as_slice() {
-        bail!("SRTCP auth tag mismatch");
-    }
-
     // Extract E||index (4 bytes just before auth tag)
     let ei_offset = auth_tag_offset - 4;
     let e_index = u32::from_be_bytes([
@@ -591,6 +723,20 @@ pub fn unprotect_rtcp(ctx: &mut SrtpContext, srtcp_packet: &[u8]) -> Result<Vec<
     ]);
     let encrypted = (e_index & 0x8000_0000) != 0;
     let srtcp_index = e_index & 0x7FFF_FFFF;
+
+    // Replay check (RFC 3711, 3.3.2) on the 31-bit index.
+    if !ctx.remote_srtcp_replay.is_new(u64::from(srtcp_index)) {
+        bail!("SRTCP packet replayed or too old");
+    }
+
+    // Verify auth tag
+    if !auth_tag_matches(
+        &ctx.remote_srtcp_keys.auth_key,
+        &[authenticated_portion],
+        received_tag,
+    ) {
+        bail!("SRTCP auth tag mismatch");
+    }
 
     let header = &srtcp_packet[..RTCP_HEADER_SIZE];
     let encrypted_payload = &srtcp_packet[RTCP_HEADER_SIZE..ei_offset];
@@ -603,10 +749,8 @@ pub fn unprotect_rtcp(ctx: &mut SrtpContext, srtcp_packet: &[u8]) -> Result<Vec<
         cipher.apply_keystream(&mut decrypted);
     }
 
-    // Update remote index tracking
-    if srtcp_index >= ctx.remote_srtcp_index {
-        ctx.remote_srtcp_index = srtcp_index.wrapping_add(1) & 0x7FFF_FFFF;
-    }
+    // Authenticated: note the index.
+    ctx.remote_srtcp_replay.accept(u64::from(srtcp_index));
 
     let mut rtcp = Vec::with_capacity(RTCP_HEADER_SIZE + decrypted.len());
     rtcp.extend_from_slice(header);
@@ -693,13 +837,208 @@ mod tests {
             let p = pkt(44, seq);
             assert_eq!(rx.unprotect(&tx.protect(&p).unwrap()).unwrap(), p);
         }
-        assert_eq!(tx.outbound[&44].local_roc, 1);
+        assert_eq!(tx.outbound.get(44).unwrap().local_roc, 1);
         // A forged packet doesn't create a stream.
         let mut bad = tx.protect(&pkt(33, 5)).unwrap();
         let n = bad.len();
         bad[n - 1] ^= 1;
         assert!(rx.unprotect(&bad).is_err());
-        assert!(!rx.inbound.contains_key(&33));
+        assert!(rx.inbound.get(33).is_none());
+    }
+
+    /// A sender and a receiver with matching keys.
+    fn pair() -> (SrtpStreams, SrtpStreams) {
+        let km = |b: u8| SrtpKeyingMaterial {
+            master_key: [b; MASTER_KEY_LEN],
+            master_salt: [b ^ 0x5a; MASTER_SALT_LEN],
+            tag: 1,
+        };
+        let (a, b) = (km(1), km(2));
+        (
+            SrtpStreams::new(&a, &b).unwrap(),
+            SrtpStreams::new(&b, &a).unwrap(),
+        )
+    }
+
+    fn rtp_packet(ssrc: u32, seq: u16) -> Vec<u8> {
+        let mut p = vec![0x80, 0x60];
+        p.extend_from_slice(&seq.to_be_bytes());
+        p.extend_from_slice(&1234u32.to_be_bytes());
+        p.extend_from_slice(&ssrc.to_be_bytes());
+        p.extend_from_slice(b"payload");
+        p
+    }
+
+    #[test]
+    fn late_packets_from_before_a_wrap_still_decrypt() {
+        let (mut tx, mut rx) = pair();
+        let seqs = [65531u16, 65532, 65533, 65534, 65535, 0, 1, 2];
+        let sealed: Vec<Vec<u8>> = seqs
+            .iter()
+            .map(|&s| tx.protect(&rtp_packet(7, s)).unwrap())
+            .collect();
+        // 65533 and 65535 arrive after the wrap.
+        for i in [0, 1, 3, 5, 6, 7, 2, 4] {
+            assert_eq!(
+                rx.unprotect(&sealed[i]).unwrap(),
+                rtp_packet(7, seqs[i]),
+                "seq {}",
+                seqs[i]
+            );
+        }
+        // The late ones didn't take the rollover counter back: the stream
+        // carries on after the wrap.
+        let ctx = rx.inbound.get(7).unwrap();
+        assert_eq!(ctx.remote_replay.highest, Some(packet_index(1, 2)));
+        for s in 3u16..40 {
+            let p = rtp_packet(7, s);
+            assert_eq!(rx.unprotect(&tx.protect(&p).unwrap()).unwrap(), p);
+        }
+    }
+
+    #[test]
+    fn the_roc_estimate_follows_rfc_3711_appendix_a() {
+        let at = |roc: u32, seq: u16| {
+            let mut w = ReplayWindow::default();
+            w.accept(packet_index(roc, seq));
+            w
+        };
+        assert_eq!(estimate_roc(&ReplayWindow::default(), 60000), Some(0));
+        // s_l in the lower half: far above it is from the previous ROC.
+        assert_eq!(estimate_roc(&at(3, 10), 11), Some(3));
+        assert_eq!(estimate_roc(&at(3, 10), 5), Some(3));
+        assert_eq!(estimate_roc(&at(3, 10), 65000), Some(2));
+        // ... and before a stream's first ROC there is none.
+        assert_eq!(estimate_roc(&at(0, 10), 65000), None);
+        // s_l in the upper half: far below it has wrapped.
+        assert_eq!(estimate_roc(&at(3, 65000), 65001), Some(3));
+        assert_eq!(estimate_roc(&at(3, 65000), 40000), Some(3));
+        assert_eq!(estimate_roc(&at(3, 65000), 10), Some(4));
+    }
+
+    #[test]
+    fn replayed_and_too_old_packets_are_refused() {
+        let (mut tx, mut rx) = pair();
+        let sealed: Vec<Vec<u8>> = (100u16..=300)
+            .map(|s| tx.protect(&rtp_packet(9, s)).unwrap())
+            .collect();
+        let at = |s: u16| &sealed[usize::from(s - 100)];
+        rx.unprotect(at(300)).unwrap();
+        // The same packet again.
+        assert!(rx.unprotect(at(300)).is_err());
+        // 63 behind is inside the window, once; 64 behind is not.
+        rx.unprotect(at(237)).unwrap();
+        assert!(rx.unprotect(at(237)).is_err());
+        assert!(rx.unprotect(at(236)).is_err());
+        // A replay doesn't disturb the stream.
+        let p = rtp_packet(9, 301);
+        assert_eq!(rx.unprotect(&tx.protect(&p).unwrap()).unwrap(), p);
+
+        // SRTCP: the same, on its 31-bit index.
+        let sr = make_test_rtcp_sr(9);
+        let first = tx.protect_rtcp(&sr).unwrap();
+        let second = tx.protect_rtcp(&sr).unwrap();
+        assert_eq!(rx.unprotect_rtcp(&second).unwrap(), sr);
+        assert_eq!(rx.unprotect_rtcp(&first).unwrap(), sr);
+        assert!(rx.unprotect_rtcp(&first).is_err());
+        assert!(rx.unprotect_rtcp(&second).is_err());
+        let mut later = None;
+        for _ in 0..70 {
+            later = Some(tx.protect_rtcp(&sr).unwrap());
+        }
+        rx.unprotect_rtcp(&later.unwrap()).unwrap();
+        let mut ctx = rx.inbound_rtcp.get(9).unwrap().clone();
+        // Index 1 is now 70 behind.
+        assert!(!ctx.remote_srtcp_replay.is_new(1));
+        assert!(unprotect_rtcp(&mut ctx, &second).is_err());
+    }
+
+    #[test]
+    fn a_65th_ssrc_evicts_the_least_recently_used_and_survives_its_wrap() {
+        let (mut tx, mut rx) = pair();
+        for ssrc in 1..=MAX_STREAMS as u32 {
+            let p = rtp_packet(ssrc, 1);
+            rx.unprotect(&tx.protect(&p).unwrap()).unwrap();
+        }
+        // SSRC 1 is used again, so 2 is now the least recently used.
+        let p = rtp_packet(1, 2);
+        rx.unprotect(&tx.protect(&p).unwrap()).unwrap();
+        // A forged packet on a new SSRC evicts nothing.
+        let mut bad = tx.protect(&rtp_packet(999, 1)).unwrap();
+        let n = bad.len();
+        bad[n - 1] ^= 1;
+        assert!(rx.unprotect(&bad).is_err());
+        assert!(rx.inbound.get(2).is_some());
+
+        // The 65th SSRC is stored and keeps its rollover counter.
+        let ssrc = MAX_STREAMS as u32 + 1;
+        for s in [65533u16, 65534, 65535, 0, 1, 2] {
+            let p = rtp_packet(ssrc, s);
+            assert_eq!(rx.unprotect(&tx.protect(&p).unwrap()).unwrap(), p);
+        }
+        assert!(rx.inbound.get(ssrc).is_some());
+        assert!(rx.inbound.get(1).is_some());
+        assert!(rx.inbound.get(2).is_none());
+        assert_eq!(rx.inbound.streams.len(), MAX_STREAMS);
+        assert_eq!(
+            rx.inbound.get(ssrc).unwrap().remote_replay.highest,
+            Some(packet_index(1, 2))
+        );
+
+        // Outbound too: a 65th SSRC is protected, not refused.
+        for ssrc in 100..100 + MAX_STREAMS as u32 + 1 {
+            tx.protect(&rtp_packet(ssrc, 1)).unwrap();
+            tx.protect_rtcp(&make_test_rtcp_sr(ssrc)).unwrap();
+        }
+        assert_eq!(tx.outbound.streams.len(), MAX_STREAMS);
+        assert_eq!(tx.outbound_rtcp.streams.len(), MAX_STREAMS);
+    }
+
+    #[test]
+    fn only_aes_cm_128_hmac_sha1_80_keys_are_taken() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode([0xABu8; 30]);
+        for suite in [
+            "AES_CM_128_HMAC_SHA1_32",
+            "AEAD_AES_128_GCM",
+            "AES_256_CM_HMAC_SHA1_80",
+            "F8_128_HMAC_SHA1_80",
+        ] {
+            let line = format!("a=crypto:1 {suite} inline:{b64}|2^31");
+            assert!(parse_crypto_line(&line).is_err(), "{suite}");
+        }
+        let line = format!("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:{b64}|2^31");
+        assert!(parse_crypto_line(&line).is_ok());
+    }
+
+    #[test]
+    fn auth_tags_are_checked_whole() {
+        let key = [7u8; 20];
+        let tag = compute_auth_tag(&key, b"abc", 5);
+        assert!(auth_tag_matches(&key, &[b"abc", &5u32.to_be_bytes()], &tag));
+        assert!(auth_tag_matches(
+            &key,
+            &[b"ab", b"c", &5u32.to_be_bytes()],
+            &tag
+        ));
+        assert!(!auth_tag_matches(
+            &key,
+            &[b"abc", &6u32.to_be_bytes()],
+            &tag
+        ));
+        // A shorter (or empty) tag is not a prefix match.
+        assert!(!auth_tag_matches(
+            &key,
+            &[b"abc", &5u32.to_be_bytes()],
+            &tag[..4]
+        ));
+        assert!(!auth_tag_matches(&key, &[b"abc", &5u32.to_be_bytes()], &[]));
+        let mut wrong = tag.clone();
+        wrong[9] ^= 1;
+        assert!(!auth_tag_matches(
+            &key,
+            &[b"abc", &5u32.to_be_bytes()],
+            &wrong
+        ));
     }
 
     use super::*;

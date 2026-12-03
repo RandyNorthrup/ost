@@ -2406,9 +2406,13 @@ impl WebRtcAudioSession {
         // Call health counts this call from here.
         super::call_health::begin_call();
         // Receive and demultiplex.
+        let pending = PendingChecks::default();
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
             socket: socket.clone(),
             local_pwd: local.pwd.clone(),
+            remote_pwd: offer.ice_pwd.clone(),
+            pending: pending.clone(),
+            remote: remote.clone(),
             remote_ufrag: offer.ice_ufrag.clone(),
             dtls_tx,
             peer_tx: peer_tx.clone(),
@@ -2443,7 +2447,12 @@ impl WebRtcAudioSession {
         let username = format!("{}:{}", offer.ice_ufrag, local.ufrag);
         let tie_breaker = random_u64();
         let checks = {
-            let (socket, username, pwd) = (socket.clone(), username.clone(), offer.ice_pwd.clone());
+            let (socket, username, pwd, pending) = (
+                socket.clone(),
+                username.clone(),
+                offer.ice_pwd.clone(),
+                pending.clone(),
+            );
             let targets: Vec<SocketAddr> = offer
                 .candidates
                 .iter()
@@ -2462,6 +2471,7 @@ impl WebRtcAudioSession {
                             controlling,
                             tie_breaker,
                         );
+                        pending.sent(txn);
                         let _ = socket.send_to(&req, t).await;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -2671,7 +2681,7 @@ impl WebRtcAudioSession {
 
         // Consent freshness: keep sending binding requests to the peer.
         {
-            let (socket, pwd) = (socket.clone(), offer.ice_pwd.clone());
+            let (socket, pwd, pending) = (socket.clone(), offer.ice_pwd.clone(), pending.clone());
             tasks.push(tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(CONSENT_INTERVAL).await;
@@ -2684,6 +2694,7 @@ impl WebRtcAudioSession {
                         controlling,
                         tie_breaker,
                     );
+                    pending.sent(txn);
                     let _ = socket.send_to(&req, peer).await;
                 }
             }));
@@ -2802,9 +2813,56 @@ fn in_range(range: &std::sync::atomic::AtomicU64, ssrc: u32) -> bool {
     ((r >> 32) as u32..=r as u32).contains(&ssrc)
 }
 
+/// The transaction IDs of our recent ICE checks: a Binding response only
+/// counts when it answers one of them (and carries the peer's
+/// MESSAGE-INTEGRITY), so a spoofed response can't name a path.
+#[derive(Clone, Default)]
+struct PendingChecks(Arc<std::sync::Mutex<std::collections::VecDeque<[u8; 12]>>>);
+
+/// Most checks remembered (the initial checks send about 2 per candidate
+/// a second for 15 s).
+const MAX_PENDING_CHECKS: usize = 512;
+
+impl PendingChecks {
+    fn sent(&self, txn: [u8; 12]) {
+        let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        q.push_back(txn);
+        while q.len() > MAX_PENDING_CHECKS {
+            q.pop_front();
+        }
+    }
+
+    /// Whether `data` is a Binding success response to one of our checks,
+    /// signed with the peer's password (taking that check off the list).
+    fn answered(&self, data: &[u8], remote_pwd: &str) -> bool {
+        if !ice::is_stun_response(data) {
+            return false;
+        }
+        let Some(txn) = ice::get_transaction_id(data) else {
+            return false;
+        };
+        let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(at) = q.iter().position(|t| *t == txn) else {
+            return false;
+        };
+        if !ice::verify_message_integrity(data, remote_pwd.as_bytes()) {
+            return false;
+        }
+        q.remove(at);
+        true
+    }
+}
+
 struct RecvCtx {
     socket: Arc<UdpSocket>,
     local_pwd: String,
+    /// The peer's ICE password: responses to our checks are signed with it.
+    remote_pwd: String,
+    /// Our checks still waiting for an answer.
+    pending: PendingChecks,
+    /// The peer ICE chose (None until then): only its media counts for
+    /// congestion control.
+    remote: Arc<Mutex<Option<SocketAddr>>>,
     /// The peer's ICE ufrag: only its checks name the peer (a call that
     /// rang several devices hears from each that answered early).
     remote_ufrag: String,
@@ -2890,7 +2948,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // address works.
                 // Every working address is reported once (ICE picks the best).
                 if ((ice::is_stun_request(data) && ice::check_is_from(data, &ctx.remote_ufrag))
-                    || ice::is_stun_response(data))
+                    || ctx.pending.answered(data, &ctx.remote_pwd))
                     && announced.len() < 8
                     && announced.insert(from)
                 {
@@ -2984,20 +3042,7 @@ async fn recv_loop(ctx: RecvCtx) {
                     }
                     continue;
                 }
-                // The header (and its extensions) is in the clear.
-                if let Some((rec, ssrc)) = &ctx.twcc
-                    && let Some(seq) = super::twcc::sequence_number(data)
-                {
-                    rec.lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .record(seq, std::time::Instant::now());
-                    if let Some(b) = data.get(8..12) {
-                        ssrc.store(
-                            u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-                            Ordering::Relaxed,
-                        );
-                    }
-                }
+                let arrived = std::time::Instant::now();
                 let plain = {
                     let mut guard = ctx.srtp.lock().await;
                     match guard.as_mut() {
@@ -3009,6 +3054,23 @@ async fn recv_loop(ctx: RecvCtx) {
                     ctx.stats.lock().await.packets_undecryptable += 1;
                     continue;
                 };
+                // Congestion control counts only the peer's authenticated
+                // packets (the header and its extensions are in the clear,
+                // so anyone could otherwise fake arrivals).
+                if let Some((rec, ssrc)) = &ctx.twcc
+                    && let Some(seq) = super::twcc::sequence_number(&plain)
+                    && *ctx.remote.lock().await == Some(from)
+                {
+                    rec.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .record(seq, arrived);
+                    if let Some(b) = plain.get(8..12) {
+                        ssrc.store(
+                            u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
+                            Ordering::Relaxed,
+                        );
+                    }
+                }
                 {
                     let mut s = ctx.stats.lock().await;
                     s.packets_received += 1;
@@ -3701,6 +3763,47 @@ a=ice-ufrag:2wdP\r\na=ice-pwd:F8gUHddBXyfqYtixpZlIvgWH\r\n\
 a=fingerprint:sha-256 91:15:3E\r\na=setup:actpass\r\na=mid:0\r\na=rtcp-mux\r\n\
 m=video 59842 RTP/SAVP 102 104\r\na=mid:1\r\n\
 m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
+
+    #[test]
+    fn only_signed_answers_to_our_checks_name_a_path() {
+        let pending = PendingChecks::default();
+        let pwd = "F8gUHddBXyfqYtixpZlIvgWH";
+        let addr: SocketAddr = "192.0.2.7:5000".parse().unwrap();
+        let ours = ice::generate_transaction_id();
+        pending.sent(ours);
+
+        // A spoofer doesn't know our transaction ID ...
+        let other = ice::generate_transaction_id();
+        assert!(!pending.answered(
+            &ice::build_binding_response(&other, addr, Some(pwd.as_bytes())),
+            pwd
+        ));
+        // ... nor the peer's password (or leaves MESSAGE-INTEGRITY out).
+        assert!(!pending.answered(
+            &ice::build_binding_response(&ours, addr, Some(b"guess")),
+            pwd
+        ));
+        assert!(!pending.answered(&ice::build_binding_response(&ours, addr, None), pwd));
+        // A request with our ID isn't an answer.
+        let req = ice::build_ice_binding_request(&ours, "a:b", pwd.as_bytes(), 1, true, 2);
+        assert!(!pending.answered(&req, pwd));
+
+        // The peer's answer counts, once.
+        let real = ice::build_binding_response(&ours, addr, Some(pwd.as_bytes()));
+        assert!(pending.answered(&real, pwd));
+        assert!(!pending.answered(&real, pwd));
+
+        // Only the most recent checks are remembered.
+        let first = ice::generate_transaction_id();
+        pending.sent(first);
+        for _ in 0..MAX_PENDING_CHECKS {
+            pending.sent(ice::generate_transaction_id());
+        }
+        assert!(!pending.answered(
+            &ice::build_binding_response(&first, addr, Some(pwd.as_bytes())),
+            pwd
+        ));
+    }
 
     #[test]
     fn parses_dtls_offer() {

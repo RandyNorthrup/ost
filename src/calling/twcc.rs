@@ -95,6 +95,13 @@ pub fn sequence_number(rtp: &[u8]) -> Option<u16> {
     None
 }
 
+/// The furthest a transport sequence number may move from the last one
+/// and still count as the same run (beyond it: a restart, or too late).
+const MAX_JUMP: i64 = 0x1000;
+
+/// Most arrivals kept between reports.
+const MAX_ARRIVALS: usize = 0x2000;
+
 /// Arrival times by (unwrapped) transport sequence number, and what's
 /// been reported.
 pub struct Recorder {
@@ -130,6 +137,15 @@ impl Recorder {
             None => i64::from(seq),
             Some(last) => {
                 let diff = i64::from(seq.wrapping_sub(last as u16) as i16);
+                if diff < -MAX_JUMP {
+                    return; // far too late to report
+                }
+                if diff > MAX_JUMP {
+                    // The numbering jumped: start over from here rather
+                    // than report thousands of packets lost.
+                    self.arrivals.clear();
+                    self.next_report = None;
+                }
                 last + diff
             }
         };
@@ -141,6 +157,10 @@ impl Recorder {
         }
         let us = at.saturating_duration_since(self.epoch).as_micros() as i64;
         self.arrivals.insert(unwrapped, us);
+        // Feedback drains this every 50 ms; if it stops, keep the newest.
+        while self.arrivals.len() > MAX_ARRIVALS {
+            self.arrivals.pop_first();
+        }
     }
 
     /// The feedback packet for what arrived since the last one, or None
@@ -292,6 +312,33 @@ mod tests {
         r.record(14, t0 + Duration::from_millis(101));
         let (base, statuses, _) = decode(&r.feedback(1, 2).unwrap());
         assert_eq!((base, statuses), (14, vec![1]));
+    }
+
+    #[test]
+    fn sequence_jumps_and_the_arrivals_map_are_bounded() {
+        let mut r = Recorder::new();
+        let t = r.epoch;
+        r.record(10, t);
+        r.record(11, t);
+        // A jump past the bound starts over instead of reporting
+        // thousands lost.
+        r.record(11 + 5000, t);
+        let (base, statuses, _) = decode(&r.feedback(1, 2).unwrap());
+        assert_eq!((base, statuses), (5011, vec![1]));
+        // Far behind is dropped.
+        r.record(11, t);
+        assert!(r.feedback(1, 2).is_none());
+
+        // Without feedback the map keeps only the newest arrivals.
+        let mut r = Recorder::new();
+        for k in 0..20_000u32 {
+            r.record(k as u16, t);
+        }
+        assert_eq!(r.arrivals.len(), MAX_ARRIVALS);
+        assert_eq!(
+            r.arrivals.keys().next().copied(),
+            Some(20_000 - MAX_ARRIVALS as i64)
+        );
     }
 
     #[test]
