@@ -65,7 +65,8 @@ def is_loaded(load, max_load):
         if "forced" in load:
             return True
         cpu = re.search(r"cpu_pct=([0-9.]+)", load)
-        return bool(cpu) and float(cpu.group(1)) > 15
+        la = re.search(r"load1?=([0-9.]+)", load)
+        return (bool(cpu) and float(cpu.group(1)) > 15) or (bool(la) and float(la.group(1)) > max_load)
     return False
 
 

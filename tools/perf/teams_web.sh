@@ -55,7 +55,7 @@ chrome_quit() {
 REMOTE_TREE='tree() { echo $1; for c in $(cat /proc/$1/task/*/children 2>/dev/null); do tree $c; done; }'
 pss_mb() { rsh "$REMOTE_TREE; s=0; for p in \$(tree \$(cat $RDIR/chrome.pid)); do v=\$(awk '/^Pss:/{print \$2}' /proc/\$p/smaps_rollup 2>/dev/null); s=\$((s+\${v:-0})); done; echo \$((s/1024))"; }
 # CPU % of the tree over $1 seconds (100% = one core)
-cpu_pct() { T=$(( $1 + 30 )) rsh "$REMOTE_TREE; ticks() { t=0; for p in \$(tree \$(cat $RDIR/chrome.pid)); do v=\$(awk '{print \$14+\$15}' /proc/\$p/stat 2>/dev/null); t=\$((t+\${v:-0})); done; echo \$t; }; a=\$(ticks); s0=\$(date +%s%N); sleep $1; b=\$(ticks); s1=\$(date +%s%N); awk -v a=\$a -v b=\$b -v d=\$(( (s1-s0)/1000000 )) -v hz=\$(getconf CLK_TCK) 'BEGIN{printf \"%.2f\", 100*(b-a)/hz/(d/1000)}'"; }
+cpu_pct() { T=$(( $1 + 30 )) rsh "$REMOTE_TREE; ticks() { for p in \$(tree \$(cat $RDIR/chrome.pid)); do v=\$(awk '{print \$14+\$15}' /proc/\$p/stat 2>/dev/null) && echo \"\$p \$v\"; done; }; a=\$(ticks); s0=\$(date +%s%N); sleep $1; b=\$(ticks); s1=\$(date +%s%N); printf '%s\\n--\\n%s\\n' \"\$a\" \"\$b\" | awk -v d=\$(( (s1-s0)/1000000 )) -v hz=\$(getconf CLK_TCK) '/^--/{s=1; next} NF==2 && !s {a[\$1]=\$2} NF==2 && s {u += \$2 - ((\$1 in a) ? a[\$1] : 0)} END{if (u<0) u=0; printf \"%.2f\", 100*u/hz/(d/1000)}'"; }
 emit() { # metric value-key value run load [note]
   printf '{"client":"teams-web","host":"linuxlt","metric":"%s","run":%s,"%s":%s,"load":"%s","ts":"%s"%s}\n' \
     "$1" "$4" "$2" "$3" "$5" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "${6:+,\"note\":\"$6\"}" | tee -a "$OUT"
@@ -70,6 +70,7 @@ case "$cmd" in
   startup)
     kind=$1; n=${2:-5}
     exec 9>"$LOCK"; flock 9
+    tunnel_up
     for i in $(seq "$n"); do
       L=$(load_note)
       if [ "$kind" = cold ]; then
@@ -86,7 +87,9 @@ case "$cmd" in
     n=${1:-5}; list=${2:-}
     exec 9>"$LOCK"; flock 9
     L=$(load_note); tunnel_up
-    CDP run --port "$PORT" --client teams-web --host linuxlt --out "$OUT" --runs "$n" --load "$L" ${list:+--metrics "$list"} ;;
+    CDP run --port "$PORT" --client teams-web --host linuxlt --out "$OUT" --runs "$n" --load "$L" --load-cmd "$0" ${list:+--metrics "$list"} ;;
+  loadnote)  # one measurement's load note (teams_cdp.mjs --load-cmd)
+    echo "linuxlt load1=$(rsh "cut -d' ' -f1 /proc/loadavg")" ;;
   idle)
     tunnel_up; CDP neutral --port "$PORT"
     echo "idle 10 min (lock not held)"; sleep 600

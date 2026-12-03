@@ -90,14 +90,16 @@ Item {
             const cbs = perf.frameWaits
             perf.frameWaits = []
             if (cbs.length) perf.log("noframe", cbs.length)
-            for (const cb of cbs) cb()
+            for (const cb of cbs) cb(false)
         }
     }
-    // cond, then a presented frame: cb(ms since start, true) or (…, false) on timeout.
+    // cond, then a presented frame: cb(ms since start, true), or (…, false)
+    // on a timeout or when no frame was presented (an unexposed window:
+    // nothing was measured, and the steps log no number).
     function timed(start, cond, timeoutMs, cb) {
         waitFor(cond, timeoutMs, ok => {
             if (!ok) { cb(Math.round(Date.now() - start), false); return }
-            afterFrame(() => cb(Math.round(Date.now() - start), true))
+            afterFrame(presented => cb(Math.round(Date.now() - start), presented))
         })
     }
     function later(ms, cb) { waitFor(() => false, ms, () => cb()) }
@@ -128,7 +130,7 @@ Item {
             if (perf.frameWaits.length) {
                 const cbs = perf.frameWaits
                 perf.frameWaits = []
-                for (const cb of cbs) cb()
+                for (const cb of cbs) cb(true)
             }
         }
     }
@@ -284,10 +286,10 @@ Item {
                     // The 200th message behind the newest loaded, and the
                     // view at the top (OST's first page may hold them all).
                     if (n > 200 || (!be.messagesHasOlder && !be.messagesLoadingOlder)) {
-                        afterFrame(() => {
+                        afterFrame(presented => {
                             // A chat with 200 or fewer messages: the time to
                             // its oldest one (Teams' side: scrollback_all).
-                            log(n > 200 ? "scrollback_200" : "scrollback_all", Math.round(Date.now() - start), "at_open", n0, "loaded", n - n0, "has_older", be.messagesHasOlder)
+                            log(n > 200 ? "scrollback_200" : "scrollback_all", presented ? Math.round(Date.now() - start) : "noframe", "at_open", n0, "loaded", n - n0, "has_older", be.messagesHasOlder)
                             done()
                         })
                         return
@@ -597,8 +599,8 @@ Item {
             const w = perf.win
             if (!w.kBackend.signedIn || w.kChatList.chats.length === 0) return
             perf.started = true
-            perf.afterFrame(() => {
-                perf.log("chatlist", perf.since(), "chats", w.kChatList.chats.length)
+            perf.afterFrame(presented => {
+                perf.log("chatlist", presented ? perf.since() : "noframe", "chats", w.kChatList.chats.length)
                 const open = w.kBackend.currentChatId
                 perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
                     perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
