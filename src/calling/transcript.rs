@@ -357,7 +357,7 @@ pub async fn history(
     if !status.is_success() {
         anyhow::bail!(
             "Transcript history failed ({status}): {}",
-            &text[..text.len().min(300)]
+            crate::text::truncate_utf8(&text, 300)
         );
     }
     let reply: Value = serde_json::from_str(&text).context("Transcript history reply")?;

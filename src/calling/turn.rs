@@ -139,7 +139,7 @@ pub async fn acquire_relay_credentials(
                 "FlightProxy relay token failed: status={} (X-Skypetoken: {}), body: {}",
                 status2,
                 status,
-                &body[..body.len().min(200)]
+                crate::text::truncate_utf8(&body, 200)
             );
         }
 
@@ -244,7 +244,7 @@ async fn parse_relay_response(resp: reqwest::Response) -> Result<RelayConfig> {
 
     bail!(
         "Unrecognized relay token response format: {}",
-        &body.to_string()[..body.to_string().len().min(300)]
+        crate::text::truncate_utf8(&body.to_string(), 300)
     )
 }
 

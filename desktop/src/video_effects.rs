@@ -486,7 +486,8 @@ pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     if h.len() != 6 {
         return None;
     }
-    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    // `get`: a multi-byte character made `h[i..i + 2]` panic (TASK-0456).
+    let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
     Some([b(0)?, b(2)?, b(4)?])
 }
 
@@ -728,6 +729,8 @@ mod tests {
     fn colours_read_and_write_as_teams_hex() {
         assert_eq!(parse_hex("#00B294"), Some([0, 0xB2, 0x94]));
         assert_eq!(parse_hex("00B294"), None);
+        assert_eq!(parse_hex("#aééb"), None);
+        assert_eq!(parse_hex("#ééé"), None);
         assert_eq!(hex([0, 0xB2, 0x94]), "#00B294");
     }
 

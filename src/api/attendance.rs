@@ -168,22 +168,6 @@ pub async fn file(
     Ok((name, resp.bytes().await?.to_vec()))
 }
 
-fn percent_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            out.push(u8::from_str_radix(s.get(i + 1..i + 3)?, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 /// The file name in a Content-Disposition header (`filename*=UTF-8''…`
 /// preferred over `filename="…"`), without any path.
 fn file_name(cd: &str) -> Option<String> {
@@ -194,7 +178,7 @@ fn file_name(cd: &str) -> Option<String> {
         .and_then(|v| {
             let v = v.trim_matches('"');
             let enc = v.splitn(3, '\'').nth(2).unwrap_or(v);
-            percent_decode(enc)
+            crate::text::percent_decode_strict(enc)
         });
     // The service percent-encodes the plain name too.
     let plain = || {
@@ -203,7 +187,7 @@ fn file_name(cd: &str) -> Option<String> {
             .find_map(|p| p.strip_prefix("filename="))
             .map(|v| {
                 let v = v.trim_matches('"');
-                percent_decode(v).unwrap_or_else(|| v.to_string())
+                crate::text::percent_decode_strict(v).unwrap_or_else(|| v.to_string())
             })
     };
     let name = star.or_else(plain)?;

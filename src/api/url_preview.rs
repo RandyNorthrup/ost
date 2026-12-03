@@ -133,27 +133,10 @@ pub fn unescape(s: &str) -> String {
 
 /// What Teams asks the service for: decoded, without trailing quote marks.
 fn query_url(url: &str) -> String {
-    let decoded = percent_decode(url).unwrap_or_else(|| url.to_string());
+    let decoded = crate::text::percent_decode_strict(url).unwrap_or_else(|| url.to_string());
     decoded
         .trim_end_matches(['<', '>', '\'', '"', '`'])
         .to_string()
-}
-
-fn percent_decode(s: &str) -> Option<String> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = s.get(i + 1..i + 3)?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// Asks Teams' URL preview service for a link's preview (`richInfo`, then

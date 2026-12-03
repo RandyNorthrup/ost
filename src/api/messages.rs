@@ -149,31 +149,12 @@ pub fn swift_payload(content: &str) -> Option<serde_json::Value> {
     if text.trim_start().starts_with('{') {
         return serde_json::from_str(&text).ok();
     }
-    let decoded = percent_decode(&text);
+    let decoded = crate::text::percent_decode(&text);
     decoded
         .trim_start()
         .starts_with('{')
         .then(|| serde_json::from_str(&decoded).ok())
         .flatten()
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
-            out.push(b);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The cards of a SWIFT payload, its text, and whether it is a carousel.
@@ -4089,10 +4070,11 @@ fn split_flow(
         let at = &rest[j..];
         if at.starts_with("<blockquote>") {
             let end = block_end(at, "blockquote");
-            let inner = &at["<blockquote>".len()
-                ..end
-                    .saturating_sub("</blockquote>".len())
-                    .max("<blockquote>".len())];
+            // A quote nobody closed runs to the end of the message: keep
+            // all of it (cutting a closing tag's length off its end split
+            // a character and panicked, TASK-0456).
+            let body = &at["<blockquote>".len()..end];
+            let inner = body.strip_suffix("</blockquote>").unwrap_or(body);
             let inner = without_pic_markers(inner);
             flow.push(FlowPart {
                 quote: Some(without_empty_paragraphs(&inner)),
@@ -7419,6 +7401,40 @@ mod quote_tests {
     }
 
     #[test]
+    fn an_unclosed_quote_keeps_its_text() {
+        // Any chat member can send a `<blockquote>` that is never closed:
+        // its body was cut a closing tag's length (13 bytes) short of the
+        // end, inside the "é" here, and the panic stopped the chat's
+        // messages from loading (TASK-0456).
+        let m = |c: &str| serde_json::json!({"id": "1", "messagetype": "RichText/Html", "content": c, "from": "https://x/contacts/8:orgid:them", "imdisplayname": "Them"});
+        for (content, want) in [
+            (format!("<blockquote>{}", "é".repeat(10)), "é".repeat(10)),
+            (
+                format!("<p>before</p><blockquote><p>{}x</p>", "é".repeat(12)),
+                format!("{}x", "é".repeat(12)),
+            ),
+            ("<blockquote>é".to_string(), "é".to_string()),
+        ] {
+            let v = view_of(&m(&content), "8:orgid:me", "Me").unwrap();
+            let quote = v
+                .flow
+                .iter()
+                .find_map(|f| f.quote.clone())
+                .unwrap_or_default();
+            assert!(quote.contains(&want), "{content:?} -> {quote:?}");
+        }
+        let _ = view_of(&m("<blockquote>"), "8:orgid:me", "Me");
+        // A closed quote still loses only its closing tag.
+        let v = view_of(
+            &m("<blockquote>ééé</blockquote><p>after</p>"),
+            "8:orgid:me",
+            "Me",
+        )
+        .unwrap();
+        assert_eq!(v.flow[0].quote.as_deref(), Some("ééé"));
+    }
+
+    #[test]
     fn teams_formatting_reads_as_teams_shows_it() {
         let m = |c: &str| serde_json::json!({"id": "1", "messagetype": "RichText/Html", "content": c, "from": "https://x/contacts/8:orgid:them", "imdisplayname": "Them"});
         // As Teams sent "OST TEST 66": a quote, highlight, colour, size.
@@ -7485,6 +7501,15 @@ mod quote_tests {
                 .replace('"', "%22")
         );
         assert!(swift_payload(&enc).is_some());
+        // A `%` before a multi-byte character in the fallback text
+        // panicked in the percent decoder (TASK-0456).
+        assert!(swift_payload("<URIObject type=\"SWIFT.1\">%aé</URIObject>").is_none());
+        let m = serde_json::json!({
+            "id": "1", "messagetype": "RichText/Media_Card",
+            "from": "https://x/contacts/8:orgid:them", "imdisplayname": "Them",
+            "content": "<URIObject type=\"SWIFT.1\">%aé %é</URIObject>",
+        });
+        let _ = view_of(&m, "8:orgid:me", "Me");
         let props = serde_json::json!({"cards": "[{\"cardClientId\":\"c1\",\"contentType\":\"application/vnd.microsoft.card.hero\",\"content\":{\"title\":\"T\"}}]"});
         let c = property_cards(Some(&props));
         assert_eq!(c[0].content["title"], "T");

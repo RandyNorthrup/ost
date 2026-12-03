@@ -62,7 +62,10 @@ pub fn parse_lists(v: &Value) -> Vec<Playlist> {
         .unwrap_or_default();
     arr.iter()
         .map(|l| {
-            let url = decode(&s(l, &["ListUrl", "listUrl", "Url", "url", "AbsoluteUrl"]));
+            let url = crate::text::percent_decode(&s(
+                l,
+                &["ListUrl", "listUrl", "Url", "url", "AbsoluteUrl"],
+            ));
             Playlist {
                 title: s(
                     l,
@@ -242,27 +245,6 @@ pub fn item_body(list_server_url: &str, v: &Video, with_owner: bool) -> Value {
         "formValues": values, "bNewDocumentUpdate": false})
 }
 
-/// A web address with its %-escapes undone (OneDrive's WebDavUrl and
-/// ListFullUrl are decoded).
-fn decode(u: &str) -> String {
-    let mut out = Vec::with_capacity(u.len());
-    let b = u.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(x) = u8::from_str_radix(&u[i + 1..i + 3], 16)
-        {
-            out.push(x);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).to_string()
-}
-
 /// The video's facts, read from Graph.
 pub async fn video(client: &super::client::TeamsClient, drive: &str, item: &str) -> Result<Video> {
     let v: Value = client
@@ -297,8 +279,8 @@ pub async fn video(client: &super::client::TeamsClient, drive: &str, item: &str)
         unique_id: g("/sharepointIds/listItemUniqueId"),
         list_item_id: g("/sharepointIds/listItemId"),
         web: g("/sharepointIds/siteUrl"),
-        list_url: decode(d["webUrl"].as_str().unwrap_or_default()),
-        file_url: decode(&g("/webUrl")),
+        list_url: crate::text::percent_decode(d["webUrl"].as_str().unwrap_or_default()),
+        file_url: crate::text::percent_decode(&g("/webUrl")),
     })
 }
 

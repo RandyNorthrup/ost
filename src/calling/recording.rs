@@ -171,14 +171,14 @@ pub async fn add_recorder_bot(
         bail!(
             "Add recorder bot failed ({}): {}",
             status,
-            &body[..body.len().min(500)]
+            crate::text::truncate_utf8(&body, 500)
         );
     }
 
     tracing::info!("Recorder bot added ({}): {} bytes", status, body.len());
     tracing::debug!(
         "Recorder bot response (first 2000): {}",
-        &body[..body.len().min(2000)]
+        crate::text::truncate_utf8(&body, 2000)
     );
     // Dump full response for protocol analysis
     if let Ok(()) = std::fs::write("/tmp/add_recorder_response.json", &body) {
@@ -225,7 +225,7 @@ async fn start_transcription_at(
         bail!(
             "Start transcription failed ({}): {}",
             status,
-            &body[..body.len().min(500)]
+            crate::text::truncate_utf8(&body, 500)
         );
     }
 
@@ -288,7 +288,7 @@ async fn start_recording_at(
         bail!(
             "Start recording failed ({}): {}",
             status,
-            &body[..body.len().min(500)]
+            crate::text::truncate_utf8(&body, 500)
         );
     }
 
@@ -505,7 +505,7 @@ pub async fn stop_call_recording(http: &reqwest::Client, session: &RecordingSess
     tracing::info!(
         "Stop recording response ({}): {}",
         status,
-        &body[..body.len().min(200)]
+        crate::text::truncate_utf8(&body, 200)
     );
 
     // Stop transcription
@@ -538,7 +538,7 @@ pub async fn stop_call_recording(http: &reqwest::Client, session: &RecordingSess
     tracing::info!(
         "Stop transcription response ({}): {}",
         status,
-        &body[..body.len().min(200)]
+        crate::text::truncate_utf8(&body, 200)
     );
 
     Ok(())
