@@ -800,6 +800,10 @@ async fn store_sign_in(
     tokens: &TokenSet,
     flow: Option<&str>,
 ) -> Result<Vec<&'static str>> {
+    // A refresh running meanwhile (it loaded the earlier session, such as
+    // the start's chat-list load beside a silent renewal) must not save
+    // over the new sign-in.
+    let _one = REFRESHING.lock().await;
     // Tokens minted from the earlier sign-in go.
     forget_minted();
     // Single load-mutate-save, so a partial failure never leaves half a login.
