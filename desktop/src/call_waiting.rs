@@ -59,6 +59,8 @@ pub(super) struct Ui {
     /// Recording and transcription of the held call, as it stands when it
     /// comes back.
     processing: teams_cli::calling::roster::Processing,
+    /// Where its 1:1 camera is shown from (`call_remote_frame`).
+    remote_frame: QString,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -193,22 +195,14 @@ pub(super) fn ended(
     false
 }
 
-/// A roster update of the held call: kept with its window for when it
-/// comes back, not applied to the call shown. The held placed call's or
+/// Whether a roster update is the held call's: the held placed call's or
 /// meeting's by its callback tag; an answered 1:1 call's (untagged) when it
-/// only names the held call's other side. Whether it was the held call's.
-pub(super) fn held_roster(
-    slot: &mut CallSlot,
-    json: &str,
-    delta: &[teams_cli::calling::roster::Participant],
-) -> bool {
-    let Some(held) = slot.waiting_held.as_mut() else {
-        return false;
-    };
+/// only names the held call's other side.
+fn held_owns(held: &Held, json: &str, delta: &[teams_cli::calling::roster::Participant]) -> bool {
     let tag = serde_json::from_str::<serde_json::Value>(json)
         .ok()
         .and_then(|v| v.get("callTag")?.as_str().map(str::to_string));
-    let mine = match tag {
+    match tag {
         Some(t) => held.outgoing.as_ref().is_some_and(|c| c.call_tag() == t),
         None => {
             let peer = held.ui.peer_id.to_string().to_ascii_lowercase();
@@ -221,7 +215,40 @@ pub(super) fn held_roster(
                     .all(|p| p.id.to_ascii_lowercase().ends_with(&peer))
                 && !delta.is_empty()
         }
+    }
+}
+
+/// A roster update's recorder state (recording, transcript) of the held
+/// call: applied to the held call, not to the call shown. Whether it was
+/// the held call's.
+pub(super) fn held_processing(slot: &mut CallSlot, json: &str, v: &serde_json::Value) -> bool {
+    let Some(held) = slot.waiting_held.as_mut() else {
+        return false;
     };
+    let delta = teams_cli::calling::roster::roster_delta(json).unwrap_or_default();
+    if !held_owns(held, json, &delta) {
+        return false;
+    }
+    if let Some(c) = held.outgoing.as_mut() {
+        c.apply_processing(v);
+    } else if let Some(c) = held.active.as_mut() {
+        c.apply_processing(v);
+    }
+    true
+}
+
+/// A roster update of the held call (see [`held_owns`]): kept with its
+/// window for when it comes back, not applied to the call shown. Whether
+/// it was the held call's.
+pub(super) fn held_roster(
+    slot: &mut CallSlot,
+    json: &str,
+    delta: &[teams_cli::calling::roster::Participant],
+) -> bool {
+    let Some(held) = slot.waiting_held.as_mut() else {
+        return false;
+    };
+    let mine = held_owns(held, json, delta);
     if mine {
         teams_cli::calling::roster::apply(&mut held.ui.roster, delta.to_vec());
         tracing::debug!("call waiting: the held call's roster update kept");
@@ -327,6 +354,7 @@ impl qobject::Backend {
             roster: r.roster.clone(),
             peer_source: r.presenting.control.peer_source,
             processing: Default::default(),
+            remote_frame: r.call_remote_frame.clone(),
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -451,6 +479,7 @@ impl qobject::Backend {
                 this.as_mut().set_call_group(false);
                 this.as_mut().set_call_held(false);
                 this.as_mut().set_call_held_by_peer(false);
+                this.as_mut().set_call_remote_frame(QString::default());
                 // The second call's chat (bubbles); the first's is kept in
                 // its Ui for the way back.
                 this.as_mut()
@@ -513,6 +542,7 @@ impl qobject::Backend {
         // A meeting asks for its videos and presentation again (they were
         // let go while it was held).
         self.as_mut().show_processing(ui.processing);
+        self.as_mut().set_call_remote_frame(ui.remote_frame);
         if ui.meeting {
             self.as_mut().apply_roster(Vec::new());
         }

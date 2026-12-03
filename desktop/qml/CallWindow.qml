@@ -3649,7 +3649,8 @@ Window {
         // share their screen it moves to a small tile (as in Teams).
         VideoFrame {
             id: remoteVideo
-            source: "remote"
+            // (A receive slot's once a 1:1 call runs on Teams' mixer.)
+            source: backend.callRemoteFrame || "remote"
             readonly property bool small: shareVideo.visible
             anchors.fill: small ? undefined : parent
             x: small ? parent.width - width - 12 : 0; y: small ? 12 : 0

@@ -584,6 +584,10 @@ pub mod qobject {
         /// A second call ringing while we're in a call (Teams' call waiting
         /// toast): {"name", "id", "video"}, or empty.
         #[qproperty(QString, call_waiting_json)]
+        /// The frame a 1:1 call shows the other person's camera from: empty
+        /// for "remote" (peer to peer), a receive slot's once the call runs
+        /// on Teams' mixer (after a hold, TASK-0504).
+        #[qproperty(QString, call_remote_frame)]
         /// The call is end-to-end encrypted (Teams' E2EE 1:1 call).
         #[qproperty(bool, call_e2ee)]
         /// Teams' end-to-end encryption verification numbers for the call
@@ -4530,6 +4534,7 @@ pub struct BackendRust {
     call_held: bool,
     call_held_by_peer: bool,
     call_waiting_json: QString,
+    call_remote_frame: QString,
     call_e2ee: bool,
     call_e2ee_numbers: QString,
     call_park_code: QString,
@@ -12222,7 +12227,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     {
         let changed = {
             let mut slot = call_slot().lock().await;
-            if let Some(call) = slot.outgoing.as_mut() {
+            // The held call's (call waiting) recorder: kept with it.
+            if call_waiting::held_processing(&mut slot, json, &v) {
+                None
+            } else if let Some(call) = slot.outgoing.as_mut() {
                 call.apply_processing(&v).then(|| call.processing())
             } else {
                 // A meeting we were invited into (a Teams Room's): its
@@ -12611,18 +12619,40 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     // its source (a no-op peer to peer), TASK-0504.
                     if p.streams_known {
                         let share = p.share_source;
+                        let camera = p.video_source;
                         // Give / take control there watches them by the
                         // mixer's data source.
                         let presenter = (*p).clone();
                         this.as_mut()
                             .presenting_roster(&[], share.is_some().then_some(&presenter));
+                        let qt = this.qt_thread();
                         runtime().spawn(async move {
                             let slot = call_slot().lock().await;
-                            match (slot.outgoing.as_ref(), slot.active.as_ref()) {
-                                (Some(call), _) => call.show_share(share),
-                                (None, Some(call)) => call.show_share(share),
-                                (None, None) => {}
-                            }
+                            // Their camera too, in a receive slot there.
+                            let cameras: Vec<(i64, u32)> =
+                                camera.map(|c| (c, 1920)).into_iter().collect();
+                            let frames = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+                                (Some(call), _) => {
+                                    call.show_share(share);
+                                    call.show_videos(&cameras)
+                                }
+                                (None, Some(call)) => {
+                                    call.show_share(share);
+                                    call.show_videos(&cameras)
+                                }
+                                (None, None) => Default::default(),
+                            };
+                            drop(slot);
+                            let frame = camera
+                                .and_then(|c| frames.get(&c).cloned())
+                                .unwrap_or_default();
+                            let _ = qt.queue(move |mut this| {
+                                if this.rust().call_remote_frame.to_string() != frame {
+                                    tracing::info!(%frame, "1:1 camera frame");
+                                    this.as_mut()
+                                        .set_call_remote_frame(QString::from(frame.as_str()));
+                                }
+                            });
                         });
                     }
                 }
@@ -22809,6 +22839,7 @@ impl qobject::Backend {
     fn end_call_ui(mut self: Pin<&mut Self>) {
         teams_cli::calling::meeting_media::clear_control_role();
         self.as_mut().forget_invites();
+        self.as_mut().set_call_remote_frame(QString::default());
         self.as_mut().set_call_group(false);
         self.as_mut().rust_mut().call_title_from_chat = false;
         // A room ended (or was left): the main meeting's kept conversation
