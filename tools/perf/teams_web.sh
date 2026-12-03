@@ -104,7 +104,9 @@ case "$cmd" in
     exec 9>"$LOCK"; flock 9
     L=$(load_note); tunnel_up
     for i in $(seq "${1:-1}"); do  # repeated passes in the same Chrome session
-      CDP open20 --port "$PORT"; sleep 3
+      # (Fewer than 20 chats shown: no sample for this pass.)
+      if ! CDP open20 --port "$PORT"; then continue; fi
+      sleep 3
       emit ram_20chats_mb mb "$(pss_mb)" "$i" "$L" "PSS after pass $i of opening 20 chats (same session)"
     done ;;
   callcpu)

@@ -86,7 +86,9 @@ case "$cmd" in
   ram20)
     tunnel_up; L=$(load_note)
     for i in $(seq "${1:-1}"); do  # repeated passes in the same Teams session
-      CDP open20 --port "$LPORT"; sleep 3
+      # (Fewer than 20 chats shown: no sample for this pass.)
+      if ! CDP open20 --port "$LPORT"; then continue; fi
+      sleep 3
       s=$(rps -Action sample -Seconds 2); echo "$s"
       emit ram_20chats_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set after pass $i of opening 20 chats (same session)"
     done ;;

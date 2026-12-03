@@ -149,7 +149,9 @@ Item {
     }
     function pickChats() {
         const want = wantedChats()
-        if (want.length > 0) return want.map(findChat).filter(c => !!c)
+        // (Named chats keep their places: a missing one is null, so chat i
+        // is always the i-th --perf-chats name.)
+        if (want.length > 0) return want.map(findChat)
         const open = be.currentChatId
         return chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
     }
@@ -202,11 +204,12 @@ Item {
 
     function step_chats(done) {
         const targets = pickChats()
-        log("chats", JSON.stringify(targets.map(c => c.name)), JSON.stringify(targets.map(c => c.id)))
+        log("chats", JSON.stringify(targets.map(c => c ? c.name : null)), JSON.stringify(targets.map(c => c ? c.id : null)))
         let i = 0
         const one = () => {
             if (i >= targets.length) { done(); return }
             const c = targets[i]
+            if (!c) { log("chat", i, "missing"); i++; one(); return }
             // A chat open already is first left for another one.
             if (be.currentChatId === c.id) {
                 const other = chats().find(x => targets.indexOf(x) < 0 && !x.id.startsWith("48:"))

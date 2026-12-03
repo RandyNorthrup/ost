@@ -241,7 +241,9 @@ M.scrollback_200 = async c => {
     const base = seen.size; const t0 = Date.now(); let last = Date.now();
     const mo = new MutationObserver(() => { for (const m of __ost.qa('[data-tid=chat-pane-message][data-mid]')) if (!seen.has(m.dataset.mid)) { seen.add(m.dataset.mid); last = Date.now(); } });
     mo.observe(vp, { subtree: true, childList: true });
-    while (seen.size < base + 200) {
+    // The 200th message behind the newest: 201 distinct messages rendered in all
+    // (the first screen counts, as OST's harness counts its first page).
+    while (seen.size < 201) {
       vp.scrollTop = 0; vp.dispatchEvent(new WheelEvent('wheel', { deltaY: -1000, bubbles: true }));
       await new Promise(r => setTimeout(r, 16));
       // Nothing new for 8 s: the history is exhausted only if older messages did come
@@ -571,12 +573,23 @@ async function main() {
     if (await ev(c, `!!(${more})`)) { await click(c, more); await sleep(2500); }
     const rows = `__ost.qa('[role=treeitem][data-item-type=chat]')`;
     const total = await ev(c, `${rows}.length`);
+    // A chat counts once its messages are shown (new message nodes within 15 s);
+    // fewer than 20 such chats fails the command, so no RAM sample is taken.
     let n = 0;
     for (let i = 0; i < total && n < 20; i++) {
-      try { await click(c, `${rows}[${i}]`); n++; } catch (e) { log('open20 row', i, e.message); }
+      try {
+        await ev(c, `__ost.mark('[data-tid=chat-pane-message]')`);
+        await click(c, `${rows}[${i}]`);
+        const shown = await ev(c, `(async () => { const t = Date.now(); while (Date.now() - t < 15000) {
+            if (__ost.qa('[data-tid=chat-pane-message]').some(m => !m.__ostOld && __ost.vis(m))) return true;
+            await new Promise(r => setTimeout(r, 50)); } return false; })()`, 30000);
+        if (shown) n++; else log('open20 row', i, 'no messages within 15 s');
+      } catch (e) { log('open20 row', i, e.message); }
       await sleep(1500);
     }
-    console.log('opened=' + n); c.close(); return;
+    console.log('opened=' + n); c.close();
+    if (n < 20) throw new Error(`open20: only ${n} of 20 chats showed their messages`);
+    return;
   }
   if (cmd === 'testcall') { // start the echo-bot test call and return once connected
     const { pc, t1 } = await startTestCall(c); pc.close();
