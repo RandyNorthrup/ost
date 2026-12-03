@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-03T14:25:00Z'
-updated_date: '2026-12-03T15:35:00Z'
+updated_date: '2026-12-03T15:39:00Z'
 labels:
   - security
 dependencies: []
@@ -27,7 +27,7 @@ Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 l
 - [x] #3 strip_html is parser-based and drops style/script bodies; compose_blocks filters a code block's lang
 - [x] #4 url_preview keeps only Teams' proxy thumbnails (thumbnail_allowed is used) and the QML regex is gone
 - [x] #5 Every id put into an API URL path is percent-encoded with one shared helper
-- [ ] #6 Unit tests for each bypass (comment split, on* handlers, javascript:, remote images, file:, SVG); fuzz target updated and run 10 minutes
+- [x] #6 Unit tests for each bypass (comment split, on* handlers, javascript:, remote images, file:, SVG); fuzz target updated and run 10 minutes
 - [x] #7 Live check on linuxlt: an event with a crafted description renders formatted with no network fetch
 <!-- AC:END -->
 
@@ -55,4 +55,7 @@ Security review batch 2 (C-03 Rust side, H-04, M-01.2, M-06 lang) and the #187 l
 - M-01.2 Rust side landed with TASK-0500 (Q12) while this was in flight; rebase kept theirs, this branch only removes the QML regex.
 - Live (linuxlt, OST Test 3): crafted Graph event opened in the event form. main build: 3 GETs to the 127.0.0.1:9617 listener (td-style, td-attr, img); this branch: 0, formatting (bold/italic/underline/#C4314B/16pt/link/list/table) as Teams. Event deleted.
 - Build note: a wslbuild rsync preserved mtimes older than an earlier artifact, so one binary carried stale lib code; touched sources and rebuilt.
+
+- Fuzz (linuxlt, 600 s each, new checker): html_sanitizer 20,468 runs, chat_message 1,047,877, adaptive_card 2,116,375; 0 findings.
+- PR #195.
 <!-- SECTION:NOTES:END -->
