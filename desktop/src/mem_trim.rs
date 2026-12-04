@@ -54,6 +54,24 @@ fn resident_mb() -> f64 {
     pages * page / (1024.0 * 1024.0)
 }
 
+/// The allocator's arenas in MB (mallinfo2): in use (chunks, their headers
+/// included), free inside them (what fragmentation holds), and blocks
+/// mapped on their own. Zeros where glibc's allocator isn't the one.
+fn heap_mb() -> (f64, f64, f64) {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: mallinfo2 only reads the allocator's counters (taking
+        // each arena's lock).
+        let m = unsafe { libc::mallinfo2() };
+        let mb = |b: usize| b as f64 / (1024.0 * 1024.0);
+        (mb(m.uordblks), mb(m.fordblks), mb(m.hblkhd))
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        (0.0, 0.0, 0.0)
+    }
+}
+
 /// Hand the allocator's free pages back to the system, in the background.
 /// `why` names the occasion in the debug line.
 pub fn trim(why: &str) {
@@ -71,7 +89,8 @@ pub fn trim(why: &str) {
                 libc::malloc_trim(0);
             }
             let after = resident_mb();
-            tracing::debug!(target: TARGET, why = %why, before_mb = before.round(), after_mb = after.round(), "trim");
+            let (used, free, mapped) = heap_mb();
+            tracing::debug!(target: TARGET, why = %why, before_mb = before.round(), after_mb = after.round(), heap_used_mb = used.round(), heap_free_mb = free.round(), mapped_mb = mapped.round(), "trim");
             RUNNING.store(false, Ordering::Release);
         });
     if spawned.is_err() {

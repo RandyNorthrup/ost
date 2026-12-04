@@ -971,6 +971,11 @@ pub mod qobject {
         #[qinvokable]
         fn renew_sign_in(self: Pin<&mut Backend>);
 
+        /// `renew_sign_in` when the browser sign-in's refresh token is about
+        /// to end (TASK-0492: until then the HTTPS refresh renews it).
+        #[qinvokable]
+        fn renew_sign_in_if_due(self: Pin<&mut Backend>);
+
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut Backend>, chat_id: &QString, chat_name: &QString);
@@ -4261,6 +4266,10 @@ pub struct BackendRust {
     /// The renewal finished while the start's load was still reading: if
     /// that load fails (it read the tokens from before), it's done again.
     reload_after_renewal: bool,
+    /// A refused refresh token has been answered with a silent renewal in
+    /// the web view (once: should it too need the user, the sign-in page
+    /// shows). Reset when a renewal succeeds.
+    renewed_after_refusal: bool,
     room_mode: bool,
     /// Room mode: the call the room is in leaves by itself once nobody
     /// else is left (Teams Rooms' auto exit), and someone else was there.
@@ -15315,13 +15324,16 @@ impl qobject::Backend {
             return;
         }
         if stored && teams_cli::auth::browser_session().is_some() {
-            // A browser sign-in's refresh token lasts 24 hours: renew it
-            // silently (work or personal, see renew_sign_in), and meanwhile
-            // load with the tokens stored, as the rest of the app already
-            // does: the chat list doesn't wait for the web view (half a
-            // minute on a slow machine). Should they have ended, the load
-            // is done again once the renewal is in.
-            self.as_mut().renew_sign_in();
+            // A browser sign-in's refresh token lasts 24 hours. While it
+            // has more than an hour left, the tokens are renewed with it
+            // over HTTPS (as MSAL.js in Teams on the web), without a web
+            // view: Qt WebEngine and its helper processes aren't started
+            // (TASK-0492). Near its end, renew it silently (work or
+            // personal, see renew_sign_in), and meanwhile load with the
+            // tokens stored: the chat list doesn't wait for the web view
+            // (half a minute on a slow machine). Should they have ended,
+            // the load is done again once the renewal is in.
+            self.as_mut().renew_sign_in_if_due();
             self.refresh();
         } else if stored {
             self.refresh();
@@ -15483,6 +15495,7 @@ impl qobject::Backend {
                             "browser sign-in {}",
                             if silent { "renewed" } else { "complete" }
                         );
+                        this.as_mut().rust_mut().renewed_after_refusal = false;
                         if !silent && this.as_mut().refuse_second_personal() {
                             return;
                         }
@@ -15586,6 +15599,13 @@ impl qobject::Backend {
             } else {
                 self.as_mut().begin_sign_in();
             }
+        }
+    }
+
+    pub fn renew_sign_in_if_due(self: Pin<&mut Self>) {
+        if teams_cli::auth::browser_renewal_due() {
+            tracing::info!("the browser sign-in's refresh token ends soon: renewing it");
+            self.renew_sign_in();
         }
     }
 
@@ -25560,6 +25580,27 @@ impl qobject::Backend {
                         if std::mem::take(&mut this.as_mut().rust_mut().reload_after_renewal) {
                             this.as_mut().refresh();
                             return;
+                        }
+                        // A browser sign-in's refresh token refused (it
+                        // ended, or Azure AD wants an interaction): first a
+                        // silent sign-in in the web view with the Microsoft
+                        // session, as MSAL.js falls back to its hidden frame
+                        // (TASK-0492); the sign-in page only if that needs
+                        // the user.
+                        if teams_cli::auth::spa::needs_renewal(&e)
+                            && teams_cli::auth::browser_session().is_some()
+                            && !std::mem::replace(
+                                &mut this.as_mut().rust_mut().renewed_after_refusal,
+                                true,
+                            )
+                        {
+                            tracing::info!(
+                                "the refresh token was refused: renewing the sign-in silently"
+                            );
+                            this.as_mut().renew_sign_in();
+                            if this.rust().renewing {
+                                return;
+                            }
                         }
                         this.as_mut().set_signed_in(false);
                         // A personal account's ended 24-hour session (its

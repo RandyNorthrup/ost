@@ -86,7 +86,7 @@ Popup {
         border.color: lcHover.hovered ? theme.textSecondary : theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
         Image {
             x: 8.6; y: 6.6; width: 140; height: 80
-            source: "../assets/illustrations/channel-layout-" + lc.picture + (theme.dark ? "-dark" : "") + ".svg"
+            source: visible ? "../assets/illustrations/channel-layout-" + lc.picture + (theme.dark ? "-dark" : "") + ".svg" : ""
             sourceSize: Qt.size(280, 160)
         }
         Rectangle {

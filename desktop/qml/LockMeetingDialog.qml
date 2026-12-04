@@ -30,14 +30,14 @@ Popup {
     Image {
         asynchronous: true
         x: 24.67; y: 95.66; width: 380.66; height: 204.01
-        source: "../assets/dialogs/meeting-lock-background.svg"
+        source: visible ? "../assets/dialogs/meeting-lock-background.svg" : ""
         sourceSize: Qt.size(width * 2, height * 2)
         fillMode: Image.PreserveAspectFit
         smooth: true
     }
     Image {
         x: 156.36; y: 107.67; width: 117.27; height: 180
-        source: root.locked ? "../assets/dialogs/meeting-unlock.svg" : "../assets/dialogs/meeting-lock.svg"
+        source: visible ? root.locked ? "../assets/dialogs/meeting-unlock.svg" : "../assets/dialogs/meeting-lock.svg" : ""
         sourceSize: Qt.size(width * 2, height * 2)
         fillMode: Image.PreserveAspectFit
         smooth: true

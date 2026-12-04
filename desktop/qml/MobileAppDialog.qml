@@ -50,7 +50,7 @@ Popup {
         depth: 4; radius: 32; color: theme.hc("#FFFFFF", "#000000")
         Image {
             anchors.fill: parent
-            source: "../assets/dialogs/mobile-app-qr.png"
+            source: visible ? "../assets/dialogs/mobile-app-qr.png" : ""
             fillMode: Image.PreserveAspectFit
             smooth: false
             Accessible.role: Accessible.Graphic

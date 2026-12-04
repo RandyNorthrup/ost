@@ -591,7 +591,7 @@ Item {
                 Image {
                     asynchronous: true
                     x: (parent.width - 100) / 2; y: 53.33; width: 100; height: 100; sourceSize: Qt.size(200, 200)
-                    source: "../assets/illustrations/search-exclamation-l-standard.svg"
+                    source: visible ? "../assets/illustrations/search-exclamation-l-standard.svg" : ""
                 }
                 Text {
                     y: 180; width: parent.width; horizontalAlignment: Text.AlignHCenter

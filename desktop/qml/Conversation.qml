@@ -6290,7 +6290,7 @@ Rectangle {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 120; height: 120
-            source: "../assets/illustrations/chat-pencil-l-standard.svg"
+            source: visible ? "../assets/illustrations/chat-pencil-l-standard.svg" : ""
             sourceSize: Qt.size(240, 240)
         }
         Text {

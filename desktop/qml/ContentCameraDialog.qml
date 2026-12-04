@@ -545,7 +545,7 @@ Popup {
                                 height: root.type === "document" ? 142 : 126
                                 sourceSize: Qt.size(width * 2, height * 2)
                                 fillMode: Image.PreserveAspectFit
-                                source: root.type === "document" ? "../assets/illustrations/empty-sharing-document-camera.svg" : "../assets/illustrations/setup-whiteboard-call-share.svg"
+                                source: visible ? root.type === "document" ? "../assets/illustrations/empty-sharing-document-camera.svg" : "../assets/illustrations/setup-whiteboard-call-share.svg" : ""
                             }
                         }
                         Column {

@@ -360,7 +360,7 @@ Rectangle {
                     asynchronous: true
                     x: (parent.width - 150) / 2; y: 54
                     width: 150; height: 118
-                    source: "../assets/illustrations/discover-caught-up.svg"
+                    source: visible ? "../assets/illustrations/discover-caught-up.svg" : ""
                     sourceSize: Qt.size(300, 236)
                 }
                 Text {

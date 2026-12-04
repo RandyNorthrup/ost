@@ -197,7 +197,7 @@ Rectangle {
         Image {
             visible: page.groupsLoaded && page.groups.length === 0
             x: (parent.width - width) / 2; y: 206.8; width: 205; height: 166
-            source: "../assets/illustrations/no-groups.svg"
+            source: visible ? "../assets/illustrations/no-groups.svg" : ""
             sourceSize: Qt.size(410, 332)
             fillMode: Image.PreserveAspectFit
         }

@@ -65,6 +65,10 @@ unsafe extern "C" {
     /// (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_enable_qml_debugging();
+    /// Development: a crash writes the native and QML stacks to stderr
+    /// (src/native.cpp).
+    #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+    fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
     /// Qt's and QML's messages to [`ost_qt_message`] (src/native.cpp).
@@ -670,6 +674,15 @@ fn main() {
                 engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
                     as *mut core::ffi::c_void,
             )
+        };
+        // Harness runs: a crash leaves its stacks in the log (TASK-0518).
+        // SAFETY: the engine as above, alive until the process ends (its
+        // JavaScript engine pointer is only read by the crash handler).
+        #[cfg(feature = "test-harness")]
+        unsafe {
+            ost_install_crash_trace(engine.as_mut().get_unchecked_mut()
+                as *mut QQmlApplicationEngine
+                as *mut core::ffi::c_void)
         };
         // --video-item-test / --video-item-bench: VideoFrame on its own.
         #[cfg(feature = "test-harness")]

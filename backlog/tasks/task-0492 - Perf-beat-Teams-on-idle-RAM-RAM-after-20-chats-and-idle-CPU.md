@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-04T03:10:00Z'
+updated_date: '2026-12-04T04:49:00Z'
 labels:
   - perf
 dependencies: []
@@ -62,6 +62,13 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 - Freed: no web page at idle (sign-in view waits for the start; renewal view closed 5 s after each renewal; web profile made on first use); glibc limits (mmap threshold 256 KB, 4 arenas) and an idle/hidden trim (gc + malloc_trim off the GUI thread, releaseResources when hidden); smaller message rows (TASK-0515).
 - Medians of 3 side-by-side 10-min idles (MB, tree): RSS 1069 -> 892, PSS 704 -> 628, private resident 583 -> 553, anonymous 495 -> 446. Teams desktop on testpc1 (same night, idle for hours): working set 210-304, private working set 110-162, private bytes 988-999.
 - Fair comparison: committed private memory, OST 446 MB against Teams' 990 MB (under half), and OST's whole resident set 892 MB is below Teams' private bytes. On the scoreboard's metric (PSS against a trimmed private working set) OST still loses (628 against 110-160 MB): Linux doesn't trim a running app, and what remains is memory OST uses (QML objects and heap, code pages, WebEngine zygotes started by the renewal at every start). AC #1 stays open until the metric compares committed private memory; the coordinator/Randy decides.
+
+## TASK-0492 continued (preload agent, 2026-12-04)
+- Heap "fragmentation" re-measured: it isn't there. glibc's own counters (malloc_stats / malloc_info through gdb, release main cb9a3db5, ost-test1, 900x900, linuxlt) after 3 and 13.6 min idle: arena 0 (the GUI thread's [heap]) 260-268 MB, of which 3-5 MB free (1-2%); all arenas 415 MB with 17 MB free (4%). The earlier "161 MB live of a 255 MB heap" came from heaptrack's count at exit: the run was stopped with SIGTERM, OST closed its window and freed its QML first, so "leaked" was what survived the teardown. A heaptrack run killed with SIGKILL at 60 s counts 319 MB live (peak 322 MB), in line with the arenas.
+- What the heap holds (that SIGKILL run): QML objects, bindings and their captures, compiled QML type data (QmlUnitGenerator regenerates every qmlcachegen unit's type data at load: ~7.5 MB, a Qt behaviour), and 39 MB of decoded pictures (QImageData).
+- Decoded pictures nobody sees: a run with every Image logging decodes of 200x200 px or more found 47 pictures, 20 MB, all in hidden items (empty-state illustrations of views made at start or by the preload, dialogs' artwork, the share tray's 13 background thumbnails of which it shows one). Those Images now load their source only while visible (Item.visible is the effective visibility); Qt's pixmap cache drops an unreferenced picture after 30 s.
+- Rust-side temporary allocations (i18n catalogue rows, regex, bigint) are small; the large short-lived buffers (>= 256 KB) are mapped on their own since #213, so they don't stay in the heap.
+- Silent renewal: QtWebEngine started at every launch only because start() always ran the web view renewal; a SPA refresh token's remaining life (refresh_token_expires_in) is now kept and the web view only renews within an hour of its end (or once a refresh is refused), otherwise the HTTPS refresh-token grant does, as MSAL.js does.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

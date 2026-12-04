@@ -1479,7 +1479,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
             sourceSize: Qt.size(512, 512)
-            source: "../assets/illustrations/channel-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg"
+            source: visible ? "../assets/illustrations/channel-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg" : ""
             Accessible.role: Accessible.Graphic
             Accessible.name: root.welcome.title
         }

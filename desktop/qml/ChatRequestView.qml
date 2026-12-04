@@ -72,7 +72,7 @@ Rectangle {
             // under the header, the title 39 under them.)
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
-                source: root.personal ? (theme.dark ? "../assets/illustrations/tfl-chat-request-d.png" : "../assets/illustrations/tfl-chat-request-l.png")
+                source: visible ? root.personal ? (theme.dark ? "../assets/illustrations/tfl-chat-request-d.png" : "../assets/illustrations/tfl-chat-request-l.png") : ""
                     : "../assets/illustrations/chat-request.svg"
                 sourceSize: root.personal ? Qt.size(192, 192) : Qt.size(200, 200)
                 width: root.personal ? 256 : 200; height: width

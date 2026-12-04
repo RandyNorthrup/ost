@@ -35,6 +35,13 @@ pub struct Config {
     /// web's client). Not a secret; kept when signing out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_flow: Option<String>,
+    /// When a browser sign-in's refresh token ends (Unix seconds): a
+    /// single-page app's lasts 24 hours from sign-in, and redeeming it
+    /// doesn't extend it. Until shortly before then the tokens are renewed
+    /// over HTTPS; then the web view signs in again silently (TASK-0492).
+    /// Not a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token_ends: Option<u64>,
     /// Teams' authz `licenseDetails` (JSON as a string, like region_gtms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license_details: Option<String>,
@@ -70,6 +77,7 @@ impl std::fmt::Debug for Config {
             .field("recorder_token", &self.recorder_token)
             .field("region_gtms", &self.region_gtms.as_ref().map(|_| "…"))
             .field("auth_flow", &self.auth_flow)
+            .field("refresh_token_ends", &self.refresh_token_ends)
             .field(
                 "license_details",
                 &self.license_details.as_ref().map(|_| "…"),
@@ -809,6 +817,7 @@ impl Config {
             region_gtms: self.region_gtms.clone(),
             license_details: self.license_details.clone(),
             auth_flow: self.auth_flow.clone(),
+            refresh_token_ends: self.refresh_token_ends,
             identity: self.identity.clone(),
             allow_token_file: self.allow_token_file,
             ..Self::default()
@@ -921,6 +930,7 @@ impl Config {
         self.tokens_in_keyring = false;
         self.access_token = None;
         self.refresh_token = None;
+        self.refresh_token_ends = None;
         self.skype_token = None;
         self.graph_token = None;
         self.ic3_token = None;

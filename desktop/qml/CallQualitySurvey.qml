@@ -265,7 +265,7 @@ Rectangle {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 130; height: 130
-            source: "../assets/illustrations/cqf-thanks.svg"
+            source: visible ? "../assets/illustrations/cqf-thanks.svg" : ""
             sourceSize.width: 260; sourceSize.height: 260
             smooth: true
         }

@@ -795,7 +795,7 @@ Rectangle {
             id: art
             anchors.horizontalCenter: parent.horizontalCenter; y: 12.3; width: 220; height: 220
             sourceSize: Qt.size(440, 440)
-            source: emptyState.none ? "../assets/illustrations/search-exclamation-l-standard.svg" : "../assets/illustrations/search-keywords-l-standard.svg"
+            source: visible ? emptyState.none ? "../assets/illustrations/search-exclamation-l-standard.svg" : "../assets/illustrations/search-keywords-l-standard.svg" : ""
         }
         Text {
             id: emptyTitle

@@ -36,7 +36,7 @@ Popup {
             clip: true
             Image {
                 width: 598.67; height: 319.33
-                source: "../assets/illustrations/work-location-auto.png"
+                source: visible ? "../assets/illustrations/work-location-auto.png" : ""
                 fillMode: Image.PreserveAspectCrop
                 smooth: true; mipmap: true
             }

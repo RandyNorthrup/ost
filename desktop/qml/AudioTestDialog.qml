@@ -169,7 +169,7 @@ Popup {
             Image {
                 anchors.centerIn: parent
                 width: 140; height: 140; sourceSize: Qt.size(280, 280)
-                source: root.picture(root.page, root.page === "speaker" ? root.speakerUsable : root.page === "mic" ? root.micUsable : root.allGood)
+                source: visible ? root.picture(root.page, root.page === "speaker" ? root.speakerUsable : root.page === "mic" ? root.micUsable : root.allGood) : ""
                 Accessible.role: Accessible.Graphic
                 Accessible.name: root.page === "speaker" ? qsTr("Speaker card image") : root.page === "mic" ? qsTr("Microphone card image") : qsTr("Summary card image")
             }

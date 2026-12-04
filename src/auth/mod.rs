@@ -14,8 +14,8 @@ pub mod tokens;
 
 pub use oauth::{
     PendingSignIn, begin_personal_sign_in, begin_sign_in, brokered_token, brokered_tokens,
-    browser_session, browser_sign_in, finish_browser_sign_in, finish_sign_in, has_credentials,
-    login, logout, personal_session, save_in_session, session, sign_out, status,
+    browser_renewal_due, browser_session, browser_sign_in, finish_browser_sign_in, finish_sign_in,
+    has_credentials, login, logout, personal_session, save_in_session, session, sign_out, status,
 };
 pub use tokens::{StoredToken, TokenStore};
 
@@ -113,6 +113,12 @@ pub const TEAMS_LIVE_FLOW: &str = "teams-live";
 pub const TEAMS_LIVE_DEVICE_FLOW: &str = "teams-live-device";
 
 /// Whether a stored sign-in's flow is a personal account's (either way).
+/// Whether `flow` is a sign-in in OST's web view (work or personal), whose
+/// refresh token lasts 24 hours and is renewed there.
+pub fn is_browser_flow(flow: Option<&str>) -> bool {
+    matches!(flow, Some(TEAMS_WEB_FLOW | TEAMS_LIVE_FLOW))
+}
+
 pub fn is_personal_flow(flow: Option<&str>) -> bool {
     matches!(flow, Some(TEAMS_LIVE_FLOW | TEAMS_LIVE_DEVICE_FLOW))
 }

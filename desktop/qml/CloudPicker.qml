@@ -933,8 +933,11 @@ Popup {
                 Repeater {
                     // Photos counts them for the whole Timeline (ResizeObserver on
                     // the section): ceil(height / 68), those past the channel
-                    // cut off.
-                    model: Math.ceil(scrub.height / 68)
+                    // cut off. (Never negative: while the picker is made its
+                    // height is briefly below the channel's margins, and a
+                    // Repeater given a negative count warns "Model size of
+                    // -2"; TASK-0518.)
+                    model: Math.max(0, Math.ceil(scrub.height / 68))
                     Rectangle {
                         required property int index
                         visible: y + height <= channel.height
