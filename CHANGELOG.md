@@ -49,6 +49,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
     P-384 DTLS certificates and P-384 ECDHE. Teams desktop and Teams'
     media servers accept all three. AES-128-CM remains the fallback.
   - Calls log their DTLS-SRTP parameters.
+- OneDrive and SharePoint: **Open in app** handed a file of any type to the
+  desktop's app for it, so a shared `.desktop` entry, script or web page
+  could reach `xdg-open` from one click. It now opens only documents and
+  viewers' kinds (Office files, PDF, pictures, text, sound and video), as a
+  meeting attachment's Preview does; anything else can be downloaded
+  (TASK-0528). docs/security/input-validation.md lists every input OST
+  takes from outside and what validates it.
 - Meetings: a participant could hide from OST's People pane and stage by
   marking their own endpoint hidden. Only bots can be hidden now, as in
   Teams (TASK-0501).

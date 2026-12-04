@@ -104,17 +104,20 @@ pub const OFFICE_EXTENSIONS: &[&str] = &[
 ];
 
 /// What else a downloaded file may be opened with locally for a Preview:
-/// viewers' kinds (PDF, pictures, plain text), never anything the desktop
-/// could run or render as a page (programs, scripts, `.desktop` entries,
-/// HTML, SVG).
+/// viewers' kinds (PDF, pictures, plain text, sound and video), never
+/// anything the desktop could run or render as a page (programs, scripts,
+/// `.desktop` entries, HTML, SVG).
 const VIEWER_EXTENSIONS: &[&str] = &[
     "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "txt", "csv", "rtf", "odt", "ods", "odp",
+    "mp4", "m4a", "mp3", "wav", "webm", "mov",
 ];
 
-/// Whether a file named `name` that OST fetched (a meeting's attachment)
-/// may be handed to the desktop's app for it on Preview: the chat files'
-/// rule (Office files) plus viewers' kinds. Anything else is only
-/// downloaded.
+/// Whether a file named `name` that someone else put in Teams and OST
+/// fetched (a meeting's attachment on Preview, a OneDrive or SharePoint
+/// file's Open in app) may be handed to the desktop's app for it: the chat
+/// files' rule (Office files) plus viewers' kinds, an allowlist. Anything
+/// else is only downloaded, so a shared `.desktop` entry, script or page
+/// never reaches `xdg-open` from a click in OST.
 pub fn previewable_locally(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else {
         return false;
@@ -356,6 +359,7 @@ mod tests {
             "notes.pdf",
             "map.png",
             "a.b.txt",
+            "Recording.MP4",
         ] {
             assert!(previewable_locally(ok), "{ok}");
         }
@@ -369,6 +373,9 @@ mod tests {
             "tool.AppImage",
             "x.jar",
             "archive.zip",
+            "start.py",
+            "x.desktop.",
+            "pdf",
             "noextension",
             ".pdf",
             "",
