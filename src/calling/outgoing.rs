@@ -889,6 +889,20 @@ impl OutgoingCall {
         self.leg_move.finish(sending) && self.media_descriptions.is_some()
     }
 
+    /// A 1:1 call moved to Teams' mixer by a hold: the mixer's
+    /// updateMediaDescriptions link ([`processor_media_descriptions`]);
+    /// from then on our camera and screen are described to it, as in a
+    /// meeting (TASK-0504). Whether that just began (a meeting's own link
+    /// stays; a moved leg's comes through [`Self::retarget`]).
+    pub fn adopt_media_descriptions(&mut self, link: String) -> bool {
+        if self.media_descriptions.is_some() {
+            return false;
+        }
+        tracing::info!("call moved to a media processor: our media is described from now on");
+        self.media_descriptions = Some((link, std::sync::atomic::AtomicU64::new(0)));
+        true
+    }
+
     /// Admitted from the lobby: take the conversation's links from the
     /// update that admitted us (the lobby's join response has only a few).
     pub fn admit_from_lobby(&mut self, update: &serde_json::Value) {
@@ -4118,6 +4132,24 @@ pub fn leg_retarget(json: &str) -> Option<LegLinks> {
     })
 }
 
+/// A media processor's acknowledgement of our media
+/// (`call/mediaAcknowledgement/`) naming its updateMediaDescriptions link:
+/// Teams' mixer took a 1:1 call over (a hold). Its `callLeg` is null
+/// there, so [`leg_retarget`] doesn't take it.
+pub fn processor_media_descriptions(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    if !v
+        .get("callAgentPath")?
+        .as_str()?
+        .starts_with("call/mediaAcknowledgement")
+    {
+        return None;
+    }
+    v.pointer("/body/links/updateMediaDescriptions")?
+        .as_str()
+        .map(str::to_string)
+}
+
 /// A conversation update admitting us from a meeting's lobby (the call
 /// modality appears in `activeModalities`): its body, whose links replace
 /// the lobby's few.
@@ -5885,6 +5917,20 @@ mod tests {
         assert_eq!(b["from"]["id"], "8:orgid:me");
         assert_eq!(b["endpointState"]["state"]["isMuted"], true);
         assert_eq!(b["endpointState"]["endpointStateSequenceNumber"], 3);
+    }
+
+    #[test]
+    fn the_mixers_acknowledgement_names_its_media_descriptions_link() {
+        // Live (2026-12-03, Teams 26334): after a hold moved the call to
+        // the mixer; its callLeg is null.
+        let ack = r#"{"body":{"mediaAcknowledgement":{"reason":"noError","code":0,"subCode":0,"phrase":"Success"},"links":{"callLeg":null,"controlVideoStreaming":"https://cc/v1/mcProxy/b9/27/k27/1/controlVideoStreaming","applyChannelParameters":"https://cc/v1/mcProxy/b9/27/k27/1/applyChannelParameters","updateMediaDescriptions":"https://cc/v1/mcProxy/b9/27/k27/1/updateMediaDescriptions"},"debugContent":{}},"callAgentPath":"call/mediaAcknowledgement/"}"#;
+        assert_eq!(
+            processor_media_descriptions(ack).as_deref(),
+            Some("https://cc/v1/mcProxy/b9/27/k27/1/updateMediaDescriptions")
+        );
+        assert!(leg_retarget(ack).is_none(), "no call leg to move to");
+        let plain = r#"{"body":{"mediaAcknowledgement":{"code":0},"links":{"callLeg":null},"debugContent":{}},"callAgentPath":"call/mediaAcknowledgement/"}"#;
+        assert!(processor_media_descriptions(plain).is_none());
     }
 
     #[test]
