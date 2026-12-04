@@ -74,6 +74,14 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 2
+    # The loader runs against Loop's container runtime, which Microsoft's
+    # CDN delivers for Teams' own loader (2.118.1, docs/spec/loop-host.md),
+    # and the two pass objects between windows. A new major line of Fluid
+    # (3.x) leaves the layer pairing Teams ships, so it waits until Teams
+    # moves.
+    ignore:
+      - dependency-name: "@fluidframework/*"
+        update-types: ["version-update:semver-major"]
     groups:
       fluid-loader:
         patterns: ["*"]
