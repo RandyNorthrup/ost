@@ -176,7 +176,13 @@ fn a_still_hand_is_signing_only_while_its_shape_changes() {
     // in the window are judged.
     let mut d = detector();
     let decisions: Vec<bool> = (0..6)
-        .map(|t| push(&mut d, if t % 2 == 0 { &left } else { &top }, t * 100))
+        .map(|t| {
+            push(
+                &mut d,
+                if t.is_multiple_of(2) { &left } else { &top },
+                t * 100,
+            )
+        })
         .collect();
     assert_eq!(decisions, [false, false, false, true, true, true]);
     // A pause: the last pictures are stale and the window empties.
@@ -218,7 +224,7 @@ fn the_clock_going_back_starts_over() {
     let a = frame(PERSON, UP, HandPicture::LeftBright);
     let b = frame(PERSON, UP_ELSEWHERE, HandPicture::LeftBright);
     for t in 0..4 {
-        push(&mut d, if t % 2 == 0 { &a } else { &b }, t * 100);
+        push(&mut d, if t.is_multiple_of(2) { &a } else { &b }, t * 100);
     }
     assert!(d.signing && d.history.len() == 4);
     // Back by more than an evaluation: what was seen is forgotten and this
@@ -234,7 +240,7 @@ fn frames_too_short_or_too_small_are_not_signing() {
     let a = frame(PERSON, UP, HandPicture::LeftBright);
     let b = frame(PERSON, UP_ELSEWHERE, HandPicture::LeftBright);
     for t in 0..3 {
-        push(&mut d, if t % 2 == 0 { &a } else { &b }, t * 100);
+        push(&mut d, if t.is_multiple_of(2) { &a } else { &b }, t * 100);
     }
     assert!(d.signing);
     assert!(!push(&mut d, &a[..1000], 233));
