@@ -85,6 +85,12 @@ pub(super) struct Ui {
     /// The held meeting's lock and attendee restrictions, as they stand
     /// when it comes back.
     capability: Option<teams_cli::calling::meeting_options::MeetingCapability>,
+    /// Its end-to-end encryption and verification numbers.
+    e2ee: bool,
+    e2ee_numbers: String,
+    /// Its content-sharing events (a presenter taking over, a session
+    /// starting or ending) while it was held, replayed on the way back.
+    content_events: Vec<String>,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -362,6 +368,12 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return true;
     }
     let mut kept = false;
+    // Its content sharing (PowerPoint Live, Whiteboard...): kept for the
+    // way back, where it's handled as it would have been.
+    if json.contains("conversation/addModality") || json.contains("conversation/contentSharing") {
+        held.ui.content_events.push(json.to_string());
+        kept = true;
+    }
     // Its lock and attendee restrictions (a conversation update).
     if let Some(c) = held.outgoing.as_mut()
         && c.apply_capability(&v)
@@ -454,6 +466,11 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
         .map(|c| c.recording_consent())
         .unwrap_or_default();
     ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
+    (ui.e2ee, ui.e2ee_numbers) = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+        (Some(c), _) => (c.is_e2ee(), c.e2ee_numbers().join(" ")),
+        (None, Some(c)) => (c.is_e2ee(), c.e2ee_numbers().join(" ")),
+        _ => (false, String::new()),
+    };
     ui.processing = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
         (Some(c), _) => c.processing(),
         (None, Some(c)) => c.processing(),
@@ -493,6 +510,9 @@ impl qobject::Backend {
             muted_by_meeting: r.call_muted_by_meeting,
             invite_url: r.call_invite_url.clone(),
             capability: None,
+            e2ee: false,
+            e2ee_numbers: String::new(),
+            content_events: Vec::new(),
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -543,6 +563,9 @@ impl qobject::Backend {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
                 c.stop_share();
+                // A camera or share change still waiting for its answer is
+                // let go (the answer goes nowhere while it's held).
+                c.cancel_reoffer();
             }
             if let Some(c) = slot.outgoing.as_mut() {
                 c.set_held(true);
@@ -550,6 +573,9 @@ impl qobject::Backend {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
                 c.stop_share();
+                // A camera or share change still waiting for its answer is
+                // let go (the answer goes nowhere while it's held).
+                c.cancel_reoffer();
                 // A meeting lets go of its videos and presentation (asked
                 // again from its roster on the way back). A 1:1 call on the
                 // mixer keeps its subscriptions (its roster isn't kept to
@@ -662,7 +688,7 @@ impl qobject::Backend {
     }
 
     /// The window shows the held call again, on hold.
-    fn restore_held_call(mut self: Pin<&mut Self>, ui: Ui) {
+    fn restore_held_call(mut self: Pin<&mut Self>, mut ui: Ui) {
         // What was the second call's goes with it.
         teams_cli::calling::meeting_media::clear_control_role();
         self.as_mut().rust_mut().presenting_viewing = None;
@@ -675,12 +701,23 @@ impl qobject::Backend {
             self.as_mut().rust_mut().content = content;
             self.as_mut().show_content();
         }
+        // What happened to it meanwhile, in order.
+        if !ui.content_events.is_empty() {
+            let events = std::mem::take(&mut ui.content_events);
+            let qt = self.qt_thread();
+            runtime().spawn(async move {
+                for e in events {
+                    super::content_share::content_event(&e, &qt).await;
+                }
+            });
+        }
         // Captions and real-time text were the second call's (its words,
         // and a composer that would go to the held call).
         self.as_mut().reset_captions();
         self.as_mut().set_call_held_by_peer(false);
-        self.as_mut().set_call_e2ee(false);
-        self.as_mut().set_call_e2ee_numbers(QString::default());
+        self.as_mut().set_call_e2ee(ui.e2ee);
+        self.as_mut()
+            .set_call_e2ee_numbers(QString::from(ui.e2ee_numbers.as_str()));
         self.as_mut().set_call_camera_on(false);
         self.as_mut().set_call_sharing(false);
         self.as_mut().set_call_peer(ui.peer);
