@@ -161,6 +161,24 @@ pub async fn negotiate_at(
     Ok((session, epid))
 }
 
+/// The client the socket.io session request goes through: https only and,
+/// as Squads does, following no redirect.
+fn no_redirect_client() -> Result<reqwest::Client> {
+    let builder = || {
+        reqwest::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
+            .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
+    };
+    // A test's requests go to its local server ([`crate::test_support`]).
+    #[cfg(test)]
+    if let Some(c) = crate::auth::token_hosts::test_route::client(builder()) {
+        return Ok(c);
+    }
+    builder().build().context("Failed to build HTTP client")
+}
+
 /// Get a socket.io session ID by sending an authenticated GET request.
 pub async fn get_session_id(
     session: &SessionResponse,
@@ -176,16 +194,7 @@ pub async fn get_session_id(
     tracing::info!("Getting socket.io session ID...");
     tracing::debug!("Session URL: {}", url);
 
-    // Squads uses a no-redirect client for this request
-    let no_redirect = reqwest::Client::builder()
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
-        .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
-        .build()
-        .context("Failed to build HTTP client")?;
-
-    let resp = no_redirect
+    let resp = no_redirect_client()?
         .get(&url)
         .header("X-Skypetoken", skype_token)
         .send()
@@ -212,3 +221,7 @@ pub async fn get_session_id(
     tracing::info!("Got a socket.io session ID");
     Ok(session_id)
 }
+
+#[cfg(test)]
+#[path = "session_net_tests.rs"]
+mod net_tests;

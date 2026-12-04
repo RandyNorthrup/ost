@@ -71,32 +71,47 @@ pub fn calling_registration_id() -> &'static str {
     ID.get_or_init(|| {
         // A second client of the same profile on one machine (the emulated
         // phone) names its own.
-        if let Some(id) = std::env::var("OST_CALLING_ENDPOINT_ID")
-            .ok()
-            .filter(|s| uuid::Uuid::parse_str(s).is_ok())
-        {
-            return id;
-        }
-        let path = crate::config::Config::config_dir()
-            .ok()
-            .map(|d| d.join("calling-endpoint-id"));
-        if let Some(id) = path
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| uuid::Uuid::parse_str(s).is_ok())
-        {
-            return id;
-        }
-        let id = uuid::Uuid::new_v4().to_string();
-        if let Some(p) = path {
-            if let Some(dir) = p.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = crate::private_fs::write_private(&p, id.as_bytes());
-        }
-        id
+        calling_id_from(
+            std::env::var("OST_CALLING_ENDPOINT_ID").ok(),
+            calling_id_path(),
+        )
     })
+}
+
+/// Where the calling registration id is kept: the profile's
+/// `calling-endpoint-id`.
+fn calling_id_path() -> Option<std::path::PathBuf> {
+    // Tests never read or write the user's profile.
+    if cfg!(test) {
+        return None;
+    }
+    crate::config::Config::config_dir()
+        .ok()
+        .map(|d| d.join("calling-endpoint-id"))
+}
+
+/// [`calling_registration_id`]: the one `env` names, else the one kept at
+/// `path`, else a new one, kept there.
+fn calling_id_from(env: Option<String>, path: Option<std::path::PathBuf>) -> String {
+    if let Some(id) = env.filter(|s| uuid::Uuid::parse_str(s).is_ok()) {
+        return id;
+    }
+    if let Some(id) = path
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+    {
+        return id;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    if let Some(p) = path {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = crate::private_fs::write_private(&p, id.as_bytes());
+    }
+    id
 }
 
 /// Like [`register_with_endpoint`]; with `better_together` the calling
@@ -636,3 +651,7 @@ pub(crate) mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "registrar_net_tests.rs"]
+mod net_tests;

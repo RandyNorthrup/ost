@@ -1794,6 +1794,7 @@ mod data_frame_tests {
     /// session's.
     #[test]
     fn endpoints_are_withdrawn_with_their_session() {
+        let _endpoints = super::net_tests::ENDPOINTS.blocking_lock();
         let ep = |n: &str| Some((format!("https://t.example/v4/f/{n}/"), format!("epid-{n}")));
         let current = || super::current_endpoint();
         let bt = || {
@@ -1849,3 +1850,7 @@ mod rotation_tests {
         assert!(!rotation_waits_for(CallState::NotInCall));
     }
 }
+
+#[cfg(test)]
+#[path = "mod_net_tests.rs"]
+mod net_tests;
