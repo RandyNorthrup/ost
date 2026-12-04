@@ -33,7 +33,7 @@ Popup {
     signal updated(var channels)
     onAboutToShow: { initial = selected.slice(); search.text = ""; open_ = {}; if (teams.length) open_[teams[0].id] = true; open_ = Object.assign({}, open_) }
     readonly property var teams: (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).filter(t => !t.archived)
-    property var open_: ({})
+    property var open_: Object.create(null)
     readonly property bool changed: JSON.stringify(selected.slice().sort()) !== JSON.stringify(initial.slice().sort())
     function standard(c) { return !c.channel_type && !c.archived }
     function channelName(c) { return c.general ? qsTr("General") : c.name }

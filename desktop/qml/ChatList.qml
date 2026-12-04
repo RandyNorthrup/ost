@@ -160,7 +160,7 @@ Rectangle {
     }
     readonly property bool teamsReorderable: !filtered && root.teams.length > 1
     /// Draggable rows by "group|key" (group: a section id, or "teams").
-    property var dragRows: ({})
+    property var dragRows: Object.create(null)
     function registerDrag(group, key, item) { if (group && key) dragRows[group + "|" + key] = item }
     function unregisterDrag(group, key, item) { if (dragRows[group + "|" + key] === item) delete dragRows[group + "|" + key] }
     function groupOrder(group) {
@@ -1100,9 +1100,9 @@ Rectangle {
                     readonly property var folder: modelData.folder
                     // Each row's data and its JSON (to tell what changed),
                     // and its item, by row key; changed in place.
-                    property var rowData: ({})
-                    property var rowJson: ({})
-                    property var rowItems: ({})
+                    property var rowData: Object.create(null)
+                    property var rowJson: Object.create(null)
+                    property var rowItems: Object.create(null)
                     ListModel { id: rowModel }
                     function syncRows() {
                         // (From modelData: folder may not have caught up yet.)
@@ -1534,7 +1534,7 @@ Rectangle {
     SectionDialog { id: sectionDialog; existing: root.folders.map(f => f.title) }
 
     // Test hooks: a chat row's menu, by chat id.
-    property var rowsForTest: ({})
+    property var rowsForTest: Object.create(null)
     function openRowMenuForTest(id) { const r = rowsForTest[id]; if (r) r.openMenu(r.width - 50, 30) }
     function closeRowMenuForTest() { for (const k in rowsForTest) if (rowsForTest[k] && rowsForTest[k].menuOpen) rowsForTest[k].closeMenu() }
     function sectionDialogForTest() { return sectionDialog }

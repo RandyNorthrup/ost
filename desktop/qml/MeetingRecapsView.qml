@@ -551,7 +551,7 @@ Rectangle {
         generateRows(rows, genDialog.style)
     }
     // (The harness: Home's rows by subject, a row drawn as hovered.)
-    property var homeRows: ({})
+    property var homeRows: Object.create(null)
     property string hotForTest: ""
     function findNamed(item, name) {
         if (!item) return null

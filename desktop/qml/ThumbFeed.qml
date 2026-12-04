@@ -18,7 +18,7 @@ QtObject {
     readonly property string tag: "thf" + Math.floor(Math.random() * 1e9) + ":"
     readonly property var store: Thumbs.create()
     /// The requests out: their number → the item id.
-    readonly property var pending: ({})
+    readonly property var pending: Object.create(null)
     property int seq: 0
     /// For --drive-perf-test: pictures asked for, and the GUI time their
     /// answers took.

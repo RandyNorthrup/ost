@@ -4354,7 +4354,7 @@ Window {
         id: firstMessages
         interval: 200; repeat: true
         triggeredOnStart: true
-        property var queues: ({})
+        property var queues: Object.create(null)
         onTriggered: {
             const id = conversation.chatId
             const q = (queues[id] || []).slice()

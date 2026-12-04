@@ -80,7 +80,7 @@ Rectangle {
     readonly property string display: cancelled ? clock(total) : clock(remaining)
 
     // Screen-reader thresholds while it runs (10, 5, 1 min, 10 s left).
-    property var spokenMarks: ({})
+    property var spokenMarks: Object.create(null)
     onRemainingChanged: {
         if (timerState !== "InProgress") return
         if (remaining > 610000) { spokenMarks = ({}); return }
