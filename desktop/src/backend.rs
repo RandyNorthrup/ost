@@ -15431,8 +15431,12 @@ impl qobject::Backend {
                 // A silent renewal that needs the user (no Microsoft session):
                 // back to the sign-in screen, as Teams on the web. A
                 // personal account keeps its refresh token until that ends
-                // (refresh then opens the sign-in page).
-                if silent && teams_cli::auth::personal_session() {
+                // (refresh then opens the sign-in page), unless it was
+                // already refused (the renewal answered that refusal).
+                if silent
+                    && teams_cli::auth::personal_session()
+                    && teams_cli::auth::has_credentials()
+                {
                     self.as_mut().refresh();
                 } else if silent {
                     self.as_mut().set_has_credentials(false);
@@ -15484,7 +15488,10 @@ impl qobject::Backend {
                     }
                     Err(e) => {
                         tracing::warn!("browser sign-in failed: {}", short_error(&e));
-                        if silent && teams_cli::auth::personal_session() {
+                        if silent
+                            && teams_cli::auth::personal_session()
+                            && teams_cli::auth::has_credentials()
+                        {
                             this.as_mut().refresh();
                         } else if silent {
                             this.as_mut().set_has_credentials(false);
