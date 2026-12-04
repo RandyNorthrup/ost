@@ -428,9 +428,16 @@ impl MeetingVideo {
         lock(&self.state).source_id
     }
 
-    /// The call is held (or not): see [`State::held`].
+    /// The call is held (or not): see [`State::held`]. Holding also ends
+    /// give / take control there: whoever controls our screen loses it
+    /// (Take back), and their input is dropped while the call is held.
     pub fn set_held(&self, held: bool) {
         lock(&self.state).held = held;
+        if held {
+            let _ = self
+                .commands
+                .send(Command::Control(ControlCommand::Terminate));
+        }
     }
 
     /// Receive this presenter's screen (their applicationsharing-video
@@ -767,7 +774,11 @@ async fn run(
                                 } else if key && (keys_received <= 40 || keys_received.is_multiple_of(50)) {
                                     tracing::info!(source, keys_received, inputs_received, taken = control.takes_input_from(source), "control key received");
                                 }
-                                if control.takes_input_from(source) {
+                                // (A held call's controller controls nothing.)
+                                let held = lock(&state).held;
+                                if held && control.takes_input_from(source) {
+                                    tracing::debug!(source, "control input of a held call dropped");
+                                } else if control.takes_input_from(source) {
                                     crate::event_hub::publish(
                                         crate::event_hub::EventKind::Call,
                                         serde_json::json!({
