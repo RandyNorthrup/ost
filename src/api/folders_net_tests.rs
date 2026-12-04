@@ -125,9 +125,12 @@ async fn a_personal_accounts_sections_come_from_teams_free_with_its_skype_token(
     let url = "https://teams.live.com/api/csa/api/v1/teams/users/me/conversationFolders";
     server.json("GET", url, 200, the_reply());
     assert_eq!(folders(&client).await.unwrap().folders.len(), 3);
-    remove_item(&client, 42, "19:a@thread.v2", "f-fav")
-        .await
-        .unwrap_err();
+    // (Not answered yet: an error.)
+    assert!(
+        remove_item(&client, 42, "19:a@thread.v2", "f-fav")
+            .await
+            .is_err()
+    );
     server.json("POST", url, 200, json!({}));
     remove_item(&client, 42, "19:a@thread.v2", "f-fav")
         .await
