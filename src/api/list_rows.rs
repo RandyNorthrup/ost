@@ -1246,3 +1246,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "list_rows_net_tests.rs"]
+mod net_tests;
