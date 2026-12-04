@@ -934,8 +934,8 @@ fn my_site_from(web_url: &str) -> Option<(String, String)> {
 }
 
 async fn tenant_site_domain(client: &TeamsClient) -> String {
-    static HOST: Mutex<Option<String>> = Mutex::new(None);
-    if let Some(h) = HOST.lock().ok().and_then(|h| h.clone()) {
+    static HOST: super::app_details::SessionCache<String> = super::app_details::SessionCache::new();
+    if let Some(h) = HOST.get() {
         return h;
     }
     let h = async {
@@ -952,10 +952,8 @@ async fn tenant_site_domain(client: &TeamsClient) -> String {
     }
     .await
     .unwrap_or_default();
-    if !h.is_empty()
-        && let Ok(mut c) = HOST.lock()
-    {
-        *c = Some(h.clone());
+    if !h.is_empty() {
+        HOST.set(h.clone());
     }
     h
 }
@@ -1924,3 +1922,7 @@ mod tests {
         assert!(sso_resource(&f, o, &s, None, Some(&over)).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "app_host_net_tests.rs"]
+mod net_tests;

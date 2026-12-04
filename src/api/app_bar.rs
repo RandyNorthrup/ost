@@ -534,3 +534,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "app_bar_net_tests.rs"]
+mod net_tests;
