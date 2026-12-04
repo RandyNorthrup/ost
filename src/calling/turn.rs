@@ -1228,3 +1228,7 @@ mod tests {
         assert_eq!(fp_val, computed_crc ^ FINGERPRINT_XOR);
     }
 }
+
+#[cfg(test)]
+#[path = "turn_tests.rs"]
+mod relay_tests;

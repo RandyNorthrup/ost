@@ -251,3 +251,7 @@ fn strip_start_code(data: &[u8]) -> &[u8] {
         data
     }
 }
+
+#[cfg(test)]
+#[path = "codec_tests.rs"]
+mod h264_tests;

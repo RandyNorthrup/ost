@@ -808,3 +808,7 @@ a=rtpmap:8 PCMA/8000\r\n";
         assert_ne!(parsed.crypto_lines[0], video.crypto_lines[0]);
     }
 }
+
+#[cfg(test)]
+#[path = "sdp_tests.rs"]
+mod sdes_tests;

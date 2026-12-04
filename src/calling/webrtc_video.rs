@@ -1882,3 +1882,7 @@ mod tests {
         assert_eq!(pli(1, 2), vec![0x81, 206, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2]);
     }
 }
+
+#[cfg(test)]
+#[path = "webrtc_video_tests.rs"]
+mod sender_tests;
