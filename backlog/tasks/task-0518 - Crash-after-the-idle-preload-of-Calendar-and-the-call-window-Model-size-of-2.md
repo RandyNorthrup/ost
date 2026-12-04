@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-04T03:09:00Z'
-updated_date: '2026-12-04T07:07:00Z'
+updated_date: '2026-12-04T17:03:00Z'
 labels:
   - crash
   - perf
@@ -52,4 +52,8 @@ During a find-harness run on linuxlt (TASK-0515's checks), OST crashed right aft
 
 - The reported crash itself ("MeetingForm errors", then "Model size of -2", then SIGSEGV) reproduces with --calendar-test: main cb9a3db5 crashed in 2 of 4 runs (test2, release, linuxlt), the branch before the next fix in 1 of 5. Each crashing run logs 300-400 "QML <Type>: Cannot find member data" lines from MeetingForm.qml (FluentIcon, FluentSurface, MenuPopup, OutlookToolButton inside its inline components) and two TypeErrors, then dies in QQmlConnections::connectSignalsToMethods <- QQmlObjectCreator::finalize <- QQmlIncubatorPrivate::incubate (an incubation slice). The calendar test asks for Calendar (needCalendar(), LazyView.get()) 4 s after sign-in, about 1 s into the background preload; get() then set the Loader to synchronous, and Qt forces the asynchronous incubation to finish (QQuickLoader::setAsynchronous -> QQmlIncubator::forceCompletion). The objects it finishes lack their parents' default property ("data"), and the next incubation slice crashes. The find harness of TASK-0515 reached the same path; a user does with a meeting link, Alt+N or a call during the first seconds. With the QML loaded from disk (no qmlcachegen) 3 runs of main didn't crash.
 - Fix: LazyView.get() during a background preload drops it (active = false clears the incubator) and makes the view synchronously. --preload-get=<ms> (loop harness) asks for the views mid-preload every round.
+
+- Dropping the preload in get() wasn't enough: with --preload-get asking during the start's own preload, the new get() crashed once in 9 launches (a jump to a bad address, no stack), and the old forced completion didn't crash in 9. Later rounds (types already compiled) never crashed either way (66 gets). The asynchronous incubation of these trees is what breaks, whatever interrupts it.
+- Final fix: the preload makes each view in one go (asynchronous = false), one at a time: the call window 3 s after the chat list, the pre-join and Calendar 400 ms apart, each only once the pointer has rested over the window for 1.5 s (a HoverHandler on the window's content), so the pause doesn't land on a click or a scroll. get() is as before. Measured (release, linuxlt, --preload-log, 3 starts): call window 306-755 ms, pre-join 48-142 ms, Calendar 265-738 ms (the high ones at load 6-9). TASK-0505's qmlprofiler had CallWindow 112 ms and CalendarView 209 ms of QML creation.
+- The --preload-get/--preload-force/--preload-quit harness options went with the asynchronous preload; --preload-loop remains (each round logs how long each view took).
 <!-- SECTION:NOTES:END -->
