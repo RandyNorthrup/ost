@@ -969,3 +969,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "live_stream_net_tests.rs"]
+mod net_tests;

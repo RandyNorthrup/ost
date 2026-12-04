@@ -124,6 +124,10 @@ impl LiveRoster {
             caller_oid: me.object_id,
             tenant_id: config.tenant_id().unwrap_or_default(),
         };
+        // (Tests: the test server's client, which the shared clients are.)
+        #[cfg(test)]
+        let http = crate::auth::token_hosts::http_client();
+        #[cfg(not(test))]
         let http = reqwest::Client::new();
         let body =
             signaling::subscribe_conversation(&http, conversation_url, &params.params()).await?;
@@ -207,3 +211,7 @@ fn leave_link(response: &str) -> Option<String> {
         .filter(|u| super::incoming::is_service_link(u))
         .map(str::to_string)
 }
+
+#[cfg(test)]
+#[path = "live_roster_tests.rs"]
+mod tests;

@@ -966,3 +966,7 @@ mod tests {
         assert!(live_inking(&json!({"callAgentPath": "conversation/update/"})).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "content_sharing_more_tests.rs"]
+mod more_tests;

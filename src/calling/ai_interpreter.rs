@@ -438,3 +438,7 @@ mod tests {
         assert!(retriable(404, 6011) && !retriable(400, 1));
     }
 }
+
+#[cfg(test)]
+#[path = "ai_interpreter_more_tests.rs"]
+mod more_tests;
