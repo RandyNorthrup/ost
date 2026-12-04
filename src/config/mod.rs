@@ -1486,6 +1486,7 @@ mod sign_out_tests {
             recorder_token: Some(StoredToken::new("recorder".into(), Some(3600))),
             region_gtms: Some("{}".into()),
             auth_flow: Some(crate::auth::TEAMS_WEB_FLOW.into()),
+            refresh_token_ends: Some(1_800_000_000),
             license_details: Some("{}".into()),
             tokens_in_keyring: true,
             allow_token_file: false,
@@ -1505,6 +1506,7 @@ mod sign_out_tests {
         assert!(c.tenant_id.is_none() && c.region_gtms.is_none() && c.license_details.is_none());
         assert!(c.identity().is_none());
         assert!(!c.tokens_in_keyring);
+        assert!(c.refresh_token_ends.is_none());
 
         // config.toml as save() writes it: the sign-in method stays, so the
         // next sign-in refreshes with the same client.
