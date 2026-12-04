@@ -461,3 +461,7 @@ mod tests {
         assert_eq!(outcome(&Value::Null), Outcome::Sent);
     }
 }
+
+#[cfg(test)]
+#[path = "bot_invoke_net_tests.rs"]
+mod net_tests;

@@ -69,3 +69,7 @@ mod tests {
         assert!(completed_actions(&json!({})).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "engagement_net_tests.rs"]
+mod net_tests;

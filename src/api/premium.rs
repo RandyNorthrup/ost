@@ -748,3 +748,7 @@ mod tests {
         assert_eq!(entity_state(&e), Some(1));
     }
 }
+
+#[cfg(test)]
+#[path = "premium_net_tests.rs"]
+mod net_tests;

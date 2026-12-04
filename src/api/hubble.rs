@@ -328,3 +328,7 @@ mod tests {
         assert!(is_hubble_url(&items[2].thumb) && !is_hubble_url("https://evil/x"));
     }
 }
+
+#[cfg(test)]
+#[path = "hubble_net_tests.rs"]
+mod net_tests;

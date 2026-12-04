@@ -199,6 +199,48 @@ mod tests {
     }
 
     #[test]
+    fn plain_rows_defaults_and_switches() {
+        // Teams' defaults: four hidden apps, Calendar and two OnlyFeed apps.
+        let d = default_customizations();
+        let hidden = d
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["hideAppSettings"] == true)
+            .count();
+        assert_eq!(hidden, 4);
+        assert!(app_ids(&json!([]), &json!({ CALENDAR_APP: {} }), &d).is_empty());
+        // Feed items that aren't Graph activities, or carry no app, add nothing.
+        let feed = json!([
+            { "properties": { "activity": { "activityType": "mention" } } },
+            { "properties": { "activity": "not json" } },
+            { "properties": { "activity": { "activityType": "msGraph" } } },
+        ]);
+        let ids = app_ids(&feed, &json!({ "APP-B": {}, "app-b": {} }), &json!(null));
+        assert_eq!(ids, vec!["app-b"]);
+        // An app without aggregation: one row per activity type, banners on.
+        let def = json!({ "id": "APP-B", "activities": { "activityItems": [
+            { "type": "taskAssigned", "description": "When a task is assigned to me" },
+            { "type": "noDescription" }, { "description": "no type" } ] } });
+        let (rows, toast) = app_rows(&def, &d);
+        assert!(toast);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["label"], "When a task is assigned to me");
+        assert_eq!(rows[1]["label"], "noDescription");
+        assert_eq!(rows[1]["subTypes"], json!(["noDescription"]));
+        // Levels: banner and feed by default, off, feed only.
+        assert_eq!(level(&json!({}), &["taskAssigned"], true), 0);
+        let off = level_patch("APP-B", &["taskAssigned"], 2);
+        assert_eq!(level(&off["APP-B"], &["taskAssigned"], true), 2);
+        let feed_only = level_patch("APP-B", &["taskAssigned"], 1);
+        assert_eq!(level(&feed_only["APP-B"], &["taskAssigned"], true), 1);
+        let on = switch_patch("APP-B", &[vec!["a"], vec!["b"]], true);
+        assert_eq!(on["APP-B"]["appNotificationEnabled"], true);
+        assert_eq!(on["APP-B"]["activityGenerationSettings"]["b"], true);
+        assert_eq!(on["APP-B"]["toastSettings"]["a"], false);
+    }
+
+    #[test]
     fn aggregated_rows_and_levels() {
         let def = json!({ "id": "981bbfd0-5eb8-4393-8158-bfff69d2d6b5", "activities": { "activityItems": [
             { "type": "recapIsReadyForFollowedMeetings", "description": "When meeting recap is ready for meetings I follow" },

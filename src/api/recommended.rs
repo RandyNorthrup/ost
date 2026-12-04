@@ -315,3 +315,7 @@ mod tests {
         assert_eq!(tiles(5000.0), 8);
     }
 }
+
+#[cfg(test)]
+#[path = "recommended_net_tests.rs"]
+mod net_tests;

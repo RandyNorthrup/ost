@@ -121,3 +121,7 @@ mod tests {
         assert!(safe_icon("").is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "store_net_tests.rs"]
+mod net_tests;
