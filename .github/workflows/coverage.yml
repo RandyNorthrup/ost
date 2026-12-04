@@ -2,8 +2,9 @@
 # the target is 80%): the engine (teams-cli), the desktop backend
 # (ost-desktop) and the video effects (ost-vfx), with the same features CI
 # tests, measured by cargo-llvm-cov. The totals go in the run's summary and
-# the full report in an lcov.info artifact. It reports; it doesn't fail on a
-# number. Runs on every push to main, every week, by hand, and on a pull
+# the full report in an lcov.info artifact. It fails when line coverage is
+# below COVERAGE_FLOOR (docs/testing/coverage.md: how it's measured, and
+# the files left out and why). Runs on every push to main, every week, by hand, and on a pull
 # request that changes this file; the same Ubuntu 26.04 container and
 # distribution Rust as CI, with Ubuntu's LLVM 21 (the LLVM that Rust is
 # built with) for the profile tools.
@@ -37,6 +38,12 @@ env:
   CARGO_LLVM_COV_VERSION: 0.9.1
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
+  # The lowest line coverage (percent) the run passes with: raise it as
+  # coverage grows, never lower it to pass.
+  COVERAGE_FLOOR: "51"
+  # Files that only run against hardware, a desktop portal or a live
+  # service, listed with their reasons in docs/testing/coverage.md.
+  COVERAGE_IGNORE: "^$"
 
 jobs:
   coverage:
@@ -68,17 +75,17 @@ jobs:
       # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary
         run: |
-          cargo llvm-cov report $COVERAGE_PACKAGES --lcov --output-path lcov.info
-          cargo llvm-cov report $COVERAGE_PACKAGES --summary-only > summary.txt
+          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --lcov --output-path lcov.info
+          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --summary-only > summary.txt
           total=$(grep '^TOTAL' summary.txt)
           # Columns: regions, missed, cover, functions, missed, executed, lines, missed, cover, ...
           lines=$(echo "$total" | awk '{print $10}')
           regions=$(echo "$total" | awk '{print $4}')
-          echo "Line (statement) coverage: $lines; region coverage: $regions (target: 80%)"
+          echo "Line (statement) coverage: $lines; region coverage: $regions (floor: $COVERAGE_FLOOR%)"
           {
             echo "## Rust statement coverage"
             echo
-            echo "Lines: **$lines**, regions: **$regions** (target: 80% of statements; CONTRIBUTING.md \"Test\")."
+            echo "Lines: **$lines**, regions: **$regions** (floor: $COVERAGE_FLOOR% of lines; target: 80%; CONTRIBUTING.md \"Test\")."
             echo
             echo '<details><summary>Per file</summary>'
             echo
@@ -88,6 +95,12 @@ jobs:
             echo
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
+          # The floor, compared in hundredths of a percent.
+          got=$(echo "$lines" | tr -d '%' | awk '{printf "%d", $1 * 100 + 0.5}')
+          if [ "$got" -lt $((COVERAGE_FLOOR * 100)) ]; then
+            echo "::error::Line coverage $lines is below the floor of $COVERAGE_FLOOR%"
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-lcov
