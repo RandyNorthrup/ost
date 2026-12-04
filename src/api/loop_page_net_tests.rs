@@ -167,7 +167,8 @@ fn kinds_name_their_pages_and_settings_categories() {
             Some(&json!({"b": 2})),
             Kind::Message
         ),
-        json!({"a": 1})
+        // (In the app both are messaging's own `fluid`, so nothing changes.)
+        json!({"a": 1, "b": 2})
     );
 }
 
