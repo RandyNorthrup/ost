@@ -547,7 +547,7 @@ Rectangle {
             asynchronous: true
             anchors.horizontalCenter: parent.horizontalCenter
             width: 220; height: 220; sourceSize: Qt.size(440, 440)
-            source: "../assets/illustrations/calendar-clock-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg"
+            source: visible ? "../assets/illustrations/calendar-clock-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg" : ""
         }
         Item { width: 1; height: 10 }
         Text {

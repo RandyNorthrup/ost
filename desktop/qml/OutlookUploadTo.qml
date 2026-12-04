@@ -177,7 +177,7 @@ Popup {
             x: 26.67; y: 115.33; width: 328; height: 290
             Image {
                 x: 64; y: 28.33; width: 200; height: 200; fillMode: Image.PreserveAspectFit; asynchronous: true
-                source: "https://res.public.onecdn.static.microsoft/owamail/hashed-v1/resources/images/files-hash-5c57d482.h.svg"
+                source: visible ? "https://res.public.onecdn.static.microsoft/owamail/hashed-v1/resources/images/files-hash-5c57d482.h.svg" : ""
                 sourceSize: Qt.size(400, 400)
             }
             Text {

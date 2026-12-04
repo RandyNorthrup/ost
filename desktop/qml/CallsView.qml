@@ -1098,7 +1098,7 @@ Item {
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 200; height: 200
-                source: "../assets/illustrations/avatar-add-multiple-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg"
+                source: visible ? "../assets/illustrations/avatar-add-multiple-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg" : ""
                 sourceSize: Qt.size(400, 400)
                 fillMode: Image.PreserveAspectFit
                 Accessible.role: Accessible.Graphic

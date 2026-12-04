@@ -265,7 +265,7 @@ Rectangle {
             visible: page.rows.length === 0
             x: (parent.width - width) / 2; y: 140.2
             width: 245; height: 245
-            source: "../assets/illustrations/no-matches.svg"
+            source: visible ? "../assets/illustrations/no-matches.svg" : ""
             sourceSize: Qt.size(490, 490)
         }
         Text {
@@ -406,7 +406,7 @@ Rectangle {
             visible: page.invitations.length === 0
             x: (parent.width - width) / 2; y: 70
             width: 245; height: 230.7
-            source: "../assets/illustrations/no-invites.svg"
+            source: visible ? "../assets/illustrations/no-invites.svg" : ""
             sourceSize: Qt.size(490, 461)
             fillMode: Image.PreserveAspectFit
         }

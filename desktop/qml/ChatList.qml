@@ -1178,7 +1178,7 @@ Rectangle {
                 Image {
                     asynchronous: true
                     x: (list.width - width) / 2; width: 200; height: 204
-                    source: "../assets/illustrations/all-caught-up.svg"
+                    source: visible ? "../assets/illustrations/all-caught-up.svg" : ""
                     sourceSize: Qt.size(400, 408)
                 }
                 Item { width: 1; height: 19 }

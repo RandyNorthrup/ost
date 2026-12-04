@@ -180,7 +180,58 @@ fn store_primary(config: &mut Config, tokens: &TokenSet) {
     config.set_access_token(tokens.access_token.clone(), tokens.expires_in);
     if let Some(rt) = &tokens.refresh_token {
         config.set_refresh_token(rt.clone());
+        note_refresh_token_life(config, tokens);
     }
+}
+
+/// A browser sign-in's refresh token lasts this long from sign-in (a
+/// single-page app's; Azure AD's `refresh_token_expires_in` says so too).
+pub const BROWSER_SESSION_SECS: u64 = 24 * 3600;
+/// The web view renews a browser sign-in this long before its refresh
+/// token ends (TASK-0492): until then the HTTPS refresh-token grant renews
+/// the tokens, as Teams on the web's MSAL.js does.
+pub const RENEW_AHEAD_SECS: u64 = 3600;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Keep when a new refresh token ends, as its response says (a refresh's
+/// keeps the sign-in's end: redeeming doesn't extend it).
+fn note_refresh_token_life(config: &mut Config, tokens: &TokenSet) {
+    if let Some(left) = tokens.refresh_token_expires_in {
+        config.refresh_token_ends = Some(now_secs().saturating_add(left));
+    }
+}
+
+/// A browser sign-in's refresh token was just issued (a sign-in or a
+/// silent renewal): it ends 24 hours from now unless its response said.
+fn note_browser_sign_in(config: &mut Config, tokens: &TokenSet) {
+    config.refresh_token_ends = Some(
+        now_secs().saturating_add(
+            tokens
+                .refresh_token_expires_in
+                .unwrap_or(BROWSER_SESSION_SECS),
+        ),
+    );
+}
+
+/// Whether the stored browser sign-in should be renewed in the web view
+/// now: its refresh token ends within [`RENEW_AHEAD_SECS`], has ended, or
+/// its end isn't known (a sign-in kept from before it was recorded).
+/// False for a sign-in that doesn't renew in a browser.
+pub fn browser_renewal_due() -> bool {
+    let Ok(config) = Config::load() else {
+        return false;
+    };
+    super::is_browser_flow(config.auth_flow.as_deref())
+        && renewal_due(config.refresh_token_ends, now_secs())
+}
+
+fn renewal_due(ends: Option<u64>, now: u64) -> bool {
+    ends.is_none_or(|end| end <= now.saturating_add(RENEW_AHEAD_SECS))
 }
 
 /// One token refresh or sign-in at a time in this process: a personal
@@ -734,6 +785,7 @@ async fn brokered_tokens_with(
         refresh_token: None,
         id_token,
         expires_in,
+        refresh_token_expires_in: None,
     })
 }
 
@@ -898,6 +950,9 @@ async fn store_personal_sign_in(
     let mut config = Config::load()?;
     drop_earlier_sign_in(&mut config);
     config.auth_flow = Some(flow.to_string());
+    if super::is_browser_flow(Some(flow)) {
+        note_browser_sign_in(&mut config, &tokens);
+    }
     config.set_refresh_token(
         tokens
             .refresh_token
@@ -914,6 +969,7 @@ async fn store_personal_sign_in(
 /// be had kept the earlier account's), nor what came with them.
 fn drop_earlier_sign_in(config: &mut Config) {
     config.refresh_token = None;
+    config.refresh_token_ends = None;
     config.skype_token = None;
     config.access_token = None;
     config.graph_token = None;
@@ -948,6 +1004,7 @@ async fn mint_personal(client: &AadClient, config: &mut Config, scope: &str) -> 
     let t = client.refresh(&rt, scope).await?;
     if let Some(new_rt) = &t.refresh_token {
         config.set_refresh_token(new_rt.clone());
+        note_refresh_token_life(config, &t);
     }
     Ok(t)
 }
@@ -1045,6 +1102,9 @@ async fn store_sign_in(
     drop_earlier_sign_in(&mut config);
     config.auth_flow = flow.map(str::to_string);
     store_primary(&mut config, tokens);
+    if super::is_browser_flow(flow) {
+        note_browser_sign_in(&mut config, tokens);
+    }
     let mut missing = Vec::new();
 
     match exchange_skype_token(&tokens.access_token, false).await {
@@ -1485,6 +1545,51 @@ mod serialization_tests {
 #[cfg(test)]
 mod login_tests {
     use super::*;
+
+    /// TASK-0492: a browser sign-in renews in the web view only near its
+    /// refresh token's end (or when that isn't known); before then the
+    /// HTTPS refresh does, and a refresh keeps the sign-in's end.
+    #[test]
+    fn browser_renewal_waits_for_the_refresh_tokens_end() {
+        let now = 1_800_000_000;
+        assert!(renewal_due(None, now));
+        assert!(renewal_due(Some(now - 1), now));
+        assert!(renewal_due(Some(now + RENEW_AHEAD_SECS), now));
+        assert!(!renewal_due(Some(now + RENEW_AHEAD_SECS + 1), now));
+        assert!(!renewal_due(Some(now + 20 * 3600), now));
+
+        let mut config = Config::default();
+        let tokens = |left: Option<u64>| TokenSet {
+            access_token: "a".into(),
+            refresh_token: Some("r".into()),
+            id_token: None,
+            expires_in: Some(3600),
+            refresh_token_expires_in: left,
+        };
+        // A sign-in without the lifetime: 24 hours.
+        note_browser_sign_in(&mut config, &tokens(None));
+        let ends = config.refresh_token_ends.expect("noted");
+        assert!(ends.abs_diff(now_secs() + BROWSER_SESSION_SECS) <= 5);
+        // A refresh without it keeps the end; with it, takes what's left.
+        note_refresh_token_life(&mut config, &tokens(None));
+        assert_eq!(config.refresh_token_ends, Some(ends));
+        note_refresh_token_life(&mut config, &tokens(Some(600)));
+        assert!(
+            config
+                .refresh_token_ends
+                .expect("noted")
+                .abs_diff(now_secs() + 600)
+                <= 5
+        );
+        // Device-code sign-ins aren't renewed in the web view.
+        assert!(crate::auth::is_browser_flow(Some(
+            crate::auth::TEAMS_WEB_FLOW
+        )));
+        assert!(crate::auth::is_browser_flow(Some(
+            crate::auth::TEAMS_LIVE_FLOW
+        )));
+        assert!(!crate::auth::is_browser_flow(None));
+    }
 
     #[test]
     fn device_code_login_needs_the_flag_on_a_browser_profile() {

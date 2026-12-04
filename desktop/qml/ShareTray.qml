@@ -305,7 +305,7 @@ Popup {
                         border.color: chosen ? theme.pick("#000000", "#FFFFFF", "#1AEBFF") : theme.stroke
                         Image {
                             anchors.fill: parent; anchors.margins: 0.67
-                            source: tray.cdn + tray.backgroundUrl(bgItem.modelData.id, true)
+                            source: visible ? tray.cdn + tray.backgroundUrl(bgItem.modelData.id, true) : ""
                             fillMode: Image.PreserveAspectFit
                             asynchronous: true
                         }

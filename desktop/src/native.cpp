@@ -627,6 +627,65 @@ extern "C" void ost_dev_qml_dir(void *engine, const char *dir) noexcept
     static_cast<QQmlEngine *>(engine)->addUrlInterceptor(new QmlDirInterceptor(QString::fromUtf8(dir)));
 }
 
+// Development (test-harness builds): a crash (SIGSEGV, SIGBUS, SIGFPE,
+// SIGILL, SIGABRT) writes the native stack and the QML/JavaScript stack to
+// stderr before the process dies as it would have (TASK-0518: two harness
+// runs crashed with nothing in their logs and no core). Best effort: the
+// JavaScript stack is read from the crashed process (it allocates), after
+// the native one is out.
+#if defined(__linux__) && defined(__GLIBC__)
+#include <execinfo.h>
+#include <csignal>
+#include <cstdio>
+#include <unistd.h>
+#include <QtQml/QJSEngine>
+extern "C" Q_DECL_IMPORT char *qt_v4StackTraceForEngine(void *executionEngine);
+namespace {
+void *g_crashEngine = nullptr;
+void writeAll(const char *s, size_t n)
+{
+    while (n > 0) {
+        const ssize_t w = ::write(2, s, n);
+        if (w <= 0)
+            return;
+        s += w;
+        n -= size_t(w);
+    }
+}
+void crashTrace(int sig)
+{
+    char head[64];
+    const int n = std::snprintf(head, sizeof head, "\nOST crash: signal %d; native stack:\n", sig);
+    writeAll(head, n > 0 ? size_t(n) : 0);
+    void *frames[64];
+    const int depth = ::backtrace(frames, 64);
+    ::backtrace_symbols_fd(frames, depth, 2);
+    if (g_crashEngine && QThread::isMainThread()) {
+        static const char js[] = "QML/JavaScript stack (GUI thread):\n";
+        writeAll(js, sizeof js - 1);
+        if (char *t = qt_v4StackTraceForEngine(g_crashEngine))
+            writeAll(t, std::strlen(t));
+        writeAll("\n", 1);
+    }
+    // (SA_RESETHAND: the signal is raised again with its default action.)
+    std::raise(sig);
+}
+} // namespace
+extern "C" void ost_install_crash_trace(void *engine) noexcept
+{
+    if (engine)
+        g_crashEngine = static_cast<QJSEngine *>(engine)->handle();
+    struct sigaction sa {};
+    sa.sa_handler = crashTrace;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESETHAND | SA_NODEFER;
+    for (int s : { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT })
+        sigaction(s, &sa, nullptr);
+}
+#else
+extern "C" void ost_install_crash_trace(void *) noexcept { }
+#endif
+
 // Development (test-harness builds, OST_QML_DEBUG=1): Qt's QML debugging
 // services, so qmlprofiler can record where start-up and a chat switch
 // spend the GUI thread (TASK-0484): `qmlprofiler -o out.qtd ost-desktop …`

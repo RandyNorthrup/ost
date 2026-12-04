@@ -361,7 +361,7 @@ Rectangle {
         anchors { left: pane.right; right: parent.right; top: parent.top; bottom: parent.bottom }
         Image {
             x: (parent.width - 192) / 2; y: 220; width: 192; height: 192
-            source: "../assets/illustrations/mentions.png"
+            source: visible ? "../assets/illustrations/mentions.png" : ""
             sourceSize: Qt.size(384, 384)
             fillMode: Image.PreserveAspectFit
         }

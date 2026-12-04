@@ -4004,10 +4004,14 @@ Window {
             onPermissionRequested: p => p.deny()
         }
     }
+    // The browser sign-in's web view renewal, once its refresh token is
+    // within an hour of its end (until then the HTTPS refresh renews the
+    // tokens without a web view; TASK-0492). Checked against the clock, so
+    // a suspend doesn't skip it.
     Timer {
-        interval: 12 * 3600 * 1000; repeat: true
+        interval: 10 * 60 * 1000; repeat: true
         running: backend.hasCredentials
-        onTriggered: backend.renewSignIn()
+        onTriggered: backend.renewSignInIfDue()
     }
     // Sign-in (its web view is only made when nobody is signed in;
     // TASK-0505). (Not before the backend's start has read the stored

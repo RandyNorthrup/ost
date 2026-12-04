@@ -366,7 +366,7 @@ Item {
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 128; height: 128
-                source: "https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-2f10e0e9/images/commentspane/nocommentsua.png"
+                source: visible ? "https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-2f10e0e9/images/commentspane/nocommentsua.png" : ""
                 fillMode: Image.PreserveAspectFit; asynchronous: true
             }
             Item { width: 1; height: 14 }

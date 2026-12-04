@@ -76,7 +76,7 @@ Rectangle {
                 Image {
                     asynchronous: true
                     x: (parent.width - 192) / 2; y: 23; width: 192; height: 192
-                    source: "../assets/illustrations/copilot-history-empty.svg"
+                    source: visible ? "../assets/illustrations/copilot-history-empty.svg" : ""
                     sourceSize: Qt.size(384, 384)
                     fillMode: Image.PreserveAspectFit
                 }

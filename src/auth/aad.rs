@@ -36,6 +36,10 @@ pub struct TokenSet {
     /// Lifetime in seconds. Azure AD sends a number; some proxies send a string.
     #[serde(default, deserialize_with = "seconds")]
     pub expires_in: Option<u64>,
+    /// How long the refresh token has left, in seconds (Azure AD sends it
+    /// for a single-page app's, whose life redemption doesn't extend).
+    #[serde(default, deserialize_with = "seconds")]
+    pub refresh_token_expires_in: Option<u64>,
 }
 
 /// The device authorization response (RFC 8628 §3.2).
@@ -58,6 +62,7 @@ impl std::fmt::Debug for TokenSet {
             .field("refresh_token", &redacted(&self.refresh_token))
             .field("id_token", &redacted(&self.id_token))
             .field("expires_in", &self.expires_in)
+            .field("refresh_token_expires_in", &self.refresh_token_expires_in)
             .finish()
     }
 }

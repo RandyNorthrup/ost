@@ -18435,8 +18435,11 @@ QtObject {
     // the three to be made, logs PRELOAD <round>, destroys them and preloads
     // them again, switching chats while they're made in the background (as
     // a harness or the user does then). Ends with PRELOAD done and quits.
+    // With --preload-quit=<ms>, the last round quits that long after its
+    // preload started, while the views are still being made.
     Timer {
         readonly property int rounds: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-loop=")) || "--preload-loop=0").slice(15))
+        readonly property int quitAfter: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-quit=")) || "--preload-quit=-1").slice(15))
         readonly property var holders: [callWindowHolder, preJoinHolder, calendarHolder]
         running: rounds > 0 && backend.signedIn && chatList.chats.length > 1
         interval: 100; repeat: true
@@ -18445,6 +18448,11 @@ QtObject {
         onTriggered: {
             ticks++
             const made = holders.every(h => h.status === Loader.Ready || h.status === Loader.Error)
+            if (!made && quitAfter >= 0 && round === rounds - 1 && ticks * interval >= quitAfter) {
+                console.warn("PRELOAD quit while making", holders.map(h => h.status).join(","))
+                Qt.quit()
+                return
+            }
             if (!made) {
                 // Switch chats now and then while the views incubate.
                 if (ticks % 5 === 0) { const c = chatList.chats[ticks % Math.min(chatList.chats.length, 6)]; backend.selectChat(c.id, c.name) }

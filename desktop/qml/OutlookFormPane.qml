@@ -377,7 +377,7 @@ FluentSurface {
             x: 20; y: 160.67; width: 311; height: pane.height - y - 10
             Image {
                 x: 62.2; y: 62.52; width: 186.59; height: 186.95
-                source: "https://res.public.onecdn.static.microsoft/assets/mail/illustrations/emptySpotlight/v2/" + (theme.dark ? "dark" : "light") + ".svg"
+                source: visible ? "https://res.public.onecdn.static.microsoft/assets/mail/illustrations/emptySpotlight/v2/" + (theme.dark ? "dark" : "light") + ".svg" : ""
                 sourceSize: Qt.size(373, 374); asynchronous: true; fillMode: Image.PreserveAspectFit
             }
             Text { y: 249.47; width: 311; height: 18.67; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: qsTr("We didn't find anything"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
