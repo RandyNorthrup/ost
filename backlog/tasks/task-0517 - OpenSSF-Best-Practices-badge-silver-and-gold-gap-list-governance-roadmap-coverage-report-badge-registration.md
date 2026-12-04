@@ -3,11 +3,11 @@ id: TASK-0517
 title: >-
   OpenSSF Best Practices badge: silver and gold gap list, governance, roadmap,
   coverage report, badge registration
-status: In Progress
+status: Done
 assignee:
   - '@claude-openssf'
 created_date: '2026-12-04T02:43:00Z'
-updated_date: '2026-12-04T03:47:00Z'
+updated_date: '2026-12-04T04:28:00Z'
 labels:
   - security
   - docs
@@ -27,7 +27,7 @@ Randy asked for the highest OpenSSF Best Practices badge OST qualifies for. Buil
 - [x] #2 GOVERNANCE.md documents the governance model, roles, decisions, how maintainers are added, access continuity and the 2FA requirement
 - [x] #3 ROADMAP.md states what OST intends to do and not do over the next year
 - [x] #4 CI publishes a statement-coverage report for the Rust code, and the coverage target is documented
-- [ ] #5 The project is registered on bestpractices.dev with every criterion the evidence settles answered, and the README links its badge
+- [x] #5 The project is registered on bestpractices.dev with every criterion the evidence settles answered, and the README links its badge
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,6 +50,10 @@ Randy asked for the highest OpenSSF Best Practices badge OST qualifies for. Buil
 
 - CI coverage run (0dcffdff): lines 51.48%, regions 51.74%. The first CI run showed 61.85% because the report step without the package list left out ost-desktop; fixed.
 - PR #215. AC 5 finishes after the merge: the silver rows whose evidence is in this PR get answered on bestpractices.dev then.
+
+- 2026-12-03, after PR #215 merged: answered the silver rows it was waiting for on bestpractices.dev (governance, roles_responsibilities, access_continuity, documentation_roadmap, dco, coding_standards, accessibility_best_practices, installation_standard_variables, assurance_case, documentation_achievements), each with its evidence URL on main from docs/security/openssf-best-practices.md, and saved. Silver is now 87%, gold 17%.
+- Left for Randy on the gold form: the 2FA type (secure_2FA), whether the threat-model review counts as a human security review (security_review), and unassociated contributors (contributors_unassociated).
+- Still incomplete on silver: the MUST rows that are not met (80% coverage, coding_standards_enforced, build_repeatable, input_validation, crypto_weaknesses); external_dependencies and dynamic_analysis_unsafe are answered Met but the form still counts them as incomplete (dynamic_analysis_unsafe has no justification).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
