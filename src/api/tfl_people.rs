@@ -541,3 +541,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "tfl_people_net_tests.rs"]
+mod net_tests;
