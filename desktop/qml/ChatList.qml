@@ -1099,10 +1099,12 @@ Rectangle {
                     readonly property var modelData: root.sectionByKey[key] || root.emptySection
                     readonly property var folder: modelData.folder
                     // Each row's data and its JSON (to tell what changed),
-                    // and its item, by row key; changed in place.
-                    property var rowData: Object.create(null)
-                    property var rowJson: Object.create(null)
-                    property var rowItems: Object.create(null)
+                    // and its item, by row key; changed in place. (Maps:
+                    // objects whose keys come and go crash V4 in time,
+                    // see Conversation's rowStore, TASK-0518.)
+                    readonly property var rowData: new Map()
+                    readonly property var rowJson: new Map()
+                    readonly property var rowItems: new Map()
                     ListModel { id: rowModel }
                     function syncRows() {
                         // (From modelData: folder may not have caught up yet.)
@@ -1115,12 +1117,13 @@ Rectangle {
                             seen[k] = true
                             keys.push(k)
                             const j = JSON.stringify(r)
-                            if (sec.rowJson[k] === j) continue
-                            sec.rowJson[k] = j
-                            sec.rowData[k] = r
-                            if (sec.rowItems[k]) sec.rowItems[k].row = r
+                            if (sec.rowJson.get(k) === j) continue
+                            sec.rowJson.set(k, j)
+                            sec.rowData.set(k, r)
+                            const item = sec.rowItems.get(k)
+                            if (item) item.row = r
                         }
-                        for (const k in sec.rowJson) if (!seen[k]) { delete sec.rowJson[k]; delete sec.rowData[k] }
+                        for (const k of Array.from(sec.rowJson.keys())) if (!seen[k]) { sec.rowJson.delete(k); sec.rowData.delete(k) }
                         root.syncKeys(rowModel, keys)
                     }
                     onModelDataChanged: syncRows()
@@ -1148,10 +1151,10 @@ Rectangle {
                             required property string key
                             width: list.width
                             // Set once here; syncRows hands it new data.
-                            property var row: sec.rowData[key]
+                            property var row: sec.rowData.get(key)
                             property var section: sec.folder
-                            Component.onCompleted: sec.rowItems[key] = rowLoader
-                            Component.onDestruction: if (sec.rowItems[key] === rowLoader) delete sec.rowItems[key]
+                            Component.onCompleted: sec.rowItems.set(key, rowLoader)
+                            Component.onDestruction: if (sec.rowItems.get(key) === rowLoader) sec.rowItems.delete(key)
                             sourceComponent: !row ? null
                                 : row.type === "chat" ? chatRowComp
                                 : row.type === "channel" ? channelRowComp
