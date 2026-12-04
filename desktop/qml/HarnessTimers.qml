@@ -18428,6 +18428,35 @@ QtObject {
             console.warn("ROOMHOME qr", backend.roomQr.split("\n").length, "events", roomHome.today.length, JSON.stringify(roomHome.today.map(e => [e.subject, e.start_utc, !!e.join_url])))
             roomHome.grabToImage(r => r.saveToFile("/tmp/act/room-home.png"))
         }
+    },
+
+    // --preload-loop=<n> (TASK-0518): the idle preload of the call window,
+    // the pre-join and Calendar (lazyPreload), n times: each round waits for
+    // the three to be made, logs PRELOAD <round>, destroys them and preloads
+    // them again, switching chats while they're made in the background (as
+    // a harness or the user does then). Ends with PRELOAD done and quits.
+    Timer {
+        readonly property int rounds: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-loop=")) || "--preload-loop=0").slice(15))
+        readonly property var holders: [callWindowHolder, preJoinHolder, calendarHolder]
+        running: rounds > 0 && backend.signedIn && chatList.chats.length > 1
+        interval: 100; repeat: true
+        property int round: 0
+        property int ticks: 0
+        onTriggered: {
+            ticks++
+            const made = holders.every(h => h.status === Loader.Ready || h.status === Loader.Error)
+            if (!made) {
+                // Switch chats now and then while the views incubate.
+                if (ticks % 5 === 0) { const c = chatList.chats[ticks % Math.min(chatList.chats.length, 6)]; backend.selectChat(c.id, c.name) }
+                return
+            }
+            console.warn("PRELOAD", round, holders.map(h => h.status).join(","), "ticks", ticks)
+            ticks = 0
+            if (++round >= rounds) { console.warn("PRELOAD done", round); Qt.quit(); return }
+            for (const h of holders) h.active = false
+            gc()
+            for (const h of holders) h.preload()
+        }
     }
     ]
 }

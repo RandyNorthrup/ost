@@ -3,9 +3,9 @@ id: TASK-0492
 title: 'Perf: beat Teams on idle RAM, RAM after 20 chats and idle CPU'
 status: In Progress
 assignee:
-  - '@rowmem-agent'
+  - '@preload-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-04T02:32:00Z'
+updated_date: '2026-12-04T03:10:00Z'
 labels:
   - perf
 dependencies: []
