@@ -515,7 +515,7 @@ async fn start_rx() -> Rx {
     let speakers: Arc<std::sync::Mutex<super::super::active_speakers::Tracker>> = Arc::default();
     #[cfg(feature = "video")]
     let video = VideoStream {
-        pt: PT_H264_OFFER,
+        pt: Arc::new(std::sync::atomic::AtomicU8::new(PT_H264_OFFER)),
         rx: Arc::new(super::super::webrtc_video::VideoReceiver::start("test-rx")),
         ssrc: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         range: None,
