@@ -172,7 +172,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `installation_common` | MUST | Yes | .deb, .rpm, Flatpak, AppImage and AUR packages, installed and removed with the system's package manager (README "Install") |
 | `installation_standard_variables`: DESTDIR | MUST | Yes | The packages install through dpkg, rpm and Flatpak; `desktop/packaging/install-user.sh` honours `PREFIX` and `DESTDIR` ([docs/desktop.md](../desktop.md#install-and-run)) |
 | `installation_development_quick` | MUST | Yes | `sh desktop/packaging/build-deb.sh --deps-only` installs every build and test dependency on Ubuntu; `shell.nix` for Nix; then `cargo build`/`cargo test` ([CONTRIBUTING.md "Build"](../../CONTRIBUTING.md#build)) |
-| `external_dependencies`: machine-readable | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/Cargo.lock, `Cargo.toml`, `desktop/packaging/debian/control`, the release SBOMs (CycloneDX) |
+| `external_dependencies`: machine-readable | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/Cargo.lock, `Cargo.toml`, `desktop/packaging/debian/control`, `desktop/packaging/rpm/ost-desktop.spec`; release.yml also generates CycloneDX SBOMs, attached to releases after v0.4.2 |
 | `dependency_monitoring` | MUST | Yes | `cargo deny`/`cargo audit` on every change and daily, Dependabot alerts and updates ([SECURITY.md "Dependency policy"](../../SECURITY.md#dependency-policy)) |
 | `updateable_reused_components` | MUST | Yes | Crates through Cargo; Qt, OpenSSL, FFmpeg and the rest are the system's (the AppImage and tarball list what they bundle in `BUNDLED-LIBRARIES.md`); the one vendored JavaScript bundle is locked by `package-lock.json` |
 | `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
@@ -206,19 +206,20 @@ rows marked **No** below are MUST criteria that don't hold today.
 ## Gold
 
 Gold needs silver plus these. **Not reachable today**: it needs a second
-maintainer, review by a second person, and per-file licence headers.
+maintainer, review by a second person, a human security review and per-file
+licence headers.
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
 | `achieve_silver` | MUST | No | See [Silver](#silver) |
 | `bus_factor` ≥ 2 | MUST | **No** | One maintainer |
-| `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms** | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) aren't associated; the maintainer confirms |
+| `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms** | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) have no affiliation of any kind (the maintainer confirmed this on 2026-12-03) |
 | `copyright_per_file` | MUST | **No** | Source files have no copyright line |
 | `license_per_file` | MUST | **No** | Source files have no `SPDX-License-Identifier: MIT` line |
 | `repo_distributed` | MUST | Yes | Git |
 | `small_tasks`: small tasks labelled for newcomers | MUST | **No** | No "good first issue" labels yet |
 | `require_2FA` | MUST | Yes, **maintainer confirms** | [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires it for write access; the maintainer is the only one with write access |
-| `secure_2FA`: not SMS | SHOULD | Yes, **maintainer confirms** | GOVERNANCE.md requires TOTP, a security key or a passkey |
+| `secure_2FA`: not SMS | SHOULD | Yes, **maintainer confirms** | GOVERNANCE.md requires TOTP, a security key or a passkey; the maintainer uses an authenticator app (confirmed on 2026-12-03) |
 | `code_review_standards` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#code-review |
 | `two_person_review`: ≥ 50% of changes reviewed by a person other than the author | MUST | **No** | Changes are reviewed by the maintainer, who is their author (with AI coding assistants), plus automated reviews (Codex, Claude). Automated review isn't a person, so it doesn't count |
 | `build_reproducible` | MUST | **No (not verified)** | As `build_repeatable` |
@@ -229,7 +230,7 @@ maintainer, review by a second person, and per-file licence headers.
 | `crypto_used_network` | MUST | **No** | The `ws://` exception above |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | GitHub sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options` |
-| `security_review` within 5 years | MUST | **Maintainer confirms** | The [threat model](threat-model.md) (December 2026) reviewed the security requirements and every trust boundary, with an independent code review whose findings were verified by hand. The criterion needs human review; the maintainer confirms whether this counts |
+| `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. That review was done by a tool, not a person, so it doesn't count |
 | `hardening` | MUST | Yes | As silver |
 | `dynamic_analysis` before every major release | MUST | Partly | The test suites pass on the release commit; fuzzing and sanitizers run weekly, not as a release gate |
 | `dynamic_analysis_enable_assertions` | SHOULD | Yes | Tests and fuzzing run with debug assertions |
@@ -245,6 +246,7 @@ maintainer, review by a second person, and per-file licence headers.
 | MD5 and SHA-1 in TURN, STUN and SRTP (`crypto_weaknesses`) | Silver | Not OST's choice: the protocols Microsoft's media servers require. Stays **No** unless the badge accepts protocol-mandated use |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
+| A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
 | Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
 | "Good first issue" labels (`small_tasks`) | Gold | The maintainer, in GitHub Issues |
 | 90% statement and 80% branch coverage | Gold | Contributors |
