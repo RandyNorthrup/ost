@@ -994,3 +994,7 @@ mod tests {
         assert_eq!(none, call_accessibility_defaults());
     }
 }
+
+#[cfg(test)]
+#[path = "preferences_net_tests.rs"]
+mod net_tests;

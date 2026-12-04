@@ -719,3 +719,7 @@ mod tests {
         assert_eq!(next_free("3333", start), None);
     }
 }
+
+#[cfg(test)]
+#[path = "profile_net_tests.rs"]
+mod net_tests;
