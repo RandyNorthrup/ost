@@ -15,8 +15,12 @@
 #   folder and CARGO_HOME (where the crates' sources are unpacked) into
 #   fixed names (/build/ost, /build/target, /build/cargo), in panic
 #   locations, file!() and debug information alike.
-# - Qt's rcc stamps each resource with its file's modification time unless
-#   QT_RCC_SOURCE_DATE_OVERRIDE says otherwise.
+# - Qt's rcc stamps each resource with its file's modification time (resource
+#   format 2 and 3). cxx-qt-build runs rcc with an empty environment, so
+#   rcc never sees SOURCE_DATE_EPOCH: it writes format 1 instead, which has
+#   no times (CXX_QT_AUTORCC_OPTIONS). Qt then dates the resources by the
+#   executable, as it did before format 2, so the QML disk cache still
+#   notices a new version.
 # - A fixed locale, time zone and umask, so sorting, dates and file modes
 #   don't depend on the build machine.
 #
@@ -30,6 +34,7 @@ reproducible_env() {
   fi
   export SOURCE_DATE_EPOCH
   export QT_RCC_SOURCE_DATE_OVERRIDE="$SOURCE_DATE_EPOCH"
+  export CXX_QT_AUTORCC_OPTIONS="${CXX_QT_AUTORCC_OPTIONS:---format-version:1}"
   export LC_ALL=C.UTF-8 TZ=UTC
   umask 022
   # The target folder is often inside the source folder: rustc and GCC

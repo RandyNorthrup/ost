@@ -526,6 +526,22 @@ fn main() {
     // Qt WebEngine comes with Qt's installation, or from a prefix of its own
     // (see webengine_apart).
     let webengine = webengine_apart();
+    // Reproducible builds (docs/security/reproducible-builds.md):
+    // cxx-qt-build keeps the Qt modules in a HashSet, so it names their
+    // libraries to the linker in a different order on every run, and the
+    // binary's NEEDED entries (and symbol versions) follow that order. Name
+    // them first, in a fixed order: the linker records each library where it
+    // first sees it, so cxx-qt-build's later lines change nothing.
+    if !cfg!(target_os = "macos") {
+        let mut modules = vec!["Multimedia"];
+        if webengine.is_none() {
+            modules.push("WebEngineQuick");
+        }
+        modules.extend(["QuickControls2", "Quick", "Qml", "Gui", "Core"]);
+        for m in modules {
+            println!("cargo::rustc-link-lib=Qt6{m}");
+        }
+    }
     // By default cxx-qt-build exports a crate's C++ headers and watches the
     // whole crate folder for them. This crate has no headers, so that watch
     // only made editing a test, a package file or anything else under

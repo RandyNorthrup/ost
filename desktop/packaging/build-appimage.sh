@@ -167,9 +167,10 @@ exec "$HERE/usr/bin/ost-desktop" "$@"
 EOF
 chmod 755 AppDir/AppRun
 
-# The same modes whatever the build machine's umask was when the files
-# were copied; mksquashfs sorts the entries and takes every time from
-# SOURCE_DATE_EPOCH.
+# The same modes and times whatever the build machine's umask was and
+# whenever the files were copied (or packaged by the distribution);
+# mksquashfs sorts the entries and dates the image by SOURCE_DATE_EPOCH.
 chmod -R u+rwX,go+rX,go-w AppDir
+find AppDir -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-file "$T/runtime-x86_64" AppDir "$OUT"
 ls -la "$OUT"

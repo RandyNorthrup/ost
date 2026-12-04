@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:45:00Z'
-updated_date: '2026-12-04T06:15:00Z'
+updated_date: '2026-12-04T06:30:00Z'
 labels:
   - security
 dependencies: []
@@ -26,7 +26,7 @@ OpenSSF Best Practices silver `input_validation` (MUST) is Partly: the threat mo
 - [x] #2 Every external input (Graph/Skype JSON, Trouter frames, SDP, deep links, files, clipboard, drag and drop, card JSON, URLs) has its validation documented with code references
 - [x] #3 The threat model's residual risk register shows the current status of every item, including the Done fix tasks
 - [x] #4 Work needed in files owned by other agents (calling outgoing/incoming, CallWindow.qml, zbus/keyring/tray) is recorded in the notes instead of edited
-- [ ] #5 docs/security/openssf-best-practices.md input_validation row updated with the evidence
+- [x] #5 docs/security/openssf-best-practices.md input_validation row updated with the evidence
 <!-- AC:END -->
 
 ## Implementation Plan

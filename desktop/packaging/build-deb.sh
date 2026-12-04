@@ -78,6 +78,10 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$B/target}"
 SOURCE_DATE_EPOCH=$when
 . "$SRC/desktop/packaging/reproducible.sh"
 reproducible_env "$B" "$CARGO_TARGET_DIR"
+# The copy's files keep the checkout's times, which dh_installdocs and the
+# like carry into the package (dpkg only lowers times newer than
+# SOURCE_DATE_EPOCH): give every file the commit's time.
+find "$B" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 cd "$B"
 DEB_BUILD_OPTIONS="parallel=$JOBS ${DEB_BUILD_OPTIONS:-}" dpkg-buildpackage -b -us -uc
 rm -rf "$B"
