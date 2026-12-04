@@ -6,15 +6,15 @@ use super::*;
 #[test]
 fn the_badge_hides_at_zero() {
     let p = properties(5);
-    assert_eq!(p["count"], Value::from(5i64));
-    assert_eq!(p["count-visible"], Value::from(true));
+    assert_eq!(p["count"], Variant::from(5i64));
+    assert_eq!(p["count-visible"], Variant::from(true));
     let p = properties(0);
-    assert_eq!(p["count"], Value::from(0i64));
-    assert_eq!(p["count-visible"], Value::from(false));
+    assert_eq!(p["count"], Variant::from(0i64));
+    assert_eq!(p["count-visible"], Variant::from(false));
     // Never a negative count.
     let p = properties(-3);
-    assert_eq!(p["count"], Value::from(0i64));
-    assert_eq!(p["count-visible"], Value::from(false));
+    assert_eq!(p["count"], Variant::from(0i64));
+    assert_eq!(p["count-visible"], Variant::from(false));
 }
 
 /// Query answers the app's URI and the count last shown.
