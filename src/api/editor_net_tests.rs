@@ -359,7 +359,8 @@ async fn a_session_checks_each_compose_box_and_writes_your_settings() {
             &json!(""),
             &json!(3),
             &json!(2),
-            &json!(4)
+            // (Five words: "Thsi is a tset ignoredword".)
+            &json!(5)
         )
     );
     assert_eq!(flush["ops"][0]["items"][0]["revId"], "1");
