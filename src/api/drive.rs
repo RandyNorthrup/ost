@@ -2135,3 +2135,7 @@ mod paging_tests {
         assert!(thumb_file(dir, &item, "c320x180").is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "drive_net_tests.rs"]
+mod net_tests;

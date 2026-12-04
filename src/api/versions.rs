@@ -159,3 +159,7 @@ mod tests {
         assert_eq!(quote("/a/it's.txt"), "%27%2Fa%2Fit%27%27s.txt%27");
     }
 }
+
+#[cfg(test)]
+#[path = "versions_net_tests.rs"]
+mod net_tests;

@@ -749,3 +749,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "disk_cache_net_tests.rs"]
+mod net_tests;

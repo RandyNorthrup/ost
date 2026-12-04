@@ -183,3 +183,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "zip_download_net_tests.rs"]
+mod net_tests;

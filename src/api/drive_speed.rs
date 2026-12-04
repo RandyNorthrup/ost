@@ -502,3 +502,7 @@ mod tests {
         assert!((250..700).contains(&ms), "{ms} ms");
     }
 }
+
+#[cfg(test)]
+#[path = "drive_speed_net_tests.rs"]
+mod net_tests;
