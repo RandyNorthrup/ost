@@ -114,3 +114,7 @@ impl Watch {
 fn round(ms: f64) -> f64 {
     (ms * 10.0).round() / 10.0
 }
+
+#[cfg(test)]
+#[path = "open_timing_tests.rs"]
+mod tests;

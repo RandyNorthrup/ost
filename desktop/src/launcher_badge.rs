@@ -400,3 +400,7 @@ mod tests {
         assert!(entry_text(Path::new("/tmp/100%done/ost-desktop")).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "launcher_badge_more_tests.rs"]
+mod more_tests;

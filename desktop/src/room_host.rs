@@ -206,3 +206,7 @@ mod tests {
         assert_eq!(&lines[4][4..11], "1111111");
     }
 }
+
+#[cfg(test)]
+#[path = "room_host_more_tests.rs"]
+mod more_tests;

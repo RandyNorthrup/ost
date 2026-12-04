@@ -78,3 +78,7 @@ pub fn trim(why: &str) {
         RUNNING.store(false, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+#[path = "mem_trim_tests.rs"]
+mod tests;

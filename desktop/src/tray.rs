@@ -247,3 +247,7 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), Action::Status("DoNotDisturb"));
     }
 }
+
+#[cfg(test)]
+#[path = "tray_more_tests.rs"]
+mod more_tests;

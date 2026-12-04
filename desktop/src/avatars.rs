@@ -283,3 +283,7 @@ mod tests {
         assert!(decode(&[3, 0, 0, 0]).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "avatars_ws_tests.rs"]
+mod ws_tests;

@@ -755,3 +755,7 @@ mod tests {
         assert!(!looks_like_link("-platform"));
     }
 }
+
+#[cfg(test)]
+#[path = "teams_link_json_tests.rs"]
+mod json_tests;
