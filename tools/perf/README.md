@@ -27,6 +27,8 @@ tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite idle
 
 **Memory by process (TASK-0492).** `tools/perf/mem_breakdown.py <ost-desktop pid> [--maps 12]` lists RSS, PSS, shared, private and anonymous memory for ost-desktop and each QtWebEngine helper, and ost-desktop's largest mappings. Private resident memory compares with a Windows process's private working set, anonymous memory with its private bytes.
 
+**The allocator's own counters.** With `RUST_LOG=…,ost_mem=debug` each idle trim logs the heap in use (`heap_used_mb`, chunk headers included), the free space inside it (`heap_free_mb`, what fragmentation holds) and the blocks mapped on their own (`mapped_mb`). For a running build without that log, `sudo gdb -p <pid> -batch -ex 'call (void)malloc_stats()'` prints each arena's size and use to OST's stderr. Count heaptrack's live allocations from a run ended with `kill -KILL`: one ended with SIGTERM closes the window and frees its QML first, so its "leaked" total is only what survived that teardown (TASK-0492).
+
 **Receive latency.** Start the receiving side first, with `--suite receive --perf-receive-chat=<group chat>`. Then send the pings as OST Test 2 on the same machine:
 
 ```sh
