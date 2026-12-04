@@ -49,6 +49,10 @@ fn now_secs() -> u64 {
 
 /// $XDG_CONFIG_HOME/ost/ddv.json (per device, beside desktop.json).
 fn state_path() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    if let Some(p) = net_tests::state_path() {
+        return Some(p);
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
@@ -267,3 +271,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "ddv_net_tests.rs"]
+mod net_tests;

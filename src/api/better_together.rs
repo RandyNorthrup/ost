@@ -728,3 +728,7 @@ mod tests {
         assert!(p[0].url.ends_with("/bettertogether/send"));
     }
 }
+
+#[cfg(test)]
+#[path = "better_together_net_tests.rs"]
+mod net_tests;
