@@ -14,7 +14,8 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use openssl::asn1::Asn1Time;
@@ -261,6 +262,30 @@ impl Authority {
 /// clients and configuration back.
 pub(crate) struct MockServer {
     state: Arc<State>,
+    /// The listeners' addresses (HTTPS, and WebSockets once asked for),
+    /// to wake their accept loops when the server is dropped.
+    listeners: Mutex<Vec<SocketAddr>>,
+    stopped: Arc<AtomicBool>,
+}
+
+/// Accepts connections on `listener` until `stopped`, each served by
+/// `serve` on a thread of its own.
+fn accept_loop(
+    listener: TcpListener,
+    stopped: Arc<AtomicBool>,
+    serve: impl Fn(TcpStream) + Send + Sync + 'static,
+) {
+    let serve = Arc::new(serve);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            if stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            let Ok(stream) = stream else { continue };
+            let serve = serve.clone();
+            std::thread::spawn(move || serve(stream));
+        }
+    });
 }
 
 impl MockServer {
@@ -287,19 +312,19 @@ impl MockServer {
             Arc::new(b.build())
         };
         let served = state.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let acceptor = acceptor.clone();
-                let state = served.clone();
-                std::thread::spawn(move || serve(&acceptor, stream, &state));
-            }
+        let stopped = Arc::new(AtomicBool::new(false));
+        accept_loop(listener, stopped.clone(), move |stream| {
+            serve(&acceptor, stream, &served)
         });
         crate::auth::token_hosts::test_route::set(Some((
             addr,
             reqwest::Certificate::from_pem(&ca_pem).unwrap(),
         )));
-        Self { state }
+        Self {
+            state,
+            listeners: Mutex::new(vec![addr]),
+            stopped,
+        }
     }
 
     /// Answers `method` requests whose URL starts with `prefix` with
@@ -361,6 +386,61 @@ impl MockServer {
         TeamsClient::for_tests(config)
     }
 
+    /// Answers Azure AD's token endpoint (`login.microsoftonline.com`, any
+    /// tenant) with [`MINTED_TOKEN`] for every scope, for code that mints
+    /// its own token from the refresh token (`oauth::access_token_for`,
+    /// `oauth::brokered_token`).
+    pub fn mint_tokens(&self) -> &Self {
+        self.json(
+            "POST",
+            "https://login.microsoftonline.com/",
+            200,
+            serde_json::json!({
+                "token_type": "Bearer",
+                "access_token": MINTED_TOKEN,
+                "expires_in": 3600,
+                "ext_expires_in": 3600,
+            }),
+        )
+    }
+
+    /// Answers this thread's WebSockets (any host, through
+    /// [`crate::trouter::websocket::connect_with_timeout`]) with `handler`,
+    /// called on a thread of its own for each connection. Plain `ws://` to
+    /// a local port: the client's TLS isn't what these tests are about.
+    // (tungstenite's handshake callback returns its Response as the error)
+    #[allow(clippy::result_large_err)]
+    pub fn websocket(&self, handler: impl Fn(WsPeer) + Send + Sync + 'static) -> &Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = Arc::new(handler);
+        accept_loop(listener, self.stopped.clone(), move |stream| {
+            let mut headers = Vec::new();
+            let accepted = tokio_tungstenite::tungstenite::accept_hdr(
+                stream,
+                |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp| {
+                    for (k, v) in req.headers() {
+                        headers.push((
+                            k.as_str().to_ascii_lowercase(),
+                            v.to_str().unwrap_or_default().to_string(),
+                        ));
+                    }
+                    Ok(resp)
+                },
+            );
+            let Ok(ws) = accepted else { return };
+            let url = headers
+                .iter()
+                .find(|(k, _)| k == WS_URL_HEADER)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            handler(WsPeer { url, headers, ws });
+        });
+        self.listeners.lock().unwrap().push(addr);
+        WS_ROUTE.with(|r| r.set(Some(addr)));
+        self
+    }
+
     /// The thread's configuration now, after the code under test saved it.
     pub fn saved_config(&self) -> Option<Config> {
         crate::config::test_config::get().map(|c| (*c).clone())
@@ -371,6 +451,98 @@ impl Drop for MockServer {
     fn drop(&mut self) {
         crate::auth::token_hosts::test_route::set(None);
         crate::config::test_config::set(None);
+        WS_ROUTE.with(|r| r.set(None));
+        // Wake each accept loop so it sees `stopped` and ends; connections
+        // still open end when their clients close them.
+        self.stopped.store(true, Ordering::SeqCst);
+        for addr in self.listeners.lock().unwrap().drain(..) {
+            let _ = TcpStream::connect(addr);
+        }
+    }
+}
+
+thread_local! {
+    /// Where this thread's WebSockets go ([`MockServer::websocket`]).
+    static WS_ROUTE: std::cell::Cell<Option<SocketAddr>> = const { std::cell::Cell::new(None) };
+}
+
+/// The header carrying the address a WebSocket was opened for.
+const WS_URL_HEADER: &str = "x-ost-test-url";
+
+/// [`crate::trouter::websocket::connect_with_timeout`]'s request, sent to
+/// this thread's test WebSocket server when there is one: the address
+/// becomes `ws://` to the local server, the headers (`Host` among them)
+/// stay, and the address asked for travels in a header for [`WsPeer::url`].
+pub(crate) fn ws_route(
+    mut req: tokio_tungstenite::tungstenite::handshake::client::Request,
+) -> tokio_tungstenite::tungstenite::handshake::client::Request {
+    let Some(addr) = WS_ROUTE.with(|r| r.get()) else {
+        return req;
+    };
+    let asked = req.uri().to_string();
+    let path = req
+        .uri()
+        .path_and_query()
+        .map(|p| p.as_str().to_string())
+        .unwrap_or_else(|| "/".into());
+    *req.uri_mut() = format!("ws://{addr}{path}").parse().unwrap();
+    req.headers_mut()
+        .insert(WS_URL_HEADER, asked.parse().unwrap());
+    req
+}
+
+/// One WebSocket connection the test server accepted, for a handler to
+/// read and answer synchronously (it runs on a thread of its own).
+pub(crate) struct WsPeer {
+    /// The address the client asked for (`wss://host/path?query`).
+    pub url: String,
+    /// Header names in lower case.
+    pub headers: Vec<(String, String)>,
+    ws: tokio_tungstenite::tungstenite::WebSocket<TcpStream>,
+}
+
+impl WsPeer {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let name = name.to_ascii_lowercase();
+        self.headers
+            .iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// The next text frame (pings and binary frames skipped); `None` once
+    /// the client closes the socket.
+    pub fn recv_text(&mut self) -> Option<String> {
+        use tokio_tungstenite::tungstenite::Message;
+        loop {
+            match self.ws.read() {
+                Ok(Message::Text(t)) => return Some(t.as_str().to_string()),
+                Ok(Message::Close(_)) | Err(_) => return None,
+                Ok(_) => {}
+            }
+        }
+    }
+
+    /// The next text frame as JSON (`Null` when it isn't).
+    pub fn recv_json(&mut self) -> Option<serde_json::Value> {
+        self.recv_text()
+            .map(|t| serde_json::from_str(&t).unwrap_or(serde_json::Value::Null))
+    }
+
+    pub fn send_text(&mut self, text: &str) {
+        let _ = self.ws.send(tokio_tungstenite::tungstenite::Message::Text(
+            text.to_string().into(),
+        ));
+    }
+
+    pub fn send_json(&mut self, v: &serde_json::Value) {
+        self.send_text(&v.to_string());
+    }
+
+    /// Close the socket from the server's side.
+    pub fn close(mut self) {
+        let _ = self.ws.close(None);
+        let _ = self.ws.flush();
     }
 }
 
@@ -378,6 +550,16 @@ impl Drop for MockServer {
 pub(crate) const ME_OID: &str = "11111111-2222-3333-4444-555555555555";
 /// A test tenant.
 pub(crate) const TENANT: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+/// The token [`MockServer::mint_tokens`] mints.
+pub(crate) const MINTED_TOKEN: &str = "test-minted";
+
+/// [`signed_in_config`] signed in through Teams web's sign-in, which
+/// embedded apps' brokered tokens (`oauth::brokered_token`) need.
+pub(crate) fn signed_in_web_config() -> Config {
+    let mut c = signed_in_config();
+    c.auth_flow = Some(crate::auth::TEAMS_WEB_FLOW.into());
+    c
+}
 
 /// A work account signed in with every token current (they expire in an
 /// hour) and the Americas region's services.
@@ -615,5 +797,62 @@ mod tests {
         );
         drop(server);
         assert!(crate::config::test_config::get().is_none());
+    }
+
+    #[tokio::test]
+    async fn minted_tokens_come_from_the_mock_token_endpoint() {
+        let server = MockServer::start();
+        server.sign_in_with(signed_in_web_config());
+        server.mint_tokens();
+        let (token, _) = crate::auth::oauth::brokered_token(
+            "app-id",
+            "https://app.example",
+            "api://app/.default",
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(token, MINTED_TOKEN);
+        assert!(
+            server.requests()[0]
+                .url
+                .starts_with("https://login.microsoftonline.com/")
+        );
+    }
+
+    #[tokio::test]
+    async fn websockets_reach_the_test_server_with_the_address_asked_for() {
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let server = MockServer::start();
+        server.websocket(|mut peer| {
+            assert_eq!(peer.url, "wss://go.trouter.teams.microsoft.com/v4/c?epid=1");
+            assert_eq!(peer.header("x-test"), Some("yes"));
+            let hello = peer.recv_json().unwrap();
+            peer.send_json(&serde_json::json!({"echo": hello["n"]}));
+            peer.close();
+        });
+        let mut req =
+            tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
+                "wss://go.trouter.teams.microsoft.com/v4/c?epid=1",
+            )
+            .unwrap();
+        req.headers_mut().insert("x-test", "yes".parse().unwrap());
+        let (mut ws, _) = crate::trouter::websocket::connect_with_timeout(req)
+            .await
+            .unwrap();
+        ws.send(Message::Text("{\"n\":7}".into())).await.unwrap();
+        let echo = loop {
+            match ws.next().await.unwrap().unwrap() {
+                Message::Text(t) => break t.as_str().to_string(),
+                _ => continue,
+            }
+        };
+        assert_eq!(echo, "{\"echo\":7}");
+        // The server closes.
+        assert!(matches!(
+            ws.next().await,
+            None | Some(Ok(Message::Close(_))) | Some(Err(_))
+        ));
     }
 }
