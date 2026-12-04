@@ -65,6 +65,16 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - The Loop host's lock file moves `ws` to 8.23.0 (GHSA-37g9-w4hg-h9qr). It
   was never part of the bundled `fluid-loader.js`, which is unchanged.
 
+### Changed
+
+- Less memory at idle (TASK-0492). A start no longer runs Qt WebEngine: a
+  browser sign-in's tokens are renewed over HTTPS with its refresh token,
+  as Teams on the web does, and the web view only signs in again silently
+  in the hour before that token's 24 hours end, or when Microsoft refuses
+  it. Its helper processes start with the first web page you open.
+  Illustrations and pictures in views you haven't opened are no longer
+  decoded.
+
 ## [0.4.2] - 2026-12-02
 
 ### Security

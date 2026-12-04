@@ -62,7 +62,7 @@ Item {
     property var replyOpen: ({})
     /// Their boxes (id: ComposeBox), kept here so a draft outlasts its
     /// card, which the list makes again whenever the messages change.
-    property var replyBoxes: ({})
+    property var replyBoxes: Object.create(null)
     /// The post whose box last had the focus (it gets it back when its card
     /// is made again).
     property string replyFocus: ""
@@ -393,10 +393,10 @@ Item {
     // Posts that have come into view since the view was last shown, kept
     // here because the list's delegates are made again whenever messages
     // change (a post already in view isn't "coming into view" again).
-    property var postsInView: ({})
+    property var postsInView: Object.create(null)
     function forgetPostsInView() { root.postsInView = ({}); root.pendingMarks = ({}); root.leftView = ({}) }
     // Each post that came into view is looked at a second later.
-    property var pendingMarks: ({})
+    property var pendingMarks: Object.create(null)
     function cameIntoView(id) {
         if (root.postsInView[id]) return
         root.postsInView[id] = true
@@ -410,7 +410,7 @@ Item {
         const item = i >= 0 ? list.itemAtIndex(i) : null
         return !!item && item.y + item.height > list.contentY && item.y < list.contentY + list.height
     }
-    property var leftView: ({})
+    property var leftView: Object.create(null)
     function wentOutOfView(id) { if (root.postsInView[id]) { root.leftView[id] = true; if (!leftTimer.running) leftTimer.start() } }
     Timer {
         id: leftTimer; interval: 500
@@ -516,7 +516,7 @@ Item {
         list.returnToBounds()
     }
     /// The text heights seen (the harness's report; not bound to).
-    property var seeMoreFull: ({})
+    property var seeMoreFull: Object.create(null)
     /// The harness: what the posts list cuts ({id, reply, limit, full, cut,
     /// open} for each post and reply shown).
     function seeMoreStateForTest() {

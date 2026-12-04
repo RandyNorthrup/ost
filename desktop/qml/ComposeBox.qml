@@ -757,7 +757,7 @@ Item {
     // Teams' "Correct words while typing": a critique whose first suggestion
     // may be applied automatically is, once the word is finished, in the
     // languages that have it on (Settings ▸ General ▸ Editor spellcheck).
-    property var autoCorrected: ({})
+    property var autoCorrected: Object.create(null)
     function autoCorrect() {
         const auto = root.critiques.filter(c => c.autocorrect && c.suggestions.length && !autoCorrected[c.id])
         if (!auto.length) return

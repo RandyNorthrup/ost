@@ -78,7 +78,7 @@ QtObject {
         backend.addVideoBackground(path, tag)
     }
     property int addSeq: 0
-    property var addPending: ({})
+    property var addPending: Object.create(null)
     property Connections addReplies: Connections {
         target: backend
         function onEventsReply(id, json) {

@@ -60,7 +60,7 @@ Window {
 
     // Toasts by id; ids by priority, oldest first; the ids on screen in
     // Teams' order (held ones first).
-    property var toasts: ({})
+    property var toasts: Object.create(null)
     property var order: ({ call: [], high: [], normal: [] })
     property var active: []
     property int rev: 0

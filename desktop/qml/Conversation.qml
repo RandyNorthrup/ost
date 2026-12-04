@@ -120,7 +120,7 @@ Rectangle {
     /// The harness: the message whose reasoning shows opened.
     property string reasoningOpenForTest: ""
     /// The cut content's full heights seen (the harness's report).
-    property var seeMoreFull: ({})
+    property var seeMoreFull: Object.create(null)
     readonly property string threadKind: isChannel ? "channel" : isMeetingChat ? "meeting" : "chat"
     function seeMoreForTest() {
         if (postsLayout) return { layout: "posts", items: channelPosts.seeMoreStateForTest() }
@@ -2621,7 +2621,12 @@ Rectangle {
     TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
     // Each row's message by its key, changed in place (never reassigned)
     // so delegates read it without depending on it.
-    readonly property var rowStore: ({})
+    // (A plain JavaScript object, not `({})`: qmlcachegen compiles an
+    // object literal to a QVariantMap, which Qt 6.10 hands to JavaScript as
+    // a VariantAssociationObject; writing and deleting its keys in place
+    // crashed in QV4::Object::insertMember after a few dozen rows were
+    // rebuilt (TASK-0518). The other maps written in place start the same.)
+    readonly property var rowStore: Object.create(null)
     property var rowKeys: []
     property var rowJson: []
     property string rowsChat: ""
@@ -6076,9 +6081,9 @@ Rectangle {
     }
     ShareFileDialog { id: cardShare }
     FileActions { id: cardActions; anchors.fill: parent; z: -1 }
-    property var cardViewsForTest: ({})
+    property var cardViewsForTest: Object.create(null)
     /// Personal chats' video cards by link (harness).
-    property var videoCardsForTest: ({})
+    property var videoCardsForTest: Object.create(null)
     function openFileCardMenuForTest(url) {
         const v = root.cardViewsForTest[url]
         if (v) root.openFileCardMenu(v.file, v.moreButtonForTest())
