@@ -2,6 +2,7 @@
 
 use super::tests::{WsServer, connect_local, local_server};
 use super::*;
+use crate::test_support::{MockServer, websockets_opened};
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response as ServerResponse};
@@ -59,12 +60,13 @@ async fn connect_opens_the_sessions_socket() {
             let _ = got_tx.send(t);
         }
     });
-    test_route::set(Some(addr));
+    let server = MockServer::start();
+    server.websocket_at(addr);
     let s = session(&format!("https://{SOCKET}/"));
     let mut sock = TrouterSocket::connect(&s, "SID", "ep-1").await.unwrap();
 
     let want = s.ws_url("SID", "ep-1").replacen("https://", "wss://", 1);
-    assert_eq!(test_route::opened(), vec![want.clone()]);
+    assert_eq!(websockets_opened(), vec![want.clone()]);
     let path = seen.await.unwrap();
     assert!(
         path.starts_with("/socket.io/1/websocket/SID?v=v4&sr=a&"),
@@ -82,7 +84,8 @@ async fn connect_opens_the_sessions_socket() {
 #[tokio::test]
 async fn connect_refuses_a_socket_off_microsoft() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    test_route::set(Some(listener.local_addr().unwrap()));
+    let server = MockServer::start();
+    server.websocket_at(listener.local_addr().unwrap());
     for socketio in [
         "https://trouter.example.com/",
         "https://10.0.0.1/",
@@ -94,7 +97,7 @@ async fn connect_refuses_a_socket_off_microsoft() {
         };
         assert!(format!("{err:#}").contains("Trouter socket"), "{err:#}");
     }
-    assert!(test_route::opened().is_empty());
+    assert!(websockets_opened().is_empty());
 }
 
 #[tokio::test]
@@ -103,7 +106,8 @@ async fn connect_reports_a_socket_that_cant_be_reached() {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         l.local_addr().unwrap()
     };
-    test_route::set(Some(addr));
+    let server = MockServer::start();
+    server.websocket_at(addr);
     let err = match TrouterSocket::connect(&session(&format!("https://{SOCKET}")), "S", "e").await {
         Err(e) => e,
         Ok(_) => panic!("a closed port was opened"),
