@@ -91,3 +91,11 @@
 # a=mid lines didn't change it. Teams desktop always offers DTLS too, and OST answers that with DTLS-SRTP
 # (AEAD_AES_256_GCM, docs/security/cryptography.md). The SDES path is for offers without a fingerprint;
 # its AES-256-GCM keying and the AES-128 fallback are covered by unit tests.
+
+## Run 6, Teams 26334 places the call, after the fix from the Codex review (the idle sharing line takes no SSRC until it's negotiated)
+# Before, that line matched every SSRC at pt 102, which is also Opus's payload type. Now no video is routed
+# anywhere before Teams shares (testpc1 has no microphone, so Teams sent no audio before then), and Teams' share shows:
+2026-12-04T21:21:44.205814Z  INFO ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=true e2ee=false
+2026-12-04T21:22:37.806767Z  INFO teams_cli::calling::meeting_media: 1:1 data channel up ssrc=227188645 theirs=6565
+2026-12-04T21:23:12.940172Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: taking the other side's screen-sharing line mid=appsharing_3 pt=107 range=Some((6665, 6764))
+2026-12-04T21:23:14.135450Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=6665 pt=107 to="share"
