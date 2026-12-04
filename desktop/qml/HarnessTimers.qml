@@ -3865,6 +3865,7 @@ QtObject {
         onRunningChanged: console.warn("CALTEST running", running)
         Component.onCompleted: console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, backend.calendarJson.length)
         property string done: ""
+        property int deletedAt: 0
         property bool liveDialogShot: false
         property int liveOpenedAt: 0
         property string splitSaved: ""
@@ -3894,12 +3895,15 @@ QtObject {
             } else if (arg("cal-respond") && step === 9) cap("answered")
             else if (arg("cal-respond") && step === 10) Qt.quit()
             // --cal-delete=<subject>: deletes your events with that subject
-            // (a series as a whole) and reports what is left (test clean-up).
-            else if (arg("cal-delete") && step === 2) {
+            // (a series as a whole) once the calendar has loaded them (up to
+            // a minute), then reports what is left (test clean-up).
+            else if (arg("cal-delete") && step >= 2 && !calTest.deletedAt) {
                 const mine = JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete"))
+                if (!mine.length && step < 20) return void step++
                 const ids = [...new Set(mine.map(e => e.series_master_id || e.id))]
                 console.warn("CALTEST delete", mine.length, ids.length); for (const id of ids) backend.deleteEvent(id)
-            } else if (arg("cal-delete") && step === 8) { console.warn("CALTEST deleted, left", JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete")).length); Qt.quit() }
+                calTest.deletedAt = step
+            } else if (arg("cal-delete") && step === calTest.deletedAt + 6) { console.warn("CALTEST deleted, left", JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete")).length); Qt.quit() }
             else if (arg("cal-schedule") && step === 2) {
                 // --cal-schedule=<title> with --cal-attendee, --cal-channel=Team/Channel,
                 // --cal-start=<ISO>, --cal-minutes, --cal-repeat=<index> --cal-until=<date>,
@@ -4242,7 +4246,7 @@ QtObject {
                 ]
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
-            else if (!arg("cal-respond") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
+            else if (!arg("cal-respond") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
                 // Pictures: the views, the card and page of --cal-peek, the form and dialogs.
                 const peek = arg("cal-peek")
                 const seq = [
