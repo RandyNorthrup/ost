@@ -1377,6 +1377,9 @@ Window {
     onWaitingCallChanged: {
         if (waitingCall) banners.add({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true })
         else banners.dismiss("waiting")
+        // It rings as Teams' second call does (the ringtone), until it's
+        // answered, declined, ignored or gone.
+        backend.setRinger(!!waitingCall || backend.callState === "ringing")
     }
     // A video call is often known only after it starts ringing.
     Connections {

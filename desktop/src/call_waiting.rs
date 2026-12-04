@@ -85,6 +85,9 @@ pub(super) struct Ui {
     muted_by_meeting: bool,
     /// Its invitation link (Copy meeting link).
     invite_url: QString,
+    /// A town hall's stream the window plays (call_stream_json): it stops
+    /// while the call is held and comes back with it.
+    stream_json: QString,
     /// The held meeting's lock and attendee restrictions, as they stand
     /// when it comes back.
     capability: Option<teams_cli::calling::meeting_options::MeetingCapability>,
@@ -527,6 +530,7 @@ impl qobject::Backend {
             recording_consent: Default::default(),
             muted_by_meeting: r.call_muted_by_meeting,
             invite_url: r.call_invite_url.clone(),
+            stream_json: r.call_stream_json.clone(),
             capability: None,
             joined: None,
             e2ee: false,
@@ -669,6 +673,9 @@ impl qobject::Backend {
                 }
                 this.as_mut().set_call_camera_on(false);
                 this.as_mut().set_call_sharing(false);
+                // A town hall's stream player stops (it plays on its own,
+                // apart from the call's media).
+                this.as_mut().set_call_stream_json(QString::default());
                 this.as_mut().set_call_peer(QString::from(peer.as_str()));
                 this.as_mut()
                     .set_call_peer_id(QString::from(peer_id.as_str()));
@@ -790,6 +797,10 @@ impl qobject::Backend {
                 self.as_mut().show_joined(view, in_lobby);
             } else if let Some(cap) = ui.capability {
                 self.as_mut().show_capability(cap, false);
+            }
+            // The town hall's stream as it was playing.
+            if !ui.stream_json.is_empty() {
+                self.as_mut().set_call_stream_json(ui.stream_json);
             }
             // Our raised hand as its roster has it.
             let me = self.rust().user_mri.to_string().to_ascii_lowercase();
