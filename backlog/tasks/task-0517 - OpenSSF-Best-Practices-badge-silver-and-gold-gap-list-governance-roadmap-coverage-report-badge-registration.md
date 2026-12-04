@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-openssf'
 created_date: '2026-12-04T02:43:00Z'
-updated_date: '2026-12-04T04:28:00Z'
+updated_date: '2026-12-04T04:34:00Z'
 labels:
   - security
   - docs
@@ -51,9 +51,11 @@ Randy asked for the highest OpenSSF Best Practices badge OST qualifies for. Buil
 - CI coverage run (0dcffdff): lines 51.48%, regions 51.74%. The first CI run showed 61.85% because the report step without the package list left out ost-desktop; fixed.
 - PR #215. AC 5 finishes after the merge: the silver rows whose evidence is in this PR get answered on bestpractices.dev then.
 
-- 2026-12-03, after PR #215 merged: answered the silver rows it was waiting for on bestpractices.dev (governance, roles_responsibilities, access_continuity, documentation_roadmap, dco, coding_standards, accessibility_best_practices, installation_standard_variables, assurance_case, documentation_achievements), each with its evidence URL on main from docs/security/openssf-best-practices.md, and saved. Silver is now 87%, gold 17%.
-- Left for Randy on the gold form: the 2FA type (secure_2FA), whether the threat-model review counts as a human security review (security_review), and unassociated contributors (contributors_unassociated).
+- 2026-12-03, after PR #215 merged: answered the silver rows it was waiting for on bestpractices.dev (governance, roles_responsibilities, access_continuity, documentation_roadmap, dco, coding_standards, accessibility_best_practices, installation_standard_variables, assurance_case, documentation_achievements), each with its evidence URL on main from docs/security/openssf-best-practices.md, and saved.
+- Gold, with Randy's answers: secure_2FA Met (his GitHub 2FA is an authenticator app; GOVERNANCE.md requires a cryptographic factor); contributors_unassociated Met (Randy Northrup and Mark Ruvald Pedersen have no affiliation; Mark: 28 commits, about 29,000 lines in February 2026). security_review Unmet: the criterion's details require human review to find problems tools can't; the December 2026 review was an independent AI review (Google Antigravity CLI, Gemini) whose findings were verified against the code and fixed in PRs #159-#213, with the threat model updated. The justification says exactly that.
+- Result: silver 87%, gold 30%.
 - Still incomplete on silver: the MUST rows that are not met (80% coverage, coding_standards_enforced, build_repeatable, input_validation, crypto_weaknesses); external_dependencies and dynamic_analysis_unsafe are answered Met but the form still counts them as incomplete (dynamic_analysis_unsafe has no justification).
+- docs/security/openssf-best-practices.md still lists security_review as "maintainer confirms"; it is now settled as not met.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
