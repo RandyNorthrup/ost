@@ -485,14 +485,16 @@ pub enum SdesKeys {
 }
 
 /// The suite and tag of an SDES crypto line, and whether it carries an MKI
-/// (`|2^31|1:1`: each packet then carries a key index, which we don't).
+/// (`|2^31|1:1`, or `|1:1` with the lifetime left out, RFC 4568 6.1: each
+/// packet then carries a key index, which we don't). The MKI is the field
+/// with a colon; a lifetime has none.
 fn sdes_line_parts(line: &str) -> Option<(u32, &str, bool)> {
     let rest = line.trim().strip_prefix("a=crypto:")?;
     let mut f = rest.split_whitespace();
     let tag = f.next()?.parse().ok()?;
     let suite = f.next()?;
     let key = f.next()?.strip_prefix("inline:")?;
-    Some((tag, suite, key.split('|').count() > 2))
+    Some((tag, suite, key.split('|').skip(1).any(|p| p.contains(':'))))
 }
 
 /// Parse an `a=crypto` line of either suite we implement (see
@@ -1892,6 +1894,18 @@ mod tests {
             Some(SdesKeys::Cm(_))
         ));
         assert!(sdes_answer_line(&[]).contains("AES_CM_128_HMAC_SHA1_80"));
+        // An MKI with the lifetime left out (RFC 4568 6.1) is an MKI too.
+        let mki_only = vec![format!(
+            "a=crypto:6 AEAD_AES_256_GCM inline:{}|1:4",
+            b64(44)
+        )];
+        assert!(sdes_line_parts(&mki_only[0]).unwrap().2);
+        assert!(parse_aead_crypto_line(&mki_only[0]).is_err());
+        assert!(
+            sdes_answer_line(&mki_only).contains("AES_CM_128_HMAC_SHA1_80"),
+            "an MKI line isn't taken"
+        );
+        assert!(!sdes_line_parts(&offer[3]).unwrap().2);
         // A key of the wrong length is no AEAD key.
         assert!(
             parse_aead_crypto_line(&format!(

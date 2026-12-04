@@ -2237,10 +2237,9 @@ impl WebRtcAudioSession {
         );
         if let Some((pt, r)) = &self.share_route {
             pt.store(theirs.payload_type, Ordering::Relaxed);
-            r.store(
-                pack_range(range.unwrap_or((0, u32::MAX))),
-                Ordering::Relaxed,
-            );
+            // Without Teams' range its video can't be told from the
+            // camera's (the same payload type): none is taken.
+            r.store(pack_range(range.unwrap_or(NO_SSRCS)), Ordering::Relaxed);
         }
         if let Some((v, mid)) = &self.share_out {
             v.pt.store(theirs.payload_type, Ordering::Relaxed);
@@ -3059,9 +3058,11 @@ impl WebRtcAudioSession {
                 )),
                 rx: Arc::new(super::webrtc_video::VideoReceiver::start(key)),
                 ssrc: Arc::new(std::sync::atomic::AtomicU32::new(v.ssrc.unwrap_or(0))),
+                // Until the line is negotiated it matches no SSRC: its
+                // payload type may be the camera's or Opus's (102).
                 range: share
                     .map(|s| pack_range(s.ssrcs))
-                    .or(added(v).then(|| pack_range((0, u32::MAX))))
+                    .or(added(v).then(|| pack_range(NO_SSRCS)))
                     .map(|r| Arc::new(std::sync::atomic::AtomicU64::new(r))),
             })
         })
@@ -3575,6 +3576,10 @@ fn section_ssrc_range(text: &str) -> Option<(u32, u32)> {
         Some((lo.parse().ok()?, hi.parse().ok()?))
     })
 }
+
+/// A range no SSRC is in (`in_range` is empty for it).
+#[cfg(feature = "video")]
+const NO_SSRCS: (u32, u32) = (u32::MAX, 0);
 
 /// An SSRC range packed for an AtomicU64.
 #[cfg(feature = "video")]
@@ -5234,6 +5239,14 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let reoffer = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2 appsharing_3\r\nm=audio 5 RTP/SAVP 102\r\na=x-ssrc-range:20725-20725\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=x-ssrc-range:20726-20825\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127 126\r\na=x-ssrc-range:20826-20925\r\na=mid:data_2\r\nm=video 6 RTP/SAVP 107\r\na=x-ssrc-range:21026-21125\r\na=label:applicationsharing-video\r\na=mid:appsharing_3\r\na=sendonly\r\n";
         let line = section_with_mid(reoffer, "appsharing_3").unwrap();
         assert_eq!(section_ssrc_range(line), Some((21026, 21125)));
+        // Before it's negotiated the line takes no SSRC: Opus is 102 too,
+        // the camera 107 (Codex on #232: it took every audio packet).
+        let none = std::sync::atomic::AtomicU64::new(pack_range(NO_SSRCS));
+        for ssrc in [0, 1, 20725, u32::MAX] {
+            assert!(!in_range(&none, ssrc));
+        }
+        let theirs = std::sync::atomic::AtomicU64::new(pack_range((21026, 21125)));
+        assert!(in_range(&theirs, 21026) && in_range(&theirs, 21125) && !in_range(&theirs, 20725));
         assert_eq!(
             section_ssrc_range(section_with_mid(reoffer, "video_1").unwrap()),
             Some((20726, 20825))
