@@ -2024,12 +2024,11 @@ impl WebRtcAudioSession {
             remote,
             "1:1 call: taking the data line, opening the data channel"
         );
-        *data = Some(super::meeting_media::MeetingVideo::start_peer(
-            tx,
-            events,
-            self.data_ssrc,
-            remote,
-        ));
+        let session =
+            super::meeting_media::MeetingVideo::start_peer(tx, events, self.data_ssrc, remote);
+        // Opened while the call is held (call waiting): held from the start.
+        session.set_held(self.is_held());
+        *data = Some(session);
         *self.data_answer.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((mid.clone(), section.clone()));
         with_data_line(&answer, &mid, &section)
