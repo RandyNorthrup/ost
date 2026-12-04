@@ -2411,3 +2411,7 @@ mod tests {
         assert_eq!(inv["voicemailSettings"], serde_json::json!({}));
     }
 }
+
+#[cfg(test)]
+#[path = "signaling_net_tests.rs"]
+mod net_tests;

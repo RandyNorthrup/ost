@@ -1455,3 +1455,7 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
         clear_control_role();
     }
 }
+
+#[cfg(test)]
+#[path = "meeting_media_flow_tests.rs"]
+mod flow_tests;

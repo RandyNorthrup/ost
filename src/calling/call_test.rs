@@ -1881,3 +1881,7 @@ async fn fetch_me(http: &reqwest::Client, graph_token: &str) -> Result<MeRespons
     }
     resp.json().await.context("Failed to parse /me response")
 }
+
+#[cfg(test)]
+#[path = "call_test_tests.rs"]
+mod tests;
