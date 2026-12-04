@@ -8,12 +8,12 @@
     "build": "esbuild entry.js --bundle --format=iife --global-name=OstFluid --minify --target=es2022 --platform=browser --legal-comments=eof --outfile=fluid-loader.js"
   },
   "dependencies": {
-    "@fluidframework/container-loader": "2.118.1",
-    "@fluidframework/odsp-driver": "2.118.1",
-    "@fluidframework/synthesize": "2.118.1"
+    "@fluidframework/container-loader": "3.14.0",
+    "@fluidframework/odsp-driver": "3.14.0",
+    "@fluidframework/synthesize": "3.14.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.0"
+    "esbuild": "0.28.2"
   },
   "overrides": {
     "ws": "8.23.0"
