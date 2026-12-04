@@ -576,3 +576,7 @@ mod tests {
         assert!(active_recording(&json!([])).1.is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "event_highlights_net_tests.rs"]
+mod net_tests;
