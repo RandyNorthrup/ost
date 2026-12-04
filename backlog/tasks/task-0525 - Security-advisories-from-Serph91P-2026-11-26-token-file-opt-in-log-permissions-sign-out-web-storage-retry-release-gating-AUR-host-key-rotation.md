@@ -3,11 +3,11 @@ id: TASK-0525
 title: >-
   Security advisories from Serph91P (2026-11-26): token-file opt-in, log
   permissions, sign-out web storage retry, release gating, AUR host key rotation
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T04:29:00Z'
-updated_date: '2026-12-04T04:29:00Z'
+updated_date: '2026-12-04T05:29:00Z'
 labels:
   - security
 dependencies: []
@@ -27,12 +27,12 @@ Five private advisories reported by `Serph91P` against v0.3.0 are not fully fixe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST_NO_KEYRING enables the token file only for 1/true/yes/on; unset, empty, 0, false and invalid values keep the keyring, with a regression test; the Settings opt-in still works
-- [ ] #2 The current and previous desktop logs and the log folder end up owner-only, including files left by older versions, with a test
-- [ ] #3 The sign-out marker stays until every web storage folder is gone or absent; a failed removal is logged as incomplete and retried at the next start, with a test
-- [ ] #4 A non-dry-run release waits for a successful CI run (push to main) on the exact commit and fails otherwise, with tests of the decision logic
-- [ ] #5 Release jobs never replace a file of a published release (no --clobber on published releases; the backfill adds its own checksum file instead of replacing SHA256SUMS)
-- [ ] #6 update-aur.sh documents how to rotate the pinned AUR host key and fails closed on any other key; the threat model marks L-01 fixed
+- [x] #1 OST_NO_KEYRING enables the token file only for 1/true/yes/on; unset, empty, 0, false and invalid values keep the keyring, with a regression test; the Settings opt-in still works
+- [x] #2 The current and previous desktop logs and the log folder end up owner-only, including files left by older versions, with a test
+- [x] #3 The sign-out marker stays until every web storage folder is gone or absent; a failed removal is logged as incomplete and retried at the next start, with a test
+- [x] #4 Release jobs never replace a file of a published release (no --clobber on published releases; the backfill adds its own checksum file instead of replacing SHA256SUMS)
+- [x] #5 update-aur.sh documents how to rotate the pinned AUR host key and fails closed on any other key; the threat model marks L-01 fixed
+- [x] #6 A non-dry-run release runs CI on the tag's exact commit and attaches or publishes nothing unless it passes
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -45,3 +45,36 @@ Five private advisories reported by `Serph91P` against v0.3.0 are not fully fixe
 5. update-aur.sh: rotation procedure, explicit known_hosts files; threat model L-01 row.
 6. CHANGELOG, PR, CI, Codex.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Built so far (before this task): TASK-0412 (0.4.1) current log 0600; TASK-0500 (main) log folder 0700 + RotatingLog; TASK-0514 (main) releases drafted, published after all files; TASK-0482 (main) AUR ed25519 key pinned.
+- src/config: no_keyring_opt_in (1/true/yes/on only), keyring_disabled public; the backend's token_storage_json uses it.
+- src/log_file: an existing previous log is made owner-only on open (keep); test with 0666 files, a 0777 folder and rotation.
+- desktop backend: remove_web_storage returns whether all are gone; wipe_marked_web_storage keeps the marker on failure (error log); test with a read-only folder, then the retry.
+- Release: ci.yml gets workflow_call; release.yml's job ci calls it on the tag's commit and the release job needs it. A lookup of main's earlier CI run was rejected: prune-runs.yml deletes older main runs (v0.4.2's commit has no CI run left). CI's concurrency group now includes the workflow name, so the called run and main's own run of a commit don't cancel each other. tools/ci/release-gate.mjs refuses a published release; the backfill only adds new files with its own .SHA256SUMS. Node tests: desktop/tests/release_gate.test.mjs.
+- update-aur.sh: rotation procedure; UserKnownHostsFile, GlobalKnownHostsFile /dev/null, UpdateHostKeys no. Live: the pinned key reaches authentication, a wrong key gives "Host key verification failed".
+- Checks: lib tests (storage_tests, log_file) pass on testpc2; node tests pass; actionlint clean. release.yml not run (agent rules). Repository settings (immutable releases, v* tag ruleset) are Randy's.
+- PR #219.
+
+- Desktop test backend::web_storage_tests (3, including a_failed_web_storage_wipe_keeps_the_note_and_is_retried) passes on testpc2.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Hardening from five private reports by `Serph91P` (PR #219).
+
+Changes:
+- OST_NO_KEYRING opts in to the token file only for 1/true/yes/on; unset, empty, 0, false and anything else keep the keyring. Settings' "forced" flag uses the same check.
+- A previous desktop log left by an older version is made owner-only (the current log was 0600 since 0.4.1; the folder 0700 since TASK-0500).
+- The sign-out web-storage marker stays until every folder is removed or absent; a failed wipe is logged as incomplete and retried at the next start or quit.
+- Release: release.yml calls ci.yml (new workflow_call) on the tag's exact commit and the release job needs it; tools/ci/release-gate.mjs refuses to attach to a published release; the bundled-source backfill only adds new files with its own .SHA256SUMS. CI's concurrency group includes the workflow name.
+- update-aur.sh: AUR host key rotation procedure; only the pinned known_hosts is trusted. Threat model: L-01 fixed, a release-integrity row added.
+- Docs: CHANGELOG, SECURITY.md acknowledgements, docs/desktop.md.
+
+Tests: storage_tests::only_an_explicit_yes_in_ost_no_keyring_selects_the_token_file, log_file::current_and_previous_logs_end_up_owner_only, web_storage_tests::a_failed_web_storage_wipe_keeps_the_note_and_is_retried (testpc2), desktop/tests/release_gate.test.mjs; CI green; actionlint clean; ssh against aur.archlinux.org with the pinned key and with a wrong key.
+
+Not verified: release.yml wasn't run (its ci job and backfill changes run first at the next release/backfill). Immutable releases and a v* tag ruleset are repository settings for Randy.
+<!-- SECTION:FINAL_SUMMARY:END -->
