@@ -1,0 +1,375 @@
+//! The media control plane session against a scripted media processor (or
+//! a 1:1 peer): what it asks for, and what it passes on from the channel.
+
+use super::*;
+use crate::calling::datapacket;
+use crate::calling::mcp::{
+    self, Header, PROCESSOR_ID, RTT_DATA_ID, SIGN_LANGUAGE_DATA_ID, TRANSCRIPT_DATA_ID,
+};
+use crate::event_hub::Event;
+use serde_json::{Value, json};
+
+const ME: u32 = 7701;
+const OTHER: u32 = 7702;
+
+fn slot(mid: &str, msid: i64) -> Slot {
+    Slot {
+        mid: mid.into(),
+        stream_msid: msid,
+        ssrcs: (0, 0),
+        pt: 107,
+    }
+}
+
+/// The MCP messages among `packets`.
+fn messages(packets: &[Vec<u8>]) -> Vec<Value> {
+    packets
+        .iter()
+        .filter_map(|p| mcp::decode(p))
+        .flat_map(|(_, m)| m)
+        .collect()
+}
+
+/// Everything sent so far, gathered until `want` holds of it (or 5 s).
+async fn sent_until(
+    out: &std::sync::mpsc::Receiver<Vec<u8>>,
+    seen: &mut Vec<Vec<u8>>,
+    what: &str,
+    want: impl Fn(&[Vec<u8>]) -> bool,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        while let Ok(p) = out.try_recv() {
+            seen.push(p);
+        }
+        if want(seen) {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "never sent: {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// The body of the first hub event at `path` that `want` accepts.
+async fn event_at(
+    hub: &mut tokio::sync::broadcast::Receiver<Event>,
+    path: &str,
+    want: impl Fn(&Value) -> bool,
+) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let e = match tokio::time::timeout(left, hub.recv()).await {
+            Ok(Ok(e)) => e,
+            Ok(Err(_)) => continue,
+            Err(_) => panic!("no {path} event"),
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&e.json) else {
+            continue;
+        };
+        if v["callAgentPath"] == path && want(&v["body"]) {
+            return v["body"].clone();
+        }
+    }
+}
+
+/// Whether an event at one of `paths` from `source` comes within a short
+/// while.
+async fn any_event_from(
+    hub: &mut tokio::sync::broadcast::Receiver<Event>,
+    paths: &[&str],
+    source: u32,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(left, hub.recv()).await {
+            Ok(Ok(e)) => {
+                let v: Value = serde_json::from_str(&e.json).unwrap_or_default();
+                if paths.iter().any(|p| v["callAgentPath"] == *p) && v["body"]["sourceId"] == source
+                {
+                    return true;
+                }
+            }
+            Ok(Err(_)) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
+fn from_processor(message: Value) -> DataEvent {
+    DataEvent::Message(mcp::encode(
+        Header {
+            seq: 1,
+            from: PROCESSOR_ID,
+            to: ME as i32,
+        },
+        &message,
+    ))
+}
+
+fn from_other(data_id: u8, payload: Value) -> DataEvent {
+    DataEvent::Message(datapacket::packetize(
+        data_id,
+        0,
+        OTHER,
+        &[ME],
+        payload.to_string().as_bytes(),
+    ))
+}
+
+#[tokio::test]
+async fn a_meeting_session_asks_for_its_sources_and_passes_on_what_comes() {
+    let mut hub = crate::event_hub::subscribe();
+    let (tx, out) = std::sync::mpsc::channel();
+    let (events, erx) = tokio::sync::mpsc::unbounded_channel();
+    let layers: Arc<Mutex<Vec<(i64, Vec<String>)>>> = Arc::default();
+    let got_layers = layers.clone();
+    let v = MeetingVideo::start(
+        vec![slot("3", 100), slot("4", 101)],
+        Some(slot("11", 200)),
+        DataSender::for_test(tx),
+        erx,
+        Box::new(move |stream, l| lock(&got_layers).push((stream, l.to_vec()))),
+    );
+    let mut seen = Vec::new();
+
+    // Before the session is up, nothing of ours goes.
+    v.send_real_time_text("early");
+    v.send_sign_language(true, 100);
+    events.send(DataEvent::Open).unwrap();
+    sent_until(&out, &mut seen, "syn", |s| {
+        messages(s).iter().any(|m| m["type"] == "syn")
+    })
+    .await;
+    assert!(
+        !seen
+            .iter()
+            .any(|p| datapacket::data_id(p) == Some(RTT_DATA_ID)),
+        "real-time text before the session"
+    );
+    assert_eq!(v.source_id(), None);
+
+    // The processor names us; we ask for what's shown.
+    let shown = v.show(&[(55, 1280), (56, 150)]);
+    assert_eq!(shown.len(), 2);
+    events
+        .send(from_processor(json!({ "type": "ack" })))
+        .unwrap();
+    sent_until(&out, &mut seen, "source requests", |s| {
+        let sr: Vec<Value> = messages(s)
+            .into_iter()
+            .filter(|m| m["type"] == "sr")
+            .collect();
+        sr.len() >= 2
+    })
+    .await;
+    assert_eq!(v.source_id(), Some(ME));
+    let sr: Vec<Value> = messages(&seen)
+        .into_iter()
+        .filter(|m| m["type"] == "sr")
+        .collect();
+    let info = |src: i64| {
+        sr.iter()
+            .map(|m| &m["controlVideoStreaming"]["controlInfo"])
+            .find(|c| c["sourceId"] == src)
+            .cloned()
+            .unwrap_or_else(|| panic!("no request for {src}: {sr:?}"))
+    };
+    // A large tile up to 1080p, a small one 320x180.
+    assert_eq!(info(55)["fmtParams"][0]["max-fs"], 8160);
+    assert_eq!(info(56)["fmtParams"][0]["max-fs"], 240);
+
+    // A presenter's screen on the sharing line.
+    v.show_share(Some(77));
+    sent_until(&out, &mut seen, "share request", |s| {
+        messages(s).iter().any(|m| {
+            m["type"] == "sr" && m["controlVideoStreaming"]["controlInfo"]["sourceId"] == 77
+        })
+    })
+    .await;
+    let share = messages(&seen)
+        .into_iter()
+        .find(|m| m["controlVideoStreaming"]["controlInfo"]["sourceId"] == 77)
+        .unwrap();
+    assert_eq!(
+        share["controlVideoStreaming"]["controlInfo"]["streamMsid"],
+        200
+    );
+    // New stream ids for the slots: asked again on them.
+    v.update_slots(vec![slot("3", 300), slot("4", 301)], None);
+    sent_until(&out, &mut seen, "requests on new streams", |s| {
+        messages(s).iter().any(|m| {
+            m["type"] == "sr" && m["controlVideoStreaming"]["controlInfo"]["streamMsid"] == 300
+        })
+    })
+    .await;
+    // The same slots again change nothing; no slots are ignored.
+    v.update_slots(vec![slot("3", 300), slot("4", 301)], None);
+    v.update_slots(Vec::new(), None);
+
+    // The heartbeat, once a second.
+    sent_until(&out, &mut seen, "heartbeat", |s| {
+        messages(s).iter().any(|m| m["type"] == "heartbeat")
+    })
+    .await;
+
+    // Now ours goes: real-time text and sign language.
+    v.send_real_time_text("hi");
+    v.send_sign_language(true, 1500);
+    sent_until(&out, &mut seen, "rtt and sign language", |s| {
+        s.iter()
+            .any(|p| datapacket::data_id(p) == Some(RTT_DATA_ID))
+            && s.iter()
+                .any(|p| datapacket::data_id(p) == Some(SIGN_LANGUAGE_DATA_ID))
+    })
+    .await;
+
+    // What the processor tells us.
+    events
+        .send(from_processor(
+            json!({ "type": "vdclc", "sourceId": 9001, "fmtParamsList": ["a", "b"] }),
+        ))
+        .unwrap();
+    events
+        .send(from_processor(
+            json!({ "type": "dsh", "dominantSpeakerHistory": [7702, 55] }),
+        ))
+        .unwrap();
+    for m in [
+        json!({ "type": "bwe", "bw": 1_234_567, "video_bw": 1000 }),
+        json!({ "type": "sr_res", "sequenceNumber": 1, "result": "ok" }),
+        json!({ "type": "heartbeat" }),
+        json!({ "type": "something-new" }),
+    ] {
+        events.send(from_processor(m)).unwrap();
+    }
+    let speakers = event_at(&mut hub, "ost/dominantSpeakers/", |b| {
+        b["sourceIds"] == json!([7702, 55])
+    })
+    .await;
+    assert_eq!(speakers["sourceIds"][0], 7702);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while lock(&layers).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no layer request");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(
+        lock(&layers)[0],
+        (9001, vec!["a".to_string(), "b".to_string()])
+    );
+
+    // Others' words: captions, real-time text, signing.
+    events
+        .send(from_other(
+            TRANSCRIPT_DATA_ID,
+            json!({ "recognitionResults": [{ "text": "Hello 7702" }] }),
+        ))
+        .unwrap();
+    events
+        .send(from_other(RTT_DATA_ID, json!({ "s": "typed" })))
+        .unwrap();
+    events
+        .send(from_other(
+            SIGN_LANGUAGE_DATA_ID,
+            json!({ "signDetected": true }),
+        ))
+        .unwrap();
+    let transcript = event_at(&mut hub, "ost/transcript/", |b| {
+        b["recognitionResults"][0]["text"] == "Hello 7702"
+    })
+    .await;
+    assert!(transcript.is_object());
+    let rtt = event_at(&mut hub, "ost/rtt/", |b| b["sourceId"] == OTHER).await;
+    assert_eq!(rtt["s"], "typed");
+    let sign = event_at(&mut hub, "ost/signLanguage/", |b| b["sourceId"] == OTHER).await;
+    assert_eq!(sign["signDetected"], true);
+
+    // On hold, the call shown doesn't get them.
+    v.set_held(true);
+    events
+        .send(from_other(RTT_DATA_ID, json!({ "s": "while held" })))
+        .unwrap();
+    events
+        .send(from_other(
+            SIGN_LANGUAGE_DATA_ID,
+            json!({ "signDetected": false }),
+        ))
+        .unwrap();
+    assert!(!any_event_from(&mut hub, &["ost/rtt/", "ost/signLanguage/"], OTHER).await);
+    v.set_held(false);
+    events
+        .send(from_other(RTT_DATA_ID, json!({ "s": "back" })))
+        .unwrap();
+    let rtt = event_at(&mut hub, "ost/rtt/", |b| b["sourceId"] == OTHER).await;
+    assert_eq!(rtt["s"], "back");
+
+    // A cleared share frees the sharing line (SOURCE_NONE).
+    v.show_share(None);
+    sent_until(&out, &mut seen, "share released", |s| {
+        messages(s).iter().any(|m| {
+            m["type"] == "sr"
+                && m["controlVideoStreaming"]["controlInfo"]["streamMsid"] == 200
+                && m["controlVideoStreaming"]["controlInfo"]["sourceId"] == -1
+        })
+    })
+    .await;
+
+    events.send(DataEvent::Closed).unwrap();
+}
+
+#[tokio::test]
+async fn a_one_to_one_peer_is_up_at_once_with_no_processor() {
+    let mut hub = crate::event_hub::subscribe();
+    let (tx, out) = std::sync::mpsc::channel();
+    let (events, erx) = tokio::sync::mpsc::unbounded_channel();
+    let v = MeetingVideo::start_peer(DataSender::for_test(tx), erx, ME, OTHER);
+    events.send(DataEvent::Open).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while v.source_id().is_none() {
+        assert!(std::time::Instant::now() < deadline, "never up");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(v.source_id(), Some(UNKNOWN_SOURCE));
+
+    // Teams sends as the unknown source.
+    let rtt = datapacket::packetize(
+        RTT_DATA_ID,
+        0,
+        UNKNOWN_SOURCE,
+        &[UNKNOWN_SOURCE],
+        json!({ "s": "peer words" }).to_string().as_bytes(),
+    );
+    events.send(DataEvent::Message(rtt)).unwrap();
+    let got = event_at(&mut hub, "ost/rtt/", |b| b["s"] == "peer words").await;
+    assert_eq!(got["sourceId"], UNKNOWN_SOURCE);
+    // Input from someone not in control is dropped.
+    let input = datapacket::packetize(
+        crate::calling::screen_control::INPUT_DATA_ID,
+        0,
+        UNKNOWN_SOURCE,
+        &[UNKNOWN_SOURCE],
+        &[0, 1, 65],
+    );
+    events.send(DataEvent::Message(input)).unwrap();
+
+    // Ours goes at once, and no syn or heartbeat.
+    v.send_real_time_text("x");
+    let mut seen = Vec::new();
+    sent_until(&out, &mut seen, "peer rtt", |s| {
+        s.iter()
+            .any(|p| datapacket::data_id(p) == Some(RTT_DATA_ID))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    while let Ok(p) = out.try_recv() {
+        seen.push(p);
+    }
+    let types: Vec<Value> = messages(&seen)
+        .into_iter()
+        .map(|m| m["type"].clone())
+        .collect();
+    assert!(!types.contains(&json!("syn")), "{types:?}");
+    assert!(!types.contains(&json!("heartbeat")), "{types:?}");
+    drop(events);
+}
