@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:45:00Z'
-updated_date: '2026-12-04T05:57:00Z'
+updated_date: '2026-12-04T06:15:00Z'
 labels:
   - security
 dependencies: []
@@ -22,10 +22,10 @@ OpenSSF Best Practices silver `input_validation` (MUST) is Partly: the threat mo
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each open input-validation item in the risk register is fixed with tests, or documented as accepted with the reason
-- [ ] #2 Every external input (Graph/Skype JSON, Trouter frames, SDP, deep links, files, clipboard, drag and drop, card JSON, URLs) has its validation documented with code references
-- [ ] #3 The threat model's residual risk register shows the current status of every item, including the Done fix tasks
-- [ ] #4 Work needed in files owned by other agents (calling outgoing/incoming, CallWindow.qml, zbus/keyring/tray) is recorded in the notes instead of edited
+- [x] #1 Each open input-validation item in the risk register is fixed with tests, or documented as accepted with the reason
+- [x] #2 Every external input (Graph/Skype JSON, Trouter frames, SDP, deep links, files, clipboard, drag and drop, card JSON, URLs) has its validation documented with code references
+- [x] #3 The threat model's residual risk register shows the current status of every item, including the Done fix tasks
+- [x] #4 Work needed in files owned by other agents (calling outgoing/incoming, CallWindow.qml, zbus/keyring/tray) is recorded in the notes instead of edited
 - [ ] #5 docs/security/openssf-best-practices.md input_validation row updated with the evidence
 <!-- AC:END -->
 
@@ -48,4 +48,20 @@ Re-check of the register on main 65c74e6f (every item had a Done fix task; the r
 - Accepted (documented in the register): no network-access filter behind QML rich text (defence in depth; sanitizers + lint cover it); images in HTML the user pastes into the compose box are shown by Qt (user action, as a browser). Open, not input validation: tenant app permission policy enforcement by the middle tier (not verified; admin policy blocks locally).
 - Other agents' files (not edited): src/calling/outgoing.rs builds three reqwest::Client::new() clients (lines ~4566, ~4689 resolve_meeting_code, ~4957) for the conversation-join signalling; they should use token_hosts::http_client() (https-only, token-safe redirect policy, timeouts). The address is fixed, so low. Nothing needed in incoming.rs, CallWindow.qml or the zbus/keyring/tray migration for this task.
 - Docs: new docs/security/input-validation.md (network, links/launches, files/clipboard/drag and drop, own files, known limits; each row: validation, code by file and function, tests/fuzz targets). Threat model: every TB residual-risk cell and the register rewritten, version line re-checked on 65c74e6f, status word Fixed added. Assurance case: CWE status column, complete mediation, known gaps. SECURITY.md lists the new document. CHANGELOG Security entry for Open in app.
+
+- Tests: cargo test -p ost-desktop --bin ost-desktop -- link_gate on testpc2: 14 passed (incl. previews_open_only_documents_and_viewers_kinds); the desktop binary with the open_app change compiled. cargo fmt --all --check clean.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every input OST takes from outside now has its validation documented, the threat model's risk register matches the code, and one new gap is closed.
+
+Changes:
+- docs/security/input-validation.md: network inputs (service and Graph JSON, message and other remote HTML, cards, pictures, Trouter frames, call signalling, SDP, media, data channel, HLS, TeamsJS postMessage), links and launches (links, msteams: links, arguments, the instance socket, sign-in returns, environment, admin policy), files, clipboard and drag and drop, OST's own files, and known limits. Each row names the validator by file and function and its tests and fuzz targets.
+- Threat model: every TB residual-risk cell and the register re-checked on 65c74e6f. All review findings were fixed by Done tasks (0454, 0456, 0458, 0459, 0460, 0462, 0464, 0466, 0467, 0472, 0474, 0477, 0479, 0482, 0483, 0500, 0501, 0508, 0509, 0513) while the register still said being fixed or open. Accepted: no network filter behind QML rich text (defence in depth), pasted-HTML images shown. Open: tenant app policy enforcement by the middle tier (not verified). Low leftover in another agent's file: three default reqwest clients in src/calling/outgoing.rs.
+- Assurance case CWE table, complete mediation and known gaps updated; SECURITY.md links the new document; CHANGELOG Security entry.
+- Fix: OneDrive/SharePoint Open in app handed any file type to xdg-open (a shared .desktop entry, script or page in one click). It now requires link_gate::previewable_locally (Office files, PDF, pictures, text, sound and video).
+
+Tests: link_gate tests on testpc2 (14 passed), cargo fmt clean. Not live-checked: Open in app refusal in the UI (the error goes to FileActions' existing "The file couldn't be opened" toast).
+<!-- SECTION:FINAL_SUMMARY:END -->
