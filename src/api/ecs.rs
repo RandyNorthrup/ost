@@ -505,3 +505,7 @@ mod tests {
         assert_eq!(ring_in(&serde_json::json!({})), "general");
     }
 }
+
+#[cfg(test)]
+#[path = "ecs_net_tests.rs"]
+mod net_tests;

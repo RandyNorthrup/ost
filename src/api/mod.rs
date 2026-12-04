@@ -211,3 +211,7 @@ mod path_segment_tests {
         assert_eq!(path_segment(""), "");
     }
 }
+
+#[cfg(test)]
+#[path = "mod_net_tests.rs"]
+mod net_tests;
