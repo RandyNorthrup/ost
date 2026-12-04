@@ -1,0 +1,28 @@
+version: 1
+mode: observe
+rules:
+  - purpose: "Every change waits for Claude's Code Review. On a pass Claude approves and the author's seat is enough. A failed review blocks until a fix passes. A review with no result takes one person, who can be the author, and Claude does not approve."
+    paths: ["**"]
+    verdict: { claude: blocks }
+    override:
+      - { if: "claude/code_review = error OR claude/code_review = incomplete", verdict: { claude: comments, seats: 1 } }
+      - { if: "claude/code_review = pass", verdict: { claude: approves, seats: 1 } }
+  - purpose: "Riskier files: the review rules and agent instructions, CI and release workflows, packaging and signing, SECURITY.md, sign-in and the admin policy. Claude never approves these, so its approval never counts toward GitHub's required review there. One person, who can be the author, fills the seat."
+    paths:
+      - "**/.claude/**"
+      - "**/REVIEW.md"
+      - "**/.gitattributes"
+      - "**/.gitmodules"
+      - "**/CODEOWNERS"
+      - "**/CLAUDE.md"
+      - "**/AGENTS.md"
+      - "**/.mcp.json"
+      - "**/.claude-plugin/**"
+      - ".github/**"
+      - "desktop/packaging/**"
+      - "SECURITY.md"
+      - "src/auth/**"
+      - "src/policy.rs"
+      - "src/policy/**"
+    nested: inherit
+    verdict: { claude: comments, seats: 1 }
