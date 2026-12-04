@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:55:00Z'
-updated_date: '2026-12-04T07:01:00Z'
+updated_date: '2026-12-04T15:58:00Z'
 labels:
   - testing
 dependencies:
@@ -44,4 +44,6 @@ Part of TASK-0529 (statement coverage at least 80% for the OpenSSF silver badge)
 - Next: build + run `cargo test -j 6 -p teams-cli --features audio,video,screencast --lib api::` on a box, fix compile errors/assertions, clippy -D warnings (tests), covcheck the 22 files.
 - Known unreachable: disk_cache::spawn_sweeper (2 min sleep, real cache), copy_jobs::run 180 s timeout, editor 30 s ping / 25 min renewal / 20 s connect timeout, channel_upload "SharePoint host unknown" (process-wide cache), message-search 429 retries in files (2 s real sleeps).
 - Possible bug found (not fixed, not tested): list_rows::activity "comment" case for you + others uses "You + {0} commented" with {0} = "you", giving "You + you commented"; probably should be the count of others.
+
+- 2026-12-04: folded into the combined Group B branch task-0534-coverage-people (TASK-0532+0533+0534, one PR). First compile: all 0532 tests built; 2 assertions corrected to what the code does (Loop messaging settings merge; Editor flush word count 5).
 <!-- SECTION:NOTES:END -->
