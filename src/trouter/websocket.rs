@@ -25,6 +25,8 @@ pub async fn connect_with_timeout<R>(request: R) -> Result<(WsStream, Response)>
 where
     R: IntoClientRequest + Unpin,
 {
+    #[cfg(test)]
+    let request = crate::test_support::ws_route(request.into_client_request()?);
     match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request)).await {
         Ok(r) => r.map_err(anyhow::Error::from),
         Err(_) => anyhow::bail!(
