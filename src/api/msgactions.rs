@@ -1616,3 +1616,7 @@ mod chat_link_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "msgactions_net_tests.rs"]
+mod net_tests;

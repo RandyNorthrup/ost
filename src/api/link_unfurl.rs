@@ -1109,3 +1109,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "link_unfurl_net_tests.rs"]
+mod net_tests;

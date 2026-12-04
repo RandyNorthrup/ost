@@ -441,3 +441,7 @@ mod tests {
         assert_eq!(duration_text(3_725_400), "01:02:05");
     }
 }
+
+#[cfg(test)]
+#[path = "playlists_net_tests.rs"]
+mod net_tests;

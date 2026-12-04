@@ -711,3 +711,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "breakout_rooms_net_tests.rs"]
+mod net_tests;

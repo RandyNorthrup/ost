@@ -687,3 +687,7 @@ mod location_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "places_net_tests.rs"]
+mod net_tests;

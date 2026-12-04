@@ -1217,3 +1217,7 @@ mod tests {
         assert_eq!(chat_place(&pl), "Planning Group: X");
     }
 }
+
+#[cfg(test)]
+#[path = "activity_net_tests.rs"]
+mod net_tests;

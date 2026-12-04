@@ -338,3 +338,7 @@ mod tests {
         assert_eq!(segment_count(r#"<S d="1" r="4" /><S d="2" />"#), 6);
     }
 }
+
+#[cfg(test)]
+#[path = "video_clips_net_tests.rs"]
+mod net_tests;

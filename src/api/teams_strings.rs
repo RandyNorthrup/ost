@@ -1404,3 +1404,7 @@ mod tests {
         assert_ne!(fingerprint("abc"), fingerprint("abd"));
     }
 }
+
+#[cfg(test)]
+#[path = "teams_strings_net_tests.rs"]
+mod net_tests;

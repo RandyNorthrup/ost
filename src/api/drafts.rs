@@ -364,3 +364,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "drafts_net_tests.rs"]
+mod net_tests;

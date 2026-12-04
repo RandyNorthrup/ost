@@ -398,3 +398,7 @@ mod tests {
         assert_eq!(s[0].message.text, "OST TEST 90 scheduled");
     }
 }
+
+#[cfg(test)]
+#[path = "scheduled_net_tests.rs"]
+mod net_tests;

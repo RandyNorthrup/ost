@@ -444,3 +444,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "channel_meetings_net_tests.rs"]
+mod net_tests;

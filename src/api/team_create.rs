@@ -729,3 +729,7 @@ mod tests {
         assert_eq!(c.group_id.len(), 36);
     }
 }
+
+#[cfg(test)]
+#[path = "team_create_net_tests.rs"]
+mod net_tests;
