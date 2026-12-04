@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use teams_cli::api::better_together::{Companion, parse_companion};
 use teams_cli::api::rooms::{Beacon, parse_beacon};
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 /// Teams' state for the Room audio hints.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize)]
@@ -215,7 +215,7 @@ pub fn set_scanning(on: bool) {
     }
 }
 
-type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
 
 async fn objects(bus: &zbus::Connection) -> zbus::Result<Objects> {
     let reply = bus
@@ -231,18 +231,18 @@ async fn objects(bus: &zbus::Connection) -> zbus::Result<Objects> {
 }
 
 /// A device's Microsoft manufacturer data, if it has any.
-fn manufacturer_data(props: &HashMap<String, OwnedValue>) -> Vec<(u16, Vec<u8>)> {
-    fn bytes_of(v: &Value) -> Option<Vec<u8>> {
+fn manufacturer_data(props: &HashMap<String, OwnedVariant>) -> Vec<(u16, Vec<u8>)> {
+    fn bytes_of(v: &Variant) -> Option<Vec<u8>> {
         match v {
-            Value::Value(inner) => bytes_of(inner),
-            Value::Array(a) => a.iter().map(|x| u8::try_from(x).ok()).collect(),
+            Variant::Variant(inner) => bytes_of(inner),
+            Variant::Array(a) => a.iter().map(|x| u8::try_from(x).ok()).collect(),
             _ => None,
         }
     }
     let Some(Ok(v)) = props.get("ManufacturerData").map(|v| v.try_clone()) else {
         return Vec::new();
     };
-    let Ok(map) = HashMap::<u16, OwnedValue>::try_from(v) else {
+    let Ok(map) = HashMap::<u16, OwnedVariant>::try_from(v) else {
         return Vec::new();
     };
     map.into_iter()
@@ -303,9 +303,9 @@ async fn scan() -> zbus::Result<()> {
             && powered
             && let Some(p) = path.clone()
         {
-            let mut filter: HashMap<&str, Value> = HashMap::new();
-            filter.insert("Transport", Value::from("le"));
-            filter.insert("DuplicateData", Value::from(true));
+            let mut filter: HashMap<&str, Variant> = HashMap::new();
+            filter.insert("Transport", Variant::from("le"));
+            filter.insert("DuplicateData", Variant::from(true));
             let _ = bus
                 .call_method(
                     Some("org.bluez"),
@@ -364,7 +364,7 @@ fn pick_adapter(
     objs: &Objects,
 ) -> Option<(
     &OwnedObjectPath,
-    &HashMap<String, HashMap<String, OwnedValue>>,
+    &HashMap<String, HashMap<String, OwnedVariant>>,
 )> {
     let wanted = std::env::var("OST_BT_ADAPTER")
         .ok()
@@ -399,9 +399,9 @@ impl Advertisement {
         "broadcast".into()
     }
     #[zbus(property)]
-    fn manufacturer_data(&self) -> HashMap<u16, OwnedValue> {
+    fn manufacturer_data(&self) -> HashMap<u16, OwnedVariant> {
         let mut m = HashMap::new();
-        if let Ok(v) = OwnedValue::try_from(Value::from(self.data.clone())) {
+        if let Ok(v) = OwnedVariant::try_from(Variant::from(self.data.clone())) {
             m.insert(teams_cli::api::rooms::BEACON_COMPANY, v);
         }
         m
@@ -449,7 +449,7 @@ async fn system_bus() -> zbus::Result<zbus::Connection> {
 
 async fn unregister(adapter: &OwnedObjectPath) -> zbus::Result<()> {
     let bus = system_bus().await?;
-    let path = zbus::zvariant::ObjectPath::try_from(ADVERT_PATH)?;
+    let path = zbus::ObjectPath::try_from(ADVERT_PATH)?;
     let r = bus
         .call_method(
             Some("org.bluez"),
@@ -487,8 +487,8 @@ async fn register(
     bus.object_server()
         .at(ADVERT_PATH, Advertisement { data })
         .await?;
-    let path = zbus::zvariant::ObjectPath::try_from(ADVERT_PATH)?;
-    let options: HashMap<&str, Value> = HashMap::new();
+    let path = zbus::ObjectPath::try_from(ADVERT_PATH)?;
+    let options: HashMap<&str, Variant> = HashMap::new();
     bus.call_method(
         Some("org.bluez"),
         adapter.as_str(),

@@ -115,14 +115,9 @@ Every crate compiled into ost-desktop:
 | anymap3 | 1.1.0 | BlueOak-1.0.0 OR MIT OR Apache-2.0 | https://github.com/reivilibre/anymap3 |
 | arc-swap | 1.9.4 | MIT OR Apache-2.0 | https://github.com/vorner/arc-swap |
 | ashpd | 0.14.0 | MIT | https://github.com/bilelmoussaoui/ashpd |
-| async-broadcast | 0.7.2 | MIT OR Apache-2.0 | https://github.com/smol-rs/async-broadcast |
-| async-channel | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-channel |
 | async-executor | 1.14.1 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-executor |
 | async-io | 2.6.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-io |
 | async-lock | 3.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-lock |
-| async-process | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-process |
-| async-recursion | 1.2.0 | MIT OR Apache-2.0 | https://github.com/dcchut/async-recursion |
-| async-signal | 0.2.14 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-signal |
 | async-task | 4.7.1 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-task |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 | https://github.com/dtolnay/async-trait |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT | https://github.com/smol-rs/atomic-waker |
@@ -133,7 +128,6 @@ Every crate compiled into ost-desktop:
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | block-padding | 0.4.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
-| blocking | 1.7.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/blocking |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/bytemuck |
 | byteorder | 1.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/byteorder |
 | bytes | 1.12.1 | MIT | https://github.com/tokio-rs/bytes |
@@ -199,8 +193,6 @@ Every crate compiled into ost-desktop:
 | either | 1.19.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
 | encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause | https://github.com/hsivonen/encoding_rs |
 | endi | 1.1.1 | MIT | https://github.com/zeenix/endi |
-| enumflags2 | 0.7.12 | MIT OR Apache-2.0 | https://github.com/meithecatte/enumflags2 |
-| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 | https://github.com/meithecatte/enumflags2 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/equivalent |
 | erased-serde | 0.4.11 | MIT OR Apache-2.0 | https://github.com/dtolnay/erased-serde |
 | errno | 0.3.14 | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
@@ -276,7 +268,7 @@ Every crate compiled into ost-desktop:
 | kasuari | 0.4.13 | MIT OR Apache-2.0 | https://github.com/ratatui/kasuari |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-rs |
 | keyring-core | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-core.git |
-| ksni | 0.3.7 | Unlicense | https://github.com/iovxw/ksni |
+| ksni | 0.3.7 | Unlicense | https://github.com/jmortlock/ksni |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
 | libc | 0.2.191 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | libm | 0.2.16 | MIT | https://github.com/rust-lang/compiler-builtins |
@@ -337,7 +329,6 @@ Every crate compiled into ost-desktop:
 | phf | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
 | phf_shared | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
-| piper | 0.2.5 | MIT OR Apache-2.0 | https://github.com/smol-rs/piper |
 | pipewire | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
 | pipewire-sys | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
 | png | 0.17.16 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
@@ -347,7 +338,6 @@ Every crate compiled into ost-desktop:
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | https://github.com/cryptocorrosion/cryptocorrosion |
 | precomputed-hash | 0.1.1 | MIT | https://github.com/emilio/precomputed-hash |
 | primal-check | 0.3.4 | MIT OR Apache-2.0 | https://github.com/huonw/primal |
-| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | https://github.com/bkchr/proc-macro-crate |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
 | prost | 0.14.6 | Apache-2.0 | https://github.com/tokio-rs/prost |
 | prost-derive | 0.14.6 | Apache-2.0 | https://github.com/tokio-rs/prost |
@@ -386,7 +376,7 @@ Every crate compiled into ost-desktop:
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | https://github.com/bluss/scopeguard |
 | sctp-proto | 0.10.8 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
 | seccompiler | 0.5.0 | Apache-2.0 OR BSD-3-Clause | https://github.com/rust-vmm/seccompiler |
-| secret-service | 5.2.0 | MIT OR Apache-2.0 | https://github.com/hwchen/secret-service-rs.git |
+| secret-service | 6.0.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/secret-service-rs.git |
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
@@ -438,7 +428,6 @@ Every crate compiled into ost-desktop:
 | tokio-util | 0.7.20 | MIT | https://github.com/tokio-rs/tokio |
 | toml | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_datetime | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
-| toml_edit | 0.25.18+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | tower | 0.5.3 | MIT | https://github.com/tower-rs/tower |
@@ -484,12 +473,9 @@ Every crate compiled into ost-desktop:
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 5.19.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus | 6.2.1 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/zbus-secret-service-keyring-store.git |
-| zbus_macros | 5.19.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
 | zbus_macros | 6.2.1 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_names | 4.3.5 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus_utils | 6.1.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.2.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -505,9 +491,6 @@ Every crate compiled into ost-desktop:
 | zruntime | 0.2.2 | MIT | https://github.com/z-galaxy/zruntime |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
-| zvariant | 5.15.1 | MIT | https://github.com/z-galaxy/zbus/ |
-| zvariant_derive | 5.15.1 | MIT | https://github.com/z-galaxy/zbus/ |
-| zvariant_utils | 4.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
 
 ### Licence texts
 
@@ -3647,16 +3630,12 @@ https://datatracker.ietf.org/ipr/1526/
 
 - adler2 2.0.1 (by Jonas Schievink, oyvindln)
 - anyhow 1.0.104 (by David Tolnay)
-- async-channel 2.5.0 (by Stjepan Glavina)
 - async-executor 1.14.1 (by Stjepan Glavina, John Nunley)
 - async-io 2.6.0 (by Stjepan Glavina)
 - async-lock 3.5.0 (by Stjepan Glavina)
-- async-process 2.5.0 (by Stjepan Glavina)
-- async-signal 0.2.14 (by John Nunley)
 - async-task 4.7.1 (by Stjepan Glavina)
 - async-trait 0.1.92 (by David Tolnay)
 - atomic-waker 1.1.2 (by Stjepan Glavina, Contributors to futures-rs)
-- blocking 1.7.0
 - concurrent-queue 2.5.0 (by Stjepan Glavina, Taiki Endo, John Nunley)
 - cxx 1.0.205 (by David Tolnay)
 - cxx-gen 0.7.205 (by Adrian Taylor)
@@ -3682,9 +3661,7 @@ https://datatracker.ietf.org/ipr/1526/
 - parking 2.2.1 (by Stjepan Glavina, The Rust Project Developers)
 - pastey 0.2.3 (by Aditya Kumar, David Tolnay)
 - pin-project-lite 0.2.19
-- piper 0.2.5 (by Stjepan Glavina, John Nunley)
 - polling 3.11.0 (by Stjepan Glavina, John Nunley)
-- proc-macro-crate 3.5.0 (by Bastian Köcher)
 - proc-macro2 1.0.107 (by David Tolnay, Alex Crichton)
 - quote 1.0.47 (by David Tolnay)
 - rustix 1.1.6 (by Dan Gohman, Jakub Konka)
@@ -3710,7 +3687,6 @@ https://datatracker.ietf.org/ipr/1526/
 - typeid 1.0.3 (by David Tolnay)
 - unicode-ident 1.0.27 (by David Tolnay)
 - zmij 1.0.23 (by David Tolnay)
-- zvariant_utils 4.2.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -3906,7 +3882,6 @@ SOFTWARE.
 - serde_spanned 1.1.2
 - toml 1.2.0+spec-1.1.0
 - toml_datetime 1.1.2+spec-1.1.0
-- toml_edit 0.25.18+spec-1.1.0
 - toml_parser 1.1.5+spec-1.1.0
 - toml_writer 1.2.0+spec-1.1.0
 
@@ -4029,64 +4004,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-````
-
-#### MIT License (MIT)
-
-- async-broadcast 0.7.2 (by Stjepan Glavina, Yoshua Wuyts, Zeeshan Ali Khan)
-
-````text
-The MIT License (MIT)
-
-Copyright (c) 2020 Yoshua Wuyts
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-````
-
-#### MIT License (MIT)
-
-- async-recursion 1.2.0 (by Robert Usher)
-
-````text
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 ````
 
 #### MIT License (MIT)
@@ -5295,70 +5212,6 @@ DEALINGS IN THE SOFTWARE.
 
 ````text
 Copyright Mozilla Foundation
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-````
-
-#### MIT License (MIT)
-
-- enumflags2 0.7.12 (by maik klein, Maja Kądziołka)
-
-````text
-Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-````
-
-#### MIT License (MIT)
-
-- enumflags2_derive 0.7.12 (by maik klein, Maja Kądziołka)
-
-````text
-Copyright (c) 2017 Maik Klein
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -7840,7 +7693,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- secret-service 5.2.0 (by Walther Chen)
+- secret-service 6.0.0 (by Walther Chen)
 
 ````text
 Copyright (c) 2025 secret-service Developers
@@ -8973,14 +8826,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 5.19.0 (by Zeeshan Ali Khan)
 - zbus 6.2.1 (by Zeeshan Ali Khan)
-- zbus_macros 5.19.0 (by Marc-André Lureau, Zeeshan Ali Khan)
 - zbus_macros 6.2.1 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_names 4.3.5 (by Zeeshan Ali Khan)
 - zbus_utils 6.1.0 (by Zeeshan Ali Khan, turbocooler)
-- zvariant 5.15.1 (by Zeeshan Ali Khan)
-- zvariant_derive 5.15.1 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors

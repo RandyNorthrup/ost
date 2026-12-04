@@ -93,12 +93,13 @@ async fn bus() -> zbus::Result<zbus::Connection> {
     let conn = zbus::Connection::session().await?;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .interface(DEST)?
-        .path(PATH)?
-        .build();
+        .interface(DEST)
+        .path(PATH)
+        .build()?;
     // Subscribed before the first notification is shown, so no click is
     // missed.
-    let stream = zbus::MessageStream::for_match_rule(rule, &conn, Some(64)).await?;
+    let stream =
+        zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZeroUsize::new(64)).await?;
     *slot = Some(conn.clone());
     crate::backend::runtime().spawn(async move {
         listen(stream).await;
@@ -194,7 +195,7 @@ pub async fn show(toast: Toast, on_action: Option<OnAction>) -> zbus::Result<u32
         .iter()
         .flat_map(|(k, l)| [k.as_str(), l.as_str()])
         .collect();
-    let mut hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
+    let mut hints: HashMap<&str, zbus::Variant> = HashMap::new();
     if let Some(c) = toast.category {
         hints.insert("category", c.into());
     }

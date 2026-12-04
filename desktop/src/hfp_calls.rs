@@ -37,7 +37,7 @@ use teams_cli::calling::hid_telephony::{self, Action};
 use tokio::time::Instant;
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant};
 
 /// The call as the headset should see it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -173,17 +173,17 @@ impl Modems {
         &self,
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>> {
+    ) -> HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>> {
         let mut out = HashMap::new();
         if !from_gateway(conn, Some(&hdr)).await {
             // A ModemManager without modems, as on a machine without one.
             return out;
         }
         self.asked.store(true, Ordering::SeqCst);
-        fn v<'a>(x: impl Into<zbus::zvariant::Value<'a>>) -> Option<OwnedValue> {
-            OwnedValue::try_from(x.into()).ok()
+        fn v<'a>(x: impl Into<zbus::Variant<'a>>) -> Option<OwnedVariant> {
+            OwnedVariant::try_from(x.into()).ok()
         }
-        let props = |list: Vec<(&str, Option<OwnedValue>)>| -> HashMap<String, OwnedValue> {
+        let props = |list: Vec<(&str, Option<OwnedVariant>)>| -> HashMap<String, OwnedVariant> {
             list.into_iter()
                 .filter_map(|(k, x)| Some((k.to_string(), x?)))
                 .collect()
@@ -287,7 +287,7 @@ impl Voice {
     /// The headset dialling (ATD, AT+BLDN): Teams places no call from it.
     async fn create_call(
         &self,
-        _properties: HashMap<String, OwnedValue>,
+        _properties: HashMap<String, OwnedVariant>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         tracing::info!("hfp: the headset asked to place a call; not supported");
         Err(zbus::fdo::Error::NotSupported(
@@ -537,7 +537,7 @@ impl Bus {
         }
         use zbus::fdo::{RequestNameFlags as F, RequestNameReply as R};
         self.asked.store(false, Ordering::SeqCst);
-        let flags = F::ReplaceExisting | F::AllowReplacement | F::DoNotQueue;
+        let flags = F::REPLACE_EXISTING | F::ALLOW_REPLACEMENT | F::DO_NOT_QUEUE;
         let blocked = match self.conn.request_name_with_flags(mm::SERVICE, flags).await {
             Ok(R::PrimaryOwner | R::AlreadyOwner) => None,
             Ok(R::Exists | R::InQueue) => Some(Blocked::HeldBy(self.holder().await)),

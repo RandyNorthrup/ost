@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant, Variant};
 
 const APP_ID: &str = "io.github.RandyNorthrup.ost";
 const APP_URI: &str = "application://io.github.RandyNorthrup.ost.desktop";
@@ -34,10 +34,10 @@ const ICON_PNG: &[u8] = include_bytes!("../packaging/io.github.RandyNorthrup.ost
 static COUNT: AtomicI64 = AtomicI64::new(0);
 
 /// The launcher entry's properties for `count` (hidden at 0).
-fn properties(count: i64) -> HashMap<&'static str, Value<'static>> {
+fn properties(count: i64) -> HashMap<&'static str, Variant<'static>> {
     let mut props = HashMap::new();
-    props.insert("count", Value::from(count.max(0)));
-    props.insert("count-visible", Value::from(count > 0));
+    props.insert("count", Variant::from(count.max(0)));
+    props.insert("count-visible", Variant::from(count > 0));
     props
 }
 
@@ -47,10 +47,10 @@ struct Entry;
 
 #[zbus::interface(name = "com.canonical.Unity.LauncherEntry")]
 impl Entry {
-    fn query(&self) -> (String, HashMap<String, OwnedValue>) {
+    fn query(&self) -> (String, HashMap<String, OwnedVariant>) {
         let props = properties(COUNT.load(Ordering::Relaxed))
             .into_iter()
-            .filter_map(|(k, v)| OwnedValue::try_from(v).ok().map(|v| (k.to_string(), v)))
+            .filter_map(|(k, v)| OwnedVariant::try_from(v).ok().map(|v| (k.to_string(), v)))
             .collect();
         (APP_URI.to_string(), props)
     }

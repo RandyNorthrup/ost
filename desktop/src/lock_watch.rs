@@ -30,7 +30,7 @@ trait Session {
 trait Manager {
     #[zbus(signal)]
     fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
-    fn get_session(&self, id: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+    fn get_session(&self, id: &str) -> zbus::Result<zbus::OwnedObjectPath>;
 }
 
 /// Presence follows the lock, and so does Teams' "Turn off my camera and
@@ -55,7 +55,7 @@ async fn watch() -> zbus::Result<()> {
     // the compositor started outside it).
     let id = SessionProxy::new(&bus).await?.id().await?;
     let path = manager.get_session(&id).await?;
-    let session = SessionProxy::builder(&bus).path(path)?.build().await?;
+    let session = SessionProxy::builder(&bus).path(path).build().await?;
     set_locked(session.locked_hint().await.unwrap_or(false));
     let mut hint = session.receive_locked_hint_changed().await;
     let mut locks = session.receive_lock().await?;
