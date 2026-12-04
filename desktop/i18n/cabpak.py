@@ -123,7 +123,7 @@ def inflate_known(data):
     """(bytes, known mask) for blocks inflated with an unknown history."""
     a = inflate_run(data, 0)
     b = inflate_run(data, 255)
-    return a, bytes(x == y for x, y in zip(a, b))
+    return a, bytes(x == y for x, y in zip(a, b, strict=False))
 
 
 def read_pak(b):
@@ -143,7 +143,7 @@ def read_pak(b):
 
 def pak_text(s):
     """Edge's $1 placeholders as {0}; $$ a dollar."""
-    return re.sub(r"\$(\$|\d)", lambda m: "$" if m.group(1) == "$" else "{%d}" % (int(m.group(1)) - 1), s)
+    return re.sub(r"\$(\$|\d)", lambda m: "$" if m.group(1) == "$" else f"{{{int(m.group(1)) - 1}}}", s)
 
 
 def pak_file(loc, names):
@@ -211,7 +211,11 @@ def collect(url, version, locales, cache, wanted, id_ranges=None):
     with open(path, "rb") as f:
         first, n, files = cab_header(f)
         index = blocks(f, first, n)
-        packs = {name.rsplit("/", 1)[1][:-4]: (u, s) for name, (u, s) in files.items() if "/Locales/" in name and name.endswith(".pak") and "copilot" not in name}
+        packs = {
+            name.rsplit("/", 1)[1][:-4]: (u, s)
+            for name, (u, s) in files.items()
+            if "/Locales/" in name and name.endswith(".pak") and "copilot" not in name
+        }
 
         def read_range(i0, i1):
             f.seek(index[i0][0])
@@ -246,7 +250,14 @@ def collect(url, version, locales, cache, wanted, id_ranges=None):
         en = packs["en-US"]
         en_pak = folder_bytes(*en)
         en_res = read_pak(en_pak)
-        ids = sorted(rid for rid, (o, s) in en_res.items() if (not id_ranges or any(a <= rid <= b for a, b in id_ranges)) and s and _utf8(en_pak[o : o + s]) and wanted(pak_text(_utf8(en_pak[o : o + s]))))
+        ids = sorted(
+            rid
+            for rid, (o, s) in en_res.items()
+            if (not id_ranges or any(a <= rid <= b for a, b in id_ranges))
+            and s
+            and _utf8(en_pak[o : o + s])
+            and wanted(pak_text(_utf8(en_pak[o : o + s])))
+        )
         strings = {"en-us": {str(rid): pak_text(_utf8(en_pak[en_res[rid][0] : sum(en_res[rid])])) for rid in ids}}
         parts = {}
         for loc in locales:
@@ -275,7 +286,11 @@ def collect(url, version, locales, cache, wanted, id_ranges=None):
                 if t is not None:
                     texts[str(rid)] = pak_text(t)
             strings[loc] = texts
-            parts[loc] = {"file": f"Locales/{name}.pak", "segments": [list(x) for x in segs], "res": {str(r): list(v) for r, v in sorted(got.items())}}
+            parts[loc] = {
+                "file": f"Locales/{name}.pak",
+                "segments": [list(x) for x in segs],
+                "res": {str(r): list(v) for r, v in sorted(got.items())},
+            }
     return strings, parts
 
 

@@ -215,7 +215,7 @@ Popup {
         playingSeg = at.i
         if (String(player.source) !== sg.path) { pendingPos = sg.start + at.offset; player.source = sg.path }
         else player.position = sg.start + at.offset
-        if (musicPlayer.source != "" && musicPlayer.duration > 0) musicPlayer.position = playhead % musicPlayer.duration
+        if (musicPlayer.source.toString() !== "" && musicPlayer.duration > 0) musicPlayer.position = playhead % musicPlayer.duration
     }
     function togglePlay() {
         if (playing) { playing = false; player.pause(); musicPlayer.pause(); return }
@@ -702,7 +702,7 @@ Popup {
         source: rec.backdropOn && fx.backdrop.kind === "video" ? fx.backdrop.url : ""
         videoOutput: backdropVideo
         loops: MediaPlayer.Infinite
-        onSourceChanged: if (source != "") play()
+        onSourceChanged: if (source.toString() !== "") play()
     }
     // The pill's big soft shadow (Teams' box-shadow -5 -5 250 #4D4D4D).
     Canvas {

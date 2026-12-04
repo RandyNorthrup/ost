@@ -56,12 +56,12 @@ echo "=== E2E: Trouter round-trip test ==="
 
 # 1. Start trouter in background
 echo "[1/4] Starting Trouter listener..."
-"$CLI" trouter 2>&1 > "$TROUTER_LOG" &
+"$CLI" trouter > "$TROUTER_LOG" 2>&1 &
 TROUTER_PID=$!
 
 # 2. Wait for trouter.connected
 echo "[2/4] Waiting for Trouter connection..."
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if grep -q '"name":"trouter.connected"' "$TROUTER_LOG" 2>/dev/null; then
         echo "       Trouter connected."
         break
@@ -93,7 +93,7 @@ echo "       Trouter connected and message sent successfully."
 
 # Best-effort: check if push notification arrives (10s, non-blocking)
 FOUND=0
-for i in $(seq 1 10); do
+for _ in $(seq 1 10); do
     if grep -q "$MSG" "$TROUTER_LOG" 2>/dev/null; then
         FOUND=1
         break

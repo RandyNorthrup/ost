@@ -37,7 +37,7 @@ if [ $# -gt 0 ]; then
 else
   picked=$(printf '%s\n' "$all" | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s')
 fi
-echo "fuzz: $secs s each: $(echo $picked)"
+echo "fuzz: $secs s each: $(printf '%s\n' "$picked" | tr '\n' ' ')"
 
 flags=""
 [ -n "$features" ] && flags="--features $features"

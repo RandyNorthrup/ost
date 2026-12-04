@@ -8,7 +8,7 @@
 
 /// The card in `json` if it is for `who`, else a loading card for `who`.
 export function cardFor(json, who) {
-    let card = null;
+    let card;
     try { card = json ? JSON.parse(json) : null } catch (e) { card = null }
     if (card && typeof card === "object" && !Array.isArray(card) && who && card.for === who) return card;
     return { loading: true };

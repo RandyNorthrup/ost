@@ -37,13 +37,26 @@ notices:
 notices-check:
     python3 desktop/third_party_notices.py --check
 
-# Run clippy lints (as CI does)
-lint:
+# Run every linter CI runs: Clippy, then qmllint, clang-format and clang-tidy, ESLint, ShellCheck and Ruff
+# (tools/lint/lint.sh; ESLint needs `npm ci --prefix tools/lint` once)
+lint: lint-rust lint-other
+
+# Clippy (as CI does)
+lint-rust:
     cargo clippy --workspace --all-targets -- -D warnings
 
-# Format code
+# The other languages' linters (tools/lint/lint.sh); pass parts to run only those: just lint-other qml cpp
+lint-other *parts:
+    sh tools/lint/lint.sh {{parts}}
+
+# Lower the qmllint baseline after fixing findings (with CI's qmllint: Ubuntu 26.04's Qt)
+lint-qml-baseline:
+    python3 tools/lint/qmllint.py --update
+
+# Format code (Rust with rustfmt, the C++ glue with clang-format)
 fmt:
     cargo fmt --all
+    clang-format -i desktop/src/*.cpp desktop/src/*.h
 
 # Check formatting without changes
 fmt-check:

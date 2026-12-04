@@ -5,7 +5,10 @@ menu (the native menu can't tint), as SVG and the PNGs its DBus menu takes. Colo
 
 Run from the repo root: python3 -I desktop/assets/tray/make.py
 (needs resvg and the venv Pillow at ~/.local/share/ost-vnc-venv)."""
-import base64, os, subprocess, tempfile
+import base64
+import os
+import subprocess
+import tempfile
 
 ICONS = "desktop/assets/icons"
 OUT = "desktop/assets/tray"

@@ -1,0 +1,35 @@
+# Qt's coding style (https://wiki.qt.io/Qt_Coding_Style), as Qt's own
+# _clang-format configures it, for the C++ glue in desktop/src. CI checks it
+# (ci.yml "Lint"); `just lint` runs the same check and `just fmt` applies it.
+BasedOnStyle: WebKit
+Standard: c++20
+ColumnLimit: 120
+Cpp11BracedListStyle: true
+AlignTrailingComments: true
+SortIncludes: CaseSensitive
+PointerAlignment: Right
+AlignAfterOpenBracket: true
+AlignEscapedNewlines: DontAlign
+AllowShortFunctionsOnASingleLine: Inline
+AlwaysBreakTemplateDeclarations: true
+BreakConstructorInitializers: BeforeComma
+BreakBeforeBinaryOperators: All
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterFunction: true
+  AfterEnum: false
+  AfterNamespace: false
+  AfterControlStatement: false
+  BeforeElse: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+CommentPragmas: "^!|^:"
+ContinuationIndentWidth: 8
+FixNamespaceComments: true
+ForEachMacros: [foreach, Q_FOREACH, forever, Q_FOREVER]
+IncludeBlocks: Preserve
+NamespaceIndentation: None
+SpaceAfterTemplateKeyword: false

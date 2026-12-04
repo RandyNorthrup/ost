@@ -194,7 +194,7 @@ Item {
             Text { id: countText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.missed; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(countBadge, "#FFFFFF") }
         }
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.open ? (flyout.close(), simpleFlyout.close()) : root.show() }
+        TapHandler { onTapped: { if (root.open) { flyout.close(); simpleFlyout.close() } else root.show() } }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Activity in other accounts and orgs") + (root.missed > 0 ? " " + root.missed : "")
         activeFocusOnTab: true

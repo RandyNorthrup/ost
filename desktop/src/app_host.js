@@ -150,7 +150,7 @@
         let domains = null;
         let fullTrust = false;
         const domainsReady = native("validDomains", sites()).then(json => {
-            let r = {};
+            let r;
             try { r = JSON.parse(json) } catch (e) { r = {} }
             const d = Array.isArray(r) ? r : r && Array.isArray(r.domains) ? r.domains : [];
             fullTrust = !!(r && r.fullTrust === true);

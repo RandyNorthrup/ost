@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Teams' list card (application/vnd.microsoft.teams.card.list), measured on
 // winpc 2026-11-12 ("OST TEST 115"): a white frame (0.67 #E0E0E0, radius

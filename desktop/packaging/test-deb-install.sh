@@ -13,6 +13,7 @@
 set -eu
 D=${1:?usage: test-deb-install.sh <dir with the .deb files>}
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=/dev/null  # the build container's, read at run time
 . /etc/os-release
 echo "== $PRETTY_NAME"
 

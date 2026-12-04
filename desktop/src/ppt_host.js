@@ -181,7 +181,7 @@
         });
         // An attendee follows the presenter (Teams' GoToSlide).
         ost.goToSlide.connect(json => {
-            let g = {};
+            let g;
             try { g = JSON.parse(json); } catch (e) { return; }
             const msg = { m_type: 9, m_slideIndex: g.slideIndex, m_timeLineMappings: g.timeLineMappings || [], m_metadata: g.metadata || null };
             if (ready) post(msg); else pending = msg;

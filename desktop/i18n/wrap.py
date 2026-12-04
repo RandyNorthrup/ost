@@ -27,16 +27,23 @@ QML = os.path.join(HERE, "..", "qml")
 DISPLAY_KEYS = {
     "text", "label", "title", "Accessible.name", "Accessible.description", "tip", "accessibleName", "ToolTip.text",
     "detail", "subtitle", "hint", "body", "confirmText", "placeholder", "placeholderText", "sublabel", "header",
-    "buttonText", "primaryLabel", "description", "nameError", "errorText", "networkTip", "networkHeading", "subheader",
-    "rowLabel", "chevronLabel", "actionText", "tipText", "composeNote", "startLabel", "endLabel", "heading", "about",
-    "badge", "info", "empty", "disabledReason", "spoken", "line", "privacyName", "formTitle", "chatLabel", "ownersLabel",
-    "paneTitle", "desc", "cancelText", "okText", "subText", "secondaryText", "primaryText", "emptyText", "emptyTitle",
-    "message", "caption", "summary", "prompt", "note", "toolTip", "tooltip", "statusText", "titleText", "labelText",
-    "headline", "explanation", "warning", "notice", "linkText", "helpText", "input.Accessible.name", "messageText",
-    "placeholderLabel", "accessibleDescription", "subLabel", "sectionTitle", "headerText", "bodyText", "footer",
+    "buttonText", "primaryLabel", "description", "nameError", "errorText", "networkTip", "networkHeading",
+    "subheader", "rowLabel", "chevronLabel", "actionText", "tipText", "composeNote", "startLabel", "endLabel",
+    "heading", "about", "badge", "info", "empty", "disabledReason", "spoken", "line", "privacyName", "formTitle",
+    "chatLabel", "ownersLabel", "paneTitle", "desc", "cancelText", "okText", "subText", "secondaryText",
+    "primaryText", "emptyText", "emptyTitle", "message", "caption", "summary", "prompt", "note", "toolTip",
+    "tooltip", "statusText", "titleText", "labelText", "headline", "explanation", "warning", "notice", "linkText",
+    "helpText", "input.Accessible.name", "messageText", "placeholderLabel", "accessibleDescription", "subLabel",
+    "sectionTitle", "headerText", "bodyText", "footer",
 }
-DISPLAY_CALLS = {"backend.toast", "root.announce", "announce", "say", "root.say", "contentItem.Accessible.announce", "tabAnnounce", "showToast", "toast", "root.toast"}
-VALUE_KEYS = {"key", "kind", "type", "state", "value", "id", "role", "icon", "name", "mode", "page", "objectName", "source", "showAs", "presence", "availability", "act", "action", "contextType", "channelType", "group"}
+DISPLAY_CALLS = {
+    "backend.toast", "root.announce", "announce", "say", "root.say", "contentItem.Accessible.announce",
+    "tabAnnounce", "showToast", "toast", "root.toast",
+}
+VALUE_KEYS = {
+    "key", "kind", "type", "state", "value", "id", "role", "icon", "name", "mode", "page", "objectName", "source",
+    "showAs", "presence", "availability", "act", "action", "contextType", "channelType", "group",
+}
 COMPARE = {"===", "!==", "==", "!=", "case", "in"}
 
 
@@ -73,7 +80,8 @@ def value_uses(files, en):
 def main():
     en_path = sys.argv[1]
     dry = "--dry" in sys.argv
-    files = [a for a in sys.argv[2:] if a.endswith(".qml")] or [os.path.join(QML, f) for f in sorted(os.listdir(QML)) if f.endswith(".qml")]
+    all_qml = [os.path.join(QML, f) for f in sorted(os.listdir(QML)) if f.endswith(".qml")]
+    files = [a for a in sys.argv[2:] if a.endswith(".qml")] or all_qml
     en_tree = json.load(open(en_path, encoding="utf-8"))
     en = {v for t in en_tree.values() for v in t.values()}
     all_files = [os.path.join(QML, f) for f in sorted(os.listdir(QML)) if f.endswith(".qml")]
@@ -86,7 +94,12 @@ def main():
         for lit in literals(src):
             if not is_text(lit.text, en) or lit.call == "qsTr":
                 continue
-            if lit.prev in COMPARE or lit.next in COMPARE or (lit.next == ":" and lit.prev in ("{", ",")) or lit.prev == "[":
+            if (
+                lit.prev in COMPARE
+                or lit.next in COMPARE
+                or (lit.next == ":" and lit.prev in ("{", ","))
+                or lit.prev == "["
+            ):
                 continue
             if lit.call and lit.call not in DISPLAY_CALLS:
                 continue

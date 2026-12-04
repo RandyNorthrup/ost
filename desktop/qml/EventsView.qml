@@ -2346,9 +2346,9 @@ Rectangle {
                                 id: locRow
                                 x: 13; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                                 Rectangle {
-                                    height: 20; radius: 10; width: chipRow.implicitWidth + 12
+                                    height: 20; radius: 10; width: chipRow2.implicitWidth + 12
                                     color: theme.brandTint
-                                    Row { id: chipRow; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Row { id: chipRow2; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                                         Rectangle { width: 20; height: 20; radius: 10; color: theme.brandFill
                                             FluentIcon { anchors.centerIn: parent; name: "video-16"; size: 12; color: theme.textOnBrand } }
                                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Teams Online Meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1 } }

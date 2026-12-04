@@ -1,0 +1,88 @@
+#!/bin/sh
+# OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
+# runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|all]...
+#
+#   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
+#   cpp  clang-format (Qt style, .clang-format) and clang-tidy
+#        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h
+#   js   ESLint (eslint.config.mjs) over the .js and .mjs files; needs
+#        `npm ci --prefix tools/lint` once
+#   sh   ShellCheck over every shell script
+#   py   Ruff (ruff.toml) over every Python tool
+#
+# Every part fails on any finding. Tools are found on PATH, or set
+# QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
+# shellcheck disable=SC2329  # the lint_* functions are called as "lint_$part"
+set -eu
+cd "$(dirname "$0")/../.."
+jobs=$(nproc 2>/dev/null || echo 2)
+
+# Shell scripts: *.sh outside build output and dependencies.
+shell_scripts() {
+  find . \( -path ./target -o -path ./.git -o -name node_modules -o -path ./fuzz/target \) -prune \
+    -o -type f -name '*.sh' -print | sort
+}
+
+lint_qml() {
+  echo "== qmllint"
+  python3 tools/lint/qmllint.py --jobs "$jobs"
+}
+
+lint_cpp() {
+  echo "== clang-format"
+  "${CLANG_FORMAT:-clang-format}" --version
+  "${CLANG_FORMAT:-clang-format}" --dry-run --Werror desktop/src/*.cpp desktop/src/*.h
+  echo "== clang-tidy"
+  "${CLANG_TIDY:-clang-tidy}" --version | sed -n 2p
+  # The same headers the build compiles against (build.rs: Qt's modules
+  # and FFmpeg), as system headers so their own findings don't count.
+  TIDY_FLAGS=$(pkg-config --cflags Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2 Qt6Multimedia \
+    Qt6WebEngineQuick libavfilter libavformat libavcodec libavutil libswscale | sed 's/-I/-isystem /g')
+  export TIDY_FLAGS
+  rm -f target/clang-tidy.*.log
+  # shellcheck disable=SC2016  # expanded by the inner shell, once per file
+  printf '%s\n' desktop/src/*.cpp | xargs -P "$jobs" -n 1 sh -c \
+    '${CLANG_TIDY:-clang-tidy} --quiet "$0" -- -std=c++20 -fPIC -Idesktop/src $TIDY_FLAGS \
+       > "target/clang-tidy.$(basename "$0").log" 2>&1 || true'
+  cat target/clang-tidy.*.log | grep -v 'warnings generated' > target/clang-tidy.log || true
+  cat target/clang-tidy.log
+  if grep -qE '(warning|error):' target/clang-tidy.log; then
+    echo "::error::clang-tidy found problems (above)"
+    return 1
+  fi
+}
+
+lint_js() {
+  echo "== ESLint"
+  if [ ! -x tools/lint/node_modules/.bin/eslint ]; then
+    echo "ESLint isn't installed: run npm ci --prefix tools/lint" >&2
+    return 1
+  fi
+  tools/lint/node_modules/.bin/eslint --version
+  tools/lint/node_modules/.bin/eslint --max-warnings 0 .
+}
+
+lint_sh() {
+  echo "== ShellCheck"
+  "${SHELLCHECK:-shellcheck}" --version | sed -n 2p
+  shell_scripts | xargs "${SHELLCHECK:-shellcheck}"
+}
+
+lint_py() {
+  echo "== Ruff"
+  "${RUFF:-ruff}" --version
+  "${RUFF:-ruff}" check .
+}
+
+[ $# -gt 0 ] || set -- all
+mkdir -p target
+status=0
+for part in "$@"; do
+  case $part in
+    all) for p in qml cpp js sh py; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py or all)" >&2; exit 2 ;;
+  esac
+done
+exit $status

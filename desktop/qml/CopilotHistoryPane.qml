@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // View Copilot history (a post view's More, Teams' viewSummaryHistory: its
 // own Copilot's history for the post, isHistoryOnly), measured on winpc

@@ -173,6 +173,50 @@ jobs:
             | while read -r p; do grep -qxF -- "$p" "$words" || echo "$p"; done)
           [ -z "$missing" ] || { echo "::error::docs/desktop.md's apt line misses:" $missing; exit 1; }
 
+  # The style guides for everything but Rust (CONTRIBUTING.md "Code style";
+  # tools/lint/lint.sh, which `just lint` runs too): qmllint over the QML
+  # against its baseline, clang-format and clang-tidy over the C++ glue,
+  # ESLint over the JavaScript, ShellCheck over the shell scripts and Ruff
+  # over the Python tools. Ubuntu 26.04's Qt, Clang and ShellCheck (the
+  # qmllint baseline is made with this Qt); ESLint and Ruff pinned by hash.
+  lint:
+    name: Lint (QML, C++, JavaScript, shell, Python)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The build's own dependencies (Qt's QML modules and headers, FFmpeg's
+      # headers: what qmllint and clang-tidy resolve against), then the
+      # linters.
+      - name: Install the build dependencies and the linters
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            clang-format clang-tidy shellcheck nodejs npm python3-venv
+          npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
+          python3 -m venv "$RUNNER_TEMP/lint-venv"
+          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --require-hashes -r tools/lint/requirements.txt
+          echo "$RUNNER_TEMP/lint-venv/bin" >> "$GITHUB_PATH"
+      - name: QML (qmllint)
+        run: sh tools/lint/lint.sh qml
+      - name: C++ (clang-format, clang-tidy)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh cpp
+      - name: JavaScript (ESLint)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh js
+      - name: Shell (ShellCheck)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh sh
+      - name: Python (Ruff)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh py
+
   clippy:
     name: Clippy
     needs: changes

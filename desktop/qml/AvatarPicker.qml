@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 // Teams' avatar quick picker (module 681758; measured in the pre-join
 // picker on winpc 2026-11-17): "Avatars" (12 px) over a row of 74 x 42

@@ -102,9 +102,12 @@ def main():
     for r in rows + [{"pid": "", "kind": "total", **total}]:
         shared = r["Shared_Clean"] + r["Shared_Dirty"]
         private = r["Private_Clean"] + r["Private_Dirty"]
-        print(f"{r['pid']:>7} {r['kind'][:44]:<44} {r['Rss']:7.1f} {r['Pss']:7.1f} {shared:7.1f} {private:7.1f} {r['Anonymous']:7.1f} {r['Swap']:6.1f}")
+        print(
+            f"{r['pid']:>7} {r['kind'][:44]:<44} {r['Rss']:7.1f} {r['Pss']:7.1f} "
+            f"{shared:7.1f} {private:7.1f} {r['Anonymous']:7.1f} {r['Swap']:6.1f}"
+        )
     if nmaps:
-        print(f"\nost-desktop's largest mappings by PSS (MB):")
+        print("\nost-desktop's largest mappings by PSS (MB):")
         for name, b in maps(pid, nmaps):
             print(f"{b['Pss']:8.1f} pss {b['Anonymous']:8.1f} anon {b['n']:4d}x  {name}")
 

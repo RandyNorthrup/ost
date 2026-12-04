@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // A drawer of the clip recorder's effects (Stream's .fgr-drawer, measured
 // on winpc 2026-11-20): white at 95 %, rounded 8, a 0.67 hairline, padded

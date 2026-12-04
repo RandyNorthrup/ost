@@ -44,16 +44,18 @@ extern "C" void ost_clip_mask_attach(void *item, void *sink) noexcept
     if (!s)
         return;
     // The item is the connection's context: it ends when the item goes.
-    connections().insert(item, QObject::connect(s, &QVideoSink::videoFrameChanged, owner, [item](const QVideoFrame &frame) {
-        if (!frame.isValid() || !ost_clip_mask_wants(item))
-            return;
-        QImage img = frame.toImage();
-        if (img.isNull())
-            return;
-        img = img.scaled(Side, Side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
-        QByteArray rgb(Side * Side * 3, Qt::Uninitialized);
-        for (int y = 0; y < Side; ++y)
-            std::memcpy(rgb.data() + y * Side * 3, img.constScanLine(y), Side * 3);
-        ost_clip_mask_frame(item, reinterpret_cast<const unsigned char *>(rgb.constData()), Side);
-    }));
+    connections().insert(
+            item, QObject::connect(s, &QVideoSink::videoFrameChanged, owner, [item](const QVideoFrame &frame) {
+                if (!frame.isValid() || !ost_clip_mask_wants(item))
+                    return;
+                QImage img = frame.toImage();
+                if (img.isNull())
+                    return;
+                img = img.scaled(Side, Side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                              .convertToFormat(QImage::Format_RGB888);
+                QByteArray rgb(qsizetype(Side) * Side * 3, Qt::Uninitialized);
+                for (int y = 0; y < Side; ++y)
+                    std::memcpy(rgb.data() + qsizetype(y) * Side * 3, img.constScanLine(y), size_t(Side) * 3);
+                ost_clip_mask_frame(item, reinterpret_cast<const unsigned char *>(rgb.constData()), Side);
+            }));
 }

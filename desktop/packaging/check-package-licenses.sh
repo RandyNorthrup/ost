@@ -74,10 +74,11 @@ for f in "$DIR"/*; do
       need "$b" "$r" usr/share/doc/ost/LICENSE usr/share/doc/ost/THIRD-PARTY-NOTICES.md \
         usr/share/doc/ost/THIRD-PARTY-NOTICES-teams-cli.md usr/share/doc/ost/BUNDLED-LIBRARIES.md
       # Every package BUNDLED-LIBRARIES.md names has its copyright file.
+      # shellcheck disable=SC2013  # package names have no spaces (the pattern above)
       for p in $(sed -n 's/^| \([a-z0-9][a-z0-9.+-]*\) | .*/\1/p' "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md" | grep -v '^Package$'); do
         [ -s "$r/usr/share/doc/$p/copyright" ] || { echo "::error::$b has no usr/share/doc/$p/copyright"; fail=1; }
       done
-      echo "  $(ls "$r/usr/share/doc" | grep -vc '^ost$') bundled packages' copyright files"
+      echo "  $(find "$r/usr/share/doc" -mindepth 1 -maxdepth 1 ! -name ost | wc -l) bundled packages' copyright files"
       # Their source goes out beside it (fetch-bundled-sources.sh): the
       # .dsc of every source package BUNDLED-LIBRARIES.md names, at its
       # version (file names drop the epoch), is in the source archive.
@@ -94,6 +95,7 @@ for f in "$DIR"/*; do
         : > "$T/src.list"
       fi
       nsrc=0
+      # shellcheck disable=SC2013  # source_version words have no spaces
       for sv in $(awk -F' [|] ' 'NF >= 5 && $1 ~ /^[|] [a-z0-9]/ { s = $4; sub(/^[0-9]+:/, "", s); print $3 "_" s }' \
                     "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md" | sort -u); do
         nsrc=$((nsrc + 1))

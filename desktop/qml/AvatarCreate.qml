@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 // Teams' "create your avatar" (module 710235, data-tid avatar-fre),
 // shown where avatars go until you have one (measured in the pre-join

@@ -1,0 +1,20 @@
+# Ruff for OST's Python tools (desktop/*.py, desktop/i18n, tools/perf, fuzz;
+# CONTRIBUTING.md "Code style": PEP 8). CI runs `ruff check` (ci.yml "Lint"),
+# and so does `just lint` (tools/lint/lint.sh).
+target-version = "py312"
+line-length = 120
+extend-exclude = ["target", "**/node_modules"]
+
+[lint]
+# pycodestyle errors and warnings, Pyflakes, bugbear, import order and
+# pyupgrade: PEP 8 plus the checks that find real bugs.
+select = ["E", "W", "F", "B", "I", "UP"]
+
+[lint.per-file-ignores]
+# Data tables: one Teams string or one Fluent icon mapping per line, kept
+# whole so a line can be found and diffed by its id.
+"desktop/i18n/extra_strings.py" = ["E501"]
+# SVG documents written out as f-string templates: an element per line, as
+# the SVG reads.
+"desktop/assets/make_logo.py" = ["E501"]
+"desktop/assets/tray/make.py" = ["E501"]

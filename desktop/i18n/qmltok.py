@@ -11,7 +11,10 @@ import re
 
 _ID = re.compile(r"[A-Za-z_$][\w$]*")
 _NUM = re.compile(r"0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
-_PUNCT = ["===", "!==", ">>>=", "...", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**"]
+_PUNCT = [
+    "===", "!==", ">>>=", "...", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=",
+    "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**",
+]
 _ESC = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
 # After these a '/' starts a regex, not a division.
 _REGEX_AFTER_ID = {"return", "typeof", "case", "do", "else", "in", "instanceof", "new", "delete", "void", "throw"}
@@ -102,7 +105,11 @@ def tokens(src, i=0):
         elif c == "`":
             j = _skip_template(src, i)
             tok = ("tmpl", src[i:j], i, j)
-        elif c == "/" and (prev is None or (prev[0] == "punct" and prev[1] not in (")", "]", "}")) or (prev[0] == "id" and prev[1] in _REGEX_AFTER_ID)):
+        elif c == "/" and (
+            prev is None
+            or (prev[0] == "punct" and prev[1] not in (")", "]", "}"))
+            or (prev[0] == "id" and prev[1] in _REGEX_AFTER_ID)
+        ):
             j = i + 1
             cls = False
             while True:
@@ -117,13 +124,13 @@ def tokens(src, i=0):
                 elif ch == "/" and not cls:
                     break
                 elif ch == "\n":
-                    raise ValueError(f"bad regex at {i}: {src[i:i+40]!r}")
+                    raise ValueError(f"bad regex at {i}: {src[i : i + 40]!r}")
                 j += 1
             j += 1
             while j < n and (src[j].isalnum()):
                 j += 1
             tok = ("regex", src[i:j], i, j)
-        elif (m := _ID.match(src, i)) :
+        elif m := _ID.match(src, i):
             tok = ("id", m.group(0), i, m.end())
         elif (m := _NUM.match(src, i)) and (c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit())):
             tok = ("num", m.group(0), i, m.end())

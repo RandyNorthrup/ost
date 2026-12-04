@@ -1,0 +1,12 @@
+{
+  "name": "ost-lint",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The JavaScript linter that CI and `just lint` run (tools/lint/lint.sh), pinned by package-lock.json. Development only: nothing here ships.",
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "globals": "17.14.0"
+  }
+}

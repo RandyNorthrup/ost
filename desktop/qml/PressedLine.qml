@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // A pressed reaction button's underline (measured: 14 x 2, centred, 27
 // down, BrandForeground2).

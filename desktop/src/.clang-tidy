@@ -1,0 +1,25 @@
+# clang-tidy for the C++ glue in desktop/src (CONTRIBUTING.md "Code style":
+# the C++ Core Guidelines and Qt's style). CI runs it (ci.yml "Lint"), and
+# so does `just lint` (tools/lint/lint.sh); every finding is an error.
+#
+# The bug-finding groups: bugprone, the Clang static analyzer, performance.
+# Two checks are off, each for a reason that holds for this code:
+# - bugprone-easily-swappable-parameters: Qt's and FFmpeg's callbacks and
+#   the extern "C" functions Rust calls fix their own signatures (several
+#   ints or pointers in a row); the check can only be silenced by changing
+#   them.
+# - bugprone-unhandled-exception-at-new: Qt is built without exception
+#   support for allocation failure (an out-of-memory `new` ends the
+#   process, as in Qt itself), so there is nothing to catch.
+# The analyzer's WebKit checkers (clang-analyzer-webkit.*) are for WebKit's
+# own reference-counting types, not Qt's.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-unhandled-exception-at-new,
+  -clang-analyzer-webkit.*
+WarningsAsErrors: "*"
+HeaderFilterRegex: "desktop/src/.*"

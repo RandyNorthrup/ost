@@ -2011,7 +2011,7 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                     delegate: Rectangle {
-                        id: prow
+                        id: pickRow
                         required property var modelData
                         readonly property bool folder: modelData.is_folder && modelData.id !== (pk.target ? pk.target.id : "")
                         // List: 59 tall, a 32 px icon and the name over "n
@@ -2024,42 +2024,42 @@ Item {
                         color: folder && prh2.hovered ? theme.menuHover : "transparent"
                         opacity: folder ? 1 : 0.45
                         FluentIcon {
-                            x: prow.compact ? 22 : 16; anchors.verticalCenter: parent.verticalCenter; size: prow.compact ? 20 : 32
-                            name: prow.modelData.is_folder ? "ft-folder-32" : root.fileIcon(prow.modelData.kind)
+                            x: pickRow.compact ? 22 : 16; anchors.verticalCenter: parent.verticalCenter; size: pickRow.compact ? 20 : 32
+                            name: pickRow.modelData.is_folder ? "ft-folder-32" : root.fileIcon(pickRow.modelData.kind)
                         }
                         Column {
-                            x: 67; width: (prow.compact ? 300 : 270) - 20; anchors.verticalCenter: parent.verticalCenter
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, root.ink) }
+                            x: 67; width: (pickRow.compact ? 300 : 270) - 20; anchors.verticalCenter: parent.verticalCenter
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pickRow, root.ink) }
                             Row {
-                                visible: !prow.compact
+                                visible: !pickRow.compact
                                 spacing: 4
-                                Text { textFormat: Text.PlainText; text: prow.sizeLine + (prow.modelData.sharing === "Shared" && !prow.modelData.is_folder ? " •" : ""); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(prow, root.ink) }
-                                FluentIcon { visible: prow.modelData.sharing === "Shared" && !prow.modelData.is_folder; anchors.verticalCenter: parent.verticalCenter; name: "people-12"; size: 12; color: theme.onFill(prow, root.ink) }
+                                Text { textFormat: Text.PlainText; text: pickRow.sizeLine + (pickRow.modelData.sharing === "Shared" && !pickRow.modelData.is_folder ? " •" : ""); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pickRow, root.ink) }
+                                FluentIcon { visible: pickRow.modelData.sharing === "Shared" && !pickRow.modelData.is_folder; anchors.verticalCenter: parent.verticalCenter; name: "people-12"; size: 12; color: theme.onFill(pickRow, root.ink) }
                             }
                         }
-                        Text { x: prow.compact ? 367 : 337; width: 150 - 12; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.modified_text || root.ago(prow.modelData.modified); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, root.strong) }
-                        Text { x: prow.compact ? 517 : 507; width: 130; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.modified_by; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, root.strong) }
-                        Text { visible: prow.compact; x: 667; width: 138; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.sizeLine; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, root.strong) }
+                        Text { x: pickRow.compact ? 367 : 337; width: 150 - 12; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickRow.modelData.modified_text || root.ago(pickRow.modelData.modified); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pickRow, root.strong) }
+                        Text { x: pickRow.compact ? 517 : 507; width: 130; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickRow.modelData.modified_by; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pickRow, root.strong) }
+                        Text { visible: pickRow.compact; x: 667; width: 138; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickRow.sizeLine; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pickRow, root.strong) }
                         Row {
-                            visible: prow.compact; x: 817; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                            FluentIcon { visible: prow.modelData.sharing === "Shared"; anchors.verticalCenter: parent.verticalCenter; name: "people-16"; size: 14; color: theme.onFill(prow, root.strong) }
-                            Text { textFormat: Text.PlainText; text: prow.modelData.sharing || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, root.strong) }
+                            visible: pickRow.compact; x: 817; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                            FluentIcon { visible: pickRow.modelData.sharing === "Shared"; anchors.verticalCenter: parent.verticalCenter; name: "people-16"; size: 14; color: theme.onFill(pickRow, root.strong) }
+                            Text { textFormat: Text.PlainText; text: pickRow.modelData.sharing || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pickRow, root.strong) }
                         }
                         // List: Activity (a 14 px #0078D4 glyph, the text and
                         // its time in 14 px).
                         Row {
-                            visible: !prow.compact && !pk.searching && !!prow.modelData.activity
+                            visible: !pickRow.compact && !pk.searching && !!pickRow.modelData.activity
                             x: 657; width: parent.width - 657 - 16; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; color: theme.onFill(prow, theme.hc("#0078D4", "#FFFFFF")); name: prow.modelData.activity ? root.activityIcon(prow.modelData.activity.kind) : "" }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; color: theme.onFill(pickRow, theme.hc("#0078D4", "#FFFFFF")); name: pickRow.modelData.activity ? root.activityIcon(pickRow.modelData.activity.kind) : "" }
                             Text {
                                 width: parent.width - 18; elide: Text.ElideRight
                                 textFormat: Text.PlainText
-                                text: prow.modelData.activity ? prow.modelData.activity.text + " " + prow.modelData.activity.time : ""
-                                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, root.strong)
+                                text: pickRow.modelData.activity ? pickRow.modelData.activity.text + " " + pickRow.modelData.activity.time : ""
+                                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pickRow, root.strong)
                             }
                         }
-                        HoverHandler { id: prh2; cursorShape: prow.folder ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { enabled: prow.folder; onTapped: pk.into(prow.modelData) }
+                        HoverHandler { id: prh2; cursorShape: pickRow.folder ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { enabled: pickRow.folder; onTapped: pk.into(pickRow.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: (modelData.is_folder ? qsTr("Folder %1") : qsTr("File %1")).arg(modelData.name)
                     }

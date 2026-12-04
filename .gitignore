@@ -26,3 +26,6 @@ tmp/
 # Python bytecode (desktop/assets/make_logo.py)
 __pycache__/
 *.pyc
+
+# The linters (npm ci --prefix tools/lint)
+node_modules/

@@ -50,6 +50,7 @@ for i in 1 2 3; do
   qml="$qml $q"
   frame="$frame $f"
 done
+# shellcheck disable=SC2086  # $1 is a space-separated list of numbers, split on purpose
 median() { printf '%s\n' $1 | sort -n | awk '{a[NR]=$1} END {if (NR) print a[int((NR+1)/2)]}'; }
 mq=$(median "$qml")
 echo "median qml_ready: $mq ms (limit $qml_limit ms)"
