@@ -1247,6 +1247,73 @@ mod tests {
     }
 
     #[test]
+    fn rms_level_is_normalised_to_full_scale() {
+        assert_eq!(rms_level(&[]), 0.0);
+        assert_eq!(rms_level(&[0; 160]), 0.0);
+        // Full scale is 1.0; a half-scale square wave is 0.5.
+        assert!((rms_level(&[i16::MIN; 160]) - 1.0).abs() < 1e-9);
+        let half: Vec<i16> = (0..160)
+            .map(|i| if i % 2 == 0 { 16384 } else { -16384 })
+            .collect();
+        assert!((rms_level(&half) - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn chosen_devices_volume_and_levels_are_kept() {
+        use std::sync::atomic::Ordering::SeqCst;
+        // Choosing other devices moves running calls (a new generation);
+        // choosing the same ones again doesn't.
+        let before = preferred_devices();
+        let generation = GENERATION.load(SeqCst);
+        set_preferred_devices(Some("Test mic".into()), Some("Test speaker".into()));
+        assert_eq!(
+            preferred_devices(),
+            (Some("Test mic".into()), Some("Test speaker".into()))
+        );
+        let moved = GENERATION.load(SeqCst);
+        assert!(moved > generation);
+        set_preferred_devices(Some("Test mic".into()), Some("Test speaker".into()));
+        assert_eq!(GENERATION.load(SeqCst), moved);
+        set_preferred_devices(before.0.clone(), before.1.clone());
+        assert_eq!(preferred_devices(), before);
+
+        // The in-call volume slider: 0-100, more is 100.
+        let volume = speaker_volume();
+        set_speaker_volume(250);
+        assert_eq!(speaker_volume(), 100);
+        set_speaker_volume(30);
+        assert_eq!(speaker_volume(), 30);
+        set_speaker_volume(volume);
+        // (The level meters are left alone: the capture tests above may
+        // write them at any moment on a machine with a microphone.)
+    }
+
+    #[test]
+    fn a_parked_stream_ends_with_its_owner_and_rebuilds_on_a_new_device() {
+        // The owner dropped the stream: stop.
+        let (tx, rx) = mpsc::channel::<()>();
+        drop(tx);
+        assert!(!park_until_switch(
+            &rx,
+            GENERATION.load(std::sync::atomic::Ordering::SeqCst)
+        ));
+        // The owner sent its stop: stop too.
+        let (tx, rx) = mpsc::channel::<()>();
+        tx.send(()).unwrap();
+        assert!(!park_until_switch(
+            &rx,
+            GENERATION.load(std::sync::atomic::Ordering::SeqCst)
+        ));
+        // Devices were chosen since the stream opened (its generation is
+        // behind): rebuild it, without touching the preferences.
+        let (_tx, rx) = mpsc::channel::<()>();
+        let stale = GENERATION
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .wrapping_sub(1);
+        assert!(park_until_switch(&rx, stale));
+    }
+
+    #[test]
     fn test_resample_identity() {
         let input: Vec<i16> = (0..160).collect();
         let out = resample(&input, 8000, 8000);

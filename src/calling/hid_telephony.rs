@@ -1898,3 +1898,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "hid_telephony_more_tests.rs"]
+mod more_tests;

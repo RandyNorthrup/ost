@@ -547,5 +547,114 @@ mod tests {
         );
         assert_eq!(usb_id("0x0b0e"), Some(0x0b0e));
         assert_eq!(usb_id("3012\n"), Some(0x3012));
+        assert_eq!(usb_id("zz"), None);
+        assert_eq!(usb_id("0x10000"), None);
+        // A list entry without its vendor, or a vendor that isn't hex,
+        // makes the whole list unusable (the bundled one applies).
+        for bad in [
+            serde_json::json!([{ "productIds": ["3012"] }]),
+            serde_json::json!([{ "vendorId": "xyz", "productIds": [] }]),
+            serde_json::json!([{ "vendorId": "0b0e" }]),
+            serde_json::json!({ "vendorId": "0b0e" }),
+        ] {
+            assert_eq!(parse_vid_pids(&bad), None, "{bad}");
+        }
+        // Product ids that aren't hex are skipped.
+        let v = serde_json::json!([{ "vendorId": "0b0e", "productIds": ["nope", 7, "306f"] }]);
+        assert_eq!(parse_vid_pids(&v), Some(vec![(0x0b0e, vec![0x306f])]));
+    }
+
+    /// Before ECS says anything (as in the tests), Teams' desktop defaults
+    /// apply: BYOD and all its switches on, and the bundled list.
+    #[test]
+    fn without_ecs_teams_defaults_apply() {
+        let f = Flags::from_ecs().expect("BYOD is on by default");
+        assert!(
+            f.move_for_vid_pids
+                && f.suggest_for_vid_pids
+                && f.move_to_room_audio
+                && f.suggest_room_audio
+        );
+        assert_eq!(vid_pids(), vid_pids_bundled());
+        assert!(
+            vid_pids()
+                .iter()
+                .any(|(v, p)| *v == 0x0b0e && p.contains(&0x3012))
+        );
+    }
+
+    #[test]
+    fn the_pre_join_takes_a_pick_or_suggestion_only_with_room_audio_on() {
+        let list = vid_pids_bundled();
+        let jabra = dev("Jabra Speak 750", (0x0b0e, 0x3012));
+        let no_move = Flags {
+            move_to_room_audio: false,
+            ..ALL
+        };
+        let r = room_response(vec![jabra.clone()], &list, true, no_move);
+        assert_eq!((r.select, r.suggest), (None, false));
+        let no_suggest = Flags {
+            suggest_room_audio: false,
+            move_for_vid_pids: false,
+            ..ALL
+        };
+        let r = room_response(vec![jabra.clone()], &list, true, no_suggest);
+        assert_eq!((r.select, r.suggest), (None, false));
+        // Nothing to suggest without suggestions for known ids.
+        let quiet = Flags {
+            move_for_vid_pids: false,
+            suggest_for_vid_pids: false,
+            ..ALL
+        };
+        let r = room_response(vec![jabra], &list, true, quiet);
+        assert_eq!((r.select, r.suggest, r.devices.len()), (None, false, 1));
+        // No devices at all.
+        assert_eq!(
+            room_response(vec![], &list, true, ALL),
+            RoomDevices::default()
+        );
+    }
+
+    #[test]
+    fn composites_are_named_and_need_usb_ids() {
+        // No product name: the speaker's name labels it.
+        let mut spk = ep("Desk speaker", true, "d", (0x0b0e, 0x3012));
+        spk.product_name.clear();
+        let mut mic = ep("Desk mic", false, "d", (0x0b0e, 0x3012));
+        mic.product_name.clear();
+        // A USB device whose ids PipeWire didn't give: left out.
+        let mut anon = ep("Anon speaker", true, "a", (0, 0));
+        anon.vendor_id = None;
+        let anon_mic = ep("Anon mic", false, "a", (0, 0));
+        // Headphones and handsets are no room devices either.
+        let mut phones = ep("Phones", true, "p", (1, 2));
+        phones.form_factor = "headphone".into();
+        let phones_mic = ep("Phones mic", false, "p", (1, 2));
+        let mut handset = ep("Handset", true, "s", (1, 3));
+        handset.form_factor = "handset".into();
+        let handset_mic = ep("Handset mic", false, "s", (1, 3));
+        let c = composites(&[
+            mic,
+            anon,
+            phones,
+            handset,
+            spk,
+            anon_mic,
+            phones_mic,
+            handset_mic,
+        ]);
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            c[0],
+            RoomDevice {
+                label: "Desk speaker".into(),
+                speaker: "Desk speaker".into(),
+                microphone: "Desk mic".into(),
+                camera: None,
+                vendor_id: 0x0b0e,
+                product_id: 0x3012,
+            }
+        );
+        assert!(composites(&[]).is_empty());
     }
 }
