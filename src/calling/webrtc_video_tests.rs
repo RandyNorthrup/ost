@@ -278,7 +278,9 @@ fn the_receiver_decodes_what_the_sender_sends_and_publishes_it() {
     }
     let f = super::super::frames::latest("test-video-rx").expect("a decoded frame");
     assert_eq!((f.width, f.height), (W, H));
-    assert_eq!(f.rgba.len(), (W * H * 4) as usize);
+    assert_eq!(f.rgba().len(), (W * H * 4) as usize);
+    // Kept as the decoder's planes (converted on the GPU when drawn).
+    assert!(f.yuv().is_some_and(|y| !y.alpha));
     assert!(!rx.keyframe_wanted.load(Ordering::Relaxed));
 
     // A packet lost from the next frame: it asks for a keyframe again.
@@ -319,7 +321,10 @@ fn a_presenters_camera_decodes_with_its_implicit_mask() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let got = super::super::frames::latest("test-video-masked").expect("a decoded frame");
-    let alpha = |x: usize, y: usize| got.rgba[(y * W as usize + x) * 4 + 3];
+    // Planes with an alpha plane; RGBA on demand.
+    assert!(got.yuv().is_some_and(|y| y.alpha));
+    let rgba = got.rgba();
+    let alpha = |x: usize, y: usize| rgba[(y * W as usize + x) * 4 + 3];
     assert_eq!(alpha(4, H as usize / 2), 0, "the background clears");
     assert_eq!(alpha(W as usize - 4, H as usize / 2), 255);
     super::super::frames::set_implicit_mask("test-video-masked", false);

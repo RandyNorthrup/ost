@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec2 size;
     float radius;
     float qt_Opacity;
+    vec4 planes;
+    float mode;
 };
 void main()
 {

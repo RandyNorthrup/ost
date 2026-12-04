@@ -119,6 +119,14 @@ unsafe extern "C" {
         width: i32,
         height: i32,
     ) -> bool;
+    /// A frames::Yuv picture (`stride`-byte rows; no alpha plane).
+    fn ost_camera_feed_show_yuv(
+        sink: *mut core::ffi::c_void,
+        data: *const u8,
+        stride: i32,
+        width: i32,
+        height: i32,
+    ) -> bool;
     fn ost_camera_feed_save(
         rgba: *const u8,
         width: i32,
@@ -239,9 +247,29 @@ impl qobject::CameraFeed {
                 let (Ok(w), Ok(h)) = (i32::try_from(f.width), i32::try_from(f.height)) else {
                     return;
                 };
-                // SAFETY: `rgba` holds w * h RGBA pixels (frames::publish
-                // checks); C++ copies them before returning.
-                if unsafe { ost_camera_feed_show(sink, f.rgba.as_ptr(), w, h) } {
+                // A camera's planes go as they are (Qt converts their
+                // colours as it draws); anything else as RGBA.
+                let shown = match f.yuv().filter(|y| !y.alpha) {
+                    Some(yuv) if yuv.planes(f.width, f.height).is_some() => {
+                        let Ok(stride) = i32::try_from(yuv.stride) else {
+                            return;
+                        };
+                        // SAFETY: `data` holds the packed planes of a w x h
+                        // picture with rows `stride` long (planes() just
+                        // checked); C++ copies them before returning.
+                        unsafe { ost_camera_feed_show_yuv(sink, yuv.data.as_ptr(), stride, w, h) }
+                    }
+                    _ => {
+                        let rgba = f.rgba();
+                        if rgba.len() < f.width as usize * f.height as usize * 4 {
+                            return;
+                        }
+                        // SAFETY: `rgba` holds w * h RGBA pixels (just
+                        // checked); C++ copies them before returning.
+                        unsafe { ost_camera_feed_show(sink, rgba.as_ptr(), w, h) }
+                    }
+                };
+                if shown {
                     self.as_mut().rust_mut().shown = f.seq;
                 }
             }
@@ -267,7 +295,12 @@ impl qobject::CameraFeed {
         else {
             return false;
         };
-        // SAFETY: as in show_in; `path` is a C string for the call.
-        unsafe { ost_camera_feed_save(f.rgba.as_ptr(), w, h, path.as_ptr()) }
+        let rgba = f.rgba();
+        if rgba.len() < f.width as usize * f.height as usize * 4 {
+            return false;
+        }
+        // SAFETY: `rgba` holds w * h RGBA pixels (just checked); `path` is
+        // a C string for the call.
+        unsafe { ost_camera_feed_save(rgba.as_ptr(), w, h, path.as_ptr()) }
     }
 }

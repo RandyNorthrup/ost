@@ -6,7 +6,9 @@
 //! It is a scene-graph item: each new frame is uploaded as a texture and
 //! drawn by a shader (src/videonode.cpp, shaders/video_frame.*), which
 //! scales, crops, letterboxes and rounds the corners on the GPU; nothing
-//! is painted on the CPU. It redraws when its stream gets a new frame
+//! is painted on the CPU. Decoded and camera frames are uploaded as their
+//! YUV planes and the shader converts their colours; RGBA frames as they
+//! are. It redraws when its stream gets a new frame
 //! (calling::frames tells it, from the media thread), not on a timer.
 //! Qt Quick's software renderer draws the same picture with its own nodes
 //! (square corners).
@@ -97,10 +99,13 @@ unsafe extern "C" {
     fn ost_video_update_node(
         item: *mut core::ffi::c_void,
         old: *mut core::ffi::c_void,
-        rgba: *const u8,
+        pixels: *const u8,
         frame: *mut core::ffi::c_void,
         fw: i32,
         fh: i32,
+        mode: i32,
+        stride: i32,
+        rows: i32,
         fresh: bool,
         fit: bool,
         radius: f64,
@@ -108,6 +113,9 @@ unsafe extern "C" {
     ) -> *mut core::ffi::c_void;
     /// src/videonode.cpp: the item has contents.
     fn ost_video_item_init(item: *mut core::ffi::c_void);
+    /// src/videonode.cpp: the item is drawn by the GPU (RHI), which
+    /// converts YUV frames.
+    fn ost_video_item_rhi(item: *mut core::ffi::c_void) -> bool;
 }
 
 /// videonode.cpp lets go of a frame's pixels it was handed (once uploaded).
@@ -327,6 +335,10 @@ impl qobject::VideoFrame {
         old: *mut qobject::QSGNode,
         _data: *mut qobject::UpdatePaintNodeData,
     ) -> *mut qobject::QSGNode {
+        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self.as_mut());
+        // SAFETY: `item` is this live item as its QQuickItem, on the render
+        // thread (the contract above); videonode.cpp only reads its window.
+        let rhi = unsafe { ost_video_item_rhi(item) };
         let key = self.rust().source.to_string();
         let frame = if key.is_empty() || !self.rust().has_frame {
             None
@@ -334,31 +346,55 @@ impl qobject::VideoFrame {
             frames::latest(&key)
         }
         .filter(|f| {
-            f.width > 0
-                && f.height > 0
-                && f.width <= i32::MAX as u32
-                && f.height <= i32::MAX as u32
-                && f.rgba.len() >= f.width as usize * f.height as usize * 4
+            f.width > 0 && f.height > 0 && f.width <= i32::MAX as u32 && f.height <= i32::MAX as u32
         });
         let (fit, radius, letterbox) = (self.rust().fit, self.rust().radius, self.rust().letterbox);
-        let (rgba, handle, fw, fh, fresh) = match frame {
+        let none = (
+            core::ptr::null(),
+            core::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            false,
+        );
+        let (pixels, handle, fw, fh, mode, stride, rows, fresh) = match frame {
             Some(f) => {
                 let fresh = self.rust().drawn != Some(f.seq);
-                self.as_mut().rust_mut().drawn = Some(f.seq);
                 #[cfg(feature = "test-harness")]
                 if fresh {
-                    crate::video_item_test::drawn(&key, f.seq, &f.rgba, f.width, f.height);
+                    crate::video_item_test::drawn(&key, &f);
                 }
-                let rgba = f.rgba.as_ptr();
-                let handle = Arc::into_raw(f.rgba) as *mut core::ffi::c_void;
-                (rgba, handle, f.width as i32, f.height as i32, fresh)
+                let (fw, fh) = (f.width as i32, f.height as i32);
+                // YUV planes for the GPU to convert; RGBA (converted here,
+                // once per frame) for the software renderer.
+                let yuv = f
+                    .yuv()
+                    .filter(|y| rhi && y.planes(f.width, f.height).is_some())
+                    .and_then(|y| {
+                        let stride = i32::try_from(y.stride).ok()?;
+                        let rows = i32::try_from(y.rows(f.height)).ok()?;
+                        Some((y.data.clone(), 1 + i32::from(y.alpha), stride, rows))
+                    });
+                let (data, mode, stride, rows) = match yuv {
+                    Some(planes) => planes,
+                    None => (f.rgba(), 0, fw.saturating_mul(4), fh),
+                };
+                if mode == 0 && data.len() < f.width as usize * f.height as usize * 4 {
+                    none
+                } else {
+                    self.as_mut().rust_mut().drawn = Some(f.seq);
+                    let pixels = data.as_ptr();
+                    let handle = Arc::into_raw(data) as *mut core::ffi::c_void;
+                    (pixels, handle, fw, fh, mode, stride, rows, fresh)
+                }
             }
-            None => {
-                self.as_mut().rust_mut().drawn = None;
-                (core::ptr::null(), core::ptr::null_mut(), 0, 0, false)
-            }
+            None => none,
         };
-        let item = crate::ffi::item_ptr::<_, qobject::QQuickItem>(self.as_mut());
+        if handle.is_null() {
+            self.as_mut().rust_mut().drawn = None;
+        }
         // SAFETY: `item` is this live item as its QQuickItem, on the render
         // thread while the GUI thread waits (the contract above); its old
         // node is Qt's to hand over; the frame's pixels stay alive until
@@ -367,10 +403,13 @@ impl qobject::VideoFrame {
             ost_video_update_node(
                 item,
                 old as *mut core::ffi::c_void,
-                rgba,
+                pixels,
                 handle,
                 fw,
                 fh,
+                mode,
+                stride,
+                rows,
                 fresh,
                 fit,
                 radius,

@@ -228,21 +228,36 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                 match decoder.decode(&au) {
                     Ok(Some(yuv)) => {
                         let (w, h) = yuv.dimensions();
-                        let mut rgba = vec![0u8; w * h * 4];
-                        if super::frames::implicit_mask(key) {
+                        // Kept as YUV planes: the video tiles convert the
+                        // colours on the GPU (and RGBA readers on demand).
+                        let masked = super::frames::implicit_mask(key);
+                        let mut planes = super::frames::YuvBuilder::new(w as u32, h as u32, masked);
+                        if !planes.copy_planes(yuv.y(), yuv.u(), yuv.v(), yuv.strides()) {
+                            continue;
+                        }
+                        if masked {
                             // A presenter in Standout or Reporter: their
                             // background, cut out into the luma, clears.
-                            ost_vfx::implicit_mask_rgba(
+                            let (luma, alpha, stride) = planes.luma_alpha_mut();
+                            ost_vfx::implicit_mask_planes(
                                 yuv.y(),
-                                yuv.u(),
-                                yuv.v(),
-                                yuv.strides(),
+                                yuv.strides().0,
                                 w,
                                 h,
-                                &mut rgba,
+                                luma,
+                                stride,
+                                alpha,
+                                stride,
                             );
                             if decoded.is_multiple_of(150) {
-                                let clear = rgba.chunks_exact(4).filter(|p| p[3] == 0).count();
+                                let clear = (0..h)
+                                    .map(|r| {
+                                        alpha[r * stride..r * stride + w]
+                                            .iter()
+                                            .filter(|&&a| a == 0)
+                                            .count()
+                                    })
+                                    .sum::<usize>();
                                 tracing::info!(
                                     key,
                                     w,
@@ -251,8 +266,6 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                                     "presenter camera with implicit mask"
                                 );
                             }
-                        } else {
-                            yuv.write_rgba8(&mut rgba);
                         }
                         // OST_VIDEO_STATS=1: statistics of a received camera
                         // picture, never the picture (protocol research).
@@ -263,7 +276,7 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                             let stats = frame_stats(yuv.y(), yuv.u(), yuv.v(), yuv.strides(), w, h);
                             tracing::info!(key, %stats, "camera frame stats");
                         }
-                        super::frames::publish(key, w as u32, h as u32, rgba);
+                        super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
                         health.frame(w as u32, h as u32);
                         decoded += 1;
                         if decoded == 1 || decoded.is_multiple_of(300) {
@@ -886,12 +899,7 @@ impl CameraPreview {
                             if let Some(effects) = effects.as_mut() {
                                 effects.process(f.width, f.height, &mut f.data);
                             }
-                            super::frames::publish(
-                                &key,
-                                f.width,
-                                f.height,
-                                preview_rgba(&f.data, f.width, f.height),
-                            );
+                            publish_preview(&key, &f.data, f.width, f.height);
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1360,12 +1368,7 @@ fn send_loop(
             fx.process(f.width, f.height, &mut f.data);
         }
         if let Some(key) = cfg.preview {
-            super::frames::publish(
-                key,
-                f.width,
-                f.height,
-                preview_rgba(&f.data, f.width, f.height),
-            );
+            publish_preview(key, &f.data, f.width, f.height);
         }
         // Presenter modes Standout and Reporter: the background cut out
         // into the picture (Teams' Weatherperson effect); you still see
@@ -1496,10 +1499,14 @@ fn send_loop(
 }
 
 /// A half-size RGBA picture of an I420 frame (the self-view tile is small).
-fn preview_rgba(i420: &[u8], w: u32, h: u32) -> Vec<u8> {
-    // At full resolution, so the preview is as sharp as what's sent (in
-    // ost-vfx, which is built optimised).
-    ost_vfx::i420_to_rgba(i420, w as usize, h as usize)
+/// Publish an I420 picture (a camera's, as it is sent) as `key`'s frame,
+/// at full resolution so the preview is as sharp as what's sent; kept as
+/// YUV, the tile converts its colours on the GPU.
+pub(super) fn publish_preview(key: &str, i420: &[u8], w: u32, h: u32) {
+    let mut planes = super::frames::YuvBuilder::new(w, h, false);
+    if planes.copy_i420(i420) {
+        super::frames::publish_yuv(key, w, h, planes.finish());
+    }
 }
 
 /// An RTCP Picture Loss Indication (RFC 4585) from `sender` about `media`.
@@ -1863,13 +1870,26 @@ mod tests {
     }
 
     #[test]
-    fn previews_are_full_size_rgba() {
+    fn previews_are_full_size_yuv_with_rgba_on_demand() {
         let (w, h) = (4u32, 2u32);
         let mut f = vec![235u8; 8];
         f.extend_from_slice(&[128, 128, 128, 128]);
-        let p = preview_rgba(&f, w, h);
+        publish_preview("t-preview-yuv", &f, w, h);
+        let got = super::super::frames::latest("t-preview-yuv").unwrap();
+        assert_eq!((got.width, got.height), (w, h));
+        assert!(got.yuv().is_some());
+        let p = got.rgba();
         assert_eq!(p.len(), 8 * 4);
         assert!(p[0] > 250 && p[3] == 255 && p[7 * 4] > 250);
+        // Exactly the previews' old conversion.
+        assert_eq!(*p, ost_vfx::i420_to_rgba(&f, 4, 2));
+        // Too short for its size: not published.
+        publish_preview("t-preview-yuv", &f[..10], w, h);
+        assert_eq!(
+            super::super::frames::latest("t-preview-yuv").unwrap().seq,
+            1
+        );
+        super::super::frames::clear("t-preview-yuv");
     }
 
     #[test]

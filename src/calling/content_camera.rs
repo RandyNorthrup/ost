@@ -215,21 +215,11 @@ fn run_camera(inner: &Inner) {
             }
         };
         if preview {
-            super::frames::publish(
-                PREVIEW_KEY,
-                w,
-                h,
-                ost_vfx::i420_to_rgba(&out, w as usize, h as usize),
-            );
+            super::webrtc_video::publish_preview(PREVIEW_KEY, &out, w, h);
         }
         if sharing && last_shared.elapsed() >= Duration::from_secs(1) {
             last_shared = Instant::now();
-            super::frames::publish(
-                SHARED_KEY,
-                w,
-                h,
-                ost_vfx::i420_to_rgba(&out, w as usize, h as usize),
-            );
+            super::webrtc_video::publish_preview(SHARED_KEY, &out, w, h);
         }
     }
     inner.ended.store(true, Ordering::Relaxed);

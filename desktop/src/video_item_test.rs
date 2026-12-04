@@ -3,13 +3,19 @@
 //! VideoFrame items, and after the run, the checks of what it grabbed (or
 //! the bench's numbers).
 //!
-//! The test feeds two streams: "vt-a" (200 x 100, red | blue; then
+//! The test feeds two RGBA streams: "vt-a" (200 x 100, red | blue; then
 //! 100 x 50, blue | red; then cleared) and "vt-mask" (200 x 100, its left
-//! half transparent, its right half blue). Each next step starts once the
-//! QML has grabbed the last one, so nothing depends on timing.
+//! half transparent, its right half blue); and two YUV ones, as decoded
+//! and camera frames are kept: "vt-yuv" (200 x 100 colour bars; then the
+//! bars reversed) and "vt-yuva" (100 x 100 with an alpha plane, its left
+//! half clear). Their colours are checked closely against the CPU's
+//! conversion (the GPU converts them on the RHI path). Each next step
+//! starts once the QML has grabbed the last one, so nothing depends on
+//! timing.
 //!
-//! The bench feeds `<tiles>` streams of moving test frames at 30 fps and
-//! prints VIDEOBENCH lines: the process's and each busy thread's CPU, how
+//! The bench feeds `<tiles>` streams of moving test frames at 30 fps (as
+//! YUV, or RGBA with --video-item-bench-format=rgba) and prints
+//! VIDEOBENCH lines: the process's and each busy thread's CPU, how
 //! many frames were drawn, and how long a frame took from being published
 //! to being drawn (uploaded; the next vsync shows it).
 
@@ -59,10 +65,14 @@ pub fn start(args: &[String]) -> Option<Run> {
             Some((w.parse().ok()?, h.parse().ok()?))
         })
         .unwrap_or((1280u32, 720u32));
+    // YUV planes, as decoded and camera frames are kept (the default), or
+    // RGBA, as they were before.
+    let rgba = value("video-item-bench-format").as_deref() == Some("rgba");
+    println!("VIDEOBENCH format {}", if rgba { "rgba" } else { "yuv" });
     BENCH.store(true, Ordering::Relaxed);
     std::thread::Builder::new()
         .name("ost-bench-feed".into())
-        .spawn(move || feed_bench(tiles, w, h, secs))
+        .spawn(move || feed_bench(tiles, w, h, secs, rgba))
         .ok()?;
     Some(Run::Bench)
 }
@@ -106,12 +116,98 @@ fn grabbed(dir: &Path, step: &str) -> Option<PathBuf> {
         })
 }
 
+/// 100% colour bars (white, yellow, cyan, green, magenta, red, blue,
+/// black) as BT.601 limited-range Y, U, V.
+const BARS: [[u8; 3]; 8] = [
+    [235, 128, 128],
+    [210, 16, 146],
+    [170, 166, 16],
+    [145, 54, 34],
+    [106, 202, 222],
+    [81, 90, 240],
+    [41, 240, 110],
+    [16, 128, 128],
+];
+const BAR_NAMES: [&str; 8] = [
+    "yuv: white bar",
+    "yuv: yellow bar",
+    "yuv: cyan bar",
+    "yuv: green bar",
+    "yuv: magenta bar",
+    "yuv: red bar",
+    "yuv: blue bar",
+    "yuv: black bar",
+];
+/// vt-yuva's opaque half (an orange).
+const ORANGE_YUV: [u8; 3] = [150, 60, 190];
+
+/// A `w` x `h` 4:2:0 picture, each pixel's Y, U, V from `at(x, y)` (the
+/// chroma from each 2 x 2 block's top left), with an alpha plane from
+/// `alpha` if given.
+fn yuv_picture(
+    w: u32,
+    h: u32,
+    at: impl Fn(u32, u32) -> [u8; 3],
+    alpha: Option<&dyn Fn(u32, u32) -> u8>,
+) -> frames::Yuv {
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let y: Vec<u8> = (0..w * h).map(|i| at(i % w, i / w)[0]).collect();
+    let u: Vec<u8> = (0..cw * ch)
+        .map(|i| at(i % cw * 2, i / cw * 2)[1])
+        .collect();
+    let v: Vec<u8> = (0..cw * ch)
+        .map(|i| at(i % cw * 2, i / cw * 2)[2])
+        .collect();
+    let mut b = frames::YuvBuilder::new(w, h, alpha.is_some());
+    b.copy_planes(&y, &u, &v, (w as usize, cw as usize, cw as usize));
+    if let Some(alpha) = alpha {
+        let (_, a, stride) = b.luma_alpha_mut();
+        for yy in 0..h {
+            for x in 0..w {
+                a[yy as usize * stride + x as usize] = alpha(x, yy);
+            }
+        }
+    }
+    b.finish()
+}
+
+/// The colour bars, `reversed` or not, 200 x 100.
+fn bars(reversed: bool) -> frames::Yuv {
+    yuv_picture(
+        200,
+        100,
+        |x, _| {
+            let k = (x / 25) as usize;
+            BARS[if reversed { 7 - k } else { k }]
+        },
+        None,
+    )
+}
+
+/// What the CPU makes of a Y, U, V colour (as RGBA readers get it).
+fn rgb_of(yuv: [u8; 3]) -> [u8; 3] {
+    ost_vfx::yuv_to_rgb(yuv[0] as f32, yuv[1] as f32, yuv[2] as f32)
+}
+
 fn feed_test(dir: &Path) {
     frames::publish("vt-mask", 200, 100, halves(200, 100, RED, 0, BLUE));
+    frames::publish_yuv("vt-yuv", 200, 100, bars(false));
+    frames::publish_yuv(
+        "vt-yuva",
+        100,
+        100,
+        yuv_picture(
+            100,
+            100,
+            |x, _| if x < 50 { [16, 128, 128] } else { ORANGE_YUV },
+            Some(&|x: u32, _: u32| -> u8 { if x < 50 { 0 } else { 255 } }),
+        ),
+    );
     frames::publish("vt-a", 200, 100, halves(200, 100, RED, 255, BLUE));
     if !wait_for(dir, "1") {
         return;
     }
+    frames::publish_yuv("vt-yuv", 200, 100, bars(true));
     frames::publish("vt-a", 100, 50, halves(100, 50, BLUE, 255, RED));
     if !wait_for(dir, "2") {
         return;
@@ -119,9 +215,32 @@ fn feed_test(dir: &Path) {
     frames::clear("vt-a");
 }
 
-/// A pixel check: at (x, y) of the 330 x 220 window, `want` (each channel
+/// The test window's size.
+const WINDOW: (f64, f64) = (330.0, 330.0);
+
+/// A pixel check: at (x, y) of the test window, `want` (each channel
 /// within 40).
 struct Want(&'static str, u32, u32, [u8; 3]);
+
+/// How far the YUV tiles' colours may be from the CPU's conversion (the
+/// GPU rounds where the CPU truncates).
+const COLOUR_TOLERANCE: i32 = 6;
+
+/// The YUV tiles' checks (each within COLOUR_TOLERANCE): the bars' middles
+/// (shown 1:1, so bilinear sampling gives the samples themselves).
+fn colour_wants(step: &str) -> Vec<Want> {
+    let reversed = step != "1";
+    let mut v: Vec<Want> = (0..8)
+        .map(|k| {
+            let yuv = BARS[if reversed { 7 - k } else { k }];
+            let name = BAR_NAMES[if reversed { 7 - k } else { k }];
+            Want(name, 12 + 25 * k as u32, 270, rgb_of(yuv))
+        })
+        .collect();
+    v.push(Want("yuv alpha: clear half", 245, 270, GREEN));
+    v.push(Want("yuv alpha: opaque half", 295, 270, rgb_of(ORANGE_YUV)));
+    v
+}
 
 /// What each grab must show; the rounded corner only with a GPU (RHI)
 /// renderer (the software one draws square corners).
@@ -170,8 +289,13 @@ fn check(dir: &Path) -> i32 {
             println!("VIDEOTEST FAIL step {step}: unreadable grab");
             return 1;
         };
-        let (sx, sy) = (w as f64 / 330.0, h as f64 / 220.0);
-        for Want(what, x, y, want) in wants(step, rhi) {
+        let (sx, sy) = (w as f64 / WINDOW.0, h as f64 / WINDOW.1);
+        let checks = wants(step, rhi).into_iter().map(|w| (w, 40)).chain(
+            colour_wants(step)
+                .into_iter()
+                .map(|w| (w, COLOUR_TOLERANCE)),
+        );
+        for (Want(what, x, y, want), tolerance) in checks {
             let (px_x, px_y) = (
                 ((x as f64 + 0.5) * sx) as usize,
                 ((y as f64 + 0.5) * sy) as usize,
@@ -181,7 +305,7 @@ fn check(dir: &Path) -> i32 {
             let ok = got
                 .iter()
                 .zip(want)
-                .all(|(g, w)| (*g as i32 - w as i32).abs() <= 40);
+                .all(|(g, w)| (*g as i32 - w as i32).abs() <= tolerance);
             println!(
                 "VIDEOTEST {} step {step} ({}) {what} at {x},{y}: got {got:?}, want {want:?}",
                 if ok { "ok" } else { "FAIL" },
@@ -228,12 +352,28 @@ struct Stamps {
     ms: HashMap<String, Vec<f64>>,
 }
 
-fn stamp(key: &str, rgba: &[u8], w: u32, h: u32) {
+fn stamp(key: &str, f: &frames::Frame) {
     static ON: OnceLock<bool> = OnceLock::new();
     if !*ON.get_or_init(|| std::env::var_os("OST_VIDEO_STAMP").is_some()) {
         return;
     }
-    let Some(sent) = read_stamp(rgba, w, h) else {
+    let (w, h) = (f.width, f.height);
+    // Read from the luma itself when the frame is YUV (no conversion).
+    let sent = match f.yuv().and_then(|y| y.planes(w, h)) {
+        Some(p) => read_stamp(
+            |x, y| {
+                let v = *p.y.get(y * p.stride + x)? as u32;
+                Some(v.saturating_sub(16) * 255 / 219)
+            },
+            w,
+            h,
+        ),
+        None => {
+            let rgba = f.rgba();
+            read_stamp(|x, y| rgba_luma(&rgba, w, x, y), w, h)
+        }
+    };
+    let Some(sent) = sent else {
         return;
     };
     let now = std::time::SystemTime::now()
@@ -266,17 +406,22 @@ fn stamp(key: &str, rgba: &[u8], w: u32, h: u32) {
     }
 }
 
-/// The 16-bit stamp in a frame, if its blocks read clearly.
-fn read_stamp(rgba: &[u8], w: u32, h: u32) -> Option<u64> {
+/// The luma (0-255) at (x, y) of a `w` wide RGBA picture.
+fn rgba_luma(rgba: &[u8], w: u32, x: usize, y: usize) -> Option<u32> {
+    let i = (y * w as usize + x) * 4;
+    let p = rgba.get(i..i + 3)?;
+    Some((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000)
+}
+
+/// The 16-bit stamp in a frame (`luma` at a point), if its blocks read
+/// clearly.
+fn read_stamp(luma: impl Fn(usize, usize) -> Option<u32>, w: u32, h: u32) -> Option<u64> {
     let (w, h) = (w as usize, h as usize);
     let y = h / 4;
     let mut v = 0u64;
     for bit in 0..16 {
         let x = (w as f64 * (0.2 + 0.6 * (bit as f64 + 0.5) / 16.0)) as usize;
-        let i = (y * w + x) * 4;
-        let p = rgba.get(i..i + 3)?;
-        let luma = (p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000;
-        match luma {
+        match luma(x, y)? {
             0..=70 => {}
             185.. => v |= 1 << bit,
             _ => return None,
@@ -307,14 +452,14 @@ fn stats() -> &'static Mutex<Stats> {
     S.get_or_init(Default::default)
 }
 
-/// VideoFrame drew (uploaded) frame `seq` of `key` (`rgba`: `w` x `h`).
-pub fn drawn(key: &str, seq: u64, rgba: &[u8], w: u32, h: u32) {
-    stamp(key, rgba, w, h);
+/// VideoFrame drew (uploaded) frame `f` of `key`.
+pub fn drawn(key: &str, f: &frames::Frame) {
+    stamp(key, f);
     if !BENCH.load(Ordering::Relaxed) {
         return;
     }
     let mut s = stats().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(at) = s.sent.remove(&(key.to_string(), seq)) {
+    if let Some(at) = s.sent.remove(&(key.to_string(), f.seq)) {
         s.latency.push(at.elapsed());
         s.drawn += 1;
     }
@@ -350,25 +495,42 @@ fn thread_ticks() -> HashMap<String, u64> {
     out
 }
 
-fn feed_bench(tiles: usize, w: u32, h: u32, secs: u64) {
+fn feed_bench(tiles: usize, w: u32, h: u32, secs: u64, rgba: bool) {
     // A few frames of a moving bar over a gradient, reused in turn.
+    let colour = |k: u32, x: u32, y: u32| -> [u8; 3] {
+        if (x * 6 / w.max(1)) == k {
+            [255, 255, 255]
+        } else {
+            [(x * 255 / w.max(1)) as u8, (y * 255 / h.max(1)) as u8, 128]
+        }
+    };
     let pictures: Vec<Vec<u8>> = (0..6)
         .map(|k| {
             let mut v = Vec::with_capacity((w * h * 4) as usize);
             for y in 0..h {
                 for x in 0..w {
-                    let bar = (x * 6 / w.max(1)) == k;
-                    let g = (y * 255 / h.max(1)) as u8;
-                    v.extend_from_slice(&if bar {
-                        [255, 255, 255, 255]
-                    } else {
-                        [(x * 255 / w.max(1)) as u8, g, 128, 255]
-                    });
+                    let [r, g, b] = colour(k, x, y);
+                    v.extend_from_slice(&[r, g, b, 255]);
                 }
             }
             v
         })
         .collect();
+    let yuv_pictures: Vec<(usize, Vec<u8>)> = if rgba {
+        Vec::new()
+    } else {
+        (0..6)
+            .map(|k| {
+                let p = yuv_picture(
+                    w,
+                    h,
+                    |x, y| ost_vfx::rgb_to_yuv(colour(k, x, y)).map(|c| c.round() as u8),
+                    None,
+                );
+                (p.stride, p.data.to_vec())
+            })
+            .collect()
+    };
     let keys: Vec<String> = (0..tiles).map(|i| format!("vb-{i}")).collect();
     let start = Instant::now();
     let warmup = Duration::from_secs(3);
@@ -392,8 +554,18 @@ fn feed_bench(tiles: usize, w: u32, h: u32, secs: u64) {
             s.cpu_start = Some((Instant::now(), thread_ticks()));
         }
         for key in &keys {
-            let picture = pictures[(n as usize) % pictures.len()].clone();
-            frames::publish(key, w, h, picture);
+            let i = (n as usize) % pictures.len();
+            if rgba {
+                frames::publish(key, w, h, pictures[i].clone());
+            } else {
+                let (stride, data) = &yuv_pictures[i];
+                let yuv = frames::Yuv {
+                    stride: *stride,
+                    alpha: false,
+                    data: std::sync::Arc::new(data.clone()),
+                };
+                frames::publish_yuv(key, w, h, yuv);
+            }
             if measuring && let Some(f) = frames::latest(key) {
                 let mut s = stats().lock().unwrap_or_else(|e| e.into_inner());
                 s.sent.insert((key.clone(), f.seq), Instant::now());
@@ -488,9 +660,13 @@ mod tests {
                 px[i..i + 3].fill(if on { 255 } else { 0 });
             }
         }
-        assert_eq!(read_stamp(&px, w, h), Some(value));
+        assert_eq!(
+            read_stamp(|x, y| rgba_luma(&px, w, x, y), w, h),
+            Some(value)
+        );
         // Grey (no pattern): no stamp.
-        assert_eq!(read_stamp(&vec![128; (w * h * 4) as usize], w, h), None);
+        let grey = vec![128; (w * h * 4) as usize];
+        assert_eq!(read_stamp(|x, y| rgba_luma(&grey, w, x, y), w, h), None);
     }
 
     #[test]
