@@ -49,6 +49,10 @@ pub(super) struct Restored {
     peer: String,
 }
 
+/// What a held meeting's Interpreter played: the interpreter's sources and
+/// the balance ([`teams_cli::calling::ai_interpreter::listening_state`]).
+type Listening = (Vec<u32>, f32);
+
 /// What the call window showed for the held call.
 #[derive(Default)]
 pub(super) struct Ui {
@@ -85,6 +89,9 @@ pub(super) struct Ui {
     muted_by_meeting: bool,
     /// Its invitation link (Copy meeting link).
     invite_url: QString,
+    /// The held meeting's Interpreter state (our language group, its
+    /// sources) and what we listened to, as they were.
+    interp: Option<(Interp, Option<Listening>)>,
     /// A town hall's stream the window plays (call_stream_json): it stops
     /// while the call is held and comes back with it.
     stream_json: QString,
@@ -379,6 +386,21 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return true;
     }
     let mut kept = false;
+    // The mixer taking a held 1:1 call over names its media descriptions
+    // link: kept with the call, so its camera and share are described
+    // after the way back.
+    if let Some(link) = teams_cli::calling::outgoing::processor_media_descriptions(json) {
+        match (held.outgoing.as_mut(), held.active.as_mut()) {
+            (Some(c), _) => {
+                c.adopt_media_descriptions(link);
+            }
+            (None, Some(c)) => {
+                c.adopt_media_descriptions(link);
+            }
+            _ => {}
+        }
+        kept = true;
+    }
     // Its content sharing (PowerPoint Live, Whiteboard...): kept for the
     // way back, where it's handled as it would have been.
     if json.contains("conversation/addModality") || json.contains("conversation/contentSharing") {
@@ -482,11 +504,11 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     // meeting itself (its invitation link, capability, timers, recorder,
     // recording consent, phone audio, town hall...), not from what the
     // window showed.
-    ui.joined = slot
-        .outgoing
-        .as_ref()
-        .filter(|_| ui.meeting)
-        .map(|c| (JoinedView::of(c), c.in_lobby()));
+    ui.joined = slot.outgoing.as_ref().filter(|_| ui.meeting).map(|c| {
+        let mut view = JoinedView::of(c);
+        view.resumed = true;
+        (view, c.in_lobby())
+    });
     (ui.e2ee, ui.e2ee_numbers) = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
         (Some(c), _) => (c.is_e2ee(), c.e2ee_numbers().join(" ")),
         (None, Some(c)) => (c.is_e2ee(), c.e2ee_numbers().join(" ")),
@@ -530,6 +552,7 @@ impl qobject::Backend {
             recording_consent: Default::default(),
             muted_by_meeting: r.call_muted_by_meeting,
             invite_url: r.call_invite_url.clone(),
+            interp: None,
             stream_json: r.call_stream_json.clone(),
             capability: None,
             joined: None,
@@ -634,6 +657,16 @@ impl qobject::Backend {
             // Invitations still on their way were for the first call.
             CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
             let _ = qt.queue(|mut this| this.as_mut().forget_invites());
+            // The held meeting's Interpreter stays with it; the second call
+            // starts with none.
+            let mut ui = ui;
+            if first {
+                let saved =
+                    std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
+                ui.interp = Some((saved, teams_cli::calling::ai_interpreter::listening_state()));
+                teams_cli::calling::ai_interpreter::set_listening(None);
+                emit_interpreter(&qt);
+            }
             let id = call.call_id();
             let (peer, peer_id, video, thread) = (
                 call.caller_name(),
@@ -797,6 +830,12 @@ impl qobject::Backend {
                 self.as_mut().show_joined(view, in_lobby);
             } else if let Some(cap) = ui.capability {
                 self.as_mut().show_capability(cap, false);
+            }
+            // Its Interpreter as it was (our language group and balance).
+            if let Some((i, listening)) = ui.interp {
+                *interp().lock().unwrap_or_else(|e| e.into_inner()) = i;
+                teams_cli::calling::ai_interpreter::set_listening(listening);
+                emit_interpreter(&self.qt_thread());
             }
             // The town hall's stream as it was playing.
             if !ui.stream_json.is_empty() {

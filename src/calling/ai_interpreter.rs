@@ -321,6 +321,16 @@ pub fn set_listening(state: Option<(Vec<u32>, f32)>) {
         state.map(|(sources, balance)| Listening { sources, balance });
 }
 
+/// What [`set_listening`] last set: the interpreter's sources and the
+/// balance, or `None` (kept with a meeting put on hold for a waiting call).
+pub fn listening_state() -> Option<(Vec<u32>, f32)> {
+    LISTENING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|l| (l.sources.clone(), l.balance))
+}
+
 /// Whether we listen to an interpretation (the meeting's audio then comes
 /// per speaker, x-much2, as Teams desktop asks while it balances).
 pub fn listening() -> bool {

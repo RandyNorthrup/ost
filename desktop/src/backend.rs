@@ -5852,6 +5852,9 @@ struct JoinedView {
     /// The breakout rooms the join already assigns us (call_breakout_json;
     /// empty when none).
     breakout: String,
+    /// A meeting coming back from hold (call waiting): its Interpreter
+    /// state is its own, not a fresh join's.
+    resumed: bool,
 }
 
 /// call_phone_json for a call: Teams' PSTN state and dial-in details, and
@@ -5973,6 +5976,7 @@ impl JoinedView {
                 .and_then(teams_cli::calling::breakout::assigned_rooms_at_join)
                 .map(|rooms| serde_json::to_string(&rooms).unwrap_or_default())
                 .unwrap_or_default(),
+            resumed: false,
         }
     }
 }
@@ -19533,7 +19537,9 @@ impl qobject::Backend {
             .set_call_invite_url(QString::from(v.invite.as_str()));
         self.as_mut().set_call_meet_now(v.meet_now);
         self.as_mut().show_capability(v.capability, false);
-        runtime().spawn(interpreter_joined(self.qt_thread()));
+        if !v.resumed {
+            runtime().spawn(interpreter_joined(self.qt_thread()));
+        }
         self.as_mut().rust_mut().timer_skew_ms = 0;
         self.as_mut().show_timers(v.timers, false);
         self.as_mut().show_processing(v.processing);
