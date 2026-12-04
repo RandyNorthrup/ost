@@ -975,3 +975,7 @@ mod tests {
         drop(a);
     }
 }
+
+#[cfg(test)]
+#[path = "main_more_tests.rs"]
+mod more_tests;

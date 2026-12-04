@@ -199,6 +199,22 @@ pub fn start(qt: Qt) {
 
 // ---- The room's side ----
 
+/// The stage layouts a remote may pick (the content ones while something
+/// is shared) and the one shown, from the call window's view (`current`).
+fn room_layouts(sharing: bool, current: &str) -> (Vec<String>, &'static str) {
+    let mut layouts = vec![layout::GALLERY.to_string()];
+    if sharing {
+        layouts.push(layout::CONTENT.to_string());
+        layouts.push(layout::CONTENT_AND_GALLERY.to_string());
+    }
+    let shown = match (current, sharing) {
+        ("focus", true) => layout::CONTENT,
+        (_, true) => layout::CONTENT_AND_GALLERY,
+        _ => layout::GALLERY,
+    };
+    (layouts, shown)
+}
+
 /// The room's controls as a remote sees them.
 async fn room_now() -> Option<(RoomState, Capabilities, String)> {
     let captions = crate::backend::call_has_captions().await;
@@ -206,16 +222,7 @@ async fn room_now() -> Option<(RoomState, Capabilities, String)> {
         let sharing = *this.room_remote_content();
         let current = this.room_remote_layout().to_string();
         let video_allowed = crate::room_host::settings().video_allowed;
-        let mut layouts = vec![layout::GALLERY.to_string()];
-        if sharing {
-            layouts.push(layout::CONTENT.to_string());
-            layouts.push(layout::CONTENT_AND_GALLERY.to_string());
-        }
-        let shown = match (current.as_str(), sharing) {
-            ("focus", true) => layout::CONTENT,
-            (_, true) => layout::CONTENT_AND_GALLERY,
-            _ => layout::GALLERY,
-        };
+        let (layouts, shown) = room_layouts(sharing, &current);
         let state = RoomState {
             muted: *this.call_muted() || !*this.call_has_audio(),
             camera: *this.call_camera_on(),
@@ -483,11 +490,26 @@ fn hostname() -> String {
         .unwrap_or_default()
 }
 
-/// Work one of the room's controls (Teams Rooms' command classes).
-async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, String)> {
-    let Some((state, caps, call)) = room_now().await else {
-        return Err(("OPERATION_FAILED", "No room".into()));
-    };
+/// What one of the room's controls does (`room_command_act`).
+#[derive(Debug, PartialEq, Eq)]
+enum RoomAct {
+    Mute(bool),
+    ToggleCamera,
+    Captions(bool),
+    Volume(bool),
+    Leave,
+    /// The call window's view: "focus" or "gallery".
+    Layout(&'static str),
+}
+
+/// Teams Rooms' command classes' checks: what command `name` does to the
+/// room in `state` with `caps` while its call is `call`, or why not.
+fn room_command_act(
+    name: &str,
+    state: &RoomState,
+    caps: &Capabilities,
+    call: &str,
+) -> Result<RoomAct, (&'static str, String)> {
     if call != "connected" {
         return Err(("NO_ACTIVE_CALL", "No active call going on.".into()));
     }
@@ -501,7 +523,6 @@ async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, Str
             format!("Action is disabled for current command={name}."),
         ))
     };
-    let ok = Ok(serde_json::json!({}));
     if name == lower(command::MUTE) || name == lower(command::UNMUTE) {
         if !caps.mute {
             return not_allowed();
@@ -510,8 +531,7 @@ async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, Str
         if state.muted == mute {
             return already("mute");
         }
-        on_qt(move |this| this.room_remote_set_muted(mute)).await;
-        return ok;
+        return Ok(RoomAct::Mute(mute));
     }
     if name == lower(command::CAMERA_ON) || name == lower(command::CAMERA_OFF) {
         if !caps.camera {
@@ -521,8 +541,7 @@ async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, Str
         if state.camera == on {
             return already("camera");
         }
-        on_qt(|this| this.toggle_camera()).await;
-        return ok;
+        return Ok(RoomAct::ToggleCamera);
     }
     if name == lower(command::CAPTIONS_ON) || name == lower(command::CAPTIONS_OFF) {
         if !caps.captions {
@@ -532,46 +551,68 @@ async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, Str
         if state.captions == on {
             return already("captions");
         }
-        on_qt(move |this| this.set_captions(on)).await;
-        return ok;
+        return Ok(RoomAct::Captions(on));
     }
     if name == lower(command::VOLUME_UP) || name == lower(command::VOLUME_DOWN) {
-        let up = name == lower(command::VOLUME_UP);
-        on_qt(move |this| this.room_remote_volume(up)).await;
-        return ok;
+        return Ok(RoomAct::Volume(name == lower(command::VOLUME_UP)));
     }
     if name == lower(command::LEAVE_MEETING) {
-        // Teams Rooms unpairs its remotes, then leaves.
-        let ids: Vec<String> = room()
-            .sessions
-            .iter()
-            .filter(|(_, s)| s.paired)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in ids {
-            send(&id, command::UNPAIR, serde_json::json!({})).await;
-            if let Some(s) = room().sessions.get_mut(&id) {
-                s.paired = false;
-            }
-        }
-        on_qt(|this| this.hang_up()).await;
-        return ok;
+        return Ok(RoomAct::Leave);
     }
     if let Some(l) = layout::ALL.iter().find(|l| lower(l) == name) {
         if *l != layout::GALLERY && !caps.layouts.iter().any(|x| x == l) {
             return not_allowed();
         }
-        let view = match *l {
+        return Ok(RoomAct::Layout(match *l {
             layout::CONTENT => "focus",
             _ => "gallery",
-        };
-        on_qt(move |this| this.room_remote_layout_requested(QString::from(view))).await;
-        return ok;
+        }));
     }
     Err((
         "INVALID_COMMAND_REQUEST",
         format!("Received unexpected command subtype on this command: {name}"),
     ))
+}
+
+/// Work one of the room's controls (Teams Rooms' command classes).
+async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, String)> {
+    let Some((state, caps, call)) = room_now().await else {
+        return Err(("OPERATION_FAILED", "No room".into()));
+    };
+    match room_command_act(name, &state, &caps, &call)? {
+        RoomAct::Mute(mute) => {
+            on_qt(move |this| this.room_remote_set_muted(mute)).await;
+        }
+        RoomAct::ToggleCamera => {
+            on_qt(|this| this.toggle_camera()).await;
+        }
+        RoomAct::Captions(on) => {
+            on_qt(move |this| this.set_captions(on)).await;
+        }
+        RoomAct::Volume(up) => {
+            on_qt(move |this| this.room_remote_volume(up)).await;
+        }
+        RoomAct::Leave => {
+            // Teams Rooms unpairs its remotes, then leaves.
+            let ids: Vec<String> = room()
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.paired)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in ids {
+                send(&id, command::UNPAIR, serde_json::json!({})).await;
+                if let Some(s) = room().sessions.get_mut(&id) {
+                    s.paired = false;
+                }
+            }
+            on_qt(|this| this.hang_up()).await;
+        }
+        RoomAct::Layout(view) => {
+            on_qt(move |this| this.room_remote_layout_requested(QString::from(view))).await;
+        }
+    }
+    Ok(serde_json::json!({}))
 }
 
 /// Answer a command with Teams' `response` (its result, `requestCauseId`
@@ -1185,3 +1226,7 @@ mod tests {
         assert!(s.bad_salt());
     }
 }
+
+#[cfg(test)]
+#[path = "room_remote_command_tests.rs"]
+mod command_tests;

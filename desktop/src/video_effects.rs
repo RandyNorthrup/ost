@@ -823,3 +823,11 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "video_effects_ws_tests.rs"]
+mod ws_tests;
+
+#[cfg(test)]
+#[path = "video_effects_more_tests.rs"]
+mod more_tests;

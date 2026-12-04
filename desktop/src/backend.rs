@@ -16508,3 +16508,7 @@ mod call_slot_tests {
         assert_eq!(event_call_tag("not json \"callTag\""), None);
     }
 }
+
+#[cfg(test)]
+#[path = "backend_helper_tests.rs"]
+mod helper_tests;

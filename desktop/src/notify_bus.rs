@@ -317,3 +317,7 @@ mod tests {
         assert!(p.take(MAX_PENDING as u32 + 19).is_some());
     }
 }
+
+#[cfg(test)]
+#[path = "notify_bus_more_tests.rs"]
+mod more_tests;
