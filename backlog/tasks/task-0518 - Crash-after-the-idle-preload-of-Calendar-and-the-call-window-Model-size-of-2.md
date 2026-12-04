@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-04T03:09:00Z'
-updated_date: '2026-12-04T05:56:00Z'
+updated_date: '2026-12-04T07:07:00Z'
 labels:
   - crash
   - perf
@@ -49,4 +49,7 @@ During a find-harness run on linuxlt (TASK-0515's checks), OST crashed right aft
 - Fix: every `property var X: ({})` written or deleted in place starts as `Object.create(null)` (a plain JS object): Conversation rowStore, seeMoreFull and its test maps, ChatList's keyed rows (rowData, rowJson, rowItems, dragRows), ChannelPosts, ComposeBox, IconCache, Main's queues, MeetingRecapsView, MeetingTimerStrip, NotificationBanners, ThumbFeed, VideoEffectsState, CrossPostDialog. After it, 3 rounds make 0 VariantAssociationObject deletes. CallWindow.qml (tileBackgrounds, barItems) is left to the call work in flight there.
 - Regression tests: desktop/tests/qml_maps.test.mjs (Node, in CI) fails when a map written in place starts as `({})` (red drill: it lists 24 maps on main, 0 on the branch apart from CallWindow's); --preload-loop=<n> (and --preload-quit) for live runs; harness builds log native + QML stacks on a crash.
 - "Model size of -2 is less than 0" is unrelated and harmless: CloudPicker's scrubber Repeater (model: Math.ceil(scrub.height / 68)) while the picker is made; Qt 6.10 treats a negative count as an invalid model (count 0). Clamped at 0 anyway.
+
+- The reported crash itself ("MeetingForm errors", then "Model size of -2", then SIGSEGV) reproduces with --calendar-test: main cb9a3db5 crashed in 2 of 4 runs (test2, release, linuxlt), the branch before the next fix in 1 of 5. Each crashing run logs 300-400 "QML <Type>: Cannot find member data" lines from MeetingForm.qml (FluentIcon, FluentSurface, MenuPopup, OutlookToolButton inside its inline components) and two TypeErrors, then dies in QQmlConnections::connectSignalsToMethods <- QQmlObjectCreator::finalize <- QQmlIncubatorPrivate::incubate (an incubation slice). The calendar test asks for Calendar (needCalendar(), LazyView.get()) 4 s after sign-in, about 1 s into the background preload; get() then set the Loader to synchronous, and Qt forces the asynchronous incubation to finish (QQuickLoader::setAsynchronous -> QQmlIncubator::forceCompletion). The objects it finishes lack their parents' default property ("data"), and the next incubation slice crashes. The find harness of TASK-0515 reached the same path; a user does with a meeting link, Alt+N or a call during the first seconds. With the QML loaded from disk (no qmlcachegen) 3 runs of main didn't crash.
+- Fix: LazyView.get() during a background preload drops it (active = false clears the incubator) and makes the view synchronously. --preload-get=<ms> (loop harness) asks for the views mid-preload every round.
 <!-- SECTION:NOTES:END -->
