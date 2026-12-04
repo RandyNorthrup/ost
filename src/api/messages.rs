@@ -9559,3 +9559,7 @@ mod review_m9_tests {
         assert_eq!(crate::api::path_segment("1/2?x#y"), "1%2F2%3Fx%23y");
     }
 }
+
+#[cfg(test)]
+#[path = "messages_net_tests.rs"]
+mod net_tests;

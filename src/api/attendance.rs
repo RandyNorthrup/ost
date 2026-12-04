@@ -261,3 +261,7 @@ mod tests {
         assert!(check("19:a@thread.tacv2", o, Some("1&x")).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "attendance_net_tests.rs"]
+mod net_tests;

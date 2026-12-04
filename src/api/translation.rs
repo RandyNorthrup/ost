@@ -339,3 +339,7 @@ mod tests {
         assert_eq!(Mode::parse("x"), Mode::Suggest);
     }
 }
+
+#[cfg(test)]
+#[path = "translation_net_tests.rs"]
+mod net_tests;

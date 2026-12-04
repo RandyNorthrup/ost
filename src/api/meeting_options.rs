@@ -497,3 +497,7 @@ mod tests {
         assert!(check_ids(g, g, "19:meeting_a@thread.v2", "0/x").is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "meeting_options_net_tests.rs"]
+mod net_tests;

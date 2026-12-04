@@ -742,3 +742,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "chat_sync_net_tests.rs"]
+mod net_tests;

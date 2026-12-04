@@ -1767,3 +1767,7 @@ mod tests {
         assert!(!e.queued);
     }
 }
+
+#[cfg(test)]
+#[path = "outbox_net_tests.rs"]
+mod net_tests;

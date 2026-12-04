@@ -892,3 +892,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "quick_views_net_tests.rs"]
+mod net_tests;

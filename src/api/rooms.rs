@@ -367,3 +367,7 @@ mod tests {
         assert_eq!(r[0].name, "OST Test Room");
     }
 }
+
+#[cfg(test)]
+#[path = "rooms_net_tests.rs"]
+mod net_tests;

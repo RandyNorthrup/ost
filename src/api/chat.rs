@@ -773,9 +773,12 @@ static KEPT_PROFILE_READ: std::sync::Mutex<Option<std::collections::HashMap<Stri
     std::sync::Mutex::new(None);
 
 fn kept_names_path() -> Option<std::path::PathBuf> {
-    crate::config::Config::config_dir()
-        .ok()
-        .map(|d| d.join("chat-names.json"))
+    // (Tests name a folder of their own, never the profile's.)
+    #[cfg(test)]
+    let dir = net_tests::KEPT_NAMES_DIR.with(|d| d.borrow().clone());
+    #[cfg(not(test))]
+    let dir = crate::config::Config::config_dir().ok();
+    dir.map(|d| d.join("chat-names.json"))
 }
 
 fn unix_now() -> u64 {
@@ -4584,3 +4587,7 @@ mod list_preview_tests {
         assert!(unlisted(&left, false, false));
     }
 }
+
+#[cfg(test)]
+#[path = "chat_net_tests.rs"]
+mod net_tests;

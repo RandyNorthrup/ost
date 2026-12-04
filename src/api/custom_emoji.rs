@@ -348,3 +348,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "custom_emoji_net_tests.rs"]
+mod net_tests;

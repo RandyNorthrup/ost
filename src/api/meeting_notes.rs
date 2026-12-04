@@ -832,3 +832,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "meeting_notes_net_tests.rs"]
+mod net_tests;

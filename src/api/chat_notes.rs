@@ -250,3 +250,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "chat_notes_net_tests.rs"]
+mod net_tests;

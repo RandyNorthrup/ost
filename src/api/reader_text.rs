@@ -310,3 +310,7 @@ mod tests {
         assert_eq!(got, "<br> Card title:\nHi. \n\n <br>");
     }
 }
+
+#[cfg(test)]
+#[path = "reader_text_net_tests.rs"]
+mod net_tests;

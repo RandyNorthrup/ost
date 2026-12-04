@@ -393,3 +393,7 @@ mod tests {
         assert!(r.context.contains("Suggestions: Yes"));
     }
 }
+
+#[cfg(test)]
+#[path = "smart_replies_net_tests.rs"]
+mod net_tests;
