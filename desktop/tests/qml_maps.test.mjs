@@ -16,7 +16,7 @@ const DIR = new URL("../qml/", import.meta.url);
 
 // `x[k] = v`, `obj.x[k] = v` or `delete (obj.)x[k]`, x a property name.
 function writtenInPlace(source, name) {
-    const esc = name.replace(/[$]/g, "\\$");
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const index = "\\[(?:[^\\[\\]\\n]|\\[[^\\]\\n]*\\])+\\]";
     const write = new RegExp(`(^|[^\\w$])(\\w+\\.)?${esc}${index}\\s*=(?!=)`, "m");
     const del = new RegExp(`delete\\s+(\\w+\\.)?${esc}\\[`, "m");
