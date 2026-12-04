@@ -32,19 +32,23 @@ lint_qml() {
 lint_cpp() {
   echo "== clang-format"
   "${CLANG_FORMAT:-clang-format}" --version
-  "${CLANG_FORMAT:-clang-format}" --dry-run --Werror desktop/src/*.cpp desktop/src/*.h
+  # (`set -e` is off inside a function called as `lint_cpp || status=1`, so
+  # each failure returns explicitly.)
+  "${CLANG_FORMAT:-clang-format}" --dry-run --Werror desktop/src/*.cpp desktop/src/*.h || return 1
   echo "== clang-tidy"
   "${CLANG_TIDY:-clang-tidy}" --version | sed -n 2p
   # The same headers the build compiles against (build.rs: Qt's modules
   # and FFmpeg), as system headers so their own findings don't count.
   TIDY_FLAGS=$(pkg-config --cflags Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2 Qt6Multimedia \
-    Qt6WebEngineQuick libavfilter libavformat libavcodec libavutil libswscale | sed 's/-I/-isystem /g')
+    Qt6WebEngineQuick libavfilter libavformat libavcodec libavutil libswscale) || return 1
+  TIDY_FLAGS=$(printf '%s\n' "$TIDY_FLAGS" | sed 's/-I/-isystem /g')
   export TIDY_FLAGS
   rm -f target/clang-tidy.*.log
   # shellcheck disable=SC2016  # expanded by the inner shell, once per file
   printf '%s\n' desktop/src/*.cpp | xargs -P "$jobs" -n 1 sh -c \
     '${CLANG_TIDY:-clang-tidy} --quiet "$0" -- -std=c++20 -fPIC -Idesktop/src $TIDY_FLAGS \
-       > "target/clang-tidy.$(basename "$0").log" 2>&1 || true'
+       > "target/clang-tidy.$(basename "$0").log" 2>&1 \
+       || echo "error: clang-tidy failed on $0" >> "target/clang-tidy.$(basename "$0").log"'
   cat target/clang-tidy.*.log | grep -v 'warnings generated' > target/clang-tidy.log || true
   cat target/clang-tidy.log
   if grep -qE '(warning|error):' target/clang-tidy.log; then
