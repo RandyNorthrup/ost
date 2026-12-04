@@ -35,6 +35,7 @@ env:
   LLVM_COV: /usr/bin/llvm-cov-21
   LLVM_PROFDATA: /usr/bin/llvm-profdata-21
   CARGO_LLVM_COV_VERSION: 0.9.1
+  COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
 
 jobs:
@@ -61,12 +62,14 @@ jobs:
           echo "$RUNNER_TEMP/cov-tools/bin" >> "$GITHUB_PATH"
       - name: Run the unit tests with coverage
         run: |
-          cargo llvm-cov --locked -p teams-cli -p ost-desktop -p ost-vfx \
+          cargo llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --no-report
+      # The report needs the packages again: without them it covers only the
+      # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary
         run: |
-          cargo llvm-cov report --lcov --output-path lcov.info
-          cargo llvm-cov report --summary-only > summary.txt
+          cargo llvm-cov report $COVERAGE_PACKAGES --lcov --output-path lcov.info
+          cargo llvm-cov report $COVERAGE_PACKAGES --summary-only > summary.txt
           total=$(grep '^TOTAL' summary.txt)
           # Columns: regions, missed, cover, functions, missed, executed, lines, missed, cover, ...
           lines=$(echo "$total" | awk '{print $10}')
