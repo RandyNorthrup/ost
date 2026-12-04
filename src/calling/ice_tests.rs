@@ -70,7 +70,9 @@ async fn nothing_to_check_is_an_error() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+// Real time: paused time would jump past the checks' timeouts while the
+// answers are still on their way over the loopback sockets.
+#[tokio::test]
 async fn a_peer_that_answers_wrongly_fails_after_three_tries() {
     let s = socket().await;
     let fake = socket().await;
@@ -86,8 +88,9 @@ async fn a_peer_that_answers_wrongly_fails_after_three_tries() {
             let mut checks = Vec::new();
             let mut answered = 0;
             loop {
+                // Checks come every 500 ms; a quiet second ends the peer.
                 let Ok(Ok((n, from))) =
-                    time::timeout(Duration::from_secs(10), fake.recv_from(&mut buf)).await
+                    time::timeout(Duration::from_secs(2), fake.recv_from(&mut buf)).await
                 else {
                     break;
                 };
@@ -167,8 +170,9 @@ async fn stun_server(
     let task = tokio::spawn(async move {
         let mut buf = [0u8; 512];
         let mut seen = 0;
+        // Requests come at most 2 s apart; a quiet 3 s ends the server.
         while let Ok(Ok((n, from))) =
-            time::timeout(Duration::from_secs(10), s.recv_from(&mut buf)).await
+            time::timeout(Duration::from_secs(3), s.recv_from(&mut buf)).await
         {
             seen += 1;
             let txn = get_transaction_id(&buf[..n]).unwrap();
@@ -214,7 +218,7 @@ async fn the_reflexive_candidate_is_what_the_stun_server_saw() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_silent_or_unknown_stun_server_gives_no_candidate() {
     let (server, task) = stun_server(|_, _| Vec::new()).await;
     let s = socket().await;
