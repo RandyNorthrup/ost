@@ -1395,6 +1395,11 @@ pub fn top_n_due(updated_at: i64, now_ms: i64, expiry_ms: i64) -> bool {
 }
 
 fn top_n_file() -> Option<std::path::PathBuf> {
+    // (A test's store stays in memory, out of the user's profile.)
+    #[cfg(test)]
+    if crate::config::test_config::get().is_some() {
+        return None;
+    }
     let profile = crate::config::profile().unwrap_or_default();
     crate::config::profile_dir(&profile)
         .ok()
@@ -2462,3 +2467,7 @@ mod personal_people_tests {
         assert!(personal_candidates(&none, "").is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "search_net_tests.rs"]
+mod net_tests;
