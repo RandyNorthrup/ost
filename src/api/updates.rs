@@ -209,3 +209,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "updates_net_tests.rs"]
+mod net_tests;
