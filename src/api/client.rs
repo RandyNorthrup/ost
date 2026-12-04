@@ -133,6 +133,16 @@ impl TeamsClient {
         Ok(Self { http, config })
     }
 
+    /// A client over `config` as it is (no refresh), through this thread's
+    /// test server ([`crate::test_support::MockServer`]).
+    #[cfg(test)]
+    pub(crate) fn for_tests(config: Config) -> Self {
+        Self {
+            http: token_hosts::http_client(),
+            config: std::sync::Arc::new(config),
+        }
+    }
+
     fn graph_token(&self) -> Result<String> {
         let token = self
             .config

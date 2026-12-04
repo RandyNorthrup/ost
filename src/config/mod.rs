@@ -337,6 +337,43 @@ struct ConfigCache {
 
 static CACHE: ConfigCache = ConfigCache::new();
 
+/// A test's own configuration, in place of the user's file and keyring
+/// ([`crate::test_support::MockServer::sign_in`]): [`Config::shared`]
+/// returns it and [`Config::save`] replaces it, on this thread only, so a
+/// test that signs in, refreshes or signs out never reads or writes the
+/// real profile.
+#[cfg(test)]
+pub(crate) mod test_config {
+    use super::Config;
+    use std::cell::RefCell;
+    use std::sync::Arc;
+
+    thread_local! {
+        static CONFIG: RefCell<Option<Arc<Config>>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn get() -> Option<Arc<Config>> {
+        CONFIG.with(|c| c.borrow().clone())
+    }
+
+    pub(crate) fn set(config: Option<Config>) {
+        CONFIG.with(|c| *c.borrow_mut() = config.map(Arc::new));
+    }
+
+    /// Replaces this thread's test configuration with `config`; false when
+    /// there is none (a real save).
+    pub(crate) fn replace(config: &Config) -> bool {
+        CONFIG.with(|c| {
+            let mut c = c.borrow_mut();
+            let on = c.is_some();
+            if on {
+                *c = Some(Arc::new(config.clone()));
+            }
+            on
+        })
+    }
+}
+
 /// Forget the kept config: the next load reads the file and the keyring
 /// again. Called whenever this run writes a config file or changes where
 /// the tokens are.
@@ -516,6 +553,10 @@ impl Config {
     /// keyring is read, so a keyring waiting on its unlock prompt doesn't
     /// hold up a caller that finds the config kept.
     pub fn shared() -> Result<Arc<Self>> {
+        #[cfg(test)]
+        if let Some(c) = test_config::get() {
+            return Ok(c);
+        }
         let path = Self::config_path()?;
         let keyring = LazyKeyring::new();
         CACHE.load(
@@ -653,6 +694,10 @@ impl Config {
     /// file (`OST_NO_KEYRING=1` or Settings), which is created owner-only
     /// (0600) and replaced atomically.
     pub fn save(&self) -> Result<()> {
+        #[cfg(test)]
+        if test_config::replace(self) {
+            return Ok(());
+        }
         let dir = Self::config_dir()?;
         create_private_dir(&dir)?;
         let keyring = LazyKeyring::new();

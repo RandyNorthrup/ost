@@ -277,6 +277,10 @@ fn token_builder() -> reqwest::ClientBuilder {
 /// before needs no new handshake. A server that goes quiet for
 /// [`READ_TIMEOUT`] fails the request; uploads use [`transfer_client`].
 pub fn http_client() -> reqwest::Client {
+    #[cfg(test)]
+    if let Some(c) = test_route::client(token_builder().read_timeout(READ_TIMEOUT)) {
+        return c;
+    }
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
@@ -293,6 +297,10 @@ pub fn http_client() -> reqwest::Client {
 /// and answers that take a while to start. A dead connection still ends
 /// (TCP keepalive).
 pub fn transfer_client() -> reqwest::Client {
+    #[cfg(test)]
+    if let Some(c) = test_route::client(token_builder()) {
+        return c;
+    }
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
@@ -307,6 +315,10 @@ pub fn transfer_client() -> reqwest::Client {
 /// stock content, pre-authorised download addresses): kept connections and
 /// the connect and read timeouts, with reqwest's usual redirects.
 pub fn plain_client() -> reqwest::Client {
+    #[cfg(test)]
+    if let Some(c) = test_route::client(shared_builder().read_timeout(READ_TIMEOUT)) {
+        return c;
+    }
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
@@ -316,6 +328,46 @@ pub fn plain_client() -> reqwest::Client {
                 .expect("the plain HTTP client")
         })
         .clone()
+}
+
+/// Where a test sends this thread's requests ([`crate::test_support`]):
+/// the shared clients keep their settings (https only, the redirect
+/// policy, the timeouts) but resolve every host to the test's local HTTPS
+/// server and trust only its certificate authority.
+#[cfg(test)]
+pub(crate) mod test_route {
+    use std::cell::RefCell;
+    use std::net::SocketAddr;
+
+    thread_local! {
+        static ROUTE: RefCell<Option<(SocketAddr, reqwest::Certificate)>> =
+            const { RefCell::new(None) };
+    }
+
+    struct ToServer(SocketAddr);
+
+    impl reqwest::dns::Resolve for ToServer {
+        fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            let addr = self.0;
+            Box::pin(async move { Ok(Box::new(std::iter::once(addr)) as reqwest::dns::Addrs) })
+        }
+    }
+
+    pub(crate) fn set(route: Option<(SocketAddr, reqwest::Certificate)>) {
+        ROUTE.with(|r| *r.borrow_mut() = route);
+    }
+
+    /// `builder` pointed at this thread's test server, if one is set.
+    pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
+        let (addr, ca) = ROUTE.with(|r| r.borrow().clone())?;
+        Some(
+            builder
+                .dns_resolver(ToServer(addr))
+                .tls_certs_only([ca])
+                .build()
+                .expect("the test client"),
+        )
+    }
 }
 
 #[cfg(test)]
