@@ -441,6 +441,16 @@ impl MockServer {
         self
     }
 
+    /// Sends this thread's WebSockets (through
+    /// [`crate::trouter::websocket::connect_with_timeout`]) to a server the
+    /// test runs itself, plain `ws://` at `addr`, for tests that drive a
+    /// socket from their own async server; [`websockets_opened`] lists the
+    /// addresses asked for.
+    pub fn websocket_at(&self, addr: SocketAddr) -> &Self {
+        WS_ROUTE.with(|r| r.set(Some(addr)));
+        self
+    }
+
     /// The thread's configuration now, after the code under test saved it.
     pub fn saved_config(&self) -> Option<Config> {
         crate::config::test_config::get().map(|c| (*c).clone())
@@ -452,6 +462,7 @@ impl Drop for MockServer {
         crate::auth::token_hosts::test_route::set(None);
         crate::config::test_config::set(None);
         WS_ROUTE.with(|r| r.set(None));
+        WS_OPENED.with(|o| o.borrow_mut().clear());
         // Wake each accept loop so it sees `stopped` and ends; connections
         // still open end when their clients close them.
         self.stopped.store(true, Ordering::SeqCst);
@@ -464,6 +475,8 @@ impl Drop for MockServer {
 thread_local! {
     /// Where this thread's WebSockets go ([`MockServer::websocket`]).
     static WS_ROUTE: std::cell::Cell<Option<SocketAddr>> = const { std::cell::Cell::new(None) };
+    /// The addresses this thread's routed WebSockets asked for, in order.
+    static WS_OPENED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The header carrying the address a WebSocket was opened for.
@@ -480,6 +493,7 @@ pub(crate) fn ws_route(
         return req;
     };
     let asked = req.uri().to_string();
+    WS_OPENED.with(|o| o.borrow_mut().push(asked.clone()));
     let path = req
         .uri()
         .path_and_query()
@@ -489,6 +503,12 @@ pub(crate) fn ws_route(
     req.headers_mut()
         .insert(WS_URL_HEADER, asked.parse().unwrap());
     req
+}
+
+/// The addresses this thread's WebSockets asked for while routed to a
+/// test server ([`MockServer::websocket`], [`MockServer::websocket_at`]).
+pub(crate) fn websockets_opened() -> Vec<String> {
+    WS_OPENED.with(|o| o.borrow().clone())
 }
 
 /// One WebSocket connection the test server accepted, for a handler to
