@@ -37,9 +37,9 @@ def main():
                             perf.append(line.split("PERF ", 1)[1].strip())
                         continue
                     took, n, stage = float(m.group(1)), int(m.group(2)), m.group(3)
-                if n <= 0:
-                    continue
                 if stage.startswith("qml: delegates"):
+                    if n <= 0:
+                        continue
                     made.append((took, n))
                     per.append(took / n)
                 else:

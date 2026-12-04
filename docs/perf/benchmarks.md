@@ -247,6 +247,54 @@ What the harness does differently now (see `tools/perf/README.md`):
 - PERF `chatlist` counts the kept list's rows once they're drawn.
 - PERF `lazy_made` lists the views made on first use that exist at that moment: `[]` in every run after the change.
 
+### Rerun after TASK-0515 and TASK-0492 (part 2): message rows and idle memory (2026-12-03, night)
+
+**Builds and runs:**
+- **Before** is main `672581a6` (#203 merged) plus the new PerfTest steps; **after** is the TASK-0515/0492 branch. Both are release + `test-harness` builds.
+- linuxlt, ost-test1 (`spatest` and the default profile). Loads are given with each batch.
+- **Rows and scrolling:** the two builds alternated, 3 launches each, `--perf-suite=switches,convscroll` (PerfTest's new steps; `tools/perf/rows_report.py` reads their logs). Load 0.2–0.6.
+- **Idle memory:** the two builds idled side by side for 10 minutes, 3 times (900x900 windows, visible; the two profiles swapped each time), then `tools/perf/mem_breakdown.py`. Load 0.0–0.3. Single runs at 1400x1000 agree: 752 MB PSS before, 631 MB after.
+- **Teams desktop:** 26334 on testpc1, signed in since 12:40 that day, sampled at 00:24 and 02:31 UTC (`teams_desktop.ps1 -Action sample`, which now logs the whole working set too). testpc1's CPU was at 18% from builds.
+- **Raw runs:** on linuxlt in `~/ost-build-rowmem/runs` (not kept in git; the numbers below are all of them).
+
+**Message rows (TASK-0515):**
+
+| Metric | Before | After |
+|---|---|---|
+| One message row (delegate) made, ms (ost_perf, 3 x 51 switches, 1617 rows) | 5.77 overall; median switch 6.83, p90 7.36 | 2.13 overall; median switch 1.93, p90 3.50 |
+| A switch's rows made (14 rows, median) | 70 ms | 22 ms |
+| From the rows to their first frame (median) | 19 ms | 11 ms |
+| Chat switch to its messages shown (`switch_p50` / p90, 50 a launch) | 124 / 159–163 ms | 81 / 101–105 ms |
+| Scrolling the 1:1 with OST Test 2 (55 messages, 10 passes at 4 px/ms): p50 / p90 / p99 frame | 17 / 20 / 26–27 ms | 17 / 20 / 23 ms |
+| Frames over 25 ms while scrolling | 1.0–1.8% | 0.3–0.4% |
+
+Why a row cost 6 ms, and what changed:
+- **A row made every part a message can have, then hid most of them.** qmlprofiler of 20 switches (`OST_QML_DEBUG=1`, `tools/perf/qtd_summary.py`) showed per row: MessageStatusIcons twice, each with two ToolTips (popups) on shadowed FluentSurfaces; a QuoteCard with two RectangularShadow effects; the suggested-actions row, the agent statements and command cards (each read ECS settings; OdslCards parsed the people-names JSON once a row); two avatars (the sender's and the thread line's); the selection layer, the see-more box and about 15 FluentIcons that each rendered their SVG.
+- **Now a row makes what it shows.** Each of those parts is made by a Loader only for rows that show it, the tooltips on hover. The delegate's own QML time over the 20 switches fell from 575 to 270 ms. Most of what is left is the message text itself: its TextEdit and rich-text binding, about 0.35 ms a row.
+- **Behaviour is the same.** Captures of the 1:1 and group chats, light and dark, two launches of each build: every before/after pair matches within the noise between two launches of the same build (presence badges, the pointer's hover bar). The conversation harnesses (`--open-perf` with `--open-perf-keyed --open-perf-own`, `--find-test`, `--kb-dialog-test`, `--menu-keys-test`, `--calendar-test`) print the same lines with both builds.
+
+**Idle memory (TASK-0492), medians of the 3 side-by-side runs, MB:**
+
+| | OST before | OST after | Teams desktop |
+|---|---|---|---|
+| Processes | ost-desktop, 2 zygotes, 2 renderers | ost-desktop, 2 zygotes | ms-teams x2, WebView2 x8 |
+| Resident, shared pages included (RSS; Teams: working set) | 1069 | 892 | 210–304 |
+| PSS (Teams: n/a) | 704 | 628 | – |
+| Private resident (USS; Teams: private working set) | 583 | 553 | 110–162 |
+| Private, committed (anonymous + swap; Teams: private bytes) | 495 | 446 | 988–999 |
+
+Where OST's idle memory goes (after, ost-desktop at 10 min, one run): the malloc heap 255 MB (`[heap]`) and other anonymous mappings 107 MB; the binary's pages 108 MB and Qt WebEngine's library 32 MB (file-backed, clean); the QML JS heap 33 MB; the two WebEngine zygotes 29 MB PSS together. heaptrack (an idle run killed at 6 min) counts 161 MB of live heap allocations: mostly QML objects and bindings, compiled QML units, and 23 MB of decoded pictures. The rest of the heap is free space glibc can't return, because live blocks sit in the same pages: `malloc_trim` at 10 minutes returns only 10–20 MB.
+
+What was freed:
+- **The web pages nobody sees (their two renderers held 68 MB PSS, 160 MB RSS).** Every start made the sign-in view, web page included, before the backend had read the stored credentials (its LazyView saw "not signed in" for a moment); it now waits for the start. The silent renewal's web view was kept after each renewal; it now closes 5 s after the renewal ends. With neither, no renderer process runs at idle. The shared web profile is made when the first view takes it.
+- **glibc's free pages and arenas (about 30 MB).** Large blocks (256 KB and up: decoded pictures, network buffers, message pages) are always mapped on their own, so freeing one returns it; at most 4 arenas instead of 8 a core. 30 s after the start or the last switch, and when the window is hidden or minimized, the JS heap is collected and the free pages are returned (`malloc_trim`, off the GUI thread; `OST_MALLOC_DEFAULTS=1` turns the limits off for comparison).
+- **Smaller rows:** fewer objects alive for the open conversation (above).
+
+How it compares with Teams:
+- **Teams' working set is trimmed; its committed memory isn't.** After hours idle, Windows has trimmed Teams to 110–160 MB of private working set while it holds 990 MB of private bytes. Linux doesn't trim a running app's resident set, so OST's resident numbers stay at what it uses.
+- **Like with like, committed private memory:** OST holds 446 MB, under half of Teams' 990 MB. OST's whole resident set (892 MB, its shared libraries included) is also below what Teams holds privately.
+- **On the scoreboard's metric (PSS against Teams' private working set) OST still loses:** 628 MB against 110–160 MB here, 232 MB in the evening rerun. The remaining resident memory is the QML objects and heap OST uses, its binary and libraries' code, and Qt WebEngine's zygotes (started by the silent renewal at every start). Matching a trimmed working set would take paging OST's own memory out, which saves nothing. TASK-0492's first criterion stays open until the metric compares committed private memory.
+
 ## Where OST wins
 
 - **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
@@ -273,7 +321,7 @@ Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on �
 
 ### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492)
 
-**Now 667 MB at idle and 1081 MB after 20 chats.** See the rerun above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
+**Now 628 MB PSS at idle (446 MB committed private memory, against Teams desktop's 990 MB of private bytes) and 1081 MB after 20 chats.** See the reruns above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
 
 - Ten minutes idle, the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB of it anonymous memory (`/proc/<pid>/smaps_rollup`).
 - The 19 QtWebEngine children add 9–14 MB each.

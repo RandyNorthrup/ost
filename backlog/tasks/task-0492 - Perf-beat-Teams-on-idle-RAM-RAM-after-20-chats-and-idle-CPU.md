@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@rowmem-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-04T00:53:00Z'
+updated_date: '2026-12-04T02:32:00Z'
 labels:
   - perf
 dependencies: []
@@ -56,6 +56,12 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 
 ## TASK-0492 continued (rowmem agent, 2026-12-03 night)
 - Plan: break idle RSS down per process (tools/perf/mem_breakdown.py: RSS, PSS, shared, private, anonymous, swap; ost-desktop's largest mappings) and the heap (heaptrack); free what idle doesn't need (glibc free pages, arenas, the web profile made at start), then compare like with like against Teams (private working set and private bytes).
+
+## Result, part 2 (2026-12-03 night; docs/perf/benchmarks.md, "Rerun after TASK-0515 and TASK-0492 (part 2)")
+- Breakdown (mem_breakdown.py, 10 min idle): before, ost-desktop + 2 zygotes + 2 renderers; the renderers were the sign-in view (made at every start: its LazyView saw "not signed in" before the backend's start read the credentials) and the silent renewal's view (kept after each renewal): 68 MB PSS / 160 MB RSS. ost-desktop: malloc heap 225-255 MB, other anonymous 107-150 MB, binary 108 MB and WebEngine library 32-61 MB (file-backed), JS heap 29-33 MB. heaptrack: 161 MB live allocations (QML objects and bindings, compiled units, 23 MB decoded pictures); the rest of the heap is fragmentation malloc_trim can't return (10-20 MB at 10 min).
+- Freed: no web page at idle (sign-in view waits for the start; renewal view closed 5 s after each renewal; web profile made on first use); glibc limits (mmap threshold 256 KB, 4 arenas) and an idle/hidden trim (gc + malloc_trim off the GUI thread, releaseResources when hidden); smaller message rows (TASK-0515).
+- Medians of 3 side-by-side 10-min idles (MB, tree): RSS 1069 -> 892, PSS 704 -> 628, private resident 583 -> 553, anonymous 495 -> 446. Teams desktop on testpc1 (same night, idle for hours): working set 210-304, private working set 110-162, private bytes 988-999.
+- Fair comparison: committed private memory, OST 446 MB against Teams' 990 MB (under half), and OST's whole resident set 892 MB is below Teams' private bytes. On the scoreboard's metric (PSS against a trimmed private working set) OST still loses (628 against 110-160 MB): Linux doesn't trim a running app, and what remains is memory OST uses (QML objects and heap, code pages, WebEngine zygotes started by the renewal at every start). AC #1 stays open until the metric compares committed private memory; the coordinator/Randy decides.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
