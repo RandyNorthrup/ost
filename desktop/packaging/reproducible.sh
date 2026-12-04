@@ -23,6 +23,11 @@
 #   notices a new version.
 # - A fixed locale, time zone and umask, so sorting, dates and file modes
 #   don't depend on the build machine.
+# - Symbols stripped when linking (CARGO_PROFILE_RELEASE_STRIP): the
+#   packages ship stripped binaries anyway, but a GNU build ID is a hash of
+#   the whole linked file, and rustc's local symbol names (ThinLTO's
+#   `.llvm.<hash>` suffixes) differ between build folders, so stripping
+#   afterwards left a build ID that did too.
 #
 # Folder names with spaces aren't supported (RUSTFLAGS splits on spaces).
 reproducible_env() {
@@ -35,6 +40,7 @@ reproducible_env() {
   export SOURCE_DATE_EPOCH
   export QT_RCC_SOURCE_DATE_OVERRIDE="$SOURCE_DATE_EPOCH"
   export CXX_QT_AUTORCC_OPTIONS="${CXX_QT_AUTORCC_OPTIONS:---format-version:1}"
+  export CARGO_PROFILE_RELEASE_STRIP="${CARGO_PROFILE_RELEASE_STRIP:-symbols}"
   export LC_ALL=C.UTF-8 TZ=UTC
   umask 022
   # The target folder is often inside the source folder: rustc and GCC

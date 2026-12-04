@@ -157,10 +157,19 @@ jobs:
     # .deb for Ubuntu 26.04, the AppImage and the tarball from the same build.
     needs: version
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container:
+      image: ubuntu:26.04
+      # The crates' sources are unpacked on tmpfs, which lists a folder in
+      # the order its files were made (the order of the .crate archive).
+      # On a disk the order depends on the file system's hash seed, and
+      # openh264-sys2's build script compiles its C files in that order, so
+      # the binary would differ from machine to machine
+      # (docs/security/reproducible-builds.md).
+      options: --tmpfs /cargo:exec,size=4g
     env:
       V: ${{ needs.version.outputs.version }}
       SOURCE_DATE_EPOCH: ${{ needs.version.outputs.epoch }}
+      CARGO_HOME: /cargo
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -173,10 +182,13 @@ jobs:
           # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh).
           apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev
+      # The downloaded crates only: cargo unpacks them itself (see above).
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ~/.cargo/registry
-          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          path: |
+            /cargo/registry/cache
+            /cargo/registry/index
+          key: cargo-registry-tmpfs-${{ hashFiles('Cargo.lock') }}
       # The same steps as reproducible.yml, which rebuilds them twice every
       # week and compares the bytes.
       - name: .deb

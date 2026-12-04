@@ -41,11 +41,15 @@ sourced by every package script, sets up the build:
 |---|---|
 | Timestamps (the .deb's changelog and file times, rpm's build time, the AppImage's squashfs, the tarball) | `SOURCE_DATE_EPOCH` is the tagged commit's time (`git log -1 --format=%ct`). release.yml's `version` job reads it once and every package job builds with it (the distribution containers check out without git). debhelper and dpkg-deb, rpmbuild (`use_source_date_epoch_as_buildtime`, `clamp_mtime_to_source_date_epoch`), mksquashfs and tar take every time from it |
 | Build paths in the binaries (panic locations, `file!()`, debug information, `__FILE__`) | rustc's `--remap-path-prefix` and GCC's `-ffile-prefix-map` turn the source folder, the cargo target folder and `CARGO_HOME` (the crates' unpacked sources) into `/build/ost`, `/build/target` and `/build/cargo`. dpkg-buildpackage gets the C++ flags through `DEB_CFLAGS_APPEND` and `DEB_CXXFLAGS_APPEND` |
-| Qt's resource compiler stamping each file's modification time | `QT_RCC_SOURCE_DATE_OVERRIDE` (the QML, icons, fonts and sounds compiled into the binary); `desktop/build.rs` sorts the resource list |
+| Qt's resource compiler stamping each file's modification time | Resource format 1, without times (below); `desktop/build.rs` sorts the resource list |
 | Archive order, owners and modes | dpkg-deb and mksquashfs sort entries; the tarball is written with `tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner` and `gzip -n` (no name or time in the gzip header); file modes are normalized (`chmod -R u+rwX,go+rX,go-w`) and the umask is 022 |
 | Locale and time zone (sort order, dates) | `LC_ALL=C.UTF-8`, `TZ=UTC` |
 | Dependencies | `cargo build --locked` (every crate at its `Cargo.lock` checksum); the build scripts embed no date, host or git state; the AppImage's tools are pinned by version and SHA-256 |
 | The build machine's name | rpm's `_buildhost` is fixed to `reproducible` |
+| Qt's link order | cxx-qt-build keeps the Qt modules in a hash set, so it names their libraries to the linker in a random order, and the binary's `NEEDED` entries and symbol versions follow it. `desktop/build.rs` names them all again afterwards in a fixed order (rustc keeps a library's last `-l`) |
+| Qt's resource timestamps | cxx-qt-build runs rcc with an empty environment, so `SOURCE_DATE_EPOCH` can't reach it; `CXX_QT_AUTORCC_OPTIONS=--format-version:1` makes it write resources without times |
+| Local symbol names | rustc's ThinLTO names promoted local symbols with a hash that differs between build folders. They only live in the symbol table, which the packages strip, but the GNU build ID is a hash of the whole linked file, so it differed. Release builds strip symbols when linking (`CARGO_PROFILE_RELEASE_STRIP=symbols`), so the build ID is computed over what ships |
+| Directory order | openh264-sys2's build script compiles openh264's C files in the order the file system lists them, which on a disk depends on that file system's hash seed. The crates are unpacked on tmpfs (`CARGO_HOME` on a tmpfs mount), which lists files in the order they were made, the order of the `.crate` archive. Release and check builds both do this; a rebuild must too |
 
 ## Verifying a release yourself
 
@@ -61,7 +65,8 @@ V=0.4.3                       # the release
 SNAPSHOT=20261210T120000Z     # the release run's time, UTC
 git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT ubuntu:26.04 sh -c '
+docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT \
+  --tmpfs /cargo:exec,size=4g -e CARGO_HOME=/cargo ubuntu:26.04 sh -c '
   apt-get update --snapshot "$SNAPSHOT" &&
   echo "APT::Snapshot \"$SNAPSHOT\";" > /etc/apt/apt.conf.d/50snapshot &&
   sh desktop/packaging/build-deb.sh --deps-only &&
@@ -85,8 +90,8 @@ sh desktop/packaging/compare-builds.sh release out
 Every file should print `SAME`. With `diffoscope` installed, a file that
 differs gets a report of what differs in `./diffoscope/`.
 
-The folder you build in, its file times, your user name and `CARGO_HOME`
-don't matter. What does: the version string (`$V` must be the release's,
+The folder you build in, its file times and your user name don't matter.
+`CARGO_HOME` must be on tmpfs, as above (see "Directory order"). What does: the version string (`$V` must be the release's,
 since it is in the package names and metadata), `SOURCE_DATE_EPOCH` (the
 tag's commit time) and the Ubuntu packages.
 
