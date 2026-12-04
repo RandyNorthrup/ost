@@ -752,3 +752,35 @@ fn the_session_guards_saves_made_after_it_moved_on() {
     assert_eq!(saved, ran);
     assert!(!save_in_session(started.wrapping_sub(1), || panic!("ran")));
 }
+
+#[tokio::test]
+async fn another_tests_sign_out_keeps_this_tests_minted_tokens() {
+    let server = MockServer::start();
+    token_endpoint(&server, WORK_TOKEN);
+    server.sign_in();
+    let scope = "https://outlook.office.com/.default";
+    access_token_for(scope).await.unwrap();
+    // A test on another thread mints and forgets its own tokens.
+    std::thread::spawn(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let other = MockServer::start();
+                token_endpoint(&other, WORK_TOKEN);
+                other.sign_in();
+                let scope = "https://outlook.office.com/.default";
+                access_token_for(scope).await.unwrap();
+                forget_minted();
+                access_token_for(scope).await.unwrap();
+                // Its own token was forgotten: minted again.
+                assert_eq!(other.requests().len(), 2);
+            })
+    })
+    .join()
+    .unwrap();
+    // This test's token is still kept.
+    access_token_for(scope).await.unwrap();
+    assert_eq!(server.requests().len(), 1);
+}

@@ -95,8 +95,32 @@ impl<T: Clone> TokenCache<T> {
 
     /// Forget every kept token (sign-out, a new sign-in).
     pub fn clear(&self) {
+        #[cfg(test)]
+        if self.clear_this_threads() {
+            return;
+        }
         self.generation.fetch_add(1, Ordering::SeqCst);
         *self.slots.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Tests sign in on many threads at once, each its own "profile"
+    /// (`oauth::identity_key` adds the thread to the key): one test's
+    /// sign-in or sign-out forgets only its own thread's tokens, not those
+    /// of tests running beside it. False (clear everything) for a cache
+    /// whose keys name no thread.
+    #[cfg(test)]
+    fn clear_this_threads(&self) -> bool {
+        const MARK: &str = "\nThreadId(";
+        let mine = format!("\n{:?}\n", std::thread::current().id());
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(map) = slots.as_mut() else {
+            return false;
+        };
+        if !map.keys().any(|k| k.contains(MARK)) {
+            return false;
+        }
+        map.retain(|k, _| k.contains(MARK) && !k.contains(&mine));
+        true
     }
 }
 
