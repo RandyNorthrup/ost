@@ -161,3 +161,7 @@ mod tests {
         assert_eq!(s["baseUrl"], "https://x-my.sharepoint.com/personal/u");
     }
 }
+
+#[cfg(test)]
+#[path = "office_open_net_tests.rs"]
+mod net_tests;
