@@ -176,8 +176,10 @@ fn acknowledgements_refuse_odd_or_misaddressed_commands() {
 #[test]
 fn beacons_from_others_or_bad_ids_are_ignored() {
     let oid = "11111111-2222-3333-4444-555555555555";
-    assert_eq!(companion_beacon("not-a-guid", 1, 2), None);
-    let good = companion_beacon(oid, 7, -3).unwrap();
+    // (Any salt: the phone picks it; a test's is random.)
+    let salt = u16::from_le_bytes([uuid::Uuid::new_v4().as_bytes()[0], 0x5a]);
+    assert_eq!(companion_beacon("not-a-guid", salt, 2), None);
+    let good = companion_beacon(oid, salt, -3).unwrap();
     assert!(parse_companion(BEACON_COMPANY, &good, -60).is_some());
     // Another company, too short, too far, or another kind of beacon.
     assert!(parse_companion(0x004C, &good, -60).is_none());
