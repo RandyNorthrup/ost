@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:55:00Z'
-updated_date: '2026-12-04T06:26:00Z'
+updated_date: '2026-12-04T07:00:00Z'
 labels:
   - testing
 dependencies:
@@ -40,4 +40,9 @@ Part of TASK-0529 (statement coverage at least 80% for the OpenSSF silver badge)
 <!-- SECTION:NOTES:BEGIN -->
 - Baseline (cargo llvm-cov lcov, testpc1, desktop bins): backend.rs 28,643 lines / 26,743 missed. Inside `impl qobject::Backend` (lines 15066-40599): 20,632 lines, all missed (the QObject's invokables run on the Qt thread with a live account). Outside it: 8,011 lines, 6,111 missed (5,980 before the impl, 131 in the free functions and tests after it).
 - Most of the 6,111 outside are async network code (on_call_event 1,117, drive_place, enrich_calls, breakout_run_at, preheat_for_prejoin, odsp_ka_run, load_messages, room_incoming…) that takes a TeamsClient or queues onto the Qt thread; the teams-cli HTTPS harness is cfg(test) in teams-cli only, and that code runs on backend::runtime() worker threads, which the thread-local route doesn't reach.
+
+- Tests added (new *_tests.rs files, one #[path] mod hook per source file): backend helpers (notify prefs and sounds, event/stream JSON, premium marks, profile card answers, personal settings, ringtone/forwarding/call group/delegation changes, editor/regional/translation settings, chat and window keys, call event ids, src swaps, giphy stand-ins, presences, clip messages, NextPost, app load backoff, shown translations, office files, i18n hook, Teams link queue, download placing, cache paths, feedback details, web storage, interpreter JSON); open_timing; mem_trim; the Cameo, video filter and Avatars WebSocket servers end to end; ka_sandbox's host side with sh stand-in children; teams_link to_json and bad ids; tray; launcher badge; room BLE (BlueZ data, adapters, kept rooms and phones, beacon); room mode (licence, QR link, decide); work location mode and banners; main.rs start-up helpers; hfp_calls' ModemManager objects over a peer-to-peer zbus socket pair (zbus dev-dependency with the p2p feature).
+- Refactor: room_remote::run_command's checks pulled out as room_command_act (and room_layouts), behaviour identical, tested.
+- Verified: 272 of 273 desktop tests passed on linuxlt before the zbus 6 rebase (the one failure was a wrong expectation, fixed). Not re-run after porting the D-Bus tests to zbus 6 (the coordinator stopped new builds); a ghbuild clippy run checks they compile.
+- Needs Qt, a device or a live account (not unit-testable): the Backend QObject impl (20,632 lines), content_share.rs, other_device.rs, presenting.rs' impl, video_item.rs, camera_feed.rs, clip_mask.rs, window_tool.rs, key_typer.rs, lock_watch.rs (logind), and most of room_remote, better_together, hfp_calls, room_ble, work_location and notify_bus (system/session bus, BlueZ, NetworkManager, live services).
 <!-- SECTION:NOTES:END -->
