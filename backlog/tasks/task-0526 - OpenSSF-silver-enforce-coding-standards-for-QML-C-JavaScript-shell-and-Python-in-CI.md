@@ -3,11 +3,11 @@ id: TASK-0526
 title: >-
   OpenSSF silver: enforce coding standards for QML, C++, JavaScript, shell and
   Python in CI
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:45:00Z'
-updated_date: '2026-12-04T06:27:00Z'
+updated_date: '2026-12-04T18:48:00Z'
 labels:
   - security
   - ci
@@ -53,3 +53,20 @@ Built so far: rustfmt and Clippy in ci.yml and `just check`; a textFormat lint f
 - ESLint 10.15 recommended; empty catch allowed; .pragma library top-levels are exports. ShellCheck 0.11 over every *.sh. Ruff 0.17.5 E,W,F,B,I,UP, 120 columns; per-file E501 only for data tables and SVG templates.
 - qmlformat not run: it would rewrite most of 170k lines of QML with no finding fixed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OpenSSF silver `coding_standards_enforced` is met: CI's new Lint job enforces a style checker for every language CONTRIBUTING.md names, not only Rust.
+
+Changes:
+- tools/lint/lint.sh (qml, cpp, js, sh, py; `just lint`, `just lint-other`) and ci.yml "Lint (QML, C++, JavaScript, shell, Python)" in ubuntu:26.04.
+- QML: qmllint against tools/lint/qmllint-baseline.json (Qt 6.10.2, per file and category; CI fails on any increase; `just lint-qml-baseline` lowers it). Fixed: 5 duplicate ids, MeetingForm's recurrenceChanged property hiding the recurrence change signal, a method shadowing an alias, comma expressions, `==` on urls, 20 unused imports; Main.qml's link handler avoids a qmllint 6.10/6.11 crash (try in a switch case).
+- C++: .clang-format (Qt style, 120 columns; ~540 lines reformatted) and desktop/src/.clang-tidy (bugprone, clang-analyzer, performance; two checks off with reasons). Fixed widened int multiplications in pointer offsets (clipmask, vfxplayer), a possibly null document, narrowing, a rounding cast.
+- JavaScript: eslint.config.mjs (recommended; ESLint pinned in tools/lint/package-lock.json). Shell: ShellCheck, every exception commented. Python: ruff.toml (E, W, F, B, I, UP), Ruff pinned by hash; fixed a closure over a loop variable.
+- Dependabot watches both pinned linters; CONTRIBUTING's style table names each checker; qmlformat isn't run (it would rewrite most of 170k QML lines), documented.
+
+Tests: Lint job green on the PR (Ubuntu's Qt 6.10, clang 21); also clean locally (Qt 6.11, clang 22); a per-file qmllint comparison with main showed no new finding; node tests and the full CI pass.
+
+Unverified live: the renamed delegate ids, removed imports and MeetingForm's recurrenceEdited weren't clicked through in the running app.
+<!-- SECTION:FINAL_SUMMARY:END -->

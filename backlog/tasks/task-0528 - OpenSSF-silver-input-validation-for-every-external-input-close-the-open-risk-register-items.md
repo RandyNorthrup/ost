@@ -3,11 +3,11 @@ id: TASK-0528
 title: >-
   OpenSSF silver: input validation for every external input, close the open
   risk-register items
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:45:00Z'
-updated_date: '2026-12-04T06:30:00Z'
+updated_date: '2026-12-04T18:48:00Z'
 labels:
   - security
 dependencies: []
