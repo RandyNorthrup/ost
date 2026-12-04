@@ -1,23 +1,27 @@
 # OpenSSF Best Practices and Scorecard
 
-Where OST meets the [OpenSSF Best Practices badge](https://www.bestpractices.dev/)
-criteria at the **passing** level, and what
+Where OST stands against the [OpenSSF Best Practices badge](https://www.bestpractices.dev/)
+criteria at the **passing**, **silver** and **gold** levels, and what
 [OpenSSF Scorecard](https://scorecard.dev/) reports. The badge is a
 self-certification: the maintainer answers each criterion on
 bestpractices.dev, and this page is the evidence to answer it with. It was
 checked against the criteria in
 [criteria.yml](https://github.com/coreinfrastructure/best-practices-badge/blob/main/criteria/criteria.yml)
-(passing level, as of 2026-12-03).
+(as of 2026-12-03).
 
-Status: every MUST criterion is met by the repository. The project isn't
-registered on bestpractices.dev yet; that needs the maintainer's GitHub
-sign-in ([Registering the badge](#registering-the-badge)). A few criteria
-are statements about the maintainers themselves (secure-design knowledge,
-response times), marked **maintainer confirms** below.
+**Status:** OST is project
+[17461](https://www.bestpractices.dev/projects/17461) on bestpractices.dev
+and has the **passing** badge (2026-12-03). **Silver** and **gold** aren't
+met yet; [what's missing](#whats-missing-for-silver-and-gold) lists each
+gap and who can close it. A few criteria are statements about the
+maintainers themselves (secure-design knowledge, response times, 2FA),
+marked **maintainer confirms** below.
 
 Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 
-## Basics
+## Passing
+
+### Basics
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -35,7 +39,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `english` | SHOULD | Yes | Documentation and issues in English |
 | `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.4.2 in November–December 2026) |
 
-## Change control
+### Change control
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -49,7 +53,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `release_notes` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CHANGELOG.md (Keep a Changelog) and each [release page](https://github.com/RandyNorthrup/ost/releases) |
 | `release_notes_vulns`: fixed public vulnerabilities named | MUST | Yes | CHANGELOG's "Security" section per release (0.4.2, 0.4.1); SECURITY.md "Reporting a vulnerability" step 3 (advisory and CVE named in the release notes). No release so far fixed a vulnerability that had a CVE. |
 
-## Reporting
+### Reporting
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -62,7 +66,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `vulnerability_report_private` | MUST | Yes | GitHub private vulnerability reporting is on: https://github.com/RandyNorthrup/ost/security/advisories/new |
 | `vulnerability_report_response`: initial response within 14 days | MUST | Yes, **maintainer confirms** | SECURITY.md commits to acknowledging within 14 days; the two security reports so far (#34, #35, 2026-11-27) were answered the same week |
 
-## Quality
+### Quality
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -80,7 +84,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `warnings_fixed` | MUST | Yes | CI fails on any warning, so none are merged |
 | `warnings_strict`: maximally strict where practical | SUGGESTED | Yes | Warnings are errors in CI; `clippy.toml` documents its one relaxed threshold |
 
-## Security
+### Security
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -106,7 +110,7 @@ medium items were published on 2026-12-03, so the 60-day window ends on
 **2027-02-01**. They each have a fix task; the maintainer re-checks this
 criterion against the register before answering it.
 
-## Analysis
+### Analysis
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -115,9 +119,137 @@ criterion against the register before answering it.
 | `static_analysis_fixed`: medium+ findings fixed promptly | MUST | Yes | No open code scanning alert (2026-12-03); alerts are fixed, never dismissed without the maintainer's review |
 | `static_analysis_often` | SUGGESTED | Yes | Every push and pull request |
 | `dynamic_analysis`: a dynamic analysis tool before releases | SUGGESTED | Yes | Fuzzing of every parser of network input every week ([docs/fuzzing.md](../fuzzing.md), [.github/workflows/fuzz.yml](../../.github/workflows/fuzz.yml)); the test suites |
-| `dynamic_analysis_unsafe`: memory-unsafe code checked with e.g. sanitizers | SUGGESTED | Partly | The fuzz targets run under AddressSanitizer (cargo-fuzz's default); sanitizer and Miri runs for the C++ glue and `unsafe` Rust are being added (TASK-0509) |
+| `dynamic_analysis_unsafe`: memory-unsafe code checked with e.g. sanitizers | SUGGESTED | Yes | The engine's and the desktop's tests run under AddressSanitizer (the C++ glue also under UBSan) and the pure-Rust modules under Miri every week ([sanitizers.yml](../../.github/workflows/sanitizers.yml), [unsafe audit](unsafe-audit.md)); the fuzz targets run under AddressSanitizer (cargo-fuzz's default) |
 | `dynamic_analysis_enable_assertions` | SUGGESTED | Yes | Tests and fuzzing run with debug assertions on |
 | `dynamic_analysis_fixed`: medium+ findings fixed promptly | MUST | Yes | Fuzz findings fail the weekly run and are fixed with a regression input in `fuzz/regressions` |
+
+## Silver
+
+Silver needs every passing criterion plus these. **Not met yet**: the
+rows marked **No** below are MUST criteria that don't hold today.
+
+### Basics
+
+| Criterion | Level | Met | Evidence |
+|---|---|---|---|
+| `achieve_passing` | MUST | Yes | https://www.bestpractices.dev/projects/17461 |
+| `contribution_requirements` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md ("Code style", "Test", "Code review", "Pull requests") |
+| `dco`: a legal mechanism for contributions | SHOULD | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#developer-certificate-of-origin (DCO 1.1, `git commit -s`) |
+| `governance` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/GOVERNANCE.md (single-maintainer model, how decisions and disputes are settled) |
+| `code_of_conduct` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CODE_OF_CONDUCT.md (Contributor Covenant) |
+| `roles_responsibilities` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/GOVERNANCE.md#roles (who holds each role) |
+| `access_continuity`: the project continues if one person can't | MUST | Yes, **maintainer confirms** | https://github.com/RandyNorthrup/ost/blob/main/GOVERNANCE.md#continuity: a trusted person holds the owner's credentials (the maintainer confirmed this on 2026-12-03); releases need no private keys (Sigstore, keyless); everything is on GitHub |
+| `bus_factor` ≥ 2 | SHOULD | No | One maintainer. [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) says how more are added |
+| `documentation_roadmap` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/ROADMAP.md (next year: planned and not planned) |
+| `documentation_architecture` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/docs/architecture.md (engine and protocols) and the threat model's [system overview](threat-model.md#system-overview) (engine, desktop backend, QML UI, QtWebEngine) |
+| `documentation_security`: what users can expect | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md ("How OST protects your account", "Data, tokens and system changes"), [threat model](threat-model.md) (assumptions and scope, residual risks) |
+| `documentation_quick_start` | MUST | Yes | https://github.com/RandyNorthrup/ost#install (one command per distribution, then sign in); the wiki's [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation) |
+| `documentation_current` | MUST | Yes | Documentation changes with the code in the same pull request ([CONTRIBUTING.md "Code review"](../../CONTRIBUTING.md#code-review)); version-stamped documents (the threat model) say what they were checked against |
+| `documentation_achievements` | MUST | Yes | The README links the Best Practices badge and the Scorecard score |
+| `accessibility_best_practices` | SHOULD | Yes | https://github.com/RandyNorthrup/ost/blob/main/docs/accessibility-and-i18n.md (accessible names and roles, keyboard, high contrast, captions, TTY mode); not yet tested end to end with Orca |
+| `internationalization` | SHOULD | Yes | https://github.com/RandyNorthrup/ost/blob/main/docs/accessibility-and-i18n.md#internationalization: every string in `qsTr()`/`tr()`, Teams' own translations in 100+ languages, plurals, right-to-left |
+| `sites_password_security` | MUST | Yes | All project sites are GitHub's |
+
+### Change control and reporting
+
+| Criterion | Level | Met | Evidence |
+|---|---|---|---|
+| `maintenance_or_update`: an upgrade path | MUST | Yes | Each release installs over the previous one with the package manager and keeps the settings and sign-in; [SECURITY.md "Supported versions"](../../SECURITY.md#supported-versions) (the newest release); each release's CHANGELOG entry ("Changed") says what behaves differently |
+| `report_tracker` | MUST | Yes | https://github.com/RandyNorthrup/ost/issues |
+| `vulnerability_report_credit` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#acknowledgements |
+| `vulnerability_response_process` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#reporting-a-vulnerability (acknowledge and triage, fix in a private advisory, release and disclose) |
+
+### Quality
+
+| Criterion | Level | Met | Evidence |
+|---|---|---|---|
+| `coding_standards`: style guides named | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#code-style (Rust Style Guide and Clippy; Qt's QML Coding Conventions; C++ Core Guidelines and Qt's style) |
+| `coding_standards_enforced`: enforced automatically where a FLOSS tool exists | MUST | **No** | Rust: rustfmt and Clippy in CI. QML (about 170,000 lines), C++ and JavaScript have FLOSS checkers (`qmllint`/`qmlformat`, `clang-format`/`clang-tidy`, ESLint) that CI doesn't run yet |
+| `build_standard_variables`: honours CC, CFLAGS, CXXFLAGS, LDFLAGS | MUST | Yes | Cargo and the `cc` crate (which builds the C++ glue for CXX-Qt) take `CC`, `CXX`, `CFLAGS`, `CXXFLAGS` and `RUSTFLAGS` from the environment and add to them; `debian/rules` takes dpkg's build flags |
+| `build_preserve_debug` | SHOULD | Partly | `cargo build` (dev profile) keeps debug information; the .deb honours `DEB_BUILD_OPTIONS=nostrip`. The packages ship stripped binaries without -dbgsym/-debuginfo packages (their size) |
+| `build_non_recursive` | MUST | Yes | One Cargo workspace with a single dependency graph |
+| `build_repeatable`: bit-for-bit the same result | MUST | **No (not verified)** | Packages set `SOURCE_DATE_EPOCH` and builds are `--locked`, but no one has rebuilt a release and compared it bit for bit |
+| `installation_common` | MUST | Yes | .deb, .rpm, Flatpak, AppImage and AUR packages, installed and removed with the system's package manager (README "Install") |
+| `installation_standard_variables`: DESTDIR | MUST | Yes | The packages install through dpkg, rpm and Flatpak; `desktop/packaging/install-user.sh` honours `PREFIX` and `DESTDIR` ([docs/desktop.md](../desktop.md#install-and-run)) |
+| `installation_development_quick` | MUST | Yes | `sh desktop/packaging/build-deb.sh --deps-only` installs every build and test dependency on Ubuntu; `shell.nix` for Nix; then `cargo build`/`cargo test` ([CONTRIBUTING.md "Build"](../../CONTRIBUTING.md#build)) |
+| `external_dependencies`: machine-readable | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/Cargo.lock, `Cargo.toml`, `desktop/packaging/debian/control`, the release SBOMs (CycloneDX) |
+| `dependency_monitoring` | MUST | Yes | `cargo deny`/`cargo audit` on every change and daily, Dependabot alerts and updates ([SECURITY.md "Dependency policy"](../../SECURITY.md#dependency-policy)) |
+| `updateable_reused_components` | MUST | Yes | Crates through Cargo; Qt, OpenSSL, FFmpeg and the rest are the system's (the AppImage and tarball list what they bundle in `BUNDLED-LIBRARIES.md`); the one vendored JavaScript bundle is locked by `package-lock.json` |
+| `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
+| `automated_integration_testing` | MUST | Yes | CI's "Build and test" on every push and pull request, with a pass/fail report per job |
+| `regression_tests_added50`: regression tests for ≥ 50% of bug fixes in 6 months | MUST | Yes | The policy ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) asks for a test with every bug fix. Merged pull requests titled as fixes (2026-11-25 to 2026-12-03): #164, #181, #185, #191 and #194 added automated tests; #198 (a C++ shutdown crash) and #180 (remote control) were checked live; #2 was a formatting fix |
+| `test_statement_coverage80` | MUST | **No** | Rust statement (line) coverage of the unit tests is COVERAGE_LINES (regions COVERAGE_REGIONS), measured with cargo-llvm-cov; the target is 80% ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) and the [Coverage workflow](../../.github/workflows/coverage.yml) reports it on every push to `main`. QML has no FLOSS statement-coverage tool |
+| `test_policy_mandated` | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
+| `tests_documented_added` | MUST | Yes | CONTRIBUTING.md "Test" and "Pull requests" |
+| `warnings_strict` | MUST | Yes | `-D warnings` in CI |
+
+### Security and analysis
+
+| Criterion | Level | Met | Evidence |
+|---|---|---|---|
+| `implement_secure_design` | MUST | Yes | [assurance-case.md "Secure design principles"](assurance-case.md#secure-design-principles) |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | MD5 (TURN's long-term credential key, RFC 5766) and HMAC-SHA1 (STUN and SRTP authentication) are required by the protocols Microsoft's media servers speak; OST can't choose others. Neither is used where its collision weakness matters, but MD5 and SHA-1 are what the criterion names |
+| `crypto_algorithm_agility` | SHOULD | Partly | TLS negotiates among OpenSSL's suites; SRTP and TURN algorithms are fixed by Teams' protocols |
+| `crypto_credential_agility` | MUST | Yes | Tokens live in the system keyring (or a separate 0600 file, or the Flatpak's sealed file), apart from configuration and logs; signing out and in replaces them, no rebuild needed |
+| `crypto_used_network`: secure protocols only by default | SHOULD | Partly | HTTPS, WSS, DTLS-SRTP and SRTP everywhere, except that Trouter turns an `http://` socket.io address from Microsoft's negotiate reply into `ws://` ([threat model TB1](threat-model.md#tb1-microsoft-services-over-tls), open, low) |
+| `crypto_tls12` | SHOULD | Yes | System OpenSSL; TLS 1.2 and 1.3 |
+| `crypto_certificate_verification` | MUST | Yes | reqwest with `native-tls`; nothing turns verification off ([threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)); QtWebEngine verifies as Chromium does |
+| `crypto_verification_private` | MUST | Yes | Certificates are verified during the TLS handshake, before any request header (tokens) is sent |
+| `signed_releases` | MUST | Yes | Every release file and `SHA256SUMS` carry a Sigstore-signed build-provenance attestation; [SECURITY.md "Verifying a download"](../../SECURITY.md#verifying-a-download) says how to verify them (`gh attestation verify`). Signing is keyless (GitHub's workflow identity), so no private key sits on the download site |
+| `version_tags_signed` | SUGGESTED | No | Tags are annotated but not signed |
+| `input_validation`: allowlists for untrusted input | MUST | **Partly** | Allowlists at every boundary ([assurance case](assurance-case.md#common-implementation-weaknesses)), but the [risk register](threat-model.md#residual-risk-register) still has inputs that aren't checked (rich text in previews, H-05/H-04; size limits, M-01; the recorder's command URL, H-03), being fixed in TASK-0459, TASK-0460 and others |
+| `hardening` | SHOULD | Yes | [hardening.md](hardening.md); the Flatpak sandbox; the Chromium sandbox stays on; release builds drop test hooks and debugging switches; distribution compiler hardening flags |
+| `assurance_case` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/docs/security/assurance-case.md (threat model, trust boundaries, design principles, CWE Top 25) |
+| `static_analysis_common_vulnerabilities` | MUST | Yes | CodeQL's security queries |
+| `dynamic_analysis_unsafe` | MUST | Yes | ASan and UBSan over the C++ glue and the tests, Miri over unsafe Rust, fuzzing under ASan ([sanitizers.yml](../../.github/workflows/sanitizers.yml), [fuzzing.md](../fuzzing.md)) |
+
+## Gold
+
+Gold needs silver plus these. **Not reachable today**: it needs a second
+maintainer, review by a second person, and per-file licence headers.
+
+| Criterion | Level | Met | Evidence |
+|---|---|---|---|
+| `achieve_silver` | MUST | No | See [Silver](#silver) |
+| `bus_factor` ≥ 2 | MUST | **No** | One maintainer |
+| `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms** | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) aren't associated; the maintainer confirms |
+| `copyright_per_file` | MUST | **No** | Source files have no copyright line |
+| `license_per_file` | MUST | **No** | Source files have no `SPDX-License-Identifier: MIT` line |
+| `repo_distributed` | MUST | Yes | Git |
+| `small_tasks`: small tasks labelled for newcomers | MUST | **No** | No "good first issue" labels yet |
+| `require_2FA` | MUST | Yes, **maintainer confirms** | [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires it for write access; the maintainer is the only one with write access |
+| `secure_2FA`: not SMS | SHOULD | Yes, **maintainer confirms** | GOVERNANCE.md requires TOTP, a security key or a passkey |
+| `code_review_standards` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#code-review |
+| `two_person_review`: ≥ 50% of changes reviewed by a person other than the author | MUST | **No** | Changes are reviewed by the maintainer, who is their author (with AI coding assistants), plus automated reviews (Codex, Claude). Automated review isn't a person, so it doesn't count |
+| `build_reproducible` | MUST | **No (not verified)** | As `build_repeatable` |
+| `test_invocation` | MUST | Yes | `cargo test`, `node --test` |
+| `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
+| `test_statement_coverage90` | MUST | **No** | COVERAGE_LINES |
+| `test_branch_coverage80` | MUST | **No** | Not measured (cargo-llvm-cov's branch coverage needs nightly Rust) |
+| `crypto_used_network` | MUST | **No** | The `ws://` exception above |
+| `crypto_tls12` | MUST | Yes | As silver |
+| `hardened_site` | MUST | Yes | GitHub sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options` |
+| `security_review` within 5 years | MUST | **Maintainer confirms** | The [threat model](threat-model.md) (December 2026) reviewed the security requirements and every trust boundary, with an independent code review whose findings were verified by hand. The criterion needs human review; the maintainer confirms whether this counts |
+| `hardening` | MUST | Yes | As silver |
+| `dynamic_analysis` before every major release | MUST | Partly | The test suites pass on the release commit; fuzzing and sanitizers run weekly, not as a release gate |
+| `dynamic_analysis_enable_assertions` | SHOULD | Yes | Tests and fuzzing run with debug assertions |
+
+## What's missing for silver and gold
+
+| Gap | Level | Who can close it |
+|---|---|---|
+| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Contributors: unit tests for the least-covered modules (the Coverage workflow's per-file table) |
+| Automatic style checks for QML, C++ and JavaScript (`coding_standards_enforced`) | Silver | A repository change: `qmllint` (with a baseline), `clang-format` and ESLint in CI |
+| A verified bit-for-bit rebuild (`build_repeatable`) | Silver | A repository change: rebuild a release in CI and compare it, fixing what differs |
+| The open input-validation items (`input_validation`) | Silver | The fix tasks in the [risk register](threat-model.md#residual-risk-register) (TASK-0459, TASK-0460 and others) |
+| MD5 and SHA-1 in TURN, STUN and SRTP (`crypto_weaknesses`) | Silver | Not OST's choice: the protocols Microsoft's media servers require. Stays **No** unless the badge accepts protocol-mandated use |
+| A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
+| Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
+| Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
+| "Good first issue" labels (`small_tasks`) | Gold | The maintainer, in GitHub Issues |
+| 90% statement and 80% branch coverage | Gold | Contributors |
+| No `ws://` fallback (`crypto_used_network`) | Gold | A repository change (refuse a non-TLS Trouter address) |
+| Fuzzing and sanitizers as a release gate (`dynamic_analysis`) | Gold | A repository change to release.yml |
 
 ## OpenSSF Scorecard
 
@@ -132,7 +264,7 @@ hand against `main` (294dd1b9, 2026-12-03): **5.8 / 10**.
 | Binary-Artifacts | 10 | — | 10 |
 | Branch-Protection | 3 | Needs repository settings: [below](#repository-settings-for-the-maintainer) | up to 8–10 |
 | CI-Tests | 10 | — | 10 |
-| CII-Best-Practices | 0 | This page; registration needs the maintainer | 5 (passing badge) |
+| CII-Best-Practices | 0 | Registered as project 17461 with the passing badge (2026-12-03) | 5 (passing badge) |
 | Code-Review | 0 | Needs approving reviews on merged pull requests ([below](#repository-settings-for-the-maintainer)) | rises as reviewed PRs merge |
 | Contributors | 6 | Not something the repository can change | 6 |
 | Dangerous-Workflow | 10 | Checked: no `pull_request_target`, untrusted input only through environment variables | 10 |
@@ -194,16 +326,13 @@ Already on: private vulnerability reporting, Dependabot alerts and security
 updates, secret scanning with push protection, CodeQL default setup, force
 pushes and deletion of `main` blocked.
 
-## Registering the badge
+## The badge entry
 
-1. Sign in at https://www.bestpractices.dev/ with the GitHub account that
-   owns RandyNorthrup/ost.
-2. **Get Your Badge Now** ▸ choose `RandyNorthrup/ost`; the form fills in
-   what it can detect from the repository.
-3. Answer each criterion with the evidence in the tables above (the URL
-   column is what the form asks for where a URL is required). Answer the
-   **maintainer confirms** rows from your own knowledge.
-4. When it shows "passing", copy the project number from the badge URL and
-   add the badge to the README next to the Scorecard badge:
-   `[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<N>/badge)](https://www.bestpractices.dev/projects/<N>)`.
-   Scorecard's CII-Best-Practices check then reads it.
+OST is [project 17461](https://www.bestpractices.dev/projects/17461) on
+bestpractices.dev, registered on 2026-12-03 from the GitHub account that
+owns the repository (anyone who can push to the repository can edit it).
+The README shows its badge:
+`[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17461/badge)](https://www.bestpractices.dev/projects/17461)`;
+Scorecard's CII-Best-Practices check reads it. When this page changes,
+update the answers on the form to match (the URL column is what the form
+asks for where a URL is required).

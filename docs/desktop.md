@@ -212,6 +212,10 @@ desktop/packaging/install-user.sh          # binary, menu entry, icon and metain
 ost-desktop
 ```
 
+`PREFIX=/usr/local` installs elsewhere (as root for a system folder), and
+`DESTDIR=<dir>` stages the files under `<dir>` for packaging, as
+`make install` does.
+
 Releases carry packages built from the same source (README, Install):
 `desktop/packaging/build-deb.sh` (Debian/Ubuntu, `debian/` in
 `desktop/packaging/debian`; one .deb each for Ubuntu 26.04, Ubuntu 26.10

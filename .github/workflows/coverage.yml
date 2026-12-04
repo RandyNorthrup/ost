@@ -1,0 +1,94 @@
+# Statement coverage of the Rust code's unit tests (CONTRIBUTING.md "Test":
+# the target is 80%): the engine (teams-cli), the desktop backend
+# (ost-desktop) and the video effects (ost-vfx), with the same features CI
+# tests, measured by cargo-llvm-cov. The totals go in the run's summary and
+# the full report in an lcov.info artifact. It reports; it doesn't fail on a
+# number. Runs on every push to main, every week, by hand, and on a pull
+# request that changes this file; the same Ubuntu 26.04 container and
+# distribution Rust as CI, with Ubuntu's LLVM 21 (the LLVM that Rust is
+# built with) for the profile tools.
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/coverage.yml
+  schedule:
+    - cron: "11 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  QMAKE: /usr/lib/qt6/bin/qmake6
+  LLVM_COV: /usr/bin/llvm-cov-21
+  LLVM_PROFDATA: /usr/bin/llvm-profdata-21
+  CARGO_LLVM_COV_VERSION: 0.9.1
+  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
+
+jobs:
+  coverage:
+    name: Statement coverage
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies and LLVM 21's tools
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends llvm-21
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coverage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-llvm-cov
+        run: |
+          cargo install --locked "cargo-llvm-cov@$CARGO_LLVM_COV_VERSION" --root "$RUNNER_TEMP/cov-tools"
+          echo "$RUNNER_TEMP/cov-tools/bin" >> "$GITHUB_PATH"
+      - name: Run the unit tests with coverage
+        run: |
+          cargo llvm-cov --locked -p teams-cli -p ost-desktop -p ost-vfx \
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report
+      - name: Coverage summary
+        run: |
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --summary-only > summary.txt
+          total=$(grep '^TOTAL' summary.txt)
+          # Columns: regions, missed, cover, functions, missed, executed, lines, missed, cover, ...
+          lines=$(echo "$total" | awk '{print $10}')
+          regions=$(echo "$total" | awk '{print $4}')
+          echo "Line (statement) coverage: $lines; region coverage: $regions (target: 80%)"
+          {
+            echo "## Rust statement coverage"
+            echo
+            echo "Lines: **$lines**, regions: **$regions** (target: 80% of statements; CONTRIBUTING.md \"Test\")."
+            echo
+            echo '<details><summary>Per file</summary>'
+            echo
+            echo '```'
+            cat summary.txt
+            echo '```'
+            echo
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-lcov
+          path: |
+            lcov.info
+            summary.txt
+          retention-days: 30
