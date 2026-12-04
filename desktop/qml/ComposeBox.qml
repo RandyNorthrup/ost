@@ -1,5 +1,4 @@
 import QtQuick
-import QtCore
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop

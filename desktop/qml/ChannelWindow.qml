@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 
 // A channel in a window of its own: Teams' Open in new window from the
 // channel's menu (measured on winpc, 2026-11-09).

@@ -13,11 +13,10 @@ Runs taken on a loaded machine (a numeric "load" over --max-load, or a load
 note saying "forced", or Windows CPU over 15%) are used only where a client
 has no clean run of that metric; such cells are marked †.
 """
-import re
-
 import argparse
 import json
 import math
+import re
 import statistics
 from collections import defaultdict
 

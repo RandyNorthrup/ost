@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // A chat's Recap tab (chattabs.recap), which Teams draws itself (no
 // frame). Measured in Teams on the web on 2026-11-16 at 864 x 555 (CSS px,

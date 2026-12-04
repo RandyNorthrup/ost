@@ -14,6 +14,7 @@
 set -eu
 D=${1:?usage: test-rpm-install.sh <dir with the .rpm files>}
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=/dev/null  # the build container's, read at run time
 . /etc/os-release
 echo "== $PRETTY_NAME"
 

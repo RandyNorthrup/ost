@@ -333,7 +333,7 @@ Item {
     /// only Repeat every … with an end date).
     readonly property bool repeatEditable: !readOnly && (!seriesScoped || scope !== "occurrence")
     function setScope(s) {
-        const unchanged = !recurrenceChanged
+        const unchanged = !recurrenceEdited
         scope = s
         if (!unchanged) return
         const was = loading; loading = true
@@ -396,7 +396,7 @@ Item {
     /// only when it changed, as Outlook's Edit series does).
     property string recurrenceAtLoad: ""
     function recurrenceKey(r) { return r ? JSON.stringify([r.unit, r.interval, r.days, fmtDate(r.start), r.end ? fmtDate(r.end) : ""]) : "" }
-    readonly property bool recurrenceChanged: existing && recurrenceKey(recurrence) !== recurrenceAtLoad
+    readonly property bool recurrenceEdited: existing && recurrenceKey(recurrence) !== recurrenceAtLoad
     /// The attendees, title, times and place as the form opened them.
     property string attendeesAtLoad: ""
     property var atLoad: ({})
@@ -410,7 +410,7 @@ Item {
     function asksAudience() {
         return existing && attendeesAtLoad !== JSON.stringify([[], []]) && required.length + optional.length > 0
             && attendeeKey() !== attendeesAtLoad && titleInput.text.trim() === atLoad.subject
-            && startAt.getTime() === atLoad.start && endAt.getTime() === atLoad.end && location === atLoad.location && !recurrenceChanged
+            && startAt.getTime() === atLoad.start && endAt.getTime() === atLoad.end && location === atLoad.location && !recurrenceEdited
     }
     /// The details as the form opened them (an update sends the body only
     /// when it changed).
@@ -814,7 +814,7 @@ Item {
             rooms: placesListed && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
-            recurrenceChanged: recurrenceChanged,
+            recurrenceChanged: recurrenceEdited,
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
             online: channel || backend.personalAccount ? true : online,
@@ -837,7 +837,7 @@ Item {
         if (!primaryEnabled) return
         // A new repeat for a series asks first (Outlook's "Edit series");
         // this and all following events are sent as they are.
-        if (existing && isSeries && recurrenceChanged && scope !== "following") { editSeriesDialog.open(); return }
+        if (existing && isSeries && recurrenceEdited && scope !== "following") { editSeriesDialog.open(); return }
         sendNow()
     }
     function sendNow() {
@@ -4233,7 +4233,6 @@ Item {
     function emailReminderDialogForTest() { return emailReminderDialog }
     function newCategoryDialogForTest() { return newCategoryDialog }
     function editorSettingsForTest() { return editorSettings }
-    function meetingOptionsForTest() { return meetingOptions }
     function acceptableTimesForTest() { return acceptPop }
     function formPaneForTest() { return formPane }
     function uploadToForTest() { return uploadTo }

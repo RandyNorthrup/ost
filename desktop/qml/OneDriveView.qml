@@ -1648,7 +1648,7 @@ Item {
                             readonly property bool ready: status === Image.Ready
                             visible: ready
                             x: 30; y: 6; width: 20; height: 20; sourceSize: Qt.size(40, 40); smooth: true
-                            source: mf.modelData.iconUrl ? (backend.emoticonsVersion, backend.cardImage(mf.modelData.iconUrl)) : ""
+                            source: { backend.emoticonsVersion; return mf.modelData.iconUrl ? backend.cardImage(mf.modelData.iconUrl) : "" }
                         }
                         Text { x: 58; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mf.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mf, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                         HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
@@ -2250,7 +2250,7 @@ Item {
             visible: ov.shortcut
             x: ov.size <= 20 ? ov.size - 8 : ov.size - 12; y: x; width: 12; height: 12
             sourceSize: Qt.size(24, 24); smooth: true
-            source: visible ? (backend.emoticonsVersion, backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_12" + (theme.dark || theme.highContrast ? "_dark" : "") + ".svg")) : ""
+            source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_12" + (theme.dark || theme.highContrast ? "_dark" : "") + ".svg") : "" }
         }
     }
     // OneDrive's Copilot ▾ (measured on testpc1 2026-11-27): 102.8 x 32,
@@ -2272,7 +2272,7 @@ Item {
             readonly property bool ready: status === Image.Ready
             visible: cch.hovered && !theme.highContrast && ready
             x: 4; y: 8; width: 16; height: 16; sourceSize: Qt.size(32, 32); smooth: true
-            source: (backend.emoticonsVersion, backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/copilot/svg/copilot_v2/ic_fluent_copilot_v2_16_color.svg"))
+            source: { backend.emoticonsVersion; return backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/copilot/svg/copilot_v2/ic_fluent_copilot_v2_16_color.svg") }
         }
         Text { x: 30; y: 9; text: qsTr("Copilot"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(cc, theme.pick("#616161", "#D6D6D6", "#FFFFFF")) }
         FluentIcon { x: 80.8; y: 10; name: "chevron-down-12"; size: 12; color: theme.onFill(cc, theme.pick("#616161", "#D6D6D6", "#FFFFFF")) }
@@ -2381,7 +2381,7 @@ Item {
                 visible: cover.shortcut
                 x: 95; y: 68.5; width: 20; height: 20
                 sourceSize: Qt.size(40, 40); smooth: true
-                source: visible ? (backend.emoticonsVersion, backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_20" + (theme.dark || theme.highContrast ? "_dark" : "") + ".svg")) : ""
+                source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_20" + (theme.dark || theme.highContrast ? "_dark" : "") + ".svg") : "" }
             }
         }
         // A file: its picture (or type icon) with the app's badge.

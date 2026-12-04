@@ -109,7 +109,9 @@ def parse(line):
     if not w:
         return []
     k = w[0]
-    num = lambda s: float(s) if re.fullmatch(r"-?\d+(\.\d+)?", s) else None
+    def num(s):
+        return float(s) if re.fullmatch(r"-?\d+(\.\d+)?", s) else None
+
     if k == "chatlist" and len(w) > 1:
         return [("startup_chatlist", num(w[1]), {"chats": w[3] if len(w) > 3 else ""})]
     if k == "interactive":
@@ -120,10 +122,15 @@ def parse(line):
         return [(f"open_chat_{w[1]}", num(w[4]), {"name": w[2]})]
     if k == "channel" and len(w) >= 4 and w[2] == "open":
         return [("open_channel", num(w[3]), {"name": w[1]})]
-    if k.endswith(("_done", "_incomplete")) or k.startswith("send_cleanup") or k.startswith(("seed300", "unseed300", "unmeeting")) or k in ("receive_chat", "receive_ids"):
+    if (
+        k.endswith(("_done", "_incomplete"))
+        or k.startswith("send_cleanup")
+        or k.startswith(("seed300", "unseed300", "unmeeting"))
+        or k in ("receive_chat", "receive_ids")
+    ):
         return []  # markers and setup steps, not measurements
     if len(w) >= 2 and num(w[1]) is not None:
-        extra = dict(zip(w[2::2], w[3::2]))
+        extra = dict(zip(w[2::2], w[3::2], strict=False))
         return [(k, num(w[1]), extra)]
     return []
 
@@ -160,11 +167,19 @@ def run_once(args, i, mode, extra):
     results, marks = [], {}
     pos = 0
     deadline = time.time() + args.timeout
-    stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    stamp = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
     def add(metric, value, unit="ms", **more):
-        r = {"client": "ost", "host": args.host, "metric": metric, "run": i, unit: value,
-             "mode": mode, "load": load, "ts": stamp}
+        r = {
+            "client": "ost",
+            "host": args.host,
+            "metric": metric,
+            "run": i,
+            unit: value,
+            "mode": mode,
+            "load": load,
+            "ts": stamp,
+        }
         r.update(more)
         results.append(r)
 

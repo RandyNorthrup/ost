@@ -42,7 +42,7 @@ Item {
     property real composerHeight: 0
     /// Your presence (the top card's avatar shows it).
     property string myPresence: ""
-    readonly property real composerY: (list.contentY, list.headerItem ? list.headerItem.mapToItem(root, 0, 15).y : 15)
+    readonly property real composerY: { list.contentY; return list.headerItem ? list.headerItem.mapToItem(root, 0, 15).y : 15 }
     signal startAnnouncement()
     // The order changed, or the composer opened at the top: show the start.
     onNewestAtTopChanged: Qt.callLater(() => newestAtTop ? list.positionViewAtBeginning() : list.positionViewAtEnd())

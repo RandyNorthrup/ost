@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Teams' Office 365 connector card
 // (application/vnd.microsoft.teams.card.o365connector), measured on winpc

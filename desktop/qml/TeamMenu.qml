@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // A team's ··· menu on its row in the chat list (Teams' team context menu,
 // measured on winpc 2026-11-09; docs/spec/chat-list-and-header.md §5.6):

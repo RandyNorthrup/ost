@@ -1,7 +1,6 @@
 // QtWebEngine must be set up before the QGuiApplication exists (it
 // shares an OpenGL context with Qt Quick); cxx-qt-lib has no binding for
 // it, so this one call is plain C++.
-#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -9,6 +8,7 @@
 #include <QtGui/QMouseEvent>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 extern "C" void ost_webengine_initialize() noexcept
 {
@@ -200,10 +200,15 @@ extern "C" void ost_mouse_drag(void *item, double x1, double y1, double x2, doub
         QCoreApplication::sendEvent(w, &e);
     };
     send(QEvent::MouseMove, QPointF(x1, y1), Qt::NoButton, Qt::NoButton);
-    QTimer::singleShot(30, window, [=] { send(QEvent::MouseButtonPress, QPointF(x1, y1), Qt::LeftButton, Qt::LeftButton); });
+    QTimer::singleShot(30, window,
+                       [=] { send(QEvent::MouseButtonPress, QPointF(x1, y1), Qt::LeftButton, Qt::LeftButton); });
     for (int i = 1; i <= 8; ++i)
-        QTimer::singleShot(30 + 30 * i, window, [=] { send(QEvent::MouseMove, QPointF(x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8), Qt::NoButton, Qt::LeftButton); });
-    QTimer::singleShot(30 + 30 * 9 + 60, window, [=] { send(QEvent::MouseButtonRelease, QPointF(x2, y2), Qt::LeftButton, Qt::NoButton); });
+        QTimer::singleShot(30 + 30 * i, window, [=] {
+            send(QEvent::MouseMove, QPointF(x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8), Qt::NoButton,
+                 Qt::LeftButton);
+        });
+    QTimer::singleShot(30 + 30 * 9 + 60, window,
+                       [=] { send(QEvent::MouseButtonRelease, QPointF(x2, y2), Qt::LeftButton, Qt::NoButton); });
 }
 
 // Move the mouse to (x, y) in `item`'s coordinates (`press`: 0 none, 1
@@ -218,11 +223,12 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
     static quint64 stamp = 1;
     stamp += 20;
     const QPointF scene = it->mapToScene(QPointF(x, y));
-    const QEvent::Type type = press == 1 ? QEvent::MouseButtonPress : press == 2 ? QEvent::MouseButtonRelease : QEvent::MouseMove;
+    const QEvent::Type type = press == 1 ? QEvent::MouseButtonPress
+            : press == 2                 ? QEvent::MouseButtonRelease
+                                         : QEvent::MouseMove;
     const Qt::MouseButton button = press ? Qt::LeftButton : Qt::NoButton;
     const Qt::MouseButtons buttons = press == 1 ? Qt::LeftButton : Qt::NoButton;
     QMouseEvent e(type, scene, scene, window->mapToGlobal(scene), button, buttons, Qt::NoModifier);
     e.setTimestamp(stamp);
     QCoreApplication::sendEvent(window, &e);
 }
-

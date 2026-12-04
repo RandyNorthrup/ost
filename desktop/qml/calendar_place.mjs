@@ -26,7 +26,7 @@ export function windowKey(token) {
 
 /// An action's args (JSON text) marked as asked for by the calendar `key`.
 export function tag(argsJson, key) {
-    let a = {};
+    let a;
     try { a = JSON.parse(argsJson || "{}"); } catch (e) { a = {}; }
     if (!a || typeof a !== "object" || Array.isArray(a)) a = {};
     if (key) a._from = key;

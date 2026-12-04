@@ -68,10 +68,8 @@ class VideoShader : public QSGMaterialShader
 public:
     VideoShader()
     {
-        setShaderFileName(VertexStage,
-                          QStringLiteral(":/qt/qml/com/ost/desktop/shaders/video_frame.vert.qsb"));
-        setShaderFileName(FragmentStage,
-                          QStringLiteral(":/qt/qml/com/ost/desktop/shaders/video_frame.frag.qsb"));
+        setShaderFileName(VertexStage, QStringLiteral(":/qt/qml/com/ost/desktop/shaders/video_frame.vert.qsb"));
+        setShaderFileName(FragmentStage, QStringLiteral(":/qt/qml/com/ost/desktop/shaders/video_frame.frag.qsb"));
     }
 
     bool updateUniformData(RenderState &state, QSGMaterial *newMaterial, QSGMaterial *) override
@@ -96,8 +94,8 @@ public:
         return true;
     }
 
-    void updateSampledImage(RenderState &state, int binding, QSGTexture **texture,
-                            QSGMaterial *newMaterial, QSGMaterial *) override
+    void updateSampledImage(RenderState &state, int binding, QSGTexture **texture, QSGMaterial *newMaterial,
+                            QSGMaterial *) override
     {
         if (binding != 1)
             return;
@@ -118,7 +116,8 @@ class SoftwareVideoNode : public QSGNode
 {
 public:
     SoftwareVideoNode(QQuickWindow *win)
-        : bars(win->createRectangleNode()), image(win->createImageNode())
+        : bars(win->createRectangleNode())
+        , image(win->createImageNode())
     {
         bars->setColor(QColor(0x1f, 0x1f, 0x1f));
         image->setOwnsTexture(true);
@@ -136,9 +135,8 @@ public:
 // (`rgba`: fw x fh RGBA8888, unpremultiplied; null: no frame). The frame is
 // this function's to release. `fresh`: the frame is one the node hasn't
 // shown yet, so it's uploaded; otherwise only the geometry follows the item.
-extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *rgba,
-                                       void *frame, int fw, int fh, bool fresh, bool fit,
-                                       double radius, bool letterbox) noexcept
+extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *rgba, void *frame, int fw,
+                                       int fh, bool fresh, bool fit, double radius, bool letterbox) noexcept
 {
     auto *item = static_cast<QQuickItem *>(itemPtr);
     auto *old = static_cast<QSGNode *>(oldPtr);
@@ -167,8 +165,8 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
         if (fresh || !node->image->texture()) {
             // Copied into the renderer's own pixmap, so the frame goes
             // with the image.
-            const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888,
-                               ost_video_frame_release, frame);
+            const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888, ost_video_frame_release,
+                               frame);
             node->image->setTexture(win->createTextureFromImage(image));
         } else {
             ost_video_frame_release(frame);
@@ -178,8 +176,7 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
         // that is.
         const QRectF shown = picture.intersected(QRectF(0, 0, w, h));
         node->image->setRect(shown);
-        node->image->setSourceRect(QRectF((shown.x() - picture.x()) / scale,
-                                          (shown.y() - picture.y()) / scale,
+        node->image->setSourceRect(QRectF((shown.x() - picture.x()) / scale, (shown.y() - picture.y()) / scale,
                                           shown.width() / scale, shown.height() / scale));
         return node;
     }
@@ -203,9 +200,8 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
         // Labelled premultiplied so the pixels reach the texture as they
         // are (the shader premultiplies); the texture holds the frame
         // until it is uploaded, at this frame's render.
-        const QImage image(rgba, fw, fh, qsizetype(fw) * 4,
-                           QImage::Format_RGBA8888_Premultiplied, ost_video_frame_release,
-                           frame);
+        const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888_Premultiplied,
+                           ost_video_frame_release, frame);
         material->texture.reset(win->createTextureFromImage(image));
         material->texture->setFiltering(QSGTexture::Linear);
         material->texture->setHorizontalWrapMode(QSGTexture::ClampToEdge);
@@ -214,10 +210,8 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
         ost_video_frame_release(frame);
     }
     // Each corner's second attribute is its place in the item.
-    QSGGeometry::updateTexturedRectGeometry(node->geometry(), QRectF(0, 0, w, h),
-                                            QRectF(0, 0, w, h));
-    const float p[4] = {float(picture.x()), float(picture.y()), float(picture.width()),
-                        float(picture.height())};
+    QSGGeometry::updateTexturedRectGeometry(node->geometry(), QRectF(0, 0, w, h), QRectF(0, 0, w, h));
+    const float p[4] = {float(picture.x()), float(picture.y()), float(picture.width()), float(picture.height())};
     std::memcpy(material->picture, p, sizeof p);
     const float b[4] = {bars ? kBar : 0, bars ? kBar : 0, bars ? kBar : 0, bars ? 1.0f : 0};
     std::memcpy(material->bars, b, sizeof b);

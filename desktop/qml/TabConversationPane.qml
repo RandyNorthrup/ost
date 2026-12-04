@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // A channel tab's conversation, beside the channel (Teams' end-slot
 // conversation pane, measured on winpc 2026-11-09): 360 wide, a 0.67 px

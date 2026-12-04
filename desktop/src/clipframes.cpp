@@ -54,7 +54,8 @@ constexpr int kAudioQueueMax = 60;
 // How long Stop waits for the encoder to take the last of the sound.
 constexpr int kStopDrainMs = 2000;
 
-struct ClipRecording {
+struct ClipRecording
+{
     QMediaCaptureSession session;
     QMediaRecorder recorder;
     QAudioBufferInput *audio = nullptr;
@@ -229,19 +230,25 @@ extern "C" bool ost_clip_frames_prepare(void *helper, int audio_rate, int width,
     // inside a call the item made (Stop can stop the recorder at once):
     // the item is never entered twice, and news for a recording released
     // in the meantime goes with its ticker.
-    QObject::connect(&r->recorder, &QMediaRecorder::durationChanged, &r->ticker, [helper](qint64 ms) {
-        ost_clip_frames_recorded(helper, ms);
-    }, Qt::QueuedConnection);
-    QObject::connect(&r->recorder, &QMediaRecorder::recorderStateChanged, &r->ticker, [helper, r](QMediaRecorder::RecorderState s) {
-        if (s != QMediaRecorder::StoppedState)
-            return;
-        const QByteArray file = r->recorder.actualLocation().toLocalFile().toUtf8();
-        ost_clip_frames_stopped(helper, file.constData());
-    }, Qt::QueuedConnection);
-    QObject::connect(&r->recorder, &QMediaRecorder::errorOccurred, &r->ticker, [helper](QMediaRecorder::Error, const QString &text) {
-        const QByteArray msg = text.toUtf8();
-        ost_clip_frames_failed(helper, msg.constData());
-    }, Qt::QueuedConnection);
+    QObject::connect(
+            &r->recorder, &QMediaRecorder::durationChanged, &r->ticker,
+            [helper](qint64 ms) { ost_clip_frames_recorded(helper, ms); }, Qt::QueuedConnection);
+    QObject::connect(
+            &r->recorder, &QMediaRecorder::recorderStateChanged, &r->ticker,
+            [helper, r](QMediaRecorder::RecorderState s) {
+                if (s != QMediaRecorder::StoppedState)
+                    return;
+                const QByteArray file = r->recorder.actualLocation().toLocalFile().toUtf8();
+                ost_clip_frames_stopped(helper, file.constData());
+            },
+            Qt::QueuedConnection);
+    QObject::connect(
+            &r->recorder, &QMediaRecorder::errorOccurred, &r->ticker,
+            [helper](QMediaRecorder::Error, const QString &text) {
+                const QByteArray msg = text.toUtf8();
+                ost_clip_frames_failed(helper, msg.constData());
+            },
+            Qt::QueuedConnection);
     QObject::connect(&r->ticker, &QTimer::timeout, &r->ticker, [r]() { tick(r); });
     r->ticker.setTimerType(Qt::PreciseTimer);
     r->ticker.setInterval(33);

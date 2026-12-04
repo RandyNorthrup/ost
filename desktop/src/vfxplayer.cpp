@@ -15,7 +15,8 @@ extern "C" {
 
 namespace {
 
-struct Player {
+struct Player
+{
     AVFormatContext *fmt = nullptr;
     AVCodecContext *dec = nullptr;
     SwsContext *sws = nullptr;
@@ -91,7 +92,8 @@ extern "C" void *ost_vfx_player_open(const char *path, int width, int height) no
     }
     AVStream *st = p->fmt->streams[p->stream];
     p->dec = avcodec_alloc_context3(codec);
-    if (!p->dec || avcodec_parameters_to_context(p->dec, st->codecpar) < 0 || avcodec_open2(p->dec, codec, nullptr) < 0) {
+    if (!p->dec || avcodec_parameters_to_context(p->dec, st->codecpar) < 0
+        || avcodec_open2(p->dec, codec, nullptr) < 0) {
         delete p;
         return nullptr;
     }
@@ -150,7 +152,8 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
     int cx = ((f->width - cw) / 2) & ~1, cy = ((f->height - ch) / 2) & ~1;
     if (!p->sws || p->sw != cw || p->sh != ch || p->sfmt != f->format) {
         sws_freeContext(p->sws);
-        p->sws = sws_getContext(cw, ch, (AVPixelFormat)f->format, p->w, p->h, AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr, nullptr, nullptr);
+        p->sws = sws_getContext(cw, ch, (AVPixelFormat)f->format, p->w, p->h, AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr,
+                                nullptr, nullptr);
         p->sw = cw;
         p->sh = ch;
         p->sfmt = f->format;
@@ -178,9 +181,10 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
             src[i] = f->data[i];
             continue;
         }
-        src[i] = f->data[i] + sy * f->linesize[i] + sx * step;
+        src[i] = f->data[i] + ptrdiff_t(sy) * f->linesize[i] + ptrdiff_t(sx) * step;
     }
-    uint8_t *dst[4] = {out, out + p->w * p->h, out + p->w * p->h + (p->w / 2) * (p->h / 2), nullptr};
+    const ptrdiff_t luma = ptrdiff_t(p->w) * p->h;
+    uint8_t *dst[4] = {out, out + luma, out + luma + ptrdiff_t(p->w / 2) * (p->h / 2), nullptr};
     int dstStride[4] = {p->w, p->w / 2, p->w / 2, 0};
     sws_scale(p->sws, src, f->linesize, 0, ch, dst, dstStride);
     av_frame_unref(f);

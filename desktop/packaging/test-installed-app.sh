@@ -15,6 +15,7 @@
 set -eu
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 WAIT=${OST_START_SECONDS:-30}
+# shellcheck source=/dev/null  # the build container's, read at run time
 . /etc/os-release
 
 v=$(sed -n 's/^version = "\(.*\)"/\1/p' "$SRC/Cargo.toml" | head -n 1)

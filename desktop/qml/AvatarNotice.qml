@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 // Teams' avatars retirement notice (module 811151; ECS
 // enableAvatarRetirementNotice, avatarRetirementLinkUrl; measured in the

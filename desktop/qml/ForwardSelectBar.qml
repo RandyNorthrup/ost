@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Teams' forward-multiselect-footer (828024; measured on Teams on the web
 // 2026-11-27, a 1172 wide pane): it takes the compose box's place while

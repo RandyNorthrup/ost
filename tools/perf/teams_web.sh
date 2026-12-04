@@ -22,6 +22,7 @@ PORT=${PORT:-9538}
 H=linuxlt
 OUT=${OUT:-/tmp/claude-1000/-home-randy/1aef880d-8949-41e5-b7ba-2bfdba08c825/scratchpad/perfbench/teams-results.jsonl}
 LOCK=${LOCK:-/tmp/claude-1000/-home-randy/1aef880d-8949-41e5-b7ba-2bfdba08c825/scratchpad/perfbench/linuxlt-measure.lock}
+# shellcheck disable=SC2016  # expanded on linuxlt, not here
 RDIR='$HOME/perf-teamsweb'
 ENVS='XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus'
 CDP() { node "$HERE/teams_cdp.mjs" "$@"; }
@@ -53,6 +54,7 @@ chrome_quit() {
   rsh "kill -TERM $pid"; sleep 2
 }
 # Chrome's process tree on linuxlt: PSS (MB, from /proc/<pid>/smaps_rollup) and CPU ticks
+# shellcheck disable=SC2016  # a function run on linuxlt
 REMOTE_TREE='tree() { echo $1; for c in $(cat /proc/$1/task/*/children 2>/dev/null); do tree $c; done; }'
 pss_mb() { rsh "$REMOTE_TREE; s=0; for p in \$(tree \$(cat $RDIR/chrome.pid)); do v=\$(awk '/^Pss:/{print \$2}' /proc/\$p/smaps_rollup 2>/dev/null); s=\$((s+\${v:-0})); done; echo \$((s/1024))"; }
 # CPU % of the tree over $1 seconds (100% = one core)

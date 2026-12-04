@@ -12,7 +12,13 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
-KINDS = {"Compiling": "compile", "Creating": "create", "Binding": "binding", "HandlingSignal": "signal", "Javascript": "js"}
+KINDS = {
+    "Compiling": "compile",
+    "Creating": "create",
+    "Binding": "binding",
+    "HandlingSignal": "signal",
+    "Javascript": "js",
+}
 
 
 def main():

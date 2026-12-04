@@ -55,7 +55,9 @@ def literals(src):
                 j -= 2
             before = toks[j - 1] if j > 0 else None
             at_line_start = before is None or src.rfind("\n", 0, toks[j][2]) >= before[3]
-            if (before is None or before[1] in ("{", ",", ";") or at_line_start) and (before is None or before[1] not in ("?", "case")):
+            if (before is None or before[1] in ("{", ",", ";") or at_line_start) and (
+                before is None or before[1] not in ("?", "case")
+            ):
                 frames[-1][1] = ".".join(parts)
             elif before is not None and _is_property_declaration(toks, j):
                 frames[-1][1] = ".".join(parts)
@@ -104,7 +106,11 @@ def _is_property_declaration(toks, j):
 def _callee(toks, i):
     """`foo.bar(` -> 'foo.bar'; '' for `(` that isn't a call."""
     j = i - 1
-    if j < 0 or toks[j][0] != "id" or toks[j][1] in ("if", "while", "for", "switch", "return", "function", "catch", "typeof"):
+    if (
+        j < 0
+        or toks[j][0] != "id"
+        or toks[j][1] in ("if", "while", "for", "switch", "return", "function", "catch", "typeof")
+    ):
         return ""
     parts = [toks[j][1]]
     while j >= 2 and toks[j - 1][1] in (".", "?.") and toks[j - 2][0] == "id":

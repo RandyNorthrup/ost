@@ -81,9 +81,21 @@ The style guides, by language:
 | Language | Style guide | Checked by |
 |---|---|---|
 | Rust | The [Rust Style Guide](https://doc.rust-lang.org/style-guide/) as rustfmt applies it (defaults), and [Clippy](https://doc.rust-lang.org/clippy/)'s default lints; every `unsafe` block has a `// SAFETY:` comment ([unsafe audit](docs/security/unsafe-audit.md)) | CI: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` |
-| QML | Qt's [QML Coding Conventions](https://doc.qt.io/qt-6/qml-codingconventions.html); every user-visible string in `qsTr()` | Review; the QML is compiled at build time (`qmlcachegen`), so syntax errors fail the build |
-| JavaScript | The style of the surrounding file (ES modules, `const`/`let`, no dependencies) | Review; `node --test` in CI |
-| C++ (the Qt glue in `desktop/src/*.cpp`) | The [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/), Qt's [coding style](https://wiki.qt.io/Qt_Coding_Style) | Review; AddressSanitizer and UBSan every week ([sanitizers.yml](.github/workflows/sanitizers.yml)) |
+| QML | Qt's [QML Coding Conventions](https://doc.qt.io/qt-6/qml-codingconventions.html); every user-visible string in `qsTr()` | CI: [qmllint](https://doc.qt.io/qt-6/qtqml-tooling-qmllint.html) against [its baseline](tools/lint/qmllint-baseline.json) (no new findings); `qmlcachegen` compiles the QML at build time |
+| JavaScript | ESLint's recommended rules ([eslint.config.mjs](eslint.config.mjs)); the style of the surrounding file (ES modules, `const`/`let`, no dependencies) | CI: [ESLint](https://eslint.org/) (pinned in `tools/lint/package-lock.json`); `node --test` |
+| C++ (the Qt glue in `desktop/src/*.cpp`) | The [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/), Qt's [coding style](https://wiki.qt.io/Qt_Coding_Style) ([.clang-format](.clang-format), 120 columns) | CI: clang-format, clang-tidy's bugprone, analyzer and performance checks ([desktop/src/.clang-tidy](desktop/src/.clang-tidy)); AddressSanitizer and UBSan every week ([sanitizers.yml](.github/workflows/sanitizers.yml)) |
+| Shell | POSIX `sh` unless the script says otherwise | CI: [ShellCheck](https://www.shellcheck.net/) |
+| Python (tools) | [PEP 8](https://peps.python.org/pep-0008/), 120 columns ([ruff.toml](ruff.toml)) | CI: [Ruff](https://docs.astral.sh/ruff/) (pinned in `tools/lint/requirements.txt`) |
+
+`just lint` runs every linter CI runs ([tools/lint/lint.sh](tools/lint/lint.sh);
+ESLint needs `npm ci --prefix tools/lint` once), `just fmt` applies rustfmt
+and clang-format. An exception to a lint rule is made where the finding is
+(`#[allow(clippy::…)]`, `// NOLINT(check)`, `# shellcheck disable=SC…`,
+`# noqa: …`) and says why in a comment next to it; a rule isn't turned off
+for the whole project without a reason in its configuration file. The
+qmllint baseline only ever goes down: QML that adds a finding fails CI, and
+after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
+26.04's Qt, as CI uses; another Qt's qmllint only reports).
 
 - `cargo fmt --all` (rustfmt defaults) and
   `cargo clippy --workspace --all-targets -- -D warnings` must be clean; CI

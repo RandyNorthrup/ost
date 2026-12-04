@@ -380,14 +380,14 @@ Item {
                     Image {
                         visible: root.width >= 720
                         width: 345; height: 300
-                        source: visible ? (backend.emoticonsVersion, backend.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_left" + (theme.dark || theme.highContrast ? "_dark" : "") + ".png")) : ""
+                        source: { backend.emoticonsVersion; return visible ? backend.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_left" + (theme.dark || theme.highContrast ? "_dark" : "") + ".png") : "" }
                         asynchronous: true; smooth: true
                     }
                     Image {
                         visible: root.width >= 720
                         anchors.right: parent.right
                         width: 356; height: 300
-                        source: visible ? (backend.emoticonsVersion, backend.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_right" + (theme.dark || theme.highContrast ? "_dark" : "") + ".png")) : ""
+                        source: { backend.emoticonsVersion; return visible ? backend.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_right" + (theme.dark || theme.highContrast ? "_dark" : "") + ".png") : "" }
                         asynchronous: true; smooth: true
                     }
                 }
@@ -605,22 +605,22 @@ Item {
                         Repeater {
                             model: colItem.modelData === 0 || filterPop.groups.some(g => g.col === 0) ? colItem.gs : []
                             Column {
-                                id: grp
+                                id: optGrp
                                 required property var modelData
                                 required property int index
                                 width: 212; x: 4
-                                Rectangle { visible: grp.index > 0; width: parent.width; height: 0.67; color: theme.divider }
+                                Rectangle { visible: optGrp.index > 0; width: parent.width; height: 0.67; color: theme.divider }
                                 FilterRow {
-                                    label: grp.modelData.title; bold: true
-                                    checked: filterPop.devices ? filterPop.emptyGroupOn : grp.modelData.options.length > 0 && grp.modelData.options.every(o => root.picked.indexOf(o) >= 0)
+                                    label: optGrp.modelData.title; bold: true
+                                    checked: filterPop.devices ? filterPop.emptyGroupOn : optGrp.modelData.options.length > 0 && optGrp.modelData.options.every(o => root.picked.indexOf(o) >= 0)
                                     onToggled: {
                                         if (filterPop.devices) { filterPop.emptyGroupOn = !filterPop.emptyGroupOn; return }
-                                        const all = grp.modelData.options.every(o => root.picked.indexOf(o) >= 0)
-                                        root.picked = all ? root.picked.filter(x => grp.modelData.options.indexOf(x) < 0) : root.picked.concat(grp.modelData.options.filter(o => root.picked.indexOf(o) < 0))
+                                        const all = optGrp.modelData.options.every(o => root.picked.indexOf(o) >= 0)
+                                        root.picked = all ? root.picked.filter(x => optGrp.modelData.options.indexOf(x) < 0) : root.picked.concat(optGrp.modelData.options.filter(o => root.picked.indexOf(o) < 0))
                                     }
                                 }
                                 Repeater {
-                                    model: grp.modelData.options
+                                    model: optGrp.modelData.options
                                     FilterRow {
                                         required property var modelData
                                         label: root.optionLabel(modelData)

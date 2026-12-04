@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Teams' quoted-reply card (measured in the client), in a reply's bubble
 // and, with a dismiss button, in the compose box:

@@ -577,7 +577,7 @@ Rectangle {
             Image {
                 visible: !!p.hand
                 x: parent.width - 77; y: 8; width: 32; height: 32
-                source: visible ? (backend.emoticonsVersion, backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/raisehandV3-3D/64.png")) : ""
+                source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/raisehandV3-3D/64.png") : "" }
                 sourceSize: Qt.size(64, 64)
                 smooth: true
             }

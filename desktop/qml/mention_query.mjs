@@ -29,7 +29,7 @@ export function find(before, openAt) {
     const line = text.slice(line0);
     // The last "@" at a word start on this line.
     let at = -1;
-    const start = /(?:^|\s)[-([{<>}\])"'\/\\*+=|~_:.,^]*@/g;
+    const start = /(?:^|\s)[-([{<>}\])"'/\\*+=|~_:.,^]*@/g;
     for (let m = start.exec(line); m; m = start.exec(line)) at = line0 + m.index + m[0].length - 1;
     if (at < 0) return null;
     const query = text.slice(at + 1);

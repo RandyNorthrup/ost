@@ -1108,6 +1108,10 @@ Window {
             conversation.tab = ""
             conversation.postViewRoot = ""
         }
+        // The personal account signed in beside this one ({ found, profile };
+        // the first account's profile is ""). (A try statement directly in
+        // a switch case crashes qmllint 6.10 and 6.11.)
+        const personalProfile = () => { try { return JSON.parse(backend.personalAccountProfile()) } catch (e) { return { found: false, profile: "" } } }
         const cant = (text, url) => window.showToast({ text: text, intent: "error", duration: 10000, action: url ? qsTr("Open in browser") : "", onAction: url ? () => backend.openExternal(url) : null })
         switch (l.kind) {
         case "open": return true
@@ -1146,9 +1150,7 @@ Window {
                 }
                 return true
             }
-            // (The first account's profile is "".)
-            let personal = { found: false, profile: "" }
-            try { personal = JSON.parse(backend.personalAccountProfile()) } catch (e) {}
+            const personal = personalProfile()
             if (personal.found) { backend.openLinkInAccount(personal.profile, l.url); return true }
             cant(qsTr("Add a personal account to join this Teams (free) meeting."), l.url)
             return true

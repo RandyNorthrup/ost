@@ -18,7 +18,8 @@ extern "C" {
 
 namespace {
 
-struct Out {
+struct Out
+{
     AVFormatContext *fmt = nullptr;
     AVCodecContext *venc = nullptr;
     AVCodecContext *aenc = nullptr;
@@ -76,7 +77,8 @@ int encode(Out &o, AVCodecContext *enc, AVStream *st, AVFrame *f)
 
 // Render `graph` (its outputs [v] and [a]) to `out` at `width` x `height`,
 // 30 frames a second. Returns 0, or writes why into `error` and returns -1.
-extern "C" int ost_clip_render(const char *graph_desc, const char *out, int width, int height, char *error, int error_len) noexcept
+extern "C" int ost_clip_render(const char *graph_desc, const char *out, int width, int height, char *error,
+                               int error_len) noexcept
 {
     auto fail = [&](const std::string &why) {
         if (error && error_len > 0) {
@@ -143,8 +145,8 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
     o.venc->height = height;
     o.venc->pix_fmt = AV_PIX_FMT_YUV420P;
     o.venc->time_base = av_buffersink_get_time_base(o.vsink);
-    o.venc->framerate = AVRational{30, 1};
-    o.venc->sample_aspect_ratio = AVRational{1, 1};
+    o.venc->framerate = AVRational {30, 1};
+    o.venc->sample_aspect_ratio = AVRational {1, 1};
     if (o.fmt->oformat->flags & AVFMT_GLOBALHEADER)
         o.venc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     AVDictionary *vopts = nullptr;
@@ -163,7 +165,7 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
     av_buffersink_get_ch_layout(o.asink, &o.aenc->ch_layout);
     o.aenc->sample_fmt = AV_SAMPLE_FMT_FLTP;
     o.aenc->bit_rate = 128000;
-    o.aenc->time_base = AVRational{1, o.aenc->sample_rate};
+    o.aenc->time_base = AVRational {1, o.aenc->sample_rate};
     if (o.fmt->oformat->flags & AVFMT_GLOBALHEADER)
         o.aenc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     r = avcodec_open2(o.aenc, ac, nullptr);
@@ -234,12 +236,14 @@ extern "C" int ost_clip_render(const char *graph_desc, const char *out, int widt
         // The encoders were opened for yuv420p at width x height and planar
         // float sound in the sink's layout: a frame in any other shape
         // would have them read past its planes, so the edit is refused.
-        const bool fits = takeVideo
-            ? o.frame->format == AV_PIX_FMT_YUV420P && o.frame->width == o.venc->width && o.frame->height == o.venc->height
-            : o.frame->format == AV_SAMPLE_FMT_FLTP && o.frame->ch_layout.nb_channels == o.aenc->ch_layout.nb_channels;
+        const bool fits = takeVideo ? o.frame->format == AV_PIX_FMT_YUV420P && o.frame->width == o.venc->width
+                        && o.frame->height == o.venc->height
+                                    : o.frame->format == AV_SAMPLE_FMT_FLTP
+                        && o.frame->ch_layout.nb_channels == o.aenc->ch_layout.nb_channels;
         if (!fits) {
             av_frame_unref(o.frame);
-            return fail(takeVideo ? "Edit: the picture isn't yuv420p at the clip's size" : "Edit: the sound isn't planar float");
+            return fail(takeVideo ? "Edit: the picture isn't yuv420p at the clip's size"
+                                  : "Edit: the sound isn't planar float");
         }
         if (takeVideo) {
             o.frame->pict_type = AV_PICTURE_TYPE_NONE;

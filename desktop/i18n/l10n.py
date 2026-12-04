@@ -310,8 +310,14 @@ def qml_strings():
             continue
         src = open(os.path.join(QML, f), encoding="utf-8").read()
         toks = list(tokens(src))
-        for i, (kind, val, a, b) in enumerate(toks):
-            if kind == "id" and val in ("qsTr", "qsTrId") and i + 2 < len(toks) and toks[i + 1][1] == "(" and toks[i + 2][0] == "str":
+        for i, (kind, val, a, _b) in enumerate(toks):
+            if (
+                kind == "id"
+                and val in ("qsTr", "qsTrId")
+                and i + 2 < len(toks)
+                and toks[i + 1][1] == "("
+                and toks[i + 2][0] == "str"
+            ):
                 if val == "qsTrId":
                     continue
                 dis = ""
@@ -407,7 +413,9 @@ def gen(strings_path, assets_dir=None, teams_version=""):
                 # Their texts aren't ICU: an apostrophe is just one
                 # ("Filter by '{0}'"), so it is quoted as ICU's '' (Teams'
                 # own locale chunks already are ICU).
-                teams[loc].update({ns: {k: v if ns in icu else v.replace("'", "''") for k, v in t.items()} for ns, t in nss.items()})
+                teams[loc].update(
+                    {ns: {k: v if ns in icu else v.replace("'", "''") for k, v in t.items()} for ns, t in nss.items()}
+                )
     by_text = index_en(teams)
     found = qml_strings()
     srcs = json.load(open(os.path.join(HERE, "extra_sources.json"), encoding="utf-8"))["sources"]
@@ -416,7 +424,7 @@ def gen(strings_path, assets_dir=None, teams_version=""):
     ids = []
     missing = []
     replied = 0
-    for (source, dis) in sorted(found):
+    for source, dis in sorted(found):
         sid = None
         if dis.startswith("reply:"):
             # Teams' text from a service reply in the app language (meeting
@@ -476,7 +484,9 @@ def gen(strings_path, assets_dir=None, teams_version=""):
         needed = {sid.split(":", 1)[0] for _, _, sid in ids}
         files = collections.defaultdict(list)
         import gzip
+
         import teams_strings
+
         for f in sorted(os.listdir(assets_dir)):
             if "-locale-" not in f or ".worker." in f or not (f.endswith(".js") or f.endswith(".js.gz")):
                 continue
@@ -487,9 +497,17 @@ def gen(strings_path, assets_dir=None, teams_version=""):
             for loc, nss in got.items():
                 if loc != "en-us" and needed & set(nss):
                     files[loc].append(f[:-3] if f.endswith(".gz") else f)
-        manifest = {"teamsVersion": teams_version, "base": TEAMS_CDN, "files": {k: sorted(v) for k, v in sorted(files.items())}}
+        manifest = {
+            "teamsVersion": teams_version,
+            "base": TEAMS_CDN,
+            "files": {k: sorted(v) for k, v in sorted(files.items())},
+        }
         used = {sid.split(":", 1)[0] for _, _, sid in ids if sid.startswith("x.")}
-        manifest["extra"] = {ns: {**e, "files": dict(sorted(e["files"].items()))} for ns, e in sorted(extra["files"].items()) if ns in used}
+        manifest["extra"] = {
+            ns: {**e, "files": dict(sorted(e["files"].items()))}
+            for ns, e in sorted(extra["files"].items())
+            if ns in used
+        }
         with open(os.path.join(HERE, "teams_resources.json"), "w", encoding="utf-8") as out:
             json.dump(manifest, out, indent=1)
             out.write("\n")

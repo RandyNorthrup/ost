@@ -472,8 +472,9 @@ def collect(locales, assets_dir, cache):
             use = set(cfg.get("usedIn", []))
             ost = {text for (text, _), where in l10n.qml_strings().items() if {w.split(":")[0] for w in where} & use}
 
-            def wanted(t):
-                return re.sub(r"\{(\d+)\}", lambda m: "%" + str(int(m.group(1)) + 1), t) in ost
+            # ost is bound now: collect() calls wanted() before the loop moves on.
+            def wanted(t, ost=ost):
+                return re.sub(r"\{(\d+)\}", lambda g: "%" + str(int(g.group(1)) + 1), t) in ost
 
             got, parts = cabpak.collect(cfg["cab"], cfg["version"], locales, cache, wanted, cfg.get("resources"))
             for loc, t in got.items():

@@ -5078,18 +5078,18 @@ Rectangle {
                                 Repeater {
                                     model: pa.instructionTabs
                                     Rectangle {
-                                        id: pill
+                                        id: ciPill
                                         required property var modelData
                                         readonly property bool on: ciCard.tab === modelData.key
                                         width: Math.max(96, pillText.implicitWidth + 24); height: 31.33; radius: height / 2
                                         color: on ? (pillHover.hovered ? theme.brandHover : theme.brandFill) : pillHover.hovered ? theme.menuHover : "transparent"
                                         border.color: on ? "transparent" : theme.stroke; border.width: 0.67
-                                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: pill.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.on ? "#FFFFFF" : theme.text) }
+                                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ciPill.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ciPill, ciPill.on ? "#FFFFFF" : theme.text) }
                                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: ciCard.tab = pill.modelData.key }
+                                        TapHandler { onTapped: ciCard.tab = ciPill.modelData.key }
                                         Accessible.role: Accessible.Button
-                                        Accessible.name: pill.modelData.label
-                                        Accessible.checked: pill.on
+                                        Accessible.name: ciPill.modelData.label
+                                        Accessible.checked: ciPill.on
                                     }
                                 }
                             }
@@ -5480,14 +5480,14 @@ Rectangle {
                     Repeater {
                         model: appPerms.data_.apps || []
                         Item {
-                            id: appRow
+                            id: permAppRow
                             required property var modelData
                             required property int index
                             readonly property bool expanded: appPerms.open === modelData.id
                             width: permList.width
                             height: expanded ? 94.6 + modelData.permissions.length * 48 + 2.5 + 20 + 13 : 65.33
                             Rectangle {
-                                visible: appRow.index > 0
+                                visible: permAppRow.index > 0
                                 x: 18.6; y: -5.3; width: parent.width - 37.2; height: 0.67
                                 color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
                             }
@@ -5495,22 +5495,22 @@ Rectangle {
                                 width: parent.width; height: 65.33
                                 Image {
                                     x: 18.6; y: 16.6; width: 32; height: 32
-                                    source: appRow.modelData.icon || ""
+                                    source: permAppRow.modelData.icon || ""
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
-                                Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: appRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                                FluentIcon { x: 754; y: 22.6; size: 20; name: appRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
+                                Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                                FluentIcon { x: 754; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: appPerms.open = appRow.expanded ? "" : appRow.modelData.id }
+                                TapHandler { onTapped: appPerms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("App permissions for %1").arg(appRow.modelData.name)
+                                Accessible.name: qsTr("App permissions for %1").arg(permAppRow.modelData.name)
                             }
                             Column {
-                                visible: appRow.expanded
+                                visible: permAppRow.expanded
                                 x: 58.6; y: 94.6; width: parent.width - 58.6 - 40
                                 Repeater {
-                                    model: appRow.expanded ? appRow.modelData.permissions : []
+                                    model: permAppRow.expanded ? permAppRow.modelData.permissions : []
                                     Item {
                                         id: permRow
                                         required property var modelData
@@ -5522,9 +5522,9 @@ Rectangle {
                                         Text { visible: !!permRow.modelData.subtitle; x: 70.7; y: 22.5; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                                         SettingsParts.Toggle {
                                             x: 640.1; y: 9.3
-                                                                    on: { appPerms.rev; return backend.appPermission(appRow.modelData.id, permRow.modelData.kind) }
-                                            accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(appRow.modelData.name)
-                                            onToggled: v => { backend.setAppPermission(appRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
+                                                                    on: { appPerms.rev; return backend.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
+                                            accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(permAppRow.modelData.name)
+                                            onToggled: v => { backend.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
                                         }
                                     }
                                 }

@@ -19,15 +19,15 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QLocale>
-#include <QtCore/QTranslator>
 #include <QtCore/QTimer>
+#include <QtCore/QTranslator>
 #include <QtCore/QUrl>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QWindow>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlListReference>
-#include <QtGui/QGuiApplication>
-#include <QtGui/QWindow>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 
@@ -36,7 +36,8 @@ namespace {
 // The translator itself is OST's one translator in Rust (teams_cli::i18n,
 // shared with the engine and the backend): ids, catalogue, Teams' plural
 // rules and the language's digits. This asks it for each qsTr().
-extern "C" size_t ost_i18n_lookup(const char *source, const char *disambiguation, int n, char *out, size_t cap) noexcept;
+extern "C" size_t ost_i18n_lookup(const char *source, const char *disambiguation, int n, char *out,
+                                  size_t cap) noexcept;
 
 class Translator : public QTranslator
 {
@@ -80,7 +81,8 @@ public:
 class RtlLayout : public QObject
 {
 public:
-    explicit RtlLayout(QObject *parent) : QObject(parent)
+    explicit RtlLayout(QObject *parent)
+        : QObject(parent)
     {
         m_timer.setInterval(150);
         connect(&m_timer, &QTimer::timeout, this, &RtlLayout::sweep);
@@ -88,7 +90,7 @@ public:
     }
 
 private:
-    enum Kind { Other, Text, TextInput, TextEdit, Image, Opaque };
+    enum Kind : quint8 { Other, Text, TextInput, TextEdit, Image, Opaque };
 
     void sweep()
     {
@@ -166,12 +168,15 @@ private:
         if (!m_scale || m_scale->engine() != engine) {
             delete m_scale;
             m_scale = new QQmlComponent(engine, this);
-            m_scale->setData("import QtQuick\n"
-                             "Scale { property Item t; property Item w; xScale: -1\n"
-                             "  // the item's drawn centre: after its own scale about its transformOrigin\n"
-                             "  readonly property real cx: !t ? 0 : t.width / 2 + (t.scale - 1) * ([Item.TopLeft, Item.Left, Item.BottomLeft].indexOf(t.transformOrigin) >= 0 ? t.width / 2 : [Item.TopRight, Item.Right, Item.BottomRight].indexOf(t.transformOrigin) >= 0 ? -t.width / 2 : 0)\n"
-                             "  origin.x: !t ? 0 : w ? w.width / 2 - t.x : cx }\n",
-                             QUrl());
+            m_scale->setData(
+                    "import QtQuick\n"
+                    "Scale { property Item t; property Item w; xScale: -1\n"
+                    "  // the item's drawn centre: after its own scale about its transformOrigin\n"
+                    "  readonly property real cx: !t ? 0 : t.width / 2 + (t.scale - 1) * ([Item.TopLeft, Item.Left, "
+                    "Item.BottomLeft].indexOf(t.transformOrigin) >= 0 ? t.width / 2 : [Item.TopRight, Item.Right, "
+                    "Item.BottomRight].indexOf(t.transformOrigin) >= 0 ? -t.width / 2 : 0)\n"
+                    "  origin.x: !t ? 0 : w ? w.width / 2 - t.x : cx }\n",
+                    QUrl());
         }
         QObject *s = m_scale->beginCreate(engine->rootContext());
         if (!s)
@@ -196,8 +201,8 @@ private:
                 return TextEdit;
             if (qstrcmp(n, "QQuickImage") == 0)
                 return Image;
-            if (qstrcmp(n, "QQuickPaintedItem") == 0 || qstrcmp(n, "QQuickCanvasItem") == 0 || qstrcmp(n, "QQuickVideoOutput") == 0
-                || qstrcmp(n, "QQuickWebEngineView") == 0)
+            if (qstrcmp(n, "QQuickPaintedItem") == 0 || qstrcmp(n, "QQuickCanvasItem") == 0
+                || qstrcmp(n, "QQuickVideoOutput") == 0 || qstrcmp(n, "QQuickWebEngineView") == 0)
                 return Opaque;
             if (qstrcmp(n, "QQuickItem") == 0)
                 return Other;

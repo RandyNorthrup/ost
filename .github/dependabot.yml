@@ -94,3 +94,32 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "deps(pip)"
+
+  # The linters CI's Lint job runs (tools/lint): ESLint through npm and Ruff
+  # through pip, both pinned (package-lock.json, requirements.txt hashes).
+  # A new version may report new findings: fix them in the same pull request.
+  - package-ecosystem: npm
+    directory: /tools/lint
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    groups:
+      lint-npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(lint)"
+
+  - package-ecosystem: pip
+    directory: /tools/lint
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    groups:
+      lint-pip:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(lint)"

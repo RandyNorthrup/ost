@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Manage team ▸ Pending requests (Teams' tab, measured on winpc
 // 2026-11-09; docs/spec/chat-list-and-header.md §5.6.5).

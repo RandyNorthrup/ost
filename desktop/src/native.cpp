@@ -1,9 +1,9 @@
 // Small native helpers cxx-qt-lib has no binding for.
+#include <QtCore/QLocale>
 #include <QtCore/QMimeData>
+#include <QtCore/QThread>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
-#include <QtCore/QLocale>
-#include <QtCore/QThread>
 #include <cstring>
 
 // Qt's GUI objects (the clipboard, windows, items) belong to the GUI
@@ -80,14 +80,16 @@ extern "C" int ost_save_clipboard_picture(const char *path, int *width, int *hei
 // The picture at `path` scaled to fit `side` x `side`, as RGBA bytes into
 // `out` (room for `cap`), its size in `width` / `height`. Whether it could
 // be read.
-extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, size_t cap, int *width, int *height) noexcept
+extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, size_t cap, int *width,
+                               int *height) noexcept
 {
     if (!path || !out || !width || !height || side <= 0)
         return false;
     QImage image(QString::fromUtf8(path));
     if (image.isNull())
         return false;
-    image = image.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
+    image = image.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                    .convertToFormat(QImage::Format_RGBA8888);
     const size_t need = size_t(image.width()) * size_t(image.height()) * 4;
     if (need > cap)
         return false;
@@ -100,11 +102,11 @@ extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, s
 
 #include <QtGui/QFont>
 #include <QtGui/QFontMetricsF>
-#include <QtGui/QPixmap>
 #include <QtGui/QIcon>
 #include <QtGui/QImage>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
+#include <QtGui/QPixmap>
 #include <QtGui/QWindow>
 
 // Teams' taskbar badge (Windows' overlay on the taskbar button, measured
@@ -131,7 +133,7 @@ static QImage ost_badged_icon(const QImage &logo, int size, int count, const QSt
     if (count > 0) {
         const QString text = count > 99 ? QStringLiteral("99+") : QString::number(count);
         QFont f(QStringLiteral("Selawik"));
-        f.setPixelSize(qMax(6, int(d * 0.56 + 0.5)));
+        f.setPixelSize(qMax(6, qRound(d * 0.56)));
         f.setWeight(QFont::Normal);
         const qreal tw = QFontMetricsF(f).horizontalAdvance(text);
         const qreal w = qMax(d, tw + d * 0.5);
@@ -194,7 +196,11 @@ extern "C" void ost_set_taskbar_badge(int count, const char *kind) noexcept
     if (!dump.isEmpty()) {
         for (int size : {24, 64})
             ost_badged_icon(logo, size, count, k)
-                .save(QStringLiteral("%1/badge-%2-%3-%4.png").arg(QString::fromLocal8Bit(dump)).arg(count).arg(k).arg(size));
+                    .save(QStringLiteral("%1/badge-%2-%3-%4.png")
+                                  .arg(QString::fromLocal8Bit(dump))
+                                  .arg(count)
+                                  .arg(k)
+                                  .arg(size));
     }
 }
 
@@ -256,8 +262,10 @@ extern "C" size_t ost_language_display(const char *code, char *out, size_t cap) 
     const QString region = QLocale::territoryToString(loc.territory());
     if (native.isEmpty() || english.isEmpty())
         return 0;
-    const QString text = native + (nativeRegion.isEmpty() ? QString() : QStringLiteral(" (") + nativeRegion + QLatin1Char(')'))
-        + QLatin1Char('\t') + english + (region.isEmpty() ? QString() : QStringLiteral(" (") + region + QLatin1Char(')'));
+    const QString text = native
+            + (nativeRegion.isEmpty() ? QString() : QStringLiteral(" (") + nativeRegion + QLatin1Char(')'))
+            + QLatin1Char('\t') + english
+            + (region.isEmpty() ? QString() : QStringLiteral(" (") + region + QLatin1Char(')'));
     const QByteArray b = text.toUtf8();
     if (size_t(b.size()) >= cap)
         return 0;
@@ -290,7 +298,8 @@ extern "C" void ost_quit_application() noexcept
 // that corner, through KDE's LayerShellQt when it is installed (its 6.x
 // library, loaded at run time, so OST doesn't need it to build or run).
 namespace {
-struct LayerShell {
+struct LayerShell
+{
     void *(*get)(QWindow *);
     void (*setAnchors)(void *, int);
     void (*setMargins)(void *, const QMargins &);
@@ -309,13 +318,19 @@ const LayerShell *layer_shell()
             return false;
         auto sym = [lib](const char *name) { return dlsym(lib, name); };
         ls.get = reinterpret_cast<void *(*)(QWindow *)>(sym("_ZN12LayerShellQt6Window3getEP7QWindow"));
-        ls.setAnchors = reinterpret_cast<void (*)(void *, int)>(sym("_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE"));
-        ls.setMargins = reinterpret_cast<void (*)(void *, const QMargins &)>(sym("_ZN12LayerShellQt6Window10setMarginsERK8QMargins"));
+        ls.setAnchors = reinterpret_cast<void (*)(void *, int)>(
+                sym("_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE"));
+        ls.setMargins = reinterpret_cast<void (*)(void *, const QMargins &)>(
+                sym("_ZN12LayerShellQt6Window10setMarginsERK8QMargins"));
         ls.setLayer = reinterpret_cast<void (*)(void *, int)>(sym("_ZN12LayerShellQt6Window8setLayerENS0_5LayerE"));
-        ls.setKeyboardInteractivity = reinterpret_cast<void (*)(void *, int)>(sym("_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE"));
-        ls.setActivateOnShow = reinterpret_cast<void (*)(void *, bool)>(sym("_ZN12LayerShellQt6Window17setActivateOnShowEb"));
-        ls.setScope = reinterpret_cast<void (*)(void *, const QString &)>(sym("_ZN12LayerShellQt6Window8setScopeERK7QString"));
-        return ls.get && ls.setAnchors && ls.setMargins && ls.setLayer && ls.setKeyboardInteractivity && ls.setActivateOnShow && ls.setScope;
+        ls.setKeyboardInteractivity = reinterpret_cast<void (*)(void *, int)>(
+                sym("_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE"));
+        ls.setActivateOnShow
+                = reinterpret_cast<void (*)(void *, bool)>(sym("_ZN12LayerShellQt6Window17setActivateOnShowEb"));
+        ls.setScope = reinterpret_cast<void (*)(void *, const QString &)>(
+                sym("_ZN12LayerShellQt6Window8setScopeERK7QString"));
+        return ls.get && ls.setAnchors && ls.setMargins && ls.setLayer && ls.setKeyboardInteractivity
+                && ls.setActivateOnShow && ls.setScope;
     }();
     return ok ? &ls : nullptr;
 }
@@ -337,7 +352,7 @@ bool gnome_family()
     const QByteArray d = qgetenv("XDG_CURRENT_DESKTOP").toLower();
     return d.contains("gnome") || d.contains("unity") || d.contains("pantheon");
 }
-}
+} // namespace
 
 // How OST can place its banner window: 2 on X11 (it moves it), 1 on
 // Wayland with a layer shell, 0 where it can't (then the desktop's own
@@ -372,8 +387,8 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 2);                     // LayerTop
-    ls->setKeyboardInteractivity(s, 2);     // KeyboardInteractivityOnDemand
+    ls->setLayer(s, 2);                 // LayerTop
+    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-notifications"));
     return true;
@@ -431,11 +446,11 @@ extern "C" bool ost_toolbar_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);                     // LayerOverlay: over full-screen windows too
-    ls->setKeyboardInteractivity(s, 2);     // OnDemand: its menus' search takes keys when clicked
+    ls->setLayer(s, 3);                 // LayerOverlay: over full-screen windows too
+    ls->setKeyboardInteractivity(s, 2); // OnDemand: its menus' search takes keys when clicked
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-sharing-control-bar"));
-    ls->setAnchors(s, 1);                   // top, centred
+    ls->setAnchors(s, 1); // top, centred
     return true;
 }
 
@@ -465,7 +480,7 @@ QWindow *item_window(void *item)
     auto *it = static_cast<QQuickItem *>(item);
     return it ? it->window() : nullptr;
 }
-}
+} // namespace
 
 // Whether the desktop shows the item's window. On Wayland this is the only
 // sign of a minimize (see window_tool.rs): Qt stops treating the window as
@@ -498,7 +513,7 @@ extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
     if (!s)
         return false;
     ls->setLayer(s, layer == 3 ? 3 : 2);
-    ls->setKeyboardInteractivity(s, 2);     // KeyboardInteractivityOnDemand
+    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QString::fromUtf8(scope ? scope : "ost"));
     w->setProperty("_ost_layer", true);
@@ -542,8 +557,8 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);                     // LayerOverlay
-    ls->setKeyboardInteractivity(s, 2);     // KeyboardInteractivityOnDemand
+    ls->setLayer(s, 3);                 // LayerOverlay
+    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-annotation"));
     ls->setAnchors(s, 1 | 2 | 4 | 8);
@@ -584,9 +599,9 @@ class QmlDirInterceptor : public QQmlAbstractUrlInterceptor
 {
 public:
     explicit QmlDirInterceptor(const QString &dir)
-        : m_qml(QDir(dir).absolutePath()), m_root(QDir(m_qml + QStringLiteral("/..")).absolutePath())
-    {
-    }
+        : m_qml(QDir(dir).absolutePath())
+        , m_root(QDir(m_qml + QStringLiteral("/..")).absolutePath())
+    { }
     QUrl intercept(const QUrl &url, DataType type) override
     {
         static const QString module = QStringLiteral("/qt/qml/com/ost/desktop/");
@@ -603,7 +618,8 @@ public:
         // that the checkout doesn't have: the compiled-in one.
         if (type == UrlString && url.isLocalFile()) {
             const QString file = QDir::cleanPath(url.toLocalFile());
-            if (file.startsWith(m_root + QLatin1Char('/')) && !file.startsWith(m_qml + QLatin1Char('/')) && !QFile::exists(file)) {
+            if (file.startsWith(m_root + QLatin1Char('/')) && !file.startsWith(m_qml + QLatin1Char('/'))
+                && !QFile::exists(file)) {
                 QUrl q;
                 q.setScheme(QStringLiteral("qrc"));
                 q.setPath(module + file.mid(m_root.size() + 1));
@@ -714,7 +730,9 @@ namespace {
 class FluentIconProvider : public QQuickImageProvider
 {
 public:
-    FluentIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    FluentIconProvider()
+        : QQuickImageProvider(QQuickImageProvider::Image)
+    { }
 
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override
     {
@@ -794,4 +812,3 @@ extern "C" void ost_install_qt_message_handler() noexcept
 {
     qInstallMessageHandler(ostQtMessageHandler);
 }
-

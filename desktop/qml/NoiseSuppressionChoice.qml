@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 // Teams' noise suppression choice in a call (358966 module 327752 `be`:
 // the Mic ▾ flyout and the Audio settings pane): under the Noise

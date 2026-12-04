@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Teams' reaction summary (diverse-reaction-summary, measured): pills 26
 // tall and 2 apart, each up to three emoticons (20 px "small") and the count

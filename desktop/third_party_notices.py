@@ -137,8 +137,10 @@ def crate_sections(data):
     ]
     groups = []
     for lic in data["licenses"]:
-        users = sorted({(u["crate"]["name"], u["crate"]["version"], names(u["crate"].get("authors"))) for u in lic["used_by"]},
-                       key=lambda u: (u[0].lower(), u[1]))
+        users = sorted(
+            {(u["crate"]["name"], u["crate"]["version"], names(u["crate"].get("authors"))) for u in lic["used_by"]},
+            key=lambda u: (u[0].lower(), u[1]),
+        )
         groups.append((lic["id"], users[0][0].lower(), lic, users))
     for lic_id, _, lic, users in sorted(groups, key=lambda g: (g[0], g[1], g[2]["text"])):
         synthesized = not lic.get("source_path")
@@ -149,7 +151,11 @@ def crate_sections(data):
                 line += f" (by {authors})"
             out.append(line)
         if synthesized:
-            out += ["", "These crates ship no licence file; the standard text applies, with the authors above as the copyright holders."]
+            out += [
+                "",
+                "These crates ship no licence file; the standard text applies, "
+                "with the authors above as the copyright holders.",
+            ]
         out += [""] + fence(lic["text"])
     extras = []
     for c in crates:
@@ -258,8 +264,11 @@ def js_section():
     lic = (FLUID / "THIRD-PARTY-LICENSES.md").read_text()
     lock = json.loads((FLUID / "package-lock.json").read_text())
     listed = set(re.findall(r"^- (\S+) (\S+) \(", lic, re.M))
-    wanted = {(path.split("node_modules/")[-1], info["version"])
-              for path, info in lock["packages"].items() if path and not info.get("dev")}
+    wanted = {
+        (path.split("node_modules/")[-1], info["version"])
+        for path, info in lock["packages"].items()
+        if path and not info.get("dev")
+    }
     if listed != wanted:
         sys.exit(
             "desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES.md doesn't match its package-lock.json: "

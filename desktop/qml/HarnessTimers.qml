@@ -4026,7 +4026,7 @@ QtObject {
             // series' page, a new weekly repeat, Send ▸ Edit series ▸ Save.
             else if (arg("cal-repeat") && step === 2) console.warn("CALTEST repeat page", needCalendar().pageForTest(arg("cal-repeat").split("|")[0]))
             else if (arg("cal-repeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
-            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceChanged, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
+            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
             else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", needCalendar().formForTest.editSeriesOpen); cap("repeat-edit-series"); needCalendar().formForTest.confirmEditSeriesForTest() }
             else if (arg("cal-repeat") && step === 12) { console.warn("CALTEST repeat done", needCalendar().formOpen); Qt.quit() }
             // --cal-audience=<subject>|<address>|<name>|<1 all, 2 only added/removed>:
@@ -4048,7 +4048,7 @@ QtObject {
                 f.typeTitleForTest(p[1])
                 if (p[2]) f.setWeeklyDaysForTest(p[2].split(",").map(Number))
             }
-            else if (arg("cal-following") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceChanged, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
+            else if (arg("cal-following") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
             else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", needCalendar().formForTest.editSeriesOpen)
             else if (arg("cal-following") && step === 12) { console.warn("CALTEST following done", needCalendar().formOpen); Qt.quit() }
             // --cal-norepeat=<subject>: your series' page (All events in the
@@ -6392,7 +6392,7 @@ QtObject {
             else if (st >= 5 && st < 5 + pages.length * 2) {
                 const i = Math.floor((st - 5) / 2), pg = pages[i]
                 if ((st - 5) % 2 === 0) { titleBar.moreMenuForTest(false); if (pg === "benefits") premiumDialog.backTo = premiumDialog.st.mode === "ended" ? "ended" : "home"; premiumDialog.page = pg; if (!premiumDialog.opened) premiumDialog.open() }
-                else { if (pg === "benefits") premiumDialog.contentItem.parent && 0; shot(pg) }
+                else { if (pg === "benefits") void premiumDialog.contentItem.parent; shot(pg) }
             }
             else if (st > 5 + pages.length * 2) { premiumDialog.close(); Qt.quit() }
         }

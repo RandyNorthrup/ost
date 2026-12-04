@@ -16,8 +16,9 @@ import statistics
 import sys
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-MARK = re.compile(r"(qml: delegates made for the rows|qml: first frame after model \(delegates made\)).*?took_ms=([\d.]+).*?count=(\d+)")
-MARK2 = re.compile(r"took_ms=([\d.]+).*?count=(\d+).*?(qml: delegates made for the rows|qml: first frame after model \(delegates made\))")
+_WHAT = r"(qml: delegates made for the rows|qml: first frame after model \(delegates made\))"
+MARK = re.compile(_WHAT + r".*?took_ms=([\d.]+).*?count=(\d+)")
+MARK2 = re.compile(r"took_ms=([\d.]+).*?count=(\d+).*?" + _WHAT)
 
 
 def main():
@@ -47,8 +48,14 @@ def main():
     if made:
         total = sum(t for t, _ in made) / sum(n for _, n in made)
         print(f"row sets with delegates: {len(made)}; delegates {sum(n for _, n in made)}")
-        print(f"ms per delegate: {total:.2f} overall, median switch {statistics.median(per):.2f}, p90 {sorted(per)[int(0.9 * (len(per) - 1))]:.2f}")
-        print(f"rows made (ms): median {statistics.median([t for t, _ in made]):.0f}, delegates per set median {statistics.median([n for _, n in made]):.0f}")
+        print(
+            f"ms per delegate: {total:.2f} overall, median switch {statistics.median(per):.2f}, "
+            f"p90 {sorted(per)[int(0.9 * (len(per) - 1))]:.2f}"
+        )
+        print(
+            f"rows made (ms): median {statistics.median([t for t, _ in made]):.0f}, "
+            f"delegates per set median {statistics.median([n for _, n in made]):.0f}"
+        )
     if frame:
         print(f"first frame after the rows (ms): median {statistics.median(frame):.0f}")
     for p in perf:

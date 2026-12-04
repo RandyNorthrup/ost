@@ -67,7 +67,7 @@
                 .then(v => emit("serialized", { ok: v !== undefined && v !== null, content: v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v) }),
                       err => emit("serialized", { ok: false, content: "", message: String(err && err.message || err).slice(0, 200) }));
         } else if (d.dir === "commanding") {
-            let m = {};
+            let m;
             try { m = JSON.parse(d.json) } catch (x) { return }
             commanding.fromHost(m);
         }

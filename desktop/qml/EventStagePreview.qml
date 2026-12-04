@@ -109,7 +109,7 @@ Item {
                         loops: MediaPlayer.Infinite
                         videoOutput: vo
                         audioOutput: null
-                        onSourceChanged: if (source != "") play()
+                        onSourceChanged: if (source.toString() !== "") play()
                     }
                     VideoOutput { id: vo; anchors.fill: parent; anchors.margins: tile.border.width; fillMode: VideoOutput.PreserveAspectCrop }
                     Rectangle {
