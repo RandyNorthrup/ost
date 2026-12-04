@@ -28,8 +28,15 @@ pub struct Listed {
 /// How many downloads are kept.
 const KEEP: usize = 200;
 
+#[cfg(not(test))]
 fn history_path() -> Option<PathBuf> {
     crate::private_fs::state_dir().map(|d| d.join("downloads.json"))
+}
+
+/// (Tests keep their history in a file of their own, never the user's.)
+#[cfg(test)]
+fn history_path() -> Option<PathBuf> {
+    Some(test_history::path())
 }
 
 fn load_from(file: &Path) -> Vec<Download> {
@@ -101,6 +108,33 @@ pub fn clear() -> Result<()> {
     };
     save_to(&file, &[])
 }
+
+/// Tests' download history: a file of the thread's own when a test sets
+/// one, else one in the temp folder for the whole run.
+#[cfg(test)]
+pub(crate) mod test_history {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    thread_local! {
+        static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+
+    /// Keep this thread's download history in `file` (None: the shared one).
+    pub fn set(file: Option<PathBuf>) {
+        FILE.with(|f| *f.borrow_mut() = file);
+    }
+
+    pub fn path() -> PathBuf {
+        FILE.with(|f| f.borrow().clone()).unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("ost-test-downloads-{}.json", std::process::id()))
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "downloads_net_tests.rs"]
+mod net_tests;
 
 #[cfg(test)]
 mod tests {

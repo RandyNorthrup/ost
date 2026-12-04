@@ -423,3 +423,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "folders_net_tests.rs"]
+mod net_tests;
