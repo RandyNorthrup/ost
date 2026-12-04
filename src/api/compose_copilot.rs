@@ -528,3 +528,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "compose_copilot_net_tests.rs"]
+mod net_tests;
