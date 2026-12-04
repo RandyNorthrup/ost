@@ -32,9 +32,9 @@ the packages build it):
 | anstyle | 1.0.14 | MIT OR Apache-2.0 | https://github.com/rust-cli/anstyle.git |
 | anstyle-parse | 1.0.0 | MIT OR Apache-2.0 | https://github.com/rust-cli/anstyle.git |
 | anstyle-query | 1.1.5 | MIT OR Apache-2.0 | https://github.com/rust-cli/anstyle.git |
-| anyhow | 1.0.104 | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
 | anymap3 | 1.1.0 | BlueOak-1.0.0 OR MIT OR Apache-2.0 | https://github.com/reivilibre/anymap3 |
-| ashpd | 0.14.0 | MIT | https://github.com/bilelmoussaoui/ashpd |
+| ashpd | 0.14.3 | MIT | https://github.com/bilelmoussaoui/ashpd |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 | https://github.com/dtolnay/async-trait |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT | https://github.com/smol-rs/atomic-waker |
 | base64 | 0.23.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
@@ -46,15 +46,15 @@ the packages build it):
 | block-padding | 0.4.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/bytemuck |
 | byteorder | 1.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/byteorder |
-| bytes | 1.12.1 | MIT | https://github.com/tokio-rs/bytes |
+| bytes | 1.12.2 | MIT | https://github.com/tokio-rs/bytes |
 | castaway | 0.2.4 | MIT | https://github.com/sagebind/castaway |
 | cbc | 0.2.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-modes |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/stream-ciphers |
 | cipher | 0.5.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
-| clap | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
-| clap_builder | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
-| clap_derive | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| clap | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| clap_derive | 4.6.9 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | clap_lex | 1.1.1 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | cmov | 0.5.4 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
 | colorchoice | 1.0.5 | MIT OR Apache-2.0 | https://github.com/rust-cli/anstyle.git |
@@ -100,7 +100,7 @@ the packages build it):
 | erased-serde | 0.4.11 | MIT OR Apache-2.0 | https://github.com/dtolnay/erased-serde |
 | errno | 0.3.14 | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
 | filetime | 0.2.29 | MIT OR Apache-2.0 | https://github.com/alexcrichton/filetime |
-| flate2 | 1.1.10 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
 | float-ord | 0.3.2 | MIT  OR  Apache-2.0 | https://github.com/notriddle/rust-float-ord |
 | fnv | 1.0.7 | Apache-2.0  OR  MIT | https://github.com/servo/rust-fnv |
 | foldhash | 0.2.0 | Zlib | https://github.com/orlp/foldhash |
@@ -158,6 +158,7 @@ the packages build it):
 | inventory | 0.3.25 | MIT OR Apache-2.0 | https://github.com/dtolnay/inventory |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/is_terminal_polyfill |
+| itertools | 0.13.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
@@ -205,8 +206,8 @@ the packages build it):
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
 | num_threads | 0.1.8 | MIT OR Apache-2.0 | https://github.com/jhpratt/num_threads |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
-| openh264 | 0.9.9 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
-| openh264-sys2 | 0.9.9 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
+| openh264 | 0.9.10 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
+| openh264-sys2 | 0.9.10 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
 | openssl | 0.10.82 | Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
 | openssl-macros | 0.1.1 | MIT OR Apache-2.0 | https://crates.io/crates/openssl-macros |
 | openssl-probe | 0.2.2 | MIT OR Apache-2.0 | https://github.com/rustls/openssl-probe |
@@ -248,9 +249,9 @@ the packages build it):
 | rawpointer | 0.2.1 | MIT OR Apache-2.0 | https://github.com/bluss/rawpointer/ |
 | rayon | 1.12.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
-| regex | 1.13.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
-| regex-automata | 0.4.18 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
-| regex-syntax | 0.8.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| regex | 1.13.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
 | rustfft | 6.4.1 | MIT OR Apache-2.0 | https://github.com/ejmahler/RustFFT |
@@ -291,7 +292,7 @@ the packages build it):
 | strum | 0.28.0 | MIT | https://github.com/Peternator7/strum |
 | strum_macros | 0.28.0 | MIT | https://github.com/Peternator7/strum |
 | syn | 2.0.119 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
-| syn | 3.0.9 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
+| syn | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | sync_wrapper | 1.0.2 | Apache-2.0 | https://github.com/Actyx/sync_wrapper |
 | synstructure | 0.14.0 | MIT | https://github.com/mystor/synstructure |
 | tar | 0.4.46 | MIT OR Apache-2.0 | https://github.com/composefs/tar-rs |
@@ -321,15 +322,15 @@ the packages build it):
 | tracing-core | 0.1.36 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-log | 0.2.0 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-subscriber | 0.3.23 | MIT | https://github.com/tokio-rs/tracing |
-| tract-core | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-data | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-extra | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-hir | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-linalg | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-nnef | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-onnx | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-onnx-opl | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-transformers | 0.23.10 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-core | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-data | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-extra | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-hir | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-linalg | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-nnef | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-onnx | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-onnx-opl | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-transformers | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | transpose | 0.2.3 | MIT OR Apache-2.0 | https://github.com/ejmahler/transpose |
 | try-lock | 0.2.5 | MIT | https://github.com/seanmonstar/try-lock |
 | tungstenite | 0.30.0 | MIT OR Apache-2.0 | https://github.com/snapview/tungstenite-rs |
@@ -343,7 +344,7 @@ the packages build it):
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/utf8_iter |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT | https://github.com/alacritty/vte |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/utf_types |
-| uuid | 1.29.0 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
+| uuid | 1.29.3 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
 | v4l | 0.14.0 | MIT | https://github.com/raymanfx/libv4l-rs |
 | v4l2-sys-mit | 0.3.0 | MIT | https://crates.io/crates/v4l2-sys-mit |
 | walkdir | 2.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/walkdir |
@@ -355,11 +356,11 @@ the packages build it):
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.2.1 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.5.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
-| zbus_macros | 6.2.1 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_macros | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus_utils | 6.1.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zcheapstr | 1.2.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
+| zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerofrom | 0.1.8 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -1093,7 +1094,7 @@ limitations under the License.
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264 0.9.9 (by Ralf Biedert)
+- openh264 0.9.10 (by Ralf Biedert)
 
 These crates ship no licence file; the standard text applies, with the authors above as the copyright holders.
 
@@ -1111,7 +1112,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1185,7 +1186,7 @@ class CReadConfig {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1253,7 +1254,7 @@ int32_t WelsMarkAsRef (PWelsDecoderContext pCtx, PPicture pLastDec = NULL);
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1350,7 +1351,7 @@ class CWelsAutoLock {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1430,7 +1431,7 @@ class IWelsTask {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1524,7 +1525,7 @@ WELS_THREAD_ERROR_CODE CWelsTaskThread::SetTask (WelsCommon::IWelsTask* pTask) {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1580,7 +1581,7 @@ CWelsBaseTask::~CWelsBaseTask() {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1662,7 +1663,7 @@ class CWelsBaseTask : public WelsCommon::IWelsTask {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1725,7 +1726,7 @@ class CWelsBaseTask : public WelsCommon::IWelsTask {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1815,7 +1816,7 @@ mov pc, lr
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1884,7 +1885,7 @@ WELS_ASM_FUNC_END
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -1955,7 +1956,7 @@ class welsCodecTrace {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -2014,7 +2015,7 @@ WELSVP_NAMESPACE_END
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -2100,7 +2101,7 @@ ret
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -2150,7 +2151,7 @@ BOOL WINAPI DllEntryPoint (HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserve
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 /*!
@@ -2213,7 +2214,7 @@ typedef struct TagPrefixNalUnit {
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 ;*!
@@ -2292,7 +2293,7 @@ WELS_EXTERN WelsBlockZero8x8_sse2
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 ;*!
@@ -2335,7 +2336,7 @@ EXPORTS
 
 #### BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-- openh264-sys2 0.9.9 (by Ralf Biedert)
+- openh264-sys2 0.9.10 (by Ralf Biedert)
 
 ````text
 Copyright (c) 2013, Cisco Systems
@@ -3457,9 +3458,9 @@ SOFTWARE.
 - anstyle 1.0.14
 - anstyle-parse 1.0.0
 - anstyle-query 1.1.5
-- clap 4.6.7
-- clap_builder 4.6.7
-- clap_derive 4.6.7
+- clap 4.6.10
+- clap_builder 4.6.10
+- clap_derive 4.6.9
 - clap_lex 1.1.1
 - colorchoice 1.0.5
 - is_terminal_polyfill 1.70.2
@@ -3493,7 +3494,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- anyhow 1.0.104 (by David Tolnay)
+- anyhow 1.0.105 (by David Tolnay)
 - async-trait 0.1.92 (by David Tolnay)
 - atomic-waker 1.1.2 (by Stjepan Glavina, Contributors to futures-rs)
 - displaydoc 0.2.7 (by Jane Lusby)
@@ -3521,16 +3522,16 @@ SOFTWARE.
 - serde_json 1.0.154
 - serde_repr 0.1.21 (by David Tolnay)
 - syn 2.0.119 (by David Tolnay)
-- syn 3.0.9 (by David Tolnay)
+- syn 3.0.10 (by David Tolnay)
 - thiserror 2.0.21 (by David Tolnay)
 - thiserror-impl 2.0.21 (by David Tolnay)
-- tract-core 0.23.10 (by Mathieu Poumeyrol)
-- tract-data 0.23.10 (by Mathieu Poumeyrol)
-- tract-hir 0.23.10 (by Mathieu Poumeyrol)
-- tract-linalg 0.23.10 (by Mathieu Poumeyrol)
-- tract-nnef 0.23.10 (by Mathieu Poumeyrol)
-- tract-onnx 0.23.10 (by Mathieu Poumeyrol)
-- tract-onnx-opl 0.23.10 (by Mathieu Poumeyrol)
+- tract-core 0.23.11 (by Mathieu Poumeyrol)
+- tract-data 0.23.11 (by Mathieu Poumeyrol)
+- tract-hir 0.23.11 (by Mathieu Poumeyrol)
+- tract-linalg 0.23.11 (by Mathieu Poumeyrol)
+- tract-nnef 0.23.11 (by Mathieu Poumeyrol)
+- tract-onnx 0.23.11 (by Mathieu Poumeyrol)
+- tract-onnx-opl 0.23.11 (by Mathieu Poumeyrol)
 - typeid 1.0.3 (by David Tolnay)
 - unicode-ident 1.0.27 (by David Tolnay)
 - zmij 1.0.23 (by David Tolnay)
@@ -3568,8 +3569,8 @@ DEALINGS IN THE SOFTWARE.
 - dasp_sample 0.11.0 (by mitchmindtree)
 - libm 0.2.16 (by Alex Crichton, Amanieu d'Antras, Jorge Aparicio, Trevor Gross)
 - nom-language 0.1.0 (by contact@geoffroycouprie.com)
-- tract-extra 0.23.10 (by Mathieu Poumeyrol)
-- tract-transformers 0.23.10 (by Mathieu Poumeyrol, Louis Chouraki)
+- tract-extra 0.23.11 (by Mathieu Poumeyrol)
+- tract-transformers 0.23.11 (by Mathieu Poumeyrol, Louis Chouraki)
 - v4l2-sys-mit 0.3.0 (by Christopher N. Hesse)
 
 These crates ship no licence file; the standard text applies, with the authors above as the copyright holders.
@@ -3597,7 +3598,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- ashpd 0.14.0 (by Bilal Elmoussaoui)
+- ashpd 0.14.3 (by Bilal Elmoussaoui)
 
 ````text
 MIT License
@@ -3748,9 +3749,9 @@ DEALINGS IN THE SOFTWARE.
 - num-iter 0.1.46 (by The Rust Project Developers)
 - num-rational 0.4.2 (by The Rust Project Developers)
 - num-traits 0.2.19 (by The Rust Project Developers)
-- regex 1.13.1 (by The Rust Project Developers, Andrew Gallant)
-- regex-automata 0.4.18 (by The Rust Project Developers, Andrew Gallant)
-- regex-syntax 0.8.11 (by The Rust Project Developers, Andrew Gallant)
+- regex 1.13.2 (by The Rust Project Developers, Andrew Gallant)
+- regex-automata 0.4.19 (by The Rust Project Developers, Andrew Gallant)
+- regex-syntax 0.8.12 (by The Rust Project Developers, Andrew Gallant)
 
 ````text
 Copyright (c) 2014 The Rust Project Developers
@@ -3831,7 +3832,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #### MIT License (MIT)
 
-- bytes 1.12.1 (by Carl Lerche, Sean McArthur)
+- bytes 1.12.2 (by Carl Lerche, Sean McArthur)
 
 ````text
 Copyright (c) 2018 Carl Lerche
@@ -4713,6 +4714,7 @@ DEALINGS IN THE SOFTWARE.
 #### MIT License (MIT)
 
 - either 1.19.0
+- itertools 0.13.0 (by bluss)
 - itertools 0.14.0 (by bluss)
 - itertools 0.15.0 (by bluss)
 - maplit 1.0.2 (by bluss)
@@ -4847,7 +4849,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- flate2 1.1.10 (by Alex Crichton, Josh Triplett)
+- flate2 1.1.11 (by Alex Crichton, Josh Triplett)
 
 ````text
 Copyright (c) 2014-2026 Alex Crichton
@@ -7967,7 +7969,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- uuid 1.29.0 (by Ashley Mannix, Dylan DPC, Hunar Roop Kahlon)
+- uuid 1.29.3
 
 ````text
 Copyright (c) 2014 The Rust Project Developers
@@ -8127,8 +8129,8 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.2.1 (by Zeeshan Ali Khan)
-- zbus_macros 6.2.1 (by Marc-André Lureau, Zeeshan Ali Khan)
+- zbus 6.5.0 (by Zeeshan Ali Khan)
+- zbus_macros 6.6.0 (by Marc-André Lureau, Zeeshan Ali Khan)
 - zbus_utils 6.1.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
@@ -8161,7 +8163,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zcheapstr 1.2.0 (by Zeeshan Ali Khan)
+- zcheapstr 1.4.0 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -8880,7 +8882,7 @@ freely, subject to the following restrictions:
 Code or data a crate carries under its own licence (vendored C
 libraries, Unicode tables) and Apache-2.0 NOTICE files.
 
-#### openh264-sys2 0.9.9: upstream/LICENSE
+#### openh264-sys2 0.9.10: upstream/LICENSE
 
 ````text
 Copyright (c) 2013, Cisco Systems
@@ -8957,7 +8959,7 @@ Broadcom Corporation:
 https://datatracker.ietf.org/ipr/1526/
 ````
 
-#### regex-syntax 0.8.11: src/unicode_tables/LICENSE-UNICODE
+#### regex-syntax 0.8.12: src/unicode_tables/LICENSE-UNICODE
 
 ````text
 UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
