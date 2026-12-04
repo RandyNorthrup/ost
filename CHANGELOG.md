@@ -45,6 +45,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
     or later). Microsoft's endpoints still pick P-384 or P-521.
   - The startup log records the key exchange offered.
   - `teams-cli tls-check` shows what each Microsoft service negotiates.
+  - Calls with Teams now use AEAD_AES_256_GCM SRTP (RFC 7714) with ECDSA
+    P-384 DTLS certificates and P-384 ECDHE. Teams desktop and Teams'
+    media servers accept all three. AES-128-CM remains the fallback.
   - Calls log their DTLS-SRTP parameters.
 - Meetings: a participant could hide from OST's People pane and stage by
   marking their own endpoint hidden. Only bots can be hidden now, as in
