@@ -1016,9 +1016,16 @@ Window {
         // sign-in once credentials are found.)
         Component.onCompleted: Qt.callLater(() => { if (shown) active = true })
         /// The view, made now if it isn't yet (a background preload under
-        /// way is finished at once).
+        /// way is dropped and the view made at once).
         function get() {
             if (!item) {
+                // (Not by switching the preload to synchronous: Qt then
+                // forces the incubation to finish, which made MeetingForm's
+                // objects without their parents' default property ("Cannot
+                // find member data") and then crashed in
+                // QQmlConnections::connectSignalsToMethods, TASK-0518.)
+                if (active)
+                    active = false
                 asynchronous = false
                 active = true
             }

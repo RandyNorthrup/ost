@@ -295,6 +295,37 @@ How it compares with Teams:
 - **Like with like, committed private memory:** OST holds 446 MB, under half of Teams' 990 MB. OST's whole resident set (892 MB, its shared libraries included) is also below what Teams holds privately.
 - **On the scoreboard's metric (PSS against Teams' private working set) OST still loses:** 628 MB against 110–160 MB here, 232 MB in the evening rerun. The remaining resident memory is the QML objects and heap OST uses, its binary and libraries' code, and Qt WebEngine's zygotes (started by the silent renewal at every start). Matching a trimmed working set would take paging OST's own memory out, which saves nothing. TASK-0492's first criterion stays open until the metric compares committed private memory.
 
+### Rerun after TASK-0492 (part 3) and TASK-0518: no web engine at idle, pictures, the heap (2026-12-04, night)
+
+**Builds and runs:**
+- **Before** is main `cb9a3db5` (#213 merged); **after** is the TASK-0492/0518 branch. Both are release + `test-harness` builds.
+- **Idle memory, measured as #213 did:** the two builds idled side by side for 10 minutes, 3 times (900x900 windows, visible; ost-test1 in the default profile and `spatest`, swapped each round), then `tools/perf/mem_breakdown.py`. Before each round the branch ran once on its profile if that profile's config lacked the refresh token's end (main's saves drop the new field), as any start after a sign-in records it. linuxlt, load 3.8–7.7 (1-minute averages at the rounds' starts and ends: other agents' builds).
+- **Teams desktop:** testpc1, ost-test1, signed in since 12:40 the day before, sampled 6 times between 05:02 and 06:40 UTC with `teams_desktop.ps1 -Action sample`. Two samples saw 31–32% CPU in Teams (another session was using it).
+
+**Idle memory, medians of the 3 rounds (MB; the process tree):**
+
+| | OST before | OST after | Teams desktop |
+|---|---|---|---|
+| Processes | ost-desktop, 2 zygotes | ost-desktop | ms-teams x2, WebView2 x8 |
+| Resident, shared pages included (RSS; Teams: working set) | 909 | 677 | 153–568 (median 273) |
+| PSS (Teams: n/a) | 613 | 522 | – |
+| Private resident (USS; Teams: private working set) | 559 | 494 | 62–359 (median 136) |
+| Private, committed (anonymous + swap; Teams: private bytes) | 454 | 396 | 1132–1154 (median 1143) |
+
+Each round on its own (before → after, RSS / PSS / private / committed): 900 / 602 / 548 / 445 → 677 / 522 / 494 / 388; 1082 / 786 / 733 / 630 → 668 / 514 / 486 / 396 (main's `spatest` round, a larger heap); 909 / 613 / 559 / 454 → 683 / 529 / 502 / 396.
+
+Where it went (ost-desktop's mappings, before → after): `[heap]` 221–227 → 217–221 MB, other anonymous mappings 131–137 → 101–106 MB (pictures and the web engine), libQt6WebEngineCore 24 → 6.5 MB; the binary (108–111 MB) and the QML JS heap (33–43 MB) as before.
+
+What changed:
+- **No Qt WebEngine at idle (its two zygotes: 26 MB PSS, 125 MB RSS, 20 MB committed; and 18 MB of libQt6WebEngineCore's pages in ost-desktop).** Every start ran the silent renewal of the browser sign-in in a web view, which started Qt WebEngine and its zygote processes for the session. A single-page app's refresh token lasts 24 hours and redeeming it doesn't extend it, so Teams on the web renews over HTTPS with it and only falls back to its hidden frame when it has ended or Azure AD wants an interaction. OST does the same now: it keeps when the token ends (Azure AD's `refresh_token_expires_in`), renews over HTTPS until an hour before then, and only then, or when a refresh is refused, signs in again silently in the web view; the sign-in page shows only when that needs the user. Making the shared web profile's `WebEngineProfilePrototype` alone started the zygotes too, so it's made by the first view that takes it. Chromium's zygotes stay for the rest of the session once a web page has been opened (they can't be stopped while the web engine may make another page).
+- **Pictures nobody sees (20 MB decoded).** A run with every Image logging its decodes found 47 pictures of 200x200 px or more, all in hidden items: empty-state illustrations of views made at start or by the preload, dialogs' artwork, and the share tray's 13 background thumbnails, of which it shows one. Those Images now load their source only while shown.
+- **The heap isn't fragmented.** glibc's own counters (`malloc_stats` through gdb) after the 10 minutes: the main arena holds 229–239 MB with 0.1–3 MB free in both builds; all arenas 13–15 MB free of 340–380 MB (4%). #213's "half the heap is free space" came from heaptrack's count of a run stopped with SIGTERM: OST closes its window and frees its QML first, so "leaked" was what survived that teardown. A run killed with SIGKILL counts 319 MB live at 60 s (peak 322 MB). What the heap holds is QML objects, bindings and their captures, the compiled QML type data, and decoded pictures. `ost_mem` debug lines now log the heap in use, its free space and the mapped blocks at each trim.
+
+How it compares with Teams:
+- **Committed private memory:** OST 396 MB against Teams' 1143 MB, about a third.
+- **OST's whole resident set (677 MB) is below Teams' private bytes alone.**
+- **On the scoreboard's metric (PSS against Teams' private working set) OST still loses:** 522 MB against a working set Windows trims to 62–359 MB. TASK-0492's first criterion stays open until the metric compares committed private memory.
+
 ## Where OST wins
 
 - **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
@@ -321,7 +352,7 @@ Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on �
 
 ### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492)
 
-**Now 628 MB PSS at idle (446 MB committed private memory, against Teams desktop's 990 MB of private bytes) and 1081 MB after 20 chats.** See the reruns above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
+**Now 522 MB PSS at idle (396 MB committed private memory, against Teams desktop's 1143 MB of private bytes) and 1081 MB after 20 chats.** See the reruns above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
 
 - Ten minutes idle, the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB of it anonymous memory (`/proc/<pid>/smaps_rollup`).
 - The 19 QtWebEngine children add 9–14 MB each.

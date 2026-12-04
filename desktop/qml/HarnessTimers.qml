@@ -18436,10 +18436,15 @@ QtObject {
     // them again, switching chats while they're made in the background (as
     // a harness or the user does then). Ends with PRELOAD done and quits.
     // With --preload-quit=<ms>, the last round quits that long after its
-    // preload started, while the views are still being made.
+    // preload started, while the views are still being made; with
+    // --preload-get=<ms>, every round asks for the three views that long
+    // after its preload started (as a click on a meeting link, Alt+N or a
+    // call does: LazyView.get()).
     Timer {
         readonly property int rounds: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-loop=")) || "--preload-loop=0").slice(15))
         readonly property int quitAfter: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-quit=")) || "--preload-quit=-1").slice(15))
+        readonly property int getAfter: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-get=")) || "--preload-get=-1").slice(14))
+        property bool gotten: false
         readonly property var holders: [callWindowHolder, preJoinHolder, calendarHolder]
         running: rounds > 0 && backend.signedIn && chatList.chats.length > 1
         interval: 100; repeat: true
@@ -18453,6 +18458,13 @@ QtObject {
                 Qt.quit()
                 return
             }
+            if (!made && getAfter >= 0 && !gotten && round > 0 && ticks * interval >= getAfter) {
+                gotten = true
+                const was = holders.map(h => h.status).join(",")
+                for (const h of holders) h.get()
+                console.warn("PRELOAD got while making", was, "->", holders.map(h => h.status).join(","))
+                return
+            }
             if (!made) {
                 // Switch chats now and then while the views incubate.
                 if (ticks % 5 === 0) { const c = chatList.chats[ticks % Math.min(chatList.chats.length, 6)]; backend.selectChat(c.id, c.name) }
@@ -18463,6 +18475,7 @@ QtObject {
             if (++round >= rounds) { console.warn("PRELOAD done", round); Qt.quit(); return }
             for (const h of holders) h.active = false
             gc()
+            gotten = false
             for (const h of holders) h.preload()
         }
     }
