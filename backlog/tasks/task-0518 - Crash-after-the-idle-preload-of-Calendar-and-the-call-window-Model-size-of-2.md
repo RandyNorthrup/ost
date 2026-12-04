@@ -3,11 +3,11 @@ id: TASK-0518
 title: >-
   Crash after the idle preload of Calendar and the call window ("Model size of
   -2")
-status: In Progress
+status: Done
 assignee:
   - '@preload-agent'
 created_date: '2026-12-04T03:09:00Z'
-updated_date: '2026-12-04T17:03:00Z'
+updated_date: '2026-12-04T17:11:00Z'
 labels:
   - crash
   - perf
@@ -23,10 +23,10 @@ During a find-harness run on linuxlt (TASK-0515's checks), OST crashed right aft
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The crash is reproduced (preload loop and harness runs) and its root cause found with a backtrace
-- [ ] #2 The cause is fixed: the preload loop runs 50 rounds without a crash
-- [ ] #3 A regression test covers it (--preload-loop harness, and a Rust test where a model is at fault)
-- [ ] #4 The calendar, find, open-chat and keyed-update harness checks print the same lines as before
+- [x] #1 The crash is reproduced (preload loop and harness runs) and its root cause found with a backtrace
+- [x] #2 The cause is fixed: the preload loop runs 50 rounds without a crash
+- [x] #3 A regression test covers it (--preload-loop harness, and a Rust test where a model is at fault)
+- [x] #4 The calendar, find, open-chat and keyed-update harness checks print the same lines as before
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -57,3 +57,35 @@ During a find-harness run on linuxlt (TASK-0515's checks), OST crashed right aft
 - Final fix: the preload makes each view in one go (asynchronous = false), one at a time: the call window 3 s after the chat list, the pre-join and Calendar 400 ms apart, each only once the pointer has rested over the window for 1.5 s (a HoverHandler on the window's content), so the pause doesn't land on a click or a scroll. get() is as before. Measured (release, linuxlt, --preload-log, 3 starts): call window 306-755 ms, pre-join 48-142 ms, Calendar 265-738 ms (the high ones at load 6-9). TASK-0505's qmlprofiler had CallWindow 112 ms and CalendarView 209 ms of QML creation.
 - The --preload-get/--preload-force/--preload-quit harness options went with the asynchronous preload; --preload-loop remains (each round logs how long each view took).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+I found and fixed both crashes behind "OST crashed after the background Calendar/CallWindow preload". The "Model size of -2" line was a red herring.
+
+**1. The asynchronous preload itself (the reported crash: MeetingForm errors, "Model size of -2", SIGSEGV).**
+- `--calendar-test` asks for Calendar about 1 s into the preload. On main `cb9a3db5` that crashed in 2 of 10 runs.
+- Each crash logged 300–400 "QML FluentIcon/MenuPopup/FluentSurface: Cannot find member data" lines from MeetingForm's inline components. It then died in `QQmlConnections::connectSignalsToMethods` ← `QQmlObjectCreator::finalize` ← an incubation slice.
+- Dropping the incubation in `get()` instead of forcing it to finish still crashed once in 9 launches, so the asynchronous incubation of these big trees is the problem.
+- Now each view is made in one go, one at a time: the call window 3 s after the chat list, then the pre-join and Calendar 400 ms apart.
+- Each waits until the pointer has rested over the window for 1.5 s, so its pause doesn't land on a click or a scroll.
+- The pauses (release, linuxlt, 3 starts): call window 306–755 ms, pre-join 48–142 ms, Calendar 265–738 ms. The high ones were at load 6–9.
+
+**2. Conversation's keyed message rows crashed V4** (`QV4::Object::insertMember` ← `StoreElement`, Conversation.qml `syncRows`).
+- In a release build of main, `--preload-loop=50` crashed at rounds 17 and 30.
+- `readonly property var rowStore: ({})` is compiled by qmlcachegen to a QVariantMap, which Qt 6.10 hands to JavaScript as a `VariantAssociationObject`.
+- As a plain object it still crashed: every chat switch deleted all its keys and added a few hundred.
+- Now Conversation's rows and the chat list's keyed rows are `Map`s. Every other `property var X: ({})` written in place starts as `Object.create(null)`. CallWindow.qml's two are left to the call work in flight there.
+
+"Model size of -2" is CloudPicker's scrubber `Repeater` (`Math.ceil(scrub.height / 68)`) while the picker is made. Qt 6.10 treats a negative count as count 0, so it was harmless; it's clamped at 0 now.
+
+**Tests and tools:**
+- `desktop/tests/qml_maps.test.mjs` (Node, in CI) fails on a map written in place that starts as `({})`. Red drill: on main it lists 24.
+- `--preload-loop=<n>` rebuilds the preloaded views n times while switching chats, and logs how long each took. `--preload-log` logs the start's preload.
+- Harness builds write the native and QML stacks to the log on a crash.
+
+**Checks:**
+- After the fixes (release, linuxlt), `--preload-loop=50` passed and `--calendar-test` passed 8 of 8 (main: 2 of 10 crashed).
+- `--find-test`, `--calendar-test` and `--open-perf` with `--open-perf-keyed --open-perf-own` print the same lines as main.
+- A Rust model test wasn't needed: no item model was at fault (OST has no QAbstractItemModel), and the faulty maps are covered by the Node test.
+<!-- SECTION:FINAL_SUMMARY:END -->

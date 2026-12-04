@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-04T04:49:00Z'
+updated_date: '2026-12-04T17:12:00Z'
 labels:
   - perf
 dependencies: []
@@ -69,6 +69,17 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 - Decoded pictures nobody sees: a run with every Image logging decodes of 200x200 px or more found 47 pictures, 20 MB, all in hidden items (empty-state illustrations of views made at start or by the preload, dialogs' artwork, the share tray's 13 background thumbnails of which it shows one). Those Images now load their source only while visible (Item.visible is the effective visibility); Qt's pixmap cache drops an unreferenced picture after 30 s.
 - Rust-side temporary allocations (i18n catalogue rows, regex, bigint) are small; the large short-lived buffers (>= 256 KB) are mapped on their own since #213, so they don't stay in the heap.
 - Silent renewal: QtWebEngine started at every launch only because start() always ran the web view renewal; a SPA refresh token's remaining life (refresh_token_expires_in) is now kept and the web view only renews within an hour of its end (or once a refresh is refused), otherwise the HTTPS refresh-token grant does, as MSAL.js does.
+
+## Result, part 3 (2026-12-04 night; docs/perf/benchmarks.md, "Rerun after TASK-0492 (part 3) and TASK-0518")
+- Measured as #213 did: 3 side-by-side 10-minute idles, main cb9a3db5 against the branch (release + test-harness, 900x900, ost-test1 default/spatest swapped), mem_breakdown.py, linuxlt load 3.8-7.7.
+- Medians of the process tree (MB), main -> branch: RSS 909 -> 677, PSS 613 -> 522, private resident 559 -> 494, committed private 454 -> 396.
+- Teams desktop on testpc1, the same night (6 samples, 05:02-06:40 UTC): working set median 273 (153-568), private working set median 136 (62-359), private bytes median 1143 (1132-1154).
+- Live checks of the renewal:
+  - A restart stays signed in with no web view and no QtWebEngineProcess.
+  - A refresh token within an hour of its end renews in the web view, and its new end is about 24 h later.
+  - A refused refresh token (own OST Test 3 profile, refresh token replaced, access tokens expired) logs "the refresh token was refused: renewing the sign-in silently", then "browser sign-in renewed", and the chat list shows.
+- Not done: Chromium's zygotes stay for the rest of a session once a web page has been opened. Qt WebEngine can't shut its context down while it may make another page.
+- AC #1 is still open: 522 MB PSS against Teams' trimmed private working set of 62-359 MB. On committed private memory, OST holds 396 MB against Teams' 1143 MB.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -89,4 +100,10 @@ Changes:
 - Teams' private bytes are now logged in its idle sample.
 
 Measured on linuxlt, release builds, 5 runs each: idle 889 → 667 MB and 1.24% → 0.13%; 20 chats 1206 → 1081 MB.
+
+Part 3 (TASK-0518's PR) brought the idle tree from 613 to 522 MB PSS, 909 to 677 MB RSS and 454 to 396 MB committed. Teams desktop that night held 1143 MB of private bytes, with a median private working set of 136 MB.
+- No Qt WebEngine at idle. A browser sign-in renews over HTTPS with its refresh token until an hour before the token's 24 hours end (`refresh_token_expires_in`). The web view signs in silently only then, or when a refresh is refused. The shared web profile is made by the first view that needs it.
+- 20 MB of pictures in hidden items are decoded only while shown.
+- The heap isn't fragmented: glibc shows 0.1-3 MB free in the main arena. #213's figure came from heaptrack counting after a SIGTERM teardown. Trim debug lines now log the heap in use, its free space and the mapped blocks.
+- AC #1 stays open: PSS is still compared against Teams' trimmed working set.
 <!-- SECTION:FINAL_SUMMARY:END -->
