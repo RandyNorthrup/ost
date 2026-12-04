@@ -1,9 +1,11 @@
 ---
 id: TASK-0533
 title: 'Coverage: apps, store, tabs and agents API tests'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T05:55:00Z'
+updated_date: '2026-12-04T05:59:00Z'
 labels:
   - testing
 dependencies:
@@ -22,3 +24,13 @@ Part of TASK-0529 (statement coverage at least 80% for the OpenSSF silver badge)
 - [ ] #1 The area's request code is tested against recorded-style answers: URLs, headers and bodies sent, parsing of the answers, paging, throttling and error answers
 - [ ] #2 The area's files reach at least 80% line coverage, or the notes say which lines can't be reached in tests and why
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add a MockServer helper for minted tokens (middle tier, SharePoint) to the harness.
+2. Per source file, add a net_tests module (two-line hook) driving the request code through the local HTTPS server: URLs, headers, bodies, parsing, paging, errors.
+3. Start with the largest files (store_content, tab_add, app_details, tabs, knowledge_agent, app_host), then the rest.
+4. Measure with covcheck; propose exclusions only for code that cannot run in CI.
+5. PR stacked on the harness PR; CI and Codex clean.
+<!-- SECTION:PLAN:END -->
