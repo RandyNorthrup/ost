@@ -180,3 +180,25 @@
 2026-12-04T06:11:38.734243Z  INFO ost_desktop::backend: describing our media to Teams' mixer
 2026-12-04T06:11:38.734618Z  INFO teams_cli::calling::incoming: describing our media to the meeting camera=true sharing=false request_id=1
 2026-12-04T06:11:39.472016Z  INFO teams_cli::calling::incoming: Media descriptions: HTTP 200 OK
+
+# Run E, OST to OST on linuxlt, after a hold: OST Test 3 (answered the call) holds and resumes, then shares its
+# screen; OST Test 1 (viewer) asks the mixer for it and shows it, with Take control (screenshot g2, scratch).
+## OST Test 3 (sharer) log
+qml: RC run 1 accept 
+qml: RC run 2 hold 
+2026-12-04T07:14:30.207450Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T07:14:30.208188Z  INFO teams_cli::calling::incoming: call moved to a media processor: our media is described from now on
+2026-12-04T07:14:30.619626Z  INFO teams_cli::calling::incoming: Media descriptions: HTTP 200 OK
+qml: RC run 3 hold 
+qml: RC run 4 share screen
+2026-12-04T07:15:02.613623Z  INFO teams_cli::calling::incoming: Media descriptions: HTTP 200 OK
+2026-12-04T07:15:02.631413Z  INFO ost_desktop::backend::presenting: sharing: give control enabled=true
+qml: RC run 5 stopshare 
+2026-12-04T07:15:26.672369Z  INFO teams_cli::calling::incoming: Media descriptions: HTTP 200 OK
+qml: RC run 6 hangup 
+## OST Test 1 (viewer) log
+2026-12-04T07:14:27.673699Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-04T07:14:29.695729Z  INFO teams_cli::calling::webrtc_audio: Opening the media control plane stream_id=213 slots=9 share=Some(Slot { mid: "11", stream_msid: 212, ssrcs: (22203, 22302), pt: 107 
+2026-12-04T07:15:02.772161Z  INFO teams_cli::calling::meeting_media: MCP source request source=425 stream=212 max_fs=8160 seq=1
+2026-12-04T07:15:03.045840Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=22203 pt=107 to="share"
+2026-12-04T07:15:26.830621Z  INFO teams_cli::calling::meeting_media: MCP source request source=-1 stream=212 max_fs=8160 seq=2
