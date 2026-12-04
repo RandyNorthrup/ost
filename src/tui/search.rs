@@ -531,3 +531,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "search_ui_tests.rs"]
+mod ui_tests;

@@ -331,3 +331,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "help_ui_tests.rs"]
+mod ui_tests;

@@ -350,3 +350,7 @@ mod tests {
         assert!(row.contains("\u{27A4}") && !row.contains("Ctrl"), "{row}");
     }
 }
+
+#[cfg(test)]
+#[path = "compose_ui_tests.rs"]
+mod ui_tests;

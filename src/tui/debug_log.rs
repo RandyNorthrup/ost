@@ -223,3 +223,7 @@ mod tests {
         assert_eq!(state.scroll_offset, 4);
     }
 }
+
+#[cfg(test)]
+#[path = "debug_log_ui_tests.rs"]
+mod ui_tests;
