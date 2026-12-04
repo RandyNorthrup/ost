@@ -1,11 +1,9 @@
 ---
 id: TASK-0502
 title: 'Call waiting: a second call rings while in a call or meeting, as Teams'
-status: In Progress
-assignee:
-  - '@claude'
+status: To Do
+assignee: []
 created_date: '2026-12-03T12:59:00Z'
-updated_date: '2026-12-03T23:25:00Z'
 labels:
   - calling
 dependencies: []
@@ -20,31 +18,7 @@ Found in TASK-0481 (2026-12-03). Teams desktop (ost-test1 on testpc1, in a 1:1 c
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 A second incoming call while in a call or meeting rings with Teams' incoming-call toast, over the current call
+- [ ] #1 A second incoming call while in a call or meeting rings with Teams' incoming-call toast, over the current call
 - [ ] #2 Accept holds the current call (or leaves a meeting as Teams asks) and answers the second; Decline ends only the second
-- [x] #3 If it rings out, the current call is untouched and the missed call shows in Activity
+- [ ] #3 If it rings out, the current call is untouched and the missed call shows in Activity
 <!-- AC:END -->
-
-## Implementation Plan
-
-<!-- SECTION:PLAN:BEGIN -->
-1. Measure Teams desktop call waiting (1:1 call and meeting): toast, Accept, Decline, ring out.
-2. OST: ring a second call as a waiting call toast over the call; Accept holds the call/meeting and answers; Decline declines only it; ring-out clears the toast.
-3. Restore the held call (on hold) when the second call ends.
-4. Check side by side with Teams desktop.
-<!-- SECTION:PLAN:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-- 2026-12-03 measured Teams desktop on testpc2 (OST Test 2): in a 1:1 call with OST Test 3, a call from OST Test 1 rings with the usual toast (its own window 372x252 at the primary screen's bottom right: Accept with video / Accept with audio / Decline call). Accept: the first call goes On Hold (Resume button; the other side shows On hold) and the second opens in its own window; when the second ends the first stays on hold. Decline: the first call untouched, Hold still offered (not held); the caller reached voicemail. In a Meet now meeting: Accept puts the meeting On hold (Resume) and opens the call. Screenshots: waiting-toast.png, waiting-after.png, meeting-after-second.png (scratch).
-
-- Built: desktop/src/call_waiting.rs (+ hooks in backend.rs: the busy incoming call rings as the waiting call, its end and the held call's end, the restore on the second call's end or Leave), NotificationBanners' call card as the waiting toast (Main.qml), harness RC commands acceptwaiting / declinewaiting.
-- Live (b11, 19:17-19:21 UTC; evidence docs/qa/call-waiting/ost-call-waiting.txt): OST Test 3 in a 1:1 call with Teams desktop (OST Test 2), OST Test 1 calls: the toast shows over the call; Accept puts the call on hold (Hold 202, holdCompletion) and answers the second; Leave on it brings the held call back, on hold (held=true), and Resume resumes it (Resume 202); Decline ends only the second (the call stays connected, not held); unanswered, the toast goes and the call is untouched.
-- Found and fixed while testing: the second call's conversationEnd (untagged, no call id) ended the restored call; its ends are now its own (left_calls, and untagged ends without a call id for 30 s after the restore).
-- Not run live: Accept while in a meeting (implemented as a local hold of the meeting, as the breakout code does, since the service's hold is for 1:1 calls; Teams desktop shows the meeting "On hold" with Resume). Differences: OST has one call window (Teams opens the second call in its own); an unanswered waiting toast goes at OST's 60 s ring time, Teams' when the caller reaches voicemail (about 30 s).
-
-- Codex review fixes (after the live run): the first call is held locally whatever the hold request says; its camera and screen stop under the call lock; a held meeting lets go of its videos and presentation (asked again on the way back); its mic state and give / take control peer come back with it; a failed answer goes back to it; its re-offers are answered by its own media; its end is matched by call id or callback tag; the echo canceller survives either call ending; a call held only locally resumes locally. These came after the b11 live run and were not re-run live.
-
-- After review (not re-run live): no switch while consulting, in a breakout room or returning from one; the held call keeps its roster, recorder state, recording consent (its gate holds again on return, TASK-0513), control peer, chat thread and its own re-offers, captions and real-time text; a held call's received video isn't published; parking or transferring the second call returns to the held one. Still to do live: the meeting case (Accept over a meeting) and a re-run of the 1:1 case on the final build.
-<!-- SECTION:NOTES:END -->

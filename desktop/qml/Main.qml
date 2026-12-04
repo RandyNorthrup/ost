@@ -1234,8 +1234,6 @@ Window {
         onOpenSettings: window.launchSettings("notifications")
         onAcceptCall: video => backend.acceptCall(video)
         onDeclineCall: backend.declineCall()
-        onAcceptWaitingCall: video => window.acceptWaitingCall(video)
-        onDeclineWaitingCall: backend.declineWaitingCall()
         // Ignore: stop ringing here; the call isn't declined.
         onIgnoreCall: backend.setRinger(false)
     }
@@ -1284,20 +1282,6 @@ Window {
         // (A Teams Rooms device rings on its home screen instead.)
         if (ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: backend.callPeer, senderMri: backend.callPeerId, video: backend.callVideoOffered, silent: true })
         else banners.dismiss("call")
-    }
-    // Call waiting (TASK-0502): a second call rings over the call with the
-    // same toast; Accept holds the call, Decline ends only the second.
-    readonly property var waitingCall: backend.callWaitingJson ? JSON.parse(backend.callWaitingJson) : null
-    // The window turns to the second call: the first call's chat pane and
-    // private chats close (their composer would write to the first chat).
-    function acceptWaitingCall(video) {
-        callWindow.side = ""
-        callWindow.closeAllPrivateTabs()
-        backend.acceptWaitingCall(video)
-    }
-    onWaitingCallChanged: {
-        if (waitingCall) banners.add({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true })
-        else banners.dismiss("waiting")
     }
     // A video call is often known only after it starts ringing.
     Connections {
@@ -2049,7 +2033,6 @@ Window {
     // --rc-commands=<file> (live checks of calls and remote control, run
     // with QML_XHR_ALLOW_FILE_READ=1): every second, run each new line
     // "<n> <command> [arg]" of the file, n counting up: call <oid> | accept |
-    // acceptwaiting [video] | declinewaiting |
     // hangup | hold | share screen|window | stopshare | request | release |
     // acceptcontrol | deny | give <source> | takeback | shot <name>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
@@ -2059,8 +2042,6 @@ Window {
     function rcRun(cmd, arg) {
         if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; backend.openChatWith(arg, "") }
         else if (cmd === "accept") backend.acceptCall(false)
-        else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
-        else if (cmd === "declinewaiting") backend.declineWaitingCall()
         else if (cmd === "hangup") backend.hangUp()
         else if (cmd === "hold") backend.toggleHold()
         else if (cmd === "share") { callWindow.runControl("ShareButton"); callWindow.shareTrayForTest().share(arg || "screen") }
@@ -2078,7 +2059,7 @@ Window {
         running: window.rcCommands !== ""
         interval: 1000; repeat: true
         onTriggered: {
-            const state = backend.callState + " peer=" + backend.callPeer + " sharing=" + backend.callSharing + " held=" + backend.callHeld + " waiting=" + backend.callWaitingJson + " presenting=" + backend.callPresentingJson
+            const state = backend.callState + " peer=" + backend.callPeer + " sharing=" + backend.callSharing + " held=" + backend.callHeld + " presenting=" + backend.callPresentingJson
             if (state !== window.rcLastState) { window.rcLastState = state; console.warn("RC state", state) }
             const x = new XMLHttpRequest()
             x.open("GET", "file://" + window.rcCommands, false)
