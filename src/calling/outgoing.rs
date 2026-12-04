@@ -320,23 +320,28 @@ impl OutgoingCall {
         )
         .await?;
         self.preheated = false;
+        // Sent after the join, as Teams does, but the join doesn't wait
+        // for its answer (TASK-0498): nothing in the call depends on it.
         if let Some(link) = self.metadata_link.clone() {
             let body = serde_json::json!({
                 "participants": { "from": self.me.0 },
                 "endpointMetadata": { "holographicCapabilities": 3 },
             });
-            if let Err(e) = cc_send(
-                &self.http,
-                reqwest::Method::PUT,
-                &self.skype_token,
-                &link,
-                &body,
-                "Endpoint metadata",
-            )
-            .await
-            {
-                tracing::warn!("endpoint metadata after the preheated join: {e:#}");
-            }
+            let (http, token) = (self.http.clone(), self.skype_token.clone());
+            tokio::spawn(async move {
+                if let Err(e) = cc_send(
+                    &http,
+                    reqwest::Method::PUT,
+                    &token,
+                    &link,
+                    &body,
+                    "Endpoint metadata",
+                )
+                .await
+                {
+                    tracing::warn!("endpoint metadata after the preheated join: {e:#}");
+                }
+            });
         }
         if let Some(m) = &self.media {
             m.set_muted(muted);
@@ -451,12 +456,35 @@ impl OutgoingCall {
     }
 
     pub async fn participants(&self) -> Result<Vec<super::roster::Participant>> {
+        self.participants_request()?.await
+    }
+
+    /// [`participants`](Self::participants) prepared: the request is built
+    /// from the call now and sent when the returned future runs, without
+    /// the call (so the call can be stored, and shown connected, first:
+    /// TASK-0497, TASK-0498).
+    pub fn participants_request(
+        &self,
+    ) -> Result<
+        impl std::future::Future<Output = Result<Vec<super::roster::Participant>>>
+        + Send
+        + 'static
+        + use<>,
+    > {
         let link = self
             .all_participants
             .clone()
             .context("No participant list for this call")?;
         let body = serde_json::json!({ "from": self.me.0, "scope": "call", "scenario": 0 });
-        let reply = cc_post(&self.http, &self.skype_token, &link, &body, "Participants").await?;
+        let (http, token) = (self.http.clone(), self.skype_token.clone());
+        Ok(async move {
+            let reply = cc_post(&http, &token, &link, &body, "Participants").await?;
+            Ok(Self::participants_from(&reply))
+        })
+    }
+
+    /// A getAllParticipants reply in roster form.
+    fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
         let list = reply
             .pointer("/response/participants")
             .or_else(|| reply.get("participants"))
@@ -486,7 +514,7 @@ impl OutgoingCall {
             })
             .collect();
         let event = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": by_mri } });
-        Ok(super::roster::roster_delta(&event.to_string()).unwrap_or_default())
+        super::roster::roster_delta(&event.to_string()).unwrap_or_default()
     }
 
     /// Who is waiting in the meeting's lobby: (MRI, name), as Teams asks
@@ -4037,6 +4065,43 @@ fn end_late_leg(
     });
 }
 
+/// While a placed call waits for its answer: the error of a request it sent
+/// without waiting for the HTTP answer (`pending`, the echo bot's invite),
+/// should that fail first. A request that succeeds, or no request, never
+/// ends the wait. A finished request is taken out of `pending`, so
+/// [`finish_late`] only sees one still out.
+async fn failure_of(pending: &mut Option<tokio::task::JoinHandle<Result<()>>>) -> anyhow::Error {
+    let result = match pending.as_mut() {
+        Some(request) => request.await,
+        None => return std::future::pending().await,
+    };
+    *pending = None;
+    match result {
+        Ok(Ok(())) => std::future::pending().await,
+        Ok(Err(e)) => e,
+        Err(e) => anyhow::anyhow!("{e}"),
+    }
+}
+
+/// The call was answered while `pending` (see [`failure_of`]) was still
+/// out: its HTTP answer is only logged when it comes. The acceptance is the
+/// service's word that the participant is in the call; a late refusal of
+/// the request that invited them doesn't undo it (the call's own events
+/// end it if the service ends it).
+fn finish_late(pending: Option<tokio::task::JoinHandle<Result<()>>>, what: &'static str) {
+    let Some(request) = pending else {
+        return;
+    };
+    tracing::info!("{what}: the call was answered before its HTTP answer came");
+    tokio::spawn(async move {
+        match request.await {
+            Ok(Ok(())) => tracing::info!("{what}: answered after the call was accepted"),
+            Ok(Err(e)) => tracing::warn!("{what} failed after the call was accepted: {e:#}"),
+            Err(e) => tracing::warn!("{what}: {e}"),
+        }
+    });
+}
+
 /// Whether the join response holds our endpoint in the meeting's lobby:
 /// its roster entry has the `lobby` modality and no `call` (the media
 /// processor's acceptance carries no modalities either way, so it can't
@@ -4605,7 +4670,7 @@ pub async fn keep_conversation(
         caller_oid: &oid,
         tenant_id: &tenant_id,
     };
-    let http = reqwest::Client::new();
+    let http = crate::auth::token_hosts::http_client();
     let organizer = link.organizer_id.as_deref().zip(link.tenant_id.as_deref());
     let (controller, leave_link) = signaling::join_conversation_without_call(
         &http,
@@ -4727,9 +4792,13 @@ pub async fn resolve_meeting_id(meeting_id: &str, passcode: &str) -> Result<(Mee
     };
     let by_code = MeetingLink::by_code(&code, &pass);
     let data = by_code.meeting_data.clone().unwrap_or_default();
-    let (thread, organizer, tenant, subject) =
-        signaling::resolve_meeting_code(&reqwest::Client::new(), &epconv_url, &params, &data)
-            .await?;
+    let (thread, organizer, tenant, subject) = signaling::resolve_meeting_code(
+        &crate::auth::token_hosts::http_client(),
+        &epconv_url,
+        &params,
+        &data,
+    )
+    .await?;
     // The lobby holds us: the meeting names no thread until we're let
     // in, so it's joined by its meetingData, as Teams joins it.
     let Some(thread) = thread else {
@@ -4996,7 +5065,7 @@ async fn start_tagged(
         caller_oid: &oid,
         tenant_id: &tenant_id,
     };
-    let http = reqwest::Client::new();
+    let http = crate::auth::token_hosts::http_client();
 
     // Listen before placing the call so the answer cannot be missed.
     let mut events = event_hub::subscribe();
@@ -5036,6 +5105,9 @@ async fn start_tagged(
         )
     );
     let meeting_join = matches!(target, Target::Meeting(..) | Target::MeetingPreheat(..));
+    // A request the call sent without waiting for its HTTP answer (the
+    // echo bot's invite): see `failure_of` and `finish_late`.
+    let mut invite: Option<tokio::task::JoinHandle<Result<()>>> = None;
     let (created, _joined) = match target {
         Target::Person(callee, _) => {
             signaling::create_1to1_call_to(&http, &epconv_url, &params, &offer, Some(callee))
@@ -5119,7 +5191,16 @@ async fn start_tagged(
         }
         Target::Echo => {
             let created = signaling::create_echo_call(&http, &epconv_url, &params, &offer).await?;
-            signaling::invite_echo_bot(&http, &created.0.conversation_controller, &params).await?;
+            // The bot's callAcceptance comes through the push channel
+            // about 0.4 s after the invite, its HTTP answer (202) about 8 s
+            // after it (TASK-0497): the answer is awaited below alongside
+            // the acceptance, not before it.
+            let send = signaling::invite_echo_bot_request(
+                &http,
+                &created.0.conversation_controller,
+                &params,
+            )?;
+            invite = Some(tokio::spawn(send));
             created
         }
     };
@@ -5316,6 +5397,13 @@ async fn start_tagged(
     };
     let acceptance = tokio::select! {
         answer = wait_answer => answer,
+        // The invite was refused (or never reached the service) before an
+        // answer: the call fails with its error, and we leave the
+        // conversation it was placed in.
+        e = failure_of(&mut invite) => {
+            let _ = withdraw(0, "").await;
+            Err(e)
+        }
         _ = tokio::time::sleep(RING_TIMEOUT) => Err(withdraw(408, "No answer").await),
         _ = &mut cancel => Err(withdraw(487, "Call cancelled").await),
     };
@@ -5330,17 +5418,21 @@ async fn start_tagged(
         }
     };
     tracing::info!(in_lobby = acceptance.in_lobby, "callee answered");
+    finish_late(invite, "Echo bot invite");
 
     // Teams acknowledges a meeting call's acceptance in its Trouter reply
     // only (captured joins, preheated or not, POST nothing to the
     // acknowledgement link); OST's reply carries the same links (with this
-    // call's tag). Other calls are acknowledged here too.
-    if let Some(ack) = &acceptance.acknowledgement
-        && !meeting_join
-        && let Err(e) = signaling::acknowledge_call_acceptance(&http, ack, &params).await
-    {
-        tracing::warn!("Acceptance acknowledgement failed: {:#}", e);
-    }
+    // call's tag). Other calls are acknowledged here too, while the media
+    // starts (ICE and DTLS don't wait on it; TASK-0497).
+    let acknowledged = async {
+        if let Some(ack) = &acceptance.acknowledgement
+            && !meeting_join
+            && let Err(e) = signaling::acknowledge_call_acceptance(&http, ack, &params).await
+        {
+            tracing::warn!("Acceptance acknowledgement failed: {:#}", e);
+        }
+    };
     // Teams posts nothing else to the call leg here (it is for keep-alives
     // and hang-up); a callback re-registration on it is not something the
     // web client does.
@@ -5368,39 +5460,43 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
-    let media = match parsed {
-        None if acceptance.streaming => None,
-        Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await {
-            Ok(m) => {
-                m.set_local_sdp(&offer);
-                // A 1:1 call's data line, when the callee took ours.
-                if !meeting_media {
-                    m.open_answered_data_line(&offer, &acceptance.sdp);
+    let media = async {
+        match parsed {
+            None if acceptance.streaming => None,
+            Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await
+            {
+                Ok(m) => {
+                    m.set_local_sdp(&offer);
+                    // A 1:1 call's data line, when the callee took ours.
+                    if !meeting_media {
+                        m.open_answered_data_line(&offer, &acceptance.sdp);
+                    }
+                    // Preheated: Teams' call is muted with its speaker off
+                    // until Join now. Joined without audio: so from the start.
+                    if preheat || without_audio {
+                        m.set_held(true);
+                    }
+                    // We asked for E2EE and the callee's answer said yes.
+                    m.set_e2ee(
+                        answer.e2ee
+                            && offer
+                                .lines()
+                                .any(|l| l.trim_end() == super::webrtc_audio::E2EE_ATTRIBUTE),
+                    );
+                    Some(m)
                 }
-                // Preheated: Teams' call is muted with its speaker off
-                // until Join now. Joined without audio: so from the start.
-                if preheat || without_audio {
-                    m.set_held(true);
+                Err(e) => {
+                    tracing::warn!("WebRTC audio failed: {:#}", e);
+                    None
                 }
-                // We asked for E2EE and the callee's answer said yes.
-                m.set_e2ee(
-                    answer.e2ee
-                        && offer
-                            .lines()
-                            .any(|l| l.trim_end() == super::webrtc_audio::E2EE_ATTRIBUTE),
-                );
-                Some(m)
-            }
-            Err(e) => {
-                tracing::warn!("WebRTC audio failed: {:#}", e);
+            },
+            None => {
+                tracing::warn!("Callee answered without DTLS-SRTP; no audio");
                 None
             }
-        },
-        None => {
-            tracing::warn!("Callee answered without DTLS-SRTP; no audio");
-            None
         }
     };
+    let (media, ()) = tokio::join!(media, acknowledged);
 
     Ok(OutgoingCall {
         media_descriptions: acceptance
@@ -5655,6 +5751,72 @@ mod tests {
     }
 
     use super::*;
+
+    /// TASK-0497: the echo bot's invite runs alongside the wait for its
+    /// acceptance. An acceptance that comes first wins and leaves the
+    /// invite out; an invite that fails first fails the call with its
+    /// error; one that succeeds first leaves the wait going.
+    #[tokio::test]
+    async fn an_answer_does_not_wait_for_the_invites_http_answer() {
+        // The answer first, the invite still out.
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<()>>();
+        let mut invite = Some(tokio::spawn(async move { rx.await.unwrap() }));
+        let answered = tokio::select! {
+            e = failure_of(&mut invite) => Err(e),
+            () = std::future::ready(()) => Ok("answered"),
+        };
+        assert_eq!(answered.unwrap(), "answered");
+        assert!(invite.is_some(), "the invite is still out");
+        // Its late refusal is only logged; the handle is consumed.
+        finish_late(invite.take(), "test invite");
+        tx.send(Err(anyhow::anyhow!("late 500"))).unwrap();
+        tokio::task::yield_now().await;
+
+        // The invite refused first: its error is the call's.
+        let mut invite = Some(tokio::spawn(async {
+            Err::<(), _>(anyhow::anyhow!("Echo bot invite failed (403): no"))
+        }));
+        let (_never, answer) = tokio::sync::oneshot::channel::<()>();
+        let failed = tokio::select! {
+            e = failure_of(&mut invite) => Err(e),
+            _ = answer => Ok(()),
+        };
+        assert!(
+            failed
+                .unwrap_err()
+                .to_string()
+                .contains("Echo bot invite failed (403")
+        );
+        assert!(invite.is_none());
+
+        // The invite succeeded first: the wait goes on until the answer.
+        let mut invite = Some(tokio::spawn(async { Ok(()) }));
+        let (answer_tx, answer) = tokio::sync::oneshot::channel::<()>();
+        let answered = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            answer_tx.send(()).unwrap();
+        };
+        let (got, ()) = tokio::join!(
+            async {
+                tokio::select! {
+                    e = failure_of(&mut invite) => Err(e),
+                    _ = answer => Ok(()),
+                }
+            },
+            answered
+        );
+        got.unwrap();
+        assert!(invite.is_none(), "the finished invite was taken out");
+        finish_late(invite, "test invite");
+
+        // No request out: nothing ends the wait but the answer.
+        let mut none = None;
+        let got = tokio::select! {
+            e = failure_of(&mut none) => Err(e),
+            _ = tokio::time::sleep(Duration::from_millis(20)) => Ok(()),
+        };
+        got.unwrap();
+    }
 
     #[test]
     fn merge_requests_are_teams() {

@@ -13550,20 +13550,44 @@ async fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing
         .map(|p| p.server_muted);
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
-    match call.participants().await {
-        Ok(people) => {
-            tracing::info!(count = people.len(), "call participants");
-            let _ = qt.queue(move |mut this| {
-                let known: Vec<String> = this.rust().roster.iter().map(|p| p.id.clone()).collect();
-                let missing = people
-                    .into_iter()
-                    .filter(|p| !known.contains(&p.id))
-                    .collect();
-                this.as_mut().apply_roster(missing)
-            });
+    // Everyone else in the conversation: asked for without waiting, so the
+    // call is stored and shown connected first (TASK-0497, TASK-0498), and
+    // added once the answer comes, while it's still this call.
+    let request = match call.participants_request() {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::info!("participants: {}", short_error(&e));
+            return;
         }
-        Err(e) => tracing::info!("participants: {}", short_error(&e)),
-    }
+    };
+    let call_id = call.call_id().to_string();
+    let qt = qt.clone();
+    runtime().spawn(async move {
+        match request.await {
+            Ok(people) => {
+                tracing::info!(count = people.len(), "call participants");
+                let _ = qt.queue(move |mut this| {
+                    let same_call = last_call_ids()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .placed
+                        .as_ref()
+                        .is_some_and(|p| p.0 == call_id);
+                    if !same_call {
+                        return;
+                    }
+                    let known: Vec<String> =
+                        this.rust().roster.iter().map(|p| p.id.clone()).collect();
+                    let missing = people
+                        .into_iter()
+                        .filter(|p| !known.contains(&p.id))
+                        .collect();
+                    this.as_mut().apply_roster(missing)
+                });
+            }
+            Err(e) => tracing::info!("participants: {}", short_error(&e)),
+        }
+    });
 }
 
 /// Where a custom emoji's picture is cached (~/.cache/ost/custom-emoji).

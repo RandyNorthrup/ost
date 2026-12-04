@@ -43,6 +43,9 @@ import QtQuick
 //             first page shown: onedrive_folder300
 //   seed300 / unseed300   make / delete (and purge) the "OST perf 300"
 //             folder with 300 folders in it
+//   meeting   schedule "OST perf meeting" (--perf-meeting-subject), a Teams
+//             meeting starting in 5 min, unless this week has one; logs
+//             meeting_url <join link> for --perf-meeting and Teams' runs
 //   unmeeting delete this week's "OST perf meeting" (the join step's
 //             meeting) from the calendar
 //   join      --perf-meeting=<join url>: pre-join, then Join now to
@@ -628,6 +631,26 @@ Item {
                     later(5000, () => { win.kRail.pickNow("chat"); done() })
                 })
             })
+        })
+    }
+
+    // Schedule the benchmark's meeting (no invitees) unless this week's
+    // calendar has it, and log its join link.
+    function step_meeting(done) {
+        const subject = arg("--perf-meeting-subject", "OST perf meeting")
+        const find = () => {
+            let evs = []
+            try { evs = JSON.parse(be.calendarJson || "[]") } catch (e) {}
+            return evs.find(e => e.subject === subject && e.join_url) || null
+        }
+        const finish = ev => { log("meeting_url", ev ? ev.join_url : "none"); later(2000, () => { win.kRail.pickNow("chat"); done() }) }
+        win.kRail.pickNow("calendar")
+        waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
+            if (find()) { finish(find()); return }
+            const start = new Date(Date.now() + 5 * 60000)
+            be.createEvent(subject, start.toISOString(), new Date(start.getTime() + 3600000).toISOString(), "", true)
+            // (The calendar reloads once it's scheduled.)
+            waitFor(() => !!find(), 60000, () => finish(find()))
         })
     }
 

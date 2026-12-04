@@ -1,9 +1,11 @@
 ---
 id: TASK-0497
 title: 'Perf: beat Teams on starting a 1:1 call (connect time) and call CPU'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@perf-calls'
 created_date: '2026-12-03T12:07:00Z'
+updated_date: '2026-12-04T22:00:00Z'
 labels:
   - perf
 dependencies: []

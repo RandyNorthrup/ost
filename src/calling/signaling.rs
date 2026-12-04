@@ -772,6 +772,23 @@ pub async fn invite_echo_bot(
     conversation_controller: &str,
     params: &ConversationCallParams<'_>,
 ) -> Result<()> {
+    invite_echo_bot_request(http, conversation_controller, params)?.await
+}
+
+/// [`invite_echo_bot`] prepared: the request is built now, from the
+/// borrowed call parameters, and sent when the returned future runs, so the
+/// caller can spawn it and go on. The bot's `callAcceptance` comes through
+/// the push channel long before the invite's own `202 Accepted` (0.4 s
+/// against 8.5 s on 2026-12-03, TASK-0497), so placing the call doesn't
+/// wait for the HTTP answer.
+pub fn invite_echo_bot_request(
+    http: &reqwest::Client,
+    conversation_controller: &str,
+    params: &ConversationCallParams<'_>,
+) -> Result<impl std::future::Future<Output = Result<()>> + Send + 'static + use<>> {
+    // The controller comes from the conversation service's answer, and the
+    // request carries our calling token.
+    ensure_service_link(conversation_controller, "Conversation controller")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
 
     // Derive /add URL from conversation controller
@@ -826,7 +843,7 @@ pub async fn invite_echo_bot(
         serde_json::to_string_pretty(&payload).unwrap_or_default()
     );
 
-    let resp = http
+    let request = http
         .post(&add_url)
         .headers(super::consumer::auth_headers(params.ic3_token))
         .header("Content-Type", "application/json")
@@ -838,26 +855,30 @@ pub async fn invite_echo_bot(
         .header("ms-teams-region", TEAMS_REGION)
         .header("ms-teams-ring", TEAMS_RING)
         .header("x-ms-migration", "True")
-        .json(&payload)
-        .send()
-        .await
-        .context("Failed to POST echo bot invite")?;
+        .json(&payload);
 
-    let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
+    Ok(async move {
+        let resp = request
+            .send()
+            .await
+            .context("Failed to POST echo bot invite")?;
 
-    tracing::info!(
-        "Echo bot invite response: {} ({} bytes)",
-        status,
-        body.len()
-    );
-    tracing::debug!("Echo bot invite response body: {}", body);
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
 
-    if !status.is_success() {
-        anyhow::bail!("Echo bot invite failed ({}): {}", status, body);
-    }
+        tracing::info!(
+            "Echo bot invite response: {} ({} bytes)",
+            status,
+            body.len()
+        );
+        tracing::debug!("Echo bot invite response body: {}", body);
 
-    Ok(())
+        if !status.is_success() {
+            anyhow::bail!("Echo bot invite failed ({}): {}", status, body);
+        }
+
+        Ok(())
+    })
 }
 
 /// Create a 1:1 call in a single epconv POST.

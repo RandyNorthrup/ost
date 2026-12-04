@@ -1440,7 +1440,7 @@ impl ActiveCall {
         let body = cs::join_body(&me.json(), &|p| me.callback(p));
         let config = crate::config::Config::load()?;
         let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-        let resp = reqwest::Client::new()
+        let resp = crate::auth::token_hosts::http_client()
             .post(&link)
             .headers(super::consumer::auth_headers(&ic3))
             .header(cs::CHAIN_ID_HEADER, &session.correlation_id)
@@ -2852,7 +2852,7 @@ impl CallAuth {
         }
         let skype_token = config.get_skype_token().context("Not signed in")?.token;
         Ok(Self {
-            http: reqwest::Client::new(),
+            http: crate::auth::token_hosts::http_client(),
             skype_token,
         })
     }

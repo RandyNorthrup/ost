@@ -296,7 +296,16 @@ async fn joining_a_preheated_call_makes_us_visible_then_sends_our_metadata() {
     assert!(!c.is_preheated());
     let state = only(&server, &l("updateEndpointState"));
     assert_eq!(state.json(), preheat_join_body(&me(), true, 1));
+    // The metadata follows the join, which doesn't wait for its answer
+    // (TASK-0498).
+    for _ in 0..200 {
+        if !server.requests_to(&l("updateEndpointMetadata")).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     let meta = only(&server, &l("updateEndpointMetadata"));
+    assert_eq!(server.requests()[0].url, l("updateEndpointState"));
     assert_eq!(meta.method, "PUT");
     assert_eq!(
         meta.json(),
@@ -763,6 +772,15 @@ async fn participants_come_back_in_roster_form() {
         req.json(),
         json!({ "from": me(), "scope": "call", "scenario": 0 })
     );
+
+    // Prepared from the call, sent without it once it runs (the call is
+    // stored and shown connected meanwhile, TASK-0497).
+    let c = call();
+    let request = c.participants_request().unwrap();
+    drop(c);
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(tokio::spawn(request).await.unwrap().unwrap().len(), 2);
+    assert_eq!(server.requests().len(), 2);
 
     let mut c = call();
     c.all_participants = None;

@@ -91,9 +91,6 @@ From the [register](threat-model.md#residual-risk-register):
   only reaches rich text through `html_safe` or `sanitize_core`, and the
   `textFormat` lint keeps every other view plain; a filter would be a second
   line of defence (accepted, low).
-- Three calls in `src/calling/outgoing.rs` (the conversation-join
-  signalling) use a default `reqwest` client instead of the shared
-  token-safe one. The address is fixed, not taken from input (low).
 - Bodies from Microsoft's own services aren't size-capped in general; they
   are trusted for size as Teams trusts them (TLS, TB1). Content inside them
   that comes from other people (messages, cards, pictures) is bounded as
