@@ -508,3 +508,7 @@ mod tests {
         assert_eq!(r.fulfiller, "UC");
     }
 }
+
+#[cfg(test)]
+#[path = "devices_net_tests.rs"]
+mod net_tests;

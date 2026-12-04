@@ -464,3 +464,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "call_forwarding_rule_tests.rs"]
+mod rule_tests;

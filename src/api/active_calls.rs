@@ -332,3 +332,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "active_calls_net_tests.rs"]
+mod net_tests;

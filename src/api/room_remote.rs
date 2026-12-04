@@ -757,3 +757,7 @@ mod tests {
         assert_eq!(b["debugContent"]["chainId"], "c");
     }
 }
+
+#[cfg(test)]
+#[path = "room_remote_net_tests.rs"]
+mod net_tests;
