@@ -228,8 +228,9 @@ async fn tokens_only_go_to_microsofts_hosts_for_them() {
         format!("{e}").contains("Refusing to send credentials"),
         "{e}"
     );
+    // The Skype token doesn't go to Graph either.
     let e = client
-        .teams_get("http://teams.microsoft.com/x")
+        .teams_get("https://graph.microsoft.com/v1.0/me")
         .await
         .unwrap_err();
     assert!(format!("{e}").contains("Refusing"), "{e}");
