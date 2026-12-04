@@ -9,7 +9,11 @@ use std::sync::{Arc, Mutex};
 const REALM: &str = "rtcmedia";
 const NONCE: &str = "nonce-1";
 const USER: &str = "relay-user";
-const PASS: &str = "relay-pass";
+/// The relay password, made up at run time (tests keep no fixed keys).
+fn pass() -> &'static str {
+    static PASS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PASS.get_or_init(|| uuid::Uuid::new_v4().simple().to_string())
+}
 
 fn relayed() -> SocketAddr {
     "203.0.113.5:50000".parse().unwrap()
@@ -58,7 +62,7 @@ fn attr(data: &[u8], ty: u16) -> Option<Vec<u8>> {
 /// Checks a request's MESSAGE-INTEGRITY with the long-term key and its
 /// FINGERPRINT, as a TURN server does.
 fn signed_correctly(data: &[u8]) -> bool {
-    let key = compute_long_term_key(USER, REALM, PASS);
+    let key = compute_long_term_key(USER, REALM, pass());
     let mut pos = STUN_HEADER_SIZE;
     let mut mi_at = None;
     while pos + 4 <= data.len() {
@@ -271,7 +275,7 @@ impl FakeTurn {
 }
 
 async fn client_for(turn: &FakeTurn) -> TurnClient {
-    TurnClient::new(&turn.server(), USER, PASS).await.unwrap()
+    TurnClient::new(&turn.server(), USER, pass()).await.unwrap()
 }
 
 #[tokio::test]
@@ -424,7 +428,7 @@ async fn a_silent_server_times_out() {
         port: silent.local_addr().unwrap().port(),
         transport: TurnTransport::Udp,
     };
-    let mut client = TurnClient::new(&server, USER, PASS).await.unwrap();
+    let mut client = TurnClient::new(&server, USER, pass()).await.unwrap();
     let err = format!("{:#}", client.allocate().await.unwrap_err());
     assert!(
         err.contains("no response") && err.contains("timeout"),
@@ -445,7 +449,7 @@ async fn relay_candidates_come_from_the_first_udp_server() {
             turn.server(),
         ],
         username: USER.into(),
-        credential: PASS.into(),
+        credential: pass().into(),
         ttl: 3600,
     };
     let (cand, client) = gather_relay_candidate(&config).await.unwrap();

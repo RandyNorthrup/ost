@@ -25,6 +25,11 @@ fn host(addr: SocketAddr, priority: u32) -> IceCandidate {
     }
 }
 
+/// A password made up at run time (tests keep no fixed keys).
+fn secret() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 async fn socket() -> Arc<UdpSocket> {
     Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap())
 }
@@ -77,12 +82,14 @@ async fn a_peer_that_answers_wrongly_fails_after_three_tries() {
     let s = socket().await;
     let fake = socket().await;
     let to = fake.local_addr().unwrap();
-    let a = IceAgent::new(creds("ua", "pa"), creds("ub", "pb"), true);
+    let (pa, pb, wrong) = (secret(), secret(), secret());
+    let a = IceAgent::new(creds("ua", &pa), creds("ub", &pb), true);
     // The fake peer answers every check unsigned, signed with the wrong
     // password, and for another transaction; it also sends a check of its
     // own signed with A's password, which A answers meanwhile.
     let peer = tokio::spawn({
         let fake = fake.clone();
+        let (pa, pb) = (pa.clone(), pb.clone());
         async move {
             let mut buf = [0u8; 1500];
             let mut checks = Vec::new();
@@ -103,12 +110,12 @@ async fn a_peer_that_answers_wrongly_fails_after_three_tries() {
                 checks.push(data.to_vec());
                 for reply in [
                     build_binding_response(&txn, from, None),
-                    build_binding_response(&txn, from, Some(b"wrong")),
-                    build_binding_response(&[0; 12], from, Some(b"pb")),
+                    build_binding_response(&txn, from, Some(wrong.as_bytes())),
+                    build_binding_response(&[0; 12], from, Some(pb.as_bytes())),
                 ] {
                     fake.send_to(&reply, from).await.unwrap();
                 }
-                let own = build_ice_binding_request(&[8; 12], "ua:ub", b"pa", 1, false, 2);
+                let own = build_ice_binding_request(&[8; 12], "ua:ub", pa.as_bytes(), 1, false, 2);
                 fake.send_to(&own, from).await.unwrap();
             }
             (checks, answered)
@@ -125,7 +132,7 @@ async fn a_peer_that_answers_wrongly_fails_after_three_tries() {
         // USERNAME is "<their ufrag>:<ours>", signed with their password,
         // and the controlling side nominates.
         assert_eq!(username(c).as_deref(), Some("ub:ua"));
-        assert!(verify_message_integrity(c, b"pb"));
+        assert!(verify_message_integrity(c, pb.as_bytes()));
         assert!(check_is_from(c, "ua"));
         assert!(!check_is_from(c, "other"));
         assert!(check_is_from(c, ""));
@@ -136,8 +143,9 @@ async fn a_peer_that_answers_wrongly_fails_after_three_tries() {
 async fn stun_requests_are_answered_only_when_signed() {
     let (s, peer) = (socket().await, socket().await);
     let from = peer.local_addr().unwrap();
-    let agent = IceAgent::new(creds("ua", "pa"), creds("ub", "pb"), false);
-    let signed = build_ice_binding_request(&[6; 12], "ua:ub", b"pa", 1, true, 1);
+    let (pa, pb) = (secret(), secret());
+    let agent = IceAgent::new(creds("ua", &pa), creds("ub", &pb), false);
+    let signed = build_ice_binding_request(&[6; 12], "ua:ub", pa.as_bytes(), 1, true, 1);
     assert_eq!(
         agent.handle_stun_request(&s, &signed, from).await,
         Some(from)
@@ -278,17 +286,18 @@ fn mapped_addresses_without_xor_and_ipv6_xor_addresses_parse() {
 
 #[test]
 fn integrity_checks_need_a_whole_message_and_attribute() {
-    assert!(!verify_message_integrity(&[0; 10], b"k"));
+    let k = secret();
+    assert!(!verify_message_integrity(&[0; 10], k.as_bytes()));
     // A message without MESSAGE-INTEGRITY.
     assert!(!verify_message_integrity(
         &build_stun_binding_request(&[1; 12]),
-        b"k"
+        k.as_bytes()
     ));
     // MESSAGE-INTEGRITY cut short.
-    let signed = build_ice_binding_request(&[1; 12], "a:b", b"k", 1, false, 1);
+    let signed = build_ice_binding_request(&[1; 12], "a:b", k.as_bytes(), 1, false, 1);
     let at = signed.len() - 8 - 24;
-    assert!(!verify_message_integrity(&signed[..at + 10], b"k"));
-    assert!(verify_message_integrity(&signed, b"k"));
+    assert!(!verify_message_integrity(&signed[..at + 10], k.as_bytes()));
+    assert!(verify_message_integrity(&signed, k.as_bytes()));
     // Short or non-STUN data has no USERNAME and no transaction.
     assert_eq!(username(&[0x80; 30]), None);
     assert_eq!(username(&build_stun_binding_request(&[1; 12])), None);
@@ -297,13 +306,14 @@ fn integrity_checks_need_a_whole_message_and_attribute() {
     assert!(!is_stun_response(&[0; 4]));
     assert!(!is_stun_message(&[0; 4]));
     assert!(!is_signed_check(
-        &build_binding_response(&[1; 12], "127.0.0.1:1".parse().unwrap(), Some(b"k")),
-        "k"
+        &build_binding_response(&[1; 12], "127.0.0.1:1".parse().unwrap(), Some(k.as_bytes())),
+        &k
     ));
 }
 
 #[test]
 fn pending_checks_forget_the_oldest_and_take_each_answer_once() {
+    let (p, q) = (secret(), secret());
     let pending = PendingChecks::default();
     let first = [1u8; 12];
     pending.sent(first);
@@ -314,16 +324,19 @@ fn pending_checks_forget_the_oldest_and_take_each_answer_once() {
     }
     let addr: SocketAddr = "127.0.0.1:5".parse().unwrap();
     // The first check was pushed out by the newer ones.
-    assert!(!pending.answered(&build_binding_response(&first, addr, Some(b"p")), "p"));
+    assert!(!pending.answered(
+        &build_binding_response(&first, addr, Some(p.as_bytes())),
+        &p
+    ));
     let mut last = [0u8; 12];
     last[..8].copy_from_slice(&(MAX_PENDING_CHECKS as u64 + 9).to_be_bytes());
-    let answer = build_binding_response(&last, addr, Some(b"p"));
+    let answer = build_binding_response(&last, addr, Some(p.as_bytes()));
     // Not a response at all.
-    assert!(!pending.answered(&build_stun_binding_request(&last), "p"));
+    assert!(!pending.answered(&build_stun_binding_request(&last), &p));
     // Signed with another password: not taken.
-    assert!(!pending.answered(&answer, "q"));
-    assert!(pending.answered(&answer, "p"));
-    assert!(!pending.answered(&answer, "p"));
+    assert!(!pending.answered(&answer, &q));
+    assert!(pending.answered(&answer, &p));
+    assert!(!pending.answered(&answer, &p));
 }
 
 #[test]
