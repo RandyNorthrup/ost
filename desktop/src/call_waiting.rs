@@ -63,8 +63,10 @@ pub(super) struct Ui {
     can_share: bool,
     thread: QString,
     roster: Vec<teams_cli::calling::roster::Participant>,
-    /// A 1:1 call's other side's data source (give / take control).
+    /// A 1:1 call's other side's data source (give / take control), and
+    /// its roster entry on Teams' mixer.
     peer_source: Option<u32>,
+    peer_roster: Vec<teams_cli::calling::roster::Participant>,
     /// Recording and transcription of the held call, as it stands when it
     /// comes back.
     processing: teams_cli::calling::roster::Processing,
@@ -155,9 +157,11 @@ pub(super) fn ring(
     });
 }
 
-/// A call ended that isn't the one in the window: the waiting call's (its
-/// caller gave up, or it was answered on another device) takes its toast
-/// down; the held call's (its other side hung up) is gone. Whether it was
+/// A call ended that isn't the one in the window, nor the held one (the
+/// held call's events, its end included, go to [`held_event`] first): the
+/// waiting call's (its caller gave up, or it was answered on another
+/// device) takes its toast down; the second call's late conversation end,
+/// just after going back to the held call, is its own. Whether it was
 /// either.
 pub(super) fn ended(
     qt: &cxx_qt::CxxQtThread<qobject::Backend>,
@@ -166,32 +170,6 @@ pub(super) fn ended(
     tag: Option<&str>,
     sender: Option<&str>,
 ) -> bool {
-    // The held call's end: by its call id, or a held placed call's or
-    // meeting's callback tag (its conversation's end may name no call id).
-    let held_end = slot.waiting_held.as_ref().is_some_and(|h| {
-        ended_id.is_some_and(|id| h.call_id().as_deref() == Some(id))
-            || tag.is_some_and(|t| h.outgoing.as_ref().is_some_and(|c| c.call_tag() == t))
-            // An answered 1:1 call's end with neither: its other side
-            // ended it (the sender is them).
-            || (ended_id.is_none()
-                && tag.is_none()
-                && h.active.is_some()
-                && !h.ui.peer_id.is_empty()
-                && sender.is_some_and(|s| s.eq_ignore_ascii_case(&h.ui.peer_id.to_string())))
-    });
-    if held_end {
-        if let Some(held) = slot.waiting_held.take() {
-            // The call on now keeps the echo canceller and send estimate.
-            if let Some(c) = &held.active {
-                c.supersede_media();
-            }
-            if let Some(c) = &held.outgoing {
-                c.supersede_media();
-            }
-        }
-        tracing::info!("call waiting: the held call ended");
-        return true;
-    }
     let Some(id) = ended_id else {
         // The second call's conversation ends too, untagged and with no
         // call id (live: conversationEnd "all participants left the
@@ -229,150 +207,184 @@ pub(super) fn ended(
     false
 }
 
-/// Whether a roster update is the held call's: the held placed call's or
-/// meeting's by its callback tag; an answered 1:1 call's (untagged) when it
-/// only names the held call's other side.
-fn held_owns(held: &Held, json: &str, delta: &[teams_cli::calling::roster::Participant]) -> bool {
-    let tag = serde_json::from_str::<serde_json::Value>(json)
-        .ok()
-        .and_then(|v| v.get("callTag")?.as_str().map(str::to_string));
-    match tag {
-        Some(t) => held.outgoing.as_ref().is_some_and(|c| c.call_tag() == t),
-        None => {
-            let peer = held.ui.peer_id.to_string().to_ascii_lowercase();
-            let peer = peer.rsplit(':').next().unwrap_or_default().to_string();
-            held.active.is_some()
-                && !peer.is_empty()
-                && delta
+/// An event's call id (`debugContent.callId`).
+fn event_call_id(v: &serde_json::Value) -> Option<&str> {
+    v.pointer("/body/debugContent/callId")
+        .or_else(|| v.pointer("/debugContent/callId"))
+        .and_then(|c| c.as_str())
+}
+
+/// Whether a signaling event is the held call's. The one owner check for
+/// everything the held call gets (call waiting):
+/// - a callback tag decides alone: the held placed call's or meeting's
+///   (never the call shown's, nor anyone else's);
+/// - untagged, a call id decides alone: the held call's;
+/// - untagged with neither, only for a held answered 1:1 call: its end
+///   sent by its other side, or a roster update naming only them;
+/// - and a meeting's recording consent with neither, when the call shown
+///   (a 1:1 call answered) has none of its own.
+fn held_owns(held: &Held, v: &serde_json::Value, tag: Option<&str>, shown_placed: bool) -> bool {
+    owns(&held.owner(), v, tag, shown_placed)
+}
+
+/// What tells the held call's events (see [`held_owns`]).
+#[derive(Default)]
+struct Owner {
+    /// A placed call's or meeting's callback tag.
+    tag: Option<String>,
+    call_id: Option<String>,
+    /// An answered call's other side (`8:orgid:…`).
+    answered_peer: Option<String>,
+    /// A placed call or meeting (its recording consent).
+    placed: bool,
+}
+
+impl Held {
+    fn owner(&self) -> Owner {
+        Owner {
+            tag: self.outgoing.as_ref().map(|c| c.call_tag().to_string()),
+            call_id: self.call_id(),
+            answered_peer: self
+                .active
+                .as_ref()
+                .map(|_| self.ui.peer_id.to_string())
+                .filter(|p| !p.is_empty()),
+            placed: self.outgoing.is_some(),
+        }
+    }
+}
+
+fn owns(o: &Owner, v: &serde_json::Value, tag: Option<&str>, shown_placed: bool) -> bool {
+    if let Some(t) = tag {
+        return o.tag.as_deref() == Some(t);
+    }
+    if let Some(id) = event_call_id(v) {
+        return o.call_id.as_deref() == Some(id);
+    }
+    let json = v.to_string();
+    if let Some(peer) = &o.answered_peer {
+        let peer = peer.to_ascii_lowercase();
+        if teams_cli::calling::incoming::is_call_end_event(&json) {
+            return teams_cli::calling::incoming::end_sender(&json)
+                .is_some_and(|s| s.eq_ignore_ascii_case(&peer));
+        }
+        if let Some(delta) = teams_cli::calling::roster::roster_delta(&json) {
+            let oid = peer.rsplit(':').next().unwrap_or_default().to_string();
+            let others: Vec<_> = delta.iter().filter(|p| !p.id.starts_with("28:")).collect();
+            return !oid.is_empty()
+                && !others.is_empty()
+                && others
                     .iter()
-                    .filter(|p| !p.id.starts_with("28:"))
-                    .all(|p| p.id.to_ascii_lowercase().ends_with(&peer))
-                && !delta.is_empty()
+                    .all(|p| p.id.to_ascii_lowercase().ends_with(&oid));
         }
     }
+    o.placed && !shown_placed && is_consent_event(&json)
 }
 
-/// A roster update muting or unmuting us in the held meeting (by its
-/// callback tag): kept with it, not applied to the call shown. Whether it
-/// was its.
-pub(super) fn held_server_mute(slot: &mut CallSlot, json: &str) -> bool {
+/// A meeting's recording consent, or our answer to it.
+fn is_consent_event(json: &str) -> bool {
+    json.contains("recordingConsentDetails")
+        || json.contains("meetingCapability")
+        || json.contains("onsentToRecording")
+}
+
+/// Call waiting: a signaling event of the held call goes to the held call
+/// and its saved window state, never to the call shown. Checked once, at
+/// the top of the call event handler, before any handler for the call
+/// shown. What the held call takes:
+/// - re-offers (hold, resume, a share, the mixer's move): answered by its
+///   own media;
+/// - its end: it's gone (the call shown keeps the echo canceller);
+/// - roster updates: its roster, recorder state (recording, transcript)
+///   and our server mute (muted by the meeting);
+/// - recording consent: its consent state (its gate holds again when it
+///   comes back).
+///
+/// Anything else of it (a held call does nothing) is dropped. The held
+/// call's media events (captions, real-time text, control input, video)
+/// are held at the media itself (`set_held`). Whether it was the held
+/// call's.
+pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
+    let mut guard = call_slot().lock().await;
+    let slot = &mut *guard;
+    let shown_placed = slot.outgoing.is_some();
     let Some(held) = slot.waiting_held.as_mut() else {
         return false;
     };
-    let Some(c) = held.outgoing.as_ref() else {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
     };
-    if event_call_tag(json).as_deref() != Some(c.call_tag()) {
+    if !held_owns(held, &v, tag, shown_placed) {
         return false;
     }
-    if let Some(muted) = c
-        .endpoint_id()
-        .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))
+    if teams_cli::calling::incoming::is_renegotiation_event(json) {
+        let result = match (held.active.as_mut(), held.outgoing.as_mut()) {
+            (Some(call), _) => match CallAuth::load().await {
+                Ok(auth) => call.answer_renegotiation(&auth, &v).await,
+                Err(e) => Err(e),
+            },
+            (None, Some(call)) => call.answer_renegotiation(&v).await,
+            _ => return true,
+        };
+        match result {
+            Ok(_) => tracing::info!("call waiting: the held call's re-offer answered"),
+            Err(e) => tracing::warn!(
+                "call waiting: the held call's re-offer: {}",
+                short_error(&e)
+            ),
+        }
+        return true;
+    }
+    if teams_cli::calling::incoming::is_call_end_event(json) {
+        if let Some(held) = slot.waiting_held.take() {
+            // The call on now keeps the echo canceller and send estimate.
+            if let Some(c) = &held.active {
+                c.supersede_media();
+            }
+            if let Some(c) = &held.outgoing {
+                c.supersede_media();
+            }
+        }
+        tracing::info!("call waiting: the held call ended");
+        return true;
+    }
+    let mut kept = false;
+    if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+        teams_cli::calling::roster::apply(&mut held.ui.roster, delta);
+        kept = true;
+    }
+    if json.contains("conversation/rosterUpdate") {
+        if let Some(c) = held.outgoing.as_mut() {
+            c.apply_processing(&v);
+        } else if let Some(c) = held.active.as_mut() {
+            c.apply_processing(&v);
+        }
+        if let Some(c) = held.outgoing.as_ref()
+            && let Some(muted) = c
+                .endpoint_id()
+                .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))
+        {
+            c.set_server_muted(muted);
+            held.ui.muted_by_meeting = muted;
+            if muted {
+                held.ui.muted = true;
+            }
+            tracing::info!(muted, "call waiting: the held meeting changed our mute");
+        }
+        kept = true;
+    }
+    if is_consent_event(json)
+        && let Some(c) = held.outgoing.as_mut()
+        && c.apply_recording_consent(&v)
     {
-        c.set_server_muted(muted);
-        held.ui.muted_by_meeting = muted;
-        if muted {
-            held.ui.muted = true;
-        }
-        tracing::info!(muted, "call waiting: the held meeting changed our mute");
-    }
-    true
-}
-
-/// A recording consent update of the held meeting (call waiting): by its
-/// callback tag, or untagged when the call shown has no consent of its own
-/// (a 1:1 call answered; a group call answered is a placed call and gets
-/// its own). Applied to the held meeting; whether it was its.
-pub(super) fn held_recording_consent(slot: &mut CallSlot, v: &serde_json::Value) -> bool {
-    let shown_has_consent = slot.outgoing.is_some();
-    let Some(held) = slot.waiting_held.as_mut() else {
-        return false;
-    };
-    let Some(c) = held.outgoing.as_mut() else {
-        return false;
-    };
-    let mine = match v.get("callTag").and_then(|t| t.as_str()) {
-        Some(t) => c.call_tag() == t,
-        None => !shown_has_consent,
-    };
-    if mine && c.apply_recording_consent(v) {
         tracing::info!("call waiting: the held meeting's recording consent changed");
+        kept = true;
     }
-    mine
-}
-
-/// A roster update's recorder state (recording, transcript) of the held
-/// call: applied to the held call, not to the call shown. Whether it was
-/// the held call's.
-pub(super) fn held_processing(slot: &mut CallSlot, json: &str, v: &serde_json::Value) -> bool {
-    let Some(held) = slot.waiting_held.as_mut() else {
-        return false;
-    };
-    let delta = teams_cli::calling::roster::roster_delta(json).unwrap_or_default();
-    if !held_owns(held, json, &delta) {
-        return false;
-    }
-    if let Some(c) = held.outgoing.as_mut() {
-        c.apply_processing(v);
-    } else if let Some(c) = held.active.as_mut() {
-        c.apply_processing(v);
-    }
-    true
-}
-
-/// A roster update of the held call (see [`held_owns`]): kept with its
-/// window for when it comes back, not applied to the call shown. Whether
-/// it was the held call's.
-pub(super) fn held_roster(
-    slot: &mut CallSlot,
-    json: &str,
-    delta: &[teams_cli::calling::roster::Participant],
-) -> bool {
-    let Some(held) = slot.waiting_held.as_mut() else {
-        return false;
-    };
-    let mine = held_owns(held, json, delta);
-    if mine {
-        teams_cli::calling::roster::apply(&mut held.ui.roster, delta.to_vec());
-        tracing::debug!("call waiting: the held call's roster update kept");
-    }
-    mine
-}
-
-/// A re-offer of the held call (its call id, or the held placed call's
-/// callback tag) is answered by the held call's own media, not the one in
-/// the window. Whether it was the held call's.
-pub(super) async fn answer_held_renegotiation(
-    slot: &mut CallSlot,
-    event: &serde_json::Value,
-) -> bool {
-    let Some(held) = slot.waiting_held.as_mut() else {
-        return false;
-    };
-    let id = event
-        .pointer("/body/debugContent/callId")
-        .and_then(|v| v.as_str());
-    let tag = event.get("callTag").and_then(|v| v.as_str());
-    let held_id = held.call_id();
-    let mine = id.is_some_and(|i| held_id.as_deref() == Some(i))
-        || tag.is_some_and(|t| held.outgoing.as_ref().is_some_and(|c| c.call_tag() == t));
-    if !mine {
-        return false;
-    }
-    let result = match (held.active.as_mut(), held.outgoing.as_mut()) {
-        (Some(call), _) => match CallAuth::load().await {
-            Ok(auth) => call.answer_renegotiation(&auth, event).await,
-            Err(e) => Err(e),
-        },
-        (None, Some(call)) => call.answer_renegotiation(event).await,
-        _ => return true,
-    };
-    match result {
-        Ok(_) => tracing::info!("call waiting: the held call's re-offer answered"),
-        Err(e) => tracing::warn!(
-            "call waiting: the held call's re-offer: {}",
-            short_error(&e)
-        ),
+    if !kept {
+        tracing::debug!(
+            event = %json.chars().take(200).collect::<String>(),
+            "call waiting: a held call's event, not shown"
+        );
     }
     true
 }
@@ -449,6 +461,7 @@ impl qobject::Backend {
             thread: r.call_thread_id.clone(),
             roster: r.roster.clone(),
             peer_source: r.presenting.control.peer_source,
+            peer_roster: r.presenting.control.peer_roster.clone(),
             processing: Default::default(),
             remote_frame: r.call_remote_frame.clone(),
             recording_consent: Default::default(),
@@ -618,6 +631,7 @@ impl qobject::Backend {
         self.as_mut().rust_mut().presenting_viewing = None;
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
+        self.as_mut().rust_mut().presenting.control.peer_roster = ui.peer_roster;
         // Captions and real-time text were the second call's (its words,
         // and a composer that would go to the held call).
         self.as_mut().reset_captions();
@@ -676,6 +690,64 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&toast_json("OST Test 3", "8:orgid:x", true))
                 .unwrap(),
             serde_json::json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true})
+        );
+    }
+
+    fn ev(v: serde_json::Value) -> serde_json::Value {
+        v
+    }
+
+    #[test]
+    fn the_held_calls_events_are_told_by_tag_then_call_id() {
+        let meeting = Owner {
+            tag: Some("held-tag".into()),
+            call_id: Some("held-call".into()),
+            placed: true,
+            ..Default::default()
+        };
+        let roster = ev(serde_json::json!({"callAgentPath": "conversation/rosterUpdate"}));
+        // A tag decides alone, a call id too.
+        assert!(owns(&meeting, &roster, Some("held-tag"), false));
+        assert!(!owns(&meeting, &roster, Some("shown-tag"), false));
+        let with_id = ev(serde_json::json!({"body": {"debugContent": {"callId": "held-call"}}}));
+        assert!(owns(&meeting, &with_id, None, false));
+        let other_id = ev(serde_json::json!({"body": {"debugContent": {"callId": "shown-call"}}}));
+        assert!(!owns(&meeting, &other_id, None, true));
+        // Untagged with no call id: nothing of a held meeting's but its
+        // recording consent, while the call shown (answered) has none.
+        let consent = ev(serde_json::json!({"recordingConsentDetails": {}}));
+        assert!(owns(&meeting, &consent, None, false));
+        assert!(!owns(&meeting, &consent, None, true));
+        assert!(!owns(&meeting, &roster, None, false));
+    }
+
+    #[test]
+    fn a_held_answered_calls_untagged_events_are_told_by_its_other_side() {
+        let call = Owner {
+            call_id: Some("held-call".into()),
+            answered_peer: Some("8:orgid:AAA".into()),
+            ..Default::default()
+        };
+        let end = |sender: &str| {
+            ev(serde_json::json!({
+                "callAgentPath": "conversation/conversationEnd",
+                "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": sender}}}
+            }))
+        };
+        let theirs = end("8:orgid:aaa");
+        let ours = end("8:orgid:me");
+        assert!(
+            owns(&call, &theirs, None, false),
+            "they hung up the held call"
+        );
+        assert!(
+            !owns(&call, &ours, None, false),
+            "the second call's end is ours"
+        );
+        let consent = ev(serde_json::json!({"recordingConsentDetails": {}}));
+        assert!(
+            !owns(&call, &consent, None, false),
+            "a 1:1 call has no consent"
         );
     }
 }
