@@ -19,13 +19,30 @@ pub(crate) type WsStream =
 /// before it is given up as a dead network.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// The TLS every WebSocket uses: the system OpenSSL's defaults and
+/// configuration (X25519MLKEM768 first where it has ML-KEM, TLS 1.3
+/// preferred) with TLS 1.2 at least, as the HTTP clients
+/// ([`crate::tls`]).
+pub(crate) fn tls_connector() -> Result<native_tls::TlsConnector> {
+    native_tls::TlsConnector::builder()
+        .min_protocol_version(Some(native_tls::Protocol::Tlsv12))
+        .build()
+        .context("WebSocket TLS setup")
+}
+
 /// Open a WebSocket, giving up after [`CONNECT_TIMEOUT`] (a black-holed
 /// network otherwise leaves the caller waiting on the kernel's retries).
 pub async fn connect_with_timeout<R>(request: R) -> Result<(WsStream, Response)>
 where
     R: IntoClientRequest + Unpin,
 {
-    match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request)).await {
+    let connect = tokio_tungstenite::connect_async_tls_with_config(
+        request,
+        None,
+        false,
+        Some(tokio_tungstenite::Connector::NativeTls(tls_connector()?)),
+    );
+    match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
         Ok(r) => r.map_err(anyhow::Error::from),
         Err(_) => anyhow::bail!(
             "WebSocket connection timed out after {} s",

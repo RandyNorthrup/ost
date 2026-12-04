@@ -28,6 +28,7 @@ pub mod private_fs;
 pub mod redact;
 pub mod svg;
 pub mod text;
+pub mod tls;
 pub mod trouter;
 pub mod tui;
 

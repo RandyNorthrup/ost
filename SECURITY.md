@@ -27,6 +27,17 @@ report a problem, and check that it still happens there.
 - [Hardening guide](docs/security/hardening.md): recommended settings for
   organizations deploying OST.
 - [PRIVACY.md](PRIVACY.md): the same facts for users.
+- [Cryptography inventory](docs/security/cryptography.md): every
+  algorithm, protocol and key OST uses, who controls it (OST or
+  Microsoft's service) and whether it is quantum-vulnerable, with the
+  negotiated TLS groups measured per platform. The machine-readable copy
+  is the CBOM ([cbom.cdx.json](docs/security/cbom.cdx.json), attached to
+  each release).
+- [Cryptographic agility policy](docs/security/crypto-agility.md): how
+  algorithms are chosen, how OST follows Microsoft's post-quantum rollout,
+  and how often it is reviewed.
+- [Release signing](docs/security/release-signing.md): the post-quantum
+  (ML-DSA-87) signature over each release's SHA512SUMS and CBOM.
 
 OST is an independent open-source client, not a Microsoft product. It
 holds no security certification and hasn't had a paid third-party audit;
@@ -159,8 +170,22 @@ For an older release, download the attestations once with
 that mirror releases internally should verify each file before publishing
 it (see the [hardening guide](docs/security/hardening.md#updates)).
 
+From 0.4.3 on, `SHA512SUMS` sits beside `SHA256SUMS`, and `SHA512SUMS`
+and the CBOM carry a post-quantum ML-DSA-87 signature
+(`SHA512SUMS.mldsa87.sig`) by OST's release key, whose SHA-256
+fingerprint is
+`dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088`
+([release signing](docs/security/release-signing.md)). The Sigstore
+attestations use ECDSA P-256, which a quantum computer could forge; the
+ML-DSA-87 signature can't be. With OpenSSL 3.5 or later:
+
+```sh
+sh tools/verify-release.sh <download folder>
+```
+
 The packages themselves aren't GPG-signed, and there is no signed apt, dnf
-or Flatpak repository yet; the attestation is the signature to check.
+or Flatpak repository yet; the attestation and the ML-DSA-87 signature are
+the signatures to check.
 Releases before 0.3.0 have checksums only.
 
 The AUR packages are updated from the same release files: `ost-bin` checks

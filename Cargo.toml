@@ -72,6 +72,8 @@ keyring = "4"
 futures = "0.3"
 
 # WebSocket (Trouter)
+# native-tls: the WebSockets' TLS settings (trouter::websocket::tls_connector)
+native-tls = "0.2"
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 uuid = { version = "1", features = ["v4"] }
 jiff = "=1.0.3"

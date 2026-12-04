@@ -82,10 +82,26 @@ const PT_OPUS: u8 = 111;
 const PT_DTMF_48K: u8 = 110;
 /// How long one dial-pad tone lasts, in 20 ms packets (160 ms).
 const DTMF_PACKETS: u32 = 8;
-/// SRTP profile negotiated in the DTLS `use_srtp` extension.
+/// The SRTP profiles offered in the DTLS `use_srtp` extension, preferred
+/// first: AEAD_AES_256_GCM (RFC 7714; AES-256 as CNSA asks), which Teams
+/// desktop and Teams' media servers both pick when offered (measured
+/// 2026-12-03, docs/security/cryptography.md), then AES-128-CM with
+/// HMAC-SHA1-80 for a peer without it.
+const SRTP_PROFILES: &str = "SRTP_AEAD_AES_256_GCM:SRTP_AES128_CM_SHA1_80";
+/// The AEAD_AES_256_GCM profile's name.
+const SRTP_PROFILE_AEAD: &str = "SRTP_AEAD_AES_256_GCM";
+/// The AES-128-CM-HMAC-SHA1-80 profile's name (the fallback).
 const SRTP_PROFILE: &str = "SRTP_AES128_CM_SHA1_80";
-/// Bytes exported for SRTP: two 16-byte keys and two 14-byte salts.
+/// Bytes exported for AES-128-CM: two 16-byte keys and two 14-byte salts.
 const SRTP_KEYING_LEN: usize = 2 * (16 + 14);
+/// Bytes exported for AEAD_AES_256_GCM: two 32-byte keys and two 12-byte
+/// salts (RFC 7714, 12).
+const SRTP_AEAD_KEYING_LEN: usize = 2 * (srtp::AEAD_MASTER_KEY_LEN + srtp::AEAD_MASTER_SALT_LEN);
+/// The ECDHE groups OST's DTLS offers, preferred first: P-384 (CNSA 1.0,
+/// and the curve Teams' own DTLS certificates use), which Teams desktop
+/// and Teams' media servers accept (2026-12-03), then X25519 and P-256 for
+/// other peers. DTLS 1.2 has no post-quantum key exchange.
+const DTLS_GROUPS: &str = "P-384:X25519:P-256";
 /// How long ICE may take to find the peer.
 const ICE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the DTLS handshake may take once the peer is known.
@@ -99,6 +115,25 @@ const RECV_BUF: usize = 65536;
 /// STUN consent / keep-alive period (RFC 7675 asks for <= 5 s on average).
 const CONSENT_INTERVAL: Duration = Duration::from_secs(4);
 
+/// The SRTP keys a DTLS handshake exported (local, remote), by profile.
+#[derive(Debug, Clone)]
+pub enum MediaKeys {
+    /// SRTP_AES128_CM_SHA1_80.
+    Cm(srtp::SrtpKeyingMaterial, srtp::SrtpKeyingMaterial),
+    /// SRTP_AEAD_AES_256_GCM.
+    Aead(srtp::AeadKeyingMaterial, srtp::AeadKeyingMaterial),
+}
+
+impl MediaKeys {
+    /// The session's SRTP streams.
+    pub fn streams(&self) -> Result<srtp::SrtpStreams> {
+        match self {
+            MediaKeys::Cm(l, r) => srtp::SrtpStreams::new(l, r),
+            MediaKeys::Aead(l, r) => srtp::SrtpStreams::new_aead(l, r),
+        }
+    }
+}
+
 /// A self-signed DTLS certificate and its SDP fingerprint.
 pub struct DtlsIdentity {
     cert: X509,
@@ -108,9 +143,17 @@ pub struct DtlsIdentity {
 }
 
 impl DtlsIdentity {
-    /// A fresh P-256 certificate, valid for 30 days, as WebRTC endpoints use.
+    /// A fresh ECDSA P-384 certificate signed with SHA-384, valid for 30
+    /// days. Teams' own DTLS certificates are P-384, and Teams desktop and
+    /// Teams' media servers accept OST's (2026-12-03,
+    /// docs/security/cryptography.md). (Test-harness builds:
+    /// `OST_DTLS_CERT_CURVE=P-256` makes the P-256 one OST used before.)
     pub fn generate() -> Result<Self> {
-        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
+        let (curve, digest) = match crate::dev_env_string("OST_DTLS_CERT_CURVE").as_deref() {
+            Some("P-256") => (Nid::X9_62_PRIME256V1, MessageDigest::sha256()),
+            _ => (Nid::SECP384R1, MessageDigest::sha384()),
+        };
+        let group = EcGroup::from_curve_name(curve)?;
         let key = PKey::from_ec_key(EcKey::generate(&group)?)?;
         let mut name = X509NameBuilder::new()?;
         name.append_entry_by_nid(Nid::COMMONNAME, "OST")?;
@@ -128,7 +171,7 @@ impl DtlsIdentity {
         b.set_not_before(&not_before)?;
         let not_after = Asn1Time::days_from_now(30)?;
         b.set_not_after(&not_after)?;
-        b.sign(&key, MessageDigest::sha256())?;
+        b.sign(&key, digest)?;
         let cert = b.build();
         let digest = cert.digest(MessageDigest::sha256())?;
         let hex: Vec<String> = digest.iter().map(|b| format!("{b:02X}")).collect();
@@ -2821,7 +2864,7 @@ impl WebRtcAudioSession {
             .await
             .context("DTLS task failed")??
         };
-        *srtp_ctx.lock().await = Some(srtp::SrtpStreams::new(&keys.0, &keys.1)?);
+        *srtp_ctx.lock().await = Some(keys.streams()?);
         tracing::info!("DTLS-SRTP established");
         // Teams' verification numbers for this session (shown when the
         // call is end-to-end encrypted).
@@ -3884,14 +3927,17 @@ fn dtls_handshake(
     identity: &DtlsIdentity,
     expected_fingerprint: &str,
     client: bool,
-) -> Result<(
-    (srtp::SrtpKeyingMaterial, srtp::SrtpKeyingMaterial),
-    openssl::ssl::SslStream<DtlsIo>,
-)> {
+) -> Result<(MediaKeys, openssl::ssl::SslStream<DtlsIo>)> {
     let mut ctx = SslContext::builder(SslMethod::dtls())?;
     ctx.set_certificate(&identity.cert)?;
     ctx.set_private_key(&identity.key)?;
-    ctx.set_tlsext_use_srtp(SRTP_PROFILE)?;
+    // Test-harness builds: OST_DTLS_SRTP_PROFILES and OST_DTLS_GROUPS
+    // offer other profiles or groups, to see what a peer picks; a profile
+    // OST can't carry media with ends the call below, once logged.
+    let profiles = crate::dev_env_string("OST_DTLS_SRTP_PROFILES");
+    ctx.set_tlsext_use_srtp(profiles.as_deref().unwrap_or(SRTP_PROFILES))?;
+    let groups = crate::dev_env_string("OST_DTLS_GROUPS");
+    ctx.set_groups_list(groups.as_deref().unwrap_or(DTLS_GROUPS))?;
     // PEER also makes a server request the client's certificate.
     // WebRTC peers use self-signed certificates; trust comes from the SDP
     // fingerprint, checked below against the certificate actually presented.
@@ -3966,10 +4012,32 @@ fn dtls_handshake(
         .selected_srtp_profile()
         .map(|p| p.name().to_string())
         .unwrap_or_default();
-    if profile != SRTP_PROFILE {
-        bail!("Peer chose unsupported SRTP profile {profile:?}");
-    }
-    let mut km = [0u8; SRTP_KEYING_LEN];
+    // What the peer negotiated, for diagnostics and the cryptography
+    // inventory (docs/security/cryptography.md): DTLS version, ECDHE
+    // group, cipher, both certificates' keys and the SRTP profile.
+    let key_of = |c: Option<X509>| {
+        let Some(k) = c.and_then(|c| c.public_key().ok()) else {
+            return String::new();
+        };
+        match k.ec_key().ok().and_then(|e| e.group().curve_name()) {
+            Some(n) => n.short_name().unwrap_or("EC").to_string(),
+            None if k.id() == openssl::pkey::Id::RSA => format!("RSA-{}", k.bits()),
+            None => format!("{:?}-{}", k.id(), k.bits()),
+        }
+    };
+    tracing::info!(
+        client,
+        dtls = %crate::tls::negotiated(ssl),
+        peer_key = %key_of(ssl.peer_certificate()),
+        local_key = %key_of(ssl.certificate().map(|c| c.to_owned())),
+        srtp = %profile,
+        "DTLS-SRTP negotiated"
+    );
+    let mut km = match profile.as_str() {
+        SRTP_PROFILE_AEAD => vec![0u8; SRTP_AEAD_KEYING_LEN],
+        SRTP_PROFILE => vec![0u8; SRTP_KEYING_LEN],
+        _ => bail!("Peer chose unsupported SRTP profile {profile:?}"),
+    };
     ssl.export_keying_material(&mut km, "EXTRACTOR-dtls_srtp", None)?;
     // Diagnostics (OST_TROUTER_DUMP_DIR): both certificates, for working
     // out how a peer derives its end-to-end encryption numbers.
@@ -3996,14 +4064,48 @@ fn dtls_handshake(
                 "client {client}\nlocal {}\npeer {}\nkm {}\nclient_random {}\nserver_random {}\nmaster {}\n",
                 der(local),
                 der(ssl.peer_certificate()),
-                hex(&km),
+                hex(&km[..]),
                 hex(&cr[..crn]),
                 hex(&sr[..srn]),
                 hex(&master[..mn])
             ),
         );
     }
-    Ok((split_srtp_keys(&km, client), stream))
+    let keys = if km.len() == SRTP_AEAD_KEYING_LEN {
+        let (l, r) = split_aead_keys(&km, client);
+        MediaKeys::Aead(l, r)
+    } else {
+        let km: &[u8; SRTP_KEYING_LEN] = km.as_slice().try_into()?;
+        let (l, r) = split_srtp_keys(km, client);
+        MediaKeys::Cm(l, r)
+    };
+    Ok((keys, stream))
+}
+
+/// Split AEAD_AES_256_GCM keying material (RFC 5764, 4.2:
+/// client key, server key, client salt, server salt) into (local, remote).
+fn split_aead_keys(
+    km: &[u8],
+    we_are_client: bool,
+) -> (srtp::AeadKeyingMaterial, srtp::AeadKeyingMaterial) {
+    const K: usize = srtp::AEAD_MASTER_KEY_LEN;
+    const S: usize = srtp::AEAD_MASTER_SALT_LEN;
+    let mat = |key: &[u8], salt: &[u8]| {
+        let mut m = srtp::AeadKeyingMaterial {
+            master_key: [0; K],
+            master_salt: [0; S],
+        };
+        m.master_key.copy_from_slice(key);
+        m.master_salt.copy_from_slice(salt);
+        m
+    };
+    let client = mat(&km[..K], &km[2 * K..2 * K + S]);
+    let server = mat(&km[K..2 * K], &km[2 * K + S..2 * K + 2 * S]);
+    if we_are_client {
+        (client, server)
+    } else {
+        (server, client)
+    }
 }
 
 /// Teams' end-to-end encryption verification numbers for this DTLS session
@@ -4160,6 +4262,24 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     }
 
     #[test]
+    fn aead_keys_follow_rfc5764_layout() {
+        let km: [u8; SRTP_AEAD_KEYING_LEN] = std::array::from_fn(|i| i as u8);
+        let (local, remote) = split_aead_keys(&km, true);
+        assert_eq!((local.master_key[0], remote.master_key[0]), (0, 32));
+        assert_eq!((local.master_salt[0], remote.master_salt[0]), (64, 76));
+        let (l2, r2) = split_aead_keys(&km, false);
+        assert_eq!(l2.master_key, remote.master_key);
+        assert_eq!(r2.master_salt, local.master_salt);
+    }
+
+    #[test]
+    fn identity_is_p384() {
+        let id = DtlsIdentity::generate().unwrap();
+        let curve = id.key.ec_key().unwrap().group().curve_name();
+        assert_eq!(curve, Some(Nid::SECP384R1));
+    }
+
+    #[test]
     fn srtp_keys_follow_rfc5764_layout() {
         let km: [u8; 60] = std::array::from_fn(|i| i as u8);
         let (local, remote) = split_srtp_keys(&km, true);
@@ -4202,16 +4322,16 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             let mut ctx = SslContext::builder(SslMethod::dtls()).unwrap();
             ctx.set_certificate(&server_id.cert).unwrap();
             ctx.set_private_key(&server_id.key).unwrap();
-            ctx.set_tlsext_use_srtp(SRTP_PROFILE).unwrap();
+            ctx.set_tlsext_use_srtp(SRTP_PROFILES).unwrap();
             let ssl = openssl::ssl::Ssl::new(&ctx.build()).unwrap();
             let s = ssl
                 .accept(Io(b))
                 .unwrap_or_else(|_| panic!("server DTLS handshake failed"));
-            let mut km = [0u8; SRTP_KEYING_LEN];
+            let mut km = [0u8; SRTP_AEAD_KEYING_LEN];
             s.ssl()
                 .export_keying_material(&mut km, "EXTRACTOR-dtls_srtp", None)
                 .unwrap();
-            km
+            (km, crate::tls::negotiated(s.ssl()).group)
         });
 
         // Client: feed datagrams from `a` into the handshake.
@@ -4228,18 +4348,33 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             })
         };
         let client_id = DtlsIdentity::generate().unwrap();
-        let ((local, remote), _session) = tokio::task::spawn_blocking(move || {
+        let (keys, _session) = tokio::task::spawn_blocking(move || {
             dtls_handshake(a, b_addr, rx, &client_id, &server_fp, true)
         })
         .await
         .unwrap()
         .unwrap();
         reader.abort();
-        let server_km = server.join().unwrap();
-        let (server_local, server_remote) = split_srtp_keys(&server_km, false);
+        let (server_km, group) = server.join().unwrap();
+        // OST's preferences: AEAD_AES_256_GCM over P-384 ECDHE.
+        assert_eq!(group, "secp384r1");
+        let MediaKeys::Aead(local, remote) = keys else {
+            panic!("expected AEAD_AES_256_GCM, got {keys:?}");
+        };
+        let (server_local, server_remote) = split_aead_keys(&server_km, false);
         assert_eq!(local.master_key, server_remote.master_key);
         assert_eq!(remote.master_key, server_local.master_key);
         assert_eq!(local.master_salt, server_remote.master_salt);
+        assert_eq!(remote.master_salt, server_local.master_salt);
+        // Both ends' streams talk to each other.
+        let mut ours = MediaKeys::Aead(local, remote).streams().unwrap();
+        let mut theirs = MediaKeys::Aead(server_local, server_remote)
+            .streams()
+            .unwrap();
+        let rtp = [
+            0x80, 0x6f, 0, 1, 0, 0, 0, 1, 0xca, 0xfe, 0xba, 0xbe, 1, 2, 3, 4,
+        ];
+        assert_eq!(theirs.unprotect(&ours.protect(&rtp).unwrap()).unwrap(), rtp);
     }
 
     #[tokio::test]
@@ -4294,12 +4429,16 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             })
         };
         let server_id = DtlsIdentity::generate().unwrap();
-        let ((local, remote), _session) = tokio::task::spawn_blocking(move || {
+        let (keys, _session) = tokio::task::spawn_blocking(move || {
             dtls_handshake(a, b_addr, rx, &server_id, &client_fp, false)
         })
         .await
         .unwrap()
         .unwrap();
+        // A peer offering only AES-128-CM-HMAC-SHA1-80 still gets it.
+        let MediaKeys::Cm(local, remote) = keys else {
+            panic!("expected AES-128-CM, got {keys:?}");
+        };
         reader.abort();
         let client_km = client.join().unwrap();
         let (client_local, client_remote) = split_srtp_keys(&client_km, true);

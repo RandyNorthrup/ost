@@ -249,9 +249,12 @@ const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The settings every shared client has: the connect timeout, kept
 /// connections (with HTTP/2 where the server offers it, through ALPN) and
-/// the connection log ([`crate::net::ConnectionLog`]).
-fn shared_builder() -> reqwest::ClientBuilder {
+/// the connection log ([`crate::net::ConnectionLog`]), and TLS 1.2 at
+/// least ([`crate::tls::MIN_VERSION`]; TLS 1.3 preferred, with the
+/// system OpenSSL's key-exchange groups, X25519MLKEM768 first).
+pub(crate) fn shared_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
+        .tls_version_min(reqwest::tls::Version::TLS_1_2)
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_idle_timeout(POOL_IDLE_TIMEOUT)
         .connector_layer(crate::net::ConnectionLog)

@@ -125,6 +125,11 @@ jobs:
       # Cargo.lock, the assets' NOTICE.md and the Loop host's bundle.
       - name: Third-party notices are up to date (just notices)
         run: python3 desktop/third_party_notices.py --check
+      # The cryptography bill of materials (docs/security/cryptography.md)
+      # each release attaches: a CycloneDX 1.6 CBOM whose every asset is
+      # described and every reference resolves.
+      - name: The CBOM is well-formed
+        run: sh tools/ci/check-cbom.sh docs/security/cbom.cdx.json
 
   fmt:
     name: Format

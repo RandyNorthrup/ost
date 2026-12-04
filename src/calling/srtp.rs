@@ -1,17 +1,21 @@
-//! SRTP encryption/decryption using AES-128-CM with HMAC-SHA1-80 (RFC 3711).
-//!
-//! Key derivation and packet protection for RTP streams using the SRTP profile
-//! specified in the SDP `a=crypto` line: `AES_CM_128_HMAC_SHA1_80`.
+//! SRTP encryption/decryption (RFC 3711): AES-128-CM with HMAC-SHA1-80
+//! (`AES_CM_128_HMAC_SHA1_80` in SDES `a=crypto` lines, and the DTLS-SRTP
+//! profile `SRTP_AES128_CM_SHA1_80`), and AEAD_AES_256_GCM (RFC 7714, the
+//! DTLS-SRTP profile `SRTP_AEAD_AES_256_GCM`), which Teams desktop and
+//! Teams' media servers pick when it is offered (2026-12-03,
+//! docs/security/cryptography.md).
 
 use aes::cipher::{KeyIvInit, StreamCipher};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use hmac::{Hmac, KeyInit, Mac};
+use openssl::symm::{Cipher, decrypt_aead, encrypt_aead};
 use sha1::Sha1;
 
 use super::rtp;
 
 type Aes128Ctr = ctr::Ctr128BE<aes::Aes128>;
+type Aes256Ctr = ctr::Ctr128BE<aes::Aes256>;
 type HmacSha1 = Hmac<Sha1>;
 
 /// SRTP auth tag length for HMAC-SHA1-80 (80 bits = 10 bytes).
@@ -35,6 +39,14 @@ const MASTER_SALT_LEN: usize = 14;
 /// Total keying material: 16 bytes key + 14 bytes salt = 30 bytes.
 const KEYING_MATERIAL_LEN: usize = MASTER_KEY_LEN + MASTER_SALT_LEN;
 
+/// AEAD_AES_256_GCM (RFC 7714): a 256-bit master key and a 96-bit master
+/// salt per direction.
+pub const AEAD_MASTER_KEY_LEN: usize = 32;
+/// AEAD_AES_256_GCM's master salt (96 bits).
+pub const AEAD_MASTER_SALT_LEN: usize = 12;
+/// AES-GCM's authentication tag in SRTP and SRTCP (RFC 7714, 14.2).
+const AEAD_TAG_LEN: usize = 16;
+
 /// SRTP key derivation labels (RFC 3711, section 4.3.1).
 const LABEL_CIPHER_KEY: u8 = 0x00;
 const LABEL_AUTH_KEY: u8 = 0x01;
@@ -51,6 +63,31 @@ pub struct SrtpKeyingMaterial {
     pub master_key: [u8; MASTER_KEY_LEN],
     pub master_salt: [u8; MASTER_SALT_LEN],
     pub tag: u32, // crypto tag number from SDP
+}
+
+/// AEAD_AES_256_GCM keying material of one direction (RFC 7714), as
+/// DTLS-SRTP exports it.
+#[derive(Debug, Clone)]
+pub struct AeadKeyingMaterial {
+    pub master_key: [u8; AEAD_MASTER_KEY_LEN],
+    pub master_salt: [u8; AEAD_MASTER_SALT_LEN],
+}
+
+/// AEAD_AES_256_GCM session key and salt (RFC 7714, 11).
+#[derive(Debug, Clone)]
+struct AeadSessionKeys {
+    key: [u8; AEAD_MASTER_KEY_LEN],
+    salt: [u8; AEAD_MASTER_SALT_LEN],
+}
+
+/// The AEAD_AES_256_GCM session keys of a context: SRTP and SRTCP, each
+/// way.
+#[derive(Debug, Clone)]
+struct AeadKeys {
+    local: AeadSessionKeys,
+    remote: AeadSessionKeys,
+    local_rtcp: AeadSessionKeys,
+    remote_rtcp: AeadSessionKeys,
 }
 
 /// Derived session keys for SRTP.
@@ -84,6 +121,9 @@ pub struct SrtpContext {
     pub local_srtcp_index: u32,
     /// Inbound SRTCP indices (31-bit) received.
     pub remote_srtcp_replay: ReplayWindow,
+    /// AEAD_AES_256_GCM's keys when the context uses it (the AES-CM keys
+    /// above are then unused); None for AES-128-CM with HMAC-SHA1-80.
+    aead: Option<Box<AeadKeys>>,
 }
 
 /// Packets an index may lag the highest one received and still be taken
@@ -257,13 +297,22 @@ const MAX_STREAMS: usize = 64;
 
 impl SrtpStreams {
     pub fn new(local: &SrtpKeyingMaterial, remote: &SrtpKeyingMaterial) -> Result<Self> {
-        Ok(Self {
-            template: create_context(local, remote)?,
+        Ok(Self::with_template(create_context(local, remote)?))
+    }
+
+    /// Streams protected with AEAD_AES_256_GCM (RFC 7714).
+    pub fn new_aead(local: &AeadKeyingMaterial, remote: &AeadKeyingMaterial) -> Result<Self> {
+        Ok(Self::with_template(create_aead_context(local, remote)?))
+    }
+
+    fn with_template(template: SrtpContext) -> Self {
+        Self {
+            template,
             inbound: Default::default(),
             outbound: Default::default(),
             inbound_rtcp: Default::default(),
             outbound_rtcp: Default::default(),
-        })
+        }
     }
 
     /// The outbound stream for `ssrc`, created on first use. Outbound
@@ -490,6 +539,245 @@ pub fn derive_srtcp_session_keys(material: &SrtpKeyingMaterial) -> Result<SrtpSe
     })
 }
 
+/// AEAD_AES_256_GCM session keys (RFC 7714, 11): RFC 3711's AES-CM key
+/// derivation keyed with the 256-bit master key; the 96-bit master salt
+/// fills the first 96 bits of the KDF's 112-bit salt, the rest zero (as
+/// libsrtp does).
+fn derive_aead_keys(m: &AeadKeyingMaterial, label_key: u8, label_salt: u8) -> AeadSessionKeys {
+    let mut salt = [0u8; MASTER_SALT_LEN];
+    salt[..AEAD_MASTER_SALT_LEN].copy_from_slice(&m.master_salt);
+    let derive = |label: u8, out: &mut [u8]| {
+        let mut iv = [0u8; 16];
+        iv[..MASTER_SALT_LEN].copy_from_slice(&salt);
+        iv[7] ^= label;
+        out.fill(0);
+        Aes256Ctr::new((&m.master_key).into(), &iv.into()).apply_keystream(out);
+    };
+    let mut k = AeadSessionKeys {
+        key: [0; AEAD_MASTER_KEY_LEN],
+        salt: [0; AEAD_MASTER_SALT_LEN],
+    };
+    derive(label_key, &mut k.key);
+    derive(label_salt, &mut k.salt);
+    k
+}
+
+/// An AEAD_AES_256_GCM context (RFC 7714) from both directions' keying
+/// material.
+pub fn create_aead_context(
+    local: &AeadKeyingMaterial,
+    remote: &AeadKeyingMaterial,
+) -> Result<SrtpContext> {
+    let unused = SrtpSessionKeys {
+        cipher_key: [0; 16],
+        auth_key: [0; 20],
+        salt: [0; 14],
+    };
+    Ok(SrtpContext {
+        local_keys: unused.clone(),
+        remote_keys: unused.clone(),
+        local_roc: 0,
+        local_last_seq: None,
+        remote_replay: ReplayWindow::default(),
+        local_srtcp_keys: unused.clone(),
+        remote_srtcp_keys: unused,
+        local_srtcp_index: 0,
+        remote_srtcp_replay: ReplayWindow::default(),
+        aead: Some(Box::new(AeadKeys {
+            local: derive_aead_keys(local, LABEL_CIPHER_KEY, LABEL_SALT),
+            remote: derive_aead_keys(remote, LABEL_CIPHER_KEY, LABEL_SALT),
+            local_rtcp: derive_aead_keys(local, LABEL_SRTCP_CIPHER_KEY, LABEL_SRTCP_SALT),
+            remote_rtcp: derive_aead_keys(remote, LABEL_SRTCP_CIPHER_KEY, LABEL_SRTCP_SALT),
+        })),
+    })
+}
+
+/// The 12-byte AES-GCM IV of an SRTP packet (RFC 7714, 8.1):
+/// `00 00 || SSRC || ROC || SEQ`, XORed with the session salt.
+fn aead_iv(salt: &[u8; AEAD_MASTER_SALT_LEN], ssrc: u32, roc: u32, seq: u16) -> [u8; 12] {
+    let mut iv = [0u8; 12];
+    iv[2..6].copy_from_slice(&ssrc.to_be_bytes());
+    iv[6..10].copy_from_slice(&roc.to_be_bytes());
+    iv[10..12].copy_from_slice(&seq.to_be_bytes());
+    for (b, s) in iv.iter_mut().zip(salt) {
+        *b ^= s;
+    }
+    iv
+}
+
+/// The 12-byte AES-GCM IV of an SRTCP packet (RFC 7714, 9.1):
+/// `00 00 || SSRC || 00 00 || 0 || SRTCP index`, XORed with the salt.
+fn aead_srtcp_iv(salt: &[u8; AEAD_MASTER_SALT_LEN], ssrc: u32, index: u32) -> [u8; 12] {
+    let mut iv = [0u8; 12];
+    iv[2..6].copy_from_slice(&ssrc.to_be_bytes());
+    iv[8..12].copy_from_slice(&(index & 0x7FFF_FFFF).to_be_bytes());
+    for (b, s) in iv.iter_mut().zip(salt) {
+        *b ^= s;
+    }
+    iv
+}
+
+/// The sending rollover counter for `seq` (RFC 3711, 3.3.1): it goes up
+/// when the sequence number wraps, judged from the last packet protected,
+/// not from seeing 65535 itself: packets queued around the wrap may be
+/// dropped unsent (a sender stopped with its queue), and the next sender
+/// on the line carries on the numbering (TASK-0324).
+fn advance_local_roc(ctx: &mut SrtpContext, seq: u16) {
+    if let Some(last) = ctx.local_last_seq
+        && seq < last
+        && last - seq > 0x8000
+    {
+        ctx.local_roc = ctx.local_roc.wrapping_add(1);
+    }
+    if ctx
+        .local_last_seq
+        .is_none_or(|last| seq.wrapping_sub(last) < 0x8000)
+    {
+        ctx.local_last_seq = Some(seq);
+    }
+}
+
+/// AEAD_AES_256_GCM SRTP (RFC 7714, 8): the RTP header is the associated
+/// data, the payload is encrypted, and the 16-byte tag follows it.
+fn aead_protect(ctx: &mut SrtpContext, rtp_packet: &[u8]) -> Result<Vec<u8>> {
+    let header_len =
+        rtp::full_header_len(rtp_packet).context("RTP packet too short for SRTP protection")?;
+    let (header, payload) = rtp_packet.split_at(header_len);
+    let ssrc = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+    let seq = u16::from_be_bytes([header[2], header[3]]);
+    advance_local_roc(ctx, seq);
+    let keys = &ctx.aead.as_ref().context("not an AEAD context")?.local;
+    let iv = aead_iv(&keys.salt, ssrc, ctx.local_roc, seq);
+    let mut tag = [0u8; AEAD_TAG_LEN];
+    let sealed = encrypt_aead(
+        Cipher::aes_256_gcm(),
+        &keys.key,
+        Some(&iv),
+        header,
+        payload,
+        &mut tag,
+    )?;
+    let mut out = Vec::with_capacity(header_len + sealed.len() + AEAD_TAG_LEN);
+    out.extend_from_slice(header);
+    out.extend_from_slice(&sealed);
+    out.extend_from_slice(&tag);
+    Ok(out)
+}
+
+/// Open an AEAD_AES_256_GCM SRTP packet (RFC 7714, 8), with the same
+/// rollover estimate and replay check as AES-CM.
+fn aead_unprotect(ctx: &mut SrtpContext, srtp_packet: &[u8]) -> Result<Vec<u8>> {
+    if srtp_packet.len() < rtp::RTP_HEADER_SIZE + AEAD_TAG_LEN {
+        bail!("SRTP packet too short");
+    }
+    let tag_at = srtp_packet.len() - AEAD_TAG_LEN;
+    let seq = u16::from_be_bytes([srtp_packet[2], srtp_packet[3]]);
+    let ssrc = u32::from_be_bytes([
+        srtp_packet[8],
+        srtp_packet[9],
+        srtp_packet[10],
+        srtp_packet[11],
+    ]);
+    let roc = estimate_roc(&ctx.remote_replay, seq).context("SRTP packet index out of range")?;
+    let index = packet_index(roc, seq);
+    if !ctx.remote_replay.is_new(index) {
+        bail!("SRTP packet replayed or too old");
+    }
+    let header_len = rtp::full_header_len(&srtp_packet[..tag_at])
+        .context("SRTP packet has truncated RTP header")?;
+    let keys = &ctx.aead.as_ref().context("not an AEAD context")?.remote;
+    let iv = aead_iv(&keys.salt, ssrc, roc, seq);
+    let header = &srtp_packet[..header_len];
+    let plain = decrypt_aead(
+        Cipher::aes_256_gcm(),
+        &keys.key,
+        Some(&iv),
+        header,
+        &srtp_packet[header_len..tag_at],
+        &srtp_packet[tag_at..],
+    )
+    .map_err(|_| anyhow::anyhow!("SRTP auth tag mismatch"))?;
+    ctx.remote_replay.accept(index);
+    let mut rtp_packet = Vec::with_capacity(header_len + plain.len());
+    rtp_packet.extend_from_slice(header);
+    rtp_packet.extend_from_slice(&plain);
+    Ok(rtp_packet)
+}
+
+/// AEAD_AES_256_GCM SRTCP (RFC 7714, 9): `header(8) || ciphertext || tag(16)
+/// || E||index(4)`, the header and the E||index word being the associated
+/// data.
+fn aead_protect_rtcp(ctx: &mut SrtpContext, rtcp_packet: &[u8]) -> Result<Vec<u8>> {
+    if rtcp_packet.len() < RTCP_HEADER_SIZE {
+        bail!("RTCP packet too short for SRTCP protection");
+    }
+    let (header, payload) = rtcp_packet.split_at(RTCP_HEADER_SIZE);
+    let ssrc = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+    let index = ctx.local_srtcp_index & 0x7FFF_FFFF;
+    let e_index = (0x8000_0000 | index).to_be_bytes();
+    let keys = &ctx.aead.as_ref().context("not an AEAD context")?.local_rtcp;
+    let iv = aead_srtcp_iv(&keys.salt, ssrc, index);
+    let aad = [header, &e_index[..]].concat();
+    let mut tag = [0u8; AEAD_TAG_LEN];
+    let sealed = encrypt_aead(
+        Cipher::aes_256_gcm(),
+        &keys.key,
+        Some(&iv),
+        &aad,
+        payload,
+        &mut tag,
+    )?;
+    let mut out = Vec::with_capacity(RTCP_HEADER_SIZE + sealed.len() + AEAD_TAG_LEN + 4);
+    out.extend_from_slice(header);
+    out.extend_from_slice(&sealed);
+    out.extend_from_slice(&tag);
+    out.extend_from_slice(&e_index);
+    ctx.local_srtcp_index = index.wrapping_add(1) & 0x7FFF_FFFF;
+    Ok(out)
+}
+
+/// Open an AEAD_AES_256_GCM SRTCP packet (RFC 7714, 9). One sent
+/// unencrypted (E = 0) is authenticated whole: header, payload and the
+/// E||index word are all associated data.
+fn aead_unprotect_rtcp(ctx: &mut SrtpContext, srtcp_packet: &[u8]) -> Result<Vec<u8>> {
+    if srtcp_packet.len() < RTCP_HEADER_SIZE + AEAD_TAG_LEN + 4 {
+        bail!("SRTCP packet too short");
+    }
+    let ei_at = srtcp_packet.len() - 4;
+    let tag_at = ei_at - AEAD_TAG_LEN;
+    let e_index = &srtcp_packet[ei_at..];
+    let word = u32::from_be_bytes([e_index[0], e_index[1], e_index[2], e_index[3]]);
+    let encrypted = word & 0x8000_0000 != 0;
+    let index = word & 0x7FFF_FFFF;
+    if !ctx.remote_srtcp_replay.is_new(u64::from(index)) {
+        bail!("SRTCP packet replayed or too old");
+    }
+    let header = &srtcp_packet[..RTCP_HEADER_SIZE];
+    let body = &srtcp_packet[RTCP_HEADER_SIZE..tag_at];
+    let tag = &srtcp_packet[tag_at..ei_at];
+    let ssrc = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+    let keys = &ctx
+        .aead
+        .as_ref()
+        .context("not an AEAD context")?
+        .remote_rtcp;
+    let iv = aead_srtcp_iv(&keys.salt, ssrc, index);
+    let plain = if encrypted {
+        let aad = [header, e_index].concat();
+        decrypt_aead(Cipher::aes_256_gcm(), &keys.key, Some(&iv), &aad, body, tag)
+    } else {
+        let aad = [header, body, e_index].concat();
+        decrypt_aead(Cipher::aes_256_gcm(), &keys.key, Some(&iv), &aad, &[], tag)
+            .map(|_| body.to_vec())
+    }
+    .map_err(|_| anyhow::anyhow!("SRTCP auth tag mismatch"))?;
+    ctx.remote_srtcp_replay.accept(u64::from(index));
+    let mut rtcp = Vec::with_capacity(RTCP_HEADER_SIZE + plain.len());
+    rtcp.extend_from_slice(header);
+    rtcp.extend_from_slice(&plain);
+    Ok(rtcp)
+}
+
 /// PRF for key derivation: AES-128-CM with label and index=0 (RFC 3711, 4.3.1).
 fn prf_derive(
     master_key: &[u8; MASTER_KEY_LEN],
@@ -536,13 +824,18 @@ pub fn create_context(
         remote_srtcp_keys,
         local_srtcp_index: 0,
         remote_srtcp_replay: ReplayWindow::default(),
+        aead: None,
     })
 }
 
-/// Encrypt an RTP packet using SRTP (AES-128-CM + HMAC-SHA1-80).
+/// Encrypt an RTP packet using SRTP (AES-128-CM + HMAC-SHA1-80, or
+/// AEAD_AES_256_GCM for an AEAD context).
 ///
 /// Returns the SRTP packet: RTP header || encrypted payload || auth tag (10 bytes).
 pub fn protect(ctx: &mut SrtpContext, rtp_packet: &[u8]) -> Result<Vec<u8>> {
+    if ctx.aead.is_some() {
+        return aead_protect(ctx, rtp_packet);
+    }
     let header_len =
         rtp::full_header_len(rtp_packet).context("RTP packet too short for SRTP protection")?;
 
@@ -553,23 +846,8 @@ pub fn protect(ctx: &mut SrtpContext, rtp_packet: &[u8]) -> Result<Vec<u8>> {
     let ssrc = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
     let seq = u16::from_be_bytes([header[2], header[3]]);
 
-    // The packet index (RFC 3711, 3.3.1): the rollover counter goes up
-    // when the sequence number wraps. Judged from the last packet
-    // protected, not from seeing 65535 itself: packets queued around the
-    // wrap may be dropped unsent (a sender stopped with its queue), and
-    // the next sender on the line carries on the numbering (TASK-0324).
-    if let Some(last) = ctx.local_last_seq
-        && seq < last
-        && last - seq > 0x8000
-    {
-        ctx.local_roc = ctx.local_roc.wrapping_add(1);
-    }
-    if ctx
-        .local_last_seq
-        .is_none_or(|last| seq.wrapping_sub(last) < 0x8000)
-    {
-        ctx.local_last_seq = Some(seq);
-    }
+    // The packet index (RFC 3711, 3.3.1).
+    advance_local_roc(ctx, seq);
 
     // Build IV for AES-128-CM (RFC 3711, 4.1.1)
     let iv = build_iv(&ctx.local_keys.salt, ssrc, ctx.local_roc, seq);
@@ -596,6 +874,9 @@ pub fn protect(ctx: &mut SrtpContext, rtp_packet: &[u8]) -> Result<Vec<u8>> {
 ///
 /// Returns the decrypted RTP packet (header + plaintext payload).
 pub fn unprotect(ctx: &mut SrtpContext, srtp_packet: &[u8]) -> Result<Vec<u8>> {
+    if ctx.aead.is_some() {
+        return aead_unprotect(ctx, srtp_packet);
+    }
     if srtp_packet.len() < rtp::RTP_HEADER_SIZE + SRTP_AUTH_TAG_LEN {
         bail!("SRTP packet too short");
     }
@@ -748,6 +1029,9 @@ const RTCP_HEADER_SIZE: usize = 8;
 ///
 /// Returns: `rtcp_header(8) || encrypted_payload || E||index(4) || auth_tag(10)`.
 pub fn protect_rtcp(ctx: &mut SrtpContext, rtcp_packet: &[u8]) -> Result<Vec<u8>> {
+    if ctx.aead.is_some() {
+        return aead_protect_rtcp(ctx, rtcp_packet);
+    }
     if rtcp_packet.len() < RTCP_HEADER_SIZE {
         bail!("RTCP packet too short for SRTCP protection");
     }
@@ -790,6 +1074,9 @@ pub fn protect_rtcp(ctx: &mut SrtpContext, rtcp_packet: &[u8]) -> Result<Vec<u8>
 ///
 /// Returns the decrypted RTCP packet.
 pub fn unprotect_rtcp(ctx: &mut SrtpContext, srtcp_packet: &[u8]) -> Result<Vec<u8>> {
+    if ctx.aead.is_some() {
+        return aead_unprotect_rtcp(ctx, srtcp_packet);
+    }
     // Minimum: 8 (header) + 4 (E||index) + 10 (auth tag) = 22
     if srtcp_packet.len() < RTCP_HEADER_SIZE + 4 + SRTP_AUTH_TAG_LEN {
         bail!("SRTCP packet too short");
@@ -884,6 +1171,106 @@ fn compute_srtcp_auth_tag(auth_key: &[u8; 20], authenticated_portion: &[u8]) -> 
 
 #[cfg(test)]
 mod tests {
+
+    /// libsrtp's AEAD_AES_256_GCM output for the same keys and packets
+    /// (pylibsrtp 1.1.0, libsrtp 2, 2026-12-03): master key 00..1f, master
+    /// salt a0..ab.
+    fn aead_material() -> AeadKeyingMaterial {
+        let mut m = AeadKeyingMaterial {
+            master_key: [0; AEAD_MASTER_KEY_LEN],
+            master_salt: [0; AEAD_MASTER_SALT_LEN],
+        };
+        for (i, b) in m.master_key.iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        for (i, b) in m.master_salt.iter_mut().enumerate() {
+            *b = 0xa0 + i as u8;
+        }
+        m
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    const AEAD_RTP: &str = "806f1234decafbadcafebabe404142434445464748494a4b4c4d4e4f50515253";
+    const AEAD_SRTP: &str = "806f1234decafbadcafebabee11d1bf6657e504199a0bd7cd60bae551bc2f088870b7aa751913bc08df6b1e7250c4da1";
+    const AEAD_RTP2: &str =
+        "926f1235decafbaecafebabe11223344bede000110ff000068656c6c6f20776f726c64";
+    const AEAD_SRTP2: &str = "926f1235decafbaecafebabe11223344bede000110ff0000ec9f95d042851ff81ab7614405e4148419f1704482a591895b0a75";
+    const AEAD_RTCP: &str = "81c90007cafebabe606162636465666768696a6b6c6d6e6f7071727374757677";
+    const AEAD_SRTCP1: &str = "81c90007cafebabe4175666f4fc9c75c2bcd50a1088c69ccb2945f3b5b393c0463d8454c44a78795a19ab5fe225103bf80000001";
+    const AEAD_SRTCP2: &str = "81c90007cafebabefaf2b8b00cf34f3ad132c6dc5163230cbcf287f657d4822a2dd8f3e2b50f121398725ff2d4f3951680000002";
+
+    #[test]
+    fn aead_aes_256_gcm_matches_libsrtp() {
+        let m = aead_material();
+        let mut tx = create_aead_context(&m, &m).unwrap();
+        assert_eq!(
+            protect(&mut tx, &unhex(AEAD_RTP)).unwrap(),
+            unhex(AEAD_SRTP)
+        );
+        // CSRC and a header extension: all of the header is associated data.
+        assert_eq!(
+            protect(&mut tx, &unhex(AEAD_RTP2)).unwrap(),
+            unhex(AEAD_SRTP2)
+        );
+        // libsrtp's first SRTCP index is 1.
+        tx.local_srtcp_index = 1;
+        assert_eq!(
+            protect_rtcp(&mut tx, &unhex(AEAD_RTCP)).unwrap(),
+            unhex(AEAD_SRTCP1)
+        );
+        assert_eq!(
+            protect_rtcp(&mut tx, &unhex(AEAD_RTCP)).unwrap(),
+            unhex(AEAD_SRTCP2)
+        );
+
+        let mut rx = SrtpStreams::new_aead(&m, &m).unwrap();
+        assert_eq!(rx.unprotect(&unhex(AEAD_SRTP)).unwrap(), unhex(AEAD_RTP));
+        assert_eq!(rx.unprotect(&unhex(AEAD_SRTP2)).unwrap(), unhex(AEAD_RTP2));
+        assert_eq!(
+            rx.unprotect_rtcp(&unhex(AEAD_SRTCP1)).unwrap(),
+            unhex(AEAD_RTCP)
+        );
+        assert_eq!(
+            rx.unprotect_rtcp(&unhex(AEAD_SRTCP2)).unwrap(),
+            unhex(AEAD_RTCP)
+        );
+        // Replays and tampering are refused.
+        assert!(rx.unprotect(&unhex(AEAD_SRTP)).is_err());
+        assert!(rx.unprotect_rtcp(&unhex(AEAD_SRTCP2)).is_err());
+        let mut bad = unhex(AEAD_SRTP);
+        bad[2..4].copy_from_slice(&[0x12, 0x40]);
+        assert!(rx.unprotect(&bad).is_err());
+        let mut bad = unhex(AEAD_SRTP2);
+        bad[20] ^= 1; // the header extension is authenticated too
+        assert!(rx.unprotect(&bad).is_err());
+    }
+
+    #[test]
+    fn aead_round_trip_across_a_sequence_wrap() {
+        let (a, mut b) = (aead_material(), aead_material());
+        b.master_key[0] ^= 0xff;
+        let mut alice = SrtpStreams::new_aead(&a, &b).unwrap();
+        let mut bob = SrtpStreams::new_aead(&b, &a).unwrap();
+        for seq in [0xfffeu16, 0xffff, 0, 1] {
+            let mut rtp = unhex(AEAD_RTP);
+            rtp[2..4].copy_from_slice(&seq.to_be_bytes());
+            let sent = alice.protect(&rtp).unwrap();
+            assert_eq!(sent.len(), rtp.len() + AEAD_TAG_LEN);
+            assert_eq!(bob.unprotect(&sent).unwrap(), rtp);
+        }
+        let rtcp = unhex(AEAD_RTCP);
+        let sent = bob.protect_rtcp(&rtcp).unwrap();
+        assert_eq!(alice.unprotect_rtcp(&sent).unwrap(), rtcp);
+        // The other direction's keys don't open it.
+        let mut eve = SrtpStreams::new_aead(&a, &a).unwrap();
+        assert!(eve.unprotect_rtcp(&sent).is_err());
+    }
 
     #[test]
     fn bundled_streams_keep_counters_per_ssrc() {

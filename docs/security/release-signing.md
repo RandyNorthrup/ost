@@ -1,0 +1,113 @@
+# Release signing (post-quantum)
+
+Every OST release from 0.4.3 on carries a post-quantum signature next to
+its GitHub build-provenance attestations (SECURITY.md, "Verifying a
+download"):
+
+| File | What it is |
+|---|---|
+| `SHA256SUMS` | SHA-256 of every released file (as before) |
+| `SHA512SUMS` | SHA-512 of every released file (CNSA 2.0 lists SHA-384 and SHA-512) |
+| `SHA512SUMS.mldsa87.sig` | ML-DSA-87 (FIPS 204) signature over `SHA512SUMS` |
+| `ost-<version>.cbom.cdx.json` | The cryptography bill of materials ([cryptography.md](cryptography.md)) |
+| `ost-<version>.cbom.cdx.json.mldsa87.sig` | ML-DSA-87 signature over the CBOM |
+| `ost-release-mldsa87.pub.pem` | OST's release public key (also in the repository) |
+
+The Sigstore attestations are signed with ECDSA P-256 (Fulcio's
+certificates and the Rekor log), which a large quantum computer could
+forge. The ML-DSA-87 signature is the one that stays sound then. ML-DSA-87
+is the CNSA 2.0 signature algorithm "for all classification levels". NSA's
+advisory of 2026-12-02 asks vendors to "re-sign software, firmware, and
+update packages using the new algorithms" (PP-26-4956, section 4).
+
+## OST's release key
+
+- **Algorithm:** ML-DSA-87 (FIPS 204), pure mode with an empty context.
+  The signature is over the file's bytes, with no pre-hash.
+- **Public key:** [`keys/ost-release-mldsa87.pub.pem`](keys/ost-release-mldsa87.pub.pem).
+  It is attached to each release as `ost-release-mldsa87.pub.pem`.
+- **Fingerprint** (SHA-256 of the DER SubjectPublicKeyInfo):
+
+  ```
+  dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088
+  ```
+
+  To compute it yourself:
+  `openssl pkey -pubin -in ost-release-mldsa87.pub.pem -outform DER | sha256sum`
+- **Private key:**
+  - It lives only in the repository's Actions secret
+    `OST_RELEASE_MLDSA87_KEY` and in the maintainer's offline backup.
+  - It was created on 2026-12-03 with OpenSSL 3.6
+    (`openssl genpkey -algorithm ML-DSA-87`).
+  - It never appears in the repository, a log or an artifact.
+- **Where it's used:** release.yml's release job, step
+  "ML-DSA-87 signatures". The runner's own OpenSSL is 3.0, which has no
+  ML-DSA, so the step works like this:
+  1. It writes the key to a temporary 0700 folder.
+  2. It signs in an Ubuntu 26.04 container (OpenSSL 3.5) that has no
+     network, with the key mounted read-only.
+  3. It runs `tools/verify-release.sh` on the result, so the published
+     key, the signatures and the sums are checked before anything is
+     attached.
+  4. It removes the key.
+
+  A release without the secret fails. A dry run without it is left
+  unsigned, with a warning.
+
+## Verifying a download
+
+You need OpenSSL 3.5 or later, which has ML-DSA. That is Ubuntu 26.04,
+Debian 13, Fedora 43 or later, Arch, or Homebrew's `openssl@3` on macOS.
+
+1. Download the files you want, plus `SHA512SUMS`,
+   `SHA512SUMS.mldsa87.sig` and `ost-release-mldsa87.pub.pem`, into one
+   folder.
+2. Run the script:
+
+   ```
+   sh verify-release.sh <folder>
+   ```
+
+   The script is [`tools/verify-release.sh`](../../tools/verify-release.sh).
+   It does three checks:
+   - The public key's fingerprint is the one above. The fingerprint is
+     pinned in the script, and you can check it against this page or
+     SECURITY.md.
+   - The signature over `SHA512SUMS` verifies, and the CBOM's does too
+     when the CBOM was downloaded.
+   - Every downloaded file matches `SHA512SUMS`.
+
+   Set `OST_RELEASE_PUBKEY` to use the key from a repository checkout
+   instead of the downloaded copy.
+
+By hand:
+
+```
+openssl pkey -pubin -in ost-release-mldsa87.pub.pem -outform DER | sha256sum   # the fingerprint above
+openssl pkeyutl -verify -rawin -pubin -inkey ost-release-mldsa87.pub.pem \
+  -in SHA512SUMS -sigfile SHA512SUMS.mldsa87.sig                              # "Signature Verified Successfully"
+sha512sum -c --ignore-missing SHA512SUMS
+```
+
+## Rotating or revoking the key
+
+- **To rotate:**
+  1. Generate a new key the same way.
+  2. Replace the secret and `keys/ost-release-mldsa87.pub.pem`.
+  3. Update the fingerprint here, in SECURITY.md, in
+     `tools/verify-release.sh` and in release.yml's release notes.
+  4. Note the change in CHANGELOG.md.
+
+  Releases signed with the old key stay verifiable with the old public
+  key from the repository's history.
+- **If the private key leaks:**
+  1. Delete the secret.
+  2. Rotate the key.
+  3. Publish a security advisory that names the affected releases.
+  4. Re-sign the current release's `SHA512SUMS` with the new key.
+
+  The Sigstore attestations stay an independent second check.
+- **If ML-DSA ever needs a companion:** the same step can add an SLH-DSA
+  (FIPS 205) signature as a second `.sig`. SLH-DSA is a stateless
+  hash-based signature, and OpenSSL 3.5 supports it. See
+  [crypto-agility.md](crypto-agility.md).

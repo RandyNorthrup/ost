@@ -1,0 +1,1779 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:6a1f4f0e-6c3e-4d77-9f5a-0c5e2d1b7a51",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-03T00:00:00Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "ost-desktop",
+      "name": "ost-desktop",
+      "version": "unreleased",
+      "description": "OST, a Teams desktop client for Linux (and teams-cli, which shares its library)",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "ost:inventory",
+        "value": "docs/security/cryptography.md"
+      },
+      {
+        "name": "ost:policy",
+        "value": "docs/security/crypto-agility.md"
+      },
+      {
+        "name": "ost:advisory",
+        "value": "NSA PP-26-4956 Immediate Actions to Push Toward Post-Quantum (December 2026)"
+      },
+      {
+        "name": "ost:measured",
+        "value": "2026-12-03"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-x25519mlkem768",
+      "name": "X25519MLKEM768",
+      "description": "Hybrid post-quantum key exchange (ML-KEM-768 + X25519, RFC 10024 / draft-ietf-tls-ecdhe-mlkem). Offered first by OST's TLS (OpenSSL 3.5+ default) and QtWebEngine; no Microsoft Teams endpoint accepted it on 2026-12-03.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 3,
+          "parameterSetIdentifier": "768"
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:negotiated-with-microsoft",
+          "value": "no (2026-12-03)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-ecdh-p384",
+      "name": "ECDH P-384 (secp384r1)",
+      "description": "ECDHE group Microsoft's endpoints pick (login, Graph, Trouter, chat, Substrate) for TLS 1.3 and 1.2, and the DTLS ECDHE group OST offers first for call media (Teams desktop and media servers accept it).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "secp384r1"
+        },
+        "oid": "1.3.132.0.34"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2); src/calling/webrtc_audio.rs (DTLS_GROUPS)"
+        },
+        {
+          "name": "ost:cnsa",
+          "value": "CNSA 1.0 approved"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-ecdh-p521",
+      "name": "ECDH P-521 (secp521r1)",
+      "description": "ECDHE group Microsoft's endpoints pick (teams.microsoft.com, teams.cloud.microsoft, Skype APIs, SharePoint).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "secp521r1"
+        },
+        "oid": "1.3.132.0.35"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-x25519",
+      "name": "X25519",
+      "description": "ECDH over Curve25519: OpenSSL's second TLS key share (after the hybrid) and a DTLS fallback group (Teams picked it before OST offered P-384 first).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "x25519"
+        },
+        "oid": "1.3.101.110"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2); src/calling/webrtc_audio.rs (DTLS)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-ecdh-p256",
+      "name": "ECDH P-256 (secp256r1)",
+      "description": "ECDHE group in OpenSSL's default offer list (accepted by Microsoft's endpoints if offered alone).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "secp256r1"
+        },
+        "oid": "1.2.840.10045.3.1.7"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-aes256gcm",
+      "name": "AES-256-GCM",
+      "description": "TLS 1.3 cipher (TLS_AES_256_GCM_SHA384) Microsoft's endpoints pick; ECDHE-RSA-AES256-GCM-SHA384 for TLS 1.2; the DTLS cipher (ECDHE-ECDSA-AES256-GCM-SHA384); and call media's SRTP/SRTCP as AEAD_AES_256_GCM (RFC 7714), which OST offers first and Teams picks.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        },
+        "oid": "2.16.840.1.101.3.4.1.46"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2); src/calling/srtp.rs (AEAD_AES_256_GCM)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-sha384",
+      "name": "SHA-384",
+      "description": "TLS 1.3 handshake hash (TLS_AES_256_GCM_SHA384) and the signature hash of Microsoft's certificate chains.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 4
+        },
+        "oid": "2.16.840.1.101.3.4.2.2"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-rsa2048",
+      "name": "RSA-2048",
+      "description": "Microsoft's server certificate keys (every Teams, Graph, sign-in and SharePoint endpoint) and Entra ID's token-signing keys (RS256).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 112,
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "2048"
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:cnsa",
+          "value": "below CNSA 1.0 (RSA-3072 minimum)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-rsapss-sha256",
+      "name": "RSASSA-PSS with SHA-256",
+      "description": "TLS 1.3 CertificateVerify signature Microsoft's servers make (rsa_pss_rsae_sha256).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 112,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.10"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-ecdsa-p256",
+      "name": "ECDSA P-256 with SHA-256",
+      "description": "Sigstore (Fulcio) signing certificates and DSSE signatures for the release attestations; OST's DTLS certificate before 0.4.3 (OST_DTLS_CERT_CURVE=P-256 in test-harness builds).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "secp256r1"
+        },
+        "oid": "1.2.840.10045.4.3.2"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "GitHub"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": ".github/workflows/release.yml (actions/attest-*)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-ecdsa-p384",
+      "name": "ECDSA P-384",
+      "description": "OST's self-signed DTLS certificate for call media (SHA-384, 30 days, fresh per process) and the certificates of Teams desktop and Teams' media servers (CN=Skypert Self-Signed, ecdsa-with-SHA256). CNSA 1.0 curve.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "secp384r1"
+        },
+        "oid": "1.2.840.10045.4.3.3"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/webrtc_audio.rs (DtlsIdentity::generate)"
+        },
+        {
+          "name": "ost:note",
+          "value": "OST's choice within what Teams interop accepts (cryptography.md, Call media)"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-aes128cm",
+      "name": "AES-128-CM (AES-128 in counter mode)",
+      "description": "SRTP/SRTCP encryption in the fallback profile (SRTP_AES128_CM_SHA1_80 via DTLS-SRTP for peers without AEAD_AES_256_GCM) and SDES AES_CM_128_HMAC_SHA1_80 (teams-cli call-test, the SDES answers of incoming.rs).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "stream-cipher",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 1,
+          "parameterSetIdentifier": "128",
+          "mode": "ctr"
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/srtp.rs (RustCrypto aes 0.9 + ctr 0.10)"
+        },
+        {
+          "name": "ost:cnsa",
+          "value": "CNSA requires AES-256"
+        },
+        {
+          "name": "ost:note",
+          "value": "Grover halves the strength: 64-bit quantum security"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "RustCrypto aes 0.9, ctr 0.10"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-hmac-sha1",
+      "name": "HMAC-SHA1",
+      "description": "SRTP/SRTCP authentication (80-bit tag), STUN MESSAGE-INTEGRITY (ICE), TURN request integrity. Required by RFC 3711 / 5389 / 5766 and Teams' media servers.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 1
+        },
+        "oid": "1.2.840.113549.2.7"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/srtp.rs, src/calling/ice.rs, src/calling/turn.rs"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "RustCrypto hmac 0.13 + sha1 0.11"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-md5",
+      "name": "MD5",
+      "description": "TURN long-term credential key = MD5(username:realm:password) (RFC 5766); a key derivation required by Teams' TURN relays, not a signature.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 0,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.2.5"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/turn.rs"
+        },
+        {
+          "name": "ost:note",
+          "value": "broken for collisions; used only as the protocol's key derivation"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "RustCrypto md-5 0.11"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-sha256",
+      "name": "SHA-256",
+      "description": "PKCE S256 code challenge (OAuth 2.0), DTLS certificate fingerprints (a=fingerprint:sha-256), SHA256SUMS, model file integrity (sign detection, voice isolation), cache keys, and HMAC-SHA-256.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 2
+        },
+        "oid": "2.16.840.1.101.3.4.2.1"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/spa.rs, src/calling/webrtc_audio.rs, src/calling/sign_detection.rs, src/calling/voice_isolation.rs, src/api/disk_cache.rs"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "RustCrypto sha2 0.11; OpenSSL"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-sha512",
+      "name": "SHA-512",
+      "description": "SHA512SUMS for releases, and the first step of Teams' end-to-end-encryption security code (SHA-512 of the sorted DTLS fingerprints).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 4
+        },
+        "oid": "2.16.840.1.101.3.4.2.3"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/e2ee.rs; .github/workflows/release.yml"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-pbkdf2-sha512",
+      "name": "PBKDF2-HMAC-SHA-512",
+      "description": "Teams' end-to-end-encryption security code (16384 iterations, empty salt, 64 bytes; dictated by Teams).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 4
+        },
+        "oid": "1.2.840.113549.1.5.12"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/e2ee.rs"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL (system libssl/libcrypto 3.5+)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-aes256ctr",
+      "name": "AES-256-CTR",
+      "description": "Encrypts the sign-in tokens at rest in the Flatpak (tokens.sealed), with a key from the Secret portal.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "stream-cipher",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "parameterSetIdentifier": "256",
+          "mode": "ctr"
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/config/portal_secret.rs"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "RustCrypto aes 0.9, ctr 0.10"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-hmac-sha256",
+      "name": "HMAC-SHA-256",
+      "description": "Authenticates the Flatpak's sealed tokens (encrypt-then-MAC) and derives its encryption and MAC keys from the portal secret.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "tag",
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 2
+        },
+        "oid": "1.2.840.113549.2.9"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/config/portal_secret.rs"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "RustCrypto hmac 0.13 + sha2 0.11"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-os-csprng",
+      "name": "OS CSPRNG (getrandom(2))",
+      "description": "Every random value OST makes itself: PKCE verifiers and OAuth state, SDES/SRTP master keys and salts, the portal-sealed IVs, ids. OpenSSL's DRBG (seeded from the OS) makes the DTLS keys and certificate serials.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "generate"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/spa.rs, src/calling/video.rs, src/calling/room_mode.rs, src/api/outbox.rs, src/config/portal_secret.rs"
+        },
+        {
+          "name": "ost:note",
+          "value": "nistQuantumSecurityLevel 0 here means 'not applicable', not 'vulnerable'"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "getrandom 0.4 (Linux getrandom syscall); OpenSSL CTR-DRBG"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-mldsa87",
+      "name": "ML-DSA-87",
+      "description": "Post-quantum signature (FIPS 204, CNSA 2.0) over each release's SHA512SUMS and CBOM; key in the OST_RELEASE_MLDSA87_KEY secret, public key docs/security/keys/ost-release-mldsa87.pub.pem.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5,
+          "parameterSetIdentifier": "87"
+        },
+        "oid": "2.16.840.1.101.3.4.3.19"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": ".github/workflows/release.yml (ML-DSA-87 signatures); tools/verify-release.sh"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSL 3.5 (Ubuntu 26.04 container)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-sha1-git",
+      "name": "SHA-1 (Git object ids)",
+      "description": "GitHub and the AUR identify commits by SHA-1 (collision-detecting SHA-1); release.yml pins actions by commit SHA.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 80,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "GitHub"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": ".github/workflows/*.yml"
+        },
+        {
+          "name": "ost:note",
+          "value": "classical collision weakness, not a quantum one"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "Git"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-ed25519",
+      "name": "Ed25519",
+      "description": "The AUR deploy key (AUR_SSH_KEY) and aur.archlinux.org's pinned host key, for pushing PKGBUILD updates over SSH.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0,
+          "curve": "Ed25519"
+        },
+        "oid": "1.3.101.112"
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "distribution"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "desktop/packaging/update-aur.sh"
+        },
+        {
+          "name": "ost:note",
+          "value": "authentication only (no stored ciphertext to harvest); EdDSA is flagged by PP-26-4956"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "OpenSSH (Arch Linux container)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-rsa4096-repos",
+      "name": "RSA-4096 / OpenPGP repository signatures",
+      "description": "Distribution and Flathub repository signing keys that vouch for the build containers' packages and the Flatpak runtimes (Ubuntu, Debian, Fedora, openSUSE archives; Flathub's GPG key, pinned by SHA-256 in release.yml).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "x86_64",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "distribution"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": ".github/workflows/release.yml (flatpak job); the distributions' package managers"
+        },
+        {
+          "name": "ost:implementation",
+          "value": "apt, dnf, zypper, pacman, flatpak (OpenPGP)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-tls-https",
+      "name": "TLS 1.3 / 1.2 (HTTPS to Microsoft)",
+      "description": "Every HTTPS request (sign-in, Teams, Graph, chat, SharePoint, Substrate, update check to api.github.com): reqwest 0.13 on native-tls 0.2 -> system OpenSSL 3.5+. TLS 1.2 minimum (tls::MIN_VERSION), 1.3 preferred; X25519MLKEM768 offered first; server picks P-384/P-521 + AES-256-GCM, RSA-2048 certificates.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3",
+          "cipherSuites": [
+            {
+              "name": "TLS_AES_256_GCM_SHA384",
+              "algorithms": [
+                "alg-aes256gcm",
+                "alg-sha384",
+                "alg-ecdh-p384",
+                "alg-ecdh-p521",
+                "alg-x25519mlkem768",
+                "alg-rsa2048",
+                "alg-rsapss-sha256"
+              ],
+              "identifiers": [
+                "0x13,0x02"
+              ]
+            },
+            {
+              "name": "ECDHE-RSA-AES256-GCM-SHA384 (TLS 1.2 fallback, api.flightproxy.teams.microsoft.com)",
+              "algorithms": [
+                "alg-aes256gcm",
+                "alg-sha384",
+                "alg-ecdh-p384",
+                "alg-rsa2048"
+              ],
+              "identifiers": [
+                "0xC0,0x30"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        },
+        {
+          "name": "ost:negotiated-2026-12-03",
+          "value": "TLSv1.3 secp384r1/secp521r1 TLS_AES_256_GCM_SHA384 (no ML-KEM accepted by Microsoft)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-tls-wss",
+      "name": "TLS 1.3 / 1.2 (WebSockets: Trouter, Augloop, Substrate, Copilot)",
+      "description": "Every WebSocket goes through trouter::websocket::connect_with_timeout with an explicit native-tls connector (TLS 1.2 minimum, system OpenSSL groups, X25519MLKEM768 first).",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3",
+          "cipherSuites": [
+            {
+              "name": "TLS_AES_256_GCM_SHA384",
+              "algorithms": [
+                "alg-aes256gcm",
+                "alg-sha384",
+                "alg-ecdh-p384",
+                "alg-x25519mlkem768",
+                "alg-rsa2048"
+              ],
+              "identifiers": [
+                "0x13,0x02"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/trouter/websocket.rs"
+        },
+        {
+          "name": "ost:negotiated-2026-12-03",
+          "value": "TLSv1.3 secp384r1 (go.trouter.teams.microsoft.com)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-tls-webengine",
+      "name": "TLS 1.3 (QtWebEngine: sign-in page, embedded apps, Loop, Whiteboard)",
+      "description": "QtWebEngine 6.10 (Chromium 134, BoringSSL) with its own BoringSSL; offers X25519MLKEM768 by default (measured: kex=X25519MLKEM768 against Cloudflare). OST doesn't configure it; Microsoft's servers pick the group.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3",
+          "cipherSuites": [
+            {
+              "name": "TLS_AES_256_GCM_SHA384 / TLS_AES_128_GCM_SHA256",
+              "algorithms": [
+                "alg-x25519mlkem768",
+                "alg-ecdh-p384",
+                "alg-rsa2048"
+              ],
+              "identifiers": [
+                "0x13,0x02",
+                "0x13,0x01"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "platform"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "desktop/src (QtWebEngine views)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-dtls-srtp",
+      "name": "DTLS 1.2 + SRTP (call media and data channel)",
+      "description": "WebRTC media with Teams (1:1 and meetings): DTLS 1.2 handshake (OpenSSL) with self-signed ECDSA P-384 certificates checked against the SDP's SHA-256 fingerprint, ECDHE P-384 offered first (negotiated with Teams desktop and media servers 2026-12-03), use_srtp SRTP_AEAD_AES_256_GCM then SRTP_AES128_CM_SHA1_80; the SCTP data channel (remote control, meeting control) runs inside the same DTLS session.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "DTLS 1.2",
+          "cipherSuites": [
+            {
+              "name": "SRTP_AEAD_AES_256_GCM",
+              "algorithms": [
+                "alg-aes256gcm",
+                "alg-ecdh-p384",
+                "alg-ecdsa-p384"
+              ],
+              "identifiers": [
+                "0x00,0x08"
+              ]
+            },
+            {
+              "name": "SRTP_AES128_CM_SHA1_80 (fallback)",
+              "algorithms": [
+                "alg-aes128cm",
+                "alg-hmac-sha1",
+                "alg-ecdsa-p384",
+                "alg-x25519",
+                "alg-ecdh-p256"
+              ],
+              "identifiers": [
+                "0x00,0x01"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/webrtc_audio.rs, src/calling/srtp.rs, src/calling/datachannel.rs"
+        },
+        {
+          "name": "ost:negotiated-with-teams",
+          "value": "see cryptography.md, Call media"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-sdes-srtp",
+      "name": "SDES + SRTP (call media keyed in signalling)",
+      "description": "Teams' desktop dialect: a=crypto AES_CM_128_HMAC_SHA1_80 keys (from getrandom) carried in the TLS-protected call signalling; its confidentiality rests on the signalling's TLS key exchange.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "RFC 4568",
+          "cipherSuites": [
+            {
+              "name": "AES_CM_128_HMAC_SHA1_80",
+              "algorithms": [
+                "alg-aes128cm",
+                "alg-hmac-sha1",
+                "alg-os-csprng"
+              ],
+              "identifiers": [
+                "SDES"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/sdp.rs, src/calling/srtp.rs, src/calling/call_test.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-stun-turn",
+      "name": "STUN / ICE / TURN",
+      "description": "Connectivity checks and relays: MESSAGE-INTEGRITY HMAC-SHA1 with the ICE password or the TURN long-term key (MD5 of user:realm:password); FINGERPRINT is CRC-32 (not cryptographic).",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "RFC 8489 / 8656",
+          "cipherSuites": [
+            {
+              "name": "MESSAGE-INTEGRITY",
+              "algorithms": [
+                "alg-hmac-sha1",
+                "alg-md5"
+              ],
+              "identifiers": [
+                "0x0008"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/ice.rs, src/calling/turn.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-oauth-pkce",
+      "name": "OAuth 2.0 authorization code with PKCE (S256)",
+      "description": "Sign-in through Microsoft's page; code_verifier from the OS CSPRNG, challenge SHA-256. Entra ID's access tokens are RS256 JWTs that OST forwards but never verifies.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "RFC 7636",
+          "cipherSuites": [
+            {
+              "name": "S256",
+              "algorithms": [
+                "alg-sha256",
+                "alg-os-csprng",
+                "alg-rsa2048"
+              ],
+              "identifiers": [
+                "S256"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/spa.rs, src/auth/oauth.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-release-attest",
+      "name": "Sigstore build-provenance and SBOM attestations",
+      "description": "GitHub artifact attestations (SLSA v1) for every released file: DSSE envelopes signed with a short-lived Fulcio certificate (ECDSA P-256), logged in Rekor.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "Sigstore bundle v0.3",
+          "cipherSuites": [
+            {
+              "name": "ECDSA-P256-SHA256",
+              "algorithms": [
+                "alg-ecdsa-p256",
+                "alg-sha256"
+              ],
+              "identifiers": [
+                "sigstore"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "GitHub"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": ".github/workflows/release.yml"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-release-pq",
+      "name": "Post-quantum release signature",
+      "description": "ML-DSA-87 signatures over SHA512SUMS and the CBOM, with SHA-256/SHA-512 checksums of every file.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "FIPS 204",
+          "cipherSuites": [
+            {
+              "name": "ML-DSA-87",
+              "algorithms": [
+                "alg-mldsa87",
+                "alg-sha512",
+                "alg-sha256"
+              ],
+              "identifiers": [
+                "2.16.840.1.101.3.4.3.19"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": ".github/workflows/release.yml, tools/verify-release.sh"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-aur-ssh",
+      "name": "SSH to aur.archlinux.org",
+      "description": "release.yml's aur job pushes PKGBUILD updates with the AUR_SSH_KEY deploy key; OpenSSH's default key exchange (mlkem768x25519-sha256 where both ends have OpenSSH 9.9+).",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "ssh",
+          "version": "2.0",
+          "cipherSuites": [
+            {
+              "name": "ssh-ed25519",
+              "algorithms": [
+                "alg-ed25519"
+              ],
+              "identifiers": [
+                "ssh-ed25519"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "distribution"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "desktop/packaging/update-aur.sh"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "key-dtls",
+      "name": "OST's DTLS private key (per process)",
+      "description": "ECDSA P-384 key for the self-signed DTLS certificate; in memory only, never stored.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "algorithmRef": "alg-ecdsa-p384",
+          "size": 384
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/webrtc_audio.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "cert-dtls",
+      "name": "OST's DTLS certificate",
+      "description": "Self-signed, CN=OST, valid 30 days, SHA-256 signature; peers trust it through the SDP fingerprint.",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=OST",
+          "issuerName": "CN=OST",
+          "signatureAlgorithmRef": "alg-ecdsa-p384",
+          "subjectPublicKeyRef": "key-dtls",
+          "certificateFormat": "X.509"
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/webrtc_audio.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "key-ms-server",
+      "name": "Microsoft's TLS server keys",
+      "description": "RSA-2048 keys of Microsoft's certificates (DigiCert / Microsoft Azure RSA TLS issuing CAs).",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "algorithmRef": "alg-rsa2048",
+          "size": 2048
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/auth/token_hosts.rs, src/trouter/websocket.rs, src/tls.rs (reqwest 0.13 and tokio-tungstenite 0.30 on native-tls 0.2)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "key-srtp",
+      "name": "SRTP master keys and salts",
+      "description": "AEAD_AES_256_GCM: 256-bit keys + 96-bit salts per direction from DTLS-SRTP's exporter (fallback AES-128-CM: 128-bit keys + 112-bit salts; SDES keys from getrandom); in memory only.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "algorithmRef": "alg-aes256gcm",
+          "size": 256
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "Microsoft"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/calling/srtp.rs, src/calling/webrtc_audio.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "key-sealed-tokens",
+      "name": "Flatpak token-sealing keys",
+      "description": "AES-256 and HMAC-SHA-256 keys derived from the Secret portal's per-app secret (kept in the desktop keyring).",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "algorithmRef": "alg-aes256ctr",
+          "size": 256
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/config/portal_secret.rs"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "token-oauth",
+      "name": "OAuth refresh and access tokens",
+      "description": "Stored in the Secret Service through keyring 4 (outside the Flatpak; encrypted at rest by the keyring daemon, e.g. gnome-keyring's AES-128 with the login password) or sealed as above (Flatpak).",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "algorithmRef": "alg-rsa2048"
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "platform"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "yes"
+        },
+        {
+          "name": "ost:where",
+          "value": "src/config/mod.rs, src/config/portal_secret.rs"
+        },
+        {
+          "name": "ost:note",
+          "value": "the token's RS256 signature is Microsoft's; at-rest protection is the keyring daemon's (platform)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "key-release-mldsa",
+      "name": "OST release signing key (ML-DSA-87)",
+      "description": "Private key in the OST_RELEASE_MLDSA87_KEY Actions secret; public key fingerprint (SHA-256 of DER SPKI) dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "algorithmRef": "alg-mldsa87",
+          "size": 2592
+        }
+      },
+      "properties": [
+        {
+          "name": "ost:controlled-by",
+          "value": "OST"
+        },
+        {
+          "name": "ost:quantum-vulnerable",
+          "value": "no"
+        },
+        {
+          "name": "ost:where",
+          "value": "docs/security/keys/ost-release-mldsa87.pub.pem"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "ost-desktop",
+      "dependsOn": [
+        "alg-x25519mlkem768",
+        "alg-ecdh-p384",
+        "alg-ecdh-p521",
+        "alg-x25519",
+        "alg-ecdh-p256",
+        "alg-aes256gcm",
+        "alg-sha384",
+        "alg-rsa2048",
+        "alg-rsapss-sha256",
+        "alg-ecdsa-p256",
+        "alg-ecdsa-p384",
+        "alg-aes128cm",
+        "alg-hmac-sha1",
+        "alg-md5",
+        "alg-sha256",
+        "alg-sha512",
+        "alg-pbkdf2-sha512",
+        "alg-aes256ctr",
+        "alg-hmac-sha256",
+        "alg-os-csprng",
+        "alg-mldsa87",
+        "alg-sha1-git",
+        "alg-ed25519",
+        "alg-rsa4096-repos"
+      ],
+      "provides": [
+        "proto-tls-https",
+        "proto-tls-wss",
+        "proto-tls-webengine",
+        "proto-dtls-srtp",
+        "proto-sdes-srtp",
+        "proto-stun-turn",
+        "proto-oauth-pkce",
+        "proto-release-attest",
+        "proto-release-pq",
+        "proto-aur-ssh",
+        "key-dtls",
+        "cert-dtls",
+        "key-ms-server",
+        "key-srtp",
+        "key-sealed-tokens",
+        "token-oauth",
+        "key-release-mldsa"
+      ]
+    }
+  ]
+}

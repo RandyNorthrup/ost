@@ -16,6 +16,16 @@
 #     (cargo-cyclonedx), and ost-<version>-bundled-libraries.cdx.json, the
 #     system libraries and runtime the AppImage, the tarball and AUR ost-bin
 #     bundle (from the AppImage's BUNDLED-LIBRARIES.md).
+#   - the CBOM (CycloneDX 1.6 cryptography bill of materials,
+#     ost-<version>.cbom.cdx.json, from docs/security/cbom.cdx.json): every
+#     algorithm, protocol and key OST uses (docs/security/cryptography.md).
+# SHA512SUMS sits beside SHA256SUMS, and SHA512SUMS and the CBOM carry
+# post-quantum ML-DSA-87 signatures (SHA512SUMS.mldsa87.sig,
+# ost-<version>.cbom.cdx.json.mldsa87.sig) made with the
+# OST_RELEASE_MLDSA87_KEY secret; the public key is attached as
+# ost-release-mldsa87.pub.pem, and tools/verify-release.sh checks them
+# (docs/security/release-signing.md). A release fails without the key; a
+# dry run without it is left unsigned, with a warning.
 # Every released file, SHA256SUMS included, gets a GitHub build-provenance
 # attestation (SLSA provenance v1, signed through Sigstore), which ties it to
 # this workflow, the tag and its commit; each package also gets SBOM
@@ -304,6 +314,16 @@ jobs:
           (cd built && ./OST-"$V"-x86_64.AppImage --appimage-extract 'usr/share/doc/ost/*' >/dev/null)
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) node desktop/packaging/sbom-bundled-libraries.mjs \
             built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" "out/ost-$V-bundled-libraries.cdx.json"
+      - name: The CBOM (cryptography bill of materials)
+        run: |
+          sh tools/ci/check-cbom.sh docs/security/cbom.cdx.json
+          # The release's copy: this version, a serial number of its own
+          # and the commit's time.
+          ts=$(date -u -d "@$(git log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)
+          jq --arg v "$V" --arg ts "$ts" --arg serial "urn:uuid:$(cat /proc/sys/kernel/random/uuid)" '
+              .serialNumber = $serial | .metadata.timestamp = $ts | .metadata.component.version = $v' \
+            docs/security/cbom.cdx.json > "out/ost-$V.cbom.cdx.json"
+          sh tools/ci/check-cbom.sh "out/ost-$V.cbom.cdx.json"
       - name: Each SBOM names its subject and lists its components
         run: |
           check() { # <file> <root component> <at least this many components>
@@ -549,14 +569,55 @@ jobs:
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio
           sh desktop/packaging/check-package-licenses.sh dist
-      - name: SHA256SUMS
+      - name: SHA256SUMS and SHA512SUMS
         run: |
           cd dist
           # GitHub publishes "~" in a file name as "." (0.2.1-1~ubuntu26.04):
-          # name the files as they will be published, so SHA256SUMS matches.
+          # name the files as they will be published, so the sums match.
           for f in *~*; do if [ -e "$f" ]; then mv -- "$f" "$(printf %s "$f" | tr '~' '.')"; fi; done
           ls -la
-          sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+          set -- *
+          sha256sum -- "$@" > SHA256SUMS && cat SHA256SUMS
+          sha512sum -- "$@" > SHA512SUMS && cat SHA512SUMS
+      # Post-quantum signatures (ML-DSA-87, FIPS 204; CNSA 2.0) over
+      # SHA512SUMS and the CBOM, with the key in OST_RELEASE_MLDSA87_KEY
+      # (docs/security/release-signing.md). The runner's OpenSSL (3.0) has
+      # no ML-DSA, so it runs in Ubuntu 26.04's (3.5) in a container with
+      # no network; the key is only in a 0700 temporary folder mounted
+      # read-only into it, and removed afterwards. The signatures and the
+      # public key come after the sums (not listed in them) and are
+      # attested with everything else.
+      - name: ML-DSA-87 signatures (SHA512SUMS, the CBOM)
+        env:
+          MLDSA_KEY: ${{ secrets.OST_RELEASE_MLDSA87_KEY }}
+          DRY_RUN: ${{ needs.version.outputs.dry_run }}
+        run: |
+          if [ -z "$MLDSA_KEY" ]; then
+            if [ "$DRY_RUN" = true ]; then
+              echo "::warning::OST_RELEASE_MLDSA87_KEY isn't available: this dry run's SHA512SUMS and CBOM are not signed"
+              exit 0
+            fi
+            echo "::error::OST_RELEASE_MLDSA87_KEY isn't set: a release must carry its ML-DSA-87 signatures"
+            exit 1
+          fi
+          k=$(mktemp -d)
+          trap 'rm -rf "$k"' EXIT
+          chmod 700 "$k"
+          (umask 077 && printf '%s\n' "$MLDSA_KEY" > "$k/key.pem")
+          cp docs/security/keys/ost-release-mldsa87.pub.pem dist/
+          docker run --name ost-signer ubuntu:26.04 sh -c \
+            'apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
+          docker commit ost-signer ost-signer >/dev/null
+          docker rm ost-signer >/dev/null
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$k:/k:ro" -v "$PWD/dist:/d" -v "$PWD/tools:/t:ro" \
+            -e V ost-signer sh -euc '
+              for f in /d/SHA512SUMS "/d/ost-$V.cbom.cdx.json"; do
+                openssl pkeyutl -sign -rawin -inkey /k/key.pem -in "$f" -out "$f.mldsa87.sig"
+              done
+              # The key that signed is the one published, and the
+              # signatures and sums check out.
+              sh /t/verify-release.sh /d'
+          ls -la dist/*.mldsa87.sig dist/ost-release-mldsa87.pub.pem
       - if: needs.version.outputs.attest == 'true'
         id: provenance
         name: Build-provenance attestations (every file, SHA256SUMS and the SBOMs included)
@@ -642,7 +703,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS; every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar."
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then gh release edit "$GITHUB_REF_NAME" --draft=false; fi

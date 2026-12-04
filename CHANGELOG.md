@@ -31,6 +31,21 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   nothing unless CI passes on the tag's exact commit and never replaces a
   published release's files; and the pinned AUR host key has a written
   rotation procedure.
+- Post-quantum readiness (NSA advisory PP-26-4956, December 2026;
+  TASK-0519 to TASK-0522):
+  - A cryptography inventory (docs/security/cryptography.md), and a
+    CycloneDX 1.6 CBOM attached to every release as
+    `ost-<version>.cbom.cdx.json`.
+  - A crypto-agility policy (docs/security/crypto-agility.md).
+  - Releases add `SHA512SUMS`, and an ML-DSA-87 (FIPS 204) signature over
+    it and over the CBOM. `tools/verify-release.sh` checks both
+    (docs/security/release-signing.md).
+  - OST's HTTPS and WebSocket connections enforce TLS 1.2 as the minimum
+    in OST itself and offer the hybrid X25519MLKEM768 first (OpenSSL 3.5
+    or later). Microsoft's endpoints still pick P-384 or P-521.
+  - The startup log records the key exchange offered.
+  - `teams-cli tls-check` shows what each Microsoft service negotiates.
+  - Calls log their DTLS-SRTP parameters.
 - Meetings: a participant could hide from OST's People pane and stage by
   marking their own endpoint hidden. Only bots can be hidden now, as in
   Teams (TASK-0501).
