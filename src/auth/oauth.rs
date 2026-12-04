@@ -94,13 +94,18 @@ fn forget_session_tokens() {
 /// the refresh token belongs to) and the account.
 fn identity_key(config: &Config) -> String {
     let me = config.identity();
-    format!(
+    let key = format!(
         "{}\n{}\n{}\n{}",
         crate::config::profile().unwrap_or_default(),
         config.auth_flow.as_deref().unwrap_or_default(),
         config.tenant_id().unwrap_or_default(),
         me.map(|m| m.mri.as_str()).unwrap_or_default(),
-    )
+    );
+    // Tests sign the same test account in on many threads at once, each
+    // against its own server: each thread is its own "profile".
+    #[cfg(test)]
+    let key = format!("{key}\n{:?}", std::thread::current().id());
+    key
 }
 
 /// [`access_token_for`] with the token's lifetime in seconds (when Azure AD
@@ -1661,3 +1666,7 @@ mod login_tests {
         assert_eq!(lapsed_tokens(&c), (false, false, true));
     }
 }
+
+#[cfg(test)]
+#[path = "oauth_net_tests.rs"]
+mod net_tests;

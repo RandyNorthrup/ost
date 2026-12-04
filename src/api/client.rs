@@ -1138,3 +1138,7 @@ mod tests {
         assert_eq!(tries.get(), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "client_net_tests.rs"]
+mod net_tests;
