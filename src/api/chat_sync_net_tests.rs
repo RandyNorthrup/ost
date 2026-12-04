@@ -15,8 +15,9 @@ const MARK: &str =
 
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Takes this module's turn and empties the sync state.
-async fn turn() -> tokio::sync::MutexGuard<'static, ()> {
+/// Takes this module's turn and empties the sync state. The chat list's test
+/// (`chat::net_tests`) takes it too: listing chats runs the sync.
+pub(in crate::api) async fn turn() -> tokio::sync::MutexGuard<'static, ()> {
     let g = SERIAL.lock().await;
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     g
