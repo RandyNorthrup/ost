@@ -38,12 +38,15 @@ env:
   CARGO_LLVM_COV_VERSION: 0.9.1
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
-  # The lowest line coverage (percent) the run passes with: raise it as
-  # coverage grows, never lower it to pass.
+  # The lowest line coverage (percent) the run passes with, on the figure
+  # with COVERAGE_IGNORE's files left out: raise it as coverage grows,
+  # never lower it to pass.
   COVERAGE_FLOOR: "51"
-  # Files that only run against hardware, a desktop portal or a live
-  # service, listed with their reasons in docs/testing/coverage.md.
-  COVERAGE_IGNORE: "^$"
+  # Files that only run against hardware, a desktop portal, a live service
+  # or the Qt thread with a signed-in account, each listed with its size
+  # and reason in docs/testing/coverage.md. The run reports the figure
+  # with nothing left out too.
+  COVERAGE_IGNORE: '(desktop/src/backend_qobject|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
 
 jobs:
   coverage:
