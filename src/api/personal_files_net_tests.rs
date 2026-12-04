@@ -451,7 +451,7 @@ async fn chat_files_are_looked_up_by_name() {
 
     // "a 1.txt" is taken: the compose box's copy is "a 2.txt".
     assert_eq!(upload_copy_name(&client, "a.txt").await.unwrap(), "a 2.txt");
-    server.json("GET", &format!("{base}"), 503, json!({}));
+    server.json("GET", &base, 503, json!({}));
     assert!(upload_copy_name(&client, "x.txt").await.is_err());
 }
 

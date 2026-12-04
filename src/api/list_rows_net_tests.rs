@@ -505,6 +505,9 @@ fn large_sizes_read_in_gigabytes_and_terabytes() {
     assert_eq!(size_text(1023.0), "1023 bytes");
 }
 
+/// One activity case: its id, the people, the action and the line OneDrive shows.
+type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str, &'a str);
+
 #[test]
 fn every_activity_reads_as_onedrives_column() {
     let me = "me@x";
@@ -522,7 +525,7 @@ fn every_activity_reads_as_onedrives_column() {
     let ann = ("Ann", "ann@x");
     let bob = ("Bob", "bob@x");
     let cy = ("Cy", "cy@x");
-    let cases: Vec<(&str, Vec<(&str, &str)>, &str, &str)> = vec![
+    let cases: Vec<Case> = vec![
         ("6", vec![ann], "comment", "Ann commented"),
         ("7", vec![you], "comment", "You commented"),
         (
