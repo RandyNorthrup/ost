@@ -177,8 +177,8 @@ jobs:
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-      # The same three steps as reproducible.yml, which rebuilds them twice
-      # every week and compares the bytes.
+      # The same steps as reproducible.yml, which rebuilds them twice every
+      # week and compares the bytes.
       - name: .deb
         run: sh desktop/packaging/build-deb.sh "$V" out
       - name: Install the .debs and start the app headless (their dependencies are the AppImage's Qt modules and plugins)

@@ -94,6 +94,10 @@ jobs:
       # No cache: each build compiles every crate itself.
       - name: .deb
         run: sh desktop/packaging/build-deb.sh "$V" out
+      # As release.yml: installing the .debs brings the Qt modules and
+      # plugins (the packages' dependencies) that the AppImage bundles.
+      - name: Install the .debs and start the app headless
+        run: sh desktop/packaging/test-deb-install.sh out
       - name: AppImage
         run: |
           sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage"
