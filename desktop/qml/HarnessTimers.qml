@@ -18439,12 +18439,15 @@ QtObject {
     // preload started, while the views are still being made; with
     // --preload-get=<ms>, every round asks for the three views that long
     // after its preload started (as a click on a meeting link, Alt+N or a
-    // call does: LazyView.get()).
+    // call does: LazyView.get()). --preload-force does what get() did before
+    // TASK-0518 instead (the Loader made synchronous mid-incubation), to
+    // compare.
     Timer {
         readonly property int rounds: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-loop=")) || "--preload-loop=0").slice(15))
         readonly property int quitAfter: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-quit=")) || "--preload-quit=-1").slice(15))
         readonly property int getAfter: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-get=")) || "--preload-get=-1").slice(14))
         property bool gotten: false
+        readonly property bool forceOld: Qt.application.arguments.indexOf("--preload-force") >= 0
         readonly property var holders: [callWindowHolder, preJoinHolder, calendarHolder]
         running: rounds > 0 && backend.signedIn && chatList.chats.length > 1
         interval: 100; repeat: true
@@ -18461,7 +18464,10 @@ QtObject {
             if (!made && getAfter >= 0 && !gotten && round > 0 && ticks * interval >= getAfter) {
                 gotten = true
                 const was = holders.map(h => h.status).join(",")
-                for (const h of holders) h.get()
+                for (const h of holders) {
+                    if (forceOld) { h.asynchronous = false; h.active = true }
+                    else h.get()
+                }
                 console.warn("PRELOAD got while making", was, "->", holders.map(h => h.status).join(","))
                 return
             }
