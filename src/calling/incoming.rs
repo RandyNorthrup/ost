@@ -1730,26 +1730,18 @@ impl ActiveCall {
         self.me.is_some() && self.renegotiation_link.is_some() && self.webrtc.is_some()
     }
 
-    /// The service moved this call's leg (a mediaAcknowledgement with new
-    /// links): a 1:1 call moved to Teams' mixer by a hold gets its
-    /// updateMediaDescriptions link, and from then on our camera and
-    /// screen are described to the mixer, as in a meeting (TASK-0504).
-    /// Whether that just began.
-    pub fn take_leg_links(&mut self, links: super::outgoing::LegLinks) -> bool {
-        match (links.media_descriptions, self.media_descriptions.as_mut()) {
-            (Some(l), Some((old, _))) => {
-                *old = l;
-                false
-            }
-            (Some(l), None) => {
-                tracing::info!(
-                    "call moved to a media processor: our media is described from now on"
-                );
-                self.media_descriptions = Some((l, std::sync::atomic::AtomicU64::new(0)));
-                true
-            }
-            _ => false,
+    /// A 1:1 call moved to Teams' mixer by a hold: the mixer's
+    /// updateMediaDescriptions link
+    /// ([`super::outgoing::processor_media_descriptions`]); from then on
+    /// our camera and screen are described to it, as in a meeting
+    /// (TASK-0504). Whether that just began (a meeting's own link stays).
+    pub fn adopt_media_descriptions(&mut self, link: String) -> bool {
+        if self.media_descriptions.is_some() {
+            return false;
         }
+        tracing::info!("call moved to a media processor: our media is described from now on");
+        self.media_descriptions = Some((link, std::sync::atomic::AtomicU64::new(0)));
+        true
     }
 
     /// Whether this call's camera and screen go on and off by media
