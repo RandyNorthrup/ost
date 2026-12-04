@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@perf-calls'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-04T22:00:00Z'
+updated_date: '2026-12-04T23:10:00Z'
 labels:
   - perf
 dependencies: []
@@ -23,3 +23,11 @@ Evidence so far: 27 requests between Join now and connected, including several f
 <!-- AC:BEGIN -->
 - [ ] #1 join_meeting median below Teams desktop's on the same day's scoreboard
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Join now on a preheated meeting: list what runs between Join now and connected.
+2. Send the endpoint metadata after the join without waiting for it; fetch participants after the call is shown connected.
+3. Same-day A/B on linuxlt against Teams desktop on testpc1.
+<!-- SECTION:PLAN:END -->

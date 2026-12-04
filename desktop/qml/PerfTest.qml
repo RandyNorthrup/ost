@@ -671,7 +671,13 @@ Item {
 
     function endCall(done) {
         if (be.callState !== "" && be.callState !== "ended") be.hangUp()
-        waitFor(() => be.callState === "" || be.callState === "ended", 30000, () => later(3000, done))
+        waitFor(() => be.callState === "" || be.callState === "ended", 30000, () => later(3000, () => {
+            // The test call's report stays up until it's closed, and the
+            // call isn't over until then (a join would be refused): close
+            // it as its Close button does.
+            if (be.callState === "ended" && be.callTest) { be.callTest = false; be.callState = "" }
+            done()
+        }))
     }
 
     function step_join(done) {
