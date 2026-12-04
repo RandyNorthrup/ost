@@ -12147,7 +12147,30 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     // while the leg moved included).
     if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
         let mut slot = call_slot().lock().await;
-        if let Some(call) = slot.outgoing.as_mut()
+        // An answered 1:1 call moved to Teams' mixer by a hold: what we
+        // send is described to it from now on (TASK-0504).
+        if slot.outgoing.is_none()
+            && let Some(call) = slot.active.as_mut()
+        {
+            let describe = call
+                .take_leg_links(links)
+                .then(|| call.media_descriptions_request())
+                .flatten();
+            drop(slot);
+            if let Some((link, body)) = describe {
+                tracing::info!("describing our media to the moved call leg");
+                let posted = match CallAuth::load().await {
+                    Ok(auth) => {
+                        teams_cli::calling::incoming::post_media_descriptions(&auth, &link, &body)
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
+                if let Err(e) = posted {
+                    tracing::warn!("media descriptions (moved leg): {}", short_error(&e));
+                }
+            }
+        } else if let Some(call) = slot.outgoing.as_mut()
             && call.retarget(links)
         {
             let (camera, sharing) = (call.camera_on(), call.is_sharing());

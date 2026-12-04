@@ -870,10 +870,20 @@ impl OutgoingCall {
         {
             self.renegotiation_link = Some(l);
         }
-        if let (Some(l), Some((old, _))) =
-            (links.media_descriptions, self.media_descriptions.as_mut())
-        {
-            *old = l;
+        match (links.media_descriptions, self.media_descriptions.as_mut()) {
+            (Some(l), Some((old, _))) => *old = l,
+            // A 1:1 call moved to Teams' mixer (a hold, TASK-0504): the
+            // mixer is a media processor, and it forwards our camera and
+            // screen once they're described to it, as in a meeting (a
+            // re-offer of the share is answered, but nothing reaches the
+            // other side).
+            (Some(l), None) => {
+                tracing::info!(
+                    "call moved to a media processor: our media is described from now on"
+                );
+                self.media_descriptions = Some((l, std::sync::atomic::AtomicU64::new(0)));
+            }
+            _ => {}
         }
         let sending = self.camera_on() || self.is_sharing();
         self.leg_move.finish(sending) && self.media_descriptions.is_some()
