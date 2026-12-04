@@ -120,6 +120,8 @@ impl TrouterSocket {
                 .unwrap_or_default(),
             "Connecting WebSocket"
         );
+        #[cfg(test)]
+        let ws_url = test_route::route(ws_url);
         Self::connect_url(&ws_url).await
     }
 
@@ -285,6 +287,46 @@ fn extract_socketio_ack_id(frame: &str) -> Option<u64> {
         return None;
     }
     id_part.parse().ok()
+}
+
+/// Where a test sends this thread's Trouter sockets: the checked `wss://`
+/// address is recorded and opened as plain `ws://` at the test's local
+/// WebSocket server instead, with its path and query.
+#[cfg(test)]
+pub(crate) mod test_route {
+    use std::cell::RefCell;
+    use std::net::SocketAddr;
+
+    thread_local! {
+        static ROUTE: RefCell<Option<(SocketAddr, Vec<String>)>> = const { RefCell::new(None) };
+    }
+
+    /// Send this thread's sockets to `addr` (None: where they name).
+    pub(crate) fn set(addr: Option<SocketAddr>) {
+        ROUTE.with(|r| *r.borrow_mut() = addr.map(|a| (a, Vec::new())));
+    }
+
+    /// The addresses sockets were opened for since [`set`].
+    pub(crate) fn opened() -> Vec<String> {
+        ROUTE.with(|r| {
+            r.borrow()
+                .as_ref()
+                .map(|(_, o)| o.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    pub(super) fn route(url: String) -> String {
+        ROUTE.with(|r| match r.borrow_mut().as_mut() {
+            Some((addr, opened)) => {
+                let u = url::Url::parse(&url).expect("a checked socket address");
+                let query = u.query().map(|q| format!("?{q}")).unwrap_or_default();
+                opened.push(url);
+                format!("ws://{addr}{}{query}", u.path())
+            }
+            None => url,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -465,3 +507,7 @@ pub(crate) mod tests {
         assert_eq!(extract_socketio_ack_id("3:::{}"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "websocket_net_tests.rs"]
+mod net_tests;
