@@ -1387,3 +1387,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "item_details_net_tests.rs"]
+mod net_tests;

@@ -292,9 +292,14 @@ pub async fn suggest(
         crate::policy::current().copilot_allowed(),
         "Copilot is turned off by your organization"
     );
-    let mut req = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
-        "wss://augloop.svc.cloud.microsoft/",
-    )?;
+    let url = "wss://augloop.svc.cloud.microsoft/";
+    // (A test's local AugLoop, docs/testing/coverage.md.)
+    #[cfg(test)]
+    let local = net_tests::local_augloop();
+    #[cfg(test)]
+    let url = local.as_deref().unwrap_or(url);
+    let mut req =
+        tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(url)?;
     req.headers_mut().insert("Origin", origin.parse()?);
     let (mut ws, _) = crate::trouter::websocket::connect_with_timeout(req).await?;
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -502,3 +507,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "rename_suggestions_net_tests.rs"]
+mod net_tests;
