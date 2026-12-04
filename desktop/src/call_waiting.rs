@@ -47,7 +47,7 @@ pub(super) struct Restored {
 }
 
 /// What the call window showed for the held call.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Ui {
     peer: QString,
     peer_id: QString,
@@ -337,6 +337,14 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     }
     if teams_cli::calling::incoming::is_call_end_event(json) {
         if let Some(held) = slot.waiting_held.take() {
+            // Its other ends (call/end, then the conversation's) are its
+            // own too, not the call shown's.
+            if let Some(id) = held.call_id() {
+                slot.left_calls.push(id);
+            }
+            if let Some(c) = &held.outgoing {
+                slot.left_tags.push(c.call_tag().to_string());
+            }
             // The call on now keeps the echo canceller and send estimate.
             if let Some(c) = &held.active {
                 c.supersede_media();
@@ -366,8 +374,12 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         {
             c.set_server_muted(muted);
             held.ui.muted_by_meeting = muted;
+            // Muted by the meeting: the mic is muted (as the call shown's
+            // would be), so it stays so on Resume whatever the meeting
+            // does meanwhile.
             if muted {
                 held.ui.muted = true;
+                c.set_muted(true);
             }
             tracing::info!(muted, "call waiting: the held meeting changed our mute");
         }
@@ -584,6 +596,16 @@ impl qobject::Backend {
                 "call waiting: answering the second call"
             );
             let _ = qt.queue(move |mut this| {
+                // The held call's content sharing (Whiteboard, PowerPoint
+                // Live, Excel Live, Annotate) waits with it; the second
+                // call starts with none.
+                if first {
+                    let recent = this.rust().content.recent.clone();
+                    let content = std::mem::take(&mut this.as_mut().rust_mut().content);
+                    this.as_mut().rust_mut().held_content = Some(content);
+                    this.as_mut().rust_mut().content.recent = recent;
+                    this.as_mut().show_content();
+                }
                 this.as_mut().set_call_camera_on(false);
                 this.as_mut().set_call_sharing(false);
                 this.as_mut().set_call_peer(QString::from(peer.as_str()));
@@ -632,6 +654,12 @@ impl qobject::Backend {
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
         self.as_mut().rust_mut().presenting.control.peer_roster = ui.peer_roster;
+        // Its content sharing, as it was.
+        if let Some(mut content) = self.as_mut().rust_mut().held_content.take() {
+            content.recent = std::mem::take(&mut self.as_mut().rust_mut().content.recent);
+            self.as_mut().rust_mut().content = content;
+            self.as_mut().show_content();
+        }
         // Captions and real-time text were the second call's (its words,
         // and a composer that would go to the held call).
         self.as_mut().reset_captions();

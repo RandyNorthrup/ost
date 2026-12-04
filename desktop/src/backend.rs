@@ -4709,6 +4709,9 @@ pub struct BackendRust {
     calendar_window_events: HashMap<String, serde_json::Value>,
     /// Unsent drafts by chat id.
     drafts: Option<HashMap<String, Draft>>,
+    /// Call waiting: the held call's content sharing, for when the window
+    /// goes back to it (TASK-0502).
+    held_content: Option<content_share::ContentShare>,
 }
 
 /// A second call while in a call (TASK-0502).
@@ -13176,7 +13179,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             });
             return;
         }
-        if was_active {
+        // (A waiting call accepted, its caller gone before it was
+        // answered: it's still ringing here, the call it was accepted over
+        // already held.)
+        if was_active || (was_ringing && slot.waiting_held.is_some()) {
             slot.roster_legs.clear();
             // A call answered over another: back to the held one.
             if call_waiting::restore(qt, &mut slot) {
@@ -16263,9 +16269,16 @@ impl qobject::Backend {
         self.as_mut().set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let Some(call) = call_slot().lock().await.ringing.take() else {
+            let mut slot = call_slot().lock().await;
+            let Some(call) = slot.ringing.take() else {
+                // A waiting call accepted that ended meanwhile: back to the
+                // call it was accepted over.
+                if call_waiting::restore(&qt, &mut slot) {
+                    tracing::info!("call waiting: the second call went before it was answered");
+                }
                 return;
             };
+            drop(slot);
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
