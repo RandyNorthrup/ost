@@ -62,3 +62,7 @@ pub async fn whoami_data(client: &TeamsClient) -> Result<UserInfo> {
         id: me.id,
     })
 }
+
+#[cfg(test)]
+#[path = "me_net_tests.rs"]
+mod net_tests;
