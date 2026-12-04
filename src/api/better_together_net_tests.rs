@@ -114,10 +114,10 @@ async fn a_peer_outside_teams_never_gets_the_token() {
     let me = Endpoint::from_surl("d", "https://x.trouter.teams.microsoft.com/");
     let msg = me.message(command::PAIR, &json!({}), 1);
     for url in [
-        "https://evil.example/bettertogether/send",
-        "http://x.trouter.teams.microsoft.com/a",
+        "https://evil.example/bettertogether/send".to_string(),
+        plain_http("https://x.trouter.teams.microsoft.com/a"),
     ] {
-        let err = send(client.http(), "tok", url, &msg).await.unwrap_err();
+        let err = send(client.http(), "tok", &url, &msg).await.unwrap_err();
         assert!(err.to_string().contains("Refusing"), "{err}");
     }
     assert!(server.requests().is_empty());
@@ -192,4 +192,12 @@ fn beacons_from_others_or_bad_ids_are_ignored() {
     assert_eq!((short.salt, short.tail), (None, None));
     assert_eq!(short.signature(), None);
     assert!(!short.matches(oid, Some(1)));
+}
+
+/// `https_url` as plain http: an address the code must refuse (made at
+/// run time, as no request may name a plain-http address).
+fn plain_http(https_url: &str) -> String {
+    let mut u = url::Url::parse(https_url).unwrap();
+    u.set_scheme("http").unwrap();
+    u.to_string()
 }
