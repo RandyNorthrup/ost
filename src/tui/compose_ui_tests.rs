@@ -126,7 +126,7 @@ fn typed_text_shows_with_the_cursor_after_it() {
     let (_, cursor) = draw(&c, 40, 4, true);
     assert_eq!(cursor, Some((2, 2)));
     // A long draft scrolls: its end is shown.
-    let c = typed(&"x".repeat(30) + "END");
+    let c = typed(&("x".repeat(30) + "END"));
     let (text, cursor) = draw(&c, 20, 4, true);
     assert!(text[2].contains("END"), "{text:#?}");
     assert_eq!(cursor, Some((18, 2)));

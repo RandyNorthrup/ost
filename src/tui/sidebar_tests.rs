@@ -282,7 +282,7 @@ fn long_names_are_cut_to_leave_the_badge() {
     let mut s = loaded();
     s.chats[1].name = "A very long group chat name indeed".into();
     let (_, text) = draw(&s, 16, 12, true);
-    let r = &text[row_of(&text, "A very")];
+    let r = &text[row_of(&text, "A very") as usize];
     assert!(r.contains('\u{25CF}'), "the badge stays: {r}");
     assert!(!r.contains("indeed"));
     // No room at all: rows are skipped, not drawn over the border.

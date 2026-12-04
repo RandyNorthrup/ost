@@ -175,7 +175,7 @@ fn a_still_hand_is_signing_only_while_its_shape_changes() {
     // Fingerspelling: its picture changes every evaluation; three changes
     // in the window are judged.
     let mut d = detector();
-    let decisions: Vec<bool> = (0..6)
+    let decisions: Vec<bool> = (0u64..6)
         .map(|t| {
             push(
                 &mut d,
@@ -223,7 +223,7 @@ fn the_clock_going_back_starts_over() {
     let mut d = detector();
     let a = frame(PERSON, UP, HandPicture::LeftBright);
     let b = frame(PERSON, UP_ELSEWHERE, HandPicture::LeftBright);
-    for t in 0..4 {
+    for t in 0u64..4 {
         push(&mut d, if t.is_multiple_of(2) { &a } else { &b }, t * 100);
     }
     assert!(d.signing && d.history.len() == 4);
@@ -239,7 +239,7 @@ fn frames_too_short_or_too_small_are_not_signing() {
     let mut d = detector();
     let a = frame(PERSON, UP, HandPicture::LeftBright);
     let b = frame(PERSON, UP_ELSEWHERE, HandPicture::LeftBright);
-    for t in 0..3 {
+    for t in 0u64..3 {
         push(&mut d, if t.is_multiple_of(2) { &a } else { &b }, t * 100);
     }
     assert!(d.signing);
@@ -260,7 +260,7 @@ fn a_pose_model_that_fails_is_not_signing() {
         e.to_string().contains("unexpected pose output shape"),
         "{e}"
     );
-    for t in 0..4 {
+    for t in 0u64..4 {
         assert!(!push(&mut d, &a, t * 100));
     }
     assert!(d.history.iter().all(|s| s.wrists == [None, None]));
