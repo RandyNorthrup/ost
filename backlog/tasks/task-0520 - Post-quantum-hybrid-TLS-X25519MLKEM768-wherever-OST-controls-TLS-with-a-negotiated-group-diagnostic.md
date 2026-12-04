@@ -3,11 +3,11 @@ id: TASK-0520
 title: >-
   Post-quantum hybrid TLS (X25519MLKEM768) wherever OST controls TLS, with a
   negotiated-group diagnostic
-status: In Progress
+status: Done
 assignee:
   - '@claude-pqc'
 created_date: '2026-12-04T03:13:00Z'
-updated_date: '2026-12-04T04:44:00Z'
+updated_date: '2026-12-04T06:56:00Z'
 labels:
   - security
 dependencies: []
@@ -46,3 +46,31 @@ Measure which key-exchange group OST's TLS (OpenSSL via native-tls, QtWebEngine)
 - SChannel (testpc1, build 26200, curl.exe): x25519/P-256/P-384, TLS 1.3, no ML-KEM. macOS 15.7.9 URLSession: kex=X25519. QtWebEngine 6.10.2 (Chromium 134): kex=X25519MLKEM768.
 - teams-cli tls-check run in testpc1 WSL matches s_client.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Hybrid post-quantum TLS wherever OST controls it, with diagnostics (PR #220).
+
+Measured on 2026-12-03:
+
+- **What OST offers:** X25519MLKEM768 first, on every package. Every package uses the system OpenSSL, 3.5 or later; checked on Arch (3.6.4) and on Ubuntu 26.04 (3.5.5) in WSL on testpc1, Windows 11.
+- **What Microsoft picks:** every Teams endpoint chooses secp384r1 or secp521r1 through a HelloRetryRequest and accepts no ML-KEM group. That covers sign-in, Teams, the Skype APIs, chat, Trouter, Graph, Substrate and SharePoint.
+- **TLS 1.2:** api.flightproxy speaks TLS 1.2 only.
+- **Other stacks:**
+  - QtWebEngine 6.10.2 offers X25519MLKEM768.
+  - SChannel (Windows 11 build 26200) and macOS 15.7.9 URLSession offer only X25519. These are for reference only: OST has no native Windows or macOS build.
+- **Before and after are the same on the wire:** Microsoft decides.
+
+Changes:
+
+- `src/tls.rs` adds `offered_groups` (an in-memory handshake), `negotiated` and `probe`.
+- `teams-cli tls-check` and a desktop startup log line report them.
+- TLS 1.2 is now an explicit minimum in `token_hosts::shared_builder` and `trouter::websocket::tls_connector` (native-tls).
+- Tests against local OpenSSL servers:
+  - a server that accepts only the hybrid negotiates X25519MLKEM768 with OST's HTTP client;
+  - a TLS 1.2 server on P-384 still works, as the fallback;
+  - a TLS 1.1 server is refused.
+- On Linux, OST keeps the system OpenSSL so that distribution crypto policies, FIPS mode and security updates apply.
+- A Windows or macOS port should use rustls with aws-lc-rs and rustls-platform-verifier. This is documented.
+<!-- SECTION:FINAL_SUMMARY:END -->
