@@ -526,22 +526,7 @@ fn main() {
     // Qt WebEngine comes with Qt's installation, or from a prefix of its own
     // (see webengine_apart).
     let webengine = webengine_apart();
-    // Reproducible builds (docs/security/reproducible-builds.md):
-    // cxx-qt-build keeps the Qt modules in a HashSet, so it names their
-    // libraries to the linker in a different order on every run, and the
-    // binary's NEEDED entries (and symbol versions) follow that order. Name
-    // them first, in a fixed order: the linker records each library where it
-    // first sees it, so cxx-qt-build's later lines change nothing.
-    if !cfg!(target_os = "macos") {
-        let mut modules = vec!["Multimedia"];
-        if webengine.is_none() {
-            modules.push("WebEngineQuick");
-        }
-        modules.extend(["QuickControls2", "Quick", "Qml", "Gui", "Core"]);
-        for m in modules {
-            println!("cargo::rustc-link-lib=Qt6{m}");
-        }
-    }
+    let webengine_is_qts = webengine.is_none();
     // By default cxx-qt-build exports a crate's C++ headers and watches the
     // whole crate folder for them. This crate has no headers, so that watch
     // only made editing a test, a package file or anything else under
@@ -638,6 +623,39 @@ fn main() {
         })
     };
     builder.build();
+    // Reproducible builds (docs/security/reproducible-builds.md):
+    // cxx-qt-build keeps the Qt modules in a HashSet, so it names their
+    // libraries to the linker in a different order on every run, and the
+    // binary's NEEDED entries and symbol versions follow that order. rustc
+    // keeps the last of a library's repeated `-l`s, so naming them all again
+    // here, in a fixed order (the order the libraries depend on each
+    // other), gives every build the same link line.
+    if !cfg!(target_os = "macos") {
+        let web = webengine_is_qts;
+        for m in [
+            "QuickControls2",
+            "Multimedia",
+            "WebEngineQuick",
+            "WebEngineCore",
+            "Quick",
+            "OpenGL",
+            "WebChannel",
+            "Qml",
+            "Network",
+            "Positioning",
+            "WebChannelQuick",
+            "Gui",
+            "Core",
+        ] {
+            if web
+                || !(m.starts_with("WebEngine")
+                    || m.starts_with("WebChannel")
+                    || m == "Positioning")
+            {
+                println!("cargo::rustc-link-lib=Qt6{m}");
+            }
+        }
+    }
 }
 
 /// Rerun this build script when `path` (a file, or anything in a
