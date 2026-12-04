@@ -11733,6 +11733,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             return;
         }
     }
+    // Call waiting: the held call's events are its own, whatever they are
+    // (call_waiting::held_event): none of the handlers below, all for the
+    // call shown, sees them.
+    if call_waiting::held_event(json, call_tag.as_deref()).await {
+        return;
+    }
     // An event for a call we moved out of (a meeting left for a breakout
     // room, or the room left for the meeting) is that call's, not ours.
     if let Some(tag) = call_tag.clone()
@@ -12311,10 +12317,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     {
         let changed = {
             let mut slot = call_slot().lock().await;
-            // The held call's (call waiting) recorder: kept with it.
-            if call_waiting::held_processing(&mut slot, json, &v) {
-                None
-            } else if let Some(call) = slot.outgoing.as_mut() {
+            if let Some(call) = slot.outgoing.as_mut() {
                 call.apply_processing(&v).then(|| call.processing())
             } else {
                 // A meeting we were invited into (a Teams Room's): its
@@ -12424,16 +12427,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         || json.contains("onsentToRecording"))
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
-        let mut slot = call_slot().lock().await;
-        let changed = if call_waiting::held_recording_consent(&mut slot, &v) {
-            None
-        } else {
-            slot.outgoing.as_mut().and_then(|call| {
-                call.apply_recording_consent(&v)
-                    .then(|| call.recording_consent())
-            })
-        };
-        drop(slot);
+        let changed = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
+            call.apply_recording_consent(&v)
+                .then(|| call.recording_consent())
+        });
         if let Some(state) = changed {
             tracing::info!(?state, "recording consent changed");
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
@@ -12668,10 +12665,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
-        // The held call's (call waiting) is kept with it, not shown.
-        if call_waiting::held_roster(&mut *call_slot().lock().await, json, &delta) {
-            return;
-        }
         for p in delta.iter().filter(|p| p.room) {
             tracing::info!(room = %p.id, name = %p.name, active = p.active, "roster: a Teams Rooms device (deviceType room)");
         }
@@ -12929,10 +12922,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let auth = answered_call_auth().await;
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
-        // The held call's (call waiting): its own media answers it.
-        if call_waiting::answer_held_renegotiation(slot, &event).await {
-            return;
-        }
         let result = match (slot.active.as_mut(), slot.outgoing.as_mut()) {
             (Some(call), _) => match auth_or_load(auth).await {
                 Ok(auth) => call.answer_renegotiation(&auth, &event).await,
@@ -13420,10 +13409,6 @@ async fn resume_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoi
 /// applied once the join shows (`replay_early_rosters`).
 async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     let mut slot = call_slot().lock().await;
-    // The held meeting's (call waiting): kept with it.
-    if call_waiting::held_server_mute(&mut slot, json) {
-        return;
-    }
     let Some(call) = slot.outgoing.as_ref() else {
         // Only a placed call's (tagged) updates: the replay matches them
         // to the call that joined.
