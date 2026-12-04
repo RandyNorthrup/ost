@@ -6476,3 +6476,7 @@ mod older_tests {
 fn ows_path_ok(path: &str) -> bool {
     !(path.starts_with('/') || path.contains("..") || !path.starts_with("ows/"))
 }
+
+#[cfg(test)]
+#[path = "calendar_net_tests.rs"]
+mod net_tests;
