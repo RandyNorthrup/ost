@@ -210,3 +210,7 @@ mod tests {
         assert_eq!(compose(&empty, 2, 2), vec![0u8; 8]);
     }
 }
+
+#[cfg(test)]
+#[path = "cameo_feed_ws_tests.rs"]
+mod ws_tests;

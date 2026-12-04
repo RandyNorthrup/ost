@@ -807,3 +807,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "hfp_calls_bus_tests.rs"]
+mod bus_tests;
