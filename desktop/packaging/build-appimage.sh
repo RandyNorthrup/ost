@@ -31,6 +31,10 @@
 set -eu
 V=$1
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
+# SOURCE_DATE_EPOCH for mksquashfs (every file and the image's own time),
+# a fixed locale and umask (docs/security/reproducible-builds.md).
+. "$SRC/desktop/packaging/reproducible.sh"
+reproducible_env "$SRC"
 W=${2:-$SRC/target/appimage}
 T=$W/tools
 QMAKE=${QMAKE:-$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake6)}
@@ -132,6 +136,7 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
 rm -rf AppDir/usr/qml/QtQuick/Controls/designer
 
 # Whatever a plugin's own deployment brought in from the excluded set goes.
+# shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
 for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
 
 install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml" \
@@ -162,5 +167,9 @@ exec "$HERE/usr/bin/ost-desktop" "$@"
 EOF
 chmod 755 AppDir/AppRun
 
+# The same modes whatever the build machine's umask was when the files
+# were copied; mksquashfs sorts the entries and takes every time from
+# SOURCE_DATE_EPOCH.
+chmod -R u+rwX,go+rX,go-w AppDir
 ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-file "$T/runtime-x86_64" AppDir "$OUT"
 ls -la "$OUT"

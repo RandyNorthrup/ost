@@ -155,6 +155,13 @@ gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
+The Ubuntu release files (the .debs, the AppImage and the tarball) are also
+reproducible: rebuilding the tag with the same Ubuntu packages gives the
+same bytes, so you can check a download against your own build rather than
+trust the runner that made it.
+[docs/security/reproducible-builds.md](docs/security/reproducible-builds.md)
+says how; CI rebuilds them twice and compares every week.
+
 From 0.4.3 on, each release also carries its signed attestations as
 `ost-<version>.intoto.jsonl` (one Sigstore bundle per line: the build
 provenance and the three SBOM attestations), so a machine without network

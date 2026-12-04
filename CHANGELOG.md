@@ -22,6 +22,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Reproducible builds (TASK-0527): the Ubuntu .debs, the AppImage and the
+  tarball build bit-for-bit the same from the same source, wherever and
+  whenever they're built (`SOURCE_DATE_EPOCH` from the tagged commit, no
+  build paths in the binaries, sorted archives with fixed times), and a
+  weekly workflow rebuilds them twice and compares.
+  docs/security/reproducible-builds.md says how to check a release
+  against your own build.
 - Hardening from private reports by `Serph91P` (TASK-0525):
   `OST_NO_KEYRING` keeps tokens in a file only when set to `1`, `true`,
   `yes` or `on` (`OST_NO_KEYRING=0` or an empty value no longer leaves the
