@@ -1728,6 +1728,8 @@ pub struct WebRtcAudioSession {
     /// and whose share give / take control watches now.
     peer_source: std::sync::Mutex<Option<u32>>,
     peer_watching: std::sync::Mutex<Option<u32>>,
+    /// Whose share it would watch (the last re-offer's), held or not.
+    peer_wanted: std::sync::Mutex<Option<u32>>,
     /// A meeting's requests for what we send (see [`Self::control_video`]).
     #[cfg(feature = "video")]
     video_control: Option<Arc<VideoControl>>,
@@ -1831,6 +1833,26 @@ impl WebRtcAudioSession {
             .as_ref()
         {
             v.set_held(held);
+        }
+        // A 1:1 call's give / take control viewer role stops on hold and
+        // starts again on resume (call waiting may have ended it).
+        if !self.meeting {
+            self.sync_peer_watching();
+        }
+    }
+
+    /// Watch whose share a 1:1 call's last re-offer named, unless the call
+    /// is held (then nobody's).
+    fn sync_peer_watching(&self) {
+        let want = (!self.is_held())
+            .then(|| *self.peer_wanted.lock().unwrap_or_else(|e| e.into_inner()))
+            .flatten();
+        let mut watching = self.peer_watching.lock().unwrap_or_else(|e| e.into_inner());
+        if *watching != want
+            && self.screen_control(super::meeting_media::ControlCommand::Viewing(want))
+        {
+            tracing::info!(source = ?want, "1:1 call: screen control watches the other side's share");
+            *watching = want;
         }
     }
 
@@ -1963,13 +1985,8 @@ impl WebRtcAudioSession {
         let want = offer_shares(offer)
             .then(|| *self.peer_source.lock().unwrap_or_else(|e| e.into_inner()))
             .flatten();
-        let mut watching = self.peer_watching.lock().unwrap_or_else(|e| e.into_inner());
-        if *watching != want
-            && self.screen_control(super::meeting_media::ControlCommand::Viewing(want))
-        {
-            tracing::info!(source = ?want, "1:1 call: screen control watches the other side's share");
-            *watching = want;
-        }
+        *self.peer_wanted.lock().unwrap_or_else(|e| e.into_inner()) = want;
+        self.sync_peer_watching();
     }
 
     /// A 1:1 call's re-offer asks for a data line (Teams desktop's, right
@@ -3046,6 +3063,7 @@ impl WebRtcAudioSession {
             data_answer: std::sync::Mutex::new(None),
             peer_source: std::sync::Mutex::new(None),
             peer_watching: std::sync::Mutex::new(None),
+            peer_wanted: std::sync::Mutex::new(None),
             #[cfg(feature = "video")]
             video_control,
             #[cfg(feature = "video")]

@@ -13070,6 +13070,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         }
         let was_ringing = slot.ringing.take().is_some();
         // The other side ended it: drop media without signalling an end.
+        // A waiting group call answered over another (call waiting): its
+        // late callbacks aren't the held call's once it's back.
+        let second_tag = slot
+            .waiting_held
+            .is_some()
+            .then(|| slot.outgoing.as_ref().map(|c| c.call_tag().to_string()))
+            .flatten();
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
         if was_active && let Some(consult) = slot.consult.take() {
@@ -13096,6 +13103,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             slot.roster_legs.clear();
             // A call answered over another: back to the held one.
             if call_waiting::restore(qt, &mut slot) {
+                slot.left_tags.extend(second_tag);
                 return;
             }
         }
@@ -13324,6 +13332,10 @@ async fn resume_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoi
 /// applied once the join shows (`replay_early_rosters`).
 async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     let mut slot = call_slot().lock().await;
+    // The held meeting's (call waiting): kept with it.
+    if call_waiting::held_server_mute(&mut slot, json) {
+        return;
+    }
     let Some(call) = slot.outgoing.as_ref() else {
         // Only a placed call's (tagged) updates: the replay matches them
         // to the call that joined.
@@ -19225,6 +19237,12 @@ impl qobject::Backend {
             } else {
                 None
             };
+            // (A waiting group call's late callbacks are its own.)
+            if slot.waiting_held.is_some()
+                && let Some(c) = &outgoing
+            {
+                slot.left_tags.push(c.call_tag().to_string());
+            }
             if (outgoing.is_some() || active.is_some()) && call_waiting::restore(&qt, &mut slot) {
                 // The held call keeps the echo canceller.
                 if let Some(c) = &outgoing {
