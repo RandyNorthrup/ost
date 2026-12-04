@@ -12164,6 +12164,38 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             tracing::info!("describing our media to Teams' mixer");
             if let Err(e) = describe_media(describe_of(slot)).await {
                 tracing::warn!("media descriptions (mixer): {}", short_error(&e));
+                // Live (OST to OST): the side whose move is acknowledged
+                // first is refused while the other's is still under way
+                // (406, 491 "Escalation in progress"); a moment later the
+                // mixer takes it.
+                drop(guard);
+                runtime().spawn(async {
+                    for _ in 0..5 {
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        let guard = call_slot().lock().await;
+                        let describes = guard
+                            .outgoing
+                            .as_ref()
+                            .map(|c| c.describes_media())
+                            .or_else(|| guard.active.as_ref().map(|c| c.describes_media()))
+                            .unwrap_or(false);
+                        if !describes {
+                            return;
+                        }
+                        match describe_media(describe_of(&guard)).await {
+                            Ok(()) => {
+                                tracing::info!("media descriptions (mixer): taken on retry");
+                                return;
+                            }
+                            Err(e) => {
+                                tracing::info!(
+                                    "media descriptions (mixer), retrying: {}",
+                                    short_error(&e)
+                                )
+                            }
+                        }
+                    }
+                });
             }
         }
     }
