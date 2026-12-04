@@ -169,6 +169,13 @@ pub(super) fn ended(
     let held_end = slot.waiting_held.as_ref().is_some_and(|h| {
         ended_id.is_some_and(|id| h.call_id().as_deref() == Some(id))
             || tag.is_some_and(|t| h.outgoing.as_ref().is_some_and(|c| c.call_tag() == t))
+            // An answered 1:1 call's end with neither: its other side
+            // ended it (the sender is them).
+            || (ended_id.is_none()
+                && tag.is_none()
+                && h.active.is_some()
+                && !h.ui.peer_id.is_empty()
+                && sender.is_some_and(|s| s.eq_ignore_ascii_case(&h.ui.peer_id.to_string())))
     });
     if held_end {
         if let Some(held) = slot.waiting_held.take() {
