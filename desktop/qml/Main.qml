@@ -1003,7 +1003,7 @@ Window {
     // main window is made: when it is first shown (`shown`), or when a
     // caller asks for it (`get()`, which makes it at once and returns it).
     // Once made it is kept, as the eager view was. `preload()` makes it
-    // ahead of use in the background (a slice of each frame's idle time).
+    // ahead of use, while the app is idle.
     component LazyView: Loader {
         /// The view is on screen (its app picked, its pane opened).
         property bool shown: false
@@ -1015,27 +1015,28 @@ Window {
         // runs as it completes, can still change what is shown, e.g. the
         // sign-in once credentials are found.)
         Component.onCompleted: Qt.callLater(() => { if (shown) active = true })
-        /// The view, made now if it isn't yet (a background preload under
-        /// way is dropped and the view made at once).
+        /// The view, made now if it isn't yet.
         function get() {
             if (!item) {
-                // (Not by switching the preload to synchronous: Qt then
-                // forces the incubation to finish, which made MeetingForm's
-                // objects without their parents' default property ("Cannot
-                // find member data") and then crashed in
-                // QQmlConnections::connectSignalsToMethods, TASK-0518.)
-                if (active)
-                    active = false
                 asynchronous = false
                 active = true
             }
             return item
         }
-        /// Make it in the background.
+        /// Make it now, ahead of use; returns how long that took (ms).
+        /// (In one go, not as an asynchronous incubation: Calendar,
+        /// incubated in slices while its data came in, sometimes made
+        /// MeetingForm's objects without their parents' default property
+        /// ("Cannot find member data") and then crashed in
+        /// QQmlConnections::connectSignalsToMethods; so did asking for the
+        /// view mid-incubation, whether Qt was made to finish it or it was
+        /// dropped. TASK-0518.)
         function preload() {
-            if (active) return
-            asynchronous = true
+            if (active) return 0
+            const t = Date.now()
+            asynchronous = false
             active = true
+            return Date.now() - t
         }
     }
     // Resize from the edges when we draw our own frame.
@@ -4613,12 +4614,24 @@ Window {
                                         store: storeHolder, manageChannel: manageChannelHolder })
     /// The lazy views made so far (the perf harness logs them).
     function lazyViewsMade() { return Object.keys(lazyViews).filter(k => lazyViews[k].active) }
+    // The call window, the pre-join and Calendar, made ahead of use once
+    // the chat list is in: 3 s after it, then one every 400 ms, so each
+    // costs one short pause rather than all three at once (TASK-0505,
+    // TASK-0518). --preload-log logs how long each took.
     Timer {
         id: lazyPreload
         interval: 3000
+        repeat: true
+        readonly property var views: [callWindowHolder, preJoinHolder, calendarHolder]
+        property int next: 0
         // (--no-lazy-preload, test-harness builds: only first use makes them.)
-        running: backend.signedIn && (chatList.chats.length > 0 || backend.roomMode) && Qt.application.arguments.indexOf("--no-lazy-preload") < 0
-        onTriggered: { callWindowHolder.preload(); preJoinHolder.preload(); calendarHolder.preload() }
+        running: next < views.length && backend.signedIn && (chatList.chats.length > 0 || backend.roomMode) && Qt.application.arguments.indexOf("--no-lazy-preload") < 0
+        onTriggered: {
+            const ms = views[next].preload()
+            if (Qt.application.arguments.indexOf("--preload-log") >= 0) console.warn("PRELOAD made", next, ms, "ms")
+            next++
+            interval = 400
+        }
     }
     /// A calendar's (the main window's or the Calendar window's) meeting
     /// chat: the chat thread from its join link, or its event's (`evs`, the
