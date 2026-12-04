@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-openssf'
 created_date: '2026-12-04T02:43:00Z'
-updated_date: '2026-12-04T02:59:00Z'
+updated_date: '2026-12-04T03:47:00Z'
 labels:
   - security
   - docs
@@ -23,10 +23,10 @@ Randy asked for the highest OpenSSF Best Practices badge OST qualifies for. Buil
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 docs/security/openssf-best-practices.md maps every passing, silver and gold criterion to evidence or says why it isn't met
-- [ ] #2 GOVERNANCE.md documents the governance model, roles, decisions, how maintainers are added, access continuity and the 2FA requirement
-- [ ] #3 ROADMAP.md states what OST intends to do and not do over the next year
-- [ ] #4 CI publishes a statement-coverage report for the Rust code, and the coverage target is documented
+- [x] #1 docs/security/openssf-best-practices.md maps every passing, silver and gold criterion to evidence or says why it isn't met
+- [x] #2 GOVERNANCE.md documents the governance model, roles, decisions, how maintainers are added, access continuity and the 2FA requirement
+- [x] #3 ROADMAP.md states what OST intends to do and not do over the next year
+- [x] #4 CI publishes a statement-coverage report for the Rust code, and the coverage target is documented
 - [ ] #5 The project is registered on bestpractices.dev with every criterion the evidence settles answered, and the README links its badge
 <!-- AC:END -->
 
@@ -47,4 +47,24 @@ Randy asked for the highest OpenSSF Best Practices badge OST qualifies for. Buil
 - Registered bestpractices.dev project 17461; passing badge earned 2026-12-03. Silver answers saved for everything whose evidence is on main; the rest wait for this PR.
 - Silver blockers: coverage 80%, coding_standards_enforced (QML/C++/JS), build_repeatable (unverified), input_validation (open risk register items), crypto_weaknesses (MD5/HMAC-SHA1 required by Teams media protocols).
 - Gold also needs a second maintainer, two-person review, per-file copyright/SPDX lines, small-task labels.
+
+- CI coverage run (0dcffdff): lines 51.48%, regions 51.74%. The first CI run showed 61.85% because the report step without the package list left out ost-desktop; fixed.
+- PR #215. AC 5 finishes after the merge: the silver rows whose evidence is in this PR get answered on bestpractices.dev then.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OpenSSF Best Practices: passing badge earned (bestpractices.dev project 17461); silver and gold mapped, and their gaps closed where a repository change can close them.
+
+Changes:
+- GOVERNANCE.md (model, roles, decisions, new maintainers, 2FA, continuity) and ROADMAP.md.
+- CONTRIBUTING.md: style guides per language, the 80% coverage target, code review requirements, DCO.
+- docs/security/assurance-case.md and docs/accessibility-and-i18n.md; SECURITY.md lists the assurance case.
+- .github/workflows/coverage.yml: cargo-llvm-cov statement coverage report (51.5% of lines today).
+- install-user.sh honours PREFIX and DESTDIR.
+- docs/security/openssf-best-practices.md covers passing, silver and gold with evidence or the reason each is unmet, plus a gap table.
+- README: the Best Practices badge, governance and roadmap links.
+
+Silver blockers left: 80% coverage, QML/C++/JS style enforcement, verified repeatable builds, open input-validation items, protocol-mandated MD5/HMAC-SHA1. Gold also needs a second maintainer, two-person review, per-file copyright/SPDX lines and newcomer task labels.
+<!-- SECTION:FINAL_SUMMARY:END -->
