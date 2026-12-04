@@ -66,3 +66,48 @@ qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presen
 qml: RC state connected peer=OST Test 2 sharing=false held=false waiting={"id":"8:orgid:4287e791-1b98-4963-8b94-281c50472683","name":"OST Test 1","video":false} presenting={"background":null,"control":{"capable":true,"co
 2026-12-03T19:21:17.571495 ost_desktop::backend::call_waiting: call waiting: the second call rang out
 qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mod
+
+# Re-run on the final code (after the review fixes and the single owner check), 2026-12-04 16:07-16:10 UTC.
+# OST Test 3 (OST on linuxlt) calls OST Test 2 (Teams desktop 26304, testpc2); a second OST (OST Test 1, linuxlt)
+# calls OST Test 3. Speakers and microphones muted (the ringer is checked by its log line only).
+# - The toast shows over the call and the ringer goes on (screenshot h1, scratch).
+# - Accept: Hold 202, the second call answered; the held call's re-offers (Teams' mixer taking it over) and
+#   its roster are answered and kept by the held call (call_waiting::held_event), not the call shown;
+#   Teams shows On Hold.
+# - The second caller hangs up: back to the held call, on hold; the second call's conversation end is
+#   its own. Resume: 202, Teams leaves On Hold.
+# - A second call declined: the ringer stops, only it ends (its caller reaches voicemail), the call goes on.
+## OST Test 3 log
+qml: RC run 1 call 9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5
+qml: RC state calling peer= sharing=false held=false waiting= presenting=
+2026-12-04T16:07:57.924227Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+qml: RC state connected peer= sharing=false held=false waiting= presenting=
+2026-12-04T16:07:59.274912Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T16:08:11.130017Z  INFO ost_desktop::backend::call_waiting: call waiting: a second call rings video=false
+2026-12-04T16:08:11.163727Z  INFO ost_desktop::backend: ringing on=true
+qml: RC state connected peer= sharing=false held=false waiting={"id":"8:orgid:4287e791-1b98-4963-8b94-281c50472683","name":"OST Test 1","video":false} presenting=
+qml: RC run 2 acceptwaiting 
+2026-12-04T16:08:20.105401Z  INFO ost_desktop::backend: ringing on=false
+2026-12-04T16:08:20.284713Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-04T16:08:20.286658Z  INFO ost_desktop::backend::call_waiting: call waiting: answering the second call video=false
+qml: RC state connecting peer=OST Test 1 sharing=false held=false waiting= presenting=
+2026-12-04T16:08:22.345894Z  INFO ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=true e2ee=false
+2026-12-04T16:08:22.517233Z  INFO ost_desktop::backend::call_waiting: call waiting: the held call's re-offer answered
+2026-12-04T16:08:22.986906Z  INFO ost_desktop::backend::call_waiting: call waiting: the held call's re-offer answered
+2026-12-04T16:08:23.048592Z  INFO ost_desktop::backend::call_waiting: call waiting: the held meeting changed our mute muted=false
+qml: RC state connected peer=OST Test 1 sharing=false held=false waiting= presenting=
+2026-12-04T16:08:54.888368Z  INFO ost_desktop::backend::call_waiting: call waiting: back to the held call meeting=false
+2026-12-04T16:08:54.902887Z  INFO ost_desktop::backend::call_waiting: call waiting: the second call's conversation ended
+qml: RC state connected peer= sharing=false held=true waiting= presenting=
+qml: RC run 3 hold 
+2026-12-04T16:09:13.475960Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+qml: RC state connected peer= sharing=false held=false waiting= presenting=
+2026-12-04T16:10:18.169967Z  INFO ost_desktop::backend::call_waiting: call waiting: a second call rings video=false
+2026-12-04T16:10:18.210829Z  INFO ost_desktop::backend: ringing on=true
+qml: RC state connected peer= sharing=false held=false waiting={"id":"8:orgid:4287e791-1b98-4963-8b94-281c50472683","name":"OST Test 1","video":false} presenting=
+qml: RC run 4 declinewaiting 
+2026-12-04T16:10:22.105919Z  INFO ost_desktop::backend: ringing on=false
+2026-12-04T16:10:22.107391Z  INFO ost_desktop::backend::call_waiting: call waiting: declined the second call
+qml: RC state connected peer= sharing=false held=false waiting= presenting=
+qml: RC run 5 hangup 
+qml: RC state ended peer= sharing=false held=false waiting= presenting=
