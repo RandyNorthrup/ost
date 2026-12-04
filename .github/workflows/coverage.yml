@@ -77,20 +77,24 @@ jobs:
         run: |
           cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --lcov --output-path lcov.info
           cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --summary-only > summary.txt
-          total=$(grep '^TOTAL' summary.txt)
+          # The same run with nothing left out, reported next to it.
+          cargo llvm-cov report $COVERAGE_PACKAGES --summary-only > summary-all.txt
           # Columns: regions, missed, cover, functions, missed, executed, lines, missed, cover, ...
-          lines=$(echo "$total" | awk '{print $10}')
-          regions=$(echo "$total" | awk '{print $4}')
-          echo "Line (statement) coverage: $lines; region coverage: $regions (floor: $COVERAGE_FLOOR%)"
+          lines=$(grep '^TOTAL' summary.txt | awk '{print $10}')
+          regions=$(grep '^TOTAL' summary.txt | awk '{print $4}')
+          all=$(grep '^TOTAL' summary-all.txt | awk '{print $10}')
+          echo "Line (statement) coverage: $lines with COVERAGE_IGNORE's files left out (floor: $COVERAGE_FLOOR%), $all with nothing left out; region coverage: $regions"
           {
             echo "## Rust statement coverage"
             echo
-            echo "Lines: **$lines**, regions: **$regions** (floor: $COVERAGE_FLOOR% of lines; target: 80%; CONTRIBUTING.md \"Test\")."
+            echo "Lines: **$lines** with the files docs/testing/coverage.md lists left out (device, portal and Qt-thread code), **$all** with nothing left out. Regions: $regions."
             echo
-            echo '<details><summary>Per file</summary>'
+            echo "Floor: $COVERAGE_FLOOR% of lines, on the first figure (target: 80%; CONTRIBUTING.md \"Test\")."
+            echo
+            echo '<details><summary>Per file, nothing left out</summary>'
             echo
             echo '```'
-            cat summary.txt
+            cat summary-all.txt
             echo '```'
             echo
             echo '</details>'
@@ -107,4 +111,5 @@ jobs:
           path: |
             lcov.info
             summary.txt
+            summary-all.txt
           retention-days: 30
