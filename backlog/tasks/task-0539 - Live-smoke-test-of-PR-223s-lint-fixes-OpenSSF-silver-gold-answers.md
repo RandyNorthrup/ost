@@ -1,11 +1,11 @@
 ---
 id: TASK-0539
 title: 'Live smoke test of PR #223''s lint fixes; OpenSSF silver/gold answers'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T20:03:00Z'
-updated_date: '2026-12-04T21:13:00Z'
+updated_date: '2026-12-04T21:55:00Z'
 labels:
   - testing
   - security
@@ -54,4 +54,30 @@ Release harness builds: main d98cad42 (+ this branch's harness additions) and 91
 - Harness bugs found: cal-norepeat logged f.recurrenceChanged (now the signal) instead of recurrenceEdited. New: --open-in-app-test, --cal-delete (test clean-up).
 - crypto_used_network: no plain-text protocol left (HTTPS clients https_only, Trouter wss only since TASK-0467, SDES-SRTP media, loopback-only HTTP listeners). Silver row and gold row now Yes; gap row removed. calling/outgoing.rs still builds three plain reqwest clients for fixed https addresses (noted by #223), not a plain-text protocol.
 - bestpractices.dev 17461: coding_standards_enforced, build_repeatable, input_validation, crypto_used_network (silver) and build_reproducible (gold) set Met with evidence. Silver 91% -> 96%, gold 39%.
+
+- Codex (PR #233): the Open in app driver could delete a namesake in My files (uploads are renamed on conflict). It now refuses to upload over a namesake and deletes only the item it uploaded, by id. Live: .sh rerun (refused, deleted), namesake refusal with Attachments.
+- --cal-delete now waits up to a minute for the calendar to load the events and no longer falls into the default view sequence. Live: a single test3 meeting scheduled, deleted in week view, none left in December's month view.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Live smoke test of PR #223 (TASK-0526..0528) found no regression.
+
+Results (release harness builds, main d98cad42 against 914312ba, linuxlt):
+- find, open-chat, keyed-update, menu keys and flyouts print the same results. Menu keys has 1 failure on both, which depends on the test data; flyouts has 0 on both.
+- calendar behaves the same on both.
+- No new QML warnings: each log has the single AudioRecapPlayer "Duplicate signal name" line that was there before.
+- MeetingForm's renamed recurrenceEdited: a weekly series was created, then changed to Tuesday and Thursday through Edit series, and the change was applied (checked by reopening it). Then deleted.
+- The Open in app allowlist: a .txt opens; a .sh is refused with "This file can't be opened in an app. Download it to open it."
+
+Changes:
+- HarnessTimers.qml:
+  - cal-norepeat logs recurrenceEdited (it logged the signal);
+  - new --open-in-app-test / --open-in-app-upload;
+  - new --cal-delete (test clean-up).
+- openssf-best-practices.md: crypto_used_network is now Yes for silver and gold (no plain-text protocol since TASK-0467). Its gap row is removed, and the status line gives the form's percentages.
+- bestpractices.dev: five criteria answered Met with evidence. Silver is at 96% (was 91%), gold at 39%.
+
+Checks: qmllint --strict (Qt 6.10.2) 0 above baseline; cargo fmt; live runs above.
+<!-- SECTION:FINAL_SUMMARY:END -->
