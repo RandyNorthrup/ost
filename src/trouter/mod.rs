@@ -49,10 +49,34 @@ static CURRENT_ENDPOINT: std::sync::Mutex<Option<(String, String)>> = std::sync:
 
 /// The connected Trouter endpoint, if any: (`surl`, `epid`).
 pub fn current_endpoint() -> Option<(String, String)> {
+    #[cfg(test)]
+    if let Some(e) = test_endpoint::get() {
+        return Some(e);
+    }
     CURRENT_ENDPOINT
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
+}
+
+/// Tests: a Trouter endpoint for this thread only, in place of a connected
+/// socket's (call signalling builds its callback URLs from it).
+#[cfg(test)]
+pub(crate) mod test_endpoint {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static ENDPOINT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    }
+
+    /// Sets (or with `None` clears) this thread's endpoint.
+    pub fn set(endpoint: Option<(String, String)>) {
+        ENDPOINT.with(|e| *e.borrow_mut() = endpoint);
+    }
+
+    pub(super) fn get() -> Option<(String, String)> {
+        ENDPOINT.with(|e| e.borrow().clone())
+    }
 }
 
 /// How long a socket may bring in nothing (no frame, no ping) before it is
