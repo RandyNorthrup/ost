@@ -9,6 +9,7 @@
 use anyhow::{Context, Result, bail};
 use std::time::Duration;
 
+use super::call_request::{Op, OpQueue, Request};
 use super::signaling;
 use super::webrtc_audio::{LocalAudio, WebRtcAudioSession, WebRtcOffer, WebRtcStats};
 use crate::config::Config;
@@ -208,6 +209,9 @@ pub struct OutgoingCall {
     /// The join response's `meetingDetails` (with its PSTN state), for the
     /// pre-join's Phone audio.
     joined_details: Option<serde_json::Value>,
+    /// This call's turn for operations that change it (hold and resume,
+    /// re-offers, published states): see [`super::call_request`].
+    ops: OpQueue,
 }
 
 /// Someone waiting in a meeting's lobby.
@@ -220,7 +224,86 @@ pub struct LobbyPerson {
     pub suspected: bool,
 }
 
+/// What a request to the call service needs, cloned out of the call so it
+/// is sent without holding it (TASK-0490).
+#[derive(Clone)]
+struct Net {
+    http: reqwest::Client,
+    token: String,
+}
+
+impl Net {
+    async fn post(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        what: &str,
+    ) -> Result<serde_json::Value> {
+        cc_post(&self.http, &self.token, url, body, what).await
+    }
+
+    async fn put(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        what: &str,
+    ) -> Result<serde_json::Value> {
+        cc_send(
+            &self.http,
+            reqwest::Method::PUT,
+            &self.token,
+            url,
+            body,
+            what,
+        )
+        .await
+    }
+}
+
+/// A published state's id in a publishState reply.
+fn published_state_id(reply: &serde_json::Value) -> Option<String> {
+    reply
+        .pointer("/publishStateResponse/stateId")
+        .or_else(|| reply.pointer("/publishStateResponse/publishedState/stateId"))
+        .or_else(|| reply.pointer("/stateId"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+/// Our participant with a language (`languageId`, unless it has one), as
+/// some conversation requests name it.
+fn with_language(me: &serde_json::Value, language: &str) -> serde_json::Value {
+    let mut from = me.clone();
+    if let Some(o) = from.as_object_mut() {
+        o.entry("languageId").or_insert_with(|| language.into());
+    }
+    from
+}
+
 impl OutgoingCall {
+    /// The call's operation queue (TASK-0490).
+    pub fn queue(&self) -> &OpQueue {
+        &self.ops
+    }
+
+    /// The call's media session (what a re-answer's operation changes).
+    fn media_mut(&mut self) -> &mut Option<WebRtcAudioSession> {
+        &mut self.media
+    }
+
+    fn net(&self) -> Net {
+        Net {
+            http: self.http.clone(),
+            token: self.skype_token.clone(),
+        }
+    }
+
+    /// Our Trouter callbacks, for a request sent later.
+    fn callback_fn(&self) -> impl Fn(&str) -> String + Send + Sync + 'static + use<> {
+        let (surl, epid) = self.callbacks.clone();
+        move |p: &str| signaling::trouter_callback(&surl, &epid, p)
+    }
+
     pub fn has_audio(&self) -> bool {
         self.media.is_some()
     }
@@ -255,28 +338,27 @@ impl OutgoingCall {
     /// and unmuting ourselves, go in our endpoint state
     /// (updateEndpointState); unmuting after the meeting muted us asks the
     /// meeting (its unmute link, `mediaTypes: ["audio"]`).
-    pub async fn publish_mute(&self, muted: bool) -> Result<()> {
+    pub fn publish_mute_request(&self, muted: bool) -> Request<()> {
+        let net = self.net();
         if !muted
             && self.is_server_muted()
-            && let Some(link) = &self.unmute_link
+            && let Some(link) = self.unmute_link.clone()
         {
             let body = serde_json::json!({ "from": self.me.0, "mediaTypes": ["audio"] });
-            cc_post(&self.http, &self.skype_token, link, &body, "Unmute").await?;
-            return Ok(());
+            return Box::pin(async move {
+                net.post(&link, &body, "Unmute").await?;
+                Ok(())
+            });
         }
         let Some((link, seq)) = &self.endpoint_state else {
-            return Ok(());
+            return Box::pin(std::future::ready(Ok(())));
         };
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            link,
-            &endpoint_state_body(&self.me.0, muted, n),
-            "Endpoint state",
-        )
-        .await?;
-        Ok(())
+        let (link, body) = (link.clone(), endpoint_state_body(&self.me.0, muted, n));
+        Box::pin(async move {
+            net.post(&link, &body, "Endpoint state").await?;
+            Ok(())
+        })
     }
 
     pub fn is_muted(&self) -> bool {
@@ -365,47 +447,76 @@ impl OutgoingCall {
 
     /// Hold or resume the call with the call controller, then our media.
     pub async fn hold(&mut self, held: bool) -> Result<()> {
-        let (surl, epid) = self.callbacks.clone();
-        let cb = |p: &str| signaling::trouter_callback(&surl, &epid, p);
+        self.hold_op(held).run(self).await
+    }
+
+    /// [`Self::hold`] as an operation (TASK-0490): the request is sent
+    /// without the call; the resume link and our media's hold are applied
+    /// once it answers.
+    pub fn hold_op(&mut self, held: bool) -> Op<Self, ()> {
+        let cb = self.callback_fn();
+        let net = self.net();
         if held {
-            let link = self
-                .hold_link
-                .clone()
-                .context("This call can't be put on hold")?;
-            let resume = super::incoming::request_hold(
-                &self.http,
-                &self.skype_token,
-                &link,
-                &cb("call/holdCompletion/"),
-            )
-            .await?;
-            self.resume_link = Some(resume);
-        } else if self.resume_link.is_none() && self.is_held() {
+            let Some(link) = self.hold_link.clone() else {
+                return Op::fail(anyhow::anyhow!("This call can't be put on hold"));
+            };
+            return Op::new(
+                async move {
+                    super::incoming::request_hold(
+                        &net.http,
+                        &net.token,
+                        &link,
+                        &cb("call/holdCompletion/"),
+                    )
+                    .await
+                },
+                |call: &mut Self, resume| {
+                    call.resume_link = Some(resume?);
+                    call.set_held(true);
+                    Ok(())
+                },
+            );
+        }
+        if self.resume_link.is_none() && self.is_held() {
             // Held only here (a meeting held for a call waiting: the
             // service's hold is for 1:1 calls): resuming is ours alone.
             tracing::info!("resuming a call held locally");
-        } else {
-            let (http, token, completion) =
-                (&self.http, &self.skype_token, cb("call/resumeCompletion/"));
-            super::incoming::resume_with(&mut self.resume_link, |link| async move {
-                super::incoming::request_resume(http, token, &link, &completion).await
-            })
-            .await?;
+            return Op::local(|call: &mut Self| {
+                call.set_held(false);
+                Ok(())
+            });
         }
-        self.set_held(held);
-        Ok(())
+        let Some(link) = self.resume_link.clone() else {
+            return Op::fail(anyhow::anyhow!("The call isn't on hold"));
+        };
+        Op::new(
+            async move {
+                let completion = cb("call/resumeCompletion/");
+                super::incoming::request_resume(&net.http, &net.token, &link, &completion).await
+            },
+            |call: &mut Self, resumed| {
+                super::incoming::settle_resume(&mut call.resume_link, resumed)?;
+                call.set_held(false);
+                Ok(())
+            },
+        )
     }
 
     /// Raise or lower your hand in a meeting (Teams' "raiseHands" state).
     pub async fn raise_hand(&mut self, up: bool) -> Result<()> {
+        self.raise_hand_op(up).run(self).await
+    }
+
+    /// [`Self::raise_hand`] as an operation: our hand's state id is kept
+    /// once the publish answers.
+    pub fn raise_hand_op(&mut self, up: bool) -> Op<Self, ()> {
         self.state_seq += 1;
         let from = self.me.0.clone();
+        let net = self.net();
         if up {
-            let link = self
-                .state_links
-                .0
-                .clone()
-                .context("This meeting doesn't take raised hands")?;
+            let Some(link) = self.state_links.0.clone() else {
+                return Op::fail(anyhow::anyhow!("This meeting doesn't take raised hands"));
+            };
             let body = serde_json::json!({
                 "from": from,
                 "publishedState": {
@@ -417,29 +528,26 @@ impl OutgoingCall {
                     "sequenceNumber": self.state_seq,
                 },
             });
-            let reply = cc_post(&self.http, &self.skype_token, &link, &body, "Raise hand").await?;
-            self.hand = reply
-                .pointer("/publishStateResponse/stateId")
-                .or_else(|| reply.pointer("/publishStateResponse/publishedState/stateId"))
-                .or_else(|| reply.pointer("/stateId"))
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-            tracing::info!(has_id = self.hand.is_some(), "hand raised");
-        } else {
-            let link = self
-                .state_links
-                .1
-                .clone()
-                .context("This meeting doesn't take raised hands")?;
-            let body = match self.hand.take() {
-                Some(id) => {
-                    serde_json::json!({ "from": from, "sequenceNumber": self.state_seq, "scope": "specified", "stateIds": [id] })
-                }
-                None => bail!("Your raised hand isn't known yet"),
-            };
-            cc_post(&self.http, &self.skype_token, &link, &body, "Lower hand").await?;
+            return Op::new(
+                async move { net.post(&link, &body, "Raise hand").await },
+                |call: &mut Self, reply| {
+                    call.hand = published_state_id(&reply?);
+                    tracing::info!(has_id = call.hand.is_some(), "hand raised");
+                    Ok(())
+                },
+            );
         }
-        Ok(())
+        let Some(link) = self.state_links.1.clone() else {
+            return Op::fail(anyhow::anyhow!("This meeting doesn't take raised hands"));
+        };
+        let Some(id) = self.hand.take() else {
+            return Op::fail(anyhow::anyhow!("Your raised hand isn't known yet"));
+        };
+        let body = serde_json::json!({ "from": from, "sequenceNumber": self.state_seq, "scope": "specified", "stateIds": [id] });
+        Op::request(async move {
+            net.post(&link, &body, "Lower hand").await?;
+            Ok(())
+        })
     }
 
     /// Everyone already in the conversation (roster updates only carry
@@ -491,27 +599,30 @@ impl OutgoingCall {
 
     /// Who is waiting in the meeting's lobby: (MRI, name), as Teams asks
     /// for them (getAllParticipants with scope "lobby").
-    pub async fn lobby(&self) -> Result<Vec<LobbyPerson>> {
+    pub fn lobby_request(&self) -> Request<Vec<LobbyPerson>> {
         let link = self
             .all_participants
             .clone()
-            .context("No participant list for this call")?;
+            .context("No participant list for this call");
         let body = serde_json::json!({ "from": self.me.0, "scope": "lobby", "scenario": 0 });
-        let reply = cc_post(&self.http, &self.skype_token, &link, &body, "Lobby").await?;
-        tracing::debug!("lobby reply {reply}");
-        Ok(lobby_people(&reply))
+        let net = self.net();
+        Box::pin(async move {
+            let reply = net.post(&link?, &body, "Lobby").await?;
+            tracing::debug!("lobby reply {reply}");
+            Ok(lobby_people(&reply))
+        })
     }
 
     /// Admit someone from the lobby (Teams' admit link). `not_bot`: the
     /// organizer ticked "This isn't a bot" for a suspected guest, so their
     /// screening is cleared afterwards, as Teams does.
-    pub async fn admit(&self, id: &str, name: &str, not_bot: bool) -> Result<()> {
+    pub fn admit_request(&self, id: &str, name: &str, not_bot: bool) -> Request<()> {
         let link = self
             .admit_links
             .0
             .clone()
-            .context("This meeting has no lobby to admit from")?;
-        let cb = |p: &str| signaling::trouter_callback(&self.callbacks.0, &self.callbacks.1, p);
+            .context("This meeting has no lobby to admit from");
+        let cb = self.callback_fn();
         let body = serde_json::json!({
             "participants": { "from": self.me.0, "to": [{ "id": id, "displayName": name }] },
             "links": {
@@ -520,26 +631,31 @@ impl OutgoingCall {
             },
             "debugContent": { "causeId": uuid::Uuid::new_v4().to_string() },
         });
-        cc_post(&self.http, &self.skype_token, &link, &body, "Admit").await?;
-        if not_bot {
-            self.mark_not_bot(id).await?;
-        }
-        Ok(())
+        let not_bot = not_bot.then(|| self.mark_not_bot(id));
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Admit").await?;
+            if let Some(not_bot) = not_bot {
+                not_bot.await?;
+            }
+            Ok(())
+        })
     }
 
     /// What we share, for everyone (Teams' updateScreensharerPropertyBag
     /// when screen sharing starts): our `screenSharerAttributes` — the
     /// source ("Monitor" or "Window") and the annotation window's size (the
     /// shared screen's), which viewers need to show Annotate over it.
-    pub async fn screen_sharer_attributes(
+    pub fn screen_sharer_attributes_request(
         &mut self,
         source: u8,
         size: Option<(u32, u32, u32)>,
-    ) -> Result<()> {
-        let link = self
-            .properties_link
-            .clone()
-            .context("This meeting can't update participants")?;
+    ) -> Request<()> {
+        let Some(link) = self.properties_link.clone() else {
+            return super::call_request::failed(anyhow::anyhow!(
+                "This meeting can't update participants"
+            ));
+        };
         self.state_seq += 1;
         let op = uuid::Uuid::new_v4().to_string();
         let from = serde_json::json!({
@@ -559,25 +675,21 @@ impl OutgoingCall {
                 "conversation/updateParticipantPropertiesStatus/",
             ),
         );
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
-            "Screen sharer attributes",
-        )
-        .await?;
-        tracing::info!(?size, "screen sharer attributes sent");
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link, &body, "Screen sharer attributes").await?;
+            tracing::info!(?size, "screen sharer attributes sent");
+            Ok(())
+        })
     }
 
     /// Clear a guest's bot screening (Teams' markParticipantAsNotBot: an
     /// updateParticipantsProperties for that participant).
-    async fn mark_not_bot(&self, id: &str) -> Result<()> {
+    fn mark_not_bot(&self, id: &str) -> Request<()> {
         let link = self
             .properties_link
             .clone()
-            .context("This meeting can't update participants")?;
+            .context("This meeting can't update participants");
         let op = uuid::Uuid::new_v4().to_string();
         let from = serde_json::json!({
             "id": self.me.0["id"],
@@ -595,18 +707,21 @@ impl OutgoingCall {
                 "conversation/updateParticipantPropertiesStatus/",
             ),
         );
-        cc_post(&self.http, &self.skype_token, &link, &body, "Not a bot").await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Not a bot").await?;
+            Ok(())
+        })
     }
 
     /// Deny someone in the lobby, or remove them from the meeting (Teams'
     /// removeParticipant with `to`).
-    pub async fn remove(&self, id: &str, name: &str) -> Result<()> {
+    pub fn remove_request(&self, id: &str, name: &str) -> Request<()> {
         let link = self
             .remove_link
             .clone()
-            .context("This call can't remove people")?;
-        let cb = |p: &str| signaling::trouter_callback(&self.callbacks.0, &self.callbacks.1, p);
+            .context("This call can't remove people");
+        let cb = self.callback_fn();
         let body = serde_json::json!({
             "participants": { "from": self.me.0, "to": [{ "id": id, "displayName": name }] },
             "links": {
@@ -614,51 +729,57 @@ impl OutgoingCall {
                 "removeParticipantFailure": cb("conversation/removeParticipantFailure/"),
             },
         });
-        cc_post(&self.http, &self.skype_token, &link, &body, "Remove").await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Remove").await?;
+            Ok(())
+        })
     }
 
     /// Mute one participant (Teams' Mute participant: MuteSpecifiedSync on
     /// the conversation's mute link, scope "specified"). Returns who the
     /// reply says the meeting muted (the full result comes later, to the
     /// muteUnmuteAsync callback).
-    pub async fn mute_participant(&self, id: &str) -> Result<Vec<String>> {
-        self.mute(&[id], "Mute participant").await
+    pub fn mute_participant_request(&self, id: &str) -> Request<Vec<String>> {
+        self.mute(&[id], "Mute participant")
     }
 
     /// Teams' mute of others (calling-pluginless muteAsync with ECS
     /// SkypeCalling enableAsyncMute on): POST the body to the conversation's
     /// mute link with a muteUnmuteAsync callback and an operation id. The
     /// service answers 202 at once and sends the result to the callback.
-    async fn mute(&self, ids: &[&str], what: &str) -> Result<Vec<String>> {
+    fn mute(&self, ids: &[&str], what: &'static str) -> Request<Vec<String>> {
         let link = self
             .mute_link
             .clone()
-            .context("This meeting can't mute others")?;
+            .context("This meeting can't mute others");
         let operation = uuid::Uuid::new_v4().to_string();
         let callback = mute_callback(&self.callbacks.0, &self.callbacks.1, &operation);
         let scope = if ids.is_empty() { "all" } else { "specified" };
         let body = mute_body(&self.me.0, scope, ids, &callback, &operation);
-        let reply = cc_send_in_call(
-            &self.http,
-            reqwest::Method::POST,
-            &self.skype_token,
-            &link,
-            &body,
-            what,
-            Some(&self.call_id),
-        )
-        .await?;
-        Ok(muted_by_reply(&reply))
+        let (net, call_id) = (self.net(), self.call_id.clone());
+        Box::pin(async move {
+            let reply = cc_send_in_call(
+                &net.http,
+                reqwest::Method::POST,
+                &net.token,
+                &link?,
+                &body,
+                what,
+                Some(&call_id),
+            )
+            .await?;
+            Ok(muted_by_reply(&reply))
+        })
     }
 
     /// Change someone's meeting role (Teams' Make an attendee / Make a
     /// presenter: updateParticipantRole, scope "specified").
-    pub async fn set_role(&self, id: &str, role: &str) -> Result<()> {
+    pub fn set_role_request(&self, id: &str, role: &str) -> Request<()> {
         let link = self
             .role_link
             .clone()
-            .context("This meeting can't change roles")?;
+            .context("This meeting can't change roles");
         let body = serde_json::json!({
             "from": {
                 "id": self.me.0["id"],
@@ -669,8 +790,30 @@ impl OutgoingCall {
             "scope": "specified",
             "to": [{ "id": id, "meetingRole": role }],
         });
-        cc_post(&self.http, &self.skype_token, &link, &body, "Meeting role").await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Meeting role").await?;
+            Ok(())
+        })
+    }
+
+    /// A published state's request (its sequence number taken now), as an
+    /// operation in the call's queue: states keep their order.
+    fn state_request(
+        &self,
+        link: Option<String>,
+        missing: &str,
+        body: serde_json::Value,
+        what: &'static str,
+    ) -> Op<Self, ()> {
+        let Some(link) = link else {
+            return Op::fail(anyhow::anyhow!("{missing}"));
+        };
+        let net = self.net();
+        Op::request(async move {
+            net.post(&link, &body, what).await?;
+            Ok(())
+        })
     }
 
     /// Presenter modes (Standout, Side-by-side, Reporter): Teams' publishState
@@ -680,15 +823,16 @@ impl OutgoingCall {
     /// it back (removeState, scope "all", that state type), as Teams does
     /// on Content only or when sharing stops.
     pub async fn weather_person(&mut self, layout: Option<serde_json::Value>) -> Result<()> {
+        self.weather_person_op(layout).run(self).await
+    }
+
+    /// [`Self::weather_person`] as an operation.
+    pub fn weather_person_op(&mut self, layout: Option<serde_json::Value>) -> Op<Self, ()> {
         self.state_seq += 1;
         let from = self.me.0.clone();
+        let missing = "This meeting doesn't take presenter modes";
         match layout {
             Some(content) => {
-                let link = self
-                    .state_links
-                    .0
-                    .clone()
-                    .context("This meeting doesn't take presenter modes")?;
                 let body = serde_json::json!({
                     "from": from,
                     "publishedState": {
@@ -698,31 +842,18 @@ impl OutgoingCall {
                         "sequenceNumber": self.state_seq,
                     },
                 });
-                cc_post(
-                    &self.http,
-                    &self.skype_token,
-                    &link,
-                    &body,
-                    "Presenter mode",
-                )
-                .await?;
+                self.state_request(self.state_links.0.clone(), missing, body, "Presenter mode")
             }
             None => {
-                let link = self
-                    .state_links
-                    .1
-                    .clone()
-                    .context("This meeting doesn't take presenter modes")?;
                 let body = serde_json::json!({
                     "from": from,
                     "sequenceNumber": self.state_seq,
                     "scope": "all",
                     "stateType": "weatherPerson",
                 });
-                cc_post(&self.http, &self.skype_token, &link, &body, "Content only").await?;
+                self.state_request(self.state_links.1.clone(), missing, body, "Content only")
             }
         }
-        Ok(())
     }
 
     /// Sign language mode in this meeting (527114 SignerMixin): publish your
@@ -734,87 +865,108 @@ impl OutgoingCall {
         &mut self,
         state: Option<(&str, serde_json::Value)>,
     ) -> Result<()> {
+        self.sign_language_state_op(state).run(self).await
+    }
+
+    /// [`Self::sign_language_state`] as an operation: the new state's id is
+    /// kept once the publish answers.
+    pub fn sign_language_state_op(
+        &mut self,
+        state: Option<(&str, serde_json::Value)>,
+    ) -> Op<Self, ()> {
         let from = self.me.0.clone();
+        let missing = "This meeting doesn't take sign language states";
+        let mut off = None;
         if let Some(id) = self.sign_state_id.take() {
             self.state_seq += 1;
-            let link = self
-                .state_links
-                .1
-                .clone()
-                .context("This meeting doesn't take sign language states")?;
+            let Some(link) = self.state_links.1.clone() else {
+                return Op::fail(anyhow::anyhow!("{missing}"));
+            };
             let body = serde_json::json!({ "from": from, "sequenceNumber": self.state_seq, "scope": "specified", "stateIds": [id] });
-            cc_post(
-                &self.http,
-                &self.skype_token,
-                &link,
-                &body,
-                "Sign language state off",
-            )
-            .await?;
+            off = Some((link, body));
         }
+        let mut on = None;
         if let Some((kind, content)) = state {
             self.state_seq += 1;
-            let link = self
-                .state_links
-                .0
-                .clone()
-                .context("This meeting doesn't take sign language states")?;
+            let Some(link) = self.state_links.0.clone() else {
+                // The removal still goes out (as before, it came first).
+                let net = self.net();
+                return Op::new(
+                    async move {
+                        if let Some((link, body)) = off {
+                            net.post(&link, &body, "Sign language state off").await?;
+                        }
+                        Ok(())
+                    },
+                    move |_: &mut Self, r: Result<()>| {
+                        r?;
+                        Err(anyhow::anyhow!("{missing}"))
+                    },
+                );
+            };
             let body = serde_json::json!({
                 "from": from,
                 "publishedState": { "content": content, "level": "user", "stateType": kind, "sequenceNumber": self.state_seq },
             });
-            let reply = cc_post(
-                &self.http,
-                &self.skype_token,
-                &link,
-                &body,
-                "Sign language state",
-            )
-            .await?;
-            self.sign_state_id = reply
-                .pointer("/publishStateResponse/stateId")
-                .or_else(|| reply.pointer("/publishStateResponse/publishedState/stateId"))
-                .or_else(|| reply.pointer("/stateId"))
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-            tracing::info!(
-                kind,
-                has_id = self.sign_state_id.is_some(),
-                "sign language state published"
-            );
+            on = Some((link, body, kind.to_string()));
         }
-        Ok(())
+        let net = self.net();
+        Op::new(
+            async move {
+                if let Some((link, body)) = off {
+                    net.post(&link, &body, "Sign language state off").await?;
+                }
+                match on {
+                    Some((link, body, kind)) => {
+                        let reply = net.post(&link, &body, "Sign language state").await?;
+                        Ok(Some((kind, published_state_id(&reply))))
+                    }
+                    None => Ok(None),
+                }
+            },
+            |call: &mut Self, published| {
+                if let Some((kind, id)) = published? {
+                    call.sign_state_id = id;
+                    tracing::info!(
+                        kind,
+                        has_id = call.sign_state_id.is_some(),
+                        "sign language state published"
+                    );
+                }
+                Ok(())
+            },
+        )
     }
 
     /// Remove someone's published state by its id (Teams' removeState,
     /// scope "specified"): stop their spotlight, or lower their raised hand
     /// (Teams' lowerOtherParticipantsHand from their tile or roster row).
-    pub async fn remove_state(&mut self, state_id: &str, what: &str) -> Result<()> {
+    pub async fn remove_state(&mut self, state_id: &str, what: &'static str) -> Result<()> {
+        self.remove_state_op(state_id, what).run(self).await
+    }
+
+    /// [`Self::remove_state`] as an operation.
+    pub fn remove_state_op(&mut self, state_id: &str, what: &'static str) -> Op<Self, ()> {
         self.state_seq += 1;
-        let link = self
-            .state_links
-            .1
-            .clone()
-            .with_context(|| format!("{what}: this meeting has no removeState link"))?;
+        let missing = format!("{what}: this meeting has no removeState link");
         let body = serde_json::json!({ "from": self.me.0.clone(), "sequenceNumber": self.state_seq, "scope": "specified", "stateIds": [state_id] });
-        cc_post(&self.http, &self.skype_token, &link, &body, what).await?;
-        Ok(())
+        self.state_request(self.state_links.1.clone(), &missing, body, what)
     }
 
     /// Spotlight someone for everyone (Teams' publishState: "spotlight" at
     /// user level, scope "specified" with them), or stop (removeState of
     /// that state).
     pub async fn spotlight(&mut self, id: &str, state_id: Option<&str>) -> Result<()> {
+        self.spotlight_op(id, state_id).run(self).await
+    }
+
+    /// [`Self::spotlight`] as an operation.
+    pub fn spotlight_op(&mut self, id: &str, state_id: Option<&str>) -> Op<Self, ()> {
         if let Some(state) = state_id {
-            return self.remove_state(state, "Stop spotlight").await;
+            return self.remove_state_op(state, "Stop spotlight");
         }
         self.state_seq += 1;
         let from = self.me.0.clone();
-        let link = self
-            .state_links
-            .0
-            .clone()
-            .context("This meeting can't spotlight")?;
         // Teams (enableContentShareQueueInManagedMode, on): what of theirs
         // is on screen, the person (and not their screen share). An object,
         // as Teams' calling stack posts a state's content.
@@ -830,8 +982,12 @@ impl OutgoingCall {
             "scope": "specified",
             "to": [{ "id": id }],
         });
-        cc_post(&self.http, &self.skype_token, &link, &body, "Spotlight").await?;
-        Ok(())
+        self.state_request(
+            self.state_links.0.clone(),
+            "This meeting can't spotlight",
+            body,
+            "Spotlight",
+        )
     }
 
     /// Held in the meeting's lobby.
@@ -1019,30 +1175,29 @@ impl OutgoingCall {
     /// Agree (Yes) or not (No) to being recorded, as Teams'
     /// ExplicitRecordingConsentMixin does: our published state
     /// "consentToRecording" or "denyConsentToRecording".
-    pub async fn publish_recording_consent(&mut self, agree: bool) -> Result<()> {
+    pub fn publish_recording_consent_op(&mut self, agree: bool) -> Op<Self, ()> {
         use super::recording_consent::Consent;
-        let link = self
-            .state_links
-            .0
-            .clone()
-            .context("This meeting doesn't take recording consent")?;
+        let Some(link) = self.state_links.0.clone() else {
+            return Op::fail(anyhow::anyhow!(
+                "This meeting doesn't take recording consent"
+            ));
+        };
         self.state_seq += 1;
         let body = super::recording_consent::publish_body(&self.me.0, agree, self.state_seq);
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
-            "Recording consent",
+        let net = self.net();
+        Op::new(
+            async move { net.post(&link, &body, "Recording consent").await },
+            move |call: &mut Self, reply| {
+                reply?;
+                call.recording_consent.1 = if agree {
+                    Consent::Agreed
+                } else {
+                    Consent::Declined
+                };
+                tracing::info!(agree, "recording consent published");
+                Ok(())
+            },
         )
-        .await?;
-        self.recording_consent.1 = if agree {
-            Consent::Agreed
-        } else {
-            Consent::Declined
-        };
-        tracing::info!(agree, "recording consent published");
-        Ok(())
     }
 
     /// Teams' bar shows the AI indicator in this meeting.
@@ -1062,130 +1217,104 @@ impl OutgoingCall {
 
     /// Ask the meeting's call recorder to start or stop the transcript or
     /// recording, as Teams' Record and transcribe menu does.
-    pub async fn recorder_command(
+    pub fn recorder_command_request(
         &self,
         command: super::recorder::Command,
         meeting: &super::recorder::Meeting,
-    ) -> Result<()> {
-        self.recorder
-            .command(
-                &self.http,
-                &self.skype_token,
-                &self.me.0,
-                &self.call_id,
-                command,
-                meeting,
-            )
-            .await
+    ) -> Request<()> {
+        let (net, recorder, me, call_id, meeting) = (
+            self.net(),
+            self.recorder.clone(),
+            self.me.0.clone(),
+            self.call_id.clone(),
+            meeting.clone(),
+        );
+        Box::pin(async move {
+            recorder
+                .command(&net.http, &net.token, &me, &call_id, command, &meeting)
+                .await
+        })
     }
 
     /// Invite the meeting's recorder (Teams does when you start captions,
     /// the transcript or a recording and it isn't in the call yet). The
     /// roster then lists it with its command URL.
-    pub async fn add_recorder(&self, meeting: &super::recorder::Meeting) -> Result<()> {
-        let link = self
-            .add_participant_link
-            .clone()
-            .context("No addParticipant link")?;
+    pub fn add_recorder_request(&self, meeting: &super::recorder::Meeting) -> Request<()> {
+        let Some(link) = self.add_participant_link.clone() else {
+            return super::call_request::failed(anyhow::anyhow!("No addParticipant link"));
+        };
         if !super::incoming::is_service_link(&link) {
-            bail!("addParticipant: not a Teams service link");
+            return super::call_request::failed(anyhow::anyhow!(
+                "addParticipant: not a Teams service link"
+            ));
         }
-        let (surl, epid) = &self.callbacks;
-        let tc = |p: &str| signaling::trouter_callback(surl, epid, p);
+        let tc = self.callback_fn();
         let links = serde_json::json!({
             "addParticipantSuccess": tc("conversation/addParticipantSuccess/"),
             "addParticipantFailure": tc("conversation/addParticipantFailure/"),
         });
-        super::recorder::invite(
-            &self.http,
-            &link,
-            &self.me.0,
-            meeting,
-            &self.call_id,
-            &self.thread_id,
-            links,
-        )
-        .await
+        let (http, me, meeting, call_id, thread) = (
+            self.http.clone(),
+            self.me.0.clone(),
+            meeting.clone(),
+            self.call_id.clone(),
+            self.thread_id.clone(),
+        );
+        Box::pin(async move {
+            super::recorder::invite(&http, &link, &me, &meeting, &call_id, &thread, links).await
+        })
     }
 
     /// Merge another call's people into this one (Teams' P2PAndP2P merge):
     /// this call becomes a group call on `thread_id` (the chat of everyone
     /// in both calls) and each person is added with the leg they replace in
     /// the other call ([`merge_body`]). The other call is left afterwards.
-    pub async fn merge_in(&self, thread_id: &str, people: &[MergePerson]) -> Result<()> {
-        let link = self
-            .add_participant_link
-            .clone()
-            .context("No addParticipant link")?;
+    pub fn merge_in_request(&self, thread_id: &str, people: &[MergePerson]) -> Request<()> {
+        let Some(link) = self.add_participant_link.clone() else {
+            return super::call_request::failed(anyhow::anyhow!("No addParticipant link"));
+        };
         if !super::incoming::is_service_link(&link) {
-            bail!("addParticipant: not a Teams service link");
+            return super::call_request::failed(anyhow::anyhow!(
+                "addParticipant: not a Teams service link"
+            ));
         }
-        let config = Config::load()?;
-        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-        let (surl, epid) = &self.callbacks;
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-US".into());
-        }
-        let body = merge_body(&from, thread_id, people, |p| {
-            signaling::trouter_callback(surl, epid, p)
-        });
+        let from = with_language(&self.me.0, "en-US");
+        let body = merge_body(&from, thread_id, people, self.callback_fn());
         tracing::info!(people = people.len(), "merging calls");
-        let resp = self
-            .http
-            .post(&link)
-            .headers(super::consumer::auth_headers(&ic3))
-            .header("x-microsoft-skype-chain-id", &self.call_id)
-            .header(
-                "x-microsoft-skype-message-id",
-                uuid::Uuid::new_v4().to_string(),
+        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        Box::pin(async move {
+            let status = ic3_post(
+                &http,
+                &link,
+                &call_id,
+                &body,
+                false,
+                "Merging calls",
+                "Merging calls failed",
             )
-            .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
-            .header("ms-teams-partition", signaling::TEAMS_PARTITION)
-            .header("ms-teams-region", signaling::TEAMS_REGION)
-            .header("ms-teams-ring", signaling::TEAMS_RING)
-            .json(&body)
-            .send()
-            .await
-            .context("Merging calls")?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            bail!(
-                "Merging calls failed ({status}): {}",
-                crate::text::truncate_utf8(&text, 300)
-            );
-        }
-        tracing::info!(%status, "merge requested");
-        Ok(())
+            .await?;
+            tracing::info!(%status, "merge requested");
+            Ok(())
+        })
     }
 
     /// Tell the meeting whether we want live captions, as Teams does once
     /// they start or stop: `PUT updateEndpointMetadata` with our
     /// participant (and its language) and `transcriptionPrefs`.
-    pub async fn publish_captions_pref(&self, on: bool) -> Result<()> {
+    pub fn publish_captions_pref_request(&self, on: bool) -> Request<()> {
         let link = self
             .metadata_link
             .clone()
-            .context("No endpoint metadata link")?;
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
+            .context("No endpoint metadata link");
         let body = serde_json::json!({
-            "participants": { "from": from },
+            "participants": { "from": with_language(&self.me.0, "en-us") },
             "endpointMetadata": { "transcriptionPrefs": { "closedCaptions": on } },
         });
-        cc_send(
-            &self.http,
-            reqwest::Method::PUT,
-            &self.skype_token,
-            &link,
-            &body,
-            "Endpoint metadata",
-        )
-        .await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.put(&link?, &body, "Endpoint metadata").await?;
+            Ok(())
+        })
     }
 
     /// After adding a nearby Teams Room (Cast, Room audio), say we joined
@@ -1193,40 +1322,32 @@ impl OutgoingCall {
     /// our participant and `meetingRoom` {email, mri} (seen in the room's
     /// roster when Teams cast to OST Test Room, 2026-11-23). Everyone's
     /// roster then nests us under the room and counts us in the room.
-    pub async fn publish_meeting_room(&self, room_mri: &str, room_email: &str) -> Result<()> {
+    pub fn publish_meeting_room_request(&self, room_mri: &str, room_email: &str) -> Request<()> {
         let link = self
             .metadata_link
             .clone()
-            .context("No endpoint metadata link")?;
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
+            .context("No endpoint metadata link");
         let body = serde_json::json!({
-            "participants": { "from": from },
+            "participants": { "from": with_language(&self.me.0, "en-us") },
             "endpointMetadata": { "holographicCapabilities": 3, "meetingRoom": { "email": room_email, "mri": room_mri } },
         });
-        cc_send(
-            &self.http,
-            reqwest::Method::PUT,
-            &self.skype_token,
-            &link,
-            &body,
-            "Endpoint metadata",
-        )
-        .await?;
-        tracing::info!(room = room_mri, "joined in the room (endpoint metadata)");
-        Ok(())
+        let (net, room) = (self.net(), room_mri.to_string());
+        Box::pin(async move {
+            net.put(&link?, &body, "Endpoint metadata").await?;
+            tracing::info!(%room, "joined in the room (endpoint metadata)");
+            Ok(())
+        })
     }
 
     /// The meeting's stored transcript and transcript starts and stops
     /// (Teams' Transcript pane, on opening).
-    pub async fn transcript_history(&self) -> Result<Vec<super::transcript::Entry>> {
+    pub fn transcript_history_request(&self) -> Request<Vec<super::transcript::Entry>> {
         let link = self
             .artifacts_link
             .clone()
-            .context("The meeting has no transcript store")?;
-        super::transcript::history(&self.http, &link, &self.call_id).await
+            .context("The meeting has no transcript store");
+        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        Box::pin(async move { super::transcript::history(&http, &link?, &call_id).await })
     }
 
     /// Who answered the call, when the service named them.
@@ -1335,28 +1456,30 @@ impl OutgoingCall {
     /// (`POST links.addParticipantAndModality`). The outcome comes back as
     /// an addParticipantSuccess / addParticipantFailure event.
     pub async fn call_me_back(&mut self, phone_mri: &str) -> Result<()> {
+        self.call_me_back_op(phone_mri).run(self).await
+    }
+
+    /// [`Self::call_me_back`] as an operation. The phone is pending from
+    /// the start (its outcome may come before the reply), and no longer if
+    /// the request fails.
+    pub fn call_me_back_op(&mut self, phone_mri: &str) -> Op<Self, ()> {
         if !phone_mri.starts_with("4:") || phone_mri.len() < 4 {
-            bail!("Not a phone number");
+            return Op::fail(anyhow::anyhow!("Not a phone number"));
         }
-        let link = self
-            .add_modality_link
-            .clone()
-            .context("No addParticipantAndModality link")?;
+        let Some(link) = self.add_modality_link.clone() else {
+            return Op::fail(anyhow::anyhow!("No addParticipantAndModality link"));
+        };
         if !super::incoming::is_service_link(&link) {
-            bail!("addParticipantAndModality: not a Teams service link");
+            return Op::fail(anyhow::anyhow!(
+                "addParticipantAndModality: not a Teams service link"
+            ));
         }
-        let config = Config::load()?;
-        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-        let (surl, epid) = &self.callbacks;
-        let tc = |p: &str| signaling::trouter_callback(surl, epid, p);
+        let tc = self.callback_fn();
         let links = serde_json::json!({
             "addParticipantSuccess": tc("conversation/addParticipantSuccess/"),
             "addParticipantFailure": tc("conversation/addParticipantFailure/"),
         });
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
+        let from = with_language(&self.me.0, "en-us");
         let body = super::phone_audio::call_me_back_body(
             &from,
             phone_mri,
@@ -1365,34 +1488,35 @@ impl OutgoingCall {
             links,
         );
         tracing::info!("call me back");
-        let resp = self
-            .http
-            .post(&link)
-            .headers(super::consumer::auth_headers(&ic3))
-            .header("x-microsoft-skype-chain-id", &self.call_id)
-            .header(
-                "x-microsoft-skype-message-id",
-                uuid::Uuid::new_v4().to_string(),
-            )
-            .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
-            .header("ms-teams-partition", signaling::TEAMS_PARTITION)
-            .header("ms-teams-region", signaling::TEAMS_REGION)
-            .header("ms-teams-ring", signaling::TEAMS_RING)
-            .json(&body)
-            .send()
-            .await
-            .context("Call me")?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            bail!(
-                "Call me failed ({status}): {}",
-                crate::text::truncate_utf8(&text, 300)
-            );
-        }
-        tracing::info!(%status, "call me back accepted");
-        self.call_me = Some(phone_mri.to_string());
-        Ok(())
+        let phone = phone_mri.to_string();
+        self.call_me = Some(phone.clone());
+        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        Op::new(
+            async move {
+                ic3_post(
+                    &http,
+                    &link,
+                    &call_id,
+                    &body,
+                    false,
+                    "Call me",
+                    "Call me failed",
+                )
+                .await
+            },
+            move |call: &mut Self, sent| match sent {
+                Ok(status) => {
+                    tracing::info!(%status, "call me back accepted");
+                    Ok(())
+                }
+                Err(e) => {
+                    if call.call_me.as_deref() == Some(phone.as_str()) {
+                        call.call_me = None;
+                    }
+                    Err(e)
+                }
+            },
+        )
     }
 
     /// Teams' "join with a room" (RoomAudio): once in the meeting, add the
@@ -1412,28 +1536,37 @@ impl OutgoingCall {
         validation_code: Option<u16>,
         ultrasound: bool,
     ) -> Result<()> {
+        self.add_room_op(room_mri, room_name, validation_code, ultrasound)
+            .run(self)
+            .await
+    }
+
+    /// [`Self::add_room`] as an operation: the room is pending from the
+    /// start, and no longer if the request fails.
+    pub fn add_room_op(
+        &mut self,
+        room_mri: &str,
+        room_name: &str,
+        validation_code: Option<u16>,
+        ultrasound: bool,
+    ) -> Op<Self, ()> {
         if crate::identity::work_object_id(room_mri).is_none() {
-            bail!("Not a room account");
+            return Op::fail(anyhow::anyhow!("Not a room account"));
         }
-        let link = self
-            .add_modality_link
-            .clone()
-            .context("No addParticipantAndModality link")?;
+        let Some(link) = self.add_modality_link.clone() else {
+            return Op::fail(anyhow::anyhow!("No addParticipantAndModality link"));
+        };
         if !super::incoming::is_service_link(&link) {
-            bail!("addParticipantAndModality: not a Teams service link");
+            return Op::fail(anyhow::anyhow!(
+                "addParticipantAndModality: not a Teams service link"
+            ));
         }
-        let config = Config::load()?;
-        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-        let (surl, epid) = &self.callbacks;
-        let tc = |p: &str| signaling::trouter_callback(surl, epid, p);
+        let tc = self.callback_fn();
         let links = serde_json::json!({
             "addParticipantSuccess": tc("conversation/addParticipantSuccess/"),
             "addParticipantFailure": tc("conversation/addParticipantFailure/"),
         });
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
+        let from = with_language(&self.me.0, "en-us");
         let meeting_info = self
             .notes_organizer
             .split_once('@')
@@ -1454,34 +1587,35 @@ impl OutgoingCall {
             code = validation_code.is_some(),
             "adding the room to the meeting"
         );
-        let resp = self
-            .http
-            .post(&link)
-            .headers(super::consumer::auth_headers(&ic3))
-            .header("x-microsoft-skype-chain-id", &self.call_id)
-            .header(
-                "x-microsoft-skype-message-id",
-                uuid::Uuid::new_v4().to_string(),
-            )
-            .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
-            .header("ms-teams-partition", signaling::TEAMS_PARTITION)
-            .header("ms-teams-region", signaling::TEAMS_REGION)
-            .header("ms-teams-ring", signaling::TEAMS_RING)
-            .json(&body)
-            .send()
-            .await
-            .context("Add the room")?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            bail!(
-                "Adding the room failed ({status}): {}",
-                crate::text::truncate_utf8(&text, 300)
-            );
-        }
-        tracing::info!(%status, "room invitation accepted by the conversation");
-        self.room_pending = Some(room_mri.to_string());
-        Ok(())
+        let room = room_mri.to_string();
+        self.room_pending = Some(room.clone());
+        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        Op::new(
+            async move {
+                ic3_post(
+                    &http,
+                    &link,
+                    &call_id,
+                    &body,
+                    false,
+                    "Add the room",
+                    "Adding the room failed",
+                )
+                .await
+            },
+            move |call: &mut Self, sent| match sent {
+                Ok(status) => {
+                    tracing::info!(%status, "room invitation accepted by the conversation");
+                    Ok(())
+                }
+                Err(e) => {
+                    if call.room_pending.as_deref() == Some(room.as_str()) {
+                        call.room_pending = None;
+                    }
+                    Err(e)
+                }
+            },
+        )
     }
 
     /// Invite people into the call from the People pane, as Teams' roster
@@ -1493,69 +1627,66 @@ impl OutgoingCall {
     /// addParticipantSuccess / addParticipantFailure
     /// ([`Self::invite_outcome`]).
     pub async fn invite_people(&mut self, thread_id: &str, people: &[String]) -> Result<()> {
-        let link = self
-            .add_modality_link
-            .clone()
-            .context("No addParticipantAndModality link")?;
+        self.invite_people_op(thread_id, people).run(self).await
+    }
+
+    /// [`Self::invite_people`] as an operation: the people are pending from
+    /// the start (their outcomes may come before the reply), and no longer
+    /// if the request fails; the call moves to `thread_id` once it's taken.
+    pub fn invite_people_op(&mut self, thread_id: &str, people: &[String]) -> Op<Self, ()> {
+        let Some(link) = self.add_modality_link.clone() else {
+            return Op::fail(anyhow::anyhow!("No addParticipantAndModality link"));
+        };
         if !super::incoming::is_service_link(&link) {
-            bail!("addParticipantAndModality: not a Teams service link");
+            return Op::fail(anyhow::anyhow!(
+                "addParticipantAndModality: not a Teams service link"
+            ));
         }
-        let config = Config::load()?;
-        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-        let (surl, epid) = &self.callbacks;
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
+        let from = with_language(&self.me.0, "en-us");
         let to: Vec<(String, String)> = people
             .iter()
             .map(|m| (m.clone(), uuid::Uuid::new_v4().to_string()))
             .collect();
         // The call's meetingInfo (its join or create answer's).
         let meeting = self.notes_organizer.split_once('@');
-        let body = invite_body(&from, thread_id, &to, meeting, |p| {
-            signaling::trouter_callback(surl, epid, p)
-        });
+        let body = invite_body(&from, thread_id, &to, meeting, self.callback_fn());
         tracing::info!(
             people = people.len(),
             meeting_info = meeting.is_some(),
             "inviting people into the call"
         );
-        let resp = self
-            .http
-            .post(&link)
-            .headers(super::consumer::auth_headers(&ic3))
-            .header("x-microsoft-skype-chain-id", &self.call_id)
-            .header(
-                "x-microsoft-skype-message-id",
-                uuid::Uuid::new_v4().to_string(),
-            )
-            .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
-            .header("ms-teams-partition", signaling::TEAMS_PARTITION)
-            .header("ms-teams-region", signaling::TEAMS_REGION)
-            .header("ms-teams-ring", signaling::TEAMS_RING)
-            .header("x-ms-migration", "True")
-            .json(&body)
-            .send()
-            .await
-            .context("Invite into the call")?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            bail!(
-                "Inviting into the call failed ({status}): {}",
-                crate::text::truncate_utf8(&text, 300)
-            );
-        }
-        tracing::info!(%status, "invitation accepted by the conversation");
-        // A 1:1 call goes on as the group chat's call.
-        self.thread_id = thread_id.to_string();
-        for m in people {
-            if !self.invited.iter().any(|i| i.eq_ignore_ascii_case(m)) {
-                self.invited.push(m.clone());
-            }
-        }
-        Ok(())
+        let added = note_invited(&mut self.invited, people);
+        let (http, call_id, thread) = (
+            self.http.clone(),
+            self.call_id.clone(),
+            thread_id.to_string(),
+        );
+        Op::new(
+            async move {
+                ic3_post(
+                    &http,
+                    &link,
+                    &call_id,
+                    &body,
+                    true,
+                    "Invite into the call",
+                    "Inviting into the call failed",
+                )
+                .await
+            },
+            move |call: &mut Self, sent| match sent {
+                Ok(status) => {
+                    tracing::info!(%status, "invitation accepted by the conversation");
+                    // A 1:1 call goes on as the group chat's call.
+                    call.thread_id = thread;
+                    Ok(())
+                }
+                Err(e) => {
+                    call.invited.retain(|m| !added.contains(m));
+                    Err(e)
+                }
+            },
+        )
     }
 
     /// The join said the conversation is a group call (a group chat's
@@ -1584,46 +1715,52 @@ impl OutgoingCall {
     /// Ask the conversation service (`method` on `link`, a Teams service
     /// address) with the calling token and Teams' headers, plus a content
     /// session's chain id.
-    async fn content_request(
+    fn content_request(
         &self,
         method: reqwest::Method,
         link: &str,
         body: &serde_json::Value,
         chain: &str,
-    ) -> Result<String> {
+    ) -> Request<String> {
         if !super::incoming::is_service_link(link) {
-            bail!("content sharing: not a Teams service link");
+            return super::call_request::failed(anyhow::anyhow!(
+                "content sharing: not a Teams service link"
+            ));
         }
-        let config = Config::load()?;
-        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-        let resp = self
-            .http
-            .request(method.clone(), link)
-            .headers(super::consumer::auth_headers(&ic3))
-            .header(super::content_sharing::CHAIN_ID_HEADER, chain)
-            .header("x-microsoft-skype-chain-id", &self.call_id)
-            .header(
-                "x-microsoft-skype-message-id",
-                uuid::Uuid::new_v4().to_string(),
-            )
-            .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
-            .header("ms-teams-partition", signaling::TEAMS_PARTITION)
-            .header("ms-teams-region", signaling::TEAMS_REGION)
-            .header("ms-teams-ring", signaling::TEAMS_RING)
-            .json(body)
-            .send()
-            .await
-            .context("content sharing")?;
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            bail!(
-                "content sharing {method} failed ({status}): {}",
-                crate::text::truncate_utf8(&text, 300)
-            );
-        }
-        tracing::info!(%method, %status, "content sharing request");
-        Ok(text)
+        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        let (link, body, chain) = (link.to_string(), body.clone(), chain.to_string());
+        Box::pin(async move {
+            let config = Config::load()?;
+            let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+            super::call_request::dev_delay("content sharing").await;
+            let resp = http
+                .request(method.clone(), &link)
+                .headers(super::consumer::auth_headers(&ic3))
+                .header(super::content_sharing::CHAIN_ID_HEADER, &chain)
+                .header("x-microsoft-skype-chain-id", &call_id)
+                .header(
+                    "x-microsoft-skype-message-id",
+                    uuid::Uuid::new_v4().to_string(),
+                )
+                .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
+                .header("ms-teams-partition", signaling::TEAMS_PARTITION)
+                .header("ms-teams-region", signaling::TEAMS_REGION)
+                .header("ms-teams-ring", signaling::TEAMS_RING)
+                .json(&body)
+                .send()
+                .await
+                .context("content sharing")?;
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            if !status.is_success() {
+                bail!(
+                    "content sharing {method} failed ({status}): {}",
+                    crate::text::truncate_utf8(&text, 300)
+                );
+            }
+            tracing::info!(%method, %status, "content sharing request");
+            Ok(text)
+        })
     }
 
     /// Our participant as content-sharing requests name it.
@@ -1656,11 +1793,26 @@ impl OutgoingCall {
         subject: &str,
         state: Option<&str>,
     ) -> Result<String> {
+        self.start_content_sharing_op(content, subject, state)
+            .run(self)
+            .await
+    }
+
+    /// [`Self::start_content_sharing`] as an operation. The session is ours
+    /// from the start (its addModalitySuccess may come before the reply),
+    /// and the one before it is back if the request fails.
+    pub fn start_content_sharing_op(
+        &mut self,
+        content: serde_json::Value,
+        subject: &str,
+        state: Option<&str>,
+    ) -> Op<Self, String> {
         use super::content_sharing as cs;
-        let link = self
-            .content_link
-            .clone()
-            .context("This call can't share content (no addModality link)")?;
+        let Some(link) = self.content_link.clone() else {
+            return Op::fail(anyhow::anyhow!(
+                "This call can't share content (no addModality link)"
+            ));
+        };
         let correlation = uuid::Uuid::new_v4().to_string();
         let identifier = cs::encode_identifier(&content);
         let body = cs::add_modality_body(
@@ -1671,9 +1823,8 @@ impl OutgoingCall {
             &self.content_callback(),
         );
         tracing::info!(kind = cs::content_type(&content), %correlation, "content sharing: adding the modality");
-        self.content_request(reqwest::Method::POST, &link, &body, &correlation)
-            .await?;
-        self.my_content = Some(cs::Session {
+        let request = self.content_request(reqwest::Method::POST, &link, &body, &correlation);
+        let earlier = self.my_content.replace(cs::Session {
             correlation_id: correlation.clone(),
             presenter: self
                 .me
@@ -1689,7 +1840,19 @@ impl OutgoingCall {
             mine: true,
             ..Default::default()
         });
-        Ok(correlation)
+        Op::new(request, move |call: &mut Self, sent| match sent {
+            Ok(_) => Ok(correlation),
+            Err(e) => {
+                if call
+                    .my_content
+                    .as_ref()
+                    .is_some_and(|m| m.correlation_id == correlation)
+                {
+                    call.my_content = earlier;
+                }
+                Err(e)
+            }
+        })
     }
 
     /// Our session's addModalitySuccess (true: it started) or failure
@@ -1727,13 +1890,21 @@ impl OutgoingCall {
 
     /// Send our session's new state (`POST links.updateSessionState`).
     pub async fn update_content_state(&mut self, state: &str) -> Result<()> {
+        self.update_content_state_op(state).run(self).await
+    }
+
+    /// [`Self::update_content_state`] as an operation (states keep their
+    /// order in the call's queue).
+    pub fn update_content_state_op(&mut self, state: &str) -> Op<Self, ()> {
         let from = self.content_from();
-        let mine = self.my_content.as_mut().context("Not sharing content")?;
-        let link = mine
-            .links
-            .update_state
-            .clone()
-            .context("The session has no updateSessionState link yet")?;
+        let Some(mine) = self.my_content.as_mut() else {
+            return Op::fail(anyhow::anyhow!("Not sharing content"));
+        };
+        let Some(link) = mine.links.update_state.clone() else {
+            return Op::fail(anyhow::anyhow!(
+                "The session has no updateSessionState link yet"
+            ));
+        };
         mine.sequence += 1;
         mine.state = state.to_string();
         let body = super::content_sharing::update_state_body(
@@ -1743,66 +1914,65 @@ impl OutgoingCall {
             &uuid::Uuid::new_v4().to_string(),
         );
         let chain = mine.correlation_id.clone();
-        self.content_request(reqwest::Method::POST, &link, &body, &chain)
-            .await
-            .map(|_| ())
+        let request = self.content_request(reqwest::Method::POST, &link, &body, &chain);
+        Op::request(async move { request.await.map(|_| ()) })
     }
 
     /// Stop presenting (`DELETE links.contentSharingController`).
     pub async fn stop_content_sharing(&mut self) -> Result<()> {
+        self.stop_content_sharing_op().run(self).await
+    }
+
+    /// [`Self::stop_content_sharing`] as an operation: the session stops
+    /// being ours at once.
+    pub fn stop_content_sharing_op(&mut self) -> Op<Self, ()> {
         let Some(mine) = self.my_content.take() else {
-            return Ok(());
+            return Op::local(|_| Ok(()));
         };
-        let link = mine
-            .links
-            .controller
-            .clone()
-            .context("The session has no controller link")?;
+        let Some(link) = mine.links.controller.clone() else {
+            return Op::fail(anyhow::anyhow!("The session has no controller link"));
+        };
         let body = super::content_sharing::stop_body(&self.content_from());
         tracing::info!(correlation = %mine.correlation_id, "content sharing: stopping");
-        self.content_request(reqwest::Method::DELETE, &link, &body, &mine.correlation_id)
-            .await
-            .map(|_| ())
+        let request =
+            self.content_request(reqwest::Method::DELETE, &link, &body, &mine.correlation_id);
+        Op::request(async move { request.await.map(|_| ()) })
     }
 
     /// Join a session someone else presents (from the roster), to get its
     /// state updates: `POST sessionInformation.contentSharingController`.
     pub async fn join_content(
         &mut self,
-        mut session: super::content_sharing::Session,
+        session: super::content_sharing::Session,
     ) -> Result<super::content_sharing::Session> {
+        self.join_content_op(session).run(self).await
+    }
+
+    /// [`Self::join_content`] as an operation: the session is kept once
+    /// the join answers.
+    pub fn join_content_op(
+        &mut self,
+        mut session: super::content_sharing::Session,
+    ) -> Op<Self, super::content_sharing::Session> {
         if let Some(s) = self.joined_content.get(&session.correlation_id) {
-            return Ok(s.clone());
+            let s = s.clone();
+            return Op::local(move |_| Ok(s));
         }
-        let link = session
-            .join_link
-            .clone()
-            .context("The session has no join link")?;
+        let Some(link) = session.join_link.clone() else {
+            return Op::fail(anyhow::anyhow!("The session has no join link"));
+        };
         let body =
             super::content_sharing::join_body(&self.content_from(), &self.content_callback());
-        let text = self
-            .content_request(reqwest::Method::POST, &link, &body, &session.correlation_id)
-            .await?;
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-            let cs = v.get("contentSharing").unwrap_or(&v);
-            session.links = super::content_sharing::SessionLinks::from(
-                cs.get("links").unwrap_or(&serde_json::Value::Null),
-            );
-            if let Some(st) = cs
-                .get("sessionState")
-                .and_then(|s| s.as_str())
-                .filter(|s| !s.is_empty())
-            {
-                session.state = st.to_string();
-            }
-            if let Some(n) = cs.get("sequenceNumber").and_then(|n| n.as_u64()) {
-                session.sequence = n;
-            }
-        }
-        tracing::info!(correlation = %session.correlation_id, kind = session.kind(), "content sharing: joined");
-        self.joined_content
-            .insert(session.correlation_id.clone(), session.clone());
-        Ok(session)
+        let request =
+            self.content_request(reqwest::Method::POST, &link, &body, &session.correlation_id);
+        Op::new(request, move |call: &mut Self, reply| {
+            let text = reply?;
+            joined_session(&mut session, &text);
+            tracing::info!(correlation = %session.correlation_id, kind = session.kind(), "content sharing: joined");
+            call.joined_content
+                .insert(session.correlation_id.clone(), session.clone());
+            Ok(session)
+        })
     }
 
     /// A state update for a session we joined (newer than the last), or
@@ -1841,54 +2011,61 @@ impl OutgoingCall {
         &mut self,
         correlation: &str,
     ) -> Result<super::content_sharing::Session> {
+        self.take_content_control_op(correlation).run(self).await
+    }
+
+    /// [`Self::take_content_control`] as an operation: the session becomes
+    /// ours once the request answers.
+    pub fn take_content_control_op(
+        &mut self,
+        correlation: &str,
+    ) -> Op<Self, super::content_sharing::Session> {
         use super::content_sharing as cs;
-        let s = self
-            .joined_content
-            .get(correlation)
-            .cloned()
-            .context("Not viewing that session")?;
-        let link = s
-            .links
-            .take_control
-            .clone()
-            .context("The session has no takeControl link")?;
+        let Some(s) = self.joined_content.get(correlation).cloned() else {
+            return Op::fail(anyhow::anyhow!("Not viewing that session"));
+        };
+        let Some(link) = s.links.take_control.clone() else {
+            return Op::fail(anyhow::anyhow!("The session has no takeControl link"));
+        };
         let body = cs::take_control_body(&self.content_from());
         tracing::info!(%correlation, "content sharing: taking control");
-        let text = self
-            .content_request(reqwest::Method::POST, &link, &body, correlation)
-            .await?;
-        let mut mine = s;
-        mine.mine = true;
-        mine.presenter = self
-            .me
-            .0
-            .get("id")
-            .and_then(|i| i.as_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-            let c = v.get("contentSharing").unwrap_or(&v);
-            mine.links.merge(cs::SessionLinks::from(
-                c.get("links").unwrap_or(&serde_json::Value::Null),
-            ));
-            if let Some(st) = c
-                .get("sessionState")
-                .and_then(|s| s.as_str())
-                .filter(|s| !s.is_empty())
-            {
-                mine.state = st.to_string();
+        let request = self.content_request(reqwest::Method::POST, &link, &body, correlation);
+        let correlation = correlation.to_string();
+        Op::new(request, move |call: &mut Self, reply| {
+            let text = reply?;
+            let mut mine = s;
+            mine.mine = true;
+            mine.presenter = call
+                .me
+                .0
+                .get("id")
+                .and_then(|i| i.as_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                let c = v.get("contentSharing").unwrap_or(&v);
+                mine.links.merge(cs::SessionLinks::from(
+                    c.get("links").unwrap_or(&serde_json::Value::Null),
+                ));
+                if let Some(st) = c
+                    .get("sessionState")
+                    .and_then(|s| s.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    mine.state = st.to_string();
+                }
+                if let Some(n) = c.get("sequenceNumber").and_then(|n| n.as_u64()) {
+                    mine.sequence = mine.sequence.max(n);
+                }
             }
-            if let Some(n) = c.get("sequenceNumber").and_then(|n| n.as_u64()) {
-                mine.sequence = mine.sequence.max(n);
-            }
-        }
-        tracing::info!(
-            update = mine.links.update_state.is_some(),
-            "content sharing: we present now"
-        );
-        self.joined_content.remove(correlation);
-        self.my_content = Some(mine.clone());
-        Ok(mine)
+            tracing::info!(
+                update = mine.links.update_state.is_some(),
+                "content sharing: we present now"
+            );
+            call.joined_content.remove(&correlation);
+            call.my_content = Some(mine.clone());
+            Ok(mine)
+        })
     }
 
     /// A session's presenter changed (someone took control): if it was
@@ -2025,21 +2202,28 @@ impl OutgoingCall {
 
     /// Set meeting states for everyone (Teams' updateMeetingStates), such
     /// as the notes' claim and link.
-    pub async fn publish_meeting_states(
+    pub fn publish_meeting_states_request(
         &self,
         states: serde_json::Value,
-        what: &str,
-    ) -> Result<()> {
+        what: &'static str,
+    ) -> Request<()> {
         let link = self
             .meeting_states_link
             .clone()
-            .context("This call has no meeting states")?;
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
-        let body = serde_json::json!({
-            "from": from,
+            .context("This call has no meeting states");
+        let body = self.meeting_states_body(states);
+        tracing::info!(what, "meeting states: publishing");
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, what).await?;
+            Ok(())
+        })
+    }
+
+    /// An updateMeetingStates body with `states`.
+    fn meeting_states_body(&self, states: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "from": with_language(&self.me.0, "en-us"),
             "meetingStates": states,
             "updateMeetingStatesStatus": signaling::trouter_callback(
                 &self.callbacks.0,
@@ -2047,52 +2231,37 @@ impl OutgoingCall {
                 "conversation/updateMeetingStatesStatus/",
             ),
             "operationId": uuid::Uuid::new_v4().to_string(),
-        });
-        tracing::info!(what, "meeting states: publishing");
-        cc_post(&self.http, &self.skype_token, &link, &body, what).await?;
-        Ok(())
+        })
     }
 
     /// Change the meeting's ad-hoc timer for everyone (Teams'
     /// updateMeetingStates with the three timers' JSON); the change shows
     /// when the update comes back.
-    pub async fn publish_timer(&self, adhoc: &super::meeting_timer::Timer) -> Result<()> {
+    pub fn publish_timer_request(&self, adhoc: &super::meeting_timer::Timer) -> Request<()> {
         self.publish_meeting_timers(self.timers.publish(adhoc), adhoc.state())
-            .await
     }
 
     /// Change the meeting's agenda for everyone (an agenda edit).
-    pub async fn publish_agenda(&self, agenda: &super::meeting_timer::Timer) -> Result<()> {
+    pub fn publish_agenda_request(&self, agenda: &super::meeting_timer::Timer) -> Request<()> {
         self.publish_meeting_timers(self.timers.publish_agenda(agenda), agenda.state())
-            .await
     }
 
-    async fn publish_meeting_timers(&self, states: serde_json::Value, state: &str) -> Result<()> {
+    fn publish_meeting_timers(&self, states: serde_json::Value, state: &str) -> Request<()> {
         let link = self
             .meeting_states_link
             .clone()
-            .context("This meeting has no timer")?;
-        let mut from = self.me.0.clone();
-        if let Some(o) = from.as_object_mut() {
-            o.entry("languageId").or_insert_with(|| "en-us".into());
-        }
-        let body = serde_json::json!({
-            "from": from,
-            "meetingStates": states,
-            "updateMeetingStatesStatus": signaling::trouter_callback(
-                &self.callbacks.0,
-                &self.callbacks.1,
-                "conversation/updateMeetingStatesStatus/",
-            ),
-            "operationId": uuid::Uuid::new_v4().to_string(),
-        });
+            .context("This meeting has no timer");
+        let body = self.meeting_states_body(states);
         tracing::info!(
             state,
             sequence = self.timers.sequence,
             "meeting timer: publishing"
         );
-        cc_post(&self.http, &self.skype_token, &link, &body, "Meeting timer").await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Meeting timer").await?;
+            Ok(())
+        })
     }
 
     /// Watching a town hall's stream (no media call).
@@ -2210,36 +2379,44 @@ impl OutgoingCall {
     /// The curtain Teams shows while the event starts (`live`) or ends
     /// for attendees: a user-level "ufd" state; its state id.
     pub async fn publish_curtain(&mut self, live: bool) -> Result<Option<String>> {
-        let link = self
-            .state_links
-            .0
-            .clone()
-            .context("This meeting can't start for attendees")?;
+        self.publish_curtain_op(live).run(self).await
+    }
+
+    /// [`Self::publish_curtain`] as an operation.
+    pub fn publish_curtain_op(&mut self, live: bool) -> Op<Self, Option<String>> {
+        let Some(link) = self.state_links.0.clone() else {
+            return Op::fail(anyhow::anyhow!("This meeting can't start for attendees"));
+        };
         self.state_seq += 1;
         let body = serde_json::json!({
             "from": self.me.0,
             "publishedState": super::live_event::curtain_state(live, &self.call_id, self.state_seq),
         });
-        let reply = cc_post(&self.http, &self.skype_token, &link, &body, "Stage curtain").await?;
-        Ok(reply
-            .pointer("/publishStateResponse/stateId")
-            .or_else(|| reply.pointer("/publishStateResponse/publishedState/stateId"))
-            .or_else(|| reply.pointer("/stateId"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string))
+        let net = self.net();
+        Op::request(async move {
+            let reply = net.post(&link, &body, "Stage curtain").await?;
+            Ok(published_state_id(&reply))
+        })
     }
 
     /// Remove a state we published (the curtain).
     pub async fn remove_own_state(&mut self, state_id: &str) -> Result<()> {
-        let link = self
-            .state_links
-            .1
-            .clone()
-            .context("This meeting can't remove states")?;
-        self.state_seq += 1;
+        self.remove_own_state_op(state_id).run(self).await
+    }
+
+    /// [`Self::remove_own_state`] as an operation.
+    pub fn remove_own_state_op(&mut self, state_id: &str) -> Op<Self, ()> {
+        let link = self.state_links.1.clone();
+        if link.is_some() {
+            self.state_seq += 1;
+        }
         let body = serde_json::json!({ "from": self.me.0, "sequenceNumber": self.state_seq, "scope": "specified", "stateIds": [state_id] });
-        cc_post(&self.http, &self.skype_token, &link, &body, "Remove state").await?;
-        Ok(())
+        self.state_request(
+            link,
+            "This meeting can't remove states",
+            body,
+            "Remove state",
+        )
     }
 
     /// Send live ("On with preview"): put these sources on the live
@@ -2249,10 +2426,18 @@ impl OutgoingCall {
         &mut self,
         sources: &[super::live_event::LayoutSource],
     ) -> Result<()> {
-        let link = self
-            .layout_link
-            .clone()
-            .context("This meeting can't send a layout live")?;
+        self.set_meeting_layout_op(sources).run(self).await
+    }
+
+    /// [`Self::set_meeting_layout`] as an operation (layouts keep their
+    /// order and sequence numbers).
+    pub fn set_meeting_layout_op(
+        &mut self,
+        sources: &[super::live_event::LayoutSource],
+    ) -> Op<Self, ()> {
+        let Some(link) = self.layout_link.clone() else {
+            return Op::fail(anyhow::anyhow!("This meeting can't send a layout live"));
+        };
         let status = signaling::trouter_callback(
             &self.callbacks.0,
             &self.callbacks.1,
@@ -2295,24 +2480,17 @@ impl OutgoingCall {
             &op,
         );
         tracing::info!(seq, sources = sources.len(), body = %body, "send live: setting the meeting layout");
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
-            "Meeting layout",
-        )
-        .await?;
-        Ok(())
+        self.state_request(Some(link), "", body, "Meeting layout")
     }
 
     /// Start (`live`) or end the event for attendees: Teams'
     /// updateMeetingLiveState with the live state's sequence number.
     pub async fn update_live_state(&mut self, live: bool) -> Result<()> {
-        let link = self
-            .live_state_link
-            .clone()
-            .context("This meeting has no green room")?;
+        self.update_live_state_op(live).run(self).await
+    }
+
+    /// [`Self::update_live_state`] as an operation.
+    pub fn update_live_state_op(&mut self, live: bool) -> Op<Self, ()> {
         let status = signaling::trouter_callback(
             &self.callbacks.0,
             &self.callbacks.1,
@@ -2321,16 +2499,16 @@ impl OutgoingCall {
         let op = uuid::Uuid::new_v4().to_string();
         let from = super::meeting_options::state_from(&self.me.0);
         let body = super::live_event::live_state_body(&from, live, self.event.seq, &status, &op);
-        tracing::info!(live, seq = self.event.seq, "event live state: updating");
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
+        let link = self.live_state_link.clone();
+        if link.is_some() {
+            tracing::info!(live, seq = self.event.seq, "event live state: updating");
+        }
+        self.state_request(
+            link,
+            "This meeting has no green room",
+            body,
             "Meeting live state",
         )
-        .await?;
-        Ok(())
     }
 
     /// A conversation update's Interpreter state; whether it changed.
@@ -2362,30 +2540,33 @@ impl OutgoingCall {
     /// meeting `{"lockMeeting": true}`, attendee restrictions
     /// `{"attendeeRestrictions": bits}`.
     pub async fn update_meeting_settings(&mut self, settings: serde_json::Value) -> Result<()> {
-        let link = self
-            .settings_link
-            .clone()
-            .context("This meeting can't change its settings")?;
+        self.update_meeting_settings_op(settings).run(self).await
+    }
+
+    /// [`Self::update_meeting_settings`] as an operation.
+    pub fn update_meeting_settings_op(&mut self, settings: serde_json::Value) -> Op<Self, ()> {
+        let Some(link) = self.settings_link.clone() else {
+            return Op::fail(anyhow::anyhow!("This meeting can't change its settings"));
+        };
         self.state_seq += 1;
         let body = super::meeting_options::settings_body(&self.me.0, settings, self.state_seq);
+        let net = self.net();
         // Teams' calling stack PUTs this one.
-        cc_send(
-            &self.http,
-            reqwest::Method::PUT,
-            &self.skype_token,
-            &link,
-            &body,
-            "Meeting settings",
-        )
-        .await?;
-        Ok(())
+        Op::request(async move {
+            net.put(&link, &body, "Meeting settings").await?;
+            Ok(())
+        })
     }
 
     /// Teams' Interpreter: turn it on for the meeting, or off for everyone
     /// (the organizer's Turn off for all).
     pub async fn set_ai_interpretation(&mut self, on: bool) -> Result<()> {
-        self.update_meeting_settings(super::ai_interpreter::settings(on))
-            .await
+        self.set_ai_interpretation_op(on).run(self).await
+    }
+
+    /// [`Self::set_ai_interpretation`] as an operation.
+    pub fn set_ai_interpretation_op(&mut self, on: bool) -> Op<Self, ()> {
+        self.update_meeting_settings_op(super::ai_interpreter::settings(on))
     }
 
     /// Teams' consecutive interpretation: on for everyone in two languages.
@@ -2394,20 +2575,30 @@ impl OutgoingCall {
         first: &str,
         second: &str,
     ) -> Result<()> {
-        self.update_meeting_settings(super::ai_interpreter::turn_by_turn_settings(first, second))
+        self.set_ai_interpretation_turn_by_turn_op(first, second)
+            .run(self)
             .await
+    }
+
+    /// [`Self::set_ai_interpretation_turn_by_turn`] as an operation.
+    pub fn set_ai_interpretation_turn_by_turn_op(
+        &mut self,
+        first: &str,
+        second: &str,
+    ) -> Op<Self, ()> {
+        self.update_meeting_settings_op(super::ai_interpreter::turn_by_turn_settings(first, second))
     }
 
     /// Listen to a language's interpretation: join its meeting group
     /// (Teams' joinMeetingGroup), retrying as Teams does on 404/6011 and
     /// 500/5406 (6 times, 1.5 s apart). Returns the operation id; the
     /// result comes back as a joinMeetingGroupStatus event.
-    pub async fn join_meeting_group(&self, label: &str) -> Result<String> {
+    pub fn join_meeting_group_request(&self, label: &str) -> Request<String> {
         let link = self
             .group_links
             .0
             .clone()
-            .context("This meeting has no language groups")?;
+            .context("This meeting has no language groups");
         let op = uuid::Uuid::new_v4().to_string();
         let status = signaling::trouter_callback(
             &self.callbacks.0,
@@ -2415,41 +2606,37 @@ impl OutgoingCall {
             "conversation/joinMeetingGroupStatus/",
         );
         let body = super::ai_interpreter::join_group_body(&self.me.0, label, &status, &op);
-        let mut tries = 0;
-        loop {
-            match cc_post(
-                &self.http,
-                &self.skype_token,
-                &link,
-                &body,
-                "Join meeting group",
-            )
-            .await
-            {
-                Ok(_) => break,
-                Err(e) => {
-                    let t = format!("{e:#}");
-                    let again = (t.contains("404") && t.contains("6011"))
-                        || (t.contains("500") && t.contains("5406"));
-                    if !again || tries >= 6 {
-                        return Err(e);
+        let (net, label) = (self.net(), label.to_string());
+        Box::pin(async move {
+            let link = link?;
+            let mut tries = 0;
+            loop {
+                match net.post(&link, &body, "Join meeting group").await {
+                    Ok(_) => break,
+                    Err(e) => {
+                        let t = format!("{e:#}");
+                        let again = (t.contains("404") && t.contains("6011"))
+                            || (t.contains("500") && t.contains("5406"));
+                        if !again || tries >= 6 {
+                            return Err(e);
+                        }
+                        tries += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
                     }
-                    tries += 1;
-                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
                 }
             }
-        }
-        tracing::info!(label, %op, "joined the meeting group");
-        Ok(op)
+            tracing::info!(%label, %op, "joined the meeting group");
+            Ok(op)
+        })
     }
 
     /// Stop listening to the interpretation: leave the language group.
-    pub async fn leave_meeting_group(&self, group: &str) -> Result<()> {
+    pub fn leave_meeting_group_request(&self, group: &str) -> Request<()> {
         let link = self
             .group_links
             .1
             .clone()
-            .context("This meeting has no language groups")?;
+            .context("This meeting has no language groups");
         let op = uuid::Uuid::new_v4().to_string();
         let status = signaling::trouter_callback(
             &self.callbacks.0,
@@ -2457,24 +2644,24 @@ impl OutgoingCall {
             "conversation/leaveMeetingGroupStatus/",
         );
         let body = super::ai_interpreter::leave_group_body(&self.me.0, group, &status, &op);
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
-            "Leave meeting group",
-        )
-        .await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Leave meeting group").await?;
+            Ok(())
+        })
     }
 
     /// Our AI voice choice for Interpreter (Teams' aiVoiceConsent
     /// participant property, scope self).
     pub async fn set_ai_voice_consent(&mut self, value: &str) -> Result<()> {
-        let link = self
-            .properties_link
-            .clone()
-            .context("This meeting can't update participants")?;
+        self.set_ai_voice_consent_op(value).run(self).await
+    }
+
+    /// [`Self::set_ai_voice_consent`] as an operation.
+    pub fn set_ai_voice_consent_op(&mut self, value: &str) -> Op<Self, ()> {
+        let Some(link) = self.properties_link.clone() else {
+            return Op::fail(anyhow::anyhow!("This meeting can't update participants"));
+        };
         self.state_seq += 1;
         let op = uuid::Uuid::new_v4().to_string();
         let from = serde_json::json!({
@@ -2489,15 +2676,7 @@ impl OutgoingCall {
             "links": { "updateParticipantPropertiesStatus": signaling::trouter_callback(&self.callbacks.0, &self.callbacks.1, "conversation/updateParticipantPropertiesStatus/") },
             "operationId": op,
         });
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
-            "AI voice consent",
-        )
-        .await?;
-        Ok(())
+        self.state_request(Some(link), "", body, "AI voice consent")
     }
 
     /// Our MRI and endpoint id (for finding ourselves in the roster).
@@ -2514,36 +2693,38 @@ impl OutgoingCall {
     /// Clear a state for everyone (Teams' removeState, scope "all"): Lower
     /// all hands ("raiseHands"), Stop all spotlights ("spotlight").
     pub async fn remove_state_for_everyone(&mut self, state_type: &str) -> Result<()> {
-        let link = self
-            .state_links
-            .1
-            .clone()
-            .context("This meeting can't clear states")?;
-        self.state_seq += 1;
+        self.remove_state_for_everyone_op(state_type)
+            .run(self)
+            .await
+    }
+
+    /// [`Self::remove_state_for_everyone`] as an operation.
+    pub fn remove_state_for_everyone_op(&mut self, state_type: &str) -> Op<Self, ()> {
+        let link = self.state_links.1.clone();
+        if link.is_some() {
+            self.state_seq += 1;
+        }
         let body = super::meeting_options::remove_state_for_everyone_body(
             &self.me.0,
             state_type,
             self.state_seq,
         );
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
+        self.state_request(
+            link,
+            "This meeting can't clear states",
+            body,
             "Remove state for everyone",
         )
-        .await?;
-        Ok(())
     }
 
     /// Teams' "Leave on all my devices": remove our other devices from the
     /// call (removeParticipant, scope "all" with this endpoint), then leave.
-    pub async fn remove_my_other_devices(&self) -> Result<()> {
+    pub fn remove_my_other_devices_request(&self) -> Request<()> {
         let link = self
             .remove_link
             .clone()
-            .context("This call can't remove devices")?;
-        let cb = |p: &str| signaling::trouter_callback(&self.callbacks.0, &self.callbacks.1, p);
+            .context("This call can't remove devices");
+        let cb = self.callback_fn();
         let body = serde_json::json!({
             "participants": {
                 "from": self.me.0,
@@ -2555,24 +2736,20 @@ impl OutgoingCall {
                 "removeParticipantFailure": cb("conversation/removeParticipantFailure/"),
             },
         });
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            &link,
-            &body,
-            "Remove my other devices",
-        )
-        .await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Remove my other devices").await?;
+            Ok(())
+        })
     }
 
     /// Admit everyone waiting (Teams' admitAll link).
-    pub async fn admit_all(&self) -> Result<()> {
+    pub fn admit_all_request(&self) -> Request<()> {
         let link = self
             .admit_links
             .1
             .clone()
-            .context("This meeting has no lobby to admit from")?;
+            .context("This meeting has no lobby to admit from");
         let op = uuid::Uuid::new_v4().to_string();
         let body = serde_json::json!({
             "participants": { "from": self.me.0 },
@@ -2580,8 +2757,11 @@ impl OutgoingCall {
             "operationId": op,
             "debugContent": { "causeId": op },
         });
-        cc_post(&self.http, &self.skype_token, &link, &body, "Admit all").await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Admit all").await?;
+            Ok(())
+        })
     }
 
     /// Our raised hand's state id, learned from the roster when the
@@ -2608,35 +2788,38 @@ impl OutgoingCall {
     /// Transfer the call to `target` (an `8:orgid:` MRI); `replaces`: our
     /// consult call with them (its `links.replace`), for consult then
     /// transfer.
-    pub async fn transfer(&self, target: &str, replaces: Option<&str>) -> Result<()> {
+    pub fn transfer_request(&self, target: &str, replaces: Option<&str>) -> Request<()> {
         let link = self
             .transfer_link
-            .as_deref()
-            .context("This call can't be transferred")?;
+            .clone()
+            .context("This call can't be transferred");
         let mut details = self.me.0.clone();
         if let Some(o) = details.as_object_mut() {
             o.remove("displayName");
         }
-        let (surl, epid) = self.callbacks.clone();
-        super::incoming::request_transfer(
-            &self.http,
-            &self.skype_token,
-            link,
-            target,
-            details,
-            |p| signaling::trouter_callback(&surl, &epid, p),
-            replaces,
-        )
-        .await
+        let (net, cb) = (self.net(), self.callback_fn());
+        let (target, replaces) = (target.to_string(), replaces.map(str::to_string));
+        Box::pin(async move {
+            super::incoming::request_transfer(
+                &net.http,
+                &net.token,
+                &link?,
+                &target,
+                details,
+                cb,
+                replaces.as_deref(),
+            )
+            .await
+        })
     }
 
     /// Park the call (Teams' Park Call); the pickup code comes on
     /// `call/transferCompletion`.
-    pub async fn park(&self) -> Result<()> {
+    pub fn park_request(&self) -> Request<()> {
         let link = self
             .transfer_link
-            .as_deref()
-            .context("This call can't be parked")?;
+            .clone()
+            .context("This call can't be parked");
         let mut details = self.me.0.clone();
         if let Some(o) = details.as_object_mut() {
             o.remove("displayName");
@@ -2646,11 +2829,10 @@ impl OutgoingCall {
             .and_then(|i| i.as_str())
             .unwrap_or_default()
             .to_string();
-        let (surl, epid) = self.callbacks.clone();
-        super::incoming::request_park(&self.http, &self.skype_token, link, &me, details, |p| {
-            signaling::trouter_callback(&surl, &epid, p)
+        let (net, cb) = (self.net(), self.callback_fn());
+        Box::pin(async move {
+            super::incoming::request_park(&net.http, &net.token, &link?, &me, details, cb).await
         })
-        .await
     }
 
     /// Where a transfer that replaces this call points (the callee's
@@ -2758,9 +2940,9 @@ impl OutgoingCall {
     /// In a meeting: tell the conversation what our camera and sharing
     /// lines now do, as Teams posts UpdateMediaDescriptions when they
     /// change (the roster then shows our camera, so others ask for it).
-    pub async fn describe_media(&self, camera: bool, sharing: bool) -> Result<()> {
+    pub fn describe_media_request(&self, camera: bool, sharing: bool) -> Request<()> {
         let Some((link, seq)) = &self.media_descriptions else {
-            return Ok(());
+            return Box::pin(std::future::ready(Ok(())));
         };
         let request_id = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let tag = self.tags.tag(&self.call_id, camera, sharing);
@@ -2778,28 +2960,23 @@ impl OutgoingCall {
             request_id,
             (&mids.0, &mids.1),
         );
-        match cc_post(
-            &self.http,
-            &self.skype_token,
-            link,
-            &body,
-            "Media descriptions",
-        )
-        .await
-        {
-            // Just let in from the lobby: the service may already have
-            // ended the leg it's moving us from ("Call is ended", 406)
-            // while the new leg's links are on their way. The description
-            // goes there once they come.
-            Err(e) if self.leg_move.defer() => {
-                tracing::info!(
-                    "media descriptions wait for the moved call leg: {}",
-                    e.to_string().chars().take(160).collect::<String>()
-                );
-                Ok(())
+        let (net, link, leg_move) = (self.net(), link.clone(), self.leg_move.clone());
+        Box::pin(async move {
+            match net.post(&link, &body, "Media descriptions").await {
+                // Just let in from the lobby: the service may already have
+                // ended the leg it's moving us from ("Call is ended", 406)
+                // while the new leg's links are on their way. The
+                // description goes there once they come.
+                Err(e) if leg_move.defer() => {
+                    tracing::info!(
+                        "media descriptions wait for the moved call leg: {}",
+                        e.to_string().chars().take(160).collect::<String>()
+                    );
+                    Ok(())
+                }
+                r => r.map(|_| ()),
             }
-            r => r.map(|_| ()),
-        }
+        })
     }
 
     pub fn can_send_video(&self) -> bool {
@@ -2820,30 +2997,47 @@ impl OutgoingCall {
     /// answer comes back as a `call/mediaAnswer/` event for
     /// [`Self::take_reoffer_answer`].
     pub async fn offer_media(&mut self, change: super::webrtc_audio::Reoffer) -> Result<()> {
-        let link = self
-            .renegotiation_link
-            .clone()
-            .context("This call can't renegotiate media")?;
-        let m = self.media.as_ref().context("No media to change")?;
-        let sdp = m.reoffer(change)?;
+        self.offer_media_op(change).run(self).await
+    }
+
+    /// [`Self::offer_media`] as an operation: the re-offer is made now and
+    /// sent without the call; a failed send takes it back.
+    pub fn offer_media_op(&mut self, change: super::webrtc_audio::Reoffer) -> Op<Self, ()> {
+        let Some(link) = self.renegotiation_link.clone() else {
+            return Op::fail(anyhow::anyhow!("This call can't renegotiate media"));
+        };
+        let Some(m) = self.media.as_ref() else {
+            return Op::fail(anyhow::anyhow!("No media to change"));
+        };
+        let sdp = match m.reoffer(change) {
+            Ok(sdp) => sdp,
+            Err(e) => return Op::fail(e),
+        };
         let (camera, share) = m.negotiated_after(change);
         super::incoming::debug_dump("sdp-reoffer-ours", &sdp);
-        let (surl, epid) = self.callbacks.clone();
-        let sent = super::incoming::request_reoffer(
-            &self.http,
-            &self.skype_token,
-            &link,
-            self.me.0.clone(),
-            |p| signaling::trouter_callback(&surl, &epid, p),
-            &sdp,
-            super::incoming::share_modalities(share, camera),
-            &m.offer_content_type(),
+        let (net, cb, me) = (self.net(), self.callback_fn(), self.me.0.clone());
+        let content_type = m.offer_content_type();
+        Op::new(
+            async move {
+                super::incoming::request_reoffer(
+                    &net.http,
+                    &net.token,
+                    &link,
+                    me,
+                    cb,
+                    &sdp,
+                    super::incoming::share_modalities(share, camera),
+                    &content_type,
+                )
+                .await
+            },
+            |call: &mut Self, sent| {
+                if sent.is_err() {
+                    call.cancel_reoffer();
+                }
+                sent
+            },
         )
-        .await;
-        if sent.is_err() {
-            m.cancel_reoffer();
-        }
-        sent
     }
 
     /// Whether a re-offer of ours is waiting for its answer.
@@ -2882,16 +3076,13 @@ impl OutgoingCall {
     }
 
     /// Acknowledge the answer to our re-offer, as Teams does.
-    pub async fn acknowledge_answer(&self, link: &str) -> Result<()> {
-        cc_post(
-            &self.http,
-            &self.skype_token,
-            link,
-            &serde_json::Value::Null,
-            "Media acknowledgement",
-        )
-        .await?;
-        Ok(())
+    pub fn acknowledge_answer_request(&self, link: &str) -> Request<()> {
+        let (net, link) = (self.net(), link.to_string());
+        Box::pin(async move {
+            net.post(&link, &serde_json::Value::Null, "Media acknowledgement")
+                .await?;
+            Ok(())
+        })
     }
 
     /// The other side refused our re-offer.
@@ -2964,20 +3155,26 @@ impl OutgoingCall {
     /// Answer the other side's re-offer (hold, resume, camera); returns
     /// whether it now has us on hold.
     pub async fn answer_renegotiation(&mut self, event: &serde_json::Value) -> Result<bool> {
-        let cb = |p: &str| signaling::trouter_callback(&self.callbacks.0, &self.callbacks.1, p);
+        self.answer_renegotiation_op(event).run(self).await
+    }
+
+    /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
+    /// and a new offer's media session connects, without the call.
+    pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {
+        let cb = self.callback_fn();
         let controller = serde_json::json!({
             "controlVideoStreaming": cb("call/controlVideoStreaming/"),
             "csrcInfo": cb("call/csrcInfo/"),
         });
-        super::incoming::answer_renegotiation(
+        super::incoming::answer_renegotiation_op(
             &self.http,
             &self.skype_token,
-            &mut self.media,
+            &self.media,
             Some(self.me.clone()),
             Some(controller),
             event,
         )
-        .await
+        .map_call(Self::media_mut)
     }
 
     pub fn is_held_by_peer(&self) -> bool {
@@ -2993,26 +3190,29 @@ impl OutgoingCall {
 
     /// Send a meeting reaction ("like", "heart", "applause", "laugh",
     /// "surprised"): Teams' proxied Reaction message to everyone.
-    pub async fn send_reaction(&self, name: &str) -> Result<()> {
+    pub fn send_reaction_request(&self, name: &str) -> Request<()> {
         let link = self
             .message_link
             .clone()
-            .context("This meeting doesn't take reactions")?;
+            .context("This meeting doesn't take reactions");
         let body = reaction_body(
             &self.me.0,
             name,
             &uuid::Uuid::new_v4().to_string(),
             &uuid::Uuid::new_v4().to_string(),
         );
-        cc_post(&self.http, &self.skype_token, &link, &body, "Reaction").await?;
-        Ok(())
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link?, &body, "Reaction").await?;
+            Ok(())
+        })
     }
 
     /// Mute everyone else (Teams' Mute all: MuteAllSync on the
     /// conversation's mute link, scope "all" and no one named). Returns who
     /// the reply says the meeting muted.
-    pub async fn mute_all(&self) -> Result<Vec<String>> {
-        self.mute(&[], "Mute all").await
+    pub fn mute_all_request(&self) -> Request<Vec<String>> {
+        self.mute(&[], "Mute all")
     }
 
     /// The meeting's link to share (Teams' Share invite).
@@ -3103,6 +3303,132 @@ impl OutgoingCall {
             return self.leave().await;
         }
         bail!("No way to end this call")
+    }
+}
+
+/// The call's requests awaited in place, on a call held throughout (the
+/// command line, tests). The desktop takes the `*_request` and `*_op`
+/// handles out of its call lock instead (TASK-0490).
+impl OutgoingCall {
+    pub async fn publish_mute(&self, muted: bool) -> Result<()> {
+        self.publish_mute_request(muted).await
+    }
+
+    pub async fn lobby(&self) -> Result<Vec<LobbyPerson>> {
+        self.lobby_request().await
+    }
+
+    pub async fn admit(&self, id: &str, name: &str, not_bot: bool) -> Result<()> {
+        self.admit_request(id, name, not_bot).await
+    }
+
+    pub async fn screen_sharer_attributes(
+        &mut self,
+        source: u8,
+        size: Option<(u32, u32, u32)>,
+    ) -> Result<()> {
+        self.screen_sharer_attributes_request(source, size).await
+    }
+
+    pub async fn remove(&self, id: &str, name: &str) -> Result<()> {
+        self.remove_request(id, name).await
+    }
+
+    pub async fn mute_participant(&self, id: &str) -> Result<Vec<String>> {
+        self.mute_participant_request(id).await
+    }
+
+    pub async fn mute_all(&self) -> Result<Vec<String>> {
+        self.mute_all_request().await
+    }
+
+    pub async fn set_role(&self, id: &str, role: &str) -> Result<()> {
+        self.set_role_request(id, role).await
+    }
+
+    pub async fn recorder_command(
+        &self,
+        command: super::recorder::Command,
+        meeting: &super::recorder::Meeting,
+    ) -> Result<()> {
+        self.recorder_command_request(command, meeting).await
+    }
+
+    pub async fn add_recorder(&self, meeting: &super::recorder::Meeting) -> Result<()> {
+        self.add_recorder_request(meeting).await
+    }
+
+    pub async fn merge_in(&self, thread_id: &str, people: &[MergePerson]) -> Result<()> {
+        self.merge_in_request(thread_id, people).await
+    }
+
+    pub async fn publish_captions_pref(&self, on: bool) -> Result<()> {
+        self.publish_captions_pref_request(on).await
+    }
+
+    pub async fn publish_meeting_room(&self, room_mri: &str, room_email: &str) -> Result<()> {
+        self.publish_meeting_room_request(room_mri, room_email)
+            .await
+    }
+
+    pub async fn transcript_history(&self) -> Result<Vec<super::transcript::Entry>> {
+        self.transcript_history_request().await
+    }
+
+    pub async fn publish_recording_consent(&mut self, agree: bool) -> Result<()> {
+        self.publish_recording_consent_op(agree).run(self).await
+    }
+
+    pub async fn publish_meeting_states(
+        &self,
+        states: serde_json::Value,
+        what: &'static str,
+    ) -> Result<()> {
+        self.publish_meeting_states_request(states, what).await
+    }
+
+    pub async fn publish_timer(&self, adhoc: &super::meeting_timer::Timer) -> Result<()> {
+        self.publish_timer_request(adhoc).await
+    }
+
+    pub async fn publish_agenda(&self, agenda: &super::meeting_timer::Timer) -> Result<()> {
+        self.publish_agenda_request(agenda).await
+    }
+
+    pub async fn join_meeting_group(&self, label: &str) -> Result<String> {
+        self.join_meeting_group_request(label).await
+    }
+
+    pub async fn leave_meeting_group(&self, group: &str) -> Result<()> {
+        self.leave_meeting_group_request(group).await
+    }
+
+    pub async fn remove_my_other_devices(&self) -> Result<()> {
+        self.remove_my_other_devices_request().await
+    }
+
+    pub async fn admit_all(&self) -> Result<()> {
+        self.admit_all_request().await
+    }
+
+    pub async fn transfer(&self, target: &str, replaces: Option<&str>) -> Result<()> {
+        self.transfer_request(target, replaces).await
+    }
+
+    pub async fn park(&self) -> Result<()> {
+        self.park_request().await
+    }
+
+    pub async fn describe_media(&self, camera: bool, sharing: bool) -> Result<()> {
+        self.describe_media_request(camera, sharing).await
+    }
+
+    pub async fn acknowledge_answer(&self, link: &str) -> Result<()> {
+        self.acknowledge_answer_request(link).await
+    }
+
+    pub async fn send_reaction(&self, name: &str) -> Result<()> {
+        self.send_reaction_request(name).await
     }
 }
 
@@ -3205,6 +3531,19 @@ pub fn meeting_organizer(v: &serde_json::Value) -> Option<String> {
 /// `participantInvitationData: {invitationData: {meetingInfo:
 /// {organizerId, tenantId}}}` (captured from a group chat's call
 /// 2026-11-27); a 1:1 call has none.
+/// Note `people` as invited (each once, MRIs in any case); the ones newly
+/// noted, to take back if the invitation fails.
+pub(crate) fn note_invited(invited: &mut Vec<String>, people: &[String]) -> Vec<String> {
+    let mut added = Vec::new();
+    for m in people {
+        if !invited.iter().any(|i| i.eq_ignore_ascii_case(m)) {
+            invited.push(m.clone());
+            added.push(m.clone());
+        }
+    }
+    added
+}
+
 pub fn invite_body(
     from: &serde_json::Value,
     thread_id: &str,
@@ -3288,6 +3627,50 @@ pub fn leg_replacement(participant: &serde_json::Value) -> Option<serde_json::Va
         })
 }
 
+/// POST `body` to a conversation link with the calling (IC3) token and the
+/// headers Teams' calling stack puts on the call's requests (`chain`: its
+/// chain id; `migration`: the Skype token migration header too). The
+/// reply's status; `what` names a request that couldn't be sent, `failed`
+/// one the service refused.
+async fn ic3_post(
+    http: &reqwest::Client,
+    link: &str,
+    chain: &str,
+    body: &serde_json::Value,
+    migration: bool,
+    what: &'static str,
+    failed: &'static str,
+) -> Result<reqwest::StatusCode> {
+    let config = Config::load()?;
+    let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+    super::call_request::dev_delay(what).await;
+    let mut req = http
+        .post(link)
+        .headers(super::consumer::auth_headers(&ic3))
+        .header("x-microsoft-skype-chain-id", chain)
+        .header(
+            "x-microsoft-skype-message-id",
+            uuid::Uuid::new_v4().to_string(),
+        )
+        .header("x-microsoft-skype-client", signaling::SKYPE_CLIENT_HEADER)
+        .header("ms-teams-partition", signaling::TEAMS_PARTITION)
+        .header("ms-teams-region", signaling::TEAMS_REGION)
+        .header("ms-teams-ring", signaling::TEAMS_RING);
+    if migration {
+        req = req.header("x-ms-migration", "True");
+    }
+    let resp = req.json(body).send().await.context(what)?;
+    let status = resp.status();
+    if !status.is_success() {
+        let text = resp.text().await.unwrap_or_default();
+        bail!(
+            "{failed} ({status}): {}",
+            crate::text::truncate_utf8(&text, 300)
+        );
+    }
+    Ok(status)
+}
+
 /// POST JSON to a Teams service link; the JSON reply (Null when empty).
 async fn cc_post(
     http: &reqwest::Client,
@@ -3353,6 +3736,7 @@ async fn cc_send_in_call(
     if !super::incoming::is_service_link(url) {
         bail!("{what}: not a Teams service link");
     }
+    super::call_request::dev_delay(what).await;
     let message_id = uuid::Uuid::new_v4().to_string();
     let send = |bearer: Option<String>| {
         let mut req = http.request(method.clone(), url).json(body);
@@ -3397,6 +3781,28 @@ async fn cc_send_in_call(
     }
     tracing::info!("{what}: HTTP {status}");
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
+}
+
+/// What a content session's join answer (`text`) says of it: its links,
+/// state and sequence number.
+pub(crate) fn joined_session(session: &mut super::content_sharing::Session, text: &str) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return;
+    };
+    let cs = v.get("contentSharing").unwrap_or(&v);
+    session.links = super::content_sharing::SessionLinks::from(
+        cs.get("links").unwrap_or(&serde_json::Value::Null),
+    );
+    if let Some(st) = cs
+        .get("sessionState")
+        .and_then(|s| s.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        session.state = st.to_string();
+    }
+    if let Some(n) = cs.get("sequenceNumber").and_then(|n| n.as_u64()) {
+        session.sequence = n;
+    }
 }
 
 /// The people in a getAllParticipants reply: an array of {id, displayName,
@@ -4063,16 +4469,21 @@ fn endpoint_in_lobby(create_response: &str, endpoint_id: &str) -> bool {
 /// Our leg's move to the meeting's call after a lobby admission (Teams'
 /// participant retarget): it starts with the admission and finishes with
 /// the `call/mediaAcknowledgement` naming the new leg. Media descriptions
-/// the old leg refuses meanwhile are owed to the new one.
+/// the old leg refuses meanwhile are owed to the new one. Clones share it
+/// (a description sent without the call notes its refusal here).
+#[derive(Default, Clone)]
+struct LegMove(std::sync::Arc<LegMoveFlags>);
+
 #[derive(Default)]
-struct LegMove {
+struct LegMoveFlags {
     moving: std::sync::atomic::AtomicBool,
     owed: std::sync::atomic::AtomicBool,
 }
 
 impl LegMove {
     fn start(&self) {
-        self.moving
+        self.0
+            .moving
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -4080,9 +4491,9 @@ impl LegMove {
     /// (the leg is moving).
     fn defer(&self) -> bool {
         use std::sync::atomic::Ordering::Relaxed;
-        let moving = self.moving.load(Relaxed);
+        let moving = self.0.moving.load(Relaxed);
         if moving {
-            self.owed.store(true, Relaxed);
+            self.0.owed.store(true, Relaxed);
         }
         moving
     }
@@ -4091,8 +4502,8 @@ impl LegMove {
     /// (a description is owed, or something of ours is sending).
     fn finish(&self, sending: bool) -> bool {
         use std::sync::atomic::Ordering::Relaxed;
-        self.moving.store(false, Relaxed);
-        self.owed.swap(false, Relaxed) || sending
+        self.0.moving.store(false, Relaxed);
+        self.0.owed.swap(false, Relaxed) || sending
     }
 }
 
@@ -5608,6 +6019,7 @@ async fn start_tagged(
                     .find_map(|p| v.pointer(p).cloned())
             })
             .map(|d| serde_json::json!({ "meetingDetails": d })),
+        ops: OpQueue::default(),
     })
 }
 

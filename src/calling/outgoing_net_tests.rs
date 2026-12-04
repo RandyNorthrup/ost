@@ -129,6 +129,7 @@ fn call() -> OutgoingCall {
         stream: None,
         preheated: false,
         joined_details: None,
+        ops: Default::default(),
     }
 }
 
