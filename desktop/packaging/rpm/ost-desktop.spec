@@ -110,6 +110,10 @@ with or endorsed by Microsoft.
 
 %build
 export QMAKE=$(command -v qmake6 || echo %{_libdir}/qt6/bin/qmake)
+# The same bytes wherever it's built (docs/security/reproducible-builds.md):
+# no build path in the binaries.
+. desktop/packaging/reproducible.sh
+reproducible_env "$PWD" "${CARGO_TARGET_DIR:-$PWD/target}"
 cargo build --release --locked %{?_smp_mflags} -p ost-desktop
 cargo build --release --locked %{?_smp_mflags} --bin teams-cli --features audio
 

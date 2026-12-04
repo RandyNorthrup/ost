@@ -13,6 +13,8 @@ set -eu
 V=$1
 APP=$(readlink -f "$2")
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
+. "$SRC/desktop/packaging/reproducible.sh"
+reproducible_env "$SRC"
 OUT=$(readlink -f "${3:-$(dirname "$APP")}")
 N="ost-$V-linux-x86_64"
 P="$SRC/desktop/packaging"
@@ -53,5 +55,11 @@ Needs 64-bit x86 Linux with glibc 2.43 or newer, FUSE 3 (\`fuse3\`), PipeWire an
 Secret Service keyring. The release also has .deb and .rpm packages and a Flatpak
 bundle. More: https://github.com/RandyNorthrup/ost/wiki/Installation
 EOF
-tar -C "$T" --owner=0 --group=0 -czf "$OUT/$N.tar.gz" "$N"
+# Reproducible (docs/security/reproducible-builds.md): entries sorted by
+# name, every time SOURCE_DATE_EPOCH, root's owner, fixed modes, no
+# extended attributes, and gzip without the file's own name and time.
+chmod -R u+rwX,go+rX,go-w "$T/$N"
+tar -C "$T" --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+  --format=gnu --no-xattrs --no-acls --no-selinux -cf "$T/$N.tar" "$N"
+gzip -9n < "$T/$N.tar" > "$OUT/$N.tar.gz"
 ls -la "$OUT/$N.tar.gz"

@@ -1,0 +1,155 @@
+# Reproducible builds (docs/security/reproducible-builds.md): builds the
+# Ubuntu 26.04 release files (the ost-desktop and teams-cli .debs, the
+# AppImage and the tarball) twice, as release.yml's ubuntu job builds them,
+# on two runners, from two checkouts in different folders whose files have
+# different times, and fails unless every file is bit-for-bit the same.
+# diffoscope's report of what differs is kept as the run's "diffoscope"
+# artifact.
+#
+# Every Monday, when the release workflow, this workflow or the package
+# scripts change, and by hand:
+#   gh workflow run reproducible.yml -R RandyNorthrup/ost --ref main
+name: Reproducible build
+
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/reproducible.yml
+      - desktop/packaging/reproducible.sh
+      - desktop/packaging/compare-builds.sh
+      - desktop/packaging/build-deb.sh
+      - desktop/packaging/build-appimage.sh
+      - desktop/packaging/build-tarball.sh
+      - desktop/packaging/bundled-libraries.sh
+      - desktop/packaging/debian/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproducible-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      epoch: ${{ steps.v.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # As release.yml's version job: the commit's time is SOURCE_DATE_EPOCH.
+      - id: v
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          { echo "version=$v-repro"; echo "epoch=$(git log -1 --format=%ct)"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: source
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Two folders of different names and depths: no build path may
+          # reach the packages.
+          - name: first
+            dir: ost
+          - name: second
+            dir: elsewhere/a-longer/path-to/the-source
+    env:
+      V: ${{ needs.source.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.source.outputs.epoch }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/${{ matrix.dir }}/target
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: ${{ matrix.dir }}
+          persist-credentials: false
+      # The second build's files all carry a time of their own (the
+      # first's are the checkout's).
+      - name: Different file times
+        if: matrix.name == 'second'
+        run: find . -exec touch -h -d '2001-02-03 04:05:06' {} +
+      - name: Build dependencies (as release.yml's ubuntu job)
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
+            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev
+      # No cache: each build compiles every crate itself.
+      - name: .deb
+        run: sh desktop/packaging/build-deb.sh "$V" out
+      - name: AppImage
+        run: |
+          sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage"
+          mv appimage/OST-"$V"-x86_64.AppImage out/
+      - name: Tarball
+        run: sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out
+      - run: sha256sum out/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-${{ matrix.name }}
+          path: |
+            ${{ matrix.dir }}/out/*.deb
+            ${{ matrix.dir }}/out/*.AppImage
+            ${{ matrix.dir }}/out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: build-first
+          path: first
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: build-second
+          path: second
+      - name: Bit-for-bit the same
+        id: same
+        run: sh desktop/packaging/compare-builds.sh first second
+        continue-on-error: true
+      - name: What differs (diffoscope)
+        if: steps.same.outcome == 'failure'
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends diffoscope-minimal \
+            squashfs-tools binutils xz-utils zstd file
+          sh desktop/packaging/compare-builds.sh first second diffoscope || true
+      - if: steps.same.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: diffoscope
+          path: diffoscope/
+          retention-days: 14
+      - name: Result
+        env:
+          SAME: ${{ steps.same.outcome }}
+        run: |
+          if [ "$SAME" != success ]; then
+            echo "::error::the two builds differ: see the diffoscope artifact"
+            exit 1
+          fi
+          echo "Both builds of every Ubuntu release file are bit-for-bit the same." >> "$GITHUB_STEP_SUMMARY"

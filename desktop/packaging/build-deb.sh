@@ -20,6 +20,7 @@ W=${2:-$SRC/target/deb}
 mkdir -p "$W"
 W=$(cd "$W" && pwd)
 JOBS=${JOBS:-$(nproc)}
+# shellcheck source=/dev/null  # the build container's, read at run time
 . /etc/os-release
 DIST="$ID${VERSION_ID:-.${VERSION_CODENAME:-sid}}"
 # A pre-release (0.2.1-rc1) sorts before its release: 0.2.1~rc1.
@@ -72,6 +73,11 @@ ost ($DV) unstable; urgency=medium
 EOF
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$B/target}"
+# The same bytes from the same source, wherever it's built
+# (docs/security/reproducible-builds.md).
+SOURCE_DATE_EPOCH=$when
+. "$SRC/desktop/packaging/reproducible.sh"
+reproducible_env "$B" "$CARGO_TARGET_DIR"
 cd "$B"
 DEB_BUILD_OPTIONS="parallel=$JOBS ${DEB_BUILD_OPTIONS:-}" dpkg-buildpackage -b -us -uc
 rm -rf "$B"

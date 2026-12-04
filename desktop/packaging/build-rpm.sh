@@ -21,6 +21,7 @@ JOBS=${JOBS:-$(nproc)}
 SPEC="$SRC/desktop/packaging/rpm/ost-desktop.spec"
 # RPM versions have no "-": a pre-release (0.2.1-rc1) becomes 0.2.1~rc1.
 RV=$(printf %s "$V" | tr - "~")
+# shellcheck source=/dev/null  # the build container's, read at run time
 . /etc/os-release
 # Fedora's packages carry .fcNN; openSUSE's get .suse.tw or .suse.leapNN.N.
 case "$ID" in
@@ -59,7 +60,13 @@ when=${SOURCE_DATE_EPOCH:-$(git -C "$SRC" log -1 --format=%ct 2>/dev/null || dat
   printf '\n%%changelog\n* %s Randy Northrup <randy.northrup@gmail.com> - %s-1\n- OST %s: https://github.com/RandyNorthrup/ost/releases/tag/v%s\n' \
     "$(LC_ALL=C date -u -d "@$when" '+%a %b %d %Y')" "$RV" "$V" "$V"
 } > "$W/ost-desktop.spec"
-set -- --define "_topdir $W" --define "_smp_mflags -j$JOBS"
+# Reproducible packages (docs/security/reproducible-builds.md): every
+# timestamp, the build time included, from SOURCE_DATE_EPOCH, and no build
+# machine's name in the header.
+export SOURCE_DATE_EPOCH="$when"
+set -- --define "_topdir $W" --define "_smp_mflags -j$JOBS" \
+  --define "use_source_date_epoch_as_buildtime 1" --define "clamp_mtime_to_source_date_epoch 1" \
+  --define "_buildhost reproducible"
 [ -n "$dist" ] && set -- "$@" --define "dist $dist"
 rpmbuild -bb "$@" "$W/ost-desktop.spec"
 rm -rf "$W/BUILD" "$W/BUILDROOT"

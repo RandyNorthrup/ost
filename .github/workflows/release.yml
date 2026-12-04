@@ -99,6 +99,11 @@ jobs:
       prerelease: ${{ steps.v.outputs.prerelease }}
       dry_run: ${{ steps.v.outputs.dry_run }}
       attest: ${{ steps.v.outputs.attest }}
+      # The commit's time: every package job builds with it as
+      # SOURCE_DATE_EPOCH (docs/security/reproducible-builds.md). The
+      # distribution containers check out without git, so they can't read it
+      # themselves.
+      epoch: ${{ steps.v.outputs.epoch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -129,6 +134,7 @@ jobs:
           elif [ "$ATTEST_DRY_RUN_INPUT" = true ] && [ "$GITHUB_REF_TYPE" = branch ]; then attest=true; fi
           {
             echo "version=$v"
+            echo "epoch=$(git log -1 --format=%ct)"
             echo "dry_run=$dry"
             echo "attest=$attest"
             case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
@@ -154,6 +160,7 @@ jobs:
     container: ubuntu:26.04
     env:
       V: ${{ needs.version.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.version.outputs.epoch }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -170,8 +177,10 @@ jobs:
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+      # The same three steps as reproducible.yml, which rebuilds them twice
+      # every week and compares the bytes.
       - name: .deb
-        run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s) sh desktop/packaging/build-deb.sh "$V" out
+        run: sh desktop/packaging/build-deb.sh "$V" out
       - name: Install the .debs and start the app headless (their dependencies are the AppImage's Qt modules and plugins)
         run: sh desktop/packaging/test-deb-install.sh out
       - name: AppImage
@@ -213,6 +222,7 @@ jobs:
     container: ubuntu:26.04
     env:
       V: ${{ needs.version.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.version.outputs.epoch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -233,8 +243,7 @@ jobs:
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           apt-get -o Acquire::Retries=3 update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
-          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s) \
-            sh desktop/packaging/fetch-bundled-sources.sh built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" out
+          sh desktop/packaging/fetch-bundled-sources.sh built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bundled-sources
@@ -371,6 +380,7 @@ jobs:
     container: ${{ matrix.image }}
     env:
       V: ${{ needs.version.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.version.outputs.epoch }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -381,7 +391,7 @@ jobs:
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-      - run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s) sh desktop/packaging/build-deb.sh "$V" out
+      - run: sh desktop/packaging/build-deb.sh "$V" out
       - name: Install the .debs and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -405,6 +415,7 @@ jobs:
     container: ${{ matrix.image }}
     env:
       V: ${{ needs.version.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.version.outputs.epoch }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: tar and gzip for the checkout and the cache
