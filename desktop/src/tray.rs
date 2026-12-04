@@ -181,9 +181,16 @@ impl Tray for OstTray {
     }
 }
 
-/// Start the tray; it lives until the process ends.
+/// Start the tray; it lives until the process ends. Inside the Flatpak it
+/// registers under its connection's unique name: the sandbox may not own
+/// an `org.kde.StatusNotifierItem-<pid>-<n>` name (the request failed with
+/// ServiceUnknown and OST had no tray there; TASK-0516).
 pub async fn spawn(tray: OstTray) -> Option<ksni::Handle<OstTray>> {
-    match tray.spawn().await {
+    match tray
+        .disable_dbus_name(crate::backend::in_flatpak())
+        .spawn()
+        .await
+    {
         Ok(h) => Some(h),
         Err(e) => {
             tracing::warn!("No system tray: {e}");
