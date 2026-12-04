@@ -16,11 +16,14 @@ report a problem, and check that it still happens there.
 
 - [Threat model](docs/security/threat-model.md): OST's trust boundaries,
   threats, mitigations (cited in the code) and the risks that remain,
-  including the confirmed issues still being fixed.
+  with the status of every confirmed issue.
 - [Assurance case](docs/security/assurance-case.md): why OST meets its
   security requirements: the trust boundaries, the secure design
   principles it applies and how it counters the common weaknesses (CWE
   Top 25).
+- [Input validation](docs/security/input-validation.md): every kind of
+  input OST takes from outside, the allowlist or limit that checks it, and
+  its tests and fuzz targets.
 - [Data flows](docs/security/data-flows.md): what personal data OST keeps
   on the device (where, with which file permissions, for how long) and what
   it sends where.

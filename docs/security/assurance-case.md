@@ -10,8 +10,9 @@ the [hardening guide](hardening.md), the [unsafe audit](unsafe-audit.md) and
 that secure design principles are applied, and an argument that common
 implementation weaknesses are countered.
 
-As of OST 0.4.2 (December 2026). Where the evidence below says **open** or
-**being fixed**, the claim doesn't fully hold yet; the threat model's
+As of OST 0.4.2 (December 2026; re-checked on `65c74e6f`). Where the
+evidence below says **open** or **being fixed**, the claim doesn't fully
+hold yet; the threat model's
 [residual risk register](threat-model.md#residual-risk-register) tracks each
 one to its fix.
 
@@ -57,9 +58,9 @@ The principles of Saltzer and Schroeder, and how OST applies each:
 
 | Principle | How OST applies it | Evidence |
 |---|---|---|
-| Economy of mechanism | One gate per decision, used everywhere: one token host check (`token_hosts::allowed`), one link gate (`link_gate.rs`), one HTML sanitizer (`sanitize_core`), one log redactor (`src/redact.rs`) | TB1, TB2, TB6 |
+| Economy of mechanism | One gate per decision, used everywhere: one token host check (`token_hosts::allowed`), one link gate (`link_gate.rs`), one HTML sanitizer for remote HTML (`src/html_safe.rs`; chat messages through `sanitize_core`, which writes only its own tags), one log redactor (`src/redact.rs`) | TB1, TB2, TB6 |
 | Fail-safe defaults | Deny unless allowed: tokens only to listed hosts; links only for https, http, mailto, tel; web-app permissions denied unless the origin and the user allow them; release builds refuse test-harness flags; no keyring means tokens stay in memory, not in a file | TB1, TB2, TB3, TB6, TB8 |
-| Complete mediation | Every QML link goes through the gate (a unit test fails the build if QML calls `openUrlExternally`); every TeamsJS message is checked for its source frame and origin; every token-bearing request through the main API client is checked. Gaps are in the register (H-03, the Trouter session request) | TB1, TB2, TB3 |
+| Complete mediation | Every QML link goes through the gate (a unit test fails the build if QML calls `openUrlExternally`); every TeamsJS message is checked for its source frame and origin; every token-bearing request through the shared API clients is checked, and so are the recorder, signalling and Trouter session requests (TASK-0460, TASK-0467). What's left is in the register | TB1, TB2, TB3 |
 | Open design | All code and the threat model are public; security rests on keys and tokens, not on secrecy of the design | This repository |
 | Separation of privilege | Remote control needs both the sharer's grant in OST and the RemoteDesktop portal's consent; releases need a tag and the workflow's own identity to be attested | TB4, TB8 |
 | Least privilege | Tokens scoped per audience; the Flatpak gets Downloads, GPU, sound and portals only; the release workflow's top-level permissions are read-only, with signing rights in one job; embedded pages get device access only per app and origin | TB1, TB3, TB7, TB8 |
@@ -67,9 +68,10 @@ The principles of Saltzer and Schroeder, and how OST applies each:
 | Psychological acceptability | OST looks and works like Teams, so security prompts (screen sharing, remote control, device permissions) appear where users expect them; the system's own portals ask for consent | TB4, TB7 |
 
 Input is validated against allowlists where it crosses a boundary: hosts,
-URL schemes, HTML tags and attributes, file names, launch arguments,
-`msteams:` links, origins. See the threat model's "Mitigations in the code"
-columns.
+URL schemes, HTML tags and attributes, file names and types, launch
+arguments, `msteams:` links, origins. [input-validation.md](input-validation.md)
+lists every kind of external input, what validates it (with the function
+that does) and the tests and fuzz targets that check it.
 
 ## Common implementation weaknesses
 
@@ -78,22 +80,22 @@ and how OST counters each:
 
 | Weakness | Countered by | Status |
 |---|---|---|
-| CWE-787, 125, 119, 416, 476 (memory safety) | Rust: the engine and almost all of the desktop backend are safe Rust. `unsafe` is limited, each block justified with a `// SAFETY:` comment (Clippy enforces it in CI) and listed in the [unsafe audit](unsafe-audit.md). The C++ Qt glue (about 4,000 lines) and the unsafe Rust run under AddressSanitizer, UBSan and Miri every week ([sanitizers.yml](../../.github/workflows/sanitizers.yml)); parsers of network input are fuzzed under AddressSanitizer ([fuzzing.md](../fuzzing.md)) | `vfxplayer.cpp` over-read on 1-bit formats (M-05): open |
-| CWE-79 (cross-site scripting) | Messages are drawn by QML, not a web view, after an allowlist sanitizer; no message content runs as script; values put into pages are serialized with `script_json` | Rich-text views that skip the sanitizer can load remote images (H-05, H-04): being fixed / open |
+| CWE-787, 125, 119, 416, 476 (memory safety) | Rust: the engine and almost all of the desktop backend are safe Rust. `unsafe` is limited, each block justified with a `// SAFETY:` comment (Clippy enforces it in CI) and listed in the [unsafe audit](unsafe-audit.md). The C++ Qt glue (about 4,000 lines) and the unsafe Rust run under AddressSanitizer, UBSan and Miri every week ([sanitizers.yml](../../.github/workflows/sanitizers.yml)); parsers of network input are fuzzed under AddressSanitizer ([fuzzing.md](../fuzzing.md)) | Fixed: `vfxplayer.cpp` refuses 1-bit formats and checks its sizes (M-05, TASK-0472) |
+| CWE-79 (cross-site scripting) | Messages are drawn by QML, not a web view, after an allowlist sanitizer; no message content runs as script; values put into pages are serialized with `script_json` | Fixed: plain text everywhere else, kept so by a CI lint (H-05, TASK-0459); every other remote HTML field through `src/html_safe.rs` (H-04, TASK-0508) |
 | CWE-89 (SQL injection) | OST uses no SQL database | Not applicable |
 | CWE-78, 77 (command injection) | OST never runs a shell; external programs (`xdg-open`) get arguments as a list; launch arguments are allowlisted in release builds | — |
 | CWE-94 (code injection) | No `eval` of received data; the only `runJavaScript` path is the test harness, absent from release builds | — |
 | CWE-22 (path traversal) | Downloads keep only the last path component and reject `.` and `..`; local files open only if they resolve, after symlinks, under OST's cache or Downloads | — |
-| CWE-352 (CSRF) | Sign-in uses PKCE and a random `state`; there's no local web server taking requests except loopback listeners behind random paths | `ostPrint` GET-only CSRF (H-06): being fixed |
-| CWE-20 (input validation) | Allowlists at every boundary (above); parsers fuzzed | UTF-8 slicing panics (H1): being fixed |
-| CWE-862, 863, 306, 287 (authorization, authentication) | Microsoft's services authenticate and authorize; OST checks origins and frames for TeamsJS, the sharer's grant for remote control, the sender for bot card actions | Room remote pairing attempts unlimited (H-10): being fixed |
-| CWE-200 (information exposure) | Token host allowlist; log redaction; 0600 files and 0700 folders; anonymous client for third-party images | Session id at INFO, some requests outside the allowlist (H-03, H-12): being fixed |
+| CWE-352 (CSRF) | Sign-in uses PKCE and a random `state`; there's no local web server taking requests except loopback listeners behind random paths | Fixed: `ostPrint` only from the app's own pages, under their own origin (H-06, TASK-0462) |
+| CWE-20 (input validation) | Allowlists at every boundary (above); parsers fuzzed | Every external input and what validates it: [input-validation.md](input-validation.md). UTF-8 slicing panics fixed (H1, TASK-0456) |
+| CWE-862, 863, 306, 287 (authorization, authentication) | Microsoft's services authenticate and authorize; OST checks origins and frames for TeamsJS, the sharer's grant for remote control, the sender for bot card actions | Fixed: three wrong pairing salts drop a room-remote session (H-10, TASK-0464) |
+| CWE-200 (information exposure) | Token host allowlist; log redaction; 0600 files and 0700 folders; anonymous client for third-party images | Fixed (H-03, H-12, TASK-0460, TASK-0458, TASK-0500, TASK-0467). Left: three default clients in `src/calling/outgoing.rs` for a fixed address (low) |
 | CWE-798 (hard-coded credentials) | None: the Microsoft client IDs in the code are public identifiers, not secrets; secret scanning and push protection are on | — |
 | CWE-502 (unsafe deserialization) | Received data is parsed as JSON or XML into plain data (serde); nothing deserializes objects with behaviour or code | — |
-| CWE-918 (server-side request forgery) | Not a server; client requests that carry tokens go only to listed hosts | Live-event proxy upstream not restricted (M-08): open |
-| CWE-190 (integer overflow) | Rust checks overflow in debug builds, and tests and fuzzing run in debug | Avatar frame-size math (M-05): open |
-| CWE-400 (resource consumption) | Bounded `msteams:` links; connect and read timeouts on the main HTTP clients | Unbounded gunzip and recursion in Trouter payloads, card images without size caps (M-01): being fixed / open |
-| CWE-434 (dangerous file upload) | Downloads aren't marked executable or opened automatically | Preview opens a meeting attachment of any type: open (low) |
+| CWE-918 (server-side request forgery) | Not a server; client requests that carry tokens go only to listed hosts | Fixed: the live-event proxy fetches only https at public addresses, capped at 32 MiB (M-08, TASK-0500) |
+| CWE-190 (integer overflow) | Rust checks overflow in debug builds, and tests and fuzzing run in debug | Fixed: frame sizes through the checked `yuv420_len` (M-05, TASK-0472) |
+| CWE-400 (resource consumption) | Bounded `msteams:` links; connect and read timeouts on the main HTTP clients | Fixed: Trouter gunzip capped and unwrapping depth-limited (TASK-0460), SDP inflate capped (TASK-0454), card pictures capped at 10 MB and 30 s (M-01, TASK-0500), files streamed to disk (TASK-0468) |
+| CWE-434 (dangerous file upload) | Downloads aren't marked executable or opened automatically | Fixed: a file from someone else is handed to the desktop's app only when its type is on an allowlist (`link_gate::previewable_locally`; TASK-0477, TASK-0528) |
 | CWE-269 (privilege management) | No setuid binaries, maintainer scripts or udev rules; the optional headset helper asks before each system change | — |
 
 ## Assurance that this stays true
@@ -111,8 +113,11 @@ and how OST counters each:
 
 ## Known gaps
 
-The claim is not yet fully met where the residual risk register lists
-**open** or **being fixed** items, mainly: tokens reaching hosts outside the
-allowlist in a few call paths (H-03), remote images through rich-text views
-(H-05, H-04), and resource limits on some service and card data (M-01). The
-register is the authoritative list; this case is updated when it changes.
+Every finding of the December 2026 review is fixed (re-checked on
+`65c74e6f`, TASK-0528). What the register still lists as open or accepted:
+whether Microsoft's middle tier enforces the tenant's app permission policy
+(not verified; the admin policy blocks apps locally), three default HTTP
+clients for a fixed call-signalling address (low), and two accepted
+defence-in-depth limits (no network filter behind QML rich text; images in
+HTML the user pastes are shown). The register is the authoritative list;
+this case is updated when it changes.

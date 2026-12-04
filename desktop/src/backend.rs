@@ -37047,7 +37047,15 @@ impl qobject::Backend {
                         api::copy_jobs::run(&sp.site, &sources, &dest, kind == "move", &names).await?;
                         json!(null)
                     }
-                    "open_app" => json!({ "path": api::drive::local_copy(&client, &item).await?.display().to_string() }),
+                    // Open in app hands someone's file to the desktop's app
+                    // for its type: only kinds that app can't run (the
+                    // allowlist a meeting attachment's Preview uses).
+                    "open_app" => {
+                        if !crate::link_gate::previewable_locally(&item.name) {
+                            anyhow::bail!(tr("This file can't be opened in an app. Download it to open it."));
+                        }
+                        json!({ "path": api::drive::local_copy(&client, &item).await?.display().to_string() })
+                    }
                     "preview" => json!(api::drive::preview(&client, &item).await?),
                     // Add shortcut ▸ Shortcuts / My files / a folder.
                     "shortcut" => {
