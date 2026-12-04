@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T05:55:00Z'
-updated_date: '2026-12-04T05:59:00Z'
+updated_date: '2026-12-04T15:58:00Z'
 labels:
   - testing
 dependencies:
@@ -34,3 +34,9 @@ Part of TASK-0529 (statement coverage at least 80% for the OpenSSF silver badge)
 4. Measure with covcheck; propose exclusions only for code that cannot run in CI.
 5. PR stacked on the harness PR; CI and Codex clean.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-04: folded into the combined Group B branch task-0534-coverage-people (TASK-0532+0533+0534, one PR): the branch's test commits (own harness copies dropped for the harness's mint_tokens/MINTED_TOKEN/websocket) plus the stopped agent's uncommitted tests and cfg(test) cache seams.
+<!-- SECTION:NOTES:END -->
