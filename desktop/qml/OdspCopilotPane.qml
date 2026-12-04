@@ -261,7 +261,7 @@ FluentSurface {
             WebEngineView {
                 id: web
                 backgroundColor: "transparent"
-                Component.onCompleted: profile = webAppsProfile.instance()
+                Component.onCompleted: profile = webAppsProfile.shared()
                 onLoadingChanged: r => {
                     if (r.status === WebEngineView.LoadSucceededStatus && pane.state_ === "loading" && !pane.framed) {
                         pane.framed = true

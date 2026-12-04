@@ -2617,6 +2617,8 @@ Rectangle {
     // The model in step with the rows now (before using an index of them).
     function rowsNow() { if (rowsDirty) syncRows() }
     ListModel { id: rowModel }
+    // Undo's width after a deleted message of yours: one for every row.
+    TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
     // Each row's message by its key, changed in place (never reassigned)
     // so delegates read it without depending on it.
     readonly property var rowStore: ({})
@@ -2783,7 +2785,7 @@ Rectangle {
             z: actions.shown ? 2 : 1
             function focusReactions() { actions.made = true; actions.item.focusReactions() }
             // (A control or call row as shown, for the harness.)
-            function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLabel.text, attendance: attendanceCard } }
+            function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLoader.item ? rowLoader.item.label : "", attendance: attendanceCard } }
             readonly property bool reactionsFocused: !!actions.item && actions.item.activeFocus
             // In channels every post is a left-aligned card, yours included.
             readonly property bool mine: modelData.mine && !root.postsLayout
@@ -2842,27 +2844,32 @@ Rectangle {
             readonly property bool recapCard: isCall && modelData.call_state === "ended" && !!modelData.recap
             readonly property bool attendanceCard: isCall && !recapCard && root.showsAttendanceCard(modelData)
             // (A control row whose text wraps, in a narrow pane, grows.)
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, callRow.height + 12))
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + 12))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property int maxBubble: root.postsLayout ? Math.min(900, list.width - 144) : root.compact ? list.width - 64 - root.gutR : Math.min(640, list.width * 0.7)
 
             // Measured from Teams: the label's centre 22 px below the
             // previous message, 28 px above the next header's.
-            Text {
-                visible: !!msg.modelData.dayDivider
+            Loader {
+                active: !!msg.modelData.dayDivider
                 y: 22 - height / 2
                 anchors.horizontalCenter: parent.horizontalCenter
+                sourceComponent: Text {
                 textFormat: Text.PlainText
                 text: msg.modelData.dayDivider || ""
                 font.family: theme.font; font.pixelSize: theme.small
                 color: theme.textSecondary
                 Accessible.role: Accessible.Separator
+                }
             }
-            Item {
-                visible: msg.modelData.lastRead === true
+            // (The parts below that few rows show are made only for the
+            // rows that show them: a row costs what it shows, TASK-0515.)
+            Loader {
+                active: msg.modelData.lastRead === true
                 y: msg.modelData.dayDivider ? 30 : 0
                 x: root.gutContent; width: parent.width - root.gutContent - root.gutR; height: 36
+                sourceComponent: Item {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 0; width: lastReadText.x - 24; height: 0.67; color: theme.brand
@@ -2884,6 +2891,7 @@ Rectangle {
                 }
                 Accessible.role: Accessible.Separator
                 Accessible.name: qsTr("Last read")
+                }
             }
 
             // Call events: an icon, the time and "Call ended 3m 9s" / "Call missed".
@@ -2891,8 +2899,13 @@ Rectangle {
             // y 8 in NeutralForeground3, the 12 px text from x 72, y 10. A
             // call row reads time, then "Call ended" and the bold duration
             // ({h}h {m}m {s}s, zero parts left out); a missed call has none.
+            Loader {
+                id: rowLoader
+                active: msg.isRow
+                sourceComponent: Item {
+                readonly property string label: rowLabel.text
+                readonly property real rowHeight: callRow.height
             FluentIcon {
-                visible: msg.isRow
                 x: root.gutL + 6; y: msg.topPad + 8
                 size: 20
                 // A meeting chat's calls are meetings (Teams: the video icon).
@@ -2908,7 +2921,6 @@ Rectangle {
             }
             Row {
                 id: callRow
-                visible: msg.isRow
                 x: root.gutContent; y: msg.topPad + 10
                 spacing: 12
                 Text {
@@ -2982,6 +2994,8 @@ Rectangle {
                     color: theme.textSecondary
                 }
             }
+                }
+            }
 
             Loader {
                 active: msg.attendanceCard
@@ -3010,9 +3024,10 @@ Rectangle {
                 x: 4; y: msg.topPad + 10; width: 2; height: 32; radius: 1
                 color: theme.brand
             }
-            Avatar {
-                visible: (!msg.mine || root.compact) && !msg.grouped && !msg.isRow && !root.noAvatars && !root.selecting
+            Loader {
+                active: (!msg.mine || root.compact) && !msg.grouped && !msg.isRow && !root.noAvatars && !root.selecting
                 x: root.compact ? 16 : root.gutL; y: root.compact ? msg.topPad + 8 : msg.bubbleY
+                sourceComponent: Avatar {
                 size: root.compact ? 36 : 32; name: msg.modelData.sender
                 photoId: (msg.modelData.sender_mri || "") + (msg.modelData.sender_app ? "#" + msg.modelData.sender_app : "")
                 // A bot: its app's icon in a square with 4 px corners (Teams).
@@ -3025,11 +3040,13 @@ Rectangle {
                 opensProfile: !square && !msg.modelData.ai_agent
                 // Teams shows the sender's presence on message avatars too.
                 presence: msg.modelData.ai_agent ? "Available" : msg.modelData.sender_mri && msg.modelData.sender_mri === root.chatPhotoId ? root.chatPresence : ""
+                }
             }
-            Row {
-                visible: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
+            Loader {
+                active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
                 y: msg.groupedEdited ? msg.topPad + 2 : msg.topPad
+                sourceComponent: Row {
                 height: 16; spacing: 4
                 Text {
                     visible: msg.groupedEdited
@@ -3039,6 +3056,7 @@ Rectangle {
                     color: theme.textSecondary
                 }
                 MessageStatusIcons { message: msg.modelData }
+                }
             }
             // Name line: [failed text] sender, time, details. A failed
             // message's text replaces the details (Teams' statusMessage).
@@ -3048,20 +3066,25 @@ Rectangle {
                 y: root.compact ? msg.topPad + 9.3 : msg.topPad
                 spacing: 8
                 x: root.compact ? 64 : msg.mine ? msg.width - root.gutR - width : root.gutContent
-                Text {
-                    visible: msg.sendFailed
+                // (A Row leaves out an inactive Loader, as it does a hidden
+                // item: it has no size.)
+                Loader {
+                    active: msg.sendFailed
+                    sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: msg.modelData.send_note || ""
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.redForeground1
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
+                    }
                 }
                 // Teams adds "Report a problem" to the 404 text
                 // (CONVERSATION_DELETED; docs/spec/send-pipeline.md): OST's
                 // feedback window, sent to OST's GitHub.
-                Text {
-                    visible: msg.sendFailed && msg.modelData.send_note === qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m")
+                Loader {
+                    active: msg.sendFailed && msg.modelData.send_note === qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m")
+                    sourceComponent: Text {
                     text: qsTr("Report a problem")
                     font.family: theme.font; font.pixelSize: theme.small
                     font.underline: reportHover.hovered
@@ -3070,6 +3093,7 @@ Rectangle {
                     TapHandler { onTapped: backend.requestFeedback("problem", "Chat", "Message didn't send (CONVERSATION_DELETED)") }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
+                    }
                 }
                 Text {
                     id: metaText
@@ -3091,16 +3115,22 @@ Rectangle {
                     color: theme.textSecondary
                     // The sender's name opens their profile card, as in Teams.
                     readonly property bool person: (!msg.mine || root.compact) && (msg.modelData.sender_mri || "").indexOf("8:orgid:") === 0
+                    // (Made only for a person's name, over the whole line.)
+                    Loader {
+                        active: metaText.person
+                        anchors.fill: parent
+                        sourceComponent: Item {
                     TextMetrics { id: senderMetrics; font: metaText.font; text: msg.modelData.sender || "" }
-                    HoverHandler { id: senderHover; enabled: metaText.person; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: metaText.person; onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri) } } }
+                    HoverHandler { id: senderHover; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri) } } }
                     // Hovering the name opens the compact card, as in Teams.
                     Item {
                         id: senderSpot
                         width: senderMetrics.advanceWidth; height: parent.height
                         HoverHandler {
-                            enabled: metaText.person
                             onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(msg.modelData.sender_mri, senderSpot, msg.modelData.sender); else theme.hoverCard.hoverLeave() }
+                        }
+                    }
                         }
                     }
                 }
@@ -3109,8 +3139,9 @@ Rectangle {
                 // NeutralForeground3 in a 17.3 tall outline, radius 4, 2 px
                 // padding, 4 after the name; the tooltip "AI-generated
                 // content may be incorrect"), then the time.
-                Item {
-                    visible: metaText.agentTag
+                Loader {
+                    active: metaText.agentTag
+                    sourceComponent: Item {
                     width: agentTagBox.width - 4; height: 16
                     Rectangle {
                         id: agentTagBox
@@ -3124,42 +3155,50 @@ Rectangle {
                         ToolTip.text: qsTr("AI-generated content may be incorrect", "messaging:kd2tqw453")
                         Accessible.role: Accessible.StaticText; Accessible.name: agentTagText.text
                     }
+                    }
                 }
                 // Teams' external glyph after a Teams free sender's name
                 // (people-error 16, NeutralForeground3, measured on testpc2
                 // 2026-11-27).
-                FluentIcon {
-                    visible: metaText.externalTag
+                Loader {
+                    active: metaText.externalTag
                     anchors.verticalCenter: metaText.verticalCenter
+                    sourceComponent: FluentIcon {
                     name: "people-error-16-filled"; size: 16
                     color: theme.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("External")
+                    }
                 }
-                Text {
-                    visible: metaText.agentTag || metaText.externalTag
+                Loader {
+                    active: metaText.agentTag || metaText.externalTag
+                    sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time) + (msg.modelData.edited ? "   " + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.textSecondary
+                    }
                 }
                 // Teams' delivery option label: IMPORTANT / URGENT, 12 px
                 // semibold, RedForeground3, 8 after the time (measured).
-                Text {
-                    visible: msg.modelData.importance === "high" || msg.modelData.importance === "urgent"
+                Loader {
+                    active: msg.modelData.importance === "high" || msg.modelData.importance === "urgent"
+                    sourceComponent: Text {
                     textFormat: Text.PlainText
                     text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
                     font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold
                     color: theme.redForeground3
                     Accessible.role: Accessible.StaticText
                     Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
+                    }
                 }
                 // Teams' translation suggestion (Ask me before translating, or
                 // the original of a message it auto-translated): "Translate |
                 // Never translate German", 12 px BrandForeground1 links 8
                 // apart around a 20 px NeutralStroke3 rule (measured).
-                Row {
-                    visible: (msg.modelData.suggest_translation || "") !== ""
+                Loader {
+                    active: (msg.modelData.suggest_translation || "") !== ""
+                    sourceComponent: Row {
                     spacing: 8
                     Text {
                         id: suggestTranslate
@@ -3186,12 +3225,14 @@ Rectangle {
                         Accessible.name: text
                         Accessible.onPressAction: root.neverTranslate(msg.modelData.suggest_translation)
                     }
+                    }
                 }
                 // Translated: Teams' icon with "Translated from …" (click: See
                 // original message). Failed: the error icon and its text.
-                FluentIcon {
-                    visible: msg.modelData.translated === true
+                Loader {
+                    active: msg.modelData.translated === true
                     anchors.verticalCenter: parent.verticalCenter
+                    sourceComponent: FluentIcon {
                     name: "translate-16"; size: 16; color: theme.textSecondary
                     HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.translateMessage(msg.modelData.id, false) }
@@ -3206,17 +3247,24 @@ Rectangle {
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: msg.modelData.translated_from ? qsTr("Translated from %1").arg(msg.modelData.translated_from) : qsTr("Translated")
+                    }
                 }
-                Row {
-                    visible: msg.modelData.translation_failed === true
-                    spacing: 4
+                Loader {
+                    active: msg.modelData.translation_failed === true
                     anchors.verticalCenter: parent.verticalCenter
+                    sourceComponent: Row {
+                    spacing: 4
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: theme.redForeground1 }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Failed to translate"); font.family: theme.font; font.pixelSize: theme.small; color: theme.redForeground1 }
+                    }
                 }
                 // Saved by you and your reminder: Teams' magenta bookmark and
                 // alarm at the line's end.
-                MessageStatusIcons { anchors.verticalCenter: parent.verticalCenter; message: msg.modelData }
+                Loader {
+                    active: msg.modelData.saved === true || (msg.modelData.reminder_due || 0) > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    sourceComponent: MessageStatusIcons { message: msg.modelData }
+                }
             }
             function editBoxForTest() { return editLoader.item }
             function hoverBarForTest() { actions.made = true; return actions.item }
@@ -3342,11 +3390,11 @@ Rectangle {
                 readonly property bool hasPics: imgs.length > 0 || inFlow
                 // A code card spans the bubble (Teams).
                 readonly property bool hasCode: flow.some(p => !!p.code)
-                readonly property real picsH: hasPics ? pics.implicitHeight : 0
+                readonly property real picsH: hasPics && pics.item ? pics.item.implicitHeight : 0
                 // The text, pictures and an agent's command cards end here,
                 // before and after the see-more cut.
                 readonly property real rawEnd: hasPics ? picsEnd : body.y + bodyH
-                readonly property real odslCardsH: odslCards.shown ? odslCards.height : 0
+                readonly property real odslCardsH: !!odslCards.item && odslCards.item.shown ? odslCards.item.height : 0
                 readonly property real textEnd: rawEnd + odslCardsH + seeExtra
                 readonly property real filesTop: hasPics || showBody ? textEnd + 8 : 8
                 // Measured: a card sits 8 under the bubble's top (or the text),
@@ -3359,15 +3407,15 @@ Rectangle {
                 // Under whatever the message holds (a Channel Agent's answer
                 // carries a quote and a Loop page too).
                 readonly property bool hasActions: !msg.mine && !msg.modelData.deleted && !bare && !botCard
-                    && (suggested.length > 0 || !!msg.modelData.feedback_loop || actionsRow.shown)
-                readonly property real actionsH: hasActions ? Math.max(31.3, actionsRow.implicitHeight) + 8 : 0
+                    && (suggested.length > 0 || !!msg.modelData.feedback_loop || (!!actionsRow.item && actionsRow.item.shown))
+                readonly property real actionsH: hasActions ? Math.max(31.3, actionsRow.item ? actionsRow.item.implicitHeight : 0) + 8 : 0
                 // An agent's ODSL statements (its reasoning, or Teams' note
                 // that some can't be shown): 8 under the actions.
-                readonly property bool hasOdsl: !msg.mine && !msg.modelData.deleted && !bare && !botCard && odslBlock.shown
-                readonly property real odslH: hasOdsl ? odslBlock.height + 8 : 0
+                readonly property bool hasOdsl: !msg.mine && !msg.modelData.deleted && !bare && !botCard && !!odslBlock.item && odslBlock.item.shown
+                readonly property real odslH: hasOdsl ? odslBlock.item.height + 8 : 0
                 // Where the content ends (the actions and statements follow).
                 readonly property real contentEnd: cards.length > 0 ? cardsTop + cardCol.height
-                    : files.length > 0 ? filesTop + fileCol.implicitHeight
+                    : files.length > 0 ? filesTop + (fileCol.item ? fileCol.item.implicitHeight : 0)
                     : hasPics ? textEnd
                     : urlPreview ? textEnd + 6 + 96
                     : textEnd
@@ -3381,17 +3429,18 @@ Rectangle {
                 readonly property bool seeCut: seeLimit > 0 && fullText > seeLimit
                 readonly property bool seeOpen: root.seeMoreOpen[msg.modelData.id] === true
                 onFullTextChanged: if (seeLimit > 0) root.seeMoreFull[msg.modelData.id] = fullText
-                readonly property real seeExtra: !seeCut ? 0 : seeOpen ? 8 + seeButton.height : seeLimit - fullText
+                // The see-more button's height (Teams' 31.33 tall button).
+                readonly property real seeButtonH: 31.33
+                readonly property real seeExtra: !seeCut ? 0 : seeOpen ? 8 + seeButtonH : seeLimit - fullText
                 width: root.postsLayout ? msg.maxBubble
                     : botCard ? cardCol.width
                     : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + 2 * pad) : 0)
-                    : hasCode || odslCards.shown ? msg.maxBubble
-                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + 2 * pad : 0, hasActions ? actionsRow.implicitWidth : 0, hasOdsl ? odslBlock.wanted : 0, msg.sharedHead ? sharedRow.implicitWidth : 0, msg.scheduledMsg ? scheduleLine.implicitWidth : 0, subjectLine.visible ? subjectLine.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.implicitWidth, files.length > 0 ? fileCol.implicitWidth : 0, msg.modelData.quote ? quoteCard.width : 0, msg.modelData.forward ? fwdCard.width : 0) + 2 * pad)
-                TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                    : hasCode || (!!odslCards.item && odslCards.item.shown) ? msg.maxBubble
+                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + 2 * pad : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + 2 * pad)
                 height: botCard ? cardCol.height
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
-                    : files.length > 0 ? filesTop + fileCol.implicitHeight + 8 + actionsH + odslH
+                    : files.length > 0 ? filesTop + (fileCol.item ? fileCol.item.implicitHeight : 0) + 8 + actionsH + odslH
                     : hasPics ? textEnd + (endsInText || (showBody && !inFlow) ? 8.6 : 8) + actionsH + odslH
                     : urlPreview ? textEnd + 6 + 96 + (root.compact ? 2 : 14.6) + actionsH + odslH
                     : root.compact ? textEnd + 2 + actionsH + odslH
@@ -3411,19 +3460,23 @@ Rectangle {
                 border.color: msg.scheduledMsg ? theme.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? theme.redBorder1 : root.postsLayout ? theme.dividerSoft
                     : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? theme.brand : bare || root.compact ? "transparent" : theme.transparentStroke
                 x: root.compact ? 64 : msg.mine ? parent.width - root.gutR - width : root.gutContent
-                Text {
+                Loader {
                     id: scheduleLine
-                    visible: msg.scheduledMsg
-                    x: bubble.pad; y: 6.6 + bubble.subjectH; height: 17.1
+                    active: msg.scheduledMsg
+                    x: bubble.pad; y: 6.6 + bubble.subjectH
+                    sourceComponent: Text {
+                    height: 17.1
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(msg.modelData.scheduled_at))) : ""
                     font.family: theme.font; font.pixelSize: 12; color: theme.onFill(bubble, theme.textSecondary)
+                    }
                 }
-                Text {
+                Loader {
                     id: subjectLine
-                    visible: bubble.subjectH > 0
+                    active: bubble.subjectH > 0
                     x: bubble.pad; y: root.compact ? 0 : 6.7
+                    sourceComponent: Text {
                     width: Math.min(implicitWidth, msg.maxBubble - 2 * bubble.pad)
                     height: 25.7; verticalAlignment: Text.AlignVCenter
                     text: msg.modelData.subject || ""
@@ -3432,11 +3485,13 @@ Rectangle {
                     font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
                     color: theme.onFill(bubble, theme.text)
                     Accessible.role: Accessible.Heading
+                    }
                 }
-                Row {
+                Loader {
                     id: sharedRow
-                    visible: !!msg.sharedHead
+                    active: !!msg.sharedHead
                     x: bubble.pad; y: 10 + bubble.subjectH
+                    sourceComponent: Row {
                     spacing: 4
                     FluentIcon { name: msg.sharedHead === "thread" ? "chat-multiple-20" : "channel-arrow-left-20"; size: 16; color: theme.onFill(bubble, theme.textSecondary) }
                     Text {
@@ -3449,12 +3504,16 @@ Rectangle {
                         onLinkActivated: root.openThread(msg.modelData.root_id)
                         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
+                    }
                 }
                 // Several cards stack 8 apart (Teams, OST TEST 122).
-                Column {
+                // (Cards, pictures and files: made only for a message that
+                // has them, TASK-0515.)
+                Loader {
                     id: cardCol
-                    visible: bubble.cards.length > 0
+                    active: bubble.cards.length > 0
                     x: bubble.botCard ? 0 : bubble.linkCardFirst || bubble.loopCard ? 15.67 : 17.3; y: bubble.cardsTop
+                    sourceComponent: Column {
                     width: bubble.cardW
                     spacing: 8
                     Repeater {
@@ -3587,14 +3646,17 @@ Rectangle {
                             }
                         }
                     }
+                    }
                 }
                 // Inline pictures, scaled to fit the bubble (as in Teams).
                 // In a flow, the text between them too.
-                Column {
+                Loader {
                     id: pics
+                    active: bubble.hasPics
                     // In the see-more cut with the text.
                     parent: cutBox
                     x: bubble.pad; y: bubble.picsTop
+                    sourceComponent: Column {
                     spacing: bubble.inFlow ? 0 : 4
                     Repeater {
                         model: bubble.inFlow ? bubble.flow.map(p => p.pic !== undefined ? bubble.imgs[p.pic] : p.video !== undefined ? { flowVideo: (msg.modelData.videos || [])[p.video] || {} } : p.quote !== undefined ? { flowQuote: p.quote } : p.code ? { flowCode: p.code } : p.loop_url ? { flowLoop: p.loop_url } : { flowText: p.html }) : bubble.imgs
@@ -3785,6 +3847,7 @@ Rectangle {
                         }
                         }
                     }
+                    }
                 }
                 // Right-click: the same menu at the pointer, with the reaction
                 // strip on top (Teams' right-click menu).
@@ -3813,32 +3876,44 @@ Rectangle {
                     }
                     }
                 }
-                QuoteCard {
+                // (Made only for a quoted reply, TASK-0515.)
+                Loader {
                     id: quoteCard
-                    visible: !!msg.modelData.quote
+                    active: !!msg.modelData.quote
                     x: bubble.pad; y: 10.7 + bubble.subjectH
+                    sourceComponent: QuoteCard {
                     quote: msg.modelData.quote || null
                     maxWidth: msg.maxBubble - 2 * bubble.pad
                     onActivated: root.jumpToMessage(msg.modelData.quote.message_id)
+                    }
                 }
-                SuggestedActionsRow {
+                // A bot's or agent's suggested actions and statements: made
+                // only for a message that has some (each reads ECS settings
+                // and the people's names, TASK-0515).
+                Loader {
                     id: actionsRow
+                    active: !msg.mine && !msg.modelData.deleted && ((msg.modelData.suggested || []).length > 0 || !!msg.modelData.feedback_loop)
                     visible: bubble.hasActions
                     // 8 under the text, or under its see-more box (Teams
                     // keeps the actions out of the cut).
                     x: bubble.pad; y: bubble.contentEnd + 8
+                    sourceComponent: SuggestedActionsRow {
                     message: msg.modelData
                     host: root
                     maxWidth: msg.maxBubble - 2 * bubble.pad
+                    }
                 }
-                OdslBlock {
+                Loader {
                     id: odslBlock
+                    active: !msg.mine && !msg.modelData.deleted && (msg.modelData.suggested || []).length > 0
                     visible: bubble.hasOdsl
                     x: bubble.pad; y: bubble.contentEnd + bubble.actionsH + 8
                     width: bubble.width - 2 * bubble.pad
+                    sourceComponent: OdslBlock {
                     message: msg.modelData
                     rules: root.seeMore
                     openReasoning: root.reasoningOpenForTest === msg.modelData.id
+                    }
                 }
                 // An agent's long text, cut at its see-more limit (a TextEdit
                 // doesn't clip its own text; this does, at the bubble's origin
@@ -3850,13 +3925,16 @@ Rectangle {
                     clip: bubble.seeCut && !bubble.seeOpen
                 // An agent's command cards (a plan, tasks, questions), right
                 // after the text, inside its cut (OdslCards).
-                OdslCards {
+                Loader {
                     id: odslCards
-                    visible: shown && !msg.mine && !msg.modelData.deleted && !bubble.bare
+                    active: (msg.modelData.suggested || []).length > 0
                     x: bubble.pad; y: bubble.rawEnd
                     width: msg.maxBubble - 2 * bubble.pad
+                    sourceComponent: OdslCards {
+                    visible: shown && !msg.mine && !msg.modelData.deleted && !bubble.bare
                     message: msg.modelData
                     host: root
+                    }
                 }
                 // Selectable, as in Teams (a message's text can be selected and
                 // copied); read-only.
@@ -3899,25 +3977,29 @@ Rectangle {
                 // is a transparent Fluent button (96 x 31.3 at least, 14/20
                 // regular brand, no side padding) whose 14 px chevron shows
                 // 6 after the text on hover; Teams keeps it in place.
-                Rectangle {
-                    visible: bubble.seeCut && !bubble.seeOpen
+                // (Both made only for a message that is cut, TASK-0515.)
+                Loader {
+                    active: bubble.seeCut && !bubble.seeOpen
                     x: bubble.pad; y: body.y + bubble.seeLimit - 80
                     width: bubble.width - 2 * bubble.pad; height: 80
+                    sourceComponent: Rectangle {
                     gradient: Gradient {
                         GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
                         GradientStop { position: 1; color: bubble.color }
                     }
+                    }
                 }
-                Rectangle {
-                    visible: bubble.seeCut
+                Loader {
+                    active: bubble.seeCut
                     x: bubble.pad
                     y: bubble.seeOpen ? body.y + bubble.fullText : body.y + bubble.seeLimit - height
-                    width: bubble.width - 2 * bubble.pad; height: 8 + seeButton.height
+                    width: bubble.width - 2 * bubble.pad; height: 8 + bubble.seeButtonH
+                    sourceComponent: Rectangle {
                     color: bubble.color
                     Item {
                         id: seeButton
                         y: 8
-                        width: Math.max(96, seeRow.implicitWidth); height: 31.33
+                        width: Math.max(96, seeRow.implicitWidth); height: bubble.seeButtonH
                         Row {
                             id: seeRow
                             anchors.verticalCenter: parent.verticalCenter
@@ -3949,13 +4031,15 @@ Rectangle {
                         Accessible.name: bubble.seeOpen ? qsTr("See less", "meetingCollaboration:ka3s29all") : qsTr("See more", "meetingCollaboration:k6i9a4r05")
                         Accessible.onPressAction: root.toggleSeeMore(msg.modelData.id, seeButton)
                     }
+                    }
                 }
                 // Undo, 12 px after the tombstone text (14 px semibold brand), for
                 // your own message deleted in this session, for a day; never for
                 // Urgent or cross-posted ones (Teams 4584; `undoable`).
-                Text {
-                    visible: msg.modelData.deleted === true && msg.modelData.undoable === true
+                Loader {
+                    active: msg.modelData.deleted === true && msg.modelData.undoable === true
                     x: body.x + body.contentWidth + 12; y: body.y
+                    sourceComponent: Text {
                     text: qsTr("Undo")
                     font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                     color: theme.onFill(bubble, theme.brandLink)
@@ -3963,6 +4047,7 @@ Rectangle {
                     TapHandler { onTapped: backend.undoDeleteMessage(msg.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Undo")
+                    }
                 }
                 // (Made only for a message with a preview, TASK-0457.)
                 Loader {
@@ -3982,9 +4067,12 @@ Rectangle {
                 // File cards (FileCard: Teams' card with its location, Share
                 // and More actions over the preview) and channel tab links.
                 // (Teams free puts a message's files side by side.)
-                Grid {
+                Loader {
                     id: fileCol
+                    active: bubble.files.length > 0
                     x: bubble.pad; y: bubble.filesTop
+                    sourceComponent: Grid {
+                    id: fileGrid
                     spacing: 8
                     columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - 2 * bubble.pad + 8) / 262))) : 1
                     Repeater {
@@ -4006,11 +4094,13 @@ Rectangle {
                             // files it stays a chip).
                             readonly property bool video: root.personal && !tabLink && !photo && bubble.files.length === 1 && !!modelData.share_url
                                 && ["mp4", "mov", "m4v", "wmv", "avi", "webm", "mkv"].indexOf(t) >= 0
-                            width: tabLink ? tabCard.width : photo ? photoBox.width : video ? videoBox.width : fileCard.width
-                            height: tabLink ? tabCard.height : photo ? photoBox.height : video ? videoBox.height : fileCard.height
-                            Item {
+                            width: tabLink ? tabCardL.width : photo ? photoBoxL.width : video ? videoBoxL.width : fileCard.width
+                            height: tabLink ? tabCardL.height : photo ? photoBoxL.height : video ? videoBoxL.height : fileCard.height
+                            Loader {
+                                id: videoBoxL
+                                active: fc.video
+                                sourceComponent: Item {
                                 id: videoBox
-                                visible: fc.video
                                 width: Math.min(364, msg.maxBubble - 2 * bubble.pad); height: videoPlayer.height + 4 + videoChip.height
                                 FluentSurface { anchors.fill: parent; depth: 2; radius: 6; color: "transparent" }
                                 Loader {
@@ -4038,19 +4128,22 @@ Rectangle {
                                 }
                                 function playerForTest() { return videoLoader.item }
                                 Component.onCompleted: root.videoCardsForTest[fc.modelData.share_url || ""] = videoBox
+                                }
                             }
                             // A picture file (Teams free, measured on
                             // teams.live.com 2026-11-28): fitted to 180 tall
                             // (an 800 x 600 one showed 240 x 180), a smaller
                             // one at its own size in a 180 x 180 #F0F0F0 box;
                             // clicking opens the picture viewer.
-                            Rectangle {
+                            Loader {
+                                id: photoBoxL
+                                active: fc.photo
+                                sourceComponent: Rectangle {
                                 id: photoBox
-                                visible: fc.photo
                                 readonly property real pw: fc.modelData.preview_width || photoPic.implicitWidth || 180
                                 readonly property real ph: fc.modelData.preview_height || photoPic.implicitHeight || 180
                                 // Its share of the bubble when the files sit side by side.
-                                readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileCol.columns - 1)) / Math.max(1, fileCol.columns)
+                                readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
                                 readonly property real scale: Math.min(1, 180 / ph, cell / pw)
                                 width: Math.min(cell, Math.max(180, pw * scale)); height: 180
                                 radius: 4
@@ -4076,6 +4169,7 @@ Rectangle {
                                 }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: fc.modelData.name || qsTr("Image")
+                                }
                             }
                             FileCard {
                                 id: fileCard
@@ -4099,9 +4193,11 @@ Rectangle {
                             // line and a soft shadow, padding 7 3 7 11; the app's
                             // icon (38, radius 4) and the tab's name (14 semibold)
                             // 11.5 after it. Clicking opens the tab.
-                            Rectangle {
+                            Loader {
+                                id: tabCardL
+                                active: fc.tabLink
+                                sourceComponent: Rectangle {
                                 id: tabCard
-                                visible: fc.tabLink
                                 width: Math.min(318, msg.maxBubble - 2 * bubble.pad)
                                 height: 52.3
                                 radius: 4
@@ -4141,42 +4237,52 @@ Rectangle {
                                 Accessible.role: Accessible.Link
                                 Accessible.name: qsTr("Tab %1").arg(fc.modelData.name)
                             }
+                            }
                         }
+                    }
                     }
                 }
             }
             // Teams marks a message that @mentions you with an "@" beside it.
-            Text {
-                visible: msg.modelData.mentions_me === true
+            Loader {
+                active: msg.modelData.mentions_me === true
                 x: msg.mine ? bubble.x - width - 8 : bubble.x + bubble.width + 8
                 y: bubble.y + (Math.min(bubble.height, 40) - height) / 2
+                sourceComponent: Text {
                 text: "@"
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
                 color: theme.mentionMe
                 Accessible.name: qsTr("You were mentioned.")
+                }
             }
             // Teams' reaction summary: overlapping the bubble's bottom edge by
             // 4, 15.7 in from its start (at its end on your messages).
-            ReactionSummary {
+            // (Made only for a message with reactions, TASK-0515.)
+            Loader {
                 id: reactionRow
-                host: msgHost
-                messageId: msg.modelData.id
-                reactions: msg.reactions
-                visible: msg.reactions.length > 0 && !msg.editingThis
+                active: msg.reactions.length > 0
+                visible: !msg.editingThis
                 y: bubble.y + bubble.height - 4.3
                 x: msg.mine ? bubble.x + bubble.width - 15.7 - width : bubble.x + 15.7
                 z: 4
+                sourceComponent: ReactionSummary {
+                host: msgHost
+                messageId: msg.modelData.id
+                reactions: msg.reactions
+                }
             }
             HoverHandler { id: msgHover }
             // Selecting (Forward ▸ Multiple messages): the row's checkbox
             // and a layer over the row that toggles it.
-            Item {
+            Loader {
+                active: root.selecting
+                z: 20
+                y: msg.dividerH; width: msg.width; height: msg.height - msg.dividerH
+                sourceComponent: Item {
                 id: selectLayer
                 readonly property string reason: root.selecting ? root.selectableReason(msg.modelData) : "none"
                 readonly property bool checked: root.selectedIds.indexOf(msg.modelData.id) >= 0
                 visible: root.selecting && reason !== "none"
-                z: 20
-                y: msg.dividerH; width: msg.width; height: msg.height - msg.dividerH
                 Rectangle {
                     x: root.gutL + 4; y: (parent.height - 2 - height) / 2
                     width: 16; height: 16; radius: 2
@@ -4200,13 +4306,15 @@ Rectangle {
                 Accessible.description: qsTr("%1 selected").arg(root.selectedIds.length)
                 Accessible.checked: checked
                 Accessible.onToggleAction: root.toggleSelected(msg.modelData)
+                }
             }
             // Teams' hover bar, end-aligned on the bubble's top edge.
-            Item {
-                visible: msg.repliesDivH > 0
+            Loader {
+                active: msg.repliesDivH > 0
                 y: msg.height - 16; height: 16
                 // Across the pane, 14 in from each side.
                 x: 14; width: parent.width - 28
+                sourceComponent: Item {
                 // Fluent's Divider: 0.67 NeutralStroke2 lines 20 from the label.
                 Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: theme.divider }
                 Rectangle { anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; width: Math.max(8, (parent.width - divLabel.implicitWidth) / 2 - 20); height: 1; color: theme.divider }
@@ -4219,13 +4327,15 @@ Rectangle {
                     font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                     Accessible.role: Accessible.Separator
                 }
+                }
             }
             // "{N} reply/replies  Last reply {time}" under a thread starter,
             // with the last replier's picture; opens the thread.
-            Row {
-                visible: msg.threadLineH > 0
+            Loader {
+                active: msg.threadLineH > 0
                 y: msg.height - 26
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
+                sourceComponent: Row {
                 spacing: 8
                 Avatar { anchors.verticalCenter: parent.verticalCenter; size: 20; name: msg.modelData.thread_last_sender || ""; photoId: msg.modelData.thread_last_mri || "" }
                 Text {
@@ -4241,6 +4351,7 @@ Rectangle {
                     Accessible.name: qsTr("%1, open thread").arg(text)
                 }
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Last reply %1").arg(root.stamp(msg.modelData.thread_last)); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                }
             }
             // (Made the first time it's wanted, then kept: most messages
             // are never hovered, TASK-0457.)
@@ -4274,30 +4385,33 @@ Rectangle {
             }
             // The delivery option's badge: a 16 px red icon 4 from the bubble,
             // on its start side for your messages (measured), 12 down.
-            FluentIcon {
-                visible: !msg.isRow && !msg.editingThis && (msg.modelData.importance === "high" || msg.modelData.importance === "urgent")
-                name: msg.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"
-                size: 16; color: theme.redForeground3
+            Loader {
+                active: !msg.isRow && !msg.editingThis && (msg.modelData.importance === "high" || msg.modelData.importance === "urgent")
                 x: msg.mine ? bubble.x - 4 - 16 : bubble.x + bubble.width + 4
                 y: bubble.y + 12
+                sourceComponent: FluentIcon {
+                name: msg.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"
+                size: 16; color: theme.redForeground3
                 Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.", "messaging:kdf8pu9nr") : qsTr("Important badge")
+                }
             }
             // Sent tick on your newest message, "Seen" eye on the newest one
             // the other person has read.
             // Pending messages show the Circle ("Sending..." / "Retrying..."),
             // failed ones the red warning ("Failed"); each icon has Teams'
             // tooltip.
-            FluentIcon {
+            Loader {
+                active: msg.mine && !msg.isRow && !msg.editingThis && (msg.scheduledMsg || msg.sendPending || msg.sendFailed || msg.modelData.latestSeen === true || (msg.modelData.latestMine === true && !msg.modelData.seen))
+                x: bubble.x + bubble.width + 8
+                y: bubble.y + bubble.height - 14
+                sourceComponent: FluentIcon {
                 id: statusIcon
                 readonly property bool seen: msg.modelData.latestSeen === true
                 readonly property string tip: msg.scheduledMsg ? qsTr("Scheduled") : msg.sendPending ? (msg.modelData.send_note || "")
                     : msg.sendFailed ? qsTr("Failed")
                     : seen ? (root.isGroup ? qsTr("Seen by everyone") : qsTr("Seen")) : qsTr("Sent")
-                visible: msg.mine && !msg.isRow && !msg.editingThis && (msg.scheduledMsg || msg.sendPending || msg.sendFailed || seen || (msg.modelData.latestMine === true && !msg.modelData.seen))
                 name: msg.scheduledMsg ? "clock-12" : msg.sendPending ? "circle-12" : msg.sendFailed ? "warning-12-filled" : seen ? "seen-12" : "sent-12"
                 size: 12; color: msg.sendFailed ? theme.redForeground1 : theme.brand
-                x: bubble.x + bubble.width + 8
-                y: bubble.y + bubble.height - 14
                 HoverHandler { id: statusHover }
                 Loader {
                     active: statusHover.hovered
@@ -4310,14 +4424,16 @@ Rectangle {
                     }
                 }
                 Accessible.name: tip
+                }
             }
             // A failed message's Retry and Delete, to the bubble's left
             // (Teams' comfy layout: icon-only, transparent; Delete in red).
-            Row {
-                visible: msg.sendFailed
-                spacing: 4
+            Loader {
+                active: msg.sendFailed
                 x: bubble.x - 8 - width
                 y: bubble.y + Math.max(0, (Math.min(bubble.height, 36) - 24) / 2)
+                sourceComponent: Row {
+                spacing: 4
                 Repeater {
                     model: [
                         { key: "retry", icon: "arrow-clockwise-16", tip: qsTr("Retry"), name: qsTr("Retry"), show: msg.modelData.can_retry === true },
@@ -4351,6 +4467,7 @@ Rectangle {
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.name
                     }
+                }
                 }
             }
         }

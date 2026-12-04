@@ -106,7 +106,7 @@ Window {
             try { o = JSON.parse(message.slice(8)) } catch (e) { return }
             win.finish(!!o.ok, String(o.result || ""))
         }
-        Component.onCompleted: profile = webAppsProfile.instance()
+        Component.onCompleted: profile = webAppsProfile.shared()
     }
     WebEngineView {
         id: view
@@ -116,7 +116,7 @@ Window {
         // closed-window check does.
         onWindowCloseRequested: win.finish(false, "CancelledByUser")
         onPermissionRequested: p => p.deny()
-        Component.onCompleted: profile = webAppsProfile.instance()
+        Component.onCompleted: profile = webAppsProfile.shared()
     }
     Component.onCompleted: if (url.indexOf("https://") === 0) host.loadHtml(hostPage, hostUrl)
 }

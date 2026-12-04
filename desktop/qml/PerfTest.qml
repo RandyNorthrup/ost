@@ -275,6 +275,88 @@ Item {
         afterFrame(tick)
     }
 
+    // Chat switches (TASK-0515): --perf-switches (default 50) opens, one
+    // after another, the --perf-chats chats in turn, each time timed from
+    // the switch to its messages shown. RUST_LOG=ost_perf=debug logs the
+    // rows' delegate cost of each switch ("delegates made for the rows").
+    function step_switches(done) {
+        const targets = pickChats().filter(c => !!c)
+        const n = Number(arg("--perf-switches", "50"))
+        if (targets.length < 2) { log("switch none"); done(); return }
+        const times = []
+        let i = 0
+        const one = () => {
+            if (i >= n) {
+                log("switch_p50", quantile(times, 0.5), "p90", quantile(times, 0.9), "n", times.length)
+                done()
+                return
+            }
+            const c = targets[i % targets.length]
+            openTimed(c.id, c.name, (ms, ok) => {
+                if (ok) times.push(ms)
+                log("switch", JSON.stringify(c.name), ok ? "open" : "timeout", ms, "i", i)
+                i++
+                later(600, one)
+            })
+        }
+        one()
+    }
+
+    // Scrolling a long chat (TASK-0515): the first --perf-chats chat with
+    // all its older messages loaded, scrolled oldest to newest and back 10
+    // times at 4 px/ms, as step_scroll does the chat list; frame intervals.
+    function step_convscroll(done) {
+        const c = pickChats()[0]
+        if (!c) { log("convscroll none"); done(); return }
+        openTimed(c.id, c.name, (openMs, opened) => {
+            if (!opened) { log("convscroll timeout"); done(); return }
+            later(1500, () => {
+                const list = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                    .sort((a, b) => b.count - a.count)[0]
+                if (!list) { log("convscroll nolist"); done(); return }
+                const start = Date.now()
+                const loadAll = () => {
+                    if (!be.messagesHasOlder && !be.messagesLoadingOlder) { later(1500, scroll); return }
+                    if (Date.now() - start > 120000) { log("convscroll older_timeout"); scroll(); return }
+                    if (!be.messagesLoadingOlder) list.positionViewAtEnd()
+                    later(100, loadAll)
+                }
+                const scroll = () => {
+                    const speed = 4.0
+                    let dir = -1, passes = 0, last = Date.now()
+                    list.positionViewAtBeginning()
+                    frameLog = []
+                    lastFrame = 0
+                    const tick = () => {
+                        const now = Date.now(), dt = now - last
+                        last = now
+                        const top = list.originY, bottom = list.originY + list.contentHeight - list.height
+                        let y = list.contentY + dir * speed * dt
+                        if (y >= bottom) { y = bottom; dir = -1; passes++ }
+                        else if (y <= top) { y = top; dir = 1; passes++ }
+                        list.contentY = y
+                        if (passes >= 10) {
+                            const f = frameLog
+                            frameLog = null
+                            if (f.length < 2) log("convscroll_p50 noframes")
+                            else {
+                                log("convscroll_p50", quantile(f, 0.5), "frames", f.length, "rows", list.count, "px", Math.round(list.contentHeight))
+                                log("convscroll_p90", quantile(f, 0.9), "p99", quantile(f, 0.99), "max", quantile(f, 1))
+                                log("convscroll_jank", Math.round(1000 * f.filter(x => x > 25).length / f.length) / 10)
+                            }
+                            list.positionViewAtBeginning()
+                            done()
+                            return
+                        }
+                        afterFrame(tick)
+                    }
+                    afterFrame(tick)
+                }
+                loadAll()
+            })
+        })
+    }
+
     function step_older(done) {
         const c = pickChats()[0]
         if (!c) { log("scrollback_200 none"); done(); return }

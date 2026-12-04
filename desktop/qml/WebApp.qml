@@ -649,7 +649,7 @@ Item {
         + " if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { configurable: true, enumerable: d.enumerable, get() { const w = d.get.call(this);"
         + "  try { if (w && w.__ostPrint !== w.print) { w.__ostPrint = () => send(w.document); w.print = w.__ostPrint } } catch (e) {} return w } }); })()"
     Component.onCompleted: {
-        web.profile = webAppsProfile.instance()
+        web.profile = webAppsProfile.shared()
         if (root.teamsHost) {
             const hook = WebEngine.script()
             hook.name = "ost-print-hook"

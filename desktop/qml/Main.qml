@@ -60,16 +60,23 @@ Window {
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
         // Every page and frame: no camera device is touched until the page
-        // holds the camera or microphone (src/media_gate.js). Added while
-        // the views are made, before any of them has a document.
-        Component.onCompleted: {
+        // holds the camera or microphone (src/media_gate.js). Added when the
+        // first view takes the profile, before any of them has a document.
+        // (The profile, and with it Qt WebEngine's processes, is made only
+        // then: nothing web runs while no web view exists, TASK-0492.)
+        property bool gated: false
+        function shared() {
+            const p = instance()
+            if (gated) return p
+            gated = true
             const gate = WebEngine.script()
             gate.name = "ost-media-gate"
             gate.sourceCode = (Qt.application.arguments.indexOf("--media-gate-log") >= 0 ? "const __OST_MEDIA_LOG = true;\n" : "") + backend.mediaGateScript()
             gate.injectionPoint = WebEngineScript.DocumentCreation
             gate.worldId = WebEngineScript.MainWorld
             gate.runsOnSubFrames = true
-            instance().userScripts.insert(gate)
+            p.userScripts.insert(gate)
+            return p
         }
     }
     Theme {
@@ -634,6 +641,25 @@ Window {
     // also reads it once a minute (it gets no SlimCore pushes) and when its
     // own call starts or ends.
     onActiveChanged: if (active && backend.signedIn) backend.refreshOtherDeviceCalls()
+    // Memory back to the system (TASK-0492): the JS heap collected and the
+    // allocator's free pages returned once the app is idle, 30 s after the
+    // start or the last chat switch or view change, and when the window
+    // is hidden or minimized (its scene graph's caches too). Nothing that
+    // is shown changes.
+    Timer {
+        id: idleTrim
+        interval: 30000
+        running: true
+        onTriggered: { gc(); backend.trimMemory("idle") }
+    }
+    Connections { target: backend; function onCurrentChatIdChanged() { idleTrim.restart() } }
+    Connections { target: rail; function onCurrentChanged() { idleTrim.restart() } }
+    onVisibilityChanged: v => {
+        if (v !== Window.Hidden && v !== Window.Minimized) return
+        window.releaseResources()
+        gc()
+        backend.trimMemory("hidden")
+    }
     Timer {
         interval: 60000; repeat: true; triggeredOnStart: true
         running: backend.signedIn
@@ -2245,7 +2271,7 @@ Window {
             WebEngineView {
                 id: webWindowView
                 anchors.fill: parent
-                Component.onCompleted: { profile = webAppsProfile.instance(); url = Qt.application.arguments.find(a => a.startsWith("--web-window=")).slice(13) }
+                Component.onCompleted: { profile = webAppsProfile.shared(); url = Qt.application.arguments.find(a => a.startsWith("--web-window=")).slice(13) }
                 onUrlChanged: console.warn("WEBWINDOW url", String(url).split("?")[0])
                 onTitleChanged: console.warn("WEBWINDOW title", title)
                 onNewWindowRequested: req => { url = req.requestedUrl }
@@ -3947,20 +3973,25 @@ Window {
     // The browser sign-in's silent renewal (Teams on the web's MSAL does the
     // same in a hidden frame): at start, then every 12 hours, well inside
     // its refresh token's 24 hours.
-    // (The view is made for the first renewal, and kept: TASK-0484.)
+    // (The view is made for each renewal and closed 5 s after it ends: an
+    // idle app keeps no web page and no renderer process; TASK-0492.)
     Loader {
         id: renewView
         visible: false
         width: 1; height: 1
-        // (Set, not bound: once made it stays, and making it inside its
-        // own binding was a binding loop.)
+        // (Set, not bound: making it inside its own binding was a binding
+        // loop.)
         active: false
         Component.onCompleted: if (backend.renewPage) active = true
-        Connections { target: backend; function onRenewPageChanged() { if (backend.renewPage) renewView.active = true } }
+        Connections {
+            target: backend
+            function onRenewPageChanged() { if (backend.renewPage) { renewDone.stop(); renewView.active = true } else if (renewView.active) renewDone.restart() }
+        }
+        Timer { id: renewDone; interval: 5000; onTriggered: if (!backend.renewPage) renewView.active = false }
         sourceComponent: WebEngineView {
             // The shared profile exists once everything is complete (WebApp).
             property bool ready: false
-            Component.onCompleted: { profile = webAppsProfile.instance(); ready = true }
+            Component.onCompleted: { profile = webAppsProfile.shared(); ready = true }
             url: ready && backend.renewPage ? backend.renewPage : "about:blank"
             // As SignIn.qml: only the page itself answers the renewal; a
             // frame going to the return address is refused (sign_in_nav.mjs).
@@ -3979,9 +4010,13 @@ Window {
         onTriggered: backend.renewSignIn()
     }
     // Sign-in (its web view is only made when nobody is signed in;
-    // TASK-0505).
+    // TASK-0505). (Not before the backend's start has read the stored
+    // credentials: until then nobody seems signed in, and the view, with
+    // its web page and renderer, was made at every start; TASK-0492.)
     LazyView {
-        shown: !backend.hasCredentials
+        property bool started: false
+        Component.onCompleted: Qt.callLater(() => started = true)
+        shown: started && !backend.hasCredentials
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }

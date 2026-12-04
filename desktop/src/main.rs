@@ -22,6 +22,7 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+mod mem_trim;
 mod notify_bus;
 mod open_timing;
 mod presence_watch;
@@ -448,6 +449,8 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
     }
+    // The allocator's limits, before any thread exists (TASK-0492).
+    mem_trim::tune();
     prepare_private_folders();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
