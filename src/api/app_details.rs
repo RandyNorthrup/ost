@@ -37,6 +37,48 @@ const DEFAULT_REVIEWS_FILTER: &str =
 /// Teams' "More like this": six cards; the first six apps by the same
 /// developer are left out of it.
 const MORE_LIKE_THIS: usize = 6;
+/// A value kept for the rest of the session, process-wide. Tests keep it
+/// per thread instead (each test runs on its own thread), so a test starts
+/// with nothing kept whatever other tests read before it.
+pub(crate) struct SessionCache<T>(Mutex<Option<T>>);
+
+impl<T: Clone + 'static> SessionCache<T> {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    /// The kept value, if any.
+    pub(crate) fn get(&'static self) -> Option<T> {
+        self.with(|kept| kept.clone())
+    }
+
+    /// Keep `value` (in place of what was kept).
+    pub(crate) fn set(&'static self, value: T) {
+        self.with(|kept| *kept = Some(value));
+    }
+
+    #[cfg(not(test))]
+    fn with<R>(&'static self, f: impl FnOnce(&mut Option<T>) -> R) -> R {
+        f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    #[cfg(test)]
+    fn with<R>(&'static self, f: impl FnOnce(&mut Option<T>) -> R) -> R {
+        thread_local! {
+            static KEPT: std::cell::RefCell<HashMap<usize, Box<dyn std::any::Any>>> =
+                std::cell::RefCell::new(HashMap::new());
+        }
+        let key = std::ptr::from_ref(&self.0) as usize;
+        KEPT.with(|k| {
+            let mut k = k.borrow_mut();
+            let slot = k.entry(key).or_insert_with(|| Box::new(None::<T>));
+            f(slot
+                .downcast_mut::<Option<T>>()
+                .expect("one type per cache"))
+        })
+    }
+}
+
 /// Installed states (Teams' worker list).
 const INSTALLED: [&str; 4] = [
     "Installed",
@@ -1504,9 +1546,9 @@ async fn suggestions_get(
 pub(crate) async fn all_ratings(
     client: &TeamsClient,
 ) -> Result<std::sync::Arc<HashMap<String, serde_json::Value>>> {
-    static CACHE: Mutex<Option<std::sync::Arc<HashMap<String, serde_json::Value>>>> =
-        Mutex::new(None);
-    if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    static CACHE: SessionCache<std::sync::Arc<HashMap<String, serde_json::Value>>> =
+        SessionCache::new();
+    if let Some(c) = CACHE.get() {
         return Ok(c);
     }
     let url = format!("{}/api/v2/apps/ratings", suggestions_base(client)?);
@@ -1520,7 +1562,7 @@ pub(crate) async fn all_ratings(
         .filter_map(|r| Some((r.get("id")?.as_str()?.to_lowercase(), r.clone())))
         .collect();
     let map = std::sync::Arc::new(map);
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(map.clone());
+    CACHE.set(map.clone());
     Ok(map)
 }
 
@@ -1750,8 +1792,8 @@ fn bot_of(def: &serde_json::Value) -> Vec<String> {
 /// The middle tier's catalog of apps (Teams' definitionsv2), kept for the
 /// session.
 pub async fn catalog(client: &TeamsClient) -> Result<std::sync::Arc<Vec<serde_json::Value>>> {
-    static CACHE: Mutex<Option<std::sync::Arc<Vec<serde_json::Value>>>> = Mutex::new(None);
-    if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    static CACHE: SessionCache<std::sync::Arc<Vec<serde_json::Value>>> = SessionCache::new();
+    if let Some(c) = CACHE.get() {
         return Ok(c);
     }
     let base = client
@@ -1785,7 +1827,7 @@ pub async fn catalog(client: &TeamsClient) -> Result<std::sync::Arc<Vec<serde_js
         }
     }
     let all = std::sync::Arc::new(all);
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(all.clone());
+    CACHE.set(all.clone());
     Ok(all)
 }
 
@@ -2428,3 +2470,7 @@ mod device_permission_tests {
         assert_eq!(all[2].subtitle, "");
     }
 }
+
+#[cfg(test)]
+#[path = "app_details_net_tests.rs"]
+mod net_tests;

@@ -551,3 +551,7 @@ mod tests {
         assert!(team_apps_from(&agg, "19:other@thread.tacv2").is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "manage_apps_net_tests.rs"]
+mod net_tests;

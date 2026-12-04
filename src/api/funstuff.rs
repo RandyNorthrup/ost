@@ -158,3 +158,7 @@ mod tests {
         assert!(items(&serde_json::json!({})).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "funstuff_net_tests.rs"]
+mod net_tests;

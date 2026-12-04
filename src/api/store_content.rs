@@ -291,6 +291,9 @@ async fn content(client: &TeamsClient) -> Result<serde_json::Value> {
     static CACHE: Mutex<Option<(serde_json::Value, std::time::Instant)>> = Mutex::new(None);
     if let Some((v, at)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         && at.elapsed() < std::time::Duration::from_secs(480 * 60)
+        // (tests each serve their own store data: process-wide caches
+        // would hand one test's to another)
+        && cfg!(not(test))
     {
         return Ok(v.clone());
     }
@@ -1365,6 +1368,9 @@ async fn popular(client: &TeamsClient) -> Result<std::sync::Arc<Vec<Ranked>>> {
         Mutex::new(None);
     if let Some((v, at)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         && at.elapsed() < std::time::Duration::from_secs(30 * 60)
+        // (tests each serve their own store data: process-wide caches
+        // would hand one test's to another)
+        && cfg!(not(test))
     {
         return Ok(v.clone());
     }
@@ -2659,3 +2665,7 @@ mod tests {
         assert!(!bot_supports(&workday, "groupchat"));
     }
 }
+
+#[cfg(test)]
+#[path = "store_content_net_tests.rs"]
+mod net_tests;

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::*;
-use crate::test_support::{MINTED, MockServer, WsPeer};
+use crate::test_support::{MockServer, WsPeer};
 
 /// Every message the client sent, in order.
 type Seen = Arc<Mutex<Vec<Value>>>;
@@ -196,7 +196,8 @@ async fn streams_rewrites_over_one_session() {
     let activate = &seen[3];
     assert_eq!(activate["annotationType"], ANNOTATION);
     let token = &seen[4];
-    assert_eq!(token["authToken"], MINTED);
+    // (the minted AugLoop token: kept process-wide, so any test's)
+    assert!(token["authToken"].as_str().is_some_and(|t| !t.is_empty()));
     assert_eq!(
         token["H_"]["T_"],
         "AugLoop_Session_Protocol_TokenProvisionMessage"

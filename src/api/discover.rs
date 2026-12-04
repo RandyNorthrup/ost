@@ -479,3 +479,7 @@ mod tests {
         assert_eq!(e[1].kind, "CHANNEL");
     }
 }
+
+#[cfg(test)]
+#[path = "discover_net_tests.rs"]
+mod net_tests;

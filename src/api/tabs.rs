@@ -1815,3 +1815,7 @@ mod tests {
         assert!(check_channel("19:a/b@thread").is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "tabs_net_tests.rs"]
+mod net_tests;

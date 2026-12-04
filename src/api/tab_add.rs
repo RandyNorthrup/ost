@@ -2535,3 +2535,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "tab_add_net_tests.rs"]
+mod net_tests;
