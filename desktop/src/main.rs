@@ -590,6 +590,9 @@ fn main() {
         tracing::warn!("ignored {what} (test-harness builds only)");
     }
     teams_cli::policy::log_in_force();
+    // The TLS library and the key exchange it offers (post-quantum hybrid
+    // first or not), for diagnostics and audits (TASK-0520).
+    tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());
     backend::apply_policy_at_start();
 
     // Qt's and QML's messages lose credentials as OST's logs do.

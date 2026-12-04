@@ -139,6 +139,14 @@ enum Commands {
 
     /// Launch the terminal user interface
     Tui,
+
+    /// Show the TLS key exchange OST offers, and the TLS version, group
+    /// and cipher each Microsoft service it uses negotiates (one direct
+    /// handshake each, no sign-in; docs/security/cryptography.md)
+    TlsCheck {
+        /// Hosts to check instead of the Microsoft services OST uses
+        hosts: Vec<String>,
+    },
 }
 
 #[tokio::main]
@@ -265,6 +273,40 @@ async fn main() -> Result<()> {
                 api::get_presence().await?;
             }
         },
+        Commands::TlsCheck { hosts } => {
+            println!("{}", teams_cli::tls::summary());
+            let hosts: Vec<String> = if hosts.is_empty() {
+                teams_cli::tls::MICROSOFT_HOSTS
+                    .iter()
+                    .map(|h| h.to_string())
+                    .collect()
+            } else {
+                hosts
+            };
+            let results = tokio::task::spawn_blocking(move || {
+                hosts
+                    .into_iter()
+                    .map(|h| {
+                        let r = teams_cli::tls::probe(&h);
+                        (h, r)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await?;
+            for (host, r) in results {
+                match r {
+                    Ok(hs) => println!(
+                        "{host:<44} {hs}{}",
+                        if hs.post_quantum() {
+                            "  (post-quantum)"
+                        } else {
+                            ""
+                        }
+                    ),
+                    Err(e) => println!("{host:<44} failed: {e:#}"),
+                }
+            }
+        }
         // TUI is handled above with early return.
         Commands::Tui => unreachable!(),
     }
