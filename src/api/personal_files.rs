@@ -1600,3 +1600,7 @@ mod tests {
         assert!(f.is_folder && f.child_count == 3 && f.modified_by.is_empty() && f.kind.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "personal_files_net_tests.rs"]
+mod net_tests;

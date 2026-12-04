@@ -377,3 +377,7 @@ mod tests {
         assert_eq!(b["pinnedItem"]["isDefaultDocumentLibrary"], true);
     }
 }
+
+#[cfg(test)]
+#[path = "quick_access_net_tests.rs"]
+mod net_tests;

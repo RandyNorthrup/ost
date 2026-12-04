@@ -908,3 +908,7 @@ mod tests {
         assert_eq!(seg("a/b#c?.txt"), "a%2Fb%23c%3F.txt");
     }
 }
+
+#[cfg(test)]
+#[path = "files_net_tests.rs"]
+mod net_tests;
