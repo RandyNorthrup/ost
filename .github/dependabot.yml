@@ -23,6 +23,12 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # foreign-types must stay on the version openssl 0.10 implements its
+    # traits for (0.3): src/tls.rs calls openssl's `ForeignTypeRef::as_ptr`,
+    # and a newer foreign-types is a different trait.
+    ignore:
+      - dependency-name: foreign-types
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]

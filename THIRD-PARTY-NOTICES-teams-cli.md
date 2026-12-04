@@ -262,7 +262,7 @@ the packages build it):
 | safe_arch | 1.2.0 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/safe_arch |
 | same-file | 1.0.6 | Unlicense OR MIT | https://github.com/BurntSushi/same-file |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | https://github.com/bluss/scopeguard |
-| sctp-proto | 0.10.8 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
+| sctp-proto | 0.11.0 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
 | secret-service | 6.0.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/secret-service-rs.git |
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
@@ -6995,7 +6995,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- sctp-proto 0.10.8 (by Rain Liu, Martin Algesten)
+- sctp-proto 0.11.0 (by Rain Liu, Martin Algesten)
 
 ````text
 MIT License

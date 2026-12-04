@@ -342,7 +342,7 @@ Every crate compiled into ost-desktop:
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
 | prost | 0.14.6 | Apache-2.0 | https://github.com/tokio-rs/prost |
 | prost-derive | 0.14.6 | Apache-2.0 | https://github.com/tokio-rs/prost |
-| qrcode | 0.14.1 | MIT OR Apache-2.0 | https://github.com/kennytm/qrcode-rust |
+| qrcode | 0.15.0 | MIT OR Apache-2.0 | https://github.com/kennytm/qrcode-rust |
 | quote | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
 | rand | 0.10.3 | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
 | rand | 0.9.5 | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
@@ -375,7 +375,7 @@ Every crate compiled into ost-desktop:
 | safe_arch | 1.2.0 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/safe_arch |
 | same-file | 1.0.6 | Unlicense OR MIT | https://github.com/BurntSushi/same-file |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | https://github.com/bluss/scopeguard |
-| sctp-proto | 0.10.8 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
+| sctp-proto | 0.11.0 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
 | seccompiler | 0.5.0 | Apache-2.0 OR BSD-3-Clause | https://github.com/rust-vmm/seccompiler |
 | secret-service | 6.0.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/secret-service-rs.git |
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
@@ -7172,7 +7172,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- qrcode 0.14.1 (by kennytm)
+- qrcode 0.15.0 (by kennytm)
 
 ````text
 Copyright (c) 2016 kennytm
@@ -7666,7 +7666,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- sctp-proto 0.10.8 (by Rain Liu, Martin Algesten)
+- sctp-proto 0.11.0 (by Rain Liu, Martin Algesten)
 
 ````text
 MIT License
