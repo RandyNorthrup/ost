@@ -16840,8 +16840,22 @@ impl qobject::Backend {
                     });
                 }
                 Err(e) => {
-                    drop(slot);
                     let msg = short_error(&e);
+                    // A waiting call answered (call waiting): back to the
+                    // held one.
+                    if call_waiting::restore(&qt, &mut slot) {
+                        drop(slot);
+                        tracing::info!("group call ended, back to the held call: {msg}");
+                        let _ = qt.queue(move |mut this| {
+                            this.as_mut().set_status_text(QString::from(
+                                tr("Couldn't start the call: %1")
+                                    .replace("%1", &msg)
+                                    .as_str(),
+                            ));
+                        });
+                        return;
+                    }
+                    drop(slot);
                     tracing::info!("group call ended: {msg}");
                     let failed_kind = call_kind;
                     let cancelled = format!("{e:#}").contains("Call cancelled");
