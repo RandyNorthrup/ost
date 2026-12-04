@@ -544,12 +544,15 @@ pub fn derive_srtcp_session_keys(material: &SrtpKeyingMaterial) -> Result<SrtpSe
 /// fills the first 96 bits of the KDF's 112-bit salt, the rest zero (as
 /// libsrtp does).
 fn derive_aead_keys(m: &AeadKeyingMaterial, label_key: u8, label_salt: u8) -> AeadSessionKeys {
-    let mut salt = [0u8; MASTER_SALT_LEN];
-    salt[..AEAD_MASTER_SALT_LEN].copy_from_slice(&m.master_salt);
+    // The master salt as the top 96 bits of the 128-bit counter block.
+    let salt = m
+        .master_salt
+        .iter()
+        .fold(0u128, |v, b| (v << 8) | u128::from(*b))
+        << 32;
     let derive = |label: u8, out: &mut [u8]| {
-        let mut iv = [0u8; 16];
-        iv[..MASTER_SALT_LEN].copy_from_slice(&salt);
-        iv[7] ^= label;
+        // (salt XOR label at byte 7) || a 16-bit block counter from 0.
+        let iv = (salt ^ (u128::from(label) << 64)).to_be_bytes();
         out.fill(0);
         Aes256Ctr::new((&m.master_key).into(), &iv.into()).apply_keystream(out);
     };
