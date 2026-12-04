@@ -132,10 +132,10 @@ fn group_chat_ids_are_the_thread_v2_chats() {
 #[test]
 fn stream_json_names_the_player_and_its_address() {
     let v: serde_json::Value =
-        serde_json::from_str(&stream_json(true, "http://127.0.0.1:1/x.m3u8", "hls")).unwrap();
+        serde_json::from_str(&stream_json(true, "https://127.0.0.1:1/x.m3u8", "hls")).unwrap();
     assert_eq!(
         v,
-        json!({"lobby": true, "url": "http://127.0.0.1:1/x.m3u8", "player": "hls"})
+        json!({"lobby": true, "url": "https://127.0.0.1:1/x.m3u8", "player": "hls"})
     );
 }
 
@@ -601,7 +601,7 @@ fn giphy_stand_ins_come_back_when_allowed() {
         json!({"kind": "gif", "src": blocked, "url": "https://media.giphy.com/a.gif?x=1&y=2"}),
         json!({"kind": "gif", "src": "https://media.giphy.com/b.gif", "url": "https://media.giphy.com/b.gif"}),
         json!({"kind": "emoji", "src": "x"}),
-        json!({"kind": "gif", "src": format!("{}1", api::messages::BLOCKED_GIF_SRC), "url": "http://insecure"}),
+        json!({"kind": "gif", "src": format!("{}1", api::messages::BLOCKED_GIF_SRC), "url": "ftp:insecure"}),
     ];
     let (html, media) = without_giphy(&html, &media);
     assert_eq!(
