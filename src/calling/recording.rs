@@ -851,3 +851,7 @@ mod tests {
         assert_eq!(extract_conversation_id(url2), Some("abc123".to_string()));
     }
 }
+
+#[cfg(test)]
+#[path = "recording_tests.rs"]
+mod flow_tests;
