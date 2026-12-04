@@ -3,24 +3,24 @@
 
 use super::*;
 
-fn bytes(v: &[u8]) -> OwnedValue {
-    OwnedValue::try_from(Value::from(v.to_vec())).unwrap()
+fn bytes(v: &[u8]) -> OwnedVariant {
+    OwnedVariant::try_from(Variant::from(v.to_vec())).unwrap()
 }
 
 /// BlueZ's ManufacturerData (company → bytes, each wrapped in a variant)
 /// is read; anything else is no data.
 #[test]
 fn manufacturer_data_is_read_from_bluez() {
-    let mut data: HashMap<u16, OwnedValue> = HashMap::new();
+    let mut data: HashMap<u16, OwnedVariant> = HashMap::new();
     data.insert(
         0x0006,
-        OwnedValue::try_from(Value::Value(Box::new(Value::from(vec![1u8, 2, 3])))).unwrap(),
+        OwnedVariant::try_from(Variant::Variant(Box::new(Variant::from(vec![1u8, 2, 3])))).unwrap(),
     );
     data.insert(0x004c, bytes(&[9]));
     let mut props = HashMap::new();
     props.insert(
         "ManufacturerData".to_string(),
-        OwnedValue::try_from(Value::from(data)).unwrap(),
+        OwnedVariant::try_from(Variant::from(data)).unwrap(),
     );
     let mut got = manufacturer_data(&props);
     got.sort();
@@ -30,7 +30,7 @@ fn manufacturer_data_is_read_from_bluez() {
     let mut wrong = HashMap::new();
     wrong.insert(
         "ManufacturerData".to_string(),
-        OwnedValue::try_from(Value::from("text")).unwrap(),
+        OwnedVariant::try_from(Variant::from("text")).unwrap(),
     );
     assert!(manufacturer_data(&wrong).is_empty());
 }

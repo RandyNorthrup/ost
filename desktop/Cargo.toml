@@ -59,4 +59,4 @@ pkg-config = "0.3"
 tokio = { version = "1", features = ["test-util"] }
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):
 # the call objects tested without a bus daemon.
-zbus = { version = "5.19", features = ["p2p"] }
+zbus = { version = "6.2", features = ["tokio", "p2p"] }

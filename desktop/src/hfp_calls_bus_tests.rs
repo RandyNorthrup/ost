@@ -3,7 +3,7 @@
 //! gateway sees and may do.
 
 use super::*;
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 /// A client connected to OST's modem objects (and `call`, if given, at
 /// `CALL`), peer to peer.
@@ -11,32 +11,26 @@ async fn connect(call: Option<Call>) -> (zbus::Connection, zbus::Connection) {
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
     let guid = zbus::Guid::generate();
     let server = async {
-        let mut builder = zbus::connection::Builder::async_io_unix_stream(b)
+        let mut builder = zbus::connection::Builder::unix_stream(b)
             .server(guid)
-            .unwrap()
             .p2p()
             .serve_at(mm::ROOT, Manager)
-            .unwrap()
             .serve_at(
                 mm::ROOT,
                 Modems {
                     asked: Arc::new(AtomicBool::new(false)),
                 },
             )
-            .unwrap()
             .serve_at(mm::MODEM, Modem)
-            .unwrap()
             .serve_at(mm::MODEM, Modem3gpp)
-            .unwrap()
-            .serve_at(mm::MODEM, Voice { calls: Vec::new() })
-            .unwrap();
+            .serve_at(mm::MODEM, Voice { calls: Vec::new() });
         if let Some(c) = call {
-            builder = builder.serve_at(CALL, c).unwrap();
+            builder = builder.serve_at(CALL, c);
         }
         builder.build().await.unwrap()
     };
     let client = async {
-        zbus::connection::Builder::async_io_unix_stream(a)
+        zbus::connection::Builder::unix_stream(a)
             .p2p()
             .build()
             .await
@@ -48,7 +42,7 @@ async fn connect(call: Option<Call>) -> (zbus::Connection, zbus::Connection) {
 
 const CALL: &str = "/org/freedesktop/ModemManager1/Call/1";
 
-async fn get(conn: &zbus::Connection, path: &str, iface: &str, prop: &str) -> OwnedValue {
+async fn get(conn: &zbus::Connection, path: &str, iface: &str, prop: &str) -> OwnedVariant {
     conn.call_method(
         None::<&str>,
         path,
@@ -59,7 +53,7 @@ async fn get(conn: &zbus::Connection, path: &str, iface: &str, prop: &str) -> Ow
     .await
     .unwrap()
     .body()
-    .deserialize::<OwnedValue>()
+    .deserialize::<OwnedVariant>()
     .unwrap()
 }
 
@@ -112,7 +106,7 @@ async fn others_see_a_modem_manager_without_modems() {
         )
         .await
         .unwrap();
-    let objects: HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>> =
+    let objects: HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>> =
         objects.body().deserialize().unwrap();
     assert!(objects.is_empty(), "{objects:?}");
 
@@ -141,8 +135,8 @@ async fn others_see_a_modem_manager_without_modems() {
         .unwrap();
     assert!(numbers.is_empty());
     let quality = get(&client, mm::MODEM, modem, "SignalQuality").await;
-    let quality: zbus::zvariant::Structure = quality.try_into().unwrap();
-    assert_eq!(quality.fields(), &[Value::U32(100), Value::Bool(true)]);
+    let quality: zbus::Structure = quality.try_into().unwrap();
+    assert_eq!(quality.fields(), &[Variant::U32(100), Variant::Bool(true)]);
 
     let gpp = "org.freedesktop.ModemManager1.Modem.Modem3gpp";
     let reg: u32 = get(&client, mm::MODEM, gpp, "RegistrationState")
@@ -158,7 +152,7 @@ async fn others_see_a_modem_manager_without_modems() {
 
     // The headset can't place calls through OST.
     let voice = "org.freedesktop.ModemManager1.Modem.Voice";
-    let props: HashMap<String, OwnedValue> = HashMap::new();
+    let props: HashMap<String, OwnedVariant> = HashMap::new();
     let r = client
         .call_method(
             None::<&str>,
