@@ -10209,6 +10209,7 @@ QtObject {
         property int step: 0
         property int at: 0
         property int tail: 0
+        property var uploadedItem: null
         function arg(k) { const a = Qt.application.arguments.find(x => x.startsWith("--" + k + "=")); return a ? a.slice(k.length + 3) : "" }
         property var conn: Connections {
             target: backend
@@ -10224,7 +10225,12 @@ QtObject {
             const find = n => (oneDrive.driveData.items || []).find(i => i.name === n)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile((arg("shots") || "/tmp") + "/openapp-" + tag + ".png"))
             if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            // The upload must not meet a namesake (the upload would be
+            // renamed, and the clean-up would delete someone else's file).
+            else if (step === 2 && upload && !(oneDrive.driveData.items || []).length) return
+            else if (step === 2 && upload && find(uploaded)) { console.warn("OPENAPP refused: My files already has", uploaded); Qt.quit(); return }
             else if (step === 2 && upload) { console.warn("OPENAPP upload", uploaded); backend.driveUpload(oneDrive.here.drive_id, oneDrive.here.item_id, upload) }
+            else if (step === 4 && upload) { uploadedItem = find(uploaded) || null; console.warn("OPENAPP uploaded", !!uploadedItem) }
             else if (step >= 5 && at < names.length && (step - 5) % 3 === 0) {
                 const it = find(names[at])
                 console.warn("OPENAPP open", names[at], !!it)
@@ -10232,8 +10238,8 @@ QtObject {
             }
             else if (step >= 5 && at < names.length && (step - 5) % 3 === 1) { console.warn("OPENAPP notice", names[at], JSON.stringify(fa.stateForTest().toast)); cap(String(at)) }
             else if (step >= 5 && at < names.length && (step - 5) % 3 === 2) at++
-            else if (step >= 5 && tail === 0 && upload) { console.warn("OPENAPP delete", uploaded, oneDrive.deleteForTest(uploaded)); tail++ }
-            else if (step >= 5 && tail < 3 && upload) tail++
+            else if (step >= 5 && tail === 0 && uploadedItem) { console.warn("OPENAPP delete", uploaded); oneDrive.remove(uploadedItem.drive_id, uploadedItem.id); tail++ }
+            else if (step >= 5 && tail > 0 && tail < 3) tail++
             else if (step >= 5) { console.warn("OPENAPP done", upload ? "uploaded file gone " + !find(uploaded) : ""); Qt.quit() }
             step++
         }
