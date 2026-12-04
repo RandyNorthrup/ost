@@ -23,7 +23,8 @@ release workflow, itself or the package scripts change:
 - `ost-<version>-linux-x86_64.tar.gz`,
 
 exactly as [release.yml](../../.github/workflows/release.yml)'s `ubuntu`
-job builds them (the same scripts, container and steps), on two different
+job builds them (the same scripts, container and steps; installing the
+.debs between them brings the Qt plugins the AppImage bundles), on two different
 runners, from two checkouts in folders of different names and depths, the
 second with every file's time changed. Nothing is cached between the two.
 [`compare-builds.sh`](../../desktop/packaging/compare-builds.sh) then
@@ -67,6 +68,7 @@ docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT
   apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
     patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev &&
   CARGO_TARGET_DIR=$PWD/target sh desktop/packaging/build-deb.sh "$V" out &&
+  apt-get install -y -q ./out/ost-desktop_*.deb ./out/teams-cli_*.deb &&
   sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage" &&
   mv appimage/OST-"$V"-x86_64.AppImage out/ &&
   sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out'
