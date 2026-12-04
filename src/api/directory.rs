@@ -969,3 +969,7 @@ pub async fn short_profiles(
         })
         .collect())
 }
+
+#[cfg(test)]
+#[path = "directory_net_tests.rs"]
+mod net_tests;

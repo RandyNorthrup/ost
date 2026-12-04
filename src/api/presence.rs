@@ -1290,3 +1290,7 @@ mod presence_tests {
         assert_eq!(p[1].activity, "InACall");
     }
 }
+
+#[cfg(test)]
+#[path = "presence_net_tests.rs"]
+mod net_tests;
