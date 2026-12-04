@@ -972,3 +972,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "find_net_tests.rs"]
+mod net_tests;

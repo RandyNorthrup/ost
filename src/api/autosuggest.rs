@@ -2228,3 +2228,7 @@ mod tests {
         assert_eq!(a["means"]["UTMean"], 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "autosuggest_net_tests.rs"]
+mod net_tests;
