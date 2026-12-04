@@ -3251,8 +3251,20 @@ impl WebRtcAudioSession {
             .iter()
             .any(|c| c.candidate_type == ice::CandidateType::Relay)
         {
+            // The best a path can rank: once one that good answered, no
+            // other can beat it, and the wait ends there (TASK-0497: the
+            // media processor's host path usually answers first).
+            let best = offer
+                .candidates
+                .iter()
+                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
+                .map(|c| u64::from(c.priority))
+                .max()
+                .unwrap_or(0);
             let until = tokio::time::Instant::now() + Duration::from_millis(600);
-            while let Ok(Some(other)) = tokio::time::timeout_at(until, peer_rx.recv()).await {
+            while rank(&peer) < best
+                && let Ok(Some(other)) = tokio::time::timeout_at(until, peer_rx.recv()).await
+            {
                 if rank(&other) > rank(&peer) {
                     peer = other;
                 }

@@ -124,11 +124,8 @@ impl LiveRoster {
             caller_oid: me.object_id,
             tenant_id: config.tenant_id().unwrap_or_default(),
         };
-        // (Tests: the test server's client, which the shared clients are.)
-        #[cfg(test)]
+        // The shared token-safe client (in tests, the test server's).
         let http = crate::auth::token_hosts::http_client();
-        #[cfg(not(test))]
-        let http = reqwest::Client::new();
         let body =
             signaling::subscribe_conversation(&http, conversation_url, &params.params()).await?;
         let lobby_thread = serde_json::from_str::<serde_json::Value>(&body)

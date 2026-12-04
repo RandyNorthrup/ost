@@ -110,7 +110,7 @@ pub async fn run_call_test(
     let region_gtms = config
         .get_region_gtms()
         .context("No region_gtms in config. Run `teams-cli login` first.")?;
-    let http = reqwest::Client::new();
+    let http = crate::auth::token_hosts::http_client();
 
     // The caller's MRI: the signed-in identity, else the Skype token's.
     let caller_mri = config

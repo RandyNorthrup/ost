@@ -654,6 +654,26 @@ async fn the_test_call_is_a_group_call_with_the_echo_bot_invited_after() {
         .unwrap_err();
     assert!(err.to_string().contains("Echo bot invite failed (403"));
     assert_eq!(server.requests().last().unwrap().url, format!("{CONV}/add"));
+
+    // Prepared, it sends nothing until it runs (the call goes on without
+    // waiting for it, TASK-0497); then it sends the same request.
+    let sent = server.requests().len();
+    server.json("POST", &format!("{CONV}/add"), 202, json!({}));
+    let invite = invite_echo_bot_request(&http(), &created.conversation_controller, &p).unwrap();
+    assert_eq!(server.requests().len(), sent);
+    tokio::spawn(invite).await.unwrap().unwrap();
+    assert_eq!(server.requests().len(), sent + 1);
+    assert_eq!(server.requests().last().unwrap().url, add);
+
+    // A controller that isn't a Teams service link gets no token.
+    let err = invite_echo_bot(&http(), "https://example.com/conv/c1", &p)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("not a Teams service link"),
+        "{err}"
+    );
+    assert_eq!(server.requests().len(), sent + 1);
 }
 
 #[tokio::test]
