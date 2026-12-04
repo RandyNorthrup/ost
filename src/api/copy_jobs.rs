@@ -432,3 +432,7 @@ mod tests {
         assert_eq!(folder_url("https://x/a%2"), "https://x/a%2");
     }
 }
+
+#[cfg(test)]
+#[path = "copy_jobs_net_tests.rs"]
+mod net_tests;
