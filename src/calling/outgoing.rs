@@ -6268,3 +6268,7 @@ mod tests {
         assert!(leave_link(r#"{"links":{}}"#).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "outgoing_net_tests.rs"]
+mod net_tests;
