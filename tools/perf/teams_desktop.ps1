@@ -122,9 +122,10 @@ Set-Content -Path '$t0file' -Value `$t0
     foreach ($p in (Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $tree2 -contains [int]$_.IDProcess })) { $ws += [double]$p.WorkingSetPrivate }
     # (and the private bytes, which Windows doesn't trim from an idle app's
     # working set under memory pressure)
-    $priv = 0
-    foreach ($p in $procs) { $priv += [double]$p.PrivateMemorySize64 }
-    'procs={0} private_ws_mb={1:N1} cpu_pct={2:N2} seconds={3:N1} private_mb={4:N1}' -f $procs.Count, ($ws / 1MB), (100 * ($cpu1 - $cpu0) / $el), ($el / 1000), ($priv / 1MB)
+    $priv = 0; $wsAll = 0
+    foreach ($p in $procs) { $priv += [double]$p.PrivateMemorySize64; $wsAll += [double]$p.WorkingSet64 }
+    # (ws_mb: the whole working set, shared pages included, as OST's RSS)
+    'procs={0} private_ws_mb={1:N1} cpu_pct={2:N2} seconds={3:N1} private_mb={4:N1} ws_mb={5:N1}' -f $procs.Count, ($ws / 1MB), (100 * ($cpu1 - $cpu0) / $el), ($el / 1000), ($priv / 1MB), ($wsAll / 1MB)
   }
   'size' {
     $pk = Get-AppxPackage MSTeams

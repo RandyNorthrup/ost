@@ -3264,7 +3264,7 @@ Rectangle {
                                 req.reject()
                                 if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) backend.openExternal(u)
                             }
-                            Component.onCompleted: profile = webAppsProfile.instance()
+                            Component.onCompleted: profile = webAppsProfile.shared()
                         }
                     }
                 }

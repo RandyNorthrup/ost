@@ -861,6 +861,10 @@ pub mod qobject {
         /// A chat's row was clicked (the open's timing starts there).
         #[qinvokable]
         fn perf_click(self: &Backend);
+        /// Hand the memory freed since the last trim back to the system, in
+        /// the background (the app is idle or its window hidden; TASK-0492).
+        #[qinvokable]
+        fn trim_memory(self: &Backend, why: &QString);
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -15682,6 +15686,10 @@ impl qobject::Backend {
 
     pub fn perf_click(&self) {
         crate::open_timing::click();
+    }
+
+    pub fn trim_memory(&self, why: &QString) {
+        crate::mem_trim::trim(&why.to_string());
     }
 
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {

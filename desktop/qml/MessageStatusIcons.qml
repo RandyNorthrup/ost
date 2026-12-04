@@ -21,11 +21,16 @@ Row {
         visible: !!root.message && root.message.saved === true
         name: "bookmark-16-filled"; size: 16; color: theme.savedFg
         HoverHandler { id: savedHover }
-        ToolTip {
-            visible: savedHover.hovered; delay: 500
+        // (Made on hover: a tooltip is a popup with a shadowed surface.)
+        Loader {
+            anchors.fill: parent
+            active: savedHover.hovered
+            sourceComponent: ToolTip {
+            visible: true; delay: 500
             y: -height - 4; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
             contentItem: Text { text: qsTr("Saved by you. Others won't see that it was saved."); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            }
         }
         Accessible.name: qsTr("Saved by you. Others won't see that it was saved.")
     }
@@ -33,11 +38,15 @@ Row {
         visible: root.due > 0
         name: "clock-alarm-16-filled"; size: 16; color: theme.savedFg
         HoverHandler { id: dueHover }
-        ToolTip {
-            visible: dueHover.hovered; delay: 500
+        Loader {
+            anchors.fill: parent
+            active: dueHover.hovered
+            sourceComponent: ToolTip {
+            visible: true; delay: 500
             y: -height - 4; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
             contentItem: Text { textFormat: Text.PlainText; text: root.due > 0 ? root.dueTip(root.due) : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            }
         }
         Accessible.name: root.due > 0 ? root.dueTip(root.due) : ""
     }

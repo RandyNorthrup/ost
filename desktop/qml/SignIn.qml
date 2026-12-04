@@ -26,7 +26,7 @@ Rectangle {
         // OST's shared web profile, once it exists (see WebApp).
         property bool ready: false
         Component.onCompleted: Qt.callLater(() => {
-            if (root.webProfile) profile = root.webProfile.instance()
+            if (root.webProfile) profile = root.webProfile.shared()
             // Teams desktop's sign-in takes a work or a personal address.
             // Microsoft's work page refuses a personal one ("You can't sign
             // in here with a personal account"): its refusal (the

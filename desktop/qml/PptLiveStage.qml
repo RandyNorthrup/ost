@@ -164,7 +164,7 @@ Item {
                      "https://teams.microsoft.com/")
     }
     Component.onCompleted: {
-        web.profile = webAppsProfile.instance()
+        web.profile = webAppsProfile.shared()
         // Cameo's camera in PowerPoint's frame (the host-provided stream).
         const cs = WebEngine.script()
         cs.name = "ost-cameo-stream"

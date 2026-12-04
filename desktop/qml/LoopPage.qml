@@ -242,7 +242,7 @@ Item {
     // meanwhile); the view itself stays shown so it keeps rendering.
     Rectangle { anchors.fill: parent; color: theme.surface; visible: root.state_ !== "ready" }
     Component.onCompleted: {
-        web.profile = webAppsProfile.instance()
+        web.profile = webAppsProfile.shared()
         const x = new XMLHttpRequest()
         x.onreadystatechange = () => {
             if (x.readyState !== XMLHttpRequest.DONE) return

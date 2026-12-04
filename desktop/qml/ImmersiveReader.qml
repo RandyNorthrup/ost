@@ -78,7 +78,7 @@ Popup {
         sourceComponent: Component {
             WebEngineView {
                 id: web
-                Component.onCompleted: profile = webAppsProfile.instance()
+                Component.onCompleted: profile = webAppsProfile.shared()
                 onLoadingChanged: r => {
                     if (r.status !== WebEngineView.LoadSucceededStatus || !root.pendingToken) return
                     const t = root.pendingToken

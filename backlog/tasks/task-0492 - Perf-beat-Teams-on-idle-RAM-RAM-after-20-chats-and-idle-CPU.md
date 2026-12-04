@@ -3,9 +3,9 @@ id: TASK-0492
 title: 'Perf: beat Teams on idle RAM, RAM after 20 chats and idle CPU'
 status: In Progress
 assignee:
-  - '@perf-agent'
+  - '@rowmem-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-03T22:49:00Z'
+updated_date: '2026-12-04T00:53:00Z'
 labels:
   - perf
 dependencies: []
@@ -53,6 +53,9 @@ Suspected cause: the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB anonym
 - AC #2 met against the baseline's Teams number (same Teams version). It wasn't re-measured today: open20 found 18 of 20 chats with messages.
 
 Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3). RAM after 20 chats 1206 to 1081 MB, below the baseline's 1139 MB for Teams desktop (AC #2). Idle RAM 889 to 667 MB PSS, above Teams desktop's trimmed private working set (median 232 MB). AC #1 stays open until the metric compares private memory on both sides.
+
+## TASK-0492 continued (rowmem agent, 2026-12-03 night)
+- Plan: break idle RSS down per process (tools/perf/mem_breakdown.py: RSS, PSS, shared, private, anonymous, swap; ost-desktop's largest mappings) and the heap (heaptrack); free what idle doesn't need (glibc free pages, arenas, the web profile made at start), then compare like with like against Teams (private working set and private bytes).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

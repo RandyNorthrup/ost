@@ -338,7 +338,7 @@ Window {
                         req.reject()
                         if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) backend.openExternal(u)
                     }
-                    Component.onCompleted: profile = webAppsProfile.instance()
+                    Component.onCompleted: profile = webAppsProfile.shared()
                 }
                 BusyIndicator { anchors.centerIn: parent; running: win.loading; visible: running }
                 // Teams' Manage (RecapOnePlayerManageButton) over the
