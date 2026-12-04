@@ -1,9 +1,11 @@
 ---
 id: TASK-0535
 title: 'Coverage: calling signalling, media and state machine tests'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T05:55:00Z'
+updated_date: '2026-12-04T06:00:00Z'
 labels:
   - testing
 dependencies:
@@ -22,3 +24,13 @@ Part of TASK-0529 (statement coverage at least 80% for the OpenSSF silver badge)
 - [ ] #1 The calling state machines, parsers and signalling requests are tested for their transitions, edge cases and error answers
 - [ ] #2 src/calling reaches at least 80% line coverage of the code that can run without devices; each device-only exclusion is listed with its reason
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Signalling (signaling.rs, call_test.rs pure parts) through the HTTPS test server: URLs, headers, bodies, callbacks, answers, error codes.
+2. Outgoing and incoming call state machines in separate test files (outgoing_net_tests.rs, incoming_net_tests.rs): calls built without media, every conversation request and state change.
+3. Media (second PR): webrtc_audio/webrtc_video SDP and RTP/RTCP state, TURN/STUN/ICE over local UDP sockets, media.rs, codec, sdp, small media files.
+4. Pure logic in device-bound files tested; whole device-only files proposed for exclusion with reasons.
+5. Measure with cargo-llvm-cov before/after per file.
+<!-- SECTION:PLAN:END -->
