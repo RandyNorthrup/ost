@@ -1,6 +1,6 @@
 //! Trouter's frame handling and whole sessions: negotiate, the socket.io
 //! session, the socket (a local WebSocket server through
-//! [`websocket::test_route`]), registration and the event loop, against
+//! [`MockServer::websocket_at`]), registration and the event loop, against
 //! the local HTTPS test server ([`crate::test_support`]).
 
 use super::*;
@@ -379,13 +379,13 @@ fn trouter(
 
 /// A local WebSocket server this thread's Trouter sockets go to: `serve`
 /// gets each socket with the path and query it was opened with.
-async fn ws_server<F, Fut>(serve: F)
+async fn ws_server<F, Fut>(server: &MockServer, serve: F)
 where
     F: Fn(String, WsServer) -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    websocket::test_route::set(Some(listener.local_addr().unwrap()));
+    server.websocket_at(listener.local_addr().unwrap());
     let serve = Arc::new(serve);
     tokio::spawn(async move {
         while let Ok((tcp, _)) = listener.accept().await {
@@ -481,7 +481,7 @@ async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let chat = json!({"resourceType": "NewMessage", "resource": {"content": m}}).to_string();
     let push = data(5, "/v4/f/abc/messaging", &chat);
     let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
-    ws_server(move |path, mut ws| {
+    ws_server(&server, move |path, mut ws| {
         let (tx, push) = (tx.clone(), push.clone());
         async move {
             let _ = tx.send(path);
@@ -521,7 +521,7 @@ async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let sid = &server.requests_to(&format!("{WORK_SOCKET}/socket.io/1/"))[0];
     assert_eq!(sid.header("x-skypetoken"), Some("test-skype"));
     assert_eq!(sid.query("epid").as_deref(), Some(epid.as_str()));
-    let opened = websocket::test_route::opened();
+    let opened = crate::test_support::websockets_opened();
     assert_eq!(opened.len(), 1);
     assert!(
         opened[0].starts_with(
@@ -657,7 +657,7 @@ async fn a_personal_account_runs_chat_and_calling_sockets_until_shutdown() {
         &json!({"evt": 107, "gp": b64(&invitation)}).to_string(),
     );
     let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
-    ws_server(move |path, mut ws| {
+    ws_server(&server, move |path, mut ws| {
         let (tx, call_push) = (tx.clone(), call_push.clone());
         async move {
             ws.send(Message::text("0::")).await.unwrap();
@@ -704,7 +704,7 @@ async fn a_personal_account_runs_chat_and_calling_sockets_until_shutdown() {
         .query("epid")
         .unwrap();
     assert_ne!(chat_epid, call_epid);
-    let mut opened = websocket::test_route::opened();
+    let mut opened = crate::test_support::websockets_opened();
     opened.sort();
     assert_eq!(opened.len(), 2);
     assert!(
@@ -867,7 +867,7 @@ async fn sessions_that_break_end_with_their_error() {
     let default_registrar = crate::api::better_together::REGISTRAR_URL;
     server.on("POST", default_registrar, |_| Reply::text(500, "no"));
     let round = Arc::new(AtomicUsize::new(0));
-    ws_server(move |_, mut ws| {
+    ws_server(&server, move |_, mut ws| {
         let n = round.fetch_add(1, Ordering::SeqCst);
         async move {
             match n {
@@ -920,6 +920,6 @@ async fn sessions_that_break_end_with_their_error() {
         "{err:#}"
     );
     assert_eq!(server.requests_to(default_registrar).len(), 4);
-    assert_eq!(websocket::test_route::opened().len(), 3);
+    assert_eq!(crate::test_support::websockets_opened().len(), 3);
     assert!(current_endpoint().is_none());
 }
