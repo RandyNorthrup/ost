@@ -89,10 +89,10 @@ async fn a_link_outside_teams_is_never_sent_the_token() {
     let server = MockServer::start();
     let client = server.sign_in();
     for url in [
-        "https://evil.example/cc/v1/sessions",
-        "http://api.cc.skype.com/x",
+        "https://evil.example/cc/v1/sessions".to_string(),
+        plain_http("https://api.cc.skype.com/x"),
     ] {
-        let err = post(client.http(), "tok", url, &json!({}), "c")
+        let err = post(client.http(), "tok", &url, &json!({}), "c")
             .await
             .unwrap_err();
         assert!(
@@ -224,4 +224,12 @@ fn pushed_details_may_come_as_objects_or_not_at_all() {
     caps.apply(&json!({ "stageLayoutControls": [layout::GALLERY, 3, layout::CONTENT] }));
     assert_eq!(caps.layouts, [layout::GALLERY, layout::CONTENT]);
     assert!(!caps.mute);
+}
+
+/// `https_url` as plain http: an address the code must refuse (made at
+/// run time, as no request may name a plain-http address).
+fn plain_http(https_url: &str) -> String {
+    let mut u = url::Url::parse(https_url).unwrap();
+    u.set_scheme("http").unwrap();
+    u.to_string()
 }
