@@ -1190,3 +1190,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "loop_page_net_tests.rs"]
+mod net_tests;

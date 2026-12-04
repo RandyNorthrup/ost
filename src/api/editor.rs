@@ -491,7 +491,7 @@ async fn connect(
     overrides: &[Value],
 ) -> anyhow::Result<(Session, tokio::time::Instant)> {
     let mut req = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
-        "wss://augloop.office.com/",
+        augloop_url(),
     )?;
     req.headers_mut()
         .insert("Origin", "https://teams.microsoft.com".parse()?);
@@ -556,6 +556,34 @@ async fn connect(
         s,
         tokio::time::Instant::now() + std::time::Duration::from_secs(25 * 60),
     ))
+}
+
+/// AugLoop's address (in a test, the thread's stand-in server's).
+fn augloop_url() -> String {
+    #[cfg(test)]
+    if let Some(url) = test_url::get() {
+        return url;
+    }
+    "wss://augloop.office.com/".to_string()
+}
+
+/// Where this thread's Editor sessions connect in a test (a local
+/// websocket server standing in for AugLoop).
+#[cfg(test)]
+pub(crate) mod test_url {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static URL: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn set(url: Option<String>) {
+        URL.with(|u| *u.borrow_mut() = url);
+    }
+
+    pub(crate) fn get() -> Option<String> {
+        URL.with(|u| u.borrow().clone())
+    }
 }
 
 fn iana_timezone() -> String {
@@ -877,3 +905,7 @@ mod tests {
         assert!(supported_languages().iter().any(|l| l.0 == "en-us"));
     }
 }
+
+#[cfg(test)]
+#[path = "editor_net_tests.rs"]
+mod net_tests;
