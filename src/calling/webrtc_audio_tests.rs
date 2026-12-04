@@ -470,6 +470,9 @@ struct Rx {
     speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
     held: Arc<AtomicBool>,
     pending: ice::PendingChecks,
+    /// The loop's ICE passwords (ours, the peer's), made up at run time.
+    local_pwd: String,
+    remote_pwd: String,
     twcc: (
         Arc<std::sync::Mutex<super::super::twcc::Recorder>>,
         Arc<std::sync::atomic::AtomicU32>,
@@ -491,6 +494,10 @@ async fn start_rx() -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
+    let (local_pwd, remote_pwd) = (
+        uuid::Uuid::new_v4().simple().to_string(),
+        uuid::Uuid::new_v4().simple().to_string(),
+    );
     let (ours, theirs) = (material(1), material(2));
     let srtp = Arc::new(Mutex::new(Some(
         srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
@@ -519,8 +526,8 @@ async fn start_rx() -> Rx {
     let slot: KeyframeSlot = Arc::new(std::sync::Mutex::new(Some(keyframe.clone())));
     let task = tokio::spawn(recv_loop(RecvCtx {
         socket,
-        local_pwd: "local-pwd".into(),
-        remote_pwd: "remote-pwd".into(),
+        local_pwd: local_pwd.clone(),
+        remote_pwd: remote_pwd.clone(),
         pending: pending.clone(),
         remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap()))),
         remote_ufrag: "them".into(),
@@ -552,6 +559,8 @@ async fn start_rx() -> Rx {
         speaker,
         held,
         pending,
+        local_pwd,
+        remote_pwd,
         twcc,
         speakers,
         #[cfg(feature = "video")]
@@ -620,7 +629,8 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     // A check signed with our password from the peer's ufrag is answered
     // and names its path; an unsigned one is neither.
     rx.send(&ice::build_stun_binding_request(&[1; 12])).await;
-    let check = ice::build_ice_binding_request(&[2; 12], "local:them", b"local-pwd", 1, true, 9);
+    let check =
+        ice::build_ice_binding_request(&[2; 12], "local:them", rx.local_pwd.as_bytes(), 1, true, 9);
     rx.send(&check).await;
     let (n, _) = tokio::time::timeout(Duration::from_secs(5), rx.peer.recv_from(&mut buf))
         .await
@@ -635,7 +645,7 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     // too (here from another socket of the peer's).
     let other = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     rx.pending.sent([3; 12]);
-    let answer = ice::build_binding_response(&[3; 12], rx.to, Some(b"remote-pwd"));
+    let answer = ice::build_binding_response(&[3; 12], rx.to, Some(rx.remote_pwd.as_bytes()));
     other.send_to(&answer, rx.to).await.unwrap();
     let path = tokio::time::timeout(Duration::from_secs(5), rx.peer_rx.recv())
         .await

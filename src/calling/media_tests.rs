@@ -173,6 +173,11 @@ async fn the_receiver_counts_only_srtp_it_can_decrypt() {
 
 #[tokio::test]
 async fn during_media_signed_checks_are_answered_and_others_ignored() {
+    // Passwords made up at run time (tests keep no fixed keys).
+    let (pwd, wrong_pwd) = (
+        uuid::Uuid::new_v4().simple().to_string(),
+        uuid::Uuid::new_v4().simple().to_string(),
+    );
     let (tx_ctx, rx_ctx) = contexts();
     let (peer, b) = (socket().await, socket().await);
     let to = b.local_addr().unwrap();
@@ -182,7 +187,7 @@ async fn during_media_signed_checks_are_answered_and_others_ignored() {
         b,
         rx_ctx,
         got.clone(),
-        "local-pwd".into(),
+        pwd.clone(),
         Some(spk_tx),
     ));
     let mut buf = [0u8; 1500];
@@ -194,12 +199,12 @@ async fn during_media_signed_checks_are_answered_and_others_ignored() {
     let stray = ice::build_binding_response(&[3; 12], to, None);
     peer.send_to(&stray, to).await.unwrap();
     // A check signed with the wrong password gets none either.
-    let wrong = ice::build_ice_binding_request(&[4; 12], "a:b", b"nope", 1, true, 1);
+    let wrong = ice::build_ice_binding_request(&[4; 12], "a:b", wrong_pwd.as_bytes(), 1, true, 1);
     peer.send_to(&wrong, to).await.unwrap();
     // A check signed with our password is answered, to its sender, naming
     // it, signed with our password.
     let txn = [5u8; 12];
-    let check = ice::build_ice_binding_request(&txn, "a:b", b"local-pwd", 1, true, 1);
+    let check = ice::build_ice_binding_request(&txn, "a:b", pwd.as_bytes(), 1, true, 1);
     peer.send_to(&check, to).await.unwrap();
     let (n, from) = time::timeout(Duration::from_secs(5), peer.recv_from(&mut buf))
         .await
@@ -213,7 +218,7 @@ async fn during_media_signed_checks_are_answered_and_others_ignored() {
         ice::parse_binding_response(resp),
         Some(peer.local_addr().unwrap())
     );
-    assert!(ice::verify_message_integrity(resp, b"local-pwd"));
+    assert!(ice::verify_message_integrity(resp, pwd.as_bytes()));
     // Only that one answer came.
     assert!(
         time::timeout(Duration::from_millis(100), peer.recv_from(&mut buf))
