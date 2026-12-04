@@ -365,6 +365,8 @@ pub(crate) mod test_route {
         let (addr, ca) = ROUTE.with(|r| r.borrow().clone())?;
         Some(
             builder
+                // (a proxy in the environment would get the requests)
+                .no_proxy()
                 .dns_resolver(ToServer(addr))
                 .tls_certs_only([ca])
                 .build()
