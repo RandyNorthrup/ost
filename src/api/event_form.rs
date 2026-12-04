@@ -1627,3 +1627,7 @@ mod tests {
         assert_eq!(s[0]["end"], "2026-12-01T11:00:00Z");
     }
 }
+
+#[cfg(test)]
+#[path = "event_form_net_tests.rs"]
+mod net_tests;
