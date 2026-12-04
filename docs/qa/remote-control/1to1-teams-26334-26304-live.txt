@@ -1,0 +1,93 @@
+# 1:1 calls with Teams desktop 26334 (testpc1, ost-test1) and 26304 (testpc2, OST Test 2), 2026-12-04
+# TASK-0523 (Teams' sharing line added by re-offer), TASK-0524 (our offer carries the data line),
+# and the SDES AES-256-GCM answer. OST (OST Test 3) on linuxlt, a build of branch task-0523-0524-teams-26334.
+# Speakers and microphones muted throughout; test accounts only; the shared content is the RC PROBE 503
+# test window on testpc1 and testpc2's test desktop. Lines from OST's log (RUST_LOG=info,teams_cli::calling=debug).
+#
+# Both Teams versions now place 1:1 calls with audio and video only (a=group:BUNDLE audio_0 video_1);
+# about 50 s after connecting they re-offer to add data_2, and each share re-offers appsharing_3 (bundled,
+# sendonly, H264 pt 107 like the camera, with its own a=x-ssrc-range).
+
+## Run 1, Teams 26334 places the call (testpc1 -> OST)
+# Teams shares RC PROBE 503: OST takes appsharing_3 (its idle sharing line moved to Teams' mid and pt)
+# and shows the share. Teams stops and shares again: the same line with the next SSRC range, followed.
+# Teams stops; OST shares its screen on that line (Teams offers Take control) and stops (accepted);
+# Teams shares a third time.
+2026-12-04T20:06:44.824999Z  INFO ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=true e2ee=false
+2026-12-04T20:07:38.384341Z  INFO teams_cli::calling::meeting_media: 1:1 data channel up ssrc=3191663509 theirs=3503
+2026-12-04T20:08:14.495315Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: taking the other side's screen-sharing line mid=appsharing_3 pt=107 range=Some((3603, 3702))
+2026-12-04T20:08:15.187821Z  INFO teams_cli::calling::meeting_media: screen control received source=3503 action=9 reason=0
+2026-12-04T20:08:16.198336Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=3603 pt=107 to="share"
+2026-12-04T20:10:53.128386Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=appsharing_3 range=(3703, 3802)
+2026-12-04T20:10:53.823788Z  INFO teams_cli::calling::meeting_media: screen control received source=3503 action=9 reason=0
+2026-12-04T20:10:54.994846Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=3703 pt=107 to="share"
+2026-12-04T20:11:46.005401Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T20:11:46.115407Z  INFO teams_cli::calling::meeting_media: screen control received source=3503 action=0 reason=0
+2026-12-04T20:11:46.329102Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=appsharing_3 range=(3803, 3902)
+2026-12-04T20:12:12.555798Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(false)
+2026-12-04T20:12:50.510024Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=appsharing_3 range=(3903, 4002)
+2026-12-04T20:12:51.588586Z  INFO teams_cli::calling::meeting_media: screen control received source=3503 action=9 reason=0
+2026-12-04T20:12:51.806730Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=3903 pt=107 to="share"
+
+## Run 2, Teams 26334 places the call; OST shares first
+# OST's share re-offer adds its own sharing line (ost_share); Teams offers Take control. OST stops; Teams
+# shares on the same line (it keeps the mid), its SSRCs followed.
+# (The first try met "Negotiation is in progress": Teams' own data re-offer was under way; the second went through.)
+2026-12-04T20:13:57.988541Z  INFO ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=true e2ee=false
+2026-12-04T20:14:23.742873Z  WARN ost_desktop::backend: re-offer: The other side Negotiation is in progress.
+2026-12-04T20:14:51.222893Z  INFO teams_cli::calling::meeting_media: 1:1 data channel up ssrc=785189279 theirs=56836
+2026-12-04T20:15:09.437041Z  INFO teams_cli::calling::meeting_media: screen control received source=56836 action=0 reason=0
+2026-12-04T20:15:09.980377Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: our screen-sharing line added
+2026-12-04T20:15:09.980699Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T20:15:09.999853Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=ost_share range=(56936, 57035)
+2026-12-04T20:15:11.442380Z  INFO teams_cli::calling::meeting_media: screen control received source=56836 action=0 reason=0
+2026-12-04T20:15:37.233302Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(false)
+2026-12-04T20:16:04.433268Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=ost_share range=(57036, 57135)
+2026-12-04T20:16:06.484021Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=57036 pt=102 to="share"
+2026-12-04T20:16:07.689934Z  INFO teams_cli::calling::meeting_media: screen control received source=56836 action=9 reason=0
+2026-12-04T20:16:07.822053Z  INFO teams_cli::calling::meeting_media: screen control received source=56836 action=9 reason=0
+
+## Run 3, Teams 26304 places the call (testpc2 -> OST)
+# Teams shares its desktop twice (new SSRCs the second time), then OST shares (Teams: Take control) and stops.
+2026-12-04T20:17:20.710258Z  INFO ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=true e2ee=false
+2026-12-04T20:18:13.852971Z  INFO teams_cli::calling::meeting_media: 1:1 data channel up ssrc=2372247818 theirs=21420
+2026-12-04T20:18:43.253079Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: taking the other side's screen-sharing line mid=appsharing_3 pt=107 range=Some((21520, 21619))
+2026-12-04T20:18:43.700899Z  INFO teams_cli::calling::meeting_media: screen control received source=21420 action=9 reason=0
+2026-12-04T20:18:44.914734Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=21520 pt=107 to="share"
+2026-12-04T20:19:39.009891Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=appsharing_3 range=(21620, 21719)
+2026-12-04T20:19:39.419052Z  INFO teams_cli::calling::meeting_media: screen control received source=21420 action=9 reason=0
+2026-12-04T20:19:40.810873Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=21620 pt=107 to="share"
+2026-12-04T20:20:29.990949Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T20:20:30.409126Z  INFO teams_cli::calling::meeting_media: screen control received source=21420 action=0 reason=0
+2026-12-04T20:20:30.529229Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: the other side's share has new SSRCs mid=appsharing_3 range=(21720, 21819)
+2026-12-04T20:20:54.828995Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(false)
+# testpc2 UIA while OST shared: ControlType.Button | Take control | enabled=True
+
+## Run 4, OST places the call to Teams 26334 (TASK-0524)
+# OST's offer carries a bundled m=x-data line (mid 3); Teams' answer takes it and the data channel is up
+# at connect (before: no data line in two minutes). OST shares; Teams' bar shows Take control and Teams
+# sends Available (action 0) on the data channel.
+2026-12-04T20:21:27.598221Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-04T20:21:27.608908Z  INFO teams_cli::calling::meeting_media: 1:1 data channel up ssrc=128151804 theirs=57723
+2026-12-04T20:21:44.529306Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T20:21:44.804375Z  INFO teams_cli::calling::meeting_media: screen control received source=57723 action=0 reason=0
+2026-12-04T20:22:28.965519Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(false)
+# testpc1 UIA: ControlType.Button | Take control | enabled=True
+# Earlier the same day (first build of this branch, OST calling Teams 26334): Teams requested and was
+# given control, and its input reached OST's probe window (a click on the top-left target, the text box, "abc").
+# OST calling Teams 26304 (testpc2): data channel up at connect, Take control shown, and Teams' Request
+# reached OST (action 1):
+#   19:37:55.947 1:1 data channel up ssrc=3809277383 theirs=14938
+#   19:39:38.577 screen control received source=14938 action=1 reason=0
+
+## Run 5, SDES answer (OST_SDES_ANSWER=1, a research switch of dev-hooks builds), Teams 26334 places the call
+# Teams' offer carries a=crypto 1 AES_CM_128_HMAC_SHA1_32, 2 and 3 AES_CM_128_HMAC_SHA1_80 (3 with MKI),
+# 4 and 5 AEAD_AES_256_GCM (5 with MKI), and a DTLS fingerprint. OST's SDES answer takes tag 4:
+2026-12-04T20:23:20.607752Z  INFO teams_cli::calling::incoming: SDES answer: SRTP suite aes256gcm=true
+2026-12-04T20:23:21.343665Z  INFO ost_desktop::backend: call answered has_audio=true can_video=false camera=false can_share=false e2ee=false
+2026-12-04T20:23:22.160556Z  INFO ost_desktop::backend: call ended by the other side was_ringing=false was_active=true
+# Teams desktop then ends the call: callEnd reason clientError, 406 / 4122 "FinalAnswerError", as it does
+# with this legacy SDES answer shape (PCMU, X-H264UC, no BUNDLE) whatever the suite; echoing the offer's
+# a=mid lines didn't change it. Teams desktop always offers DTLS too, and OST answers that with DTLS-SRTP
+# (AEAD_AES_256_GCM, docs/security/cryptography.md). The SDES path is for offers without a fingerprint;
+# its AES-256-GCM keying and the AES-128 fallback are covered by unit tests.

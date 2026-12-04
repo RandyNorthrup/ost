@@ -2023,8 +2023,15 @@ pub async fn answer(
         .and_then(|inv| inv.media_content.as_ref())
         .and_then(|mc| mc.blob.clone());
 
-    // WebRTC callers (Teams web) secure media with DTLS-SRTP.
-    if let Some(offer) = blob.as_deref().and_then(webrtc_audio::WebRtcOffer::parse) {
+    // WebRTC callers (Teams web) secure media with DTLS-SRTP. (Research
+    // builds: OST_SDES_ANSWER answers with SDES keys instead, the path an
+    // offer without DTLS takes.)
+    let sdes = crate::dev_env("OST_SDES_ANSWER").is_some();
+    if let Some(offer) = blob
+        .as_deref()
+        .filter(|_| !sdes)
+        .and_then(webrtc_audio::WebRtcOffer::parse)
+    {
         let raw = blob.as_deref().unwrap_or_default();
         debug_dump("sdp-offer", raw);
         // Invited into a meeting (a Teams Rooms device a cast adds, someone
@@ -2080,23 +2087,29 @@ pub async fn answer(
         match sdp::parse_sdp_offer(&blob) {
             Ok(offer) => {
                 let local_ip = sdp::get_local_ip();
-                let remote_audio_crypto = offer
-                    .crypto_lines
-                    .iter()
-                    .find_map(|l| srtp::parse_crypto_line(l).ok());
-                let remote_video_crypto = offer.video.as_ref().and_then(|v| {
-                    v.crypto_lines
-                        .iter()
-                        .find_map(|l| srtp::parse_crypto_line(l).ok())
-                });
                 let local_cands: Vec<ice::IceCandidate> = relay_candidate.into_iter().collect();
+                // Our answer takes the strongest SRTP suite offered (AES-256-
+                // GCM when Teams offers it); their keys are the offer's
+                // line of that suite.
                 let answer =
                     sdp::generate_sdp_answer_full(&local_ip, 0, 0, &offer, &local_cands, &[]);
-                let local_audio_crypto = srtp::parse_crypto_line(&answer.audio_crypto_line).ok();
+                let remote_audio_crypto =
+                    srtp::sdes_remote_keys(&offer.crypto_lines, &answer.audio_crypto_line);
+                let remote_video_crypto = offer.video.as_ref().and_then(|v| {
+                    answer
+                        .video_crypto_line
+                        .as_ref()
+                        .and_then(|ours| srtp::sdes_remote_keys(&v.crypto_lines, ours))
+                });
+                let local_audio_crypto = srtp::parse_sdes_line(&answer.audio_crypto_line).ok();
                 let local_video_crypto = answer
                     .video_crypto_line
                     .as_ref()
-                    .and_then(|l| srtp::parse_crypto_line(l).ok());
+                    .and_then(|l| srtp::parse_sdes_line(l).ok());
+                tracing::info!(
+                    aes256gcm = matches!(local_audio_crypto, Some(srtp::SdesKeys::Aead(_))),
+                    "SDES answer: SRTP suite"
+                );
 
                 // Protocol order: media answer before acceptance.
                 let sent = match &me {

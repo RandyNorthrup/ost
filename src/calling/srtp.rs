@@ -472,6 +472,129 @@ pub fn parse_crypto_line(line: &str) -> Result<SrtpKeyingMaterial> {
     })
 }
 
+/// The SDES suite name of AEAD_AES_256_GCM (RFC 7714, 12).
+pub const AEAD_SUITE: &str = "AEAD_AES_256_GCM";
+
+/// One direction's SDES (`a=crypto`) keys, by the suite its line names.
+#[derive(Debug, Clone)]
+pub enum SdesKeys {
+    /// AES_CM_128_HMAC_SHA1_80.
+    Cm(SrtpKeyingMaterial),
+    /// AEAD_AES_256_GCM.
+    Aead(AeadKeyingMaterial),
+}
+
+/// The suite and tag of an SDES crypto line, and whether it carries an MKI
+/// (`|2^31|1:1`: each packet then carries a key index, which we don't).
+fn sdes_line_parts(line: &str) -> Option<(u32, &str, bool)> {
+    let rest = line.trim().strip_prefix("a=crypto:")?;
+    let mut f = rest.split_whitespace();
+    let tag = f.next()?.parse().ok()?;
+    let suite = f.next()?;
+    let key = f.next()?.strip_prefix("inline:")?;
+    Some((tag, suite, key.split('|').count() > 2))
+}
+
+/// Parse an `a=crypto` line of either suite we implement (see
+/// [`parse_crypto_line`] and [`parse_aead_crypto_line`]).
+pub fn parse_sdes_line(line: &str) -> Result<SdesKeys> {
+    match sdes_line_parts(line) {
+        Some((_, AEAD_SUITE, _)) => parse_aead_crypto_line(line).map(SdesKeys::Aead),
+        _ => parse_crypto_line(line).map(SdesKeys::Cm),
+    }
+}
+
+/// Parse an `a=crypto:<tag> AEAD_AES_256_GCM inline:<key||salt>|...`
+/// line (RFC 7714, 12: a 32-byte key and a 12-byte salt, base64).
+pub fn parse_aead_crypto_line(line: &str) -> Result<AeadKeyingMaterial> {
+    let line = line.trim();
+    let (_, suite, mki) = sdes_line_parts(line).context("malformed crypto line")?;
+    if suite != AEAD_SUITE {
+        bail!("not an {AEAD_SUITE} line");
+    }
+    if mki {
+        bail!("SRTP keys with an MKI aren't supported");
+    }
+    let key_part = &line[line.find("inline:").context("no inline: key")? + "inline:".len()..];
+    if let Some(off) = key_part
+        .split_whitespace()
+        .skip(1)
+        .find(|p| UNPROTECTED_PARAMS.contains(p))
+    {
+        bail!("SRTP crypto line turns protection off ({off})");
+    }
+    let b64 = key_part.split(['|', ' ']).next().unwrap_or_default();
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .context("failed to base64 decode SRTP key")?;
+    if decoded.len() != AEAD_MASTER_KEY_LEN + AEAD_MASTER_SALT_LEN {
+        bail!("{AEAD_SUITE} keying material of {} bytes", decoded.len());
+    }
+    let mut master_key = [0u8; AEAD_MASTER_KEY_LEN];
+    let mut master_salt = [0u8; AEAD_MASTER_SALT_LEN];
+    master_key.copy_from_slice(&decoded[..AEAD_MASTER_KEY_LEN]);
+    master_salt.copy_from_slice(&decoded[AEAD_MASTER_KEY_LEN..]);
+    Ok(AeadKeyingMaterial {
+        master_key,
+        master_salt,
+    })
+}
+
+/// Our SDES answer line to an offer's `a=crypto` lines: the strongest
+/// suite offered that we implement, AEAD_AES_256_GCM (on its line's tag,
+/// one without an MKI) before AES_CM_128_HMAC_SHA1_80, with fresh keys.
+/// Teams desktop's and Teams' media servers' offers list both.
+pub fn sdes_answer_line(offer_lines: &[String]) -> String {
+    let aead = offer_lines.iter().find_map(|l| match sdes_line_parts(l) {
+        Some((tag, AEAD_SUITE, false)) if parse_aead_crypto_line(l).is_ok() => Some(tag),
+        _ => None,
+    });
+    match aead {
+        Some(tag) => {
+            let mut key = [0u8; AEAD_MASTER_KEY_LEN + AEAD_MASTER_SALT_LEN];
+            getrandom::fill(&mut key).expect("OS CSPRNG failed");
+            format!(
+                "a=crypto:{tag} {AEAD_SUITE} inline:{}|2^31",
+                base64::engine::general_purpose::STANDARD.encode(key)
+            )
+        }
+        None => {
+            let mut key = [0u8; KEYING_MATERIAL_LEN];
+            getrandom::fill(&mut key).expect("OS CSPRNG failed");
+            format!(
+                "a=crypto:2 {CRYPTO_SUITE} inline:{}|2^31",
+                base64::engine::general_purpose::STANDARD.encode(key)
+            )
+        }
+    }
+}
+
+/// The offer's keys for our answer line `ours`: its line of the same
+/// suite (AEAD_AES_256_GCM by the tag we answered), or for
+/// AES_CM_128_HMAC_SHA1_80 its first line we can use.
+pub fn sdes_remote_keys(offer_lines: &[String], ours: &str) -> Option<SdesKeys> {
+    match sdes_line_parts(ours) {
+        Some((tag, AEAD_SUITE, _)) => offer_lines
+            .iter()
+            .filter(|l| matches!(sdes_line_parts(l), Some((t, AEAD_SUITE, _)) if t == tag))
+            .find_map(|l| parse_aead_crypto_line(l).ok())
+            .map(SdesKeys::Aead),
+        _ => offer_lines
+            .iter()
+            .find_map(|l| parse_crypto_line(l).ok())
+            .map(SdesKeys::Cm),
+    }
+}
+
+/// An SRTP context from both directions' SDES keys (of the same suite).
+pub fn sdes_context(local: &SdesKeys, remote: &SdesKeys) -> Result<SrtpContext> {
+    match (local, remote) {
+        (SdesKeys::Cm(l), SdesKeys::Cm(r)) => create_context(l, r),
+        (SdesKeys::Aead(l), SdesKeys::Aead(r)) => create_aead_context(l, r),
+        _ => bail!("the two directions' SRTP suites differ"),
+    }
+}
+
 /// Derive session keys from master key + salt using AES-128-CM PRF (RFC 3711, 4.3.1).
 ///
 /// key_derivation_rate = 0 (default), so index DIV key_derivation_rate = 0.
@@ -1725,5 +1848,57 @@ mod tests {
 
         let mut ctx2 = create_context(&mat, &mat).unwrap();
         assert!(unprotect_rtcp(&mut ctx2, &srtcp).is_err());
+    }
+
+    #[test]
+    fn an_sdes_answer_takes_aes_256_gcm_when_offered() {
+        let b64 = |n: usize| base64::engine::general_purpose::STANDARD.encode(vec![7u8; n]);
+        // As Teams' offers list them: AES-CM with and without an MKI, then
+        // AEAD_AES_256_GCM with and without one.
+        let offer = vec![
+            format!(
+                "a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:{}|2^31|1:1",
+                b64(30)
+            ),
+            format!("a=crypto:3 AES_CM_128_HMAC_SHA1_80 inline:{}|2^31", b64(30)),
+            format!("a=crypto:4 AEAD_AES_256_GCM inline:{}|2^31|1:1", b64(44)),
+            format!("a=crypto:5 AEAD_AES_256_GCM inline:{}|2^31", b64(44)),
+        ];
+        let ours = sdes_answer_line(&offer);
+        assert!(
+            ours.starts_with("a=crypto:5 AEAD_AES_256_GCM inline:"),
+            "{ours}"
+        );
+        let local = parse_sdes_line(&ours).unwrap();
+        let remote = sdes_remote_keys(&offer, &ours).unwrap();
+        assert!(matches!(
+            (&local, &remote),
+            (SdesKeys::Aead(_), SdesKeys::Aead(_))
+        ));
+        // Both ends' contexts: what one protects the other opens.
+        let mut a = sdes_context(&local, &remote).unwrap();
+        let mut b = sdes_context(&remote, &local).unwrap();
+        let pkt = rtp_packet(0x1234, 1);
+        let protected = protect(&mut a, &pkt).unwrap();
+        assert_eq!(unprotect(&mut b, &protected).unwrap(), pkt);
+        // Offered only with an MKI, or not at all: AES-CM, as before.
+        let cm = sdes_answer_line(&offer[..3]);
+        assert!(
+            cm.starts_with("a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:"),
+            "{cm}"
+        );
+        assert!(matches!(
+            sdes_remote_keys(&offer[..3], &cm),
+            Some(SdesKeys::Cm(_))
+        ));
+        assert!(sdes_answer_line(&[]).contains("AES_CM_128_HMAC_SHA1_80"));
+        // A key of the wrong length is no AEAD key.
+        assert!(
+            parse_aead_crypto_line(&format!(
+                "a=crypto:5 AEAD_AES_256_GCM inline:{}|2^31",
+                b64(30)
+            ))
+            .is_err()
+        );
     }
 }

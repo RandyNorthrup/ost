@@ -23,14 +23,9 @@ function writtenInPlace(source, name) {
     return write.test(source) || del.test(source);
 }
 
-// CallWindow.qml is being reworked by the call work in flight (its
-// tileBackgrounds and barItems still start as `({})`): it follows once that
-// lands.
-const LATER = new Set(["CallWindow.qml"]);
-
 test("maps written in place don't start as an object literal", () => {
     const bad = [];
-    for (const file of readdirSync(DIR).filter((f) => f.endsWith(".qml") && !LATER.has(f))) {
+    for (const file of readdirSync(DIR).filter((f) => f.endsWith(".qml"))) {
         const source = readFileSync(new URL(file, DIR), "utf8");
         for (const m of source.matchAll(/property var (\w+): *\(\{\}\)/g)) {
             // A function's own variable of the same name isn't the property.

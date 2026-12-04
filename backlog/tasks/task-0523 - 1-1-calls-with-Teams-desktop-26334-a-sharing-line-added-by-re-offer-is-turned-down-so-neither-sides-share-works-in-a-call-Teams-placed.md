@@ -3,9 +3,11 @@ id: TASK-0523
 title: >-
   1:1 calls with Teams desktop 26334: a sharing line added by re-offer is turned
   down, so neither side's share works in a call Teams placed
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-04T04:00:00Z'
+updated_date: '2026-12-04T20:25:00Z'
 labels:
   - calling
 dependencies: []
@@ -20,6 +22,12 @@ Found in TASK-0504 (2026-12-03, testpc1 Teams 26334.1702, OST Test 1 calling OST
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In a 1:1 call Teams 26334 places, OST shows Teams' share (the re-offered sharing line is answered and received)
-- [ ] #2 In such a call OST can share its screen (it re-offers the sharing line when the call has none)
+- [x] #1 In a 1:1 call Teams 26334 places, OST shows Teams' share (the re-offered sharing line is answered and received)
+- [x] #2 In such a call OST can share its screen (it re-offers the sharing line when the call has none)
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's answer to a 1:1 offer without a sharing line keeps an idle sharing line of its own (not in the answer). When Teams' re-offer adds its sharing line (appsharing_3, bundled, H264 pt 107 like the camera), OST answers it with that line moved to Teams' mid, payload type and profile, and routes its video by Teams' SSRC range; a later share on the same line brings the next range, which OST follows (Teams 26304's second share went to the camera's view before). When OST shares first, its re-offer adds the line (ost_share); later shares by Teams on it show too. Our re-offers restore a line only where the call has it turned down, and the data line taken from Teams is kept in our description, so stopping a share no longer replaces the data line. Live on Teams 26334 (testpc1) and 26304 (testpc2), both now placing calls with audio and video only: Teams' shares show in OST (three in a row), OST requested and was given control (typed into the probe), OST shares on Teams' line or its own and Teams offers Take control, stopping accepted each time (docs/qa/remote-control/1to1-teams-26334-26304-live.txt runs 1 to 3; certification W17b). Found on the way: a share running when the call moves to Teams' mixer (hold) stops reaching the other side (TASK-0538).
+<!-- SECTION:FINAL_SUMMARY:END -->

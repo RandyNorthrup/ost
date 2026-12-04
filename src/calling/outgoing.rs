@@ -5373,6 +5373,10 @@ async fn start_tagged(
         Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await {
             Ok(m) => {
                 m.set_local_sdp(&offer);
+                // A 1:1 call's data line, when the callee took ours.
+                if !meeting_media {
+                    m.open_answered_data_line(&offer, &acceptance.sdp);
+                }
                 // Preheated: Teams' call is muted with its speaker off
                 // until Join now. Joined without audio: so from the start.
                 if preheat || without_audio {

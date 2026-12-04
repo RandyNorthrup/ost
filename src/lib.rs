@@ -36,7 +36,8 @@ pub mod tui;
 
 /// A developer-only environment variable: the protocol research aids that
 /// write traffic to disk (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`,
-/// `OST_DUMP_MIC`, `OST_CALL_DUMPS`), print contacts (`OST_PICKER_DEBUG`) or send calls to
+/// `OST_DUMP_MIC`, `OST_CALL_DUMPS`), answer a call with SDES keys instead of DTLS
+/// (`OST_SDES_ANSWER`), print contacts (`OST_PICKER_DEBUG`) or send calls to
 /// another conversation service (`TEAMS_EPCONV_URL`). Read only in builds
 /// with the `dev-hooks` feature (the desktop's test-harness builds turn it
 /// on); release builds ignore them.

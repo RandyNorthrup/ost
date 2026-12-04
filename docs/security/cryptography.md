@@ -253,12 +253,22 @@ testing a peer that refuses the new ones. Release builds ignore them.
 
 Not changed:
 
-- **The SDES path.** OST's own SDES offers (the `teams-cli call-test`
-  media in `sdp.rs` and `call_test.rs`) still offer AES_CM_128_HMAC_SHA1_80
-  only. Teams' SDES offers include AEAD_AES_256_GCM, so that path can move
-  too. The desktop app's calls use DTLS-SRTP (above). The SDES answers for
-  calls the desktop takes are built in `incoming.rs` and `outgoing.rs`,
-  which another task is editing now, so that change is left for later.
+- **OST's own SDES offers** (the `teams-cli call-test` media in `sdp.rs`
+  and `call_test.rs`) still offer AES_CM_128_HMAC_SHA1_80 only. The
+  desktop app's calls use DTLS-SRTP (above).
+
+Changed since (TASK-0523 branch, 2026-12-04):
+
+- **SDES answers** (`incoming.rs`, for an offer without a DTLS
+  fingerprint) take the strongest suite offered: AEAD_AES_256_GCM on the
+  offer's tag without an MKI (RFC 7714 keys: 32-byte key, 12-byte salt),
+  else AES_CM_128_HMAC_SHA1_80 as before (`srtp::sdes_answer_line`,
+  `srtp::sdes_remote_keys`, `srtp::sdes_context`). Live, Teams desktop
+  26334's offer (tags 4 and 5 AEAD_AES_256_GCM) got tag 4 in OST's answer
+  (`aes256gcm=true`). Teams desktop itself refuses that legacy answer
+  (FinalAnswerError, whatever the suite) and is answered with DTLS-SRTP;
+  the SDES keying is covered by unit tests
+  (docs/qa/remote-control/1to1-teams-26334-26304-live.txt, run 5).
 - **The E2EE security code** (SHA-512 and PBKDF2-HMAC-SHA-512 over both
   certificates' SHA-256 fingerprints). It is Teams' formula and works the
   same with P-384 certificates.
@@ -301,7 +311,7 @@ Columns:
 | DTLS-SRTP handshake (WebRTC media: 1:1 calls and meetings) | DTLS 1.2. ECDHE: P-384 offered first, which Teams accepts (X25519 and P-256 as fallbacks). Cipher: ECDHE-ECDSA-AES256-GCM-SHA384. Profiles: SRTP_AEAD_AES_256_GCM, then SRTP_AES128_CM_SHA1_80 | OpenSSL | **Microsoft** (Teams interop) | **yes** |
 | DTLS certificates | OST: self-signed **ECDSA P-384 with SHA-384** (P-256 before this change), 30 days, made fresh in memory per process. Teams desktop and media servers: ECDSA P-384, `CN=Skypert Self-Signed`. Teams' voicemail: RSA-2048. Trust comes from the SHA-256 `a=fingerprint` in the TLS-protected SDP | OpenSSL | **Microsoft** (Teams interop) | **yes** |
 | SRTP and SRTCP | **AEAD_AES_256_GCM** (RFC 7714) with Teams. The fallback is SRTP_AES128_CM_SHA1_80: AES-128 in counter mode, HMAC-SHA1 with an 80-bit tag | OpenSSL AES-256-GCM; RustCrypto `aes`, `ctr`, `hmac`, `sha1` (`src/calling/srtp.rs`) | OST's offer; Microsoft's pick | no. AES-256 meets CNSA 2.0. The AES-128 fallback has 64-bit quantum strength |
-| SDES keys (Teams' desktop dialect, `teams-cli call-test`) | `a=crypto` AES_CM_128_HMAC_SHA1_80, a 30-byte key and salt from `getrandom`, carried in TLS-protected signalling | `getrandom` | **Microsoft** | yes (through the signalling's TLS key exchange) |
+| SDES keys (Teams' desktop dialect, `teams-cli call-test`; the SDES answers of `incoming.rs`) | `a=crypto` AES_CM_128_HMAC_SHA1_80, a 30-byte key and salt from `getrandom`, carried in TLS-protected signalling. The answers take **AEAD_AES_256_GCM** (a 44-byte key and salt) when the offer has it | `getrandom` | **Microsoft** | yes (through the signalling's TLS key exchange) |
 | Data channel (remote control, meeting control) | SCTP inside the same DTLS session | `sctp-proto` over OpenSSL DTLS | Microsoft | as DTLS |
 | E2EE security code | SHA-512 of the sorted DTLS fingerprints, then PBKDF2-HMAC-SHA-512 (16384 iterations, empty salt, 64 bytes); the last 16 bytes are shown | OpenSSL | **Microsoft** (Teams' formula) | no |
 | ICE connectivity checks | STUN MESSAGE-INTEGRITY HMAC-SHA1 (ICE password). FINGERPRINT is CRC-32, which isn't cryptographic | RustCrypto | Microsoft (RFC 8445/8489) | no |

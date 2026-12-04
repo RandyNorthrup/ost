@@ -74,6 +74,12 @@ const PT_H264_SHARE_OFFER: u8 = 102;
 /// The mids of the camera and sharing lines in our offers.
 const VIDEO_MID: &str = "1";
 const SHARE_MID: &str = "2";
+/// The data line of a 1:1 call we place (TASK-0524).
+const DATA_MID_1TO1: &str = "3";
+/// The screen-sharing line we add to a 1:1 call whose offer had none
+/// (Teams desktop 26334's, TASK-0523): a mid of ours, apart from Teams'
+/// (`audio_0`, `video_1`, `data_2`, `appsharing_3`).
+const ADDED_SHARE_MID: &str = "ost_share";
 /// Our payload type for DTMF (RFC 4733 telephone-event/8000) when we offer.
 const PT_DTMF_DEFAULT: u8 = 101;
 /// Our payload types for Opus and telephone-event/48000 when we offer
@@ -592,6 +598,107 @@ pub fn p2p_data_section(ours: &str, mid: &str, setup: &str, ssrc: u32) -> Option
     ))
 }
 
+/// `sdp` with `section` (m-line `mid`) appended and bundled, unless it has
+/// that mid already.
+pub fn with_added_line(sdp: &str, mid: &str, section: &str) -> String {
+    if sections(sdp).iter().any(|(m, _)| m.as_deref() == Some(mid)) {
+        return sdp.to_string();
+    }
+    let mut out = String::new();
+    for l in sdp.split_inclusive('\n') {
+        if l.starts_with("a=group:BUNDLE") {
+            out.push_str(&format!("{} {mid}\r\n", l.trim_end()));
+        } else {
+            out.push_str(l);
+        }
+    }
+    if !out.ends_with('\n') {
+        out.push_str("\r\n");
+    }
+    out + section
+}
+
+/// A video section of ours moved to another line: payload type `from` to
+/// `pt` (with the profile `profile`), mid, direction and DTLS role.
+pub fn retarget_video_section(
+    section: &str,
+    from: u8,
+    pt: u8,
+    profile: &str,
+    mid: &str,
+    direction: &str,
+    setup: &str,
+) -> String {
+    let mut out = String::new();
+    for l in section.split_inclusive('\n') {
+        let t = l.trim_end();
+        let line = if let Some(m) = t.strip_prefix("m=video ") {
+            let mut f: Vec<&str> = m.split(' ').collect();
+            let p = pt.to_string();
+            for x in f.iter_mut().skip(2) {
+                if *x == from.to_string() {
+                    *x = &p;
+                }
+            }
+            format!("m=video {}", f.join(" "))
+        } else if t.starts_with("a=mid:") {
+            format!("a=mid:{mid}")
+        } else if matches!(t, "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive") {
+            format!("a={direction}")
+        } else if t.starts_with("a=setup:") {
+            format!("a=setup:{setup}")
+        } else if t.starts_with(&format!("a=fmtp:{from} ")) {
+            let rest = t[format!("a=fmtp:{from} ").len()..]
+                .split(';')
+                .map(|kv| {
+                    if kv.starts_with("profile-level-id=") {
+                        format!("profile-level-id={profile}")
+                    } else {
+                        kv.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(";");
+            format!("a=fmtp:{pt} {rest}")
+        } else {
+            t.replace(&format!("a=rtpmap:{from} "), &format!("a=rtpmap:{pt} "))
+                .replace(&format!("a=rtcp-fb:{from} "), &format!("a=rtcp-fb:{pt} "))
+        };
+        out.push_str(&line);
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// `answer` with its turned-down line `mid` replaced by `section`, listed
+/// in the BUNDLE group.
+pub fn with_answered_line(answer: &str, mid: &str, section: &str) -> String {
+    let mut body = String::new();
+    let mut mids: Vec<String> = Vec::new();
+    for (m, text) in sections(answer) {
+        let ours = m.as_deref() == Some(mid);
+        let text = if ours { section } else { text.as_str() };
+        if text.split_whitespace().nth(1) != Some("0")
+            && let Some(m) = m
+        {
+            mids.push(m);
+        }
+        body.push_str(text);
+    }
+    let head_end = answer.find("\nm=").map(|i| i + 1).unwrap_or(answer.len());
+    let head: String = answer[..head_end]
+        .split_inclusive('\n')
+        .map(|l| {
+            if l.starts_with("a=group:BUNDLE") {
+                format!("a=group:BUNDLE {}\r\n", mids.join(" "))
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    head + &body
+}
+
 /// `answer` with its turned-down data line `mid` replaced by `section`,
 /// listed in the BUNDLE group.
 pub fn with_data_line(answer: &str, mid: &str, section: &str) -> String {
@@ -869,8 +976,12 @@ fn restore_section(ours: &str, base: &str, mid: &str) -> String {
         return ours.to_string();
     };
     let current = sections(ours);
+    // Only a turned-down line in its place (port 0, with this mid or none):
+    // another live line there (the m-lines of the two moved apart) stays.
     let rejected = current.get(k).is_some_and(|(m, t)| {
-        m.as_deref() != Some(mid) || t.split_whitespace().nth(1) == Some("0")
+        t.split_whitespace().nth(1) == Some("0") && m.as_deref().is_none_or(|m| m == mid)
+    }) || current.get(k).is_some_and(|(m, _)| {
+        m.is_none() && !current.iter().any(|(c, _)| c.as_deref() == Some(mid))
     });
     if !rejected {
         return ours.to_string();
@@ -1190,7 +1301,7 @@ impl LocalAudio {
         s.push_str(&format!("o=- {session_id} 2 IN IP4 127.0.0.1\r\n"));
         s.push_str("s=-\r\nt=0 0\r\n");
         s.push_str(e2ee_line(None));
-        s.push_str("a=group:BUNDLE 0 1 2\r\n");
+        s.push_str("a=group:BUNDLE 0 1 2 3\r\n");
         s.push_str("a=msid-semantic: WMS ost\r\n");
         s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
         s.push_str(&self.video_section(
@@ -1224,6 +1335,21 @@ impl LocalAudio {
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
             },
+        ));
+        // The data line give / take control runs on (TASK-0524). Teams
+        // desktop 26334, called, never adds one of its own (26304 does, in
+        // its first re-offer); when it places a call, it adds its own in a
+        // re-offer once the call connects. So the caller offers it, and
+        // ours is in our offer.
+        s.push_str(&super::meeting_media::data_line(
+            port,
+            &addr,
+            &self.ufrag,
+            &self.pwd,
+            &self.identity.fingerprint,
+            self.ssrc.wrapping_add(1),
+            DATA_MID_1TO1,
+            "actpass",
         ));
         s
     }
@@ -1728,7 +1854,15 @@ pub struct WebRtcAudioSession {
     mid_map: std::sync::Mutex<Option<MidMap>>,
     /// What sending our screen needs, and the sharing line's mid.
     #[cfg(feature = "video")]
-    share_out: Option<(VideoOut, String)>,
+    share_out: Option<(VideoOut, std::sync::Mutex<String>)>,
+    /// The receive route of the sharing line we're to add (TASK-0523): its
+    /// payload type and SSRC range, which move to a line the other side
+    /// adds instead.
+    #[cfg(feature = "video")]
+    share_route: Option<(
+        Arc<std::sync::atomic::AtomicU8>,
+        Arc<std::sync::atomic::AtomicU64>,
+    )>,
     /// Our screen, while we share it.
     #[cfg(feature = "video")]
     share: Option<(
@@ -1741,6 +1875,10 @@ pub struct WebRtcAudioSession {
     /// Our re-offer awaiting the other side's answer, its version, and
     /// what it changes.
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer)>>,
+    /// A 1:1 call answered without a screen-sharing line (TASK-0523): ours,
+    /// not yet negotiated, which our first share's re-offer adds (as Teams
+    /// adds its own when it shares).
+    added_share_line: std::sync::Mutex<Option<String>>,
     /// What's negotiated as sending: (our camera, our screen).
     negotiated: std::sync::Mutex<(bool, bool)>,
     /// The x-much2 payload type the meeting sends each speaker's audio
@@ -1823,7 +1961,9 @@ struct VideoOut {
     socket: Arc<UdpSocket>,
     peer: SocketAddr,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
-    pt: u8,
+    /// The payload type (moves when we take a sharing line the other side
+    /// added, TASK-0523).
+    pt: std::sync::atomic::AtomicU8,
     ssrc: u32,
     /// The line's RTP numbering, carried on by each sender in turn.
     rtp: Arc<super::webrtc_video::RtpLine>,
@@ -1971,7 +2111,11 @@ impl WebRtcAudioSession {
         }
         g.1 += 1;
         let sdp = reanswer(&g.0, offer, g.1, self.dtls_role);
-        let sdp = self.take_data_line(&g.0, offer, sdp);
+        let ours = g.0.clone();
+        drop(g);
+        let sdp = self.take_data_line(&ours, offer, sdp);
+        #[cfg(feature = "video")]
+        let sdp = self.take_offered_share_line(offer, sdp);
         // Our mids for what the processor's re-offer says of our lines.
         let mapped = self
             .mid_map
@@ -2032,6 +2176,115 @@ impl WebRtcAudioSession {
         self.sync_peer_watching();
     }
 
+    /// Our screen-sharing line's mid.
+    #[cfg(feature = "video")]
+    fn share_mid(&self) -> Option<String> {
+        self.share_out
+            .as_ref()
+            .map(|(_, m)| m.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    }
+
+    /// A 1:1 call answered without a sharing line, whose re-offer adds the
+    /// other side's (Teams desktop 26334 when it starts sharing, TASK-0523:
+    /// `appsharing_3`, bundled, on the camera's payload type with an SSRC
+    /// range of its own): taken in place of the line we'd add, answered as
+    /// the offer has it (send-only: we receive), and our receiver and sender
+    /// move to its payload type and SSRC range.
+    #[cfg(feature = "video")]
+    fn take_offered_share_line(&self, offer: &str, answer: String) -> String {
+        if self.meeting {
+            return answer;
+        }
+        let Some(theirs) = WebRtcOffer::parse(offer).and_then(|o| o.sharing) else {
+            return answer;
+        };
+        let Some(section) = self
+            .added_share_line
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        else {
+            // Taken already: each new share of theirs comes with new SSRCs
+            // on the same line (Teams 26304's second share), which our
+            // receive route follows, or its video goes to the camera's
+            // (the payload type is the same).
+            self.follow_share_range(offer, &theirs.mid);
+            return answer;
+        };
+        if theirs.mid == ADDED_SHARE_MID {
+            return answer;
+        }
+        let bundled = offer
+            .lines()
+            .find_map(|l| l.trim_end().strip_prefix("a=group:BUNDLE"))
+            .is_some_and(|b| b.split_whitespace().any(|m| m == theirs.mid));
+        let Some(text) = section_with_mid(offer, &theirs.mid) else {
+            return answer;
+        };
+        if !bundled {
+            tracing::info!(mid = %theirs.mid, "1:1 sharing line offered outside BUNDLE: turned down");
+            return answer;
+        }
+        let range = section_ssrc_range(text);
+        let ours = retarget_video_section(
+            &section,
+            PT_H264_SHARE_OFFER,
+            theirs.payload_type,
+            &theirs.profile,
+            &theirs.mid,
+            answer_to(section_direction(text)),
+            self.dtls_role,
+        );
+        if let Some((pt, r)) = &self.share_route {
+            pt.store(theirs.payload_type, Ordering::Relaxed);
+            r.store(
+                pack_range(range.unwrap_or((0, u32::MAX))),
+                Ordering::Relaxed,
+            );
+        }
+        if let Some((v, mid)) = &self.share_out {
+            v.pt.store(theirs.payload_type, Ordering::Relaxed);
+            *mid.lock().unwrap_or_else(|e| e.into_inner()) = theirs.mid.clone();
+        }
+        *self
+            .added_share_line
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        {
+            let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+            g.0 = with_added_line(&g.0, &theirs.mid, &ours);
+        }
+        tracing::info!(
+            mid = %theirs.mid,
+            pt = theirs.payload_type,
+            ?range,
+            "1:1 call: taking the other side's screen-sharing line"
+        );
+        with_answered_line(&answer, &theirs.mid, &ours)
+    }
+
+    /// The SSRC range of the other side's sharing line we took, as a
+    /// re-offer now gives it.
+    #[cfg(feature = "video")]
+    fn follow_share_range(&self, offer: &str, mid: &str) {
+        let Some((_, r)) = &self.share_route else {
+            return;
+        };
+        let taken = self
+            .share_out
+            .as_ref()
+            .is_some_and(|(_, m)| *m.lock().unwrap_or_else(|e| e.into_inner()) == mid);
+        if let Some(range) = section_with_mid(offer, mid)
+            .and_then(section_ssrc_range)
+            .filter(|_| taken)
+        {
+            let packed = pack_range(range);
+            if r.swap(packed, Ordering::Relaxed) != packed {
+                tracing::info!(%mid, ?range, "1:1 call: the other side's share has new SSRCs");
+            }
+        }
+    }
+
     /// A 1:1 call's re-offer asks for a data line (Teams desktop's, right
     /// after the call connects and with each share): answer it with ours on
     /// the call's transport, and start the data channel in our DTLS session
@@ -2062,21 +2315,71 @@ impl WebRtcAudioSession {
         let Some(section) = p2p_data_section(ours, &mid, self.dtls_role, self.data_ssrc) else {
             return answer;
         };
+        if !self.open_peer_data(&mut data, &mid, &section, peer_data_source(offer)) {
+            return answer;
+        }
+        // Into what later re-offers are answered and ours made from, in
+        // its place (the m-lines stay in step).
+        {
+            let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+            g.0 = with_added_line(&g.0, &mid, &section);
+        }
+        with_data_line(&answer, &mid, &section)
+    }
+
+    /// A 1:1 call we placed with a data line (TASK-0524): when the answer
+    /// takes it (bundled), the data channel opens in the call's DTLS
+    /// session, as for a data line the other side offers.
+    pub fn open_answered_data_line(&self, offer: &str, answer: &str) {
+        if self.meeting {
+            return;
+        }
+        let ours = offered_data_line(offer).map(|(m, _)| m);
+        let Some((mid, bundled)) = offered_data_line(answer) else {
+            tracing::info!("1:1 call: the answer turned our data line down");
+            return;
+        };
+        if ours.as_deref() != Some(mid.as_str()) || !bundled {
+            return;
+        }
+        let Some(section) = sections(offer)
+            .into_iter()
+            .find(|(m, _)| m.as_deref() == Some(mid.as_str()))
+            .map(|(_, t)| t.replace("a=setup:actpass", &format!("a=setup:{}", self.dtls_role)))
+        else {
+            return;
+        };
+        let mut data = self.peer_data.lock().unwrap_or_else(|e| e.into_inner());
+        if data.is_none() {
+            self.open_peer_data(&mut data, &mid, &section, peer_data_source(answer));
+        }
+    }
+
+    /// Open the 1:1 data channel on data line `mid` (our `section`) in the
+    /// call's DTLS session; `remote`: the other side's data source.
+    /// Whether it opened.
+    fn open_peer_data(
+        &self,
+        data: &mut Option<super::meeting_media::MeetingVideo>,
+        mid: &str,
+        section: &str,
+        remote: Option<u32>,
+    ) -> bool {
         let Some(mut dtls) = self
             .p2p_dtls
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take()
         else {
-            tracing::info!("1:1 data line offered, but the DTLS session is gone: turned down");
-            return answer;
+            tracing::info!("1:1 data line, but the DTLS session is gone: turned down");
+            return false;
         };
         dtls.get_mut().wait = super::datachannel::RECV_WAIT;
         // RFC 8832: the DTLS client's channels are even, the server's odd.
         let stream = if self.dtls_role == "active" { 0 } else { 1 };
         let (tx, events) = super::datachannel::open(dtls, super::meeting_media::DATA_LABEL, stream);
         // The other side's data source: its data line's SSRC.
-        let remote = peer_data_source(offer).unwrap_or(u32::MAX - 1);
+        let remote = remote.unwrap_or(u32::MAX - 1);
         tracing::info!(
             %mid,
             stream,
@@ -2090,8 +2393,8 @@ impl WebRtcAudioSession {
         session.set_held(self.is_held());
         *data = Some(session);
         *self.data_answer.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((mid.clone(), section.clone()));
-        with_data_line(&answer, &mid, &section)
+            Some((mid.to_string(), section.to_string()));
+        true
     }
 
     /// The data channel's control plane: a meeting's, or a 1:1 call's.
@@ -2256,7 +2559,7 @@ impl WebRtcAudioSession {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
             let sender = super::webrtc_video::VideoSender::start(
                 tx,
-                v.pt,
+                v.pt.load(Ordering::Relaxed),
                 v.rtp.clone(),
                 device,
                 Some(self.send_control.clone()),
@@ -2286,9 +2589,18 @@ impl WebRtcAudioSession {
     pub fn can_share(&self) -> bool {
         #[cfg(feature = "screencast")]
         {
-            let Some((_, mid)) = &self.share_out else {
+            let Some(mid) = self.share_mid() else {
                 return false;
             };
+            // Ours to add (TASK-0523).
+            if self
+                .added_share_line
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+            {
+                return true;
+            }
             let g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
             sections(&g.0).iter().any(|(m, t)| {
                 m.as_deref() == Some(mid.as_str()) && t.split_whitespace().nth(1) != Some("0")
@@ -2323,8 +2635,9 @@ impl WebRtcAudioSession {
             if let Some(mid) = &self.video_mid {
                 lines.push((mid, if camera { "sendrecv" } else { "recvonly" }));
             }
-            if let Some((_, mid)) = &self.share_out {
-                lines.push((mid, if share { "sendonly" } else { "recvonly" }));
+            let share_mid = self.share_mid();
+            if let Some(mid) = &share_mid {
+                lines.push((mid.as_str(), if share { "sendonly" } else { "recvonly" }));
             }
             let (base, version) = {
                 let g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
@@ -2338,7 +2651,25 @@ impl WebRtcAudioSession {
             if current.is_empty() {
                 bail!("No earlier SDP to re-offer");
             }
+            // Our share in a call with no sharing line yet (TASK-0523):
+            // the line is added, sending.
+            let added = self
+                .added_share_line
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+                .filter(|_| matches!(change, Reoffer::Share(true)));
+            if added.is_some() {
+                lines.retain(|(mid, _)| *mid != ADDED_SHARE_MID);
+            }
             let mut sdp = media_offer(&current, &base, &lines, version);
+            if let Some(section) = added {
+                sdp = with_added_line(
+                    &sdp,
+                    ADDED_SHARE_MID,
+                    &section.replace("a=inactive", "a=sendonly"),
+                );
+            }
             if let Reoffer::Unmixed(on) = change {
                 sdp = with_unmixed(&sdp, on);
             }
@@ -2365,9 +2696,8 @@ impl WebRtcAudioSession {
         #[cfg(feature = "video")]
         let accepted = match change {
             Reoffer::Share(true) => self
-                .share_out
-                .as_ref()
-                .is_some_and(|(_, mid)| answer_receives(answer, mid)),
+                .share_mid()
+                .is_some_and(|mid| answer_receives(answer, &mid)),
             Reoffer::Camera(true) => self
                 .video_mid
                 .as_deref()
@@ -2396,6 +2726,25 @@ impl WebRtcAudioSession {
         if accepted {
             let mut n = self.negotiated.lock().unwrap_or_else(|e| e.into_inner());
             *n = change.apply(*n);
+        }
+        // The sharing line we added (TASK-0523), taken: it's ours from now
+        // on, in what later re-offers are answered from.
+        #[cfg(feature = "video")]
+        if accepted && matches!(change, Reoffer::Share(true)) {
+            let added = self
+                .added_share_line
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(section) = added {
+                let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+                g.0 = with_added_line(
+                    &g.0,
+                    ADDED_SHARE_MID,
+                    &section.replace("a=setup:actpass", &format!("a=setup:{}", self.dtls_role)),
+                );
+                tracing::info!("1:1 call: our screen-sharing line added");
+            }
         }
         // Re-answers still mirror the first answer; the version moves on.
         self.local_sdp.lock().unwrap_or_else(|e| e.into_inner()).1 = version;
@@ -2447,7 +2796,7 @@ impl WebRtcAudioSession {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         let sender = super::webrtc_video::VideoSender::start_screen(
             tx,
-            v.pt,
+            v.pt.load(Ordering::Relaxed),
             v.rtp.clone(),
             capture,
             frames,
@@ -2507,7 +2856,46 @@ impl WebRtcAudioSession {
 
     /// Answerer side: ICE controlled, DTLS client (we answered `active`).
     pub async fn start(local: LocalAudio, offer: WebRtcOffer) -> Result<Self> {
-        Self::start_with_role(local, offer, false, true).await
+        #[cfg(feature = "video")]
+        let mut offer = offer;
+        // A 1:1 call offered without a screen-sharing line (Teams desktop
+        // 26334's own calls, TASK-0523): ours is ready, receiving and
+        // sending on our payload type, and goes into our first share's
+        // re-offer.
+        #[cfg(feature = "video")]
+        let added = (local.receive_video && !local.meeting && offer.sharing.is_none()).then(|| {
+            offer.sharing = Some(OfferedVideo {
+                mid: ADDED_SHARE_MID.into(),
+                payload_type: PT_H264_SHARE_OFFER,
+                profile: "42e01f".into(),
+                ssrc: None,
+                sends: false,
+                receives: false,
+            });
+            let port = local.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+            local.video_section(
+                port,
+                &local.public_address(),
+                VideoLine {
+                    mid: ADDED_SHARE_MID,
+                    setup: "actpass",
+                    pt: PT_H264_SHARE_OFFER,
+                    profile: "42e01f",
+                    direction: "inactive",
+                    label: "applicationsharing-video",
+                    ssrc: local.share_ssrc,
+                },
+            )
+        });
+        let session = Self::start_with_role(local, offer, false, true).await?;
+        #[cfg(feature = "video")]
+        {
+            *session
+                .added_share_line
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = added;
+        }
+        Ok(session)
     }
 
     /// Offerer side: ICE controlling; DTLS role from the peer's answer
@@ -2662,14 +3050,23 @@ impl WebRtcAudioSession {
                 .flatten();
             // (The processor sends with the payload types of our offer, or
             // of our answer to its own offer.)
+            // The sharing line we're to add to a 1:1 call (TASK-0523)
+            // goes by its SSRC range too: if the other side adds its own,
+            // it shares the camera's payload type.
+            let added =
+                |v: &OfferedVideo| key == "share" && !local.meeting && v.mid == ADDED_SHARE_MID;
             v.map(|v| VideoStream {
-                pt: share.as_ref().map_or(v.payload_type, |_| {
-                    local.answered_pts.map_or(PT_H264_SHARE_OFFER, |p| p.1)
-                }),
+                pt: Arc::new(std::sync::atomic::AtomicU8::new(
+                    share.as_ref().map_or(v.payload_type, |_| {
+                        local.answered_pts.map_or(PT_H264_SHARE_OFFER, |p| p.1)
+                    }),
+                )),
                 rx: Arc::new(super::webrtc_video::VideoReceiver::start(key)),
                 ssrc: Arc::new(std::sync::atomic::AtomicU32::new(v.ssrc.unwrap_or(0))),
                 range: share
-                    .map(|s| Arc::new(std::sync::atomic::AtomicU64::new(pack_range(s.ssrcs)))),
+                    .map(|s| pack_range(s.ssrcs))
+                    .or(added(v).then(|| pack_range((0, u32::MAX))))
+                    .map(|r| Arc::new(std::sync::atomic::AtomicU64::new(r))),
             })
         })
         .chain(
@@ -2680,7 +3077,9 @@ impl WebRtcAudioSession {
                 .filter(|_| local.meeting)
                 .map(|slot| VideoStream {
                     // Our offer's H.264 payload type: what it's sent with.
-                    pt: local.answered_pts.map_or(PT_H264_OFFER, |p| p.0),
+                    pt: Arc::new(std::sync::atomic::AtomicU8::new(
+                        local.answered_pts.map_or(PT_H264_OFFER, |p| p.0),
+                    )),
                     rx: Arc::new(super::webrtc_video::VideoReceiver::start(
                         &super::meeting_media::frame_key(&slot.mid),
                     )),
@@ -2691,6 +3090,14 @@ impl WebRtcAudioSession {
                 }),
         )
         .collect();
+        // The receive route of a sharing line we're to add (TASK-0523).
+        #[cfg(feature = "video")]
+        let share_route = offer
+            .sharing
+            .as_ref()
+            .filter(|v| !local.meeting && v.mid == ADDED_SHARE_MID)
+            .and_then(|_| video_rx.iter().find(|v| v.rx.key() == "share"))
+            .and_then(|v| Some((v.pt.clone(), v.range.clone()?)));
         #[cfg(feature = "video")]
         let slot_ranges: Vec<(String, Arc<std::sync::atomic::AtomicU64>)> = offer
             .share_slot
@@ -3053,7 +3460,7 @@ impl WebRtcAudioSession {
                 socket: socket.clone(),
                 peer,
                 srtp: srtp_ctx.clone(),
-                pt: v.payload_type,
+                pt: std::sync::atomic::AtomicU8::new(v.payload_type),
                 ssrc: local.video_ssrc,
                 rtp: super::webrtc_video::RtpLine::new(local.video_ssrc),
                 keyframe_req: keyframe_req.clone(),
@@ -3066,7 +3473,7 @@ impl WebRtcAudioSession {
             socket: socket.clone(),
             peer,
             srtp: srtp_ctx.clone(),
-            pt: v.payload_type,
+            pt: std::sync::atomic::AtomicU8::new(v.payload_type),
             ssrc: local.share_ssrc,
             rtp: super::webrtc_video::RtpLine::new(local.share_ssrc),
             keyframe_req: share_keyframe_req.clone(),
@@ -3086,16 +3493,21 @@ impl WebRtcAudioSession {
             share_out: share_out.map(|o| {
                 (
                     o,
-                    offer
-                        .sharing
-                        .as_ref()
-                        .map(|v| v.mid.clone())
-                        .unwrap_or_default(),
+                    std::sync::Mutex::new(
+                        offer
+                            .sharing
+                            .as_ref()
+                            .map(|v| v.mid.clone())
+                            .unwrap_or_default(),
+                    ),
                 )
             }),
             #[cfg(feature = "video")]
+            share_route,
+            #[cfg(feature = "video")]
             share: None,
             pending_offer: std::sync::Mutex::new(None),
+            added_share_line: std::sync::Mutex::new(None),
             negotiated: std::sync::Mutex::new((local.camera_on, false)),
             much_pt,
             meeting: local.meeting,
@@ -3146,12 +3558,26 @@ impl WebRtcAudioSession {
 #[cfg(feature = "video")]
 #[derive(Clone)]
 struct VideoStream {
-    pt: u8,
+    /// The payload type (moves when we take a sharing line the other side
+    /// added, TASK-0523).
+    pt: Arc<std::sync::atomic::AtomicU8>,
     rx: Arc<super::webrtc_video::VideoReceiver>,
     ssrc: Arc<std::sync::atomic::AtomicU32>,
     /// A meeting receive slot: the SSRC range the processor sends it with
     /// (low << 32 | high; a re-offer may move it).
     range: Option<Arc<std::sync::atomic::AtomicU64>>,
+}
+
+/// A section's `a=x-ssrc-range` (Teams' SSRCs for the line).
+#[cfg(feature = "video")]
+fn section_ssrc_range(text: &str) -> Option<(u32, u32)> {
+    text.lines().find_map(|l| {
+        let (lo, hi) = l
+            .trim_end()
+            .strip_prefix("a=x-ssrc-range:")?
+            .split_once('-')?;
+        Some((lo.parse().ok()?, hi.parse().ok()?))
+    })
 }
 
 /// An SSRC range packed for an AtomicU64.
@@ -3434,10 +3860,15 @@ async fn recv_loop(ctx: RecvCtx) {
                         // A slot answered with X-H264UC first may carry
                         // H.264 too, and the other way round.
                         let camera = |p: u8| p == PT_X_H264UC || p == PT_H264_OFFER;
-                        (v.pt == pt || (camera(pt) && camera(v.pt)))
+                        let vpt = v.pt.load(Ordering::Relaxed);
+                        (vpt == pt || (camera(pt) && camera(vpt)))
                             && v.range.as_ref().is_some_and(|r| in_range(r, ssrc))
                     })
-                    .or_else(|| ctx.video.iter().find(|v| v.pt == pt && v.range.is_none()))
+                    .or_else(|| {
+                        ctx.video
+                            .iter()
+                            .find(|v| v.pt.load(Ordering::Relaxed) == pt && v.range.is_none())
+                    })
                 {
                     if noted.insert((ssrc, pt)) {
                         tracing::debug!(ssrc, pt, to = stream.rx.key(), "video stream routed");
@@ -4643,10 +5074,13 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let rt = tokio::runtime::Runtime::new().unwrap();
         let local = rt.block_on(LocalAudio::prepare()).unwrap();
         let o = local.offer_sdp_with_video();
-        assert!(o.contains("a=group:BUNDLE 0 1 2\r\n"), "{o}");
+        assert!(o.contains("a=group:BUNDLE 0 1 2 3\r\n"), "{o}");
         assert!(
             o.contains("a=mid:2\r\na=inactive") && o.contains("a=label:applicationsharing-video")
         );
+        // And the data line give / take control runs on (TASK-0524).
+        let data = offered_data_line(&o);
+        assert_eq!(data, Some(("3".to_string(), true)));
         assert!(o.contains("a=rtpmap:102 H264/90000") && o.contains("a=rtpmap:107 H264/90000"));
         assert!(!o.contains("msid:ost ost-"));
         // An answer that keeps it lets us share later.
@@ -4701,6 +5135,113 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         );
         assert!(back.contains("a=group:BUNDLE 0 2\r\n") && !back.contains("RTP/SAVP 34"));
         assert_eq!(back.matches("\nm=").count(), 3);
+    }
+
+    #[test]
+    fn stopping_our_added_share_keeps_the_data_line_before_it() {
+        // Live (Teams 26334, build 2): our description had the added
+        // sharing line third (the data line taken earlier wasn't in it),
+        // the call has it fourth after the data line. Stopping the share
+        // replaced the data line with a second copy of ours.
+        let base = "v=0\r\na=group:BUNDLE audio_0 video_1 ost_share\r\nm=audio 5 RTP/SAVP 102\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=mid:video_1\r\nm=video 5 RTP/SAVP 102\r\na=mid:ost_share\r\na=sendonly\r\n";
+        let current = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2 ost_share\r\nm=audio 5 RTP/SAVP 102\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127 126\r\na=mid:data_2\r\na=sendrecv\r\nm=video 5 RTP/SAVP 102\r\na=mid:ost_share\r\na=sendonly\r\n";
+        let offer = media_offer(current, base, &[("ost_share", "inactive")], 9);
+        let mids: Vec<Option<String>> = sections(&offer).into_iter().map(|(m, _)| m).collect();
+        assert_eq!(
+            mids,
+            [
+                Some("audio_0"),
+                Some("video_1"),
+                Some("data_2"),
+                Some("ost_share")
+            ]
+            .map(|m| m.map(str::to_string))
+            .to_vec(),
+            "{offer}"
+        );
+        assert!(offer.contains("a=mid:data_2\r\na=sendrecv"), "{offer}");
+        assert!(offer.contains("a=mid:ost_share\r\na=inactive"), "{offer}");
+    }
+
+    #[test]
+    fn our_share_reoffer_restores_a_line_teams_dropped_in_its_own_place() {
+        // Live (Teams 26334, TASK-0523): audio, video, data, then the
+        // sharing line Teams added and dropped again (port 0, no mid).
+        let base = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2 appsharing_3\r\nm=audio 5 RTP/SAVP 102\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127 126\r\na=mid:data_2\r\nm=video 5 RTP/SAVP 107\r\na=mid:appsharing_3\r\na=recvonly\r\na=label:applicationsharing-video\r\n";
+        let current = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2\r\nm=audio 5 RTP/SAVP 102\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127 126\r\na=mid:data_2\r\nm=video 0 RTP/SAVP 107\r\na=inactive\r\n";
+        let offer = media_offer(current, base, &[("appsharing_3", "sendonly")], 9);
+        let mids: Vec<Option<String>> = sections(&offer).into_iter().map(|(m, _)| m).collect();
+        assert_eq!(
+            mids,
+            [
+                Some("audio_0"),
+                Some("video_1"),
+                Some("data_2"),
+                Some("appsharing_3")
+            ]
+            .map(|m| m.map(str::to_string))
+            .to_vec(),
+            "{offer}"
+        );
+        assert!(offer.contains("a=group:BUNDLE audio_0 video_1 data_2 appsharing_3\r\n"));
+        assert!(
+            offer.contains("a=mid:appsharing_3\r\na=sendonly"),
+            "{offer}"
+        );
+    }
+
+    #[test]
+    fn a_sharing_line_teams_adds_is_answered_with_ours_moved_to_it() {
+        // Our sharing line, ready to add (TASK-0523).
+        let ours = "m=video 9 RTP/SAVP 102\r\nc=IN IP4 1.2.3.4\r\na=setup:actpass\r\na=mid:ost_share\r\na=inactive\r\na=rtcp-mux\r\na=rtpmap:102 H264/90000\r\na=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\na=rtcp-fb:102 nack pli\r\na=label:applicationsharing-video\r\na=x-ssrc-range:7-7\r\n";
+        let moved = retarget_video_section(
+            ours,
+            102,
+            107,
+            "42C02A",
+            "appsharing_3",
+            "recvonly",
+            "active",
+        );
+        assert!(moved.starts_with("m=video 9 RTP/SAVP 107\r\n"), "{moved}");
+        for l in [
+            "a=mid:appsharing_3",
+            "a=recvonly",
+            "a=setup:active",
+            "a=rtpmap:107 H264/90000",
+            "a=fmtp:107 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42C02A",
+            "a=rtcp-fb:107 nack pli",
+            "a=x-ssrc-range:7-7",
+        ] {
+            assert!(moved.lines().any(|x| x == l), "{l} in {moved}");
+        }
+        assert!(!moved.contains("102"));
+        // Our answer turned it down (reanswer); it takes ours instead.
+        let answer = "v=0\r\na=group:BUNDLE audio_0 video_1\r\nm=audio 9 RTP/SAVP 0\r\na=mid:audio_0\r\nm=video 9 RTP/SAVP 107\r\na=mid:video_1\r\nm=video 0 RTP/SAVP 119\r\nc=IN IP4 0.0.0.0\r\na=mid:appsharing_3\r\na=inactive\r\n";
+        let taken = with_answered_line(answer, "appsharing_3", &moved);
+        assert!(
+            taken.contains("a=group:BUNDLE audio_0 video_1 appsharing_3\r\n"),
+            "{taken}"
+        );
+        assert!(!taken.contains("m=video 0 "));
+        // Added to our own description, bundled, once.
+        let added = with_added_line(answer, "ost_share", ours);
+        assert!(added.contains("a=group:BUNDLE audio_0 video_1 ost_share\r\n"));
+        assert_eq!(with_added_line(&added, "ost_share", ours), added);
+    }
+
+    #[cfg(feature = "video")]
+    #[test]
+    fn a_second_share_on_the_taken_line_brings_its_new_ssrc_range() {
+        // Live (Teams 26304): the second share re-offers appsharing_3 with
+        // the next SSRC range, the camera's payload type unchanged.
+        let reoffer = "v=0\r\na=group:BUNDLE audio_0 video_1 data_2 appsharing_3\r\nm=audio 5 RTP/SAVP 102\r\na=x-ssrc-range:20725-20725\r\na=mid:audio_0\r\nm=video 5 RTP/SAVP 107\r\na=x-ssrc-range:20726-20825\r\na=mid:video_1\r\nm=x-data 5 RTP/SAVP 127 126\r\na=x-ssrc-range:20826-20925\r\na=mid:data_2\r\nm=video 6 RTP/SAVP 107\r\na=x-ssrc-range:21026-21125\r\na=label:applicationsharing-video\r\na=mid:appsharing_3\r\na=sendonly\r\n";
+        let line = section_with_mid(reoffer, "appsharing_3").unwrap();
+        assert_eq!(section_ssrc_range(line), Some((21026, 21125)));
+        assert_eq!(
+            section_ssrc_range(section_with_mid(reoffer, "video_1").unwrap()),
+            Some((20726, 20825))
+        );
     }
 
     #[test]
