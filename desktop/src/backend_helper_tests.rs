@@ -282,7 +282,8 @@ fn personal_settings_are_shown_before_saving() {
             "blocked": [{"mri": "8:live:b"}],
         })
     );
-    // No list to change: nothing breaks.
+    // No list to change: nothing breaks and no list is made (the lookups
+    // leave only nulls behind).
     let mut empty = json!({});
     personal_setting_shown(
         &mut empty,
@@ -291,7 +292,10 @@ fn personal_settings_are_shown_before_saving() {
     );
     personal_setting_shown(&mut empty, "contactSync", &json!({"on": true, "id": "g"}));
     personal_setting_shown(&mut empty, "unblock", &json!({"mri": "m"}));
-    assert_eq!(empty, json!({}));
+    assert_eq!(
+        empty,
+        json!({"me": {"emails": null}, "contactSyncs": null, "blocked": null})
+    );
 }
 
 /// A ringtone is a name for your own calls, or a typed choice with

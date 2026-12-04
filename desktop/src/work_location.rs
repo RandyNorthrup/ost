@@ -474,3 +474,7 @@ mod tests {
         assert!(!checkout_banner("SSID_MISMATCH", ""));
     }
 }
+
+#[cfg(test)]
+#[path = "work_location_more_tests.rs"]
+mod more_tests;
