@@ -80,6 +80,8 @@ pub(super) struct Ui {
     ),
     /// The held meeting has us muted (Teams' "muted by the meeting").
     muted_by_meeting: bool,
+    /// Its invitation link (Copy meeting link).
+    invite_url: QString,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -478,6 +480,7 @@ impl qobject::Backend {
             remote_frame: r.call_remote_frame.clone(),
             recording_consent: Default::default(),
             muted_by_meeting: r.call_muted_by_meeting,
+            invite_url: r.call_invite_url.clone(),
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -669,6 +672,7 @@ impl qobject::Backend {
         self.as_mut().set_call_camera_on(false);
         self.as_mut().set_call_sharing(false);
         self.as_mut().set_call_peer(ui.peer);
+        let peer = ui.peer_id.to_string().to_ascii_lowercase();
         self.as_mut().set_call_peer_id(ui.peer_id);
         self.as_mut().set_call_meeting(ui.meeting);
         self.as_mut().set_call_scheduled(ui.scheduled);
@@ -679,12 +683,32 @@ impl qobject::Backend {
         // The held call's own microphone (the second call's mute was its).
         self.as_mut().set_call_muted(ui.muted);
         self.as_mut().set_call_muted_by_meeting(ui.muted_by_meeting);
+        self.as_mut().set_call_invite_url(ui.invite_url);
         self.as_mut().set_call_can_video(ui.can_video);
         self.as_mut().set_call_can_dtmf(ui.can_dtmf);
         self.as_mut().set_call_can_share(ui.can_share);
         self.as_mut().set_call_thread_id(ui.thread);
-        let json = serde_json::to_string(&ui.roster).unwrap_or_else(|_| "[]".into());
-        self.as_mut().rust_mut().roster = ui.roster;
+        // A 1:1 call keeps no roster in the window: what its roster said
+        // while held is only for its other side's streams (below).
+        let mut roster = ui.roster;
+        let oid = peer.rsplit(':').next().unwrap_or_default().to_string();
+        let one_to_one_peer = (!ui.meeting)
+            .then(|| {
+                roster
+                    .iter()
+                    .find(|p| {
+                        p.streams_known
+                            && !oid.is_empty()
+                            && p.id.to_ascii_lowercase().ends_with(&oid)
+                    })
+                    .cloned()
+            })
+            .flatten();
+        if !ui.meeting {
+            roster.clear();
+        }
+        let json = serde_json::to_string(&roster).unwrap_or_else(|_| "[]".into());
+        self.as_mut().rust_mut().roster = roster;
         self.as_mut()
             .set_call_roster_json(QString::from(json.as_str()));
         // A meeting asks for its videos and presentation again (they were
@@ -693,6 +717,11 @@ impl qobject::Backend {
         self.as_mut().set_call_remote_frame(ui.remote_frame);
         if ui.meeting {
             self.as_mut().apply_roster(Vec::new());
+        } else if let Some(p) = one_to_one_peer {
+            // A 1:1 call on Teams' mixer: its other side's streams as its
+            // roster last named them (moved there, or changed, while it
+            // was held), asked for again.
+            self.as_mut().one_to_one_streams(p);
         }
         self.as_mut().set_call_held(true);
         self.as_mut().set_call_state(QString::from("connected"));

@@ -12704,46 +12704,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     // meeting session: their screen is asked for there by
                     // its source (a no-op peer to peer), TASK-0504.
                     if p.streams_known {
-                        let share = p.share_source;
-                        let camera = p.video_source;
-                        // Give / take control there watches them by the
-                        // mixer's data source.
-                        let presenter = (*p).clone();
-                        // Their mixer data sources name them in give /
-                        // take control's messages there.
-                        this.as_mut().rust_mut().presenting.control.peer_roster =
-                            vec![presenter.clone()];
-                        this.as_mut()
-                            .presenting_roster(&[], share.is_some().then_some(&presenter));
-                        let qt = this.qt_thread();
-                        runtime().spawn(async move {
-                            let slot = call_slot().lock().await;
-                            // Their camera too, in a receive slot there.
-                            let cameras: Vec<(i64, u32)> =
-                                camera.map(|c| (c, 1920)).into_iter().collect();
-                            let frames = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
-                                (Some(call), _) => {
-                                    call.show_share(share);
-                                    call.show_videos(&cameras)
-                                }
-                                (None, Some(call)) => {
-                                    call.show_share(share);
-                                    call.show_videos(&cameras)
-                                }
-                                (None, None) => Default::default(),
-                            };
-                            drop(slot);
-                            let frame = camera
-                                .and_then(|c| frames.get(&c).cloned())
-                                .unwrap_or_default();
-                            let _ = qt.queue(move |mut this| {
-                                if this.rust().call_remote_frame.to_string() != frame {
-                                    tracing::info!(%frame, "1:1 camera frame");
-                                    this.as_mut()
-                                        .set_call_remote_frame(QString::from(frame.as_str()));
-                                }
-                            });
-                        });
+                        let peer = (*p).clone();
+                        this.as_mut().one_to_one_streams(peer);
                     }
                 }
                 return;
@@ -22961,6 +22923,47 @@ impl qobject::Backend {
             self.as_mut()
                 .set_call_lobby_json(QString::from(text.as_str()));
         }
+    }
+
+    /// A 1:1 call on Teams' mixer (after a hold, TASK-0504): the other
+    /// side's roster entry names their streams there. Their screen and
+    /// camera are asked for by those sources (a no-op peer to peer), the
+    /// camera shown from its receive slot, and give / take control names
+    /// them by the mixer's data sources.
+    fn one_to_one_streams(mut self: Pin<&mut Self>, peer: teams_cli::calling::roster::Participant) {
+        let share = peer.share_source;
+        let camera = peer.video_source;
+        self.as_mut().rust_mut().presenting.control.peer_roster = vec![peer.clone()];
+        self.as_mut()
+            .presenting_roster(&[], share.is_some().then_some(&peer));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let slot = call_slot().lock().await;
+            // Their camera too, in a receive slot there.
+            let cameras: Vec<(i64, u32)> = camera.map(|c| (c, 1920)).into_iter().collect();
+            let frames = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+                (Some(call), _) => {
+                    call.show_share(share);
+                    call.show_videos(&cameras)
+                }
+                (None, Some(call)) => {
+                    call.show_share(share);
+                    call.show_videos(&cameras)
+                }
+                (None, None) => Default::default(),
+            };
+            drop(slot);
+            let frame = camera
+                .and_then(|c| frames.get(&c).cloned())
+                .unwrap_or_default();
+            let _ = qt.queue(move |mut this| {
+                if this.rust().call_remote_frame.to_string() != frame {
+                    tracing::info!(%frame, "1:1 camera frame");
+                    this.as_mut()
+                        .set_call_remote_frame(QString::from(frame.as_str()));
+                }
+            });
+        });
     }
 
     /// Invitations of the call shown are let go (it ended, or call
