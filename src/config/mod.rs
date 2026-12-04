@@ -151,8 +151,21 @@ fn keyring_account() -> String {
 
 /// `OST_NO_KEYRING=1`: don't use the keyring; keep the tokens in the
 /// config file (an explicit opt-in for headless machines and CI).
-fn keyring_disabled() -> bool {
-    std::env::var_os("OST_NO_KEYRING").is_some()
+pub fn keyring_disabled() -> bool {
+    no_keyring_opt_in(std::env::var_os("OST_NO_KEYRING").as_deref())
+}
+
+/// Whether `OST_NO_KEYRING`'s value opts in to the token file: only `1`,
+/// `true`, `yes` or `on` (any case). Unset, empty, `0`, `false` and
+/// anything else keep the keyring, so `OST_NO_KEYRING=0` never selects
+/// the weaker file by accident.
+fn no_keyring_opt_in(value: Option<&std::ffi::OsStr>) -> bool {
+    value.and_then(|v| v.to_str()).is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
 }
 
 /// This profile's keyring entry, for signing out. With `OST_NO_KEYRING=1`
@@ -1478,6 +1491,27 @@ mod sign_out_tests {
 mod storage_tests {
     use super::*;
     use std::cell::RefCell;
+
+    /// Only an explicit yes opts in to the token file: `OST_NO_KEYRING=0`,
+    /// an empty value or a typo keeps the keyring.
+    #[test]
+    fn only_an_explicit_yes_in_ost_no_keyring_selects_the_token_file() {
+        use std::ffi::OsStr;
+        for on in ["1", "true", "TRUE", "yes", "Yes", "on", " 1 "] {
+            assert!(no_keyring_opt_in(Some(OsStr::new(on))), "{on:?}");
+        }
+        assert!(!no_keyring_opt_in(None), "unset");
+        for off in [
+            "", " ", "0", "00", "false", "no", "off", "2", "y", "enable", "-1",
+        ] {
+            assert!(!no_keyring_opt_in(Some(OsStr::new(off))), "{off:?}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            assert!(!no_keyring_opt_in(Some(OsStr::from_bytes(b"\xff1"))));
+        }
+    }
 
     /// A keyring that works, or one that refuses every call.
     struct FakeStore {

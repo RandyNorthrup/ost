@@ -10308,12 +10308,39 @@ fn web_storage_dirs_in(
 }
 
 /// Delete these web storage folders (Qt WebEngine has closed them).
-fn remove_web_storage(dirs: &[std::path::PathBuf]) {
+/// True when every one is gone (removed now or already absent).
+fn remove_web_storage(dirs: &[std::path::PathBuf]) -> bool {
+    let mut all_gone = true;
     for dir in dirs {
         match std::fs::remove_dir_all(dir) {
             Ok(()) => tracing::info!("signed out: removed web storage {}", dir.display()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("couldn't remove web storage {}: {e}", dir.display()),
+            Err(e) => {
+                all_gone = false;
+                tracing::warn!("couldn't remove web storage {}: {e}", dir.display());
+            }
+        }
+    }
+    all_gone
+}
+
+/// The marked wipe: remove `dirs`, and the marker only once every one is
+/// gone. A folder that couldn't be removed keeps the marker, so the next
+/// start (or this run's quit) tries again instead of leaving the
+/// signed-out account's web session behind. True when the wipe finished.
+fn wipe_marked_web_storage(marker: &std::path::Path, dirs: &[std::path::PathBuf]) -> bool {
+    if !remove_web_storage(dirs) {
+        tracing::error!(
+            "sign-out cleanup incomplete: some of this profile's web storage couldn't be removed; OST tries again at its next start"
+        );
+        return false;
+    }
+    match std::fs::remove_file(marker) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(e) => {
+            tracing::warn!("web storage removed, but its sign-out note stays: {e}");
+            false
         }
     }
 }
@@ -10335,11 +10362,10 @@ pub fn wipe_web_storage_if_signed_out() {
     let Some(marker) = web_wipe_marker().filter(|m| m.exists()) else {
         return;
     };
-    remove_web_storage(&web_storage_dirs());
     // A sign-out made elsewhere (`teams-cli logout`) leaves the kept
     // timelines too: they go here, before anything can show them.
     crate::timeline_cache::clear();
-    let _ = std::fs::remove_file(marker);
+    wipe_marked_web_storage(&marker, &web_storage_dirs());
 }
 
 /// After the app quit (Qt WebEngine closed): remove an added profile whose
@@ -15769,7 +15795,7 @@ impl qobject::Backend {
             json!({
                 "storage": teams_cli::config::token_storage(),
                 "optIn": opt_in,
-                "forced": std::env::var_os("OST_NO_KEYRING").is_some(),
+                "forced": teams_cli::config::keyring_disabled(),
             })
             .to_string()
             .as_str(),
@@ -41688,6 +41714,46 @@ mod web_storage_tests {
             web_storage_dirs_in([Some("/d".into()), None], "ost-apps"),
             vec![std::path::PathBuf::from("/d/OST/QtWebEngine/ost-apps")]
         );
+    }
+
+    /// A folder that can't be removed keeps the sign-out note, and the
+    /// next start removes it and then the note.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_web_storage_wipe_keeps_the_note_and_is_retried() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("ost-web-wipe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, cache) = (root.join("data"), root.join("cache"));
+        let dirs = [folder(&data, "ost-apps"), folder(&cache, "ost-apps")];
+        let marker = root.join("signed-out");
+        std::fs::write(&marker, b"").unwrap();
+        // A transient failure: the data folder's contents can't be
+        // deleted (its folder is read-only).
+        let locked = dirs[0].clone();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let unlock = || {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        // (Root deletes it anyway: nothing to check then.)
+        let probe = locked.join("probe");
+        if std::fs::write(&probe, b"").is_ok() {
+            unlock();
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+        assert!(!wipe_marked_web_storage(&marker, &dirs));
+        assert!(marker.exists(), "the note went though the wipe failed");
+        assert!(locked.join("Cookies").exists());
+        assert!(!dirs[1].exists(), "the other folder still goes");
+        // The next start: the failure has passed.
+        unlock();
+        assert!(wipe_marked_web_storage(&marker, &dirs));
+        assert!(!marker.exists());
+        assert!(dirs.iter().all(|d| !d.exists()));
+        // Already clean (or the note already gone): done.
+        assert!(wipe_marked_web_storage(&marker, &dirs));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
