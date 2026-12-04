@@ -4268,7 +4268,7 @@ pub struct BackendRust {
     reload_after_renewal: bool,
     /// A refused refresh token has been answered with a silent renewal in
     /// the web view (once: should it too need the user, the sign-in page
-    /// shows). Reset when a renewal succeeds.
+    /// shows). Reset once the chat list loads.
     renewed_after_refusal: bool,
     room_mode: bool,
     /// Room mode: the call the room is in leaves by itself once nobody
@@ -15307,6 +15307,30 @@ impl qobject::Backend {
                 .unwrap_or(false),
         );
         self.as_mut().load_meeting_limits();
+        // The browser sign-in's refresh token was refused as the app
+        // started (the start's chat-list load renews expired tokens before
+        // the window is made): first a silent sign-in in the web view with
+        // the Microsoft session, as MSAL.js falls back to its hidden frame;
+        // the sign-in page only if that needs the user (TASK-0492).
+        if !stored
+            && teams_cli::auth::browser_session().is_some()
+            && teams_cli::auth::take_sign_in_refused()
+        {
+            tracing::info!("the refresh token was refused: renewing the sign-in silently");
+            // (That load failed on the refused token.)
+            OVERVIEW_PREFETCH
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            self.as_mut().rust_mut().renewed_after_refusal = true;
+            self.as_mut().set_has_credentials(true);
+            self.as_mut().renew_sign_in();
+            if !self.rust().renewing {
+                self.as_mut().set_has_credentials(false);
+                self.as_mut().begin_sign_in();
+            }
+            return;
+        }
         // The first account signed out while others stayed signed in (as
         // Teams, its window closed): a plain start opens another
         // account's window instead of the sign-in.
@@ -15495,7 +15519,6 @@ impl qobject::Backend {
                             "browser sign-in {}",
                             if silent { "renewed" } else { "complete" }
                         );
-                        this.as_mut().rust_mut().renewed_after_refusal = false;
                         if !silent && this.as_mut().refuse_second_personal() {
                             return;
                         }
@@ -25462,6 +25485,7 @@ impl qobject::Backend {
                 match result {
                     Ok((name, chats)) => {
                         this.as_mut().rust_mut().reload_after_renewal = false;
+                        this.as_mut().rust_mut().renewed_after_refusal = false;
                         // Signed out meanwhile (the start's silent renewal
                         // found the browser session ended, or the user
                         // signed out): this load is of no use any more.

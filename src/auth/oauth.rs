@@ -239,6 +239,17 @@ fn renewal_due(ends: Option<u64>, now: u64) -> bool {
 /// would each keep a different one.
 static REFRESHING: Refreshes = Refreshes::new();
 
+/// The stored sign-in was signed out because Azure AD refused its refresh
+/// token (not by the user): [`take_sign_in_refused`].
+static SIGN_IN_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the stored sign-in ended because its refresh token was refused
+/// since this was last asked (the app then tries a silent sign-in in the
+/// web view before showing the sign-in page, TASK-0492).
+pub fn take_sign_in_refused() -> bool {
+    SIGN_IN_REFUSED.swap(false, Ordering::AcqRel)
+}
+
 /// The refresh lock, and a count of the refreshes it has run, so callers
 /// that find a token refused at once share one refresh (review H3.2: each
 /// ran a full one, one after the other).
@@ -467,6 +478,7 @@ async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result
         Err(e) if super::spa::needs_renewal(&e) => {
             if SESSION.renew_if(started, clear_stored_sign_in)? {
                 tracing::warn!("The sign-in ended (its refresh token was refused): signed out");
+                SIGN_IN_REFUSED.store(true, Ordering::Release);
             }
             Err(e)
         }

@@ -51,22 +51,32 @@ Window {
     // Pages): signed in once, stored on disk. Qt allows one profile per
     // storage name, so the views all take this one. Each OST profile
     // (account) has its own storage, and signing out clears it.
-    WebEngineProfilePrototype {
+    // The profile, and with it Qt WebEngine and its zygote processes, is
+    // made only when the first view takes it (shared()): making the
+    // WebEngineProfilePrototype alone starts them (TASK-0492).
+    Component {
+        id: webAppsProfileMaker
+        WebEngineProfilePrototype {
+            storageName: backend.webStorageName()
+            // As a browser keeps them: persistent cookies on disk
+            // (Microsoft's "Stay signed in" session, which the silent
+            // renewal uses), session cookies only for this run.
+            persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
+            httpCacheType: WebEngineProfile.DiskHttpCache
+        }
+    }
+    QtObject {
         id: webAppsProfile
-        storageName: backend.webStorageName()
-        // As a browser keeps them: persistent cookies on disk (Microsoft's
-        // "Stay signed in" session, which the silent renewal uses), session
-        // cookies only for this run.
-        persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
-        httpCacheType: WebEngineProfile.DiskHttpCache
+        // (A child of the window, so the quit closes it in order:
+        // src/webengine.cpp.)
+        property QtObject prototype: null
         // Every page and frame: no camera device is touched until the page
         // holds the camera or microphone (src/media_gate.js). Added when the
         // first view takes the profile, before any of them has a document.
-        // (The profile, and with it Qt WebEngine's processes, is made only
-        // then: nothing web runs while no web view exists, TASK-0492.)
         property bool gated: false
         function shared() {
-            const p = instance()
+            if (!prototype) prototype = webAppsProfileMaker.createObject(window)
+            const p = prototype.instance()
             if (gated) return p
             gated = true
             const gate = WebEngine.script()
