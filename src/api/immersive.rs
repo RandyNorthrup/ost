@@ -276,3 +276,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "immersive_net_tests.rs"]
+mod net_tests;
