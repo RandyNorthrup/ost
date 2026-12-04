@@ -60,12 +60,40 @@ do reaches the network, the keyring or the real configuration.
 ## Left out of the measurement
 
 Only code that can't run in CI is left out: it needs hardware (cameras,
-audio devices, HID telephony headsets, Bluetooth), a desktop portal, or a
-live Microsoft service. CI's distribution Rust has no `#[coverage(off)]`,
-so these are whole files, matched by `COVERAGE_IGNORE` in the workflow.
-Whatever in them can run without the device (parsers, state) is still
-tested.
+audio devices, HID telephony headsets, Bluetooth), a desktop portal, a live
+Microsoft service, or the Qt thread of the running app with a signed-in
+account. CI's distribution Rust has no `#[coverage(off)]`, so these are
+whole files, matched by `COVERAGE_IGNORE` in the workflow. Whatever in them
+can run without the device (parsers, state) is still tested; the lines
+those tests reach just don't count.
 
-| File | Why it can't run in CI |
-|------|------------------------|
-| _(none yet)_ | |
+**Both figures are reported.** Every Coverage run prints line coverage with
+these files left out (the figure the floor applies to) and with nothing
+left out, side by side in the run's summary. Quote both.
+
+| File | Lines (llvm-cov) | Why it can't run in CI |
+|------|-----------------:|------------------------|
+| `desktop/src/backend_qobject.rs` | BACKEND_LINES | The desktop backend QObject's QML-facing invokables (the cxx-qt `impl qobject::Backend` block, moved out of backend.rs unchanged). Each runs on the Qt thread of the running app and drives the signed-in account's live services; a unit test has neither a Qt event loop nor an account. The helpers they call stay in `backend.rs` and are measured. |
+| `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested. |
+| `src/calling/camera_pw.rs` | 1,325 | Cameras through PipeWire and the Camera portal. |
+| `src/calling/camera.rs` | 852 | V4L2 camera capture and the camera list. |
+| `src/calling/camera_controls.rs` | 361 | V4L2 camera controls (zoom, pan, exposure ioctls). |
+| `src/calling/content_camera.rs` | 136 | Frames from a real camera for the content camera. |
+| `src/calling/hid_telephony.rs` | 1,213 | USB/Bluetooth headsets' call buttons and lights over hidraw/hiddev, and its device thread. Its report parsing is tested. |
+| `src/calling/hfp.rs` | 395 | Bluetooth hands-free audio through PipeWire. |
+| `src/calling/audio.rs` | 925 | Microphone capture and speaker playback through cpal. |
+| `src/calling/audio_test.rs` | 199 | Settings' speaker and microphone test: plays on the speaker, records the microphone. |
+| `src/calling/ringtone.rs` | 103 | Plays the ringtone on the speaker. |
+| `src/calling/pw_defaults.rs` | 277 | PipeWire's default audio devices. |
+| `src/calling/system_sound.rs` | 318 | Capture of the computer's sound through PipeWire (Include computer sound). |
+| `src/calling/screencast.rs` | 500 | Screen capture through the ScreenCast portal and its PipeWire stream. |
+| `src/calling/remote_input.rs` | 178 | Remote control input through the RemoteDesktop portal. |
+
+Line counts are llvm-cov's (lines with code) when the file was left out.
+
+## The figures
+
+| Date | Nothing left out | With the files above left out | Floor |
+|------|-----------------:|------------------------------:|------:|
+| 2026-12-03 (before the tests in TASK-0529..0537) | 51.5% | 51.5% (nothing listed) | none |
+| FIGURES_ROW |
