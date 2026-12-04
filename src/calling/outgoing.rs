@@ -4865,23 +4865,24 @@ pub async fn start_test_call(cancel: tokio::sync::oneshot::Receiver<()>) -> Resu
         .object_id()
         .context("Signed-in user has no object id")?;
     let thread = signaling::echo_thread_id(&oid);
-    match crate::api::client::TeamsClient::new().await {
-        Ok(client) => {
-            if let Err(e) = crate::api::ensure_unique_chat(
-                &client,
-                &thread,
-                &config.self_mri().context("Signed-in user has no MRI")?,
-                signaling::ECHO_BOT_MRI,
-                None,
-            )
-            .await
-            {
+    let me = config.self_mri().context("Signed-in user has no MRI")?;
+    // The chat with the bot is looked up (and made, the first time) while
+    // the call gets its media ready; the call is placed once that's done
+    // (TASK-0497).
+    let chat = {
+        let thread = thread.clone();
+        tokio::spawn(async move {
+            let made = async {
+                let client = crate::api::client::TeamsClient::new().await?;
+                crate::api::ensure_unique_chat(&client, &thread, &me, signaling::ECHO_BOT_MRI, None)
+                    .await
+            };
+            if let Err(e) = made.await {
                 tracing::warn!("Echo chat: {:#}", e);
             }
-        }
-        Err(e) => tracing::warn!("Echo chat: {:#}", e),
-    }
-    start(&thread, Target::Echo, cancel).await
+        })
+    };
+    start(&thread, Target::Echo(chat), cancel).await
 }
 
 /// Group chats (not meetings, channels or 1:1 chats).
@@ -4943,8 +4944,9 @@ enum Target<'a> {
     /// A new meeting in a channel (Meet now), with this title; in this
     /// post's thread when given (a reply's Meet Now).
     ChannelMeeting(&'a str, Option<&'a str>),
-    /// Teams' test call with the Echo bot.
-    Echo,
+    /// Teams' test call with the Echo bot, once its chat is known to exist
+    /// (the task that makes sure of it).
+    Echo(tokio::task::JoinHandle<()>),
 }
 
 async fn start(
@@ -5189,7 +5191,9 @@ async fn start_tagged(
             )
             .await?
         }
-        Target::Echo => {
+        Target::Echo(chat) => {
+            // (A failed check was logged; the call goes on as before.)
+            let _ = chat.await;
             let created = signaling::create_echo_call(&http, &epconv_url, &params, &offer).await?;
             // The bot's callAcceptance comes through the push channel
             // about 0.4 s after the invite, its HTTP answer (202) about 8 s

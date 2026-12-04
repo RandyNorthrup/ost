@@ -2960,20 +2960,30 @@ impl WebRtcAudioSession {
         if super::apm::start().is_none() && !super::apm::call_tty_mode() {
             tracing::warn!("Audio processing unavailable: no echo cancellation");
         }
+        // The microphone and the speaker open side by side, off the async
+        // threads: each waits for its stream to start (about 0.1 s each,
+        // which a call's start waited for one after the other; TASK-0497).
         #[cfg(all(feature = "audio", not(test)))]
-        let (capture, mic_rx) = match audio::AudioCapture::start_at(super::audio_codec::CALL_RATE) {
-            Some((c, rx)) => (Some(c), Some(rx)),
-            None => (None, None),
+        let ((capture, mic_rx), (playback, spk_tx)) = {
+            let (mic, speaker) = tokio::task::spawn_blocking(|| {
+                std::thread::scope(|s| {
+                    let mic =
+                        s.spawn(|| audio::AudioCapture::start_at(super::audio_codec::CALL_RATE));
+                    // Stereo, so spatial audio can place voices (super::spatial).
+                    let speaker =
+                        audio::AudioPlayback::start_stereo_at(super::audio_codec::CALL_RATE);
+                    (mic.join().ok().flatten(), speaker)
+                })
+            })
+            .await
+            .unwrap_or((None, None));
+            (
+                mic.map_or((None, None), |(c, rx)| (Some(c), Some(rx))),
+                speaker.map_or((None, None), |(p, tx)| (Some(p), Some(tx))),
+            )
         };
         #[cfg(not(feature = "audio"))]
         let mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>> = None;
-        #[cfg(all(feature = "audio", not(test)))]
-        // Stereo, so spatial audio can place voices (super::spatial).
-        let (playback, spk_tx) =
-            match audio::AudioPlayback::start_stereo_at(super::audio_codec::CALL_RATE) {
-                Some((p, tx)) => (Some(p), Some(tx)),
-                None => (None, None),
-            };
         // Tests open no device: the call's microphone and speaker are
         // channels the test holds.
         #[cfg(all(feature = "audio", test))]
