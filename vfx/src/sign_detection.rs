@@ -849,3 +849,7 @@ mod tests {
         assert_eq!(d.next_eval_ms(), 200);
     }
 }
+
+#[cfg(test)]
+#[path = "sign_detection_tests.rs"]
+mod more_tests;

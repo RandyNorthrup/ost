@@ -1043,3 +1043,7 @@ mod tests {
         assert!(stats.frames_suppressed > 0);
     }
 }
+
+#[cfg(test)]
+#[path = "voice_isolation_tests.rs"]
+mod more_tests;

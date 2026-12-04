@@ -1653,3 +1653,7 @@ mod tests {
         assert!(p.state().quad_stable);
     }
 }
+
+#[cfg(test)]
+#[path = "content_camera_tests.rs"]
+mod more_tests;
