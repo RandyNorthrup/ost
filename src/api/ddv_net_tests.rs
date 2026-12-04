@@ -257,11 +257,12 @@ async fn connect_stream_events_and_disconnect_as_teams_does() {
 
     // A viewer that answers the GET but not the POST.
     let half = Viewer::start();
-    let addr = format!("http://{}", half.connection_string());
+    // (The viewer's address as the app makes it from the connection string.)
+    let addr = parse_connection_string(&half.connection_string()).unwrap();
     half.status.store(200, Ordering::SeqCst);
-    assert!(wire::handshake(&format!("{addr}/")).await.is_ok());
+    assert!(wire::handshake(&addr).await.is_ok());
     half.status.store(404, Ordering::SeqCst);
-    let err = wire::handshake(&format!("{addr}/")).await.unwrap_err();
+    let err = wire::handshake(&addr).await.unwrap_err();
     assert!(err.to_string().contains("HTTP 404"), "{err}");
 
     // Nothing listening.
@@ -270,7 +271,7 @@ async fn connect_stream_events_and_disconnect_as_teams_does() {
         l.local_addr().unwrap().port()
     };
     assert!(
-        wire::handshake(&format!("http://127.0.0.1:{closed}/"))
+        wire::handshake(&parse_connection_string(&format!("127.0.0.1:{closed}")).unwrap())
             .await
             .is_err()
     );
