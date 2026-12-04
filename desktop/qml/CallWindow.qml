@@ -107,7 +107,8 @@ Window {
     property var chatMembers: []
     // Teams' camera-off tile backgrounds: four soft radial gradients,
     // random per tile but kept for the call (its gradientKey).
-    property var tileBackgrounds: ({})
+    // Written in place: not an object literal (TASK-0518, qml_maps.test.mjs).
+    property var tileBackgrounds: Object.create(null)
     function tileBackground(id) {
         if (!tileBackgrounds[id]) {
             const light = ["hsla(24, 100%, 89%, .08)","hsla(43, 100%, 66%, .08)","hsla(330, 100%, 69%, .08)","hsla(291, 100%, 50%, .08)","hsla(43, 100%, 66%, .08)","hsla(291, 100%, 84%, .08)","hsla(330, 100%, 69%, .08)","hsla(156, 85%, 54%, .08)","hsla(191, 91%, 45%, .08)","hsla(98, 74%, 80%, .08)","hsla(291, 100%, 78%, .08)","hsla(0, 0%, 96%, .08)","hsla(281, 100%, 100%, .08)","hsla(281, 100%, 90%, .08)","hsla(258, 67%, 65%, .08)","hsla(324, 85%, 70%, .08)","hsla(54, 73%, 65%, .08)","hsla(7, 100%, 50%, .08)","hsla(258, 67%, 65%, .08)","hsla(48, 100%, 49%, .08)","hsla(190, 97%, 51%, .08)","hsla(234, 82%, 58%, .08)","hsla(166, 97%, 56%, .08)","hsla(48, 100%, 49%, .08)","hsla(72, 100%, 71%, .08)","hsla(158, 100%, 50%, .08)","hsla(175, 62%, 64%, .08)","hsla(0, 0%, 96%, .08)","hsla(207, 100%, 77%, .08)","hsla(32, 100%, 59%, .08)","hsla(182, 81%, 54%, .08)","hsla(234, 82%, 58%, .08)"]
@@ -1444,7 +1445,7 @@ Window {
                                                                ubarRoom - 10) || '{"bar":[],"end":[],"overflowed":[],"more":[],"onHold":[],"movable":[]}')
     /// Teams disables what isn't marked usable on hold.
     function holdOk(name) { return !held || ubar.onHold.indexOf(name) >= 0 }
-    property var barItems: ({})
+    property var barItems: Object.create(null)
     function registerBarItem(name, item) { barItems[name] = item }
     /// The control on the bar, or More when it has overflowed.
     function barItem(name) {

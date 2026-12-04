@@ -234,12 +234,9 @@ pub fn generate_sdp_answer_full(
 ) -> SdpAnswerResult {
     let our_ufrag = generate_ice_ufrag();
     let our_pwd = generate_ice_pwd();
-    let our_crypto_key = generate_srtp_key();
-
-    let audio_crypto_line = format!(
-        "a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:{}|2^31",
-        our_crypto_key
-    );
+    // The strongest SRTP suite offered: AEAD_AES_256_GCM when Teams offers
+    // it, else AES_CM_128_HMAC_SHA1_80.
+    let audio_crypto_line = super::srtp::sdes_answer_line(&offer.crypto_lines);
 
     let mut sdp = String::new();
     sdp.push_str("v=0\r\n");
@@ -283,10 +280,12 @@ pub fn generate_sdp_answer_full(
     let (video_crypto_line, video_ice_ufrag, video_ice_pwd) = if offer.video.is_some() {
         let vid_ufrag = generate_ice_ufrag();
         let vid_pwd = generate_ice_pwd();
-        let vid_crypto_key = generate_srtp_key();
-        let vid_crypto = format!(
-            "a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:{}|2^31",
-            vid_crypto_key
+        let vid_crypto = super::srtp::sdes_answer_line(
+            offer
+                .video
+                .as_ref()
+                .map(|v| v.crypto_lines.as_slice())
+                .unwrap_or_default(),
         );
 
         sdp.push_str(&format!("m=video {} RTP/SAVP 122 121 123\r\n", video_port));

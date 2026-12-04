@@ -57,8 +57,8 @@ impl MediaSession {
         remote_candidates: &[ice::IceCandidate],
         local_creds: &ice::IceCredentials,
         remote_creds: &ice::IceCredentials,
-        local_material: &srtp::SrtpKeyingMaterial,
-        remote_material: &srtp::SrtpKeyingMaterial,
+        local_material: &srtp::SdesKeys,
+        remote_material: &srtp::SdesKeys,
     ) -> Result<Self> {
         let bind_addr = format!("0.0.0.0:{}", local_port);
         let socket = UdpSocket::bind(&bind_addr)
@@ -97,7 +97,7 @@ impl MediaSession {
             }
         };
 
-        let srtp_ctx = srtp::create_context(local_material, remote_material)?;
+        let srtp_ctx = srtp::sdes_context(local_material, remote_material)?;
         let ssrc = {
             let id = uuid::Uuid::new_v4();
             let bytes = id.as_bytes();
@@ -409,8 +409,8 @@ impl VideoMediaSession {
     pub async fn start(
         local_port: u16,
         remote_addr: SocketAddr,
-        local_material: &srtp::SrtpKeyingMaterial,
-        remote_material: &srtp::SrtpKeyingMaterial,
+        local_material: &srtp::SdesKeys,
+        remote_material: &srtp::SdesKeys,
     ) -> Result<Self> {
         let bind_addr = format!("0.0.0.0:{}", local_port);
         let socket = UdpSocket::bind(&bind_addr)
@@ -424,7 +424,7 @@ impl VideoMediaSession {
             remote_addr
         );
 
-        let srtp_ctx = srtp::create_context(local_material, remote_material)?;
+        let srtp_ctx = srtp::sdes_context(local_material, remote_material)?;
 
         let ssrc = {
             let id = uuid::Uuid::new_v4();

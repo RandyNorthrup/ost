@@ -525,7 +525,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "alg-aes128cm",
       "name": "AES-128-CM (AES-128 in counter mode)",
-      "description": "SRTP/SRTCP encryption in the fallback profile (SRTP_AES128_CM_SHA1_80 via DTLS-SRTP for peers without AEAD_AES_256_GCM) and SDES AES_CM_128_HMAC_SHA1_80 (teams-cli call-test, the SDES answers of incoming.rs).",
+      "description": "SRTP/SRTCP encryption in the fallback profile (SRTP_AES128_CM_SHA1_80 via DTLS-SRTP for peers without AEAD_AES_256_GCM) and SDES AES_CM_128_HMAC_SHA1_80 (teams-cli call-test; the SDES answers of incoming.rs when the offer has no AEAD_AES_256_GCM).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
