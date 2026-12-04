@@ -49,6 +49,9 @@ impl RotatingLog {
             if std::fs::metadata(&path).is_ok_and(|m| m.len() > limit) {
                 let _ = std::fs::rename(&path, &previous);
             }
+            // A previous log kept from an older OST may have the umask's
+            // mode; the current one is fixed as it opens below.
+            crate::private_fs::make_private(&previous);
         } else {
             let _ = std::fs::remove_file(&previous);
         }
@@ -162,6 +165,49 @@ mod tests {
         drop(RotatingLog::open(path.clone(), prev.clone(), 1000, false).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
         assert!(!prev.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Logs an older OST left readable by others (a permissive umask, or a
+    /// version that didn't set the mode) become owner-only, and so does
+    /// every log made after that, rotated ones included.
+    #[cfg(unix)]
+    #[test]
+    fn current_and_previous_logs_end_up_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let open_to_all = |p: &std::path::Path| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o666)).unwrap();
+        };
+        let d = dir("modes");
+        let logs = d.join("state");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let (path, prev) = (logs.join("ost.log"), logs.join("ost.previous.log"));
+        // What main does: the folder, then the log.
+        crate::private_fs::create_private_dir(&logs).unwrap();
+        assert_eq!(mode(&logs), 0o700);
+        for keep in [true, false] {
+            std::fs::write(&path, "synthetic: chat with someone\n").unwrap();
+            std::fs::write(&prev, "synthetic: an earlier session\n").unwrap();
+            open_to_all(&path);
+            open_to_all(&prev);
+            let mut log = RotatingLog::open(path.clone(), prev.clone(), 64, keep).unwrap();
+            assert_eq!(mode(&path), 0o600, "current, keep {keep}");
+            if keep {
+                assert_eq!(mode(&prev), 0o600, "kept previous");
+            }
+            // Rotation: the full log becomes the previous one, owner-only,
+            // and a fresh owner-only log starts.
+            for i in 0..8 {
+                log.write_all(format!("synthetic event {i} {}\n", "x".repeat(16)).as_bytes())
+                    .unwrap();
+            }
+            log.flush().unwrap();
+            assert!(prev.exists(), "rotated, keep {keep}");
+            assert_eq!(mode(&prev), 0o600, "rotated, keep {keep}");
+            assert_eq!(mode(&path), 0o600, "after rotation, keep {keep}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

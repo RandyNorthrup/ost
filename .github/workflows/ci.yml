@@ -5,18 +5,23 @@
 # The Ubuntu 26.10 .deb (Qt 6.11, OpenSSL 4) is built and install-tested in
 # its own container too, so a change that breaks it fails here, not at the
 # release.
+# The release workflow runs it too (workflow_call) on the tag's exact
+# commit, and publishes nothing unless every job here passed.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # (Called from Release, github.workflow is "Release": its run never
+  # cancels, or is cancelled by, main's own CI run of the same commit.)
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:

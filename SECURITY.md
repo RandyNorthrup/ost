@@ -364,4 +364,8 @@ Thank you to the people who reported security problems and helped fix them:
   that the TeamsJS app host answered token and context calls from any https
   page in an app's frame
   ([#35](https://github.com/RandyNorthrup/ost/issues/35), fixed in
-  [#59](https://github.com/RandyNorthrup/ost/pull/59)).
+  [#59](https://github.com/RandyNorthrup/ost/pull/59)). Their private
+  reports also led to hardening of the token-file opt-in
+  (`OST_NO_KEYRING`), log file permissions, sign-out cleanup of web
+  storage, release publishing (CI on the exact commit, no replaced release
+  files) and the AUR publisher's pinned host key.

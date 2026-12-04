@@ -27,14 +27,33 @@ printf '%s\n' "$AUR_SSH_KEY" > "$H/.ssh/aur"
 chmod 600 "$H/.ssh/aur"
 # AUR's host key, as https://wiki.archlinux.org/title/AUR_submission_guidelines
 # lists it (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4), not one
-# fetched at push time: a changed key fails the push.
-echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$H/.ssh/known_hosts"
+# fetched at push time: any other key fails the first ssh contact (the
+# clone below), before anything is pushed. Only this file is trusted (no
+# system known_hosts, no learning new keys).
+#
+# Rotating it, when Arch announces a new AUR host key (arch-announce or
+# aur-general) or the clone fails with "Host key verification failed":
+#   1. Take the new ed25519 fingerprint from the wiki page above and the
+#      announcement, two sources that don't depend on the connection
+#      being checked.
+#   2. ssh-keyscan -t ed25519 aur.archlinux.org | ssh-keygen -lf - must
+#      print that same fingerprint; only then copy the key line here and
+#      update the fingerprint in this comment.
+#   3. Land it as a reviewed pull request; the next release's aur job
+#      uses it. Never switch StrictHostKeyChecking off to get a push
+#      through.
+AUR_HOST_KEY='aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN'
+echo "$AUR_HOST_KEY" > "$H/.ssh/known_hosts"
 cat > "$H/.ssh/config" <<'EOF'
 Host aur.archlinux.org
   User aur
   IdentityFile ~/.ssh/aur
   IdentitiesOnly yes
   StrictHostKeyChecking yes
+  UserKnownHostsFile ~/.ssh/known_hosts
+  GlobalKnownHostsFile /dev/null
+  UpdateHostKeys no
+  CheckHostIP no
 EOF
 chown -R builder "$H/.ssh"
 

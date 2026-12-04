@@ -22,6 +22,15 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Hardening from private reports by `Serph91P` (TASK-0525):
+  `OST_NO_KEYRING` keeps tokens in a file only when set to `1`, `true`,
+  `yes` or `on` (`OST_NO_KEYRING=0` or an empty value no longer leaves the
+  keyring); a previous desktop log left by an older version is made
+  owner-only too; after a sign-out, web storage that couldn't be deleted is
+  retried at the next start instead of being forgotten; a release attaches
+  nothing unless CI passes on the tag's exact commit and never replaces a
+  published release's files; and the pinned AUR host key has a written
+  rotation procedure.
 - Meetings: a participant could hide from OST's People pane and stage by
   marking their own endpoint hidden. Only bots can be hidden now, as in
   Teams (TASK-0501).
