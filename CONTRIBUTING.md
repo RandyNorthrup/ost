@@ -65,8 +65,8 @@ cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
 ```
 
-The code isn't at the target yet; a change shouldn't lower the coverage of
-the files it touches.
+The code isn't at the target yet (51.6% of lines on 2026-12-03); a change
+shouldn't lower the coverage of the files it touches.
 
 `just e2e` runs the terminal client's end-to-end tests, and the desktop app
 drives itself with test flags

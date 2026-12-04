@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-openssf'
 created_date: '2026-12-04T02:43:00Z'
-updated_date: '2026-12-04T02:56:00Z'
+updated_date: '2026-12-04T02:59:00Z'
 labels:
   - security
   - docs
@@ -39,3 +39,12 @@ Randy asked for the highest OpenSSF Best Practices badge OST qualifies for. Buil
 4. Register on bestpractices.dev, answer passing, then silver where the evidence is on main; the rest after the PR merges
 5. README badge
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Measured Rust unit-test coverage with cargo-llvm-cov on linuxlt (teams-cli, ost-desktop, ost-vfx; audio, video, screencast features): lines 51.55%, regions 51.83%, functions 49.01%. All tests passed.
+- Registered bestpractices.dev project 17461; passing badge earned 2026-12-03. Silver answers saved for everything whose evidence is on main; the rest wait for this PR.
+- Silver blockers: coverage 80%, coding_standards_enforced (QML/C++/JS), build_repeatable (unverified), input_validation (open risk register items), crypto_weaknesses (MD5/HMAC-SHA1 required by Teams media protocols).
+- Gold also needs a second maintainer, two-person review, per-file copyright/SPDX lines, small-task labels.
+<!-- SECTION:NOTES:END -->

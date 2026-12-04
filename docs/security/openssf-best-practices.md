@@ -64,7 +64,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `report_archive`: public archive of reports | MUST | Yes | https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue |
 | `vulnerability_report_process` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#reporting-a-vulnerability |
 | `vulnerability_report_private` | MUST | Yes | GitHub private vulnerability reporting is on: https://github.com/RandyNorthrup/ost/security/advisories/new |
-| `vulnerability_report_response`: initial response within 14 days | MUST | Yes, **maintainer confirms** | SECURITY.md commits to acknowledging within 14 days; the two security reports so far (#34, #35, 2026-11-27) were answered the same week |
+| `vulnerability_report_response`: initial response within 14 days | MUST | Yes, **maintainer confirms** | SECURITY.md commits to acknowledging within 14 days. The security reports so far all arrived on 2026-11-26 and 27 (#34 and #35 were answered the same week); every private advisory needs a first reply in the advisory within 14 days of being opened |
 
 ### Quality
 
@@ -75,7 +75,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `build_floss_tools` | SHOULD | Yes | Rust, Qt, GCC/Clang, CMake: all FLOSS |
 | `test`: an automated test suite, documented | MUST | Yes | `cargo test` (engine, desktop backend, video effects), `node --test desktop/tests/*.test.mjs`; [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test) |
 | `test_invocation`: the standard way | SHOULD | Yes | `cargo test`, `node --test` |
-| `test_most`: most of the code | SUGGESTED | Partly | Unit tests across the engine's parsers, protocol and calling code and the desktop backend; the QML UI is checked with the test harness (not all automated in CI) |
+| `test_most`: most of the code | SUGGESTED | Partly | Unit tests across the engine's parsers, protocol and calling code and the desktop backend cover 51.6% of the Rust lines (cargo-llvm-cov, 2026-12-03); the QML UI is checked with the test harness (not all automated in CI) |
 | `test_continuous_integration` | SUGGESTED | Yes | [.github/workflows/ci.yml](../../.github/workflows/ci.yml): every push and pull request |
 | `test_policy`: tests added with new functionality | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_are_added`: evidence the policy is followed | MUST | Yes | Changes land with their tests, e.g. TASK-0462 (12b79502: app host hardening, `desktop/tests/media_gate.test.mjs`), TASK-0483 (e451434a), TASK-0470 (420a5663); `git log --diff-filter=A -- desktop/tests` lists more, and the Rust tests sit in each module's `#[cfg(test)]` |
@@ -178,7 +178,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
 | `automated_integration_testing` | MUST | Yes | CI's "Build and test" on every push and pull request, with a pass/fail report per job |
 | `regression_tests_added50`: regression tests for ≥ 50% of bug fixes in 6 months | MUST | Yes | The policy ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) asks for a test with every bug fix. Merged pull requests titled as fixes (2026-11-25 to 2026-12-03): #164, #181, #185, #191 and #194 added automated tests; #198 (a C++ shutdown crash) and #180 (remote control) were checked live; #2 was a formatting fix |
-| `test_statement_coverage80` | MUST | **No** | Rust statement (line) coverage of the unit tests is COVERAGE_LINES (regions COVERAGE_REGIONS), measured with cargo-llvm-cov; the target is 80% ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) and the [Coverage workflow](../../.github/workflows/coverage.yml) reports it on every push to `main`. QML has no FLOSS statement-coverage tool |
+| `test_statement_coverage80` | MUST | **No** | Rust statement (line) coverage of the unit tests is 51.6% (regions 51.8%, 2026-12-03), measured with cargo-llvm-cov; the target is 80% ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) and the [Coverage workflow](../../.github/workflows/coverage.yml) reports it on every push to `main`. QML has no FLOSS statement-coverage tool |
 | `test_policy_mandated` | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_documented_added` | MUST | Yes | CONTRIBUTING.md "Test" and "Pull requests" |
 | `warnings_strict` | MUST | Yes | `-D warnings` in CI |
@@ -224,7 +224,7 @@ maintainer, review by a second person, and per-file licence headers.
 | `build_reproducible` | MUST | **No (not verified)** | As `build_repeatable` |
 | `test_invocation` | MUST | Yes | `cargo test`, `node --test` |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
-| `test_statement_coverage90` | MUST | **No** | COVERAGE_LINES |
+| `test_statement_coverage90` | MUST | **No** | 51.6% of lines (2026-12-03) |
 | `test_branch_coverage80` | MUST | **No** | Not measured (cargo-llvm-cov's branch coverage needs nightly Rust) |
 | `crypto_used_network` | MUST | **No** | The `ws://` exception above |
 | `crypto_tls12` | MUST | Yes | As silver |
