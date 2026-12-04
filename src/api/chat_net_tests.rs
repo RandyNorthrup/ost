@@ -1588,6 +1588,9 @@ fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
 /// kept (for ten minutes, for the whole process) once read.
 #[tokio::test]
 async fn the_chat_list_as_teams_lists_it() {
+    // Listing chats runs the chat sync, whose state is the process's: take
+    // the sync tests' turn so neither sees the other's requests or waits.
+    let _sync = crate::api::chat_sync::net_tests::turn().await;
     let dir = std::env::temp_dir().join(format!(
         "ost-chat-list-{}-{}",
         std::process::id(),
