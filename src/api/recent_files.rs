@@ -865,3 +865,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "recent_files_net_tests.rs"]
+mod net_tests;

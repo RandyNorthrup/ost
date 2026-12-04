@@ -987,3 +987,7 @@ mod tests {
         assert!(v["activity"].is_null());
     }
 }
+
+#[cfg(test)]
+#[path = "shared_files_net_tests.rs"]
+mod net_tests;
