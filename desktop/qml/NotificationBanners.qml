@@ -57,10 +57,6 @@ Window {
     signal acceptCall(bool video)
     signal declineCall()
     signal ignoreCall()
-    /// A second call ringing over a call (kind "call", `waiting`: Teams'
-    /// call waiting toast, the same card).
-    signal acceptWaitingCall(bool video)
-    signal declineWaitingCall()
 
     // Toasts by id; ids by priority, oldest first; the ids on screen in
     // Teams' order (held ones first).
@@ -862,12 +858,11 @@ Window {
             Row {
                 x: 16; y: root.compact ? 70 : 192
                 spacing: 8
-                CallButton { icon: "video-filled"; label: qsTr("Accept with video"); onClicked: cc.waiting ? root.acceptWaitingCall(true) : root.acceptCall(true) }
-                CallButton { icon: "call-filled-24"; label: qsTr("Accept with audio"); onClicked: cc.waiting ? root.acceptWaitingCall(false) : root.acceptCall(false) }
-                CallButton { icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: cc.waiting ? root.declineWaitingCall() : root.declineCall() }
+                CallButton { icon: "video-filled"; label: qsTr("Accept with video"); onClicked: root.acceptCall(true) }
+                CallButton { icon: "call-filled-24"; label: qsTr("Accept with audio"); onClicked: root.acceptCall(false) }
+                CallButton { icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: root.declineCall() }
             }
-            readonly property bool waiting: !!toast && !!toast.waiting
-            function ignore() { root.dismiss(toast.id); if (!waiting) root.ignoreCall() }
+            function ignore() { root.dismiss(toast.id); root.ignoreCall() }
         }
     }
     // Teams' call buttons: brand (#5B5FC7), Decline red (#D13438).

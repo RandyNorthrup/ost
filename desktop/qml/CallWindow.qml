@@ -1004,9 +1004,6 @@ Window {
     function workOid(mri) { return (mri || "").indexOf(Mri.workPrefix) === 0 ? mri.slice(Mri.workPrefix.length) : "" }
     Connections {
         target: backend
-        // Call waiting went back to the held call: the pane and private
-        // chats were the other call's.
-        function onCallSwitched() { win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null }
         function onMeetingPrivateChatCreated(oids, chatId) {
             const p = win.pendingPrivateChat
             // (Asked in this meeting, still going.)

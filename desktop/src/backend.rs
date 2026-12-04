@@ -581,9 +581,6 @@ pub mod qobject {
         #[qproperty(bool, call_muted)]
         #[qproperty(bool, call_held)]
         #[qproperty(bool, call_held_by_peer)]
-        /// A second call ringing while we're in a call (Teams' call waiting
-        /// toast): {"name", "id", "video"}, or empty.
-        #[qproperty(QString, call_waiting_json)]
         /// The frame a 1:1 call shows the other person's camera from: empty
         /// for "remote" (peer to peer), a receive slot's once the call runs
         /// on Teams' mixer (after a hold, TASK-0504).
@@ -1435,15 +1432,6 @@ pub mod qobject {
         /// Decline the ringing call.
         #[qinvokable]
         fn decline_call(self: Pin<&mut Backend>);
-
-        /// Call waiting (TASK-0502): answer the second call ringing while
-        /// we're in a call or meeting, which goes on hold, as Teams does.
-        #[qinvokable]
-        fn accept_waiting_call(self: Pin<&mut Backend>, with_video: bool);
-
-        /// Call waiting: decline the second call; the call goes on.
-        #[qinvokable]
-        fn decline_waiting_call(self: Pin<&mut Backend>);
 
         /// Call the other person in the open 1:1 chat.
         #[qinvokable]
@@ -2755,10 +2743,6 @@ pub mod qobject {
         /// stays on hold (callHeldMeetingJson) with Resume.
         #[qsignal]
         fn room_join_refused(self: Pin<&mut Backend>);
-        /// Call waiting: the call window went back to the held call (its
-        /// side pane and private chats were the other call's).
-        #[qsignal]
-        fn call_switched(self: Pin<&mut Backend>);
         /// Going back to the main meeting: its lobby holds us, so we stay
         /// in the room (Teams) until let in (`breakout_returned`).
         #[qsignal]
@@ -4533,7 +4517,6 @@ pub struct BackendRust {
     unmute_pending: bool,
     call_held: bool,
     call_held_by_peer: bool,
-    call_waiting_json: QString,
     call_remote_frame: QString,
     call_e2ee: bool,
     call_e2ee_numbers: QString,
@@ -4707,9 +4690,6 @@ pub struct BackendRust {
     drafts: Option<HashMap<String, Draft>>,
 }
 
-/// A second call while in a call (TASK-0502).
-#[path = "call_waiting.rs"]
-mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
 #[path = "other_device.rs"]
@@ -4798,13 +4778,6 @@ struct CallSlot {
     /// placing one) and weren't shown, by call id: their end is theirs, not
     /// the end of the call we're in (TASK-0481). The newest few.
     unanswered_while_busy: std::collections::VecDeque<String>,
-    /// Call waiting (TASK-0502): the second call ringing while we're in a
-    /// call or meeting, and the call or meeting put on hold to answer it.
-    waiting: Option<IncomingCall>,
-    waiting_held: Option<call_waiting::Held>,
-    /// The window went back to the held call: when, and that call (the
-    /// second call's late ends are its own).
-    waiting_restored: Option<call_waiting::Restored>,
 }
 
 /// How many calls that rang while busy are remembered.
@@ -12227,10 +12200,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     {
         let changed = {
             let mut slot = call_slot().lock().await;
-            // The held call's (call waiting) recorder: kept with it.
-            if call_waiting::held_processing(&mut slot, json, &v) {
-                None
-            } else if let Some(call) = slot.outgoing.as_mut() {
+            if let Some(call) = slot.outgoing.as_mut() {
                 call.apply_processing(&v).then(|| call.processing())
             } else {
                 // A meeting we were invited into (a Teams Room's): its
@@ -12340,16 +12310,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         || json.contains("onsentToRecording"))
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
-        let mut slot = call_slot().lock().await;
-        let changed = if call_waiting::held_recording_consent(&mut slot, &v) {
-            None
-        } else {
-            slot.outgoing.as_mut().and_then(|call| {
-                call.apply_recording_consent(&v)
-                    .then(|| call.recording_consent())
-            })
-        };
-        drop(slot);
+        let changed = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
+            call.apply_recording_consent(&v)
+                .then(|| call.recording_consent())
+        });
         if let Some(state) = changed {
             tracing::info!(?state, "recording consent changed");
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
@@ -12584,10 +12548,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
-        // The held call's (call waiting) is kept with it, not shown.
-        if call_waiting::held_roster(&mut *call_slot().lock().await, json, &delta) {
-            return;
-        }
         for p in delta.iter().filter(|p| p.room) {
             tracing::info!(room = %p.id, name = %p.name, active = p.active, "roster: a Teams Rooms device (deviceType room)");
         }
@@ -12740,9 +12700,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let mut slot = call_slot().lock().await;
         // Already ringing, in a call or in a meeting (a placed call or a
         // join): the call we're in keeps its window; the one ringing now
-        // rings with Teams' call waiting toast over it (TASK-0502), and
-        // Teams' activity feed reports it missed if nobody answers it
-        // (TASK-0481).
+        // isn't shown, and Teams' activity feed reports it missed if
+        // nobody answers it elsewhere (TASK-0481).
         if slot.busy() {
             let id = call.call_id();
             // The ringing (or answered) call's invitation delivered again
@@ -12750,12 +12709,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             let again = id
                 .as_ref()
                 .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
-            slot.note_unanswered(id);
-            // Teams rings it over the call (call waiting, TASK-0502).
             if !again {
-                tracing::info!("second incoming call while busy");
-                call_waiting::ring(qt, &mut slot, call);
+                tracing::info!("second incoming call while busy; ignoring");
             }
+            slot.note_unanswered(id);
             return;
         }
         let peer = call.caller_name();
@@ -12841,10 +12798,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let auth = answered_call_auth().await;
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
-        // The held call's (call waiting): its own media answers it.
-        if call_waiting::answer_held_renegotiation(slot, &event).await {
-            return;
-        }
         let result = match (slot.active.as_mut(), slot.outgoing.as_mut()) {
             (Some(call), _) => match auth_or_load(auth).await {
                 Ok(auth) => call.answer_renegotiation(&auth, &event).await,
@@ -12882,16 +12835,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let mut slot = call_slot().lock().await;
         slot.active = None;
         slot.outgoing = None;
-        // A call answered over another: back to the held one, the code
-        // said in the status line.
-        if call_waiting::restore(qt, &mut slot) {
-            drop(slot);
-            let _ = qt.queue(move |mut this| {
-                let text = format!("{}: {code}", tr("Call is parked"));
-                this.as_mut().set_status_text(QString::from(text.as_str()));
-            });
-            return;
-        }
         drop(slot);
         // Teams keeps the call window on "Call is parked" with the code.
         let _ = qt.queue(move |mut this| {
@@ -12925,20 +12868,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 slot.consult_tag = None;
                 let consult = slot.consult.take();
                 publish_consult(qt, &slot);
-                // A call answered over another: back to the held one.
-                let restored = call_waiting::restore(qt, &mut slot);
                 drop(slot);
                 if let Some(call) = consult {
                     runtime().spawn(async move {
                         let _ = call.hang_up().await;
                     });
-                }
-                if restored {
-                    let _ = qt.queue(|mut this| {
-                        this.as_mut()
-                            .set_status_text(QString::from(tr("Call has been transferred")));
-                    });
-                    return;
                 }
                 let _ = qt.queue(|mut this| {
                     this.as_mut()
@@ -13044,19 +12978,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         }
         // A call that rang while we were busy ended (its caller gave up,
         // or it was answered elsewhere): the call we're in goes on.
-        let tag = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v["callTag"].as_str().map(str::to_string));
-        let sender = teams_cli::calling::incoming::end_sender(json);
-        if call_waiting::ended(
-            qt,
-            &mut slot,
-            ended_id.as_deref(),
-            tag.as_deref(),
-            sender.as_deref(),
-        ) {
-            return;
-        }
         if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
             tracing::info!("a call that rang while we were busy ended");
             return;
@@ -13070,13 +12991,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         }
         let was_ringing = slot.ringing.take().is_some();
         // The other side ended it: drop media without signalling an end.
-        // A waiting group call answered over another (call waiting): its
-        // late callbacks aren't the held call's once it's back.
-        let second_tag = slot
-            .waiting_held
-            .is_some()
-            .then(|| slot.outgoing.as_ref().map(|c| c.call_tag().to_string()))
-            .flatten();
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
         if was_active && let Some(consult) = slot.consult.take() {
@@ -13101,11 +13015,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         }
         if was_active {
             slot.roster_legs.clear();
-            // A call answered over another: back to the held one.
-            if call_waiting::restore(qt, &mut slot) {
-                slot.left_tags.extend(second_tag);
-                return;
-            }
         }
         drop(slot);
         if was_ringing && json.contains("\"code\":487") {
@@ -13332,10 +13241,6 @@ async fn resume_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoi
 /// applied once the join shows (`replay_early_rosters`).
 async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     let mut slot = call_slot().lock().await;
-    // The held meeting's (call waiting): kept with it.
-    if call_waiting::held_server_mute(&mut slot, json) {
-        return;
-    }
     let Some(call) = slot.outgoing.as_ref() else {
         // Only a placed call's (tagged) updates: the replay matches them
         // to the call that joined.
@@ -16111,16 +16016,10 @@ impl qobject::Backend {
         });
     }
 
-    pub fn accept_call(self: Pin<&mut Self>, with_video: bool) {
+    pub fn accept_call(mut self: Pin<&mut Self>, with_video: bool) {
         if self.rust().call_state.to_string() != "ringing" {
             return;
         }
-        self.answer_rung(with_video);
-    }
-
-    /// Answer the call in the slot's `ringing` (rung here, or a waiting
-    /// call accepted over a call).
-    fn answer_rung(mut self: Pin<&mut Self>, with_video: bool) {
         // A group chat's call (Teams' Audio call rings everyone in the
         // chat): join its conversation as a group call, as Teams' call
         // window shows it (the chat's roster, meeting controls), instead
@@ -16286,13 +16185,9 @@ impl qobject::Backend {
                 Err(e) => {
                     let msg = short_error(&e);
                     tracing::warn!("answer failed: {msg}");
-                    // A waiting call answered over a call: back to that call.
-                    let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().set_status_text(QString::from(msg.as_str()));
-                        if !restored {
-                            this.as_mut().end_call_ui();
-                        }
+                        this.as_mut().end_call_ui();
                     });
                 }
             }
@@ -16980,22 +16875,8 @@ impl qobject::Backend {
                     });
                 }
                 Err(e) => {
-                    let msg = short_error(&e);
-                    // A waiting call answered (call waiting): back to the
-                    // held one.
-                    if call_waiting::restore(&qt, &mut slot) {
-                        drop(slot);
-                        tracing::info!("group call ended, back to the held call: {msg}");
-                        let _ = qt.queue(move |mut this| {
-                            this.as_mut().set_status_text(QString::from(
-                                tr("Couldn't start the call: %1")
-                                    .replace("%1", &msg)
-                                    .as_str(),
-                            ));
-                        });
-                        return;
-                    }
                     drop(slot);
+                    let msg = short_error(&e);
                     tracing::info!("group call ended: {msg}");
                     let failed_kind = call_kind;
                     let cancelled = format!("{e:#}").contains("Call cancelled");
@@ -19183,7 +19064,6 @@ impl qobject::Backend {
         // now, so a call placed while this waits for the call slot keeps
         // its own.
         let placing = take_cancel_placing();
-        let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
             slot.superseded_untagged = false;
@@ -19229,39 +19109,17 @@ impl qobject::Backend {
                 tracing::info!("outgoing call cancelled");
                 return;
             }
-            // Leaving a call answered over another (call waiting): the
-            // held one comes back.
-            let outgoing = slot.outgoing.take();
-            let active = if outgoing.is_none() {
-                slot.active.take()
-            } else {
-                None
-            };
-            // (A waiting group call's late callbacks are its own.)
-            if slot.waiting_held.is_some()
-                && let Some(c) = &outgoing
-            {
-                slot.left_tags.push(c.call_tag().to_string());
-            }
-            if (outgoing.is_some() || active.is_some()) && call_waiting::restore(&qt, &mut slot) {
-                // The held call keeps the echo canceller.
-                if let Some(c) = &outgoing {
-                    c.supersede_media();
-                }
-                if let Some(c) = &active {
-                    c.supersede_media();
-                }
-            }
-            drop(slot);
-            if let Some(call) = outgoing {
+            if let Some(call) = slot.outgoing.take() {
+                drop(slot);
                 if let Err(e) = call.hang_up().await {
                     tracing::warn!("hang up failed: {}", short_error(&e));
                 }
                 return;
             }
-            let Some(call) = active else {
+            let Some(call) = slot.active.take() else {
                 return;
             };
+            drop(slot);
             let result = async { CallAuth::load().await?.hang_up(call).await }.await;
             if let Err(e) = result {
                 tracing::warn!("hang up failed: {}", short_error(&e));
@@ -22870,23 +22728,17 @@ impl qobject::Backend {
         }
     }
 
-    /// Invitations of the call shown are let go (it ended, or call
-    /// waiting switched calls): their pending UI, queue and escalation.
-    fn forget_invites(mut self: Pin<&mut Self>) {
+    /// Show the call as over; the UI fades it out from "ended".
+    fn end_call_ui(mut self: Pin<&mut Self>) {
+        teams_cli::calling::meeting_media::clear_control_role();
+        self.as_mut().set_call_remote_frame(QString::default());
         self.as_mut().set_call_invites_json(QString::default());
+        self.as_mut().set_call_group(false);
+        self.as_mut().rust_mut().call_title_from_chat = false;
         self.as_mut().rust_mut().escalating = false;
         self.as_mut().rust_mut().queued_invites.clear();
         // Invitations still on their way were for this call.
         CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
-    }
-
-    /// Show the call as over; the UI fades it out from "ended".
-    fn end_call_ui(mut self: Pin<&mut Self>) {
-        teams_cli::calling::meeting_media::clear_control_role();
-        self.as_mut().forget_invites();
-        self.as_mut().set_call_remote_frame(QString::default());
-        self.as_mut().set_call_group(false);
-        self.as_mut().rust_mut().call_title_from_chat = false;
         // A room ended (or was left): the main meeting's kept conversation
         // waits a little for the way back, then is left.
         leave_kept_main_later();
