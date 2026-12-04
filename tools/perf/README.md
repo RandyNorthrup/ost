@@ -23,6 +23,10 @@ tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite send
 tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite idle --timeout 1000
 ```
 
+**Message rows and a long chat's scrolling (TASK-0515).** `--suite switches,convscroll` switches between the `--perf-chats` chats 50 times (`--perf-switches=`) and then scrolls the first one, all its messages loaded, 10 times at 4 px/ms. Run it with `RUST_LOG=warn,ost_perf=debug`; `tools/perf/rows_report.py <run log>` gives each row's cost (ms per delegate), the rows' first frame and the PERF switch and scroll lines. For where a row's time goes, record 20 switches with `OST_QML_DEBUG=1 /usr/lib/qt6/bin/qmlprofiler -o out.qtd <binary> --perf-test --perf-suite=switches …` and read it with `tools/perf/qtd_summary.py out.qtd --file Conversation.qml`.
+
+**Memory by process (TASK-0492).** `tools/perf/mem_breakdown.py <ost-desktop pid> [--maps 12]` lists RSS, PSS, shared, private and anonymous memory for ost-desktop and each QtWebEngine helper, and ost-desktop's largest mappings. Private resident memory compares with a Windows process's private working set, anonymous memory with its private bytes.
+
 **Receive latency.** Start the receiving side first, with `--suite receive --perf-receive-chat=<group chat>`. Then send the pings as OST Test 2 on the same machine:
 
 ```sh
