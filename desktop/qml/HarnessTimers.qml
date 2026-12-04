@@ -18437,8 +18437,9 @@ QtObject {
     // a harness or the user does then). Ends with PRELOAD done and quits.
     // With --preload-quit=<ms>, the last round quits that long after its
     // preload started, while the views are still being made; with
-    // --preload-get=<ms>, every round asks for the three views that long
-    // after its preload started (as a click on a meeting link, Alt+N or a
+    // --preload-get=<ms>, every round (the first too, the start's own
+    // preload, while its types are still new) asks for the three views that
+    // long after its preload started (as a click on a meeting link, Alt+N or a
     // call does: LazyView.get()). --preload-force does what get() did before
     // TASK-0518 instead (the Loader made synchronous mid-incubation), to
     // compare.
@@ -18461,7 +18462,7 @@ QtObject {
                 Qt.quit()
                 return
             }
-            if (!made && getAfter >= 0 && !gotten && round > 0 && ticks * interval >= getAfter) {
+            if (!made && getAfter >= 0 && !gotten && ticks * interval >= getAfter + (round === 0 ? lazyPreload.interval : 0)) {
                 gotten = true
                 const was = holders.map(h => h.status).join(",")
                 for (const h of holders) {
