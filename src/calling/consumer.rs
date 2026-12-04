@@ -227,3 +227,7 @@ mod tests {
         assert_eq!(meet_link("931", ""), "https://teams.live.com/meet/931");
     }
 }
+
+#[cfg(test)]
+#[path = "consumer_more_tests.rs"]
+mod more_tests;

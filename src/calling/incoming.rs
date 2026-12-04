@@ -3308,3 +3308,7 @@ mod tests {
         assert!(IncomingCall::parse(r#"{"callEnded":{}}"#).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "incoming_net_tests.rs"]
+mod net_tests;

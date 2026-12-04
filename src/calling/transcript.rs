@@ -513,3 +513,7 @@ mod tests {
         assert_eq!(speaker_name("8:orgid:a", "@2"), "@2");
     }
 }
+
+#[cfg(test)]
+#[path = "transcript_net_tests.rs"]
+mod net_tests;

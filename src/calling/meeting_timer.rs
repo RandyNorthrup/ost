@@ -578,3 +578,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "meeting_timer_more_tests.rs"]
+mod more_tests;
