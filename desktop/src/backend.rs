@@ -16614,20 +16614,24 @@ impl qobject::Backend {
                     );
                     // Invited into a meeting: Teams' answer describes what
                     // our lines do, so the meeting knows our camera sends
-                    // (the others' clients then ask for it).
+                    // (the others' clients then ask for it). Sent on its
+                    // own: the call is stored at once, not after the
+                    // request (a slow one held its events up, TASK-0490).
                     if let Some((link, body)) = active.media_descriptions_request() {
-                        let described = async {
-                            teams_cli::calling::incoming::post_media_descriptions(
-                                &CallAuth::load().await?,
-                                &link,
-                                &body,
-                            )
-                            .await
-                        }
-                        .await;
-                        if let Err(e) = described {
-                            tracing::warn!("media descriptions: {}", short_error(&e));
-                        }
+                        runtime().spawn(async move {
+                            let described = async {
+                                teams_cli::calling::incoming::post_media_descriptions(
+                                    &CallAuth::load().await?,
+                                    &link,
+                                    &body,
+                                )
+                                .await
+                            }
+                            .await;
+                            if let Err(e) = described {
+                                tracing::warn!("media descriptions: {}", short_error(&e));
+                            }
+                        });
                     }
                     call_slot().lock().await.active = Some(active);
                     spawn_call_stats_logger(qt.clone());
