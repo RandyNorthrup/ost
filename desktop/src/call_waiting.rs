@@ -76,6 +76,8 @@ pub(super) struct Ui {
         teams_cli::calling::recording_consent::Details,
         teams_cli::calling::recording_consent::Consent,
     ),
+    /// The held meeting has us muted (Teams' "muted by the meeting").
+    muted_by_meeting: bool,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -248,6 +250,33 @@ fn held_owns(held: &Held, json: &str, delta: &[teams_cli::calling::roster::Parti
                 && !delta.is_empty()
         }
     }
+}
+
+/// A roster update muting or unmuting us in the held meeting (by its
+/// callback tag): kept with it, not applied to the call shown. Whether it
+/// was its.
+pub(super) fn held_server_mute(slot: &mut CallSlot, json: &str) -> bool {
+    let Some(held) = slot.waiting_held.as_mut() else {
+        return false;
+    };
+    let Some(c) = held.outgoing.as_ref() else {
+        return false;
+    };
+    if event_call_tag(json).as_deref() != Some(c.call_tag()) {
+        return false;
+    }
+    if let Some(muted) = c
+        .endpoint_id()
+        .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))
+    {
+        c.set_server_muted(muted);
+        held.ui.muted_by_meeting = muted;
+        if muted {
+            held.ui.muted = true;
+        }
+        tracing::info!(muted, "call waiting: the held meeting changed our mute");
+    }
+    true
 }
 
 /// A recording consent update of the held meeting (call waiting): by its
@@ -423,6 +452,7 @@ impl qobject::Backend {
             processing: Default::default(),
             remote_frame: r.call_remote_frame.clone(),
             recording_consent: Default::default(),
+            muted_by_meeting: r.call_muted_by_meeting,
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -606,6 +636,7 @@ impl qobject::Backend {
         self.as_mut().set_call_has_audio(ui.has_audio);
         // The held call's own microphone (the second call's mute was its).
         self.as_mut().set_call_muted(ui.muted);
+        self.as_mut().set_call_muted_by_meeting(ui.muted_by_meeting);
         self.as_mut().set_call_can_video(ui.can_video);
         self.as_mut().set_call_can_dtmf(ui.can_dtmf);
         self.as_mut().set_call_can_share(ui.can_share);
