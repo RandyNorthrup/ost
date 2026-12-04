@@ -330,6 +330,110 @@ pub fn implicit_mask_rgba(
     }
 }
 
+/// The implicit mask of a received camera as planes, for the GPU to
+/// convert (calling::frames keeps 4:2:0 pictures): `y_out` gets the
+/// restored luma and `a_out` the alpha (0 where implicit_mask_rgba's 3x3
+/// erosion clears the background, 255 elsewhere), each `w` x `h` with
+/// its own row stride. With the chroma as it came, they convert to what
+/// implicit_mask_rgba gives.
+#[allow(clippy::too_many_arguments)]
+pub fn implicit_mask_planes(
+    yp: &[u8],
+    y_stride: usize,
+    w: usize,
+    h: usize,
+    y_out: &mut [u8],
+    y_out_stride: usize,
+    a_out: &mut [u8],
+    a_stride: usize,
+) {
+    if w == 0
+        || h == 0
+        || yp.len() < (h - 1) * y_stride + w
+        || y_out.len() < (h - 1) * y_out_stride + w
+        || a_out.len() < (h - 1) * a_stride + w
+    {
+        return;
+    }
+    // Background where any of the 3 x 3 around is under the threshold:
+    // first across each row, then down the columns.
+    let mut row_low = vec![false; w * h];
+    for y in 0..h {
+        let row = &yp[y * y_stride..y * y_stride + w];
+        for x in 0..w {
+            let (l, r) = (x.saturating_sub(1), (x + 1).min(w - 1));
+            row_low[y * w + x] = row[l..=r].iter().any(|&v| v < implicit::THRESHOLD);
+        }
+    }
+    let lut: [u8; 256] = std::array::from_fn(|v| implicit::decode(v as u8));
+    for y in 0..h {
+        let (t, b) = (y.saturating_sub(1), (y + 1).min(h - 1));
+        let src = &yp[y * y_stride..y * y_stride + w];
+        let out = &mut y_out[y * y_out_stride..y * y_out_stride + w];
+        for (o, &v) in out.iter_mut().zip(src) {
+            *o = lut[v as usize];
+        }
+        let alpha = &mut a_out[y * a_stride..y * a_stride + w];
+        for (x, a) in alpha.iter_mut().enumerate() {
+            let low = (t..=b).any(|yy| row_low[yy * w + x]);
+            *a = if low { 0 } else { 255 };
+        }
+    }
+}
+
+/// A 4:2:0 picture (`planes` Y, U, V with their row `strides`; the
+/// chroma ceil(w/2) x ceil(h/2), each sample shared by a 2 x 2 block),
+/// with an optional alpha plane (and its stride), as straight-alpha RGBA:
+/// BT.601 limited range, as [`yuv_to_rgb`] and [`i420_to_rgba`]; a
+/// transparent pixel is 0, 0, 0, 0 (as [`implicit_mask_rgba`]). Empty if
+/// a plane is too short.
+pub fn yuv420_to_rgba(
+    planes: [&[u8]; 3],
+    strides: [usize; 3],
+    alpha: Option<(&[u8], usize)>,
+    w: usize,
+    h: usize,
+) -> Vec<u8> {
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let fits = |p: &[u8], stride: usize, pw: usize, ph: usize| {
+        ph == 0 || (stride >= pw && p.len() >= (ph - 1) * stride + pw)
+    };
+    if w == 0
+        || h == 0
+        || !fits(planes[0], strides[0], w, h)
+        || !fits(planes[1], strides[1], cw, ch)
+        || !fits(planes[2], strides[2], cw, ch)
+        || alpha.is_some_and(|(a, s)| !fits(a, s, w, h))
+    {
+        return Vec::new();
+    }
+    // The products per sample value, as yuv_to_rgb has them.
+    let ly: [f32; 256] = std::array::from_fn(|v| 1.164 * (v as f32 - 16.0));
+    let rv: [f32; 256] = std::array::from_fn(|v| 1.596 * (v as f32 - 128.0));
+    let gu: [f32; 256] = std::array::from_fn(|v| 0.392 * (v as f32 - 128.0));
+    let gv: [f32; 256] = std::array::from_fn(|v| 0.813 * (v as f32 - 128.0));
+    let bu: [f32; 256] = std::array::from_fn(|v| 2.017 * (v as f32 - 128.0));
+    let mut out = vec![0u8; w * h * 4];
+    for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
+        let yr = &planes[0][y * strides[0]..];
+        let ur = &planes[1][(y / 2) * strides[1]..];
+        let vr = &planes[2][(y / 2) * strides[2]..];
+        let ar = alpha.map(|(a, s)| &a[y * s..]);
+        for (x, px) in row.chunks_exact_mut(4).enumerate() {
+            let a = ar.map_or(255, |a| a[x]);
+            if a == 0 {
+                continue;
+            }
+            let (l, u, v) = (ly[yr[x] as usize], ur[x / 2] as usize, vr[x / 2] as usize);
+            px[0] = (l + rv[v]).clamp(0.0, 255.0) as u8;
+            px[1] = (l - gu[u] - gv[v]).clamp(0.0, 255.0) as u8;
+            px[2] = (l + bu[u]).clamp(0.0, 255.0) as u8;
+            px[3] = a;
+        }
+    }
+    out
+}
+
 /// Green Screen's colour picking: the camera picture without effects
 /// meanwhile.
 pub fn set_picking(on: bool) {
@@ -1410,6 +1514,91 @@ mod tests {
         assert_eq!(rgba[(w / 2 - 1) * 4 + 3], 0, "eroded at the edge");
         let back = yuv_to_rgb(100.0, 100.0, 100.0);
         assert!((rgba[0] as i32 - back[0] as i32).abs() <= 2);
+    }
+
+    /// A noisy 4:2:0 picture (`w` x `h`, chroma rounded up) with row
+    /// padding: its Y, U, V planes and strides.
+    fn noisy_planes(w: usize, h: usize, pad: usize) -> ([Vec<u8>; 3], [usize; 3]) {
+        let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+        let mut seed = 0x2545_f491u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 24) as u8
+        };
+        let strides = [w + pad, cw + pad, cw + pad];
+        let y = (0..strides[0] * h).map(|_| next()).collect();
+        let u = (0..strides[1] * ch).map(|_| next()).collect();
+        let v = (0..strides[2] * ch).map(|_| next()).collect();
+        ([y, u, v], strides)
+    }
+
+    /// The planar conversion (what calling::frames hands RGBA readers) is
+    /// exactly the I420 one the previews used, and handles padded rows
+    /// and odd sizes.
+    #[test]
+    fn planar_conversion_matches_i420_to_rgba() {
+        let (w, h) = (34usize, 18usize);
+        let ([y, u, v], _) = noisy_planes(w, h, 0);
+        let mut i420 = y.clone();
+        i420.extend_from_slice(&u);
+        i420.extend_from_slice(&v);
+        let want = i420_to_rgba(&i420, w, h);
+        let got = yuv420_to_rgba([&y, &u, &v], [w, w / 2, w / 2], None, w, h);
+        assert_eq!(got, want);
+        // Padded rows and an odd size: each pixel from its own samples.
+        let (w, h) = (7usize, 5usize);
+        let (p, s) = noisy_planes(w, h, 3);
+        let got = yuv420_to_rgba([&p[0], &p[1], &p[2]], s, None, w, h);
+        assert_eq!(got.len(), w * h * 4);
+        for (yy, xx) in [(0, 0), (4, 6), (3, 5), (2, 1)] {
+            let o = (yy * w + xx) * 4;
+            let rgb = yuv_to_rgb(
+                p[0][yy * s[0] + xx] as f32,
+                p[1][(yy / 2) * s[1] + xx / 2] as f32,
+                p[2][(yy / 2) * s[2] + xx / 2] as f32,
+            );
+            assert_eq!(&got[o..o + 4], &[rgb[0], rgb[1], rgb[2], 255], "{xx},{yy}");
+        }
+        // Planes too short: nothing.
+        assert!(yuv420_to_rgba([&p[0][..3], &p[1], &p[2]], s, None, w, h).is_empty());
+    }
+
+    /// A received presenter's camera as planes (restored luma + alpha)
+    /// converts to exactly what implicit_mask_rgba gives.
+    #[test]
+    fn implicit_mask_planes_match_implicit_mask_rgba() {
+        let (w, h) = (24usize, 12usize);
+        let mut frame = vec![0u8; w * h * 3 / 2];
+        for (i, v) in frame.iter_mut().enumerate() {
+            *v = (i * 37 % 251) as u8;
+        }
+        // A person on the left (bright), background on the right (dark),
+        // with a few dark specks inside the person.
+        for y in 0..h {
+            for x in 0..w {
+                let p = &mut frame[y * w + x];
+                *p = if x < w / 2 { 60 + *p % 190 } else { *p % 23 };
+            }
+        }
+        frame[3 * w + 4] = 5;
+        let (yp, uv) = frame.split_at(w * h);
+        let (up, vp) = uv.split_at(w * h / 4);
+        let mut want = vec![0u8; w * h * 4];
+        implicit_mask_rgba(yp, up, vp, (w, w / 2, w / 2), w, h, &mut want);
+        let (ys, a_s) = (w + 5, w + 3);
+        let (mut y_out, mut a_out) = (vec![0u8; ys * h], vec![0u8; a_s * h]);
+        implicit_mask_planes(yp, w, w, h, &mut y_out, ys, &mut a_out, a_s);
+        let got = yuv420_to_rgba(
+            [&y_out, up, vp],
+            [ys, w / 2, w / 2],
+            Some((&a_out, a_s)),
+            w,
+            h,
+        );
+        assert_eq!(got, want);
+        assert!(got.chunks(4).any(|p| p[3] == 0) && got.chunks(4).any(|p| p[3] == 255));
     }
 
     /// Every picture has its own id, so the fitted background's cache

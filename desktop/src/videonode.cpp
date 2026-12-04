@@ -4,6 +4,13 @@
 // scaled or clipped on the CPU. Called from the item's updatePaintNode, on
 // the render thread while the GUI thread waits.
 //
+// Decoded and captured frames come as 4:2:0 YUV packed in one buffer
+// (calling::frames' Yuv), uploaded as they are (1.5 bytes a pixel, plus an
+// alpha plane for a presenter's cut-out camera) as an RGBA8 texture four
+// bytes a texel: the shader samples the planes and converts the colours.
+// (Qt Quick's own textures are RGBA8, so one-channel textures aren't to be
+// had without Qt's semi-private QRhi headers.) Other frames are RGBA.
+//
 // Without an RHI backend (Qt Quick's software renderer) custom shaders
 // don't run: the frame is drawn with the renderer's own image and
 // rectangle nodes instead, the same picture without the rounded corners.
@@ -58,11 +65,15 @@ public:
     float bars[4] = {0, 0, 0, 0};
     float size[2] = {0, 0};
     float radius = 0;
+    // The texture: RGBA (0), or packed YUV (1) with alpha (2), its
+    // picture's (width, height, bytes a row, rows).
+    float mode = 0;
+    float planes[4] = {0, 0, 0, 0};
 };
 
 // shaders/video_frame.vert and .frag; their uniform block, std140:
 // qt_Matrix (0), picture (64), bars (80), size (96), radius (104),
-// qt_Opacity (108).
+// qt_Opacity (108), planes (112), mode (128).
 class VideoShader : public QSGMaterialShader
 {
 public:
@@ -75,7 +86,7 @@ public:
     bool updateUniformData(RenderState &state, QSGMaterial *newMaterial, QSGMaterial *) override
     {
         QByteArray *buf = state.uniformData();
-        if (buf->size() < 112)
+        if (buf->size() < 132)
             return false;
         char *d = buf->data();
         const auto *m = static_cast<VideoMaterial *>(newMaterial);
@@ -87,6 +98,8 @@ public:
         std::memcpy(d + 80, m->bars, 16);
         std::memcpy(d + 96, m->size, 8);
         std::memcpy(d + 104, &m->radius, 4);
+        std::memcpy(d + 112, m->planes, 16);
+        std::memcpy(d + 128, &m->mode, 4);
         if (state.isOpacityDirty()) {
             const float o = state.opacity();
             std::memcpy(d + 108, &o, 4);
@@ -132,17 +145,23 @@ public:
 } // namespace
 
 // Update (or make, or drop) VideoFrame `item`'s node for frame `frame`
-// (`rgba`: fw x fh RGBA8888, unpremultiplied; null: no frame). The frame is
+// (`pixels`, null for no frame: with `mode` 0 fw x fh RGBA8888,
+// unpremultiplied; 1 and 2 an fw x fh packed YUV picture, `stride` bytes a
+// row and `rows` rows, with an alpha plane for 2, RHI only). The frame is
 // this function's to release. `fresh`: the frame is one the node hasn't
 // shown yet, so it's uploaded; otherwise only the geometry follows the item.
-extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *rgba, void *frame, int fw,
-                                       int fh, bool fresh, bool fit, double radius, bool letterbox) noexcept
+extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *pixels, void *frame,
+                                       int fw, int fh, int mode, int stride, int rows, bool fresh, bool fit,
+                                       double radius, bool letterbox) noexcept
 {
     auto *item = static_cast<QQuickItem *>(itemPtr);
     auto *old = static_cast<QSGNode *>(oldPtr);
     QQuickWindow *win = item ? item->window() : nullptr;
     const double w = item ? item->width() : 0, h = item ? item->height() : 0;
-    if (!frame || !rgba || !win || w <= 0 || h <= 0 || fw <= 0 || fh <= 0) {
+    const bool rhi = win && QSGRendererInterface::isApiRhiBased(win->rendererInterface()->graphicsApi());
+    const bool yuv = mode == 1 || mode == 2;
+    const bool packedOk = !yuv || (rhi && stride >= fw && stride % 4 == 0 && rows >= fh + (fh + 1) / 2 + (mode == 2 ? fh : 0));
+    if (!frame || !pixels || !win || w <= 0 || h <= 0 || fw <= 0 || fh <= 0 || mode < 0 || mode > 2 || !packedOk) {
         if (frame)
             ost_video_frame_release(frame);
         delete old;
@@ -156,7 +175,7 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
     const QRectF picture(std::round((w - dw) / 2), std::round((h - dh) / 2), dw, dh);
     const bool bars = fit && letterbox;
 
-    if (!QSGRendererInterface::isApiRhiBased(win->rendererInterface()->graphicsApi())) {
+    if (!rhi) {
         auto *node = static_cast<SoftwareVideoNode *>(old);
         if (!node) {
             node = new SoftwareVideoNode(win);
@@ -165,7 +184,7 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
         if (fresh || !node->image->texture()) {
             // Copied into the renderer's own pixmap, so the frame goes
             // with the image.
-            const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888, ost_video_frame_release,
+            const QImage image(pixels, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888, ost_video_frame_release,
                                frame);
             node->image->setTexture(win->createTextureFromImage(image));
         } else {
@@ -198,14 +217,20 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
     }
     if (fresh || !material->texture) {
         // Labelled premultiplied so the pixels reach the texture as they
-        // are (the shader premultiplies); the texture holds the frame
-        // until it is uploaded, at this frame's render.
-        const QImage image(rgba, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888_Premultiplied,
-                           ost_video_frame_release, frame);
+        // are (the shader premultiplies, or converts YUV); the texture
+        // holds the frame until it is uploaded, at this frame's render.
+        const QImage image = yuv ? QImage(pixels, stride / 4, rows, qsizetype(stride),
+                                          QImage::Format_RGBA8888_Premultiplied, ost_video_frame_release, frame)
+                                 : QImage(pixels, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888_Premultiplied,
+                                          ost_video_frame_release, frame);
         material->texture.reset(win->createTextureFromImage(image));
-        material->texture->setFiltering(QSGTexture::Linear);
+        // The shader filters the YUV planes itself, from whole texels.
+        material->texture->setFiltering(yuv ? QSGTexture::Nearest : QSGTexture::Linear);
         material->texture->setHorizontalWrapMode(QSGTexture::ClampToEdge);
         material->texture->setVerticalWrapMode(QSGTexture::ClampToEdge);
+        material->mode = float(mode);
+        const float planes[4] = {float(fw), float(fh), float(yuv ? stride : 0), float(yuv ? rows : 0)};
+        std::memcpy(material->planes, planes, sizeof planes);
     } else {
         ost_video_frame_release(frame);
     }
@@ -220,6 +245,15 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
     material->radius = float(std::max(0.0, std::min(radius, std::min(w, h) / 2)));
     node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
     return node;
+}
+
+// Whether `item` is drawn by an RHI backend (the GPU), which converts YUV
+// frames; the software renderer needs RGBA.
+extern "C" bool ost_video_item_rhi(void *itemPtr) noexcept
+{
+    auto *item = static_cast<QQuickItem *>(itemPtr);
+    QQuickWindow *win = item ? item->window() : nullptr;
+    return win && QSGRendererInterface::isApiRhiBased(win->rendererInterface()->graphicsApi());
 }
 
 // The item draws (QQuickItem's ItemHasContents).

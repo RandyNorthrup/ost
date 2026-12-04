@@ -5,12 +5,14 @@ import com.ost.desktop
 // frames (src/video_item_test.rs publishes them), grabbed at each step
 // into <dir>/<step>-<rhi|software>.png for the Rust side to check pixel by
 // pixel: filled and cropped, fitted with and without bars, mirrored,
-// rounded, straight alpha; then a new frame drawn with no timer asking for
-// it; then the stream cleared.
+// rounded, straight alpha, YUV frames' colours (converted by the shader)
+// with and without an alpha plane; then a new frame drawn with no timer
+// asking for it; then the stream cleared.
 //
 // --video-item-bench=<tiles> (with --video-item-bench-secs=<n>, default
 // 20; --video-item-bench-timers to also poll each tile every 33 ms as
-// the QML used to): <tiles> VideoFrame tiles in a grid, fed at 30 fps.
+// the QML used to; --video-item-bench-format=rgba to feed RGBA instead of
+// YUV): <tiles> VideoFrame tiles in a grid, fed at 30 fps.
 Window {
     id: win
     readonly property var args: Qt.application.arguments
@@ -20,7 +22,7 @@ Window {
     readonly property bool benchTimers: args.indexOf("--video-item-bench-timers") >= 0
     readonly property string api: content.GraphicsInfo.api === GraphicsInfo.Software ? "software" : "rhi"
     width: benchTiles > 0 ? 1280 : 330
-    height: benchTiles > 0 ? 720 : 220
+    height: benchTiles > 0 ? 720 : 330
     visible: true
     color: "#00ff00"
 
@@ -42,6 +44,9 @@ Window {
             VideoFrame { id: d; x: 0; y: 110; width: 100; height: 100; source: "vt-a"; radius: 20 }
             VideoFrame { id: e; x: 110; y: 110; width: 100; height: 100; source: "vt-a"; fit: true; letterbox: false }
             VideoFrame { id: f; x: 220; y: 110; width: 100; height: 100; source: "vt-mask" }
+            // YUV frames, shown 1:1.
+            VideoFrame { id: g; x: 0; y: 220; width: 200; height: 100; source: "vt-yuv" }
+            VideoFrame { id: k; x: 220; y: 220; width: 100; height: 100; source: "vt-yuva" }
         }
 
         // The bench's tiles, as a meeting's gallery.
@@ -90,7 +95,7 @@ Window {
         interval: 50; repeat: true
         running: win.benchTiles === 0 && win.dir.length > 0
         onTriggered: {
-            if (win.step === 0 && a.hasFrame && f.hasFrame && a.frameWidth === 200) {
+            if (win.step === 0 && a.hasFrame && f.hasFrame && g.hasFrame && k.hasFrame && a.frameWidth === 200) {
                 win.step = 1
                 win.grab("1", () => win.step = 2)
             } else if (win.step === 2 && a.frameWidth === 100) {

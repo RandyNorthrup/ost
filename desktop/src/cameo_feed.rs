@@ -141,7 +141,9 @@ fn fit(width: u32, height: u32) -> (u32, u32) {
 fn compose(f: &teams_cli::calling::frames::Frame, w: u32, h: u32) -> Vec<u8> {
     let (w, h) = (w.min(MAX_WIDTH), h.min(MAX_HEIGHT));
     let (fw, fh) = (f.width as usize, f.height as usize);
-    if w == 0 || h == 0 || fw == 0 || fh == 0 || f.rgba.len() < fw * fh * 4 {
+    // (A camera's planes are converted here, off the GUI thread.)
+    let rgba = f.rgba();
+    if w == 0 || h == 0 || fw == 0 || fh == 0 || rgba.len() < fw * fh * 4 {
         return vec![0u8; 8];
     }
     let mut out = Vec::with_capacity(8 + w as usize * h as usize * 4);
@@ -156,7 +158,7 @@ fn compose(f: &teams_cli::calling::frames::Frame, w: u32, h: u32) -> Vec<u8> {
         for x in 0..w {
             let sx = ((ox + (x as f64 + 0.5) / scale) as u32).min(f.width - 1);
             let i = row + sx as usize * 4;
-            let p = &f.rgba[i..i + 4];
+            let p = &rgba[i..i + 4];
             out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
         }
     }
@@ -178,12 +180,11 @@ mod tests {
         assert_eq!(fit(u32::MAX, u32::MAX), (1280, 1280));
         assert_eq!(fit(0, 0), (1, 1));
         // A 2 × 1 red | blue picture covering 2 × 2: the centre column pair.
-        let f = teams_cli::calling::frames::Frame {
-            width: 2,
-            height: 1,
-            rgba: std::sync::Arc::new(vec![255, 0, 0, 255, 0, 0, 255, 255]),
-            seq: 1,
-        };
+        let f = teams_cli::calling::frames::Frame::from_rgba(
+            2,
+            1,
+            vec![255, 0, 0, 255, 0, 0, 255, 255],
+        );
         let out = compose(&f, 2, 2);
         assert_eq!(&out[0..8], &[2, 0, 0, 0, 2, 0, 0, 0]);
         assert_eq!(out.len(), 8 + 16);
@@ -194,19 +195,9 @@ mod tests {
 
     #[test]
     fn a_picture_without_its_pixels_is_blank() {
-        let f = teams_cli::calling::frames::Frame {
-            width: 4,
-            height: 4,
-            rgba: std::sync::Arc::new(vec![0; 8]),
-            seq: 1,
-        };
+        let f = teams_cli::calling::frames::Frame::from_rgba(4, 4, vec![0; 8]);
         assert_eq!(compose(&f, 2, 2), vec![0u8; 8]);
-        let empty = teams_cli::calling::frames::Frame {
-            width: 0,
-            height: 0,
-            rgba: std::sync::Arc::new(Vec::new()),
-            seq: 1,
-        };
+        let empty = teams_cli::calling::frames::Frame::from_rgba(0, 0, Vec::new());
         assert_eq!(compose(&empty, 2, 2), vec![0u8; 8]);
     }
 }

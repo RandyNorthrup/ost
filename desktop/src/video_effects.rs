@@ -516,7 +516,7 @@ pub fn preview_colour_at(fx: f64, fy: f64) -> Option<[u8; 3]> {
     let x = ((fx.clamp(0.0, 1.0) * (w - 1) as f64).round() as usize).min(w - 1);
     let y = ((fy.clamp(0.0, 1.0) * (h - 1) as f64).round() as usize).min(h - 1);
     let i = (y * w + x) * 4;
-    f.rgba.get(i..i + 3).map(|p| [p[0], p[1], p[2]])
+    f.rgba().get(i..i + 3).map(|p| [p[0], p[1], p[2]])
 }
 
 /// What background a setting value names.
