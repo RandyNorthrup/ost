@@ -341,6 +341,7 @@ mod tests {
 
     #[test]
     fn camera_ticks_ask_the_app_and_take_its_frames() {
+        let _g = crate::more_tests::globals();
         set_active(true);
         assert!(tick(4, 2).is_none());
         let r = next_request(0, Duration::from_millis(10)).unwrap();
@@ -378,6 +379,7 @@ mod tests {
 
     #[test]
     fn visemes_go_to_the_app_as_float_bytes() {
+        let _g = crate::more_tests::globals();
         assert_eq!(
             viseme_bytes(&[1.0, 0.5]),
             vec![0, 0, 0x80, 0x3f, 0, 0, 0, 0x3f]
@@ -387,3 +389,7 @@ mod tests {
         assert!(set_viseme_model(&[0u8; 4000]).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "avatar_tests.rs"]
+mod more_tests;

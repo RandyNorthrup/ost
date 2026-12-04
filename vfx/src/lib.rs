@@ -1302,6 +1302,7 @@ mod tests {
 
     #[test]
     fn nv12_round_trips_and_the_filter_result_replaces_the_frame() {
+        let _g = crate::more_tests::globals();
         let (w, h) = (4usize, 2usize);
         let i420: Vec<u8> = (0..(w * h * 3 / 2) as u8).collect();
         let nv12 = filter::i420_to_nv12(&i420, w, h);
@@ -1476,3 +1477,7 @@ mod tests {
         assert!(out[..48].iter().all(|&v| v > 200));
     }
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod more_tests;
