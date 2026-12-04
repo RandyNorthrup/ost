@@ -2621,12 +2621,11 @@ Rectangle {
     TextMetrics { id: undoMetrics; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
     // Each row's message by its key, changed in place (never reassigned)
     // so delegates read it without depending on it.
-    // (A plain JavaScript object, not `({})`: qmlcachegen compiles an
-    // object literal to a QVariantMap, which Qt 6.10 hands to JavaScript as
-    // a VariantAssociationObject; writing and deleting its keys in place
-    // crashed in QV4::Object::insertMember after a few dozen rows were
-    // rebuilt (TASK-0518). The other maps written in place start the same.)
-    readonly property var rowStore: Object.create(null)
+    // (A Map, not an object: every chat switch deleted all of an object's
+    // keys and added a few hundred new ones, and after some switches V4
+    // crashed adding one (QV4::Object::insertMember, TASK-0518). A Map's
+    // keys are a hash table, with no property layout to change.)
+    readonly property var rowStore: new Map()
     property var rowKeys: []
     property var rowJson: []
     property string rowsChat: ""
@@ -2646,26 +2645,26 @@ Rectangle {
             // Rows that went, then the ones left must be in the same order.
             const want = {}
             keys.forEach((k, i) => want[k] = i)
-            for (let i = oldKeys.length - 1; i >= 0; i--) if (want[oldKeys[i]] === undefined) { rowModel.remove(i); delete root.rowStore[oldKeys[i]]; oldKeys.splice(i, 1); oldJson.splice(i, 1) }
+            for (let i = oldKeys.length - 1; i >= 0; i--) if (want[oldKeys[i]] === undefined) { rowModel.remove(i); root.rowStore.delete(oldKeys[i]); oldKeys.splice(i, 1); oldJson.splice(i, 1) }
             for (let i = 1; i < oldKeys.length && !fresh; i++) fresh = want[oldKeys[i]] < want[oldKeys[i - 1]]
         }
         let changed = 0, added = 0, ownAdded = false
         if (fresh) {
             rowModel.clear()
             const store = root.rowStore
-            for (const k of Object.keys(store)) delete store[k]
-            keys.forEach((k, i) => store[k] = next[i])
+            store.clear()
+            keys.forEach((k, i) => store.set(k, next[i]))
             rowModel.append(keys.map(k => ({ rowKey: k, rowRev: 0 })))
             added = keys.length
         } else {
             for (let i = 0; i < next.length; i++) {
                 if (i < oldKeys.length && oldKeys[i] === keys[i]) {
                     if (oldJson[i] === json[i]) continue
-                    root.rowStore[keys[i]] = next[i]
+                    root.rowStore.set(keys[i], next[i])
                     rowModel.setProperty(i, "rowRev", rowModel.get(i).rowRev + 1)
                     changed++
                 } else {
-                    root.rowStore[keys[i]] = next[i]
+                    root.rowStore.set(keys[i], next[i])
                     rowModel.insert(i, { rowKey: keys[i], rowRev: 0 })
                     oldKeys.splice(i, 0, keys[i]); oldJson.splice(i, 0, json[i])
                     ownAdded = ownAdded || (i === 0 && next[i].mine === true)
@@ -2776,12 +2775,12 @@ Rectangle {
         }) }
         delegate: Item {
             id: msg
-            // The row's message (root.rowStore[rowKey]), read again only
+            // The row's message (root.rowStore.get(rowKey)), read again only
             // when that row changes (rowRev): an update leaves the other
             // rows' delegates as they are.
             required property string rowKey
             required property int rowRev
-            readonly property var modelData: { rowRev; return root.rowStore[rowKey] || ({}) }
+            readonly property var modelData: { rowRev; return root.rowStore.get(rowKey) || ({}) }
             Component.onCompleted: if (root.perfOn) root.perfDelegates++
             // The list grows upward, so the message above is created later
             // and would paint over this one's hover bar (which sits on the

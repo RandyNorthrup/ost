@@ -1,12 +1,13 @@
-// A QML map written in place must start as a plain JavaScript object
+// A QML map written in place must not start as an object literal
 // (TASK-0518), with Node's own test runner: `node --test desktop/tests/`.
 //
 // qmlcachegen compiles a `property var x: ({})` initializer to a
 // QVariantMap, and Qt 6.10 hands that to JavaScript as a
-// VariantAssociationObject. Writing and deleting its keys in place
-// (`x[k] = v`, `delete x[k]`) crashed OST in QV4::Object::insertMember
-// (Conversation's message rows, after a few dozen rebuilds). Such maps start
-// as `Object.create(null)`, which stays a JavaScript object.
+// VariantAssociationObject: every read copies the map and every write
+// writes it all back. Conversation's message rows, kept that way, crashed
+// OST in QV4::Object::insertMember. Maps written in place start as
+// `Object.create(null)` (or are a `Map`, as the rows are now: keys that
+// come and go by the hundred crashed V4 in a plain object too).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
