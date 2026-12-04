@@ -588,3 +588,7 @@ mod tests {
         assert!(!insider_from(&json!({})));
     }
 }
+
+#[cfg(test)]
+#[path = "personal_settings_net_tests.rs"]
+mod net_tests;

@@ -1590,3 +1590,7 @@ mod people_list_tests {
         assert!(super::list_mris(&serde_json::json!({})).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "contacts_net_tests.rs"]
+mod net_tests;
