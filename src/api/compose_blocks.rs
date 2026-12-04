@@ -450,3 +450,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "compose_blocks_more_tests.rs"]
+mod more_tests;

@@ -641,3 +641,7 @@ mod tests {
         assert_eq!(b["conversation"]["id"], "19:x@thread.v2");
     }
 }
+
+#[cfg(test)]
+#[path = "compose_apps_net_tests.rs"]
+mod net_tests;
