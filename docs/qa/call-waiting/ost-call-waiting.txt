@@ -1,0 +1,68 @@
+# TASK-0502 in OST (2026-12-03, build b11): OST Test 3 (OST on linuxlt) in a 1:1 call with OST Test 2
+# (Teams desktop, testpc2; Teams called and OST answered). OST Test 1 (a second OST on linuxlt) calls
+# OST Test 3 three times: Accept (the call goes on hold with the service's hold, Teams gets holdCompletion;
+# the window turns to the second call; Leave on it brings the held call back, on hold; Resume resumes it),
+# Decline (only the second call ends; the call goes on, not held), and unanswered (the toast goes after the
+# ring time; the call is untouched). The toast is Teams' incoming-call card ("OST Test 1 is calling you",
+# Accept with video / Accept with audio / Decline call): screenshot ost-waiting-toast.png.
+
+## OST log (key lines)
+qml: RC run 1 accept 
+qml: RC state connecting peer=OST Test 2 sharing=false held=false waiting= presenting=
+2026-12-03T19:15:27.866351 ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=false e2ee=false
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting=
+2026-12-03T19:16:17.766307 teams_cli::calling::webrtc_audio: 1:1 call: taking the data line, opening the data channel mid=data_2 stream=0 source=3442036458 remote=4702
+2026-12-03T19:16:17.767648 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=false
+2026-12-03T19:16:18.235310 ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-03T19:16:18.339720Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel": the peer opened an association
+2026-12-03T19:16:20.780608 teams_cli::calling::datachannel: Data channel "main-channel" opened
+2026-12-03T19:16:20.780951 teams_cli::calling::meeting_media: 1:1 data channel up ssrc=3442036458 theirs=4702
+2026-12-03T19:16:20.787365Z DEBUG teams_cli::calling::datachannel: Data channel "main-channel" acknowledged
+2026-12-03T19:16:35.819470 teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(4702)
+2026-12-03T19:16:35.819831 teams_cli::calling::incoming: answering a re-offer content_type=application/sdp-ngc-0.5 new_offer=false
+2026-12-03T19:16:35.820522 teams_cli::calling::meeting_media: screen control sent to=4702 action=0 reason=0
+2026-12-03T19:16:36.101742 teams_cli::calling::meeting_media: screen control received source=4702 action=9 reason=0
+2026-12-03T19:16:36.101969 teams_cli::calling::meeting_media: screen control sent to=4702 action=11 reason=0
+2026-12-03T19:16:36.297100 ost_desktop::backend: re-offer answered held=false moved=false
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":""},"mode":"
+qml: RC run 2 request 
+2026-12-03T19:16:59.080041 teams_cli::calling::meeting_media: screen control sent to=4702 action=1 reason=0
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"requested"}
+2026-12-03T19:17:06.236833 teams_cli::calling::meeting_media: screen control received source=4702 action=3 reason=0
+2026-12-03T19:17:06.237051 teams_cli::calling::meeting_media: screen control sent to=4702 action=5 reason=0
+2026-12-03T19:17:06.237852 ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"controlling
+qml: RC run 3 release 
+2026-12-03T19:17:14.080442 teams_cli::calling::meeting_media: screen control sent to=4702 action=8 reason=6
+2026-12-03T19:17:14.081109 ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-03T19:17:14.111860 teams_cli::calling::meeting_media: screen control received source=4702 action=5 reason=0
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mod
+2026-12-03T19:17:50.222737 ost_desktop::backend: second incoming call while busy
+2026-12-03T19:17:50.222995 ost_desktop::backend::call_waiting: call waiting: a second call rings video=false
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting={"id":"8:orgid:4287e791-1b98-4963-8b94-281c50472683","name":"OST Test 1","video":false} presenting={"background":null,"control":{"capable":true,"co
+qml: RC run 4 acceptwaiting 
+2026-12-03T19:18:04.575019 teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-03T19:18:04.575508 ost_desktop::backend::call_waiting: call waiting: answering the second call video=false
+qml: RC state connecting peer=OST Test 1 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mo
+2026-12-03T19:18:06.146788 ost_desktop::backend: call answered has_audio=true can_video=true camera=false can_share=true e2ee=false
+qml: RC state connected peer=OST Test 1 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mod
+2026-12-03T19:18:19.771967 ost_desktop::backend: call event shape=["body", "body.debugContent", "body.holdCompletion", "body.holdCompletion.audioBotType", "body.holdCompletion.code", "body.holdCompletion.phrase", "body.h
+qml: RC run 5 hangup 
+2026-12-03T19:18:48.097091 ost_desktop::backend::call_waiting: call waiting: back to the held call meeting=false
+2026-12-03T19:18:48.541723 ost_desktop::backend::call_waiting: call waiting: the second call's conversation ended
+qml: RC state connected peer=OST Test 2 sharing=false held=true waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mode
+qml: RC run 6 hold 
+2026-12-03T19:19:00.294759 teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+2026-12-03T19:19:00.342897 ost_desktop::backend: call event shape=["body", "body.debugContent", "body.resumeCompletion", "body.resumeCompletion.audioBotType", "body.resumeCompletion.code", "body.resumeCompletion.phrase",
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mod
+2026-12-03T19:19:34.480746 ost_desktop::backend: second incoming call while busy
+2026-12-03T19:19:34.480933 ost_desktop::backend::call_waiting: call waiting: a second call rings video=false
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting={"id":"8:orgid:4287e791-1b98-4963-8b94-281c50472683","name":"OST Test 1","video":false} presenting={"background":null,"control":{"capable":true,"co
+qml: RC run 7 declinewaiting 
+2026-12-03T19:19:38.081606 ost_desktop::backend::call_waiting: call waiting: declined the second call
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mod
+2026-12-03T19:20:17.567765 ost_desktop::backend: second incoming call while busy
+2026-12-03T19:20:17.567955 ost_desktop::backend::call_waiting: call waiting: a second call rings video=false
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting={"id":"8:orgid:4287e791-1b98-4963-8b94-281c50472683","name":"OST Test 1","video":false} presenting={"background":null,"control":{"capable":true,"co
+2026-12-03T19:21:17.571495 ost_desktop::backend::call_waiting: call waiting: the second call rang out
+qml: RC state connected peer=OST Test 2 sharing=false held=false waiting= presenting={"background":null,"control":{"capable":true,"controllable":[],"controller":"","deniedBySharer":false,"request":"","state":"none"},"mod

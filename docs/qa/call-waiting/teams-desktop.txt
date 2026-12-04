@@ -1,0 +1,33 @@
+# TASK-0502: call waiting in Teams desktop (26304, Windows 11, testpc2 = OST Test 2), 2026-12-03.
+# UI Automation on testpc2 while a second person called (waiting.ps1: wait for the toast, screenshot,
+# press a button, list the call windows 6 s later). Callers: OST Test 3 and OST Test 1 from OST on linuxlt.
+
+## 1:1 call with OST Test 3; OST Test 1 calls; Accept with audio
+08:14:15.776 TOAST
+  window [Microsoft Teams] 1228,510,372,252                      (the usual incoming-call toast, bottom right)
+    Group  | OST Test 1 is calling you ost-test2@scnetso... - Secure Coa...
+    Button | Accept with video | Accept with audio | Decline call
+  window [OST Test 3 | ...] 256,20,1089,681                      (the call, unchanged: Hold, Leave)
+08:14:16.573 PRESSED Accept with audio
+08:14:22.718
+  window [OST Test 1 | ...] 276,40,1089,681                      (the second call: a window of its own, +20,+20)
+    Button | Hold, Leave
+  window [OST Test 3 | ...] 256,20,1089,681                      (the first call, on hold)
+    Button | Resume
+    MenuItem | On Hold
+  (the other side, OST Test 3's client, showed the call on hold)
+After the second call's Leave: window [OST Test 3] still shows Resume / On Hold (stays on hold).
+
+## 1:1 call with OST Test 3; OST Test 1 calls; Decline call
+08:16:08.756 TOAST (the same toast)
+08:16:09.392 PRESSED Decline call
+08:16:15.529 window [OST Test 3 | ...]: Hold, Leave (the call is untouched, not held)
+The caller's call went on to voicemail.
+
+## In a Meet now meeting; OST Test 3 calls; Accept with audio
+The same toast over the meeting window. After Accept: the call opens in its own window; the meeting
+window shows "On hold mm:ss" with Resume (screenshot teams-meeting-on-hold.png, after the call ended).
+
+## Unanswered
+The toast goes when the caller's ring ends (voicemail after about 30 s); the call is untouched
+(TASK-0481 measured Activity's missed call).
