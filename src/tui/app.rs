@@ -818,3 +818,7 @@ async fn run_app(terminal: &mut DefaultTerminal, log_buffer: LogBuffer) -> Resul
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+pub(super) mod ui_tests;

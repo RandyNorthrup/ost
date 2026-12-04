@@ -1106,3 +1106,7 @@ mod time_tests {
         assert_ne!(f("2026-11-20T12:00:00.123Z"), "2026-11-20T12:00:00.123Z");
     }
 }
+
+#[cfg(test)]
+#[path = "messages_ui_tests.rs"]
+mod ui_tests;

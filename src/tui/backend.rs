@@ -248,3 +248,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "backend_tests.rs"]
+pub(super) mod net_tests;

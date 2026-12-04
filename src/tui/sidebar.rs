@@ -615,3 +615,7 @@ fn render_row(
     let row_area = Rect::new(area.x, area.y, area.width, 1);
     Paragraph::new(line).render(row_area, buf);
 }
+
+#[cfg(test)]
+#[path = "sidebar_tests.rs"]
+mod ui_tests;

@@ -220,3 +220,7 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &App) {
 
     status.render(area, buf);
 }
+
+#[cfg(test)]
+#[path = "ui_tests.rs"]
+mod ui_tests;

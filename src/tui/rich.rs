@@ -441,3 +441,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "rich_markup_tests.rs"]
+mod markup_tests;

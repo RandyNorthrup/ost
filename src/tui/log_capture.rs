@@ -179,3 +179,7 @@ mod tests {
         assert_eq!(lines, vec!["partial"]);
     }
 }
+
+#[cfg(test)]
+#[path = "log_capture_ui_tests.rs"]
+mod writer_tests;
