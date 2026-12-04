@@ -245,8 +245,8 @@ async fn during_media_signed_checks_are_answered_and_others_ignored() {
 
 #[tokio::test]
 async fn video_sessions_send_black_keyframes_the_other_side_reassembles() {
-    let mat_a = material(7);
-    let mat_b = material(77);
+    let mat_a = srtp::SdesKeys::Cm(material(7));
+    let mat_b = srtp::SdesKeys::Cm(material(77));
     // B first, sending to a socket nobody reads; then A, sending to B.
     let sink = socket().await;
     let mut b = VideoMediaSession::start(0, sink.local_addr().unwrap(), &mat_b, &mat_a)
