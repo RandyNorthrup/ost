@@ -41488,7 +41488,7 @@ mod chat_copilot_gate_tests {
 
 /// Whether OST runs inside the Flatpak (flatpak puts /.flatpak-info in
 /// every sandbox).
-fn in_flatpak() -> bool {
+pub(crate) fn in_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").exists()
 }
 
