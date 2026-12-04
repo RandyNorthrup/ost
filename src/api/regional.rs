@@ -757,3 +757,7 @@ mod tests {
         assert!(available_app_languages().iter().any(|l| l.code == "en-us"));
     }
 }
+
+#[cfg(test)]
+#[path = "regional_format_tests.rs"]
+mod format_tests;

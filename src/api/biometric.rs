@@ -922,3 +922,7 @@ mod tests {
         assert_eq!(u16::from_be_bytes([m[0], m[1]]) as usize, m.len() - 3);
     }
 }
+
+#[cfg(test)]
+#[path = "biometric_net_tests.rs"]
+mod net_tests;
