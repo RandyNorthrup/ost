@@ -255,7 +255,7 @@ fn the_pick_falls_back_to_ams_and_reads_joins() {
     assert_eq!(c.alt_stream, None);
     // ULL asked for but not offered: HLS.
     assert_eq!(
-        choose(&[hls.clone()], true, true).player_type,
+        choose(std::slice::from_ref(&hls), true, true).player_type,
         "HttpLiveStreamingPlayer"
     );
     // Prod's settings pick HLS.
