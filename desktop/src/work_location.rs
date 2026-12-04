@@ -37,7 +37,7 @@ use teams_cli::api::{self, client::TeamsClient, places};
 )]
 trait NetworkManager {
     #[zbus(property)]
-    fn primary_connection(&self) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+    fn primary_connection(&self) -> zbus::Result<zbus::OwnedObjectPath>;
 }
 
 #[zbus::proxy(
@@ -48,7 +48,7 @@ trait ActiveConnection {
     #[zbus(property, name = "Type")]
     fn kind(&self) -> zbus::Result<String>;
     #[zbus(property)]
-    fn devices(&self) -> zbus::Result<Vec<zbus::zvariant::OwnedObjectPath>>;
+    fn devices(&self) -> zbus::Result<Vec<zbus::OwnedObjectPath>>;
 }
 
 #[zbus::proxy(
@@ -57,7 +57,7 @@ trait ActiveConnection {
 )]
 trait Wireless {
     #[zbus(property)]
-    fn active_access_point(&self) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+    fn active_access_point(&self) -> zbus::Result<zbus::OwnedObjectPath>;
 }
 
 #[zbus::proxy(
@@ -96,7 +96,6 @@ async fn current_network(nm: &NetworkManagerProxy<'_>) -> Network {
         let active = ActiveConnectionProxy::builder(conn)
             .cache_properties(zbus::proxy::CacheProperties::No)
             .path(primary)
-            .ok()?
             .build()
             .await
             .ok()?;
@@ -107,7 +106,6 @@ async fn current_network(nm: &NetworkManagerProxy<'_>) -> Network {
         let wireless = WirelessProxy::builder(conn)
             .cache_properties(zbus::proxy::CacheProperties::No)
             .path(device)
-            .ok()?
             .build()
             .await
             .ok()?;
@@ -118,7 +116,6 @@ async fn current_network(nm: &NetworkManagerProxy<'_>) -> Network {
         let ap = AccessPointProxy::builder(conn)
             .cache_properties(zbus::proxy::CacheProperties::No)
             .path(ap_path)
-            .ok()?
             .build()
             .await
             .ok()?;

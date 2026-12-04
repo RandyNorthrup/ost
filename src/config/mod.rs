@@ -179,9 +179,31 @@ fn open_secret_store() -> Option<Box<dyn SecretStore>> {
     {
         return Some(Box::new(store));
     }
+    keyring_store_off_tokio();
     keyring::Entry::new(KEYRING_SERVICE, &keyring_account())
         .ok()
         .map(|e| Box::new(e) as Box<dyn SecretStore>)
+}
+
+/// Opens keyring's Secret Service store (its D-Bus connection) on a thread
+/// of its own, once. zbus 6 puts a new connection on Tokio when a Tokio
+/// runtime is current on the thread that builds it, and the store keeps its
+/// connection for the life of the process: built on a Tokio worker, every
+/// later keyring call would wait on that runtime's workers, and a call made
+/// from one of them could wait on itself. Built where no runtime is current,
+/// the connection runs on zbus's own runtime, which each blocking call drives
+/// on the calling thread, as zbus 5's async-io did (TASK-0516).
+fn keyring_store_off_tokio() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let opened = std::thread::Builder::new()
+            .name("keyring-open".into())
+            .spawn(|| keyring::Entry::store_status().is_ok())
+            .map(|t| t.join().unwrap_or(false));
+        if !matches!(opened, Ok(true)) {
+            tracing::debug!("the keyring's Secret Service store didn't open");
+        }
+    });
 }
 
 /// This profile's keyring entry, opened on first use: a load or save asks

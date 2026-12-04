@@ -163,3 +163,21 @@ tokio-test = "0.4"
 
 [workspace]
 members = [".", "desktop", "vfx"]
+# Third-party crates kept in the tree (see [patch.crates-io] below).
+exclude = ["vendor"]
+
+# zbus 6 (TASK-0516): zbus 6 merged zvariant, zvariant_derive and zbus_names
+# into itself, and RustSec lists the standalone crates as unmaintained
+# (RUSTSEC-2026-0370/0371/0372). The tray (ksni) and keyring's Secret Service
+# store have no zbus 6 release on crates.io yet, so vendor/ holds the ports
+# waiting upstream, each copied at a fixed commit (its Cargo.toml says which):
+# - ksni: iovxw/ksni#48
+# - zbus-secret-service-keyring-store:
+#   open-source-cooperative/zbus-secret-service-keyring-store#39
+# Copies, not git dependencies: ksni's repository pulls in KDE's sources as
+# submodules (and a test symlink loop that stops flatpak-cargo-generator),
+# and deny.toml keeps the sources to crates.io. Drop each when its crate
+# releases on zbus 6.
+[patch.crates-io]
+ksni = { path = "vendor/ksni" }
+zbus-secret-service-keyring-store = { path = "vendor/zbus-secret-service-keyring-store" }

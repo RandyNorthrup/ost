@@ -26,7 +26,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 jiff = "=1.0.3"
 futures = "0.3"
-zbus = "5.19"
+zbus = { version = "6.2", features = ["tokio"] }
 # The tray icon and menu (StatusNotifierItem + DBus menu).
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 png = "0.17"

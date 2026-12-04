@@ -263,7 +263,7 @@ hand against `main` (294dd1b9, 2026-12-03): **5.8 / 10**.
 |---|---|---|---|
 | Binary-Artifacts | 10 | — | 10 |
 | Branch-Protection | 3 | Needs repository settings: [below](#repository-settings-for-the-maintainer) | up to 8–10 |
-| CI-Tests | 10 | — | 10 |
+| CI-Tests | 10 | The published run (2026-12-03) scored 3: "1 out of 3 merged PRs checked by a CI test". Scorecard looks for a successful GitHub Actions check suite on each merged PR's final head commit, and prune-runs.yml deleted every run of a merged PR, which deletes its check suite. It now keeps each merged PR's newest passing run per workflow at that commit (TASK-0516) | 10 as new PRs merge |
 | CII-Best-Practices | 0 | Registered as project 17461 with the passing badge (2026-12-03) | 5 (passing badge) |
 | Code-Review | 0 | Needs approving reviews on merged pull requests ([below](#repository-settings-for-the-maintainer)) | rises as reviewed PRs merge |
 | Contributors | 6 | Not something the repository can change | 6 |
@@ -278,7 +278,7 @@ hand against `main` (294dd1b9, 2026-12-03): **5.8 / 10**.
 | Security-Policy | 10 | — | 10 |
 | Signed-Releases | 0 | Releases now attach their Sigstore attestation bundles as `ost-<version>.intoto.jsonl`, which Scorecard counts as provenance; the score rises with each new release (it looks at the last 5). Immutable releases need a setting ([below](#repository-settings-for-the-maintainer)). | 10 after 5 releases |
 | Token-Permissions | 0 | prune-runs.yml had `actions: write` at the top level; moved to its job. Every workflow's top level is read-only or empty. | 10 |
-| Vulnerabilities | 6 | `ws` 8.21.3 (GHSA-37g9-w4hg-h9qr) in the Loop host's npm lock file: overridden to 8.23.0 (not in the browser bundle, which is byte-for-byte unchanged). The other three are RustSec "unmaintained" notices for zbus 5's dependencies, accepted until 2027-02-25 (deny.toml) | 7 until zbus 6 can be used |
+| Vulnerabilities | 6 | `ws` 8.21.3 (GHSA-37g9-w4hg-h9qr) in the Loop host's npm lock file: overridden to 8.23.0 (not in the browser bundle, which is byte-for-byte unchanged). The other three were RustSec "unmaintained" notices for zbus 5's dependencies (zvariant, zbus_names, zvariant_derive); OST, the tray (ksni) and keyring's Secret Service store moved to zbus 6 (TASK-0516) | 10 |
 
 Scorecard 5.7.0 run with `--local` on the branch afterwards:
 Token-Permissions 10, Pinned-Dependencies 10, Dangerous-Workflow 10,

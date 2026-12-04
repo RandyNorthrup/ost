@@ -1,0 +1,45 @@
+# Vendored (TASK-0516): zbus-secret-service-keyring-store 1.0.1 moved to
+# secret-service 6 and zbus 6, as in open-source-cooperative/
+# zbus-secret-service-keyring-store#39, from distronode-corporation/
+# zbus-secret-service-keyring-store at commit
+# 9c08ee2f6bd2a7730b34bc812d64df843965a4c8 (branch zbus-6), unchanged but
+# for this manifest (no examples, tests or dev-dependencies) and lib.rs's
+# test module. Remove it, and its [patch.crates-io] entry in the root
+# Cargo.toml, once the store releases on zbus 6.
+[package]
+authors = ["Daniel Brotsky <dev@brotsky.com>"]
+description = "ZBus Secret Service credential store for keyring"
+homepage = "https://github.com/open-source-cooperative/keyring-rs/wiki/Keyring"
+keywords = ["zbus", "secret-service", "credential-store", "keyring"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/distronode-corporation/zbus-secret-service-keyring-store"
+rust-version = "1.89"
+autoexamples = false
+autotests = false
+autobenches = false
+name = "zbus-secret-service-keyring-store"
+version = "1.0.1"
+edition = "2024"
+
+[features]
+crypto-rust = ["secret-service/crypto-rust"]
+crypto-openssl = ["secret-service/crypto-openssl"]
+# secret-service 6 has no runtime-specific crypto features: zbus 6 brings its own
+# runtime, and `rt-tokio` only moves the blocking API onto tokio. These names are
+# kept so that existing dependents keep building.
+rt-async-io-crypto-rust = ["crypto-rust"]
+rt-async-io-crypto-openssl = ["crypto-openssl"]
+rt-tokio-crypto-rust = ["crypto-rust", "secret-service/rt-tokio"]
+rt-tokio-crypto-openssl = ["crypto-openssl", "secret-service/rt-tokio"]
+
+[dependencies]
+keyring-core = "1"
+secret-service = "6"
+zbus = { version = "6", default-features = false }
+
+[lints.rust]
+unreachable_pub = "warn"
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+features = ["crypto-rust"]

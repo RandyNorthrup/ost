@@ -3,7 +3,11 @@
 # run has replaced, older runs of a check on the same branch, and runs from
 # branches that are merged or closed.
 # It never deletes a Release run, a run that is still going, or the newest run
-# of each workflow on main and on each open pull request. An open pull
+# of each workflow on main and on each open pull request. A merged pull
+# request keeps the newest passing run of each workflow at its final head
+# commit: OpenSSF Scorecard's CI-Tests check looks for a successful GitHub
+# Actions check suite on the head commit of every recently merged pull
+# request, and deleting the run deletes its check suite (TASK-0516). An open pull
 # request's earlier passing runs are kept for 48 hours (the merge gate may need
 # the last full CI run when the newest commit skipped the build jobs).
 name: Prune workflow runs
@@ -38,8 +42,11 @@ jobs:
           # every open PR, all pages: a PR missing here would have its runs treated as closed
           gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
             --jq '.[] | [(.number|tostring), (.head.repo.full_name // ""), .head.ref] | @tsv' > open-prs.tsv
+          # the final head commit of every merged PR (Scorecard's CI-Tests reads its checks)
+          gh api --paginate "repos/$REPO/pulls?state=closed&per_page=100" \
+            --jq '.[] | select(.merged_at != null) | .head.sha' > merged-heads.txt
           gh api --paginate "repos/$REPO/actions/runs?per_page=100" \
-            --jq '.workflow_runs[] | [.id, (.workflow_id|tostring), .head_branch // "", .status, .conclusion // "", .created_at, .path, (.head_repository.full_name // ""), .event, ([.pull_requests[]?.number|tostring]|join(","))] | @tsv' > runs.tsv
+            --jq '.workflow_runs[] | [.id, (.workflow_id|tostring), .head_branch // "", .status, .conclusion // "", .created_at, .path, (.head_repository.full_name // ""), .event, ([.pull_requests[]?.number|tostring]|join(",")), .head_sha] | @tsv' > runs.tsv
           python3 - <<'EOF'
           import csv, os, datetime
           now = datetime.datetime.now(datetime.timezone.utc)
@@ -52,11 +59,12 @@ jobs:
           prs = list(csv.reader(open("open-prs.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE))
           open_nums = {n for n, _, _ in prs}
           open_heads = {(r, b) for _, r, b in prs}
+          merged_heads = {l.strip() for l in open("merged-heads.txt") if l.strip()}
           rows = sorted(csv.reader(open("runs.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE), key=lambda r: r[5], reverse=True)
           def ctx(r):
               """What a run belongs to: one open PR, main of this repo, or something else.
               CodeQL's default setup names runs "PR #n" and reports the branch as refs/pull/n/head."""
-              _, _, branch, _, _, _, _, head_repo, event, nums = r
+              _, _, branch, _, _, _, _, head_repo, event, nums = r[:10]
               m = branch.startswith("refs/pull/") and branch.split("/")[2]
               if m:
                   return ("pr", m)
@@ -71,6 +79,13 @@ jobs:
           newest = {}
           for r in rows:
               newest.setdefault((r[1], ctx(r)), r[0])   # grouped by workflow id and context
+          # A merged PR's newest passing run of each workflow at its final head
+          # commit: the check suite Scorecard's CI-Tests looks for.
+          merged_keep = {}
+          for r in rows:
+              if r[10] in merged_heads and r[3] == "completed" and r[4] == "success":
+                  merged_keep.setdefault((r[1], r[10]), r[0])
+          merged_keep = set(merged_keep.values())
           out = []
           for r in rows:
               rid, wf, _, status, concl, _, path = r[:7]
@@ -79,6 +94,8 @@ jobs:
               if path.split("@", 1)[0].endswith("/agent-build.yml") and r[5] > cutoff:
                   continue                         # an agent build's binary may still be downloading
               c = ctx(r)
+              if rid in merged_keep:
+                  continue                         # a merged PR's passing run at its head (Scorecard CI-Tests)
               if concl == "cancelled":
                   out.append(rid)
               elif newest[(wf, c)] != rid:
