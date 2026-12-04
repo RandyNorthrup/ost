@@ -156,7 +156,7 @@ fn run<T: Datagrams>(
     );
     let mut assocs: HashMap<AssociationHandle, Association> = HashMap::new();
     let (ours, assoc) = endpoint
-        .connect(ClientConfig::default(), remote)
+        .connect(Instant::now(), ClientConfig::default(), remote)
         .map_err(|e| anyhow::anyhow!("SCTP connect: {e:?}"))?;
     assocs.insert(ours, assoc);
     let mut active: Option<AssociationHandle> = None;
