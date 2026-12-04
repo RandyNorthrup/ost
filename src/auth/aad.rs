@@ -436,3 +436,7 @@ mod tests {
         assert!(err.contains("500"));
     }
 }
+
+#[cfg(test)]
+#[path = "aad_net_tests.rs"]
+mod net_tests;

@@ -304,3 +304,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "net_timing_tests.rs"]
+mod timing_tests;

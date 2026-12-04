@@ -431,3 +431,7 @@ mod tests {
         assert!(!needs_renewal(&anyhow::anyhow!("network down")));
     }
 }
+
+#[cfg(test)]
+#[path = "spa_net_tests.rs"]
+mod net_tests;

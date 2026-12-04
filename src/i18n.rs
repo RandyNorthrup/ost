@@ -606,3 +606,7 @@ mod tests {
         assert_eq!(fill("%3", &["x"]), "%3");
     }
 }
+
+#[cfg(test)]
+#[path = "i18n_more_tests.rs"]
+mod more_tests;

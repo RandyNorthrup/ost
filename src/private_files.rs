@@ -201,3 +201,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "private_files_runtime_tests.rs"]
+mod runtime_tests;
