@@ -1,0 +1,182 @@
+# Hold and give / take control in 1:1 calls, live (the TASK-0503 hold fix from #200, TASK-0504), 2026-12-03/04 UTC.
+# OST Test 3 in OST on linuxlt (KDE Plasma 6.6 Wayland). Probes: RC PROBE 503 (Windows, testpc1) and the PyQt
+# probe full screen on linuxlt. Only test windows were shared; speakers and mics stayed muted throughout.
+#
+# Run A, testpc1 (Teams desktop 26334.1702, ost-test1): Teams calls OST, Teams shares its RC PROBE window, OST controls.
+# OST holds while in control: OST sends Terminate (8, reason 6) and stops watching (viewer role off); Teams acks.
+# Teams stops its share on hold. After resume Teams shares again on the mixer: OST asks for it and watches it
+# again (Available, AvailableAck, Take control back); control stays off until requested and given again,
+# then OST's input reaches the probe (held1). Teams holds while OST controls: control ends (TerminateNoAck 7);
+# OST's input (typed and clicked on linuxlt) reached nothing on the probe during and after Teams' hold.
+## OST log
+2026-12-04T03:41:22.194134Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(16380)
+2026-12-04T03:41:22.197280Z  INFO teams_cli::calling::meeting_media: screen control sent to=16380 action=0 reason=0
+2026-12-04T03:41:22.452249Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T03:41:23.805900Z  INFO teams_cli::calling::meeting_media: screen control received source=16380 action=9 reason=0
+2026-12-04T03:41:23.806482Z  INFO teams_cli::calling::meeting_media: screen control sent to=16380 action=11 reason=0
+2026-12-04T03:41:40.386344Z  INFO teams_cli::calling::meeting_media: screen control sent to=16380 action=1 reason=0
+2026-12-04T03:42:03.800901Z  INFO teams_cli::calling::meeting_media: screen control received source=16380 action=3 reason=0
+2026-12-04T03:42:03.801678Z  INFO teams_cli::calling::meeting_media: screen control sent to=16380 action=5 reason=0
+2026-12-04T03:42:03.804383Z  INFO ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-04T03:42:58.910674Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=None
+2026-12-04T03:42:58.911231Z  INFO teams_cli::calling::meeting_media: screen control sent to=16380 action=8 reason=6
+2026-12-04T03:42:58.913526Z  INFO ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-04T03:42:58.958230Z  INFO teams_cli::calling::meeting_media: screen control received source=16380 action=5 reason=0
+2026-12-04T03:43:01.273692Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T03:43:01.649127Z  INFO teams_cli::calling::meeting_media: MCP session up id=426
+2026-12-04T03:43:01.892911Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T03:45:04.269489Z  INFO ost_desktop::backend::presenting: screen control: watching viewing=Some(213)
+2026-12-04T03:45:04.272921Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=0 reason=0
+2026-12-04T03:45:04.273740Z  INFO teams_cli::calling::meeting_media: MCP source request source=212 stream=425 max_fs=8160 seq=1
+2026-12-04T03:45:04.826929Z  INFO teams_cli::calling::meeting_media: screen control received source=213 action=9 reason=0
+2026-12-04T03:45:04.827610Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=11 reason=0
+2026-12-04T03:45:06.104513Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=43902 pt=107 to="share"
+2026-12-04T03:45:32.385431Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=1 reason=0
+2026-12-04T03:45:39.507788Z  INFO teams_cli::calling::meeting_media: screen control received source=213 action=3 reason=0
+2026-12-04T03:45:39.508472Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=5 reason=0
+2026-12-04T03:45:39.510484Z  INFO ost_desktop::backend::presenting: screen control changed was="requested" now=controlling reason=0
+2026-12-04T03:46:07.345316Z  INFO ost_desktop::backend::presenting: screen control: watching viewing=None
+2026-12-04T03:46:07.346239Z  INFO teams_cli::calling::meeting_media: MCP source request source=-1 stream=425 max_fs=8160 seq=2
+2026-12-04T03:46:07.350435Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=7 reason=6
+2026-12-04T03:46:07.393465Z  INFO ost_desktop::backend::presenting: screen control changed was="controlling" now=none reason=6
+2026-12-04T03:46:08.062387Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-04T03:46:42.573587Z  INFO ost_desktop::backend: peer hold state held=false
+## testpc1 probe log (local time UTC-8)
+19:40:05.294 probe started
+19:45:52.770 key down H ctrl=False shift=False alt=False
+19:45:52.794 typed text now: [h]
+19:45:52.813 key up H
+19:45:52.815 key down E ctrl=False shift=False alt=False
+19:45:52.818 typed text now: [he]
+19:45:52.820 key up E
+19:45:52.857 key down L ctrl=False shift=False alt=False
+19:45:52.860 typed text now: [hel]
+19:45:52.873 key up L
+19:45:52.938 key down D ctrl=False shift=False alt=False
+19:45:52.940 typed text now: [held]
+19:45:52.959 key up D
+19:45:53.022 key down D1 ctrl=False shift=False alt=False
+19:45:53.027 typed text now: [held1]
+19:45:53.044 key up D1
+19:45:53.631 lines box mouse up Left: selection start 275 length 0 []
+
+# Run B, testpc2 (Teams desktop 26304.1216, OST Test 2): OST calls, shares Laptop screen, Teams controls.
+# OST holds while Teams controls: Take back (Terminate 8, reason 5) at once, the injector session ends;
+# Teams' clicks on its share view while held and after resume reach nothing (the probe log stops at Teams'
+# last click before the hold). Build without the TASK-0504 fix: after resume Teams showed no share.
+## OST log
+2026-12-04T03:52:41.037323Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T03:53:02.476725Z  INFO ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-04T03:53:02.747811Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=0 reason=0
+2026-12-04T03:53:02.752287Z  INFO teams_cli::calling::meeting_media: screen control sent to=40299 action=9 reason=0
+2026-12-04T03:53:02.766165Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T03:54:03.817854Z  INFO teams_cli::calling::remote_input: remote control allowed node=138 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) }
+2026-12-04T03:54:47.685081Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=1 reason=0
+2026-12-04T03:54:59.385732Z  INFO teams_cli::calling::meeting_media: screen control sent to=40299 action=3 reason=0
+2026-12-04T03:54:59.435036Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=5 reason=0
+2026-12-04T03:54:59.438825Z  INFO ost_desktop::backend::presenting: screen control changed was="" now=controlled reason=0
+2026-12-04T03:56:35.387271Z  INFO teams_cli::calling::meeting_media: screen control sent to=40299 action=8 reason=5
+2026-12-04T03:56:35.389622Z  INFO ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-04T03:56:35.395878Z  INFO ost_desktop::backend::presenting: remote control session ended
+2026-12-04T03:56:35.443892Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=5 reason=0
+2026-12-04T03:56:57.239170Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=1 reason=0
+2026-12-04T03:57:04.386272Z  INFO teams_cli::calling::meeting_media: screen control sent to=40299 action=3 reason=0
+2026-12-04T03:57:04.426703Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=5 reason=0
+2026-12-04T03:57:04.430920Z  INFO ost_desktop::backend::presenting: screen control changed was="none" now=controlled reason=0
+2026-12-04T03:57:28.301038Z  INFO teams_cli::calling::remote_input: remote control allowed node=138 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) }
+2026-12-04T03:58:35.014056Z  INFO teams_cli::calling::meeting_media: screen control sent to=40299 action=8 reason=5
+2026-12-04T03:58:35.018283Z  INFO ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-04T03:58:35.023790Z  INFO ost_desktop::backend::presenting: remote control session ended
+2026-12-04T03:58:35.067553Z  INFO teams_cli::calling::meeting_media: screen control received source=40299 action=5 reason=0
+2026-12-04T03:58:37.697557Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T03:58:38.206633Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T03:58:38.278776Z  INFO teams_cli::calling::meeting_media: MCP session up id=213
+## linuxlt probe log (local time UTC-8)
+19:58:22.425 mouse down LeftButton at screen 1881,30 on Target
+19:58:22.425 target TR down LeftButton at 31,20
+19:58:22.461 mouse up LeftButton at screen 1881,30
+19:58:22.461 target TR up LeftButton
+
+# Run C, testpc2 again, build with the TASK-0504 fix: OST calls, holds and resumes, then shares. The mixer's
+# acknowledgement names its updateMediaDescriptions link; OST takes it and describes its share (200). Teams
+# shows OST's share and offers Take control; Teams controls it on the mixer (its click reached the probe).
+# OST holds while Teams controls: Take back (8, reason 5) to Teams' mixer data source, injector session ended;
+# Teams' clicks while held and after resume reach nothing; Teams offers Take control again.
+## OST log
+2026-12-04T05:56:21.880143Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T05:56:21.881872Z  INFO teams_cli::calling::outgoing: call moved to a media processor: our media is described from now on
+2026-12-04T05:56:21.882117Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T05:56:22.071571Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T05:56:22.246323Z  INFO teams_cli::calling::meeting_media: MCP session up id=639
+2026-12-04T05:56:22.620493Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T05:56:57.779788Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T05:56:57.798259Z  INFO ost_desktop::backend::presenting: sharing: give control enabled=true
+2026-12-04T05:56:58.282431Z  INFO teams_cli::calling::meeting_media: screen control received source=213 action=0 reason=0
+2026-12-04T05:56:58.283534Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=9 reason=0
+2026-12-04T05:58:39.014566Z  INFO teams_cli::calling::meeting_media: screen control received source=213 action=1 reason=0
+2026-12-04T05:58:50.262774Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=3 reason=0
+2026-12-04T05:58:50.483794Z  INFO teams_cli::calling::meeting_media: screen control received source=213 action=5 reason=0
+2026-12-04T05:58:50.485926Z  INFO ost_desktop::backend::presenting: screen control changed was="" now=controlled reason=0
+2026-12-04T05:59:04.032553Z  INFO teams_cli::calling::remote_input: remote control allowed node=140 size=(1920.0, 1080.0) controlled=StreamGeometry { position: Some((0, 0)), size: Some((1920, 1080)) }
+2026-12-04T05:59:35.773429Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=8 reason=5
+2026-12-04T05:59:35.776076Z  INFO ost_desktop::backend::presenting: screen control changed was="controlled" now=none reason=5
+2026-12-04T05:59:35.780515Z  INFO ost_desktop::backend::presenting: remote control session ended
+2026-12-04T05:59:45.881156Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=7 reason=4
+2026-12-04T06:00:06.072287Z  INFO teams_cli::calling::meeting_media: screen control received source=213 action=0 reason=0
+2026-12-04T06:00:06.072958Z  INFO teams_cli::calling::meeting_media: screen control sent to=213 action=9 reason=0
+## linuxlt probe log (local time UTC-8)
+21:59:05.358 mouse down LeftButton at screen 410,1056 on Probe
+21:59:05.358 mouse down LeftButton at screen 410,1056 on Probe
+21:59:05.418 mouse up LeftButton at screen 410,1056
+21:59:05.419 mouse up LeftButton at screen 410,1056
+21:59:14.028 mouse down LeftButton at screen 1128,539 on Probe
+21:59:14.028 mouse down LeftButton at screen 1128,539 on Probe
+21:59:14.044 mouse up LeftButton at screen 1128,539
+21:59:14.045 mouse up LeftButton at screen 1128,539
+
+# Run D, OST to OST on linuxlt: OST Test 1 (a second OST instance with a virtual camera, v4l2loopback
+# /dev/video20 playing a test pattern) and OST Test 3. The camera shows on remote peer to peer; after a hold
+# and resume (mixer) it shows from its receive slot (slot-2) once the sender's description is taken (its
+# first one, at the move, was refused with 406 / 491 Escalation in progress: now retried); a new call after
+# that shows the camera on remote again.
+## OST Test 3 (receiver) log
+2026-12-04T06:01:11.440416Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T06:01:49.481441Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T06:01:49.813521Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=613101086 pt=107 to="remote"
+2026-12-04T06:02:12.584131Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T06:02:12.592681Z  INFO teams_cli::calling::incoming: call moved to a media processor: our media is described from now on
+2026-12-04T06:02:12.593295Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T06:02:12.593659Z  INFO teams_cli::calling::incoming: describing our media to the meeting camera=false sharing=false request_id=1
+2026-12-04T06:02:13.133154Z  INFO teams_cli::calling::meeting_media: MCP session up id=639
+2026-12-04T06:02:13.276454Z  INFO teams_cli::calling::incoming: Media descriptions: HTTP 200 OK
+2026-12-04T06:02:13.872300Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T06:03:04.243542Z  INFO ost_desktop::backend: 1:1 camera frame frame=slot-2
+2026-12-04T06:03:04.244469Z  INFO teams_cli::calling::meeting_media: MCP source request source=202 stream=629 max_fs=8160 seq=1
+2026-12-04T06:03:04.575164Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=23303 pt=107 to="slot-2"
+2026-12-04T06:11:16.100765Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T06:11:16.866547Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=3712452175 pt=107 to="remote"
+2026-12-04T06:11:38.270488Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T06:11:38.272422Z  INFO teams_cli::calling::outgoing: call moved to a media processor: our media is described from now on
+2026-12-04T06:11:38.273060Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T06:11:38.439948Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 406 Not Acceptable: {"operationFailure":{"reason":"clientError","sender":null,"code":491,"subCode":10027,"phras
+2026-12-04T06:11:38.444609Z  WARN ost_desktop::backend: media descriptions (mixer): Media descriptions failed: HTTP 406 Not Acceptable
+2026-12-04T06:11:38.630397Z  INFO ost_desktop::backend: re-offer answered held=false moved=false
+2026-12-04T06:11:38.653768Z  INFO teams_cli::calling::meeting_media: MCP session up id=426
+2026-12-04T06:11:40.373761Z  INFO teams_cli::calling::meeting_media: MCP source request source=628 stream=416 max_fs=8160 seq=1
+2026-12-04T06:11:40.374511Z  INFO ost_desktop::backend: 1:1 camera frame frame=slot-2
+2026-12-04T06:11:46.854585Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=1903 pt=107 to="slot-2"
+## OST Test 1 (sender) log
+2026-12-04T06:01:49.711254Z  INFO ost_desktop::backend: media changed camera=Some(true) sharing=None
+2026-12-04T06:02:12.584792Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T06:02:12.586984Z  INFO teams_cli::calling::outgoing: call moved to a media processor: our media is described from now on
+2026-12-04T06:02:12.587504Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T06:02:12.834090Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 406 Not Acceptable: {"operationFailure":{"reason":"clientError","sender":null,"code":491,"subCode":10027,"phras
+2026-12-04T06:02:12.851818Z  WARN ost_desktop::backend: media descriptions (mixer): Media descriptions failed: HTTP 406 Not Acceptable
+2026-12-04T06:03:00.155655Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T06:03:04.229512Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T06:11:16.756948Z  INFO ost_desktop::backend: media changed camera=Some(true) sharing=None
+2026-12-04T06:11:38.726030Z  INFO ost_desktop::backend: re-offer answered held=false moved=true
+2026-12-04T06:11:38.733391Z  INFO teams_cli::calling::incoming: call moved to a media processor: our media is described from now on
+2026-12-04T06:11:38.734243Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T06:11:38.734618Z  INFO teams_cli::calling::incoming: describing our media to the meeting camera=true sharing=false request_id=1
+2026-12-04T06:11:39.472016Z  INFO teams_cli::calling::incoming: Media descriptions: HTTP 200 OK
