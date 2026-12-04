@@ -3,11 +3,11 @@ id: TASK-0504
 title: >-
   After a hold moves a 1:1 call to the music mixer, a shared screen doesn't
   reach the other side
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T12:59:00Z'
-updated_date: '2026-12-03T23:25:00Z'
+updated_date: '2026-12-04T06:14:00Z'
 labels:
   - calling
 dependencies: []
@@ -22,7 +22,7 @@ Found in TASK-0480 (2026-12-03). A hold in a 1:1 call moves both sides' media to
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After a hold and resume in a 1:1 call, OST's shared screen shows in Teams desktop and in OST on the other side
+- [x] #1 After a hold and resume in a 1:1 call, OST's shared screen shows in Teams desktop and in OST on the other side
 - [x] #2 After a hold and resume, the other side's shared screen shows in OST
 - [x] #3 What Teams desktop does after a hold (stays on the mixer or moves back) is measured and matched
 <!-- AC:END -->
@@ -45,4 +45,19 @@ Found in TASK-0480 (2026-12-03). A hold in a 1:1 call moves both sides' media to
 - Still open (AC1): OST's own share after a hold doesn't reach Teams (Call health receives nothing). The mixer's acknowledgement of the move carries updateMediaDescriptions and controlVideoStreaming links; OST's placed 1:1 call doesn't take them (OutgoingCall::retarget isn't reached for it, and it only replaces a media descriptions link it already has), so the share is re-offered instead of described. Next step: take the moved leg's links for a 1:1 call and describe the share as in an invited meeting.
 
 - Codex review fix (not re-run live): a 1:1 call on the mixer also asks for the other person's camera by its roster video source and shows it from the receive slot (Backend callRemoteFrame; empty means the peer-to-peer "remote" frame).
+
+- Cause of AC1 (2026-12-04): the mixer's acknowledgement of the move (call/mediaAcknowledgement) names updateMediaDescriptions with callLeg null, so leg_retarget never took it and OST kept re-offering its share, which the mixer answers but never forwards. Fix: outgoing::processor_media_descriptions takes the link; placed and answered calls adopt it (adopt_media_descriptions) and from then on describe camera and share as in a meeting; a description refused while the move is still under way (406, 491 Escalation in progress) is retried.
+- Live (hold-control-live.txt): run C, OST to Teams 26304 on testpc2, hold and resume, then share: described (200), Teams shows the share and offers Take control, control on the mixer works. Run D, OST to OST: the other side's camera after a hold shows from its receive slot; a new call after it shows it on remote again.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's own share after a hold now reaches the other side, and both sides' camera and share work on Teams' mixer.
+
+- Teams to Teams (measured): a hold moves a 1:1 call to Teams' mixer for good, and sharing still works there.
+- OST answers the mixer's move as a meeting processor's (data channel, media control plane), asks for the other side's share and camera by their roster sources, and shows the camera from its receive slot.
+- OST takes the mixer's updateMediaDescriptions link (from its acknowledgement, whose callLeg is null) for placed and answered calls and describes its camera and share to the mixer as in a meeting; a description refused while the move is under way is retried.
+- Live: Teams' share and control after a hold (testpc2), OST's share after a hold reaching Teams with control (testpc2), the other side's camera after a hold (OST to OST). Evidence: docs/qa/remote-control/hold-control-live.txt.
+- New problems with Teams 26334: TASK-0523, TASK-0524.
+<!-- SECTION:FINAL_SUMMARY:END -->

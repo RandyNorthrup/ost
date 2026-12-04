@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-03T12:59:00Z'
-updated_date: '2026-12-03T19:22:00Z'
+updated_date: '2026-12-04T06:14:00Z'
 labels:
   - calling
 dependencies: []
@@ -51,6 +51,8 @@ Found in TASK-0478 (2026-12-03, OST Test 3 in OST on linuxlt and OST Test 2 in T
 - QML: ControlCapture.qml (the control input capture) now also lies over the 1:1 share view; Take control shows over a 1:1 share; Teams' Sharing control bar (Give control) shows while OST shares in a 1:1 call (as Teams desktop's, measured).
 
 - Incoming (b11, 19:15 UTC): Teams desktop calls OST Test 3; OST answers; Teams' re-offer (ngc-0.5) brings the data line, the channel comes up (OST the DTLS client, Teams opens the association), Teams shares, AvailableAck, OST requests, Teams gives control.
+
+- 2026-12-04, live after #200: a hold ends give / take control both ways (Take back as sharer, Stop control as viewer), no input gets through while held or after resume until control is given again, and the viewer role starts again on the next share (hold-control-live.txt, certification rows S5 and S6).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
