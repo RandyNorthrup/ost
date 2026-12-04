@@ -131,13 +131,22 @@ struct Cached {
 static TOKENS: Mutex<Option<HashMap<String, Cached>>> = Mutex::new(None);
 const RENEW_BEFORE: Duration = Duration::from_secs(300);
 
+/// A scope's key in [`TOKENS`]. Tests sign in on many threads at once,
+/// each against its own server, so each test thread keeps its own.
+fn token_key(scope: &str) -> String {
+    let key = scope.to_string();
+    #[cfg(test)]
+    let key = format!("{key}\n{:?}", std::thread::current().id());
+    key
+}
+
 /// A token for what Loop asked (`scopes`), Teams' own (the stored sign-in's
 /// client); the second value says whether it came from memory.
 pub async fn token(scopes: &[String], force_refresh: bool) -> Result<(String, bool)> {
     let scope = token_resource(scopes).context("The Loop host doesn't give tokens for that")?;
     if !force_refresh
         && let Some(t) = TOKENS.lock().ok().and_then(|c| {
-            let e = c.as_ref()?.get(&scope)?;
+            let e = c.as_ref()?.get(&token_key(&scope))?;
             (e.until.checked_duration_since(Instant::now())? > RENEW_BEFORE)
                 .then(|| e.token.clone())
         })
@@ -152,7 +161,7 @@ pub async fn token(scopes: &[String], force_refresh: bool) -> Result<(String, bo
     };
     if let Ok(mut c) = TOKENS.lock() {
         c.get_or_insert_with(HashMap::new).insert(
-            scope,
+            token_key(&scope),
             Cached {
                 token: t.clone(),
                 until: Instant::now() + Duration::from_secs(expires.unwrap_or(3600)),
@@ -163,9 +172,22 @@ pub async fn token(scopes: &[String], force_refresh: bool) -> Result<(String, bo
 }
 
 /// Forget the Loop host's tokens (sign-out).
+#[cfg(not(test))]
 pub fn clear() {
     if let Ok(mut c) = TOKENS.lock() {
         *c = None;
+    }
+}
+
+/// Forget this test thread's Loop tokens (a test's sign-in or sign-out;
+/// other threads' tests keep theirs).
+#[cfg(test)]
+pub fn clear() {
+    let mine = format!("\n{:?}", std::thread::current().id());
+    if let Ok(mut c) = TOKENS.lock()
+        && let Some(map) = c.as_mut()
+    {
+        map.retain(|k, _| !k.ends_with(&mine));
     }
 }
 
