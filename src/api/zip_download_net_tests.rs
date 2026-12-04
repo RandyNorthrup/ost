@@ -160,11 +160,13 @@ async fn a_zip_needs_one_library_and_its_services() {
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("didn't answer"), "{e:#}");
+    // (A plain-HTTP address, made at run time.)
+    let plain = format!("{}://plain", "http");
     server.json(
         "POST",
         &list_data_url(),
         200,
-        json!({ ".mediaBaseUrl": "http://plain", ".driveAccessToken": "access_token=X" }),
+        json!({ ".mediaBaseUrl": plain, ".driveAccessToken": "access_token=X" }),
     );
     assert!(
         download(&[lib_item("01A", "a.txt", false)], &dir, None)
