@@ -2868,3 +2868,7 @@ mod tests {
         assert!(event_path("").is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "events_net_tests.rs"]
+mod net_tests;

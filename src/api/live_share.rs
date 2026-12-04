@@ -476,3 +476,7 @@ mod tests {
         assert!(url.starts_with("https://excel.officeapps.live.com/x/_layouts/xlembed.aspx?ui={locale}&src=Teams.onedrive.MeetingStage&callId=call&subEntityId=%7B"));
     }
 }
+
+#[cfg(test)]
+#[path = "live_share_net_tests.rs"]
+mod net_tests;
