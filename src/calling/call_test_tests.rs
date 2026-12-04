@@ -451,9 +451,11 @@ async fn the_call_test_needs_current_tokens_and_the_region() {
 #[tokio::test]
 async fn the_call_test_needs_to_know_who_calls_and_where() {
     // No identity, and a Skype token that names nobody.
-    let mut c = crate::config::Config::default();
-    c.skype_token = Some(crate::auth::StoredToken::new("opaque".into(), Some(3600)));
-    c.ic3_token = Some(crate::auth::StoredToken::new("ic3".into(), Some(3600)));
+    let mut c = crate::config::Config {
+        skype_token: Some(crate::auth::StoredToken::new("opaque".into(), Some(3600))),
+        ic3_token: Some(crate::auth::StoredToken::new("ic3".into(), Some(3600))),
+        ..Default::default()
+    };
     c.set_region_gtms(json!({}));
     assert!(
         run_with(c, false, true)

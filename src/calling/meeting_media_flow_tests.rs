@@ -9,6 +9,9 @@ use crate::calling::mcp::{
 use crate::event_hub::Event;
 use serde_json::{Value, json};
 
+/// A layer request the session passed on: the stream and its layers.
+type Layers = (i64, Vec<String>);
+
 const ME: u32 = 7701;
 const OTHER: u32 = 7702;
 
@@ -123,7 +126,7 @@ async fn a_meeting_session_asks_for_its_sources_and_passes_on_what_comes() {
     let mut hub = crate::event_hub::subscribe();
     let (tx, out) = std::sync::mpsc::channel();
     let (events, erx) = tokio::sync::mpsc::unbounded_channel();
-    let layers: Arc<Mutex<Vec<(i64, Vec<String>)>>> = Arc::default();
+    let layers: Arc<Mutex<Vec<Layers>>> = Arc::default();
     let got_layers = layers.clone();
     let v = MeetingVideo::start(
         vec![slot("3", 100), slot("4", 101)],
