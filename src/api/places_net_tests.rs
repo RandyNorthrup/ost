@@ -274,7 +274,7 @@ fn collation_details() {
     assert_eq!(collate("b", "a"), Ordering::Greater);
     // Every mapped letter deburrs to basic Latin.
     let all = "ÀÁÂÃÄÅĀĂĄàáâãäåāăąÇĆĈĊČçćĉċčÐĎĐðďđÈÉÊËĒĔĖĘĚèéêëēĕėęěĜĞĠĢĝğġģĤĦĥħÌÍÎÏĨĪĬĮİìíîïĩīĭįıĴĵĶķĸĹĻĽĿŁĺļľŀłÑŃŅŇŊñńņňŋÒÓÔÕÖØŌŎŐòóôõöøōŏőŔŖŘŕŗřŚŜŞŠśŝşšſŢŤŦţťŧÙÚÛÜŨŪŬŮŰŲùúûüũūŭůűųŴŵÝŶŸýÿŷŹŻŽźżžÆæÞþßĲĳŒœŉ";
-    assert!(deburr(all).chars().all(|c| c.is_ascii()));
+    assert!(deburr(all).is_ascii());
     assert_eq!(deburr("ĲŉÞ"), "IJ'nTh");
     assert_eq!(deburr("a\u{fe20}\u{20d0}b"), "ab");
     assert!(!os_version().contains('\n'));
