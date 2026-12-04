@@ -658,3 +658,7 @@ mod tests {
         assert!(!has_chapters(&json!({"chapters": [{"status": "Failed"}]})));
     }
 }
+
+#[cfg(test)]
+#[path = "podcast_net_tests.rs"]
+mod net_tests;

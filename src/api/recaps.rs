@@ -2503,3 +2503,7 @@ mod tests {
         assert_eq!(summary_language(&json!({})), "");
     }
 }
+
+#[cfg(test)]
+#[path = "recaps_net_tests.rs"]
+mod net_tests;
