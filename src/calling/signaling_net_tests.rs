@@ -583,7 +583,7 @@ async fn the_call_leg_gets_our_callbacks_twice_over() {
         err.to_string()
             .contains("CC callback registration failed (400")
     );
-    let err = register_cc_callbacks(&http(), "http://cc.skype.com/leg", &params())
+    let err = register_cc_callbacks(&http(), "https://cc.skype.com.evil.example/leg", &params())
         .await
         .unwrap_err();
     assert!(err.to_string().contains("not a Teams service link"));
