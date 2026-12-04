@@ -818,3 +818,7 @@ mod tests {
         session.stop().await;
     }
 }
+
+#[cfg(test)]
+#[path = "media_tests.rs"]
+mod loop_tests;

@@ -2530,20 +2530,24 @@ impl WebRtcAudioSession {
         if super::apm::start().is_none() && !super::apm::call_tty_mode() {
             tracing::warn!("Audio processing unavailable: no echo cancellation");
         }
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(test)))]
         let (capture, mic_rx) = match audio::AudioCapture::start_at(super::audio_codec::CALL_RATE) {
             Some((c, rx)) => (Some(c), Some(rx)),
             None => (None, None),
         };
         #[cfg(not(feature = "audio"))]
         let mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>> = None;
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(test)))]
         // Stereo, so spatial audio can place voices (super::spatial).
         let (playback, spk_tx) =
             match audio::AudioPlayback::start_stereo_at(super::audio_codec::CALL_RATE) {
                 Some((p, tx)) => (Some(p), Some(tx)),
                 None => (None, None),
             };
+        // Tests open no device: the call's microphone and speaker are
+        // channels the test holds.
+        #[cfg(all(feature = "audio", test))]
+        let ((capture, mic_rx), (playback, spk_tx)) = session_tests::devices();
         #[cfg(not(feature = "audio"))]
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>> = None;
 
@@ -4936,3 +4940,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         assert_eq!(o.matches("a=fingerprint:").count(), 13);
     }
 }
+
+#[cfg(test)]
+#[path = "webrtc_audio_tests.rs"]
+mod session_tests;

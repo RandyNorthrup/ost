@@ -140,4 +140,13 @@ mod tests {
         clear("t-listen");
         assert_eq!(*HEARD.lock().unwrap(), ["t-listen", "t-listen"]);
     }
+
+    #[test]
+    fn implicit_masks_are_kept_per_key() {
+        assert!(!implicit_mask("t-mask-a"));
+        set_implicit_mask("t-mask-a", true);
+        assert!(implicit_mask("t-mask-a"));
+        set_implicit_mask("t-mask-a", false);
+        assert!(!implicit_mask("t-mask-a"));
+    }
 }

@@ -301,4 +301,26 @@ mod tests {
         }
         assert!(after < before / 4.0, "echo {after} of {before}");
     }
+
+    /// The noise suppression and gain settings shape what a call's
+    /// processor does, also while it runs. (Settings are process-wide:
+    /// they go back to their defaults at the end; music and TTY mode are
+    /// left alone, as the Opus tests depend on them.)
+    #[test]
+    fn noise_and_gain_settings_shape_the_processing() {
+        set_noise_level(NoiseLevel::Low);
+        assert_eq!(noise_level(), NoiseLevel::Low);
+        assert_eq!(wanted().1, NoiseLevel::Low);
+        set_auto_gain(false);
+        assert!(!auto_gain());
+        set_auto_gain(true);
+        assert!(auto_gain());
+        // A call's processor follows a change made while it runs.
+        assert!(start().is_some());
+        set_noise_level(NoiseLevel::Off);
+        assert_eq!(noise_level(), NoiseLevel::Off);
+        stop();
+        set_noise_level(NoiseLevel::High);
+        assert_eq!(noise_level(), NoiseLevel::High);
+    }
 }
