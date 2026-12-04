@@ -290,7 +290,7 @@ async fn details_bring_the_services_together() {
     assert_eq!(got.rating.count_text, "1.5K");
     assert_eq!(got.rating.stars, [1000, 300, 100, 50, 50]);
     assert!(got.installed);
-    assert_eq!(got.config_url, "https://det-1.example/config");
+    assert_eq!(got.config_url, "https://DET-1.example/config");
     assert_eq!(got.language_first, "English (United States)");
     assert_eq!(got.languages, ["Français", "English (United States)"]);
     assert_eq!(
