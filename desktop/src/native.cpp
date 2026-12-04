@@ -650,11 +650,11 @@ extern "C" void ost_dev_qml_dir(void *engine, const char *dir) noexcept
 // JavaScript stack is read from the crashed process (it allocates), after
 // the native one is out.
 #if defined(__linux__) && defined(__GLIBC__)
-#include <execinfo.h>
+#include <QtQml/QJSEngine>
 #include <csignal>
 #include <cstdio>
+#include <execinfo.h>
 #include <unistd.h>
-#include <QtQml/QJSEngine>
 extern "C" Q_DECL_IMPORT char *qt_v4StackTraceForEngine(void *executionEngine);
 namespace {
 void *g_crashEngine = nullptr;
@@ -695,7 +695,7 @@ extern "C" void ost_install_crash_trace(void *engine) noexcept
     sa.sa_handler = crashTrace;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESETHAND | SA_NODEFER;
-    for (int s : { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT })
+    for (int s : {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT})
         sigaction(s, &sa, nullptr);
 }
 #else

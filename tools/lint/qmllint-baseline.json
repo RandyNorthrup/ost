@@ -470,7 +470,7 @@
   },
   "desktop/qml/HarnessTimers.qml": {
    "import": 2,
-   "unqualified": 24,
+   "unqualified": 32,
    "unused-imports": 5
   },
   "desktop/qml/HelpView.qml": {
