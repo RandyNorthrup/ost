@@ -1997,3 +1997,7 @@ mod tests {
         assert_eq!(offset_text(19800), "+05:30");
     }
 }
+
+#[cfg(test)]
+#[path = "knowledge_agent_net_tests.rs"]
+mod net_tests;
