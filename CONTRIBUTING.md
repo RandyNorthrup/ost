@@ -53,6 +53,21 @@ request. CI runs the unit and JavaScript tests on every pull request; a
 change to a parser of network input also adds its fuzz target or seeds
 ([docs/fuzzing.md](docs/fuzzing.md)).
 
+**Coverage target: 80% of statements** in the Rust code (the engine, the
+desktop backend and the video effects), measured with
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) over the unit
+tests above. The [Coverage workflow](.github/workflows/coverage.yml)
+reports it for every push to `main` and every week (the run's summary,
+plus an `lcov.info` artifact); run it locally with
+
+```bash
+cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
+```
+
+The code isn't at the target yet; a change shouldn't lower the coverage of
+the files it touches.
+
 `just e2e` runs the terminal client's end-to-end tests, and the desktop app
 drives itself with test flags
 ([docs/desktop.md](docs/desktop.md#test-harness)). Both work on the
@@ -61,9 +76,19 @@ work account or other people's chats.
 
 ## Code style
 
+The style guides, by language:
+
+| Language | Style guide | Checked by |
+|---|---|---|
+| Rust | The [Rust Style Guide](https://doc.rust-lang.org/style-guide/) as rustfmt applies it (defaults), and [Clippy](https://doc.rust-lang.org/clippy/)'s default lints; every `unsafe` block has a `// SAFETY:` comment ([unsafe audit](docs/security/unsafe-audit.md)) | CI: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` |
+| QML | Qt's [QML Coding Conventions](https://doc.qt.io/qt-6/qml-codingconventions.html); every user-visible string in `qsTr()` | Review; the QML is compiled at build time (`qmlcachegen`), so syntax errors fail the build |
+| JavaScript | The style of the surrounding file (ES modules, `const`/`let`, no dependencies) | Review; `node --test` in CI |
+| C++ (the Qt glue in `desktop/src/*.cpp`) | The [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/), Qt's [coding style](https://wiki.qt.io/Qt_Coding_Style) | Review; AddressSanitizer and UBSan every week ([sanitizers.yml](.github/workflows/sanitizers.yml)) |
+
 - `cargo fmt --all` (rustfmt defaults) and
   `cargo clippy --workspace --all-targets -- -D warnings` must be clean; CI
-  checks both. `just check` runs them locally.
+  checks both. `just check` runs them locally. An exception
+  (`#[allow(clippy::…)]`) is rare and says why in a comment next to it.
 - Keep changes focused, and follow the patterns of the code around them.
   Comments say why, not what.
 - Don't commit secrets, tokens, logs with personal data, Microsoft's
@@ -117,3 +142,44 @@ commits and pull request.
 - Describe what changed, why, and how you tested it; include screenshots for
   UI changes.
 - Contributions are licensed under the project's [MIT License](LICENSE).
+- Sign off your commits ([below](#developer-certificate-of-origin)).
+
+## Code review
+
+Every pull request is reviewed before it's merged. The maintainer
+([GOVERNANCE.md](GOVERNANCE.md)) reviews it, helped by automated checks and
+an automated review; a pull request merges when:
+
+- CI passes: format, Clippy with warnings as errors, the build, the unit
+  and JavaScript tests, the dependency audit and the package builds;
+  CodeQL reports nothing new;
+- every review comment is answered and its thread resolved;
+- the change does what its description says, and nothing else, and is
+  worth having: it matches Teams ([below](#how-features-are-matched-to-teams))
+  or fixes a real problem;
+- it comes with tests ([Test](#test)), and the pull request says how it was
+  checked by hand where tests can't reach (UI behaviour, calls);
+- it doesn't weaken security: input from the network, other users, web
+  pages or files is validated; no secrets or personal data in code, logs or
+  tests; new dependencies follow the
+  [dependency policy](SECURITY.md#dependency-policy); a change to a
+  [trust boundary](docs/security/threat-model.md) updates the threat model;
+- the documentation and the CHANGELOG are updated where users will notice
+  the change.
+
+## Developer Certificate of Origin
+
+Contributions are accepted under the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/)
+(DCO): by signing off a commit you state that you wrote it, or otherwise
+have the right to submit it under the project's licence. Sign off with
+`git commit -s`, which adds a line with your name and email:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+Every commit in a pull request from someone other than the maintainer needs
+one; use your real name, and make sure the email is one you use on GitHub.
+If you forgot, `git rebase --signoff main` adds it to every commit on your
+branch.
