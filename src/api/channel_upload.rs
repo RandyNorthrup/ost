@@ -561,3 +561,7 @@ mod tests {
         assert!(Session::open(&t).await.is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "channel_upload_net_tests.rs"]
+mod net_tests;

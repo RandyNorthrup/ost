@@ -733,3 +733,7 @@ mod tests {
         assert_eq!(picked, [who]);
     }
 }
+
+#[cfg(test)]
+#[path = "sharing_net_tests.rs"]
+mod net_tests;

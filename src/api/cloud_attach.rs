@@ -946,3 +946,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "cloud_attach_net_tests.rs"]
+mod net_tests;
