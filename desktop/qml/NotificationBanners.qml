@@ -867,7 +867,8 @@ Window {
                 CallButton { icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: cc.waiting ? root.declineWaitingCall() : root.declineCall() }
             }
             readonly property bool waiting: !!toast && !!toast.waiting
-            function ignore() { root.dismiss(toast.id); if (!waiting) root.ignoreCall() }
+            // Ignore: the ringing stops; the call isn't declined.
+            function ignore() { root.dismiss(toast.id); root.ignoreCall() }
         }
     }
     // Teams' call buttons: brand (#5B5FC7), Decline red (#D13438).
