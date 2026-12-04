@@ -42,6 +42,11 @@ pub struct Control {
     /// call's roster names no data sources there (TASK-0503).
     #[serde(skip)]
     pub peer_source: Option<u32>,
+    /// A 1:1 call on Teams' mixer (after a hold): the other side's roster
+    /// entry there, with its mixer data sources (the window keeps no
+    /// roster for a 1:1 call), TASK-0504.
+    #[serde(skip)]
+    pub peer_roster: Vec<teams_cli::calling::roster::Participant>,
 }
 
 /// The injector's input channel, numbered so a session that failed to
@@ -525,8 +530,9 @@ impl qobject::Backend {
                 ControlCommand::Deny
             }
             "give" => {
+                let roster = self.control_roster();
                 let sources = Sources {
-                    roster: &self.rust().roster,
+                    roster: &roster,
                     peer: one_to_one_peer(
                         self.rust().call_meeting,
                         self.rust().presenting.control.peer_source,
@@ -636,10 +642,20 @@ impl qobject::Backend {
         QString::from(serde_json::to_string(&c).unwrap_or_default().as_str())
     }
 
+    /// Whom give / take control can name: the call's roster, or a 1:1
+    /// call's other side on Teams' mixer.
+    fn control_roster(&self) -> Vec<teams_cli::calling::roster::Participant> {
+        if self.rust().roster.is_empty() && !self.rust().call_meeting {
+            self.rust().presenting.control.peer_roster.clone()
+        } else {
+            self.rust().roster.clone()
+        }
+    }
+
     /// A give / take control event from the control plane
     /// (`ost/screenControl/`'s body).
     pub(super) fn screen_control_event(mut self: Pin<&mut Self>, body: serde_json::Value) {
-        let roster = self.rust().roster.clone();
+        let roster = self.control_roster();
         let share_kind = self.rust().presenting.kind;
         let src = |v: &serde_json::Value| v.as_u64().map(|s| s as u32);
         // A 1:1 call's other side, named by its data line.

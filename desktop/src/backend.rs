@@ -12589,6 +12589,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                         // Give / take control there watches them by the
                         // mixer's data source.
                         let presenter = (*p).clone();
+                        // Their mixer data sources name them in give /
+                        // take control's messages there.
+                        this.as_mut().rust_mut().presenting.control.peer_roster =
+                            vec![presenter.clone()];
                         this.as_mut()
                             .presenting_roster(&[], share.is_some().then_some(&presenter));
                         let qt = this.qt_thread();
@@ -16020,6 +16024,9 @@ impl qobject::Backend {
         if self.rust().call_state.to_string() != "ringing" {
             return;
         }
+        // A new call (a transfer's replacement too, in the same window)
+        // starts peer to peer: its camera is the "remote" frame.
+        self.as_mut().set_call_remote_frame(QString::default());
         // A group chat's call (Teams' Audio call rings everyone in the
         // chat): join its conversation as a group call, as Teams' call
         // window shows it (the chat's roster, meeting controls), instead
