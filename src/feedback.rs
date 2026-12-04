@@ -542,3 +542,7 @@ mod tests {
         assert_eq!(title(&r).chars().count(), "Problem: ".len() + 81);
     }
 }
+
+#[cfg(test)]
+#[path = "feedback_more_tests.rs"]
+mod more_tests;

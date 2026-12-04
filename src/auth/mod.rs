@@ -129,3 +129,7 @@ impl Default for AuthConfig {
         Self::work()
     }
 }
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod config_tests;

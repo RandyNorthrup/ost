@@ -558,3 +558,7 @@ mod tests {
         assert_eq!(Account::from_id_token("junk"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "broker_net_tests.rs"]
+mod net_tests;

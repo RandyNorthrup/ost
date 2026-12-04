@@ -968,3 +968,7 @@ mod tests {
         assert_eq!(text("<p>x</p><p>y"), "xy");
     }
 }
+
+#[cfg(test)]
+#[path = "html_safe_attr_tests.rs"]
+mod attr_tests;

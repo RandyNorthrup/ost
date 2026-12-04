@@ -220,3 +220,7 @@ mod tests {
         assert!(exchanged(empty).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "skype_net_tests.rs"]
+mod net_tests;

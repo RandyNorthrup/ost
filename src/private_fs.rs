@@ -338,3 +338,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "private_fs_edge_tests.rs"]
+mod edge_tests;

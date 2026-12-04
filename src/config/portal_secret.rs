@@ -350,3 +350,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+#[cfg(test)]
+#[path = "portal_secret_edge_tests.rs"]
+mod edge_tests;

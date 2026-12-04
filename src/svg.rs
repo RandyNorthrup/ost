@@ -289,3 +289,7 @@ mod tests {
         assert!(for_qt(huge.as_bytes()).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "svg_edge_tests.rs"]
+mod edge_tests;
