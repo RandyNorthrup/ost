@@ -26,6 +26,9 @@ pub(super) struct Held {
     ui: Ui,
     /// The second call's id: once it's over, its ends are its own.
     second: Option<String>,
+    /// The call slot's `superseded_untagged` for the held call (a
+    /// transfer's replacement): the second call's untagged ends are its own.
+    superseded_untagged: bool,
 }
 
 impl Held {
@@ -85,6 +88,9 @@ pub(super) struct Ui {
     /// The held meeting's lock and attendee restrictions, as they stand
     /// when it comes back.
     capability: Option<teams_cli::calling::meeting_options::MeetingCapability>,
+    /// A meeting's window as its call now is ([`JoinedView`]), and whether
+    /// it's in its lobby.
+    joined: Option<(JoinedView, bool)>,
     /// Its end-to-end encryption and verification numbers.
     e2ee: bool,
     e2ee_numbers: String,
@@ -116,6 +122,8 @@ fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
         || slot.consult_state != teams_cli::calling::consult::Consult::Idle
     {
         Some("a consult call")
+    } else if slot.outgoing.as_ref().is_some_and(|c| c.in_lobby()) {
+        Some("a meeting's lobby")
     } else if slot.held_main.is_some() {
         Some("a breakout room")
     } else if slot.lobby_return.is_some() {
@@ -437,6 +445,7 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     );
     slot.active = held.active;
     slot.outgoing = held.outgoing;
+    slot.superseded_untagged = held.superseded_untagged;
     // The second call's media may have taken the echo canceller with it
     // (a session that ends stops it): the held call gets it back.
     if teams_cli::calling::apm::current().is_none() {
@@ -466,6 +475,15 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
         .map(|c| c.recording_consent())
         .unwrap_or_default();
     ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
+    // A meeting's window comes back as a joined one's is made: from the
+    // meeting itself (its invitation link, capability, timers, recorder,
+    // recording consent, phone audio, town hall...), not from what the
+    // window showed.
+    ui.joined = slot
+        .outgoing
+        .as_ref()
+        .filter(|_| ui.meeting)
+        .map(|c| (JoinedView::of(c), c.in_lobby()));
     (ui.e2ee, ui.e2ee_numbers) = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
         (Some(c), _) => (c.is_e2ee(), c.e2ee_numbers().join(" ")),
         (None, Some(c)) => (c.is_e2ee(), c.e2ee_numbers().join(" ")),
@@ -510,6 +528,7 @@ impl qobject::Backend {
             muted_by_meeting: r.call_muted_by_meeting,
             invite_url: r.call_invite_url.clone(),
             capability: None,
+            joined: None,
             e2ee: false,
             e2ee_numbers: String::new(),
             content_events: Vec::new(),
@@ -624,6 +643,7 @@ impl qobject::Backend {
                     outgoing: slot.outgoing.take(),
                     ui,
                     second: id.clone(),
+                    superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
                 });
             }
             // Noted as not ours while it rang: it's ours now.
@@ -766,11 +786,21 @@ impl qobject::Backend {
         self.as_mut().set_call_remote_frame(ui.remote_frame);
         if ui.meeting {
             self.as_mut().apply_roster(Vec::new());
-            // Its lock and restrictions as they now are, and its lobby
-            // (who waits there changed, or the second call's showed).
-            if let Some(cap) = ui.capability {
+            if let Some((view, in_lobby)) = ui.joined {
+                self.as_mut().show_joined(view, in_lobby);
+            } else if let Some(cap) = ui.capability {
                 self.as_mut().show_capability(cap, false);
             }
+            // Our raised hand as its roster has it.
+            let me = self.rust().user_mri.to_string().to_ascii_lowercase();
+            let raised = self
+                .rust()
+                .roster
+                .iter()
+                .any(|p| p.id.eq_ignore_ascii_case(&me) && p.hand.is_some());
+            self.as_mut().set_call_hand_raised(raised);
+            // Its lobby (who waits there changed, or the second call's
+            // showed).
             self.as_mut().rust_mut().lobby_people.clear();
             runtime().spawn(refresh_lobby(self.qt_thread()));
         } else if let Some(p) = one_to_one_peer {
@@ -779,6 +809,9 @@ impl qobject::Backend {
             // was held), asked for again.
             self.as_mut().one_to_one_streams(p);
         }
+        // The second call's transcript isn't this one's (its own history
+        // loads again when the pane opens).
+        self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().set_call_held(true);
         self.as_mut().set_call_state(QString::from("connected"));
         // Its recording consent: while still needed, its mic, camera and
