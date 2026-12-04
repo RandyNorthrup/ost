@@ -1562,3 +1562,7 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
         peer_task.await.unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "ice_tests.rs"]
+mod agent_tests;

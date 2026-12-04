@@ -416,3 +416,7 @@ mod tests {
         assert!(stats.jitter < 10, "jitter={}", stats.jitter);
     }
 }
+
+#[cfg(test)]
+#[path = "rtcp_tests.rs"]
+mod report_tests;

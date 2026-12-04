@@ -159,4 +159,39 @@ mod tests {
         assert!(failing_start(a, b).await.is_err());
         assert!(settle(&a_ended).await && settle(&b_ended).await);
     }
+
+    #[tokio::test]
+    async fn a_set_counts_its_tasks_and_aborts_them_all() {
+        let mut tasks = TaskSet::new();
+        assert!(tasks.is_empty());
+        let (a, a_ended) = watched();
+        let (b, b_ended) = watched();
+        tasks.spawn(a);
+        tasks.push(tokio::spawn(b));
+        assert_eq!(tasks.len(), 2);
+        assert!(!tasks.is_empty());
+        tokio::task::yield_now().await;
+        tasks.abort_all();
+        assert!(settle(&a_ended).await && settle(&b_ended).await);
+        // Aborted, not dropped: the set still holds them.
+        assert_eq!(tasks.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_guard_can_be_aborted_and_says_when_it_finished() {
+        let done = AbortOnDrop::spawn(async {});
+        for _ in 0..200 {
+            if done.is_finished() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(done.is_finished());
+        let (fut, ended) = watched();
+        let guard: AbortOnDrop<()> = tokio::spawn(fut).into();
+        assert!(!guard.is_finished());
+        guard.abort();
+        assert!(settle(&ended).await);
+        assert!(guard.await.unwrap_err().is_cancelled());
+    }
 }
