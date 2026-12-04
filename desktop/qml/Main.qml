@@ -4616,8 +4616,15 @@ Window {
     function lazyViewsMade() { return Object.keys(lazyViews).filter(k => lazyViews[k].active) }
     // The call window, the pre-join and Calendar, made ahead of use once
     // the chat list is in: 3 s after it, then one every 400 ms, so each
-    // costs one short pause rather than all three at once (TASK-0505,
-    // TASK-0518). --preload-log logs how long each took.
+    // costs one short pause (50-300 ms) rather than all three at once, and
+    // only while the pointer has rested over the window for 1.5 s, so the
+    // pause doesn't land on a click or a scroll (TASK-0505, TASK-0518).
+    // --preload-log logs how long each took.
+    property double pointerMovedAt: 0
+    Component {
+        id: pointerWatch
+        HoverHandler { onPointChanged: window.pointerMovedAt = Date.now() }
+    }
     Timer {
         id: lazyPreload
         interval: 3000
@@ -4626,11 +4633,15 @@ Window {
         property int next: 0
         // (--no-lazy-preload, test-harness builds: only first use makes them.)
         running: next < views.length && backend.signedIn && (chatList.chats.length > 0 || backend.roomMode) && Qt.application.arguments.indexOf("--no-lazy-preload") < 0
+        // (On the window's content: a parent's hover handler sees the
+        // pointer over every item in it.)
+        Component.onCompleted: pointerWatch.createObject(window.contentItem)
         onTriggered: {
+            interval = 400
+            if (Date.now() - window.pointerMovedAt < 1500) return
             const ms = views[next].preload()
             if (Qt.application.arguments.indexOf("--preload-log") >= 0) console.warn("PRELOAD made", next, ms, "ms")
             next++
-            interval = 400
         }
     }
     /// A calendar's (the main window's or the Calendar window's) meeting
