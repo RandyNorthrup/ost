@@ -178,9 +178,18 @@ async fn download(path: &Path) -> anyhow::Result<Vec<u8>> {
     use anyhow::Context;
     tracing::info!(url = MODEL_URL, "voice isolation model: downloading");
     let started = std::time::Instant::now();
-    let mut resp = reqwest::Client::builder()
-        .user_agent(concat!("OST/", env!("CARGO_PKG_VERSION")))
-        .build()?
+    let builder =
+        || reqwest::Client::builder().user_agent(concat!("OST/", env!("CARGO_PKG_VERSION")));
+    // Tests send it to their local server (crate::test_support).
+    #[cfg(test)]
+    let routed = crate::auth::token_hosts::test_route::client(builder());
+    #[cfg(not(test))]
+    let routed = None;
+    let client = match routed {
+        Some(c) => c,
+        None => builder().build()?,
+    };
+    let mut resp = client
         .get(MODEL_URL)
         .send()
         .await
@@ -438,3 +447,7 @@ mod tests {
         assert!(!has_profile());
     }
 }
+
+#[cfg(test)]
+#[path = "voice_isolation_more_tests.rs"]
+mod more_tests;

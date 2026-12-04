@@ -551,4 +551,48 @@ mod tests {
         assert!(is_auto(&e, 3) && is_auto(&e, 0) && !is_auto(&e, 1));
         assert!(!is_auto(&desc(FOCUS_AUTO, &[]), 0));
     }
+
+    #[test]
+    fn only_settable_ints_bools_and_menus_are_shown() {
+        assert_eq!(kind_of(Type::Integer), Some("int"));
+        assert_eq!(kind_of(Type::Boolean), Some("bool"));
+        assert_eq!(kind_of(Type::Menu), Some("menu"));
+        assert_eq!(kind_of(Type::IntegerMenu), Some("menu"));
+        assert_eq!(kind_of(Type::Button), None);
+        assert_eq!(kind_of(Type::String), None);
+        let mut d = desc(BRIGHTNESS, &[]);
+        assert!(usable(&d));
+        for flag in [Flags::DISABLED, Flags::READ_ONLY, Flags::WRITE_ONLY] {
+            d.flags = flag;
+            assert!(!usable(&d), "{flag:?}");
+        }
+        d.flags = Flags::INACTIVE;
+        assert!(usable(&d));
+        d.typ = Type::CtrlClass;
+        assert!(!usable(&d));
+    }
+
+    /// A camera without a V4L2 node (not /dev/video*, not a PipeWire
+    /// camera's) has no controls; nothing is opened.
+    #[test]
+    fn cameras_without_a_v4l2_node_have_no_controls() {
+        for err in [
+            auto_state("ost-avatar").map(|_| ()),
+            set_auto("ost-avatar", true).map(|_| ()),
+            controls("ost-avatar").map(|_| ()),
+            set("ost-avatar", BRIGHTNESS, 1),
+            reset("ost-avatar"),
+        ] {
+            let msg = format!("{:#}", err.unwrap_err());
+            assert!(msg.contains("ost-avatar has no V4L2 controls"), "{msg}");
+        }
+        // Not chosen: the camera is left alone; chosen, a camera without
+        // controls is only logged.
+        set_preferred_auto(None);
+        apply_preferred("ost-avatar");
+        set_preferred_auto(Some(true));
+        apply_preferred("ost-avatar");
+        set_preferred_auto(None);
+        assert_eq!(*PREFERRED.lock().unwrap(), None);
+    }
 }

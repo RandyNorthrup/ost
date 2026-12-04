@@ -1328,3 +1328,7 @@ pub fn cam_test() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "camera_more_tests.rs"]
+mod more_tests;

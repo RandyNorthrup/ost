@@ -722,3 +722,7 @@ mod tests {
         assert!(to_i420(&px[..10], 4, 2, 16, Layout::Bgrx).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "screencast_more_tests.rs"]
+mod more_tests;
