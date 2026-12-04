@@ -13,7 +13,8 @@ checked against the criteria in
 [17461](https://www.bestpractices.dev/projects/17461) on bestpractices.dev
 and has the **passing** badge (2026-12-03). **Silver** and **gold** aren't
 met yet; [what's missing](#whats-missing-for-silver-and-gold) lists each
-gap and who can close it. A few criteria are statements about the
+gap and who can close it. On 2026-12-04 the form showed silver at 96% and
+gold at 39%. A few criteria are statements about the
 maintainers themselves (secure-design knowledge, response times, 2FA),
 marked **maintainer confirms** below.
 
@@ -191,7 +192,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | MD5 (TURN's long-term credential key, RFC 5766) and HMAC-SHA1 (STUN and SRTP authentication) are required by the protocols Microsoft's media servers speak; OST can't choose others. Neither is used where its collision weakness matters, but MD5 and SHA-1 are what the criterion names |
 | `crypto_algorithm_agility` | SHOULD | Partly | TLS negotiates among OpenSSL's suites; SRTP and TURN algorithms are fixed by Teams' protocols |
 | `crypto_credential_agility` | MUST | Yes | Tokens live in the system keyring (or a separate 0600 file, or the Flatpak's sealed file), apart from configuration and logs; signing out and in replaces them, no rebuild needed |
-| `crypto_used_network`: secure protocols only by default | SHOULD | Partly | HTTPS, WSS, DTLS-SRTP and SRTP everywhere, except that Trouter turns an `http://` socket.io address from Microsoft's negotiate reply into `ws://` ([threat model TB1](threat-model.md#tb1-microsoft-services-over-tls), open, low) |
+| `crypto_used_network`: secure protocols only by default | SHOULD | Yes | Only encrypted protocols on the network: HTTPS for every service and Graph request ([`token_hosts`](../../src/auth/token_hosts.rs)' shared client is `https_only`), WSS for the Trouter socket, and SRTP (keys exchanged in the TLS signalling) for call media, which STUN/TURN only carry. The last plain-text path, Trouter turning an `http://` socket address from Microsoft's negotiate reply into `ws://`, is gone: `secure_ws_url` ([websocket.rs](../../src/trouter/websocket.rs)) opens the socket only as `wss://` at a Microsoft host and refuses `http://` and `ws://` (TASK-0467, [threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)). OST's only HTTP listeners are bound to 127.0.0.1, for its own in-app pages |
 | `crypto_tls12` | SHOULD | Yes | System OpenSSL; TLS 1.2 and 1.3 |
 | `crypto_certificate_verification` | MUST | Yes | reqwest with `native-tls`; nothing turns verification off ([threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)); QtWebEngine verifies as Chromium does |
 | `crypto_verification_private` | MUST | Yes | Certificates are verified during the TLS handshake, before any request header (tokens) is sent |
@@ -227,7 +228,7 @@ licence headers.
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
 | `test_statement_coverage90` | MUST | **No** | 51.5% of lines (2026-12-03) |
 | `test_branch_coverage80` | MUST | **No** | Not measured (cargo-llvm-cov's branch coverage needs nightly Rust) |
-| `crypto_used_network` | MUST | **No** | The `ws://` exception above |
+| `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | GitHub sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options` |
 | `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. That review was done by a tool, not a person, so it doesn't count |
@@ -247,7 +248,6 @@ licence headers.
 | Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
 | "Good first issue" labels (`small_tasks`) | Gold | The maintainer, in GitHub Issues |
 | 90% statement and 80% branch coverage | Gold | Contributors |
-| No `ws://` fallback (`crypto_used_network`) | Gold | A repository change (refuse a non-TLS Trouter address) |
 | Fuzzing and sanitizers as a release gate (`dynamic_analysis`) | Gold | A repository change to release.yml |
 
 ## OpenSSF Scorecard

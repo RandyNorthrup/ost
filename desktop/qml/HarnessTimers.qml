@@ -3893,6 +3893,13 @@ QtObject {
                 console.warn("CALTEST answered", p[0], e ? e.response : "gone"); needCalendar().cardForTest(p[0])
             } else if (arg("cal-respond") && step === 9) cap("answered")
             else if (arg("cal-respond") && step === 10) Qt.quit()
+            // --cal-delete=<subject>: deletes your events with that subject
+            // (a series as a whole) and reports what is left (test clean-up).
+            else if (arg("cal-delete") && step === 2) {
+                const mine = JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete"))
+                const ids = [...new Set(mine.map(e => e.series_master_id || e.id))]
+                console.warn("CALTEST delete", mine.length, ids.length); for (const id of ids) backend.deleteEvent(id)
+            } else if (arg("cal-delete") && step === 8) { console.warn("CALTEST deleted, left", JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete")).length); Qt.quit() }
             else if (arg("cal-schedule") && step === 2) {
                 // --cal-schedule=<title> with --cal-attendee, --cal-channel=Team/Channel,
                 // --cal-start=<ISO>, --cal-minutes, --cal-repeat=<index> --cal-until=<date>,
@@ -4055,7 +4062,7 @@ QtObject {
             // series): the repeat menu and "Does not repeat" (nothing sent).
             else if (arg("cal-norepeat") && step === 2) { const e = needCalendar().eventBySubject(arg("cal-norepeat")); console.warn("CALTEST norepeat page", !!e); if (e) needCalendar().openPage(e, "series") }
             else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
-            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceChanged, f.dirty); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().formOpen = false; Qt.quit() }
             // --cal-channel-header=<team>/<channel>: that channel's header ▸
             // Schedule a meeting; the form it opens (never sent).
             else if (arg("cal-channel-header") && step === 2) {
@@ -10182,6 +10189,48 @@ QtObject {
             else if (step === 61) fa.pickerDoneForTest()
             else if (step === 66) { log("moved back"); oneDrive.open("myfiles") }
             else if (step === 67) { log("back in My files", !!find("ost-share-test.txt")); Qt.quit() }
+            step++
+        }
+    },
+
+    // --open-in-app-test=<name>,<name>…: My files ▸ each file's Open ▸ Open
+    // in app in turn, logging the answer (the local copy's path, or the
+    // refusal) and the notice under the list (OPENAPP lines; shots in
+    // --shots=<dir>). --open-in-app-upload=<local path> first uploads that
+    // file to My files and deletes it again at the end.
+    Timer {
+        id: openAppTest
+        running: Qt.application.arguments.some(a => a.startsWith("--open-in-app-test=")) && backend.signedIn
+        interval: 3000; repeat: true
+        property int step: 0
+        property int at: 0
+        property int tail: 0
+        function arg(k) { const a = Qt.application.arguments.find(x => x.startsWith("--" + k + "=")); return a ? a.slice(k.length + 3) : "" }
+        property var conn: Connections {
+            target: backend
+            enabled: openAppTest.running
+            function onDriveActionDone(op, result, error) {
+                if (op.endsWith(":open_app")) console.warn("OPENAPP answer", error ? "ERROR " + error : "ok " + (result || "").replace(/.*\//, ".../"))
+            }
+        }
+        onTriggered: {
+            const names = arg("open-in-app-test").split(",").filter(s => s.length > 0)
+            const upload = arg("open-in-app-upload"), uploaded = upload.replace(/.*\//, "")
+            const fa = oneDrive.fileActions
+            const find = n => (oneDrive.driveData.items || []).find(i => i.name === n)
+            const cap = tag => window.contentItem.grabToImage(r => r.saveToFile((arg("shots") || "/tmp") + "/openapp-" + tag + ".png"))
+            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            else if (step === 2 && upload) { console.warn("OPENAPP upload", uploaded); backend.driveUpload(oneDrive.here.drive_id, oneDrive.here.item_id, upload) }
+            else if (step >= 5 && at < names.length && (step - 5) % 3 === 0) {
+                const it = find(names[at])
+                console.warn("OPENAPP open", names[at], !!it)
+                if (it) fa.actForTest(it, "Open in app")
+            }
+            else if (step >= 5 && at < names.length && (step - 5) % 3 === 1) { console.warn("OPENAPP notice", names[at], JSON.stringify(fa.stateForTest().toast)); cap(String(at)) }
+            else if (step >= 5 && at < names.length && (step - 5) % 3 === 2) at++
+            else if (step >= 5 && tail === 0 && upload) { console.warn("OPENAPP delete", uploaded, oneDrive.deleteForTest(uploaded)); tail++ }
+            else if (step >= 5 && tail < 3 && upload) tail++
+            else if (step >= 5) { console.warn("OPENAPP done", upload ? "uploaded file gone " + !find(uploaded) : ""); Qt.quit() }
             step++
         }
     },
