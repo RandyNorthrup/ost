@@ -2408,6 +2408,16 @@ async fn the_test_call_makes_sure_the_echo_chat_exists_first() {
     );
     let e = err_text(start_test_call(never()).await);
     assert!(e.contains("Push channel is not connected"), "{e}");
+    // (Looked up alongside the call's own preparation, TASK-0497.)
+    for _ in 0..200 {
+        if !server
+            .requests_to("https://amer.ng.msg.teams.microsoft.com/v1/threads/")
+            .is_empty()
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     let looked = server.requests_to("https://amer.ng.msg.teams.microsoft.com/v1/threads/");
     assert_eq!(looked.len(), 1);
     assert!(looked[0].url.contains("view=msnp24Equivalent"));
