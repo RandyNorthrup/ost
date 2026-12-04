@@ -298,3 +298,7 @@ mod tests {
         assert!(!in_templated_apps(&json!({"value": []}), "x"));
     }
 }
+
+#[cfg(test)]
+#[path = "project_agent_net_tests.rs"]
+mod net_tests;
