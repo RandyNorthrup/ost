@@ -82,6 +82,9 @@ pub(super) struct Ui {
     muted_by_meeting: bool,
     /// Its invitation link (Copy meeting link).
     invite_url: QString,
+    /// The held meeting's lock and attendee restrictions, as they stand
+    /// when it comes back.
+    capability: Option<teams_cli::calling::meeting_options::MeetingCapability>,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -359,6 +362,13 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return true;
     }
     let mut kept = false;
+    // Its lock and attendee restrictions (a conversation update).
+    if let Some(c) = held.outgoing.as_mut()
+        && c.apply_capability(&v)
+    {
+        tracing::info!("call waiting: the held meeting's capability changed");
+        kept = true;
+    }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         teams_cli::calling::roster::apply(&mut held.ui.roster, delta);
         kept = true;
@@ -443,6 +453,7 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
         .as_ref()
         .map(|c| c.recording_consent())
         .unwrap_or_default();
+    ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
     ui.processing = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
         (Some(c), _) => c.processing(),
         (None, Some(c)) => c.processing(),
@@ -481,6 +492,7 @@ impl qobject::Backend {
             recording_consent: Default::default(),
             muted_by_meeting: r.call_muted_by_meeting,
             invite_url: r.call_invite_url.clone(),
+            capability: None,
         };
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -717,6 +729,13 @@ impl qobject::Backend {
         self.as_mut().set_call_remote_frame(ui.remote_frame);
         if ui.meeting {
             self.as_mut().apply_roster(Vec::new());
+            // Its lock and restrictions as they now are, and its lobby
+            // (who waits there changed, or the second call's showed).
+            if let Some(cap) = ui.capability {
+                self.as_mut().show_capability(cap, false);
+            }
+            self.as_mut().rust_mut().lobby_people.clear();
+            runtime().spawn(refresh_lobby(self.qt_thread()));
         } else if let Some(p) = one_to_one_peer {
             // A 1:1 call on Teams' mixer: its other side's streams as its
             // roster last named them (moved there, or changed, while it
