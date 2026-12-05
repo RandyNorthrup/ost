@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T07:12:00Z'
+updated_date: '2026-12-05T08:12:00Z'
 labels:
   - perf
 dependencies: []
@@ -48,6 +48,13 @@ Apply a pushed new message to the open chat straight from the push, as Teams doe
 - Built: event_hub `ChatPush::whole_messages()` (new Text/RichText/RichText/Html messages in chats with id, sender, time and content; `complete` when nothing else in the push is about that chat). Desktop: the views are made as a page's are (`message_view` + localize), added to the open chat's kept timeline and drawn (`show_pushed_messages`), and the chat is marked read; on_chat_push skips the fetch for chats shown whole. Pushed messages are kept 120 s so a page fetched before the push can't drop them (`with_pushed` in load_messages).
 - Live check (linuxlt, release harness build): a ping from OST Test 2 was shown 25 ms after its push arrived (the push came 389 ms after the service stored the message); ost-test1's own message sent from Teams desktop on testpc1 was shown from the push; its edit and delete (MessageUpdate) fetched the chat as before.
 - event_hub tests pass (agent build on Actions, 18 tests).
+
+- Codex review (dfaf53b2), fixed in e99fb63a:
+  - A load kept its timeline after awaiting pictures, so a message shown meanwhile could be lost. Now the pushed messages are merged again as the load keeps its timeline, under the lock show_pushed takes, and the load's result draws the kept timeline again if one was shown after.
+  - A deleted pushed message could come back. Now a message is only added back to a page asked for before its push arrived.
+  - Background chats' unread state waited on picture downloads. Now on_chat_push runs at once, and only the open chat's messages are parsed and localized.
+  - The timeline is now kept on disk after messages are shown from a push.
+- Workspace and desktop clippy (all targets, -D warnings) clean on Actions.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
