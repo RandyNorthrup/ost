@@ -28,6 +28,43 @@ pub struct ContentShare {
     /// Who took our presentation over (Teams' PptSharingStolen alert),
     /// until it's dismissed or we take it back.
     pub taken_by: String,
+    /// The meeting (call id) it was saved with while that meeting is held
+    /// for a waiting call ([`content_of`]).
+    pub held_for: String,
+}
+
+/// The content state of the meeting `call_id`, and whether it's shown: the
+/// window's while that meeting is shown, or the one saved with it while
+/// it's held for a waiting call. None once it's neither (it ended).
+fn content_of<'a>(
+    rust: &'a mut BackendRust,
+    call_id: &str,
+) -> Option<(&'a mut ContentShare, bool)> {
+    if call_id.is_empty() {
+        return None;
+    }
+    let shown = rust
+        .call_ids
+        .placed
+        .as_ref()
+        .is_some_and(|p| p.0 == call_id)
+        || rust.call_ids.answered.as_deref() == Some(call_id);
+    if shown {
+        return Some((&mut rust.content, true));
+    }
+    rust.held_content
+        .as_mut()
+        .filter(|c| c.held_for == call_id)
+        .map(|c| (c, false))
+}
+
+/// The queue of the meeting `call_id`, shown or held for a waiting call.
+fn meeting_queue(slot: &CallSlot, call_id: &str) -> Option<OpQueue> {
+    slot.outgoing
+        .iter()
+        .chain(slot.waiting_held.as_ref().and_then(|h| h.outgoing()))
+        .find(|c| c.call_id() == call_id)
+        .map(|c| c.queue().clone())
 }
 
 impl qobject::Backend {
@@ -67,20 +104,29 @@ impl qobject::Backend {
         let me_oid = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
         let qt = self.qt_thread();
         let generation = call_generation();
+        // The meeting it's started in.
+        let asked = self
+            .rust()
+            .call_ids
+            .placed
+            .as_ref()
+            .map(|p| p.0.clone())
+            .unwrap_or_default();
         runtime().spawn(async move {
             let r = start_content(&kind, &args, &title, &me_oid).await;
             let _ = qt.queue(move |mut this| {
-                // The meeting it was started in: shown, or held for a
-                // waiting call taken meanwhile (its content waits in
-                // held_content, still starting); else it's gone.
-                let shown = call_generation() == generation;
+                // The meeting it was started in, wherever it is: shown, held
+                // for a waiting call taken meanwhile (its content saved with
+                // it, still starting), or shown again; else it's gone. Not
+                // in a meeting: the window's own, while the same call shows.
+                let no_meeting = asked.is_empty() && call_generation() == generation;
                 let mut rust = this.as_mut().rust_mut();
-                let content = if shown {
-                    Some(&mut rust.content)
+                let found = if no_meeting {
+                    Some((&mut rust.content, true))
                 } else {
-                    rust.held_content.as_mut().filter(|c| c.starting == kind)
+                    content_of(&mut rust, &asked)
                 };
-                let Some(content) = content else {
+                let Some((content, shown)) = found else {
                     tracing::info!("presenting {kind}: the meeting is gone");
                     return;
                 };
@@ -174,8 +220,20 @@ impl qobject::Backend {
         self.as_mut().rust_mut().content.mine = None;
         self.as_mut().rust_mut().content.board.clear();
         self.as_mut().show_content();
+        // The window shows it stopped already: the stop goes to that
+        // meeting even if it's held for a waiting call by its turn.
+        let Some(asked) = self.rust().call_ids.placed.as_ref().map(|p| p.0.clone()) else {
+            return;
+        };
         runtime().spawn(async move {
-            if let Some(Err(e)) = outgoing_op(|call| call.stop_content_sharing_op()).await {
+            let Some(queue) = meeting_queue(&*call_slot().lock().await, &asked) else {
+                return;
+            };
+            if let Some(Err(e)) = queued_op_on(&queue, outgoing_by_queue, |call| {
+                call.stop_content_sharing_op()
+            })
+            .await
+            {
                 tracing::warn!("stopping the content share: {}", short_error(&e));
             }
         });
@@ -197,30 +255,22 @@ impl qobject::Backend {
             .unwrap_or_else(|| Err(anyhow::anyhow!("Not in a meeting")));
             let _ = qt.queue(move |mut this| {
                 // The meeting that asked: shown, or held for a waiting call
-                // taken meanwhile (its content waits in held_content).
-                let shown = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str())
-                    == Some(asked.as_str());
+                // taken meanwhile (its content saved with it).
+                let mut rust = this.as_mut().rust_mut();
+                let Some((c, shown)) = content_of(&mut rust, &asked) else {
+                    tracing::info!("taking control: the meeting is gone");
+                    return;
+                };
                 match r {
                     Ok(s) => {
-                        let mut rust = this.as_mut().rust_mut();
-                        let content = if shown {
-                            Some(&mut rust.content)
-                        } else {
-                            rust.held_content.as_mut()
-                        };
-                        match content {
-                            Some(c) => {
-                                c.others.retain(|o| o.correlation_id != s.correlation_id);
-                                c.taken_by.clear();
-                                c.mine = Some(s);
-                            }
-                            None => tracing::info!("taking control: the meeting is gone"),
-                        }
+                        c.others.retain(|o| o.correlation_id != s.correlation_id);
+                        c.taken_by.clear();
+                        c.mine = Some(s);
                     }
                     Err(e) => {
                         tracing::warn!("taking control of the presentation: {}", short_error(&e));
                         if shown {
-                            this.as_mut().rust_mut().content.error = short_error(&e);
+                            c.error = short_error(&e);
                         }
                     }
                 }
@@ -618,19 +668,23 @@ impl qobject::Backend {
             // Its queue: the joins go to that meeting even if it's held for
             // a waiting call by their turn (the window keeps the sessions
             // as seen, so they aren't asked again once it's back).
-            let (answered, queue) = {
+            let (answered, queue, meeting) = {
                 let mut guard = call_slot().lock().await;
                 let slot = &mut *guard;
                 if let Some(call) = slot.outgoing.as_mut() {
                     for g in &gone {
                         call.forget_content(g);
                     }
-                    (false, call.queue().clone())
+                    (false, call.queue().clone(), call.call_id().to_string())
                 } else if let Some(call) = slot.active.as_mut() {
                     for g in &gone {
                         call.forget_content(g);
                     }
-                    (true, call.queue().clone())
+                    (
+                        true,
+                        call.queue().clone(),
+                        call.call_id().unwrap_or_default(),
+                    )
                 } else {
                     // Not answered yet (a room's invitation: the roster can
                     // come before the answer): seen again as new next time,
@@ -658,11 +712,15 @@ impl qobject::Backend {
                 };
                 match joined {
                     Ok(joined) => {
+                        let meeting = meeting.clone();
                         let _ = qt.queue(move |mut this| {
-                            if let Some(o) = this
-                                .as_mut()
-                                .rust_mut()
-                                .content
+                            // Its meeting's content: shown, or saved with it
+                            // while it's held for a waiting call.
+                            let mut rust = this.as_mut().rust_mut();
+                            let Some((content, shown)) = content_of(&mut rust, &meeting) else {
+                                return;
+                            };
+                            if let Some(o) = content
                                 .others
                                 .iter_mut()
                                 .find(|o| o.correlation_id == joined.correlation_id)
@@ -672,7 +730,9 @@ impl qobject::Backend {
                                 }
                                 o.sequence = joined.sequence;
                             }
-                            this.as_mut().show_content();
+                            if shown {
+                                this.as_mut().show_content();
+                            }
                         });
                     }
                     Err(e) => tracing::warn!("joining a content share: {}", short_error(&e)),
