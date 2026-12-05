@@ -65,10 +65,10 @@ cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
 ```
 
-On 2026-12-05 it was 84.37% of lines with the device, portal and Qt-thread
-files left out, and 72.53% with nothing left out
+On 2026-12-05 it was 87.93% of lines with the device, portal and Qt-thread
+files left out, and 75.28% with nothing left out
 ([docs/testing/coverage.md](docs/testing/coverage.md) lists the files and
-why). The workflow fails below its floor (84%, on the first figure); a
+why). The workflow fails below its floor (87%, on the first figure); a
 change shouldn't lower the coverage of the files it touches.
 
 `just e2e` runs the terminal client's end-to-end tests, and the desktop app
