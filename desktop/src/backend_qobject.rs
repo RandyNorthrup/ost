@@ -7208,6 +7208,11 @@ impl qobject::Backend {
         let up = !self.rust().call_hand_raised;
         self.as_mut().set_call_hand_raised(up);
         let qt = self.qt_thread();
+        // A failed turn is undone only in its meeting, and only if no later
+        // one was asked.
+        let generation = call_generation();
+        static HAND_TURNS: AtomicU64 = AtomicU64::new(0);
+        let turn = HAND_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
             let result = outgoing_op(|call| call.raise_hand_op(up))
                 .await
@@ -7215,6 +7220,10 @@ impl qobject::Backend {
             if let Err(e) = result {
                 tracing::warn!("raise hand: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
+                    if call_generation() != generation || HAND_TURNS.load(Ordering::SeqCst) != turn
+                    {
+                        return;
+                    }
                     this.as_mut().set_call_hand_raised(!up);
                     this.as_mut().set_status_text(QString::from(
                         if up {
