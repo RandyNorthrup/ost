@@ -133,3 +133,21 @@
 2026-12-05T00:31:35.962555Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(426) share=true twcc=5
 2026-12-05T00:31:37.208273Z  INFO ost_desktop::backend: our share ended with the call's hold lost=true
 2026-12-05T00:31:46.382936Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+
+### C5. After the second Codex fix on #239 (only a hold that comes after the share started ends it): Teams 26304
+# Teams holds, and OST shares while held: the share isn't stopped (sharing=true 20 s later). Teams resumes and
+# holds again: the share ends. Then OST resumes its own hold, shares, and holds: the share ends.
+2026-12-05T01:15:26.109499Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-05T01:15:42.147874Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-05T01:16:20.222955Z  INFO teams_cli::calling::screencast: screen capture started node=83
+2026-12-05T01:16:49.356819Z  INFO ost_desktop::backend: peer hold state held=false
+2026-12-05T01:17:17.951578Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-05T01:17:17.951810Z  INFO ost_desktop::backend: our share ended with the other side's hold
+2026-12-05T01:17:18.534696Z  INFO ost_desktop::backend: our share ended with the call's hold lost=true
+2026-12-05T01:17:36.362663Z  INFO ost_desktop::backend: peer hold state held=false
+2026-12-05T01:17:44.366859Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-05T01:18:01.429959Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+2026-12-05T01:18:25.976404Z  INFO teams_cli::calling::screencast: screen capture started node=117
+2026-12-05T01:18:42.360755Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-05T01:18:43.340402Z  INFO ost_desktop::backend: our share ended with the call's hold lost=false
+2026-12-05T01:18:58.366509Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
