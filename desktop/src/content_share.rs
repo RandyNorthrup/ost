@@ -66,9 +66,15 @@ impl qobject::Backend {
         let title = self.rust().call_peer.to_string();
         let me_oid = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             let r = start_content(&kind, &args, &title, &me_oid).await;
             let _ = qt.queue(move |mut this| {
+                // Shown in the meeting it was started in only (the call
+                // shown may have changed meanwhile).
+                if call_generation() != generation {
+                    return;
+                }
                 this.as_mut().rust_mut().content.starting.clear();
                 match r {
                     Ok((s, board)) => {
@@ -95,6 +101,10 @@ impl qobject::Backend {
             // The session's links come with addModalitySuccess, which can
             // follow the page's first report: wait for them (Teams' 65 s).
             let mut slot = call_slot().lock().await;
+            // The meeting the state is for: the update goes to it only.
+            let Some(asked) = slot.outgoing.as_ref().map(|c| c.call_id().to_string()) else {
+                return;
+            };
             for _ in 0..130 {
                 let ready = slot
                     .outgoing
@@ -104,6 +114,7 @@ impl qobject::Backend {
                 let gone = slot
                     .outgoing
                     .as_ref()
+                    .filter(|c| c.call_id() == asked)
                     .and_then(|c| c.my_content())
                     .is_none();
                 if ready || gone {
@@ -113,16 +124,34 @@ impl qobject::Backend {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 slot = call_slot().lock().await;
             }
-            let Some(call) = slot.outgoing.as_mut() else {
+            drop(slot);
+            // In the call's queue (states keep their order), sent without
+            // the call slot.
+            let Some(updated) =
+                outgoing_op_in(&asked, |call| call.update_content_state_op(&state)).await
+            else {
                 return;
             };
-            if let Err(e) = call.update_content_state(&state).await {
+            if let Err(e) = updated {
                 tracing::warn!("content state: {}", short_error(&e));
                 return;
             }
-            let mine = call.my_content().cloned();
-            drop(slot);
+            let Some(mine) = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_ref()
+                .filter(|call| call.call_id() == asked)
+                .map(|call| call.my_content().cloned())
+            else {
+                return;
+            };
             let _ = qt.queue(move |mut this| {
+                if this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str())
+                    != Some(asked.as_str())
+                {
+                    return;
+                }
                 this.as_mut().rust_mut().content.mine = mine;
                 this.as_mut().show_content();
             });
@@ -135,9 +164,7 @@ impl qobject::Backend {
         self.as_mut().rust_mut().content.board.clear();
         self.as_mut().show_content();
         runtime().spawn(async move {
-            if let Some(call) = call_slot().lock().await.outgoing.as_mut()
-                && let Err(e) = call.stop_content_sharing().await
-            {
+            if let Some(Err(e)) = outgoing_op(|call| call.stop_content_sharing_op()).await {
                 tracing::warn!("stopping the content share: {}", short_error(&e));
             }
         });
@@ -150,27 +177,45 @@ impl qobject::Backend {
         let corr = correlation.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let r = {
-                let mut slot = call_slot().lock().await;
-                match slot.outgoing.as_mut() {
-                    Some(call) => call.take_content_control(&corr).await,
-                    None => Err(anyhow::anyhow!("Not in a meeting")),
-                }
-            };
+            let mut asked = String::new();
+            let r = outgoing_op(|call| {
+                asked = call.call_id().to_string();
+                call.take_content_control_op(&corr)
+            })
+            .await
+            .unwrap_or_else(|| Err(anyhow::anyhow!("Not in a meeting")));
             let _ = qt.queue(move |mut this| {
+                // The meeting that asked: shown, or held for a waiting call
+                // taken meanwhile (its content waits in held_content).
+                let shown = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str())
+                    == Some(asked.as_str());
                 match r {
                     Ok(s) => {
-                        let c = &mut this.as_mut().rust_mut().content;
-                        c.others.retain(|o| o.correlation_id != s.correlation_id);
-                        c.taken_by.clear();
-                        c.mine = Some(s);
+                        let mut rust = this.as_mut().rust_mut();
+                        let content = if shown {
+                            Some(&mut rust.content)
+                        } else {
+                            rust.held_content.as_mut()
+                        };
+                        match content {
+                            Some(c) => {
+                                c.others.retain(|o| o.correlation_id != s.correlation_id);
+                                c.taken_by.clear();
+                                c.mine = Some(s);
+                            }
+                            None => tracing::info!("taking control: the meeting is gone"),
+                        }
                     }
                     Err(e) => {
                         tracing::warn!("taking control of the presentation: {}", short_error(&e));
-                        this.as_mut().rust_mut().content.error = short_error(&e);
+                        if shown {
+                            this.as_mut().rust_mut().content.error = short_error(&e);
+                        }
                     }
                 }
-                this.as_mut().show_content();
+                if shown {
+                    this.as_mut().show_content();
+                }
             });
         });
     }
@@ -183,11 +228,10 @@ impl qobject::Backend {
         runtime().spawn(async move {
             let s = teams_cli::calling::presenter_mode::config::WP_PRESENTER_SIZE;
             let layout = on.then(|| serde_json::json!({ "mode": "Cameo", "x": 1.0 - s, "y": 1.0 - s, "width": s, "height": s, "zOrder": 2 }));
-            let mut slot = call_slot().lock().await;
-            let Some(call) = slot.outgoing.as_mut() else { return };
-            match call.weather_person(layout).await {
-                Ok(()) => tracing::info!(on, "PowerPoint Live layout published"),
-                Err(e) => tracing::warn!("PowerPoint Live layout: {}", short_error(&e)),
+            match outgoing_op(|call| call.weather_person_op(layout)).await {
+                Some(Ok(())) => tracing::info!(on, "PowerPoint Live layout published"),
+                Some(Err(e)) => tracing::warn!("PowerPoint Live layout: {}", short_error(&e)),
+                None => {}
             }
         });
     }
@@ -558,12 +602,22 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let mut slot = call_slot().lock().await;
             // A meeting we joined, or one we were invited into and
             // answered (a Teams Rooms device).
-            let slot = &mut *slot;
-            if slot.outgoing.is_none() {
-                let Some(call) = slot.active.as_mut() else {
+            let answered = {
+                let mut guard = call_slot().lock().await;
+                let slot = &mut *guard;
+                if let Some(call) = slot.outgoing.as_mut() {
+                    for g in &gone {
+                        call.forget_content(g);
+                    }
+                    false
+                } else if let Some(call) = slot.active.as_mut() {
+                    for g in &gone {
+                        call.forget_content(g);
+                    }
+                    true
+                } else {
                     // Not answered yet (a room's invitation: the roster can
                     // come before the answer): seen again as new next time,
                     // so it's joined then.
@@ -576,43 +630,19 @@ impl qobject::Backend {
                             .retain(|o| !ids.contains(&o.correlation_id))
                     });
                     return;
-                };
-                for g in &gone {
-                    call.forget_content(g);
                 }
-                for s in fresh {
-                    match call.join_content(s).await {
-                        Ok(joined) => {
-                            let _ = qt.queue(move |mut this| {
-                                if let Some(o) = this
-                                    .as_mut()
-                                    .rust_mut()
-                                    .content
-                                    .others
-                                    .iter_mut()
-                                    .find(|o| o.correlation_id == joined.correlation_id)
-                                {
-                                    if !joined.state.is_empty() {
-                                        o.state = joined.state.clone();
-                                    }
-                                    o.sequence = joined.sequence;
-                                }
-                                this.as_mut().show_content();
-                            });
-                        }
-                        Err(e) => tracing::warn!("joining a content share: {}", short_error(&e)),
-                    }
-                }
-                return;
-            }
-            let Some(call) = slot.outgoing.as_mut() else {
-                return;
             };
-            for g in &gone {
-                call.forget_content(g);
-            }
+            // Each join goes out without the call slot.
             for s in fresh {
-                match call.join_content(s).await {
+                let joined = if answered {
+                    active_op(|call| call.join_content_op(s)).await
+                } else {
+                    outgoing_op(|call| call.join_content_op(s)).await
+                };
+                let Some(joined) = joined else {
+                    return;
+                };
+                match joined {
                     Ok(joined) => {
                         let _ = qt.queue(move |mut this| {
                             if let Some(o) = this
@@ -973,13 +1003,18 @@ async fn start_content(
         }
         other => anyhow::bail!("Can't present {other}"),
     };
-    let mut slot = call_slot().lock().await;
-    let call = slot.outgoing.as_mut().context("Not in a meeting")?;
-    call.start_content_sharing(content, &subject, state.as_deref())
-        .await?;
-    let s = call
-        .my_content()
-        .cloned()
+    // In the call's queue, sent without the call slot.
+    let correlation =
+        outgoing_op(|call| call.start_content_sharing_op(content, &subject, state.as_deref()))
+            .await
+            .context("Not in a meeting")??;
+    let s = call_slot()
+        .lock()
+        .await
+        .outgoing
+        .as_ref()
+        .and_then(|call| call.my_content().cloned())
+        .filter(|m| m.correlation_id == correlation)
         .context("The session didn't start")?;
     Ok((s, board))
 }

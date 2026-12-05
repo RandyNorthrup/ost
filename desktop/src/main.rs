@@ -9,6 +9,8 @@
 mod avatars;
 mod backend;
 mod better_together;
+#[cfg(test)]
+mod call_slot_scopes;
 mod cameo_feed;
 mod camera_feed;
 mod clip_edit;

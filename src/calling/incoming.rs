@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
+use super::call_request::{Applied, Op, OpQueue, Request};
 use super::media::{MediaSession, MediaStats, VideoMediaSession};
 use super::task_guard::AbortOnDrop;
 use super::{CallNotification, ice, sdp, signaling, srtp, turn, webrtc_audio};
@@ -181,6 +182,15 @@ impl IncomingCall {
             })
     }
 
+    /// The early attach's reply ([`CallAuth::probe_video_request`]): the
+    /// full invitation is kept for answering.
+    pub fn probed(&mut self, attached: Result<CallNotification>) {
+        match attached {
+            Ok(n) => self.attached = Some(n),
+            Err(e) => tracing::info!("Early attach failed: {:#}", e),
+        }
+    }
+
     /// Whether the caller offered video (known up front only for legacy
     /// invitations; forked ones reveal it after attaching).
     pub fn has_video(&self) -> bool {
@@ -348,14 +358,54 @@ fn reoffer_body(
 /// is a meeting session with its data channel, answering with the
 /// processor's mids ([`webrtc_audio::MidMap`]).
 /// Returns whether the other side has us on hold.
-pub(crate) async fn answer_renegotiation(
+///
+/// An operation on the call's media session (TASK-0490): the offer is read
+/// and a re-answer made from the session now; the answer is sent, and a
+/// new offer's session connects, without the call; the session changes
+/// only in the apply steps.
+pub(crate) fn answer_renegotiation_op(
     http: &reqwest::Client,
     skype_token: &str,
-    session: &mut Option<webrtc_audio::WebRtcAudioSession>,
+    session: &Option<webrtc_audio::WebRtcAudioSession>,
     me: Option<(serde_json::Value, String)>,
     controller: Option<serde_json::Value>,
     event: &serde_json::Value,
-) -> Result<bool> {
+) -> Op<Option<webrtc_audio::WebRtcAudioSession>, bool> {
+    match prepare_reanswer(session, me, controller, event) {
+        Ok(prepared) => {
+            let (http, token) = (http.clone(), skype_token.to_string());
+            Op::staged(
+                async move { send_reanswer(&http, &token, prepared).await },
+                apply_reanswer,
+            )
+        }
+        Err(e) => Op::fail(e),
+    }
+}
+
+/// A peer's re-offer read, and what of our session answering it needs.
+struct Reanswer {
+    offer: String,
+    url: String,
+    neg: serde_json::Value,
+    new_offer: bool,
+    meeting: bool,
+    from_mixer: bool,
+    /// The re-answer, made from our session (an offer that isn't new).
+    reanswer: Option<String>,
+    /// What we send, for a meeting answer that names nothing.
+    sharing: bool,
+    camera: bool,
+    me: Option<(serde_json::Value, String)>,
+    controller: Option<serde_json::Value>,
+}
+
+fn prepare_reanswer(
+    session: &Option<webrtc_audio::WebRtcAudioSession>,
+    me: Option<(serde_json::Value, String)>,
+    controller: Option<serde_json::Value>,
+    event: &serde_json::Value,
+) -> Result<Reanswer> {
     let neg = event
         .pointer("/body/mediaNegotiation")
         .or_else(|| event.get("mediaNegotiation"))
@@ -368,7 +418,6 @@ pub(crate) async fn answer_renegotiation(
         .pointer("/mediaContent/newOffer")
         .and_then(|v| v.as_bool())
         == Some(true);
-    let meeting = current.is_meeting();
     // Teams' mixer moving a 1:1 call to itself (a hold's music, TASK-0504):
     // Teams answers it as a meeting processor's offer (data channel, media
     // control plane), so a share after the hold reaches the other side.
@@ -376,8 +425,60 @@ pub(crate) async fn answer_renegotiation(
         .pointer("/mediaContent/fromMixer")
         .and_then(|v| v.as_bool())
         == Some(true);
+    let reanswer = if new_offer {
+        None
+    } else {
+        Some(current.answer_reoffer(&offer)?)
+    };
+    Ok(Reanswer {
+        neg: neg.clone(),
+        url,
+        new_offer,
+        meeting: current.is_meeting(),
+        from_mixer,
+        reanswer,
+        sharing: current.is_sharing(),
+        camera: current.camera_on(),
+        me,
+        controller,
+        offer,
+    })
+}
+
+/// A new offer's media, ready to start once the answer is taken.
+type MovedMedia = (
+    webrtc_audio::LocalAudio,
+    webrtc_audio::WebRtcOffer,
+    Option<webrtc_audio::MidMap>,
+);
+
+/// What the re-answer sent leaves to apply: our answer's SDP, a new
+/// offer's media, the offer, and the content type it came in.
+type SentReanswer = (String, Option<MovedMedia>, String, Option<String>);
+
+async fn send_reanswer(
+    http: &reqwest::Client,
+    skype_token: &str,
+    r: Reanswer,
+) -> Result<SentReanswer> {
+    let Reanswer {
+        offer,
+        url,
+        neg,
+        new_offer,
+        meeting,
+        from_mixer,
+        reanswer,
+        sharing,
+        camera,
+        me,
+        controller,
+    } = r;
+    let neg = &neg;
     let mut moved = None;
-    let sdp = if new_offer {
+    let sdp = if let Some(sdp) = reanswer {
+        sdp
+    } else {
         let map = (meeting || from_mixer)
             .then(|| webrtc_audio::MidMap::for_meeting_offer(&offer))
             .flatten();
@@ -429,8 +530,6 @@ pub(crate) async fn answer_renegotiation(
                 sdp
             }
         }
-    } else {
-        current.answer_reoffer(&offer)?
     };
     debug_dump("sdp-reanswer", &sdp);
     let content_type = reanswer_content_type(neg);
@@ -442,7 +541,7 @@ pub(crate) async fn answer_renegotiation(
     let meeting_answer = meeting || moved.as_ref().is_some_and(|m| m.2.is_some());
     let modalities = match neg.get("callModalities") {
         Some(serde_json::Value::Array(a)) if meeting_answer && a.is_empty() => {
-            share_modalities(current.is_sharing(), current.camera_on())
+            share_modalities(sharing, camera)
         }
         Some(m) => m.clone(),
         None => serde_json::json!(["audio"]),
@@ -467,50 +566,96 @@ pub(crate) async fn answer_renegotiation(
         "Re-answer",
     )
     .await?;
-    if let Some((local, parsed, map)) = moved {
-        let muted = current.is_muted();
-        let held = current.is_held();
-        let camera = current.camera_on().then(|| current.camera_device());
-        // A camera is one device: the old session lets it go first, or the
-        // new one finds it busy and the camera is lost (it was on while we
-        // waited in a lobby, TASK-0324).
-        if camera.is_some()
-            && let Some(old) = session.as_mut()
-            && let Err(e) = old.set_camera(false, None)
-        {
-            tracing::debug!("camera kept by the old media session: {e:#}");
+    Ok((sdp, moved, offer, offered_type))
+}
+
+/// A re-answer's new media session, connected but not installed yet: if
+/// its call is gone before it is (the step that installs it is dropped),
+/// it ends as superseded, leaving the echo canceller and the media state
+/// to the call that goes on.
+struct Unclaimed(Option<webrtc_audio::WebRtcAudioSession>);
+
+impl Drop for Unclaimed {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            tracing::info!("a re-answer's new media session ends unused");
+            session.supersede();
         }
-        let mut fresh = webrtc_audio::WebRtcAudioSession::start(local, parsed).await?;
-        fresh.set_local_sdp(&sdp);
-        fresh.set_muted(muted);
-        fresh.set_held(held);
-        // The offer that moved the media may itself hold us (sendonly or
-        // inactive audio): the new session knows it, as a re-answer would.
-        fresh.set_held_by_peer(webrtc_audio::offer_holds(&offer));
-        if let Some(t) = &offered_type {
-            fresh.set_offer_content_type(t);
-        }
-        if let Some(map) = map {
-            fresh.set_mid_map(map);
-        }
-        // Our camera goes on sending from the new session.
-        if let Some(device) = camera
-            && let Err(e) = fresh.set_camera(true, device)
-        {
-            tracing::warn!("camera not taken over by the new media session: {e:#}");
-        }
-        tracing::info!(meeting = fresh.is_meeting(), "media moved to the new offer");
-        // The old session (its socket, camera and tasks) stops here; the
-        // call's echo canceller and send estimate are the new one's.
-        if let Some(old) = session.as_ref() {
-            old.supersede();
-        }
-        *session = Some(fresh);
     }
-    if let (Some(s), Some(t)) = (session.as_ref(), &offered_type) {
-        s.set_offer_content_type(t);
-    }
-    Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer()))
+}
+
+/// The re-answer was taken: a re-answered offer's type is noted; a new
+/// offer's session starts (without the call), then takes over from the old
+/// one.
+fn apply_reanswer(
+    session: &mut Option<webrtc_audio::WebRtcAudioSession>,
+    sent: Result<SentReanswer>,
+) -> Applied<Option<webrtc_audio::WebRtcAudioSession>, bool> {
+    let (sdp, moved, offer, offered_type) = match sent {
+        Ok(s) => s,
+        Err(e) => return Applied::Done(Err(e)),
+    };
+    let Some((local, parsed, map)) = moved else {
+        if let (Some(s), Some(t)) = (session.as_ref(), &offered_type) {
+            s.set_offer_content_type(t);
+        }
+        return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
+    };
+    Applied::Then(Op::new(
+        async move {
+            webrtc_audio::WebRtcAudioSession::start(local, parsed)
+                .await
+                .map(|s| Unclaimed(Some(s)))
+        },
+        move |session: &mut Option<webrtc_audio::WebRtcAudioSession>, fresh| {
+            let Some(mut fresh) = fresh?.0.take() else {
+                anyhow::bail!("No new media session");
+            };
+            // What the old session does now (the camera may have been
+            // turned off or on while the new one connected).
+            let (muted, held) = session
+                .as_ref()
+                .map_or((false, false), |s| (s.is_muted(), s.is_held()));
+            let camera = session
+                .as_ref()
+                .and_then(|current| current.camera_on().then(|| current.camera_device()));
+            // A camera is one device: the old session lets it go first, or
+            // the new one finds it busy and the camera is lost (it was on
+            // while we waited in a lobby, TASK-0324).
+            if camera.is_some()
+                && let Some(old) = session.as_mut()
+                && let Err(e) = old.set_camera(false, None)
+            {
+                tracing::debug!("camera kept by the old media session: {e:#}");
+            }
+            fresh.set_local_sdp(&sdp);
+            fresh.set_muted(muted);
+            fresh.set_held(held);
+            // The offer that moved the media may itself hold us (sendonly or
+            // inactive audio): the new session knows it, as a re-answer would.
+            fresh.set_held_by_peer(webrtc_audio::offer_holds(&offer));
+            if let Some(t) = &offered_type {
+                fresh.set_offer_content_type(t);
+            }
+            if let Some(map) = map {
+                fresh.set_mid_map(map);
+            }
+            // Our camera goes on sending from the new session.
+            if let Some(device) = camera
+                && let Err(e) = fresh.set_camera(true, device)
+            {
+                tracing::warn!("camera not taken over by the new media session: {e:#}");
+            }
+            tracing::info!(meeting = fresh.is_meeting(), "media moved to the new offer");
+            // The old session (its socket, camera and tasks) stops here; the
+            // call's echo canceller and send estimate are the new one's.
+            if let Some(old) = session.as_ref() {
+                old.supersede();
+            }
+            *session = Some(fresh);
+            Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer()))
+        },
+    ))
 }
 
 /// What a share re-offer says the call carries (Teams' media types).
@@ -636,17 +781,12 @@ pub(crate) async fn request_hold(
 }
 
 /// Take the call off hold (the resume link from `request_hold`).
-/// Resume a held call with `resume` (the call controller's resume): the
-/// resume link is cleared only once that succeeds, so a failed resume (a
-/// network error, a 5xx) can be tried again rather than leaving the call
-/// on hold with no way back.
-pub(crate) async fn resume_with<F, Fut>(resume_link: &mut Option<String>, resume: F) -> Result<()>
-where
-    F: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = Result<()>>,
-{
-    let link = resume_link.clone().context("The call isn't on hold")?;
-    resume(link).await?;
+/// A held call's resume (the call controller's, sent with the resume
+/// link) answered: the resume link is cleared only once that succeeded, so
+/// a failed resume (a network error, a 5xx) can be tried again rather than
+/// leaving the call on hold with no way back.
+pub(crate) fn settle_resume(resume_link: &mut Option<String>, resumed: Result<()>) -> Result<()> {
+    resumed?;
     *resume_link = None;
     Ok(())
 }
@@ -950,6 +1090,7 @@ async fn cc_request(
     if !is_service_link(url) {
         anyhow::bail!("{what}: not a Teams service link");
     }
+    super::call_request::dev_delay(what).await;
     let resp = http
         .request(method, url)
         .header("X-Skypetoken", skype_token)
@@ -1126,6 +1267,9 @@ pub struct ActiveCall {
     /// People we invited from the People pane, by MRI, until the call says
     /// they joined or couldn't be added.
     invited: Vec<String>,
+    /// This call's turn for operations that change it (hold and resume,
+    /// re-offers): see [`super::call_request`].
+    ops: OpQueue,
 }
 
 impl Drop for ActiveCall {
@@ -1137,6 +1281,16 @@ impl Drop for ActiveCall {
 }
 
 impl ActiveCall {
+    /// The call's operation queue (TASK-0490).
+    pub fn queue(&self) -> &OpQueue {
+        &self.ops
+    }
+
+    /// The call's media session (what a re-answer's operation changes).
+    fn media_mut(&mut self) -> &mut Option<webrtc_audio::WebRtcAudioSession> {
+        &mut self.webrtc
+    }
+
     /// Pick up what the attach's join answer says about the meeting's
     /// recorder.
     fn with_conversation(mut self) -> Self {
@@ -1232,55 +1386,52 @@ impl ActiveCall {
 
     /// Ask the meeting's call recorder for something (live captions), as
     /// a joined meeting does.
-    pub async fn recorder_command(
+    pub fn recorder_command_request(
         &self,
         auth: &CallAuth,
         command: super::recorder::Command,
         meeting: &super::recorder::Meeting,
-    ) -> Result<()> {
-        let call_id = self.call_id().unwrap_or_default();
-        self.recorder
-            .command(
-                &auth.http,
-                &auth.skype_token,
-                &self.me_json()?,
-                &call_id,
-                command,
-                meeting,
-            )
-            .await
+    ) -> Request<()> {
+        let me = match self.me_json() {
+            Ok(me) => me,
+            Err(e) => return super::call_request::failed(e),
+        };
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (recorder, call_id, meeting) = (
+            self.recorder.clone(),
+            self.call_id().unwrap_or_default(),
+            meeting.clone(),
+        );
+        Box::pin(async move {
+            recorder
+                .command(&http, &token, &me, &call_id, command, &meeting)
+                .await
+        })
     }
 
     /// Bring the meeting's recorder into the call (Teams does when it
     /// starts captions and the recorder isn't there yet).
-    pub async fn add_recorder(
+    pub fn add_recorder_request(
         &self,
         auth: &CallAuth,
         meeting: &super::recorder::Meeting,
-    ) -> Result<()> {
-        let link = self
-            .conversation_link("addParticipant")
-            .context("No addParticipant link")?;
-        let me = self
-            .me
-            .as_ref()
-            .context("Not in a meeting's conversation")?;
+    ) -> Request<()> {
+        let Some(link) = self.conversation_link("addParticipant") else {
+            return super::call_request::failed(anyhow::anyhow!("No addParticipant link"));
+        };
+        let Some(me) = self.me.as_ref() else {
+            return super::call_request::failed(anyhow::anyhow!("Not in a meeting's conversation"));
+        };
         let links = serde_json::json!({
             "addParticipantSuccess": me.callback("conversation/addParticipantSuccess/"),
             "addParticipantFailure": me.callback("conversation/addParticipantFailure/"),
         });
+        let (http, me, meeting) = (auth.http.clone(), me.json(), meeting.clone());
         let call_id = self.call_id().unwrap_or_default();
         let thread = self.meeting_thread().unwrap_or_default();
-        super::recorder::invite(
-            &auth.http,
-            &link,
-            &me.json(),
-            meeting,
-            &call_id,
-            &thread,
-            links,
-        )
-        .await
+        Box::pin(async move {
+            super::recorder::invite(&http, &link, &me, &meeting, &call_id, &thread, links).await
+        })
     }
 
     /// Invite people into an answered call from the People pane, as Teams'
@@ -1294,10 +1445,26 @@ impl ActiveCall {
         thread_id: &str,
         people: &[String],
     ) -> Result<()> {
-        let link = self
-            .conversation_link("addParticipantAndModality")
-            .context("No addParticipantAndModality link")?;
-        let me = self.me.as_ref().context("Not in the call's conversation")?;
+        self.invite_people_op(auth, thread_id, people)
+            .run(self)
+            .await
+    }
+
+    /// [`Self::invite_people`] as an operation: the people are pending from
+    /// the start (their outcomes may come before the reply), and no longer
+    /// if the request fails.
+    pub fn invite_people_op(
+        &mut self,
+        auth: &CallAuth,
+        thread_id: &str,
+        people: &[String],
+    ) -> Op<Self, ()> {
+        let Some(link) = self.conversation_link("addParticipantAndModality") else {
+            return Op::fail(anyhow::anyhow!("No addParticipantAndModality link"));
+        };
+        let Some(me) = self.me.as_ref() else {
+            return Op::fail(anyhow::anyhow!("Not in the call's conversation"));
+        };
         let mut from = me.json();
         from["languageId"] = "en-us".into();
         let to: Vec<(String, String)> = people
@@ -1329,21 +1496,28 @@ impl ActiveCall {
             meeting_info = meeting.is_some(),
             "inviting people into the call"
         );
-        cc_request(
-            &auth.http,
-            &auth.skype_token,
-            reqwest::Method::POST,
-            &link,
-            &body,
-            "Invite into the call",
+        let added = super::outgoing::note_invited(&mut self.invited, people);
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Op::new(
+            async move {
+                cc_request(
+                    &http,
+                    &token,
+                    reqwest::Method::POST,
+                    &link,
+                    &body,
+                    "Invite into the call",
+                )
+                .await
+            },
+            move |call: &mut Self, sent| {
+                if let Err(e) = sent {
+                    call.invited.retain(|m| !added.contains(m));
+                    return Err(e);
+                }
+                Ok(())
+            },
         )
-        .await?;
-        for m in people {
-            if !self.invited.iter().any(|i| i.eq_ignore_ascii_case(m)) {
-                self.invited.push(m.clone());
-            }
-        }
-        Ok(())
     }
 
     /// The call's answer to someone we invited, if `event` is one (as
@@ -1362,24 +1536,31 @@ impl ActiveCall {
     /// Tell the meeting whether we want live captions (`PUT
     /// updateEndpointMetadata` with our `transcriptionPrefs`), as a joined
     /// meeting does.
-    pub async fn publish_captions_pref(&self, auth: &CallAuth, on: bool) -> Result<()> {
-        let link = self
-            .conversation_link("updateEndpointMetadata")
-            .context("No endpoint metadata link")?;
-        let body = serde_json::json!({
-            "participants": { "from": self.me_json()? },
-            "endpointMetadata": { "transcriptionPrefs": { "closedCaptions": on } },
-        });
-        cc_request(
-            &auth.http,
-            &auth.skype_token,
-            reqwest::Method::PUT,
-            &link,
-            &body,
-            "Endpoint metadata",
-        )
-        .await?;
-        Ok(())
+    pub fn publish_captions_pref_request(&self, auth: &CallAuth, on: bool) -> Request<()> {
+        let prepared = (|| {
+            let link = self
+                .conversation_link("updateEndpointMetadata")
+                .context("No endpoint metadata link")?;
+            let body = serde_json::json!({
+                "participants": { "from": self.me_json()? },
+                "endpointMetadata": { "transcriptionPrefs": { "closedCaptions": on } },
+            });
+            anyhow::Ok((link, body))
+        })();
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Box::pin(async move {
+            let (link, body) = prepared?;
+            cc_request(
+                &http,
+                &token,
+                reqwest::Method::PUT,
+                &link,
+                &body,
+                "Endpoint metadata",
+            )
+            .await?;
+            Ok(())
+        })
     }
     /// Invited into a meeting: show these cameras (roster `main-video`
     /// sourceIds, most wanted first); sourceId -> frame key for each that
@@ -1423,31 +1604,62 @@ impl ActiveCall {
     /// device invited into a meeting shows a cast PowerPoint this way.
     pub async fn join_content(
         &mut self,
-        mut session: super::content_sharing::Session,
+        session: super::content_sharing::Session,
     ) -> Result<super::content_sharing::Session> {
+        self.join_content_op(session).run(self).await
+    }
+
+    /// [`Self::join_content`] as an operation: the session is followed from
+    /// the start (its updates may come before the join's reply), and
+    /// forgotten again if the join fails.
+    pub fn join_content_op(
+        &mut self,
+        session: super::content_sharing::Session,
+    ) -> Op<Self, super::content_sharing::Session> {
         use super::content_sharing as cs;
         if let Some(s) = self.joined_content.get(&session.correlation_id) {
-            return Ok(s.clone());
+            let s = s.clone();
+            return Op::local(move |_| Ok(s));
         }
-        let me = self.me.clone().context("Not in a conversation")?;
-        let link = session
-            .join_link
-            .clone()
-            .context("The session has no join link")?;
+        let Some(me) = self.me.clone() else {
+            return Op::fail(anyhow::anyhow!("Not in a conversation"));
+        };
+        let Some(link) = session.join_link.clone() else {
+            return Op::fail(anyhow::anyhow!("The session has no join link"));
+        };
         if !is_service_link(&link) {
-            anyhow::bail!("content sharing: not a Teams service link");
+            return Op::fail(anyhow::anyhow!("content sharing: not a Teams service link"));
         }
         let body = cs::join_body(&me.json(), &|p| me.callback(p));
+        let request = Self::join_content_post(
+            link,
+            body,
+            session.correlation_id.clone(),
+            self.call_id().unwrap_or_default(),
+        );
+        self.joined_content
+            .insert(session.correlation_id.clone(), session.clone());
+        Op::new(request, move |call: &mut Self, reply| {
+            super::outgoing::settle_join(&mut call.joined_content, session, reply)
+        })
+    }
+
+    /// The content session join's request (sent without the call).
+    async fn join_content_post(
+        link: String,
+        body: serde_json::Value,
+        correlation: String,
+        call_id: String,
+    ) -> Result<String> {
+        use super::content_sharing as cs;
         let config = crate::config::Config::load()?;
         let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+        super::call_request::dev_delay("content sharing").await;
         let resp = crate::auth::token_hosts::http_client()
             .post(&link)
             .headers(super::consumer::auth_headers(&ic3))
-            .header(cs::CHAIN_ID_HEADER, &session.correlation_id)
-            .header(
-                "x-microsoft-skype-chain-id",
-                self.call_id().unwrap_or_default(),
-            )
+            .header(cs::CHAIN_ID_HEADER, &correlation)
+            .header("x-microsoft-skype-chain-id", call_id)
             .header(
                 "x-microsoft-skype-message-id",
                 uuid::Uuid::new_v4().to_string(),
@@ -1466,25 +1678,7 @@ impl ActiveCall {
         if !status.is_success() {
             anyhow::bail!("content sharing: {status}");
         }
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-            let c = v.get("contentSharing").unwrap_or(&v);
-            session.links =
-                cs::SessionLinks::from(c.get("links").unwrap_or(&serde_json::Value::Null));
-            if let Some(st) = c
-                .get("sessionState")
-                .and_then(|s| s.as_str())
-                .filter(|s| !s.is_empty())
-            {
-                session.state = st.to_string();
-            }
-            if let Some(n) = c.get("sequenceNumber").and_then(|n| n.as_u64()) {
-                session.sequence = n;
-            }
-        }
-        tracing::info!(correlation = %session.correlation_id, kind = session.kind(), "content sharing: joined");
-        self.joined_content
-            .insert(session.correlation_id.clone(), session.clone());
-        Ok(session)
+        Ok(text)
     }
 
     /// Forget a session that ended.
@@ -1572,81 +1766,106 @@ impl ActiveCall {
     /// Hold or resume the call with the call controller (the other person
     /// hears Teams' hold music), then stop or restart our own audio.
     pub async fn hold(&mut self, auth: &CallAuth, held: bool) -> Result<()> {
-        let me = self.me.as_ref().context("Hold needs a Teams call")?;
+        self.hold_op(auth, held).run(self).await
+    }
+
+    /// [`Self::hold`] as an operation (TASK-0490): the request is sent
+    /// without the call; the resume link and our media's hold are applied
+    /// once it answers.
+    pub fn hold_op(&mut self, auth: &CallAuth, held: bool) -> Op<Self, ()> {
+        let Some(me) = self.me.clone() else {
+            return Op::fail(anyhow::anyhow!("Hold needs a Teams call"));
+        };
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
         if held {
-            let link = self
-                .hold_link
-                .as_deref()
-                .context("This call can't be put on hold")?;
-            let resume = request_hold(
-                &auth.http,
-                &auth.skype_token,
-                link,
-                &me.callback("call/holdCompletion/"),
-            )
-            .await?;
-            self.resume_link = Some(resume);
-        } else if self.resume_link.is_none() && self.is_held() {
+            let Some(link) = self.hold_link.clone() else {
+                return Op::fail(anyhow::anyhow!("This call can't be put on hold"));
+            };
+            let completion = me.callback("call/holdCompletion/");
+            return Op::new(
+                async move { request_hold(&http, &token, &link, &completion).await },
+                |call: &mut Self, resume| {
+                    call.resume_link = Some(resume?);
+                    call.set_held(true);
+                    Ok(())
+                },
+            );
+        }
+        if self.resume_link.is_none() && self.is_held() {
             // Held only here (a call waiting's hold the service refused):
             // resuming is ours alone.
             tracing::info!("resuming a call held locally");
-        } else {
-            let completion = me.callback("call/resumeCompletion/");
-            resume_with(&mut self.resume_link, |link| async move {
-                request_resume(&auth.http, &auth.skype_token, &link, &completion).await
-            })
-            .await?;
+            return Op::local(|call: &mut Self| {
+                call.set_held(false);
+                Ok(())
+            });
         }
-        self.set_held(held);
-        Ok(())
+        let Some(link) = self.resume_link.clone() else {
+            return Op::fail(anyhow::anyhow!("The call isn't on hold"));
+        };
+        let completion = me.callback("call/resumeCompletion/");
+        Op::new(
+            async move { request_resume(&http, &token, &link, &completion).await },
+            |call: &mut Self, resumed| {
+                settle_resume(&mut call.resume_link, resumed)?;
+                call.set_held(false);
+                Ok(())
+            },
+        )
     }
 
     /// Park the call (Teams' Park Call); the pickup code comes on
     /// `call/transferCompletion` ([`park_pickup_code`]).
-    pub async fn park(&self, auth: &CallAuth) -> Result<()> {
-        let me = self.me.as_ref().context("Park needs a Teams call")?;
-        let link = self
-            .transfer_link
-            .as_deref()
-            .context("This call can't be parked")?;
+    pub fn park_request(&self, auth: &CallAuth) -> Request<()> {
+        let Some(me) = self.me.clone() else {
+            return super::call_request::failed(anyhow::anyhow!("Park needs a Teams call"));
+        };
+        let Some(link) = self.transfer_link.clone() else {
+            return super::call_request::failed(anyhow::anyhow!("This call can't be parked"));
+        };
         let details = serde_json::json!({
             "id": me.id, "endpointId": me.endpoint_id,
             "participantId": me.participant_id, "languageId": "en-US",
         });
-        request_park(&auth.http, &auth.skype_token, link, &me.id, details, |p| {
-            me.callback(p)
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Box::pin(async move {
+            request_park(&http, &token, &link, &me.id, details, |p| me.callback(p)).await
         })
-        .await
     }
 
     /// Transfer the call to `target` (an `8:orgid:` MRI); `replaces`: our
     /// consult call with them (its `links.replace`), for consult then
     /// transfer.
-    pub async fn transfer(
+    pub fn transfer_request(
         &self,
         auth: &CallAuth,
         target: &str,
         replaces: Option<&str>,
-    ) -> Result<()> {
-        let me = self.me.as_ref().context("Transfer needs a Teams call")?;
-        let link = self
-            .transfer_link
-            .as_deref()
-            .context("This call can't be transferred")?;
+    ) -> Request<()> {
+        let Some(me) = self.me.clone() else {
+            return super::call_request::failed(anyhow::anyhow!("Transfer needs a Teams call"));
+        };
+        let Some(link) = self.transfer_link.clone() else {
+            return super::call_request::failed(anyhow::anyhow!("This call can't be transferred"));
+        };
         let details = serde_json::json!({
             "id": me.id, "endpointId": me.endpoint_id,
             "participantId": me.participant_id, "languageId": "en-US",
         });
-        request_transfer(
-            &auth.http,
-            &auth.skype_token,
-            link,
-            target,
-            details,
-            |p| me.callback(p),
-            replaces,
-        )
-        .await
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (target, replaces) = (target.to_string(), replaces.map(str::to_string));
+        Box::pin(async move {
+            request_transfer(
+                &http,
+                &token,
+                &link,
+                &target,
+                details,
+                |p| me.callback(p),
+                replaces.as_deref(),
+            )
+            .await
+        })
     }
 
     /// Put the call on hold, or resume it (our media only).
@@ -1698,19 +1917,22 @@ impl ActiveCall {
         auth: &CallAuth,
         event: &serde_json::Value,
     ) -> Result<bool> {
+        self.answer_renegotiation_op(auth, event).run(self).await
+    }
+
+    /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
+    /// and a new offer's media session connects, without the call.
+    pub fn answer_renegotiation_op(
+        &mut self,
+        auth: &CallAuth,
+        event: &serde_json::Value,
+    ) -> Op<Self, bool> {
         let me = self
             .me
             .as_ref()
             .map(|m| (m.json(), m.callback("call/mediaAcknowledgement/")));
-        answer_renegotiation(
-            &auth.http,
-            &auth.skype_token,
-            &mut self.webrtc,
-            me,
-            None,
-            event,
-        )
-        .await
+        answer_renegotiation_op(&auth.http, &auth.skype_token, &self.webrtc, me, None, event)
+            .map_call(Self::media_mut)
     }
 
     /// The call takes dial-pad tones.
@@ -1792,30 +2014,60 @@ impl ActiveCall {
         auth: &CallAuth,
         change: webrtc_audio::Reoffer,
     ) -> Result<()> {
-        let me = self.me.as_ref().context("This needs a Teams call")?;
-        let link = self
-            .renegotiation_link
-            .as_deref()
-            .context("This call can't renegotiate media")?;
-        let w = self.webrtc.as_ref().context("No media to change")?;
-        let sdp = w.reoffer(change)?;
-        let (camera, share) = w.negotiated_after(change);
-        debug_dump("sdp-reoffer-ours", &sdp);
-        let sent = request_reoffer(
-            &auth.http,
-            &auth.skype_token,
-            link,
-            me.json(),
-            |p| me.callback(p),
-            &sdp,
-            share_modalities(share, camera),
-            &w.offer_content_type(),
+        self.offer_media_op(auth, change).run(self).await
+    }
+
+    /// [`Self::offer_media`] as an operation: the re-offer is made now and
+    /// sent without the call; a failed send takes it back.
+    pub fn offer_media_op(
+        &mut self,
+        auth: &CallAuth,
+        change: webrtc_audio::Reoffer,
+    ) -> Op<Self, ()> {
+        let prepared = (|| {
+            let me = self.me.clone().context("This needs a Teams call")?;
+            let link = self
+                .renegotiation_link
+                .clone()
+                .context("This call can't renegotiate media")?;
+            let w = self.webrtc.as_ref().context("No media to change")?;
+            let sdp = w.reoffer(change)?;
+            let (camera, share) = w.negotiated_after(change);
+            debug_dump("sdp-reoffer-ours", &sdp);
+            anyhow::Ok((
+                me,
+                link,
+                sdp,
+                share_modalities(share, camera),
+                w.offer_content_type(),
+            ))
+        })();
+        let (me, link, sdp, modalities, content_type) = match prepared {
+            Ok(p) => p,
+            Err(e) => return Op::fail(e),
+        };
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Op::new(
+            async move {
+                request_reoffer(
+                    &http,
+                    &token,
+                    &link,
+                    me.json(),
+                    |p| me.callback(p),
+                    &sdp,
+                    modalities,
+                    &content_type,
+                )
+                .await
+            },
+            |call: &mut Self, sent| {
+                if sent.is_err() {
+                    call.cancel_reoffer();
+                }
+                sent
+            },
         )
-        .await;
-        if sent.is_err() {
-            w.cancel_reoffer();
-        }
-        sent
     }
 
     /// Whether a re-offer of ours is waiting for its answer.
@@ -1838,17 +2090,24 @@ impl ActiveCall {
 
     /// Acknowledge the other side's answer to our re-offer, as Teams does
     /// (an empty POST to the answer's `mediaAcknowledgement` link).
-    pub async fn acknowledge_answer(&self, auth: &CallAuth, link: &str) -> Result<()> {
-        cc_request(
-            &auth.http,
-            &auth.skype_token,
-            reqwest::Method::POST,
-            link,
-            &serde_json::Value::Null,
-            "Media acknowledgement",
-        )
-        .await?;
-        Ok(())
+    pub fn acknowledge_answer_request(&self, auth: &CallAuth, link: &str) -> Request<()> {
+        let (http, token, link) = (
+            auth.http.clone(),
+            auth.skype_token.clone(),
+            link.to_string(),
+        );
+        Box::pin(async move {
+            cc_request(
+                &http,
+                &token,
+                reqwest::Method::POST,
+                &link,
+                &serde_json::Value::Null,
+                "Media acknowledgement",
+            )
+            .await?;
+            Ok(())
+        })
     }
 
     /// The other side refused our re-offer.
@@ -2234,6 +2493,7 @@ pub async fn answer(
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        ops: OpQueue::default(),
     }
     .with_conversation())
 }
@@ -2318,6 +2578,7 @@ async fn answer_webrtc(
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        ops: OpQueue::default(),
     }
     .with_conversation())
 }
@@ -2427,6 +2688,7 @@ async fn answer_meeting_offer(
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        ops: OpQueue::default(),
     }
     .with_conversation())
 }
@@ -2833,6 +3095,49 @@ pub fn end_reason(json: &str) -> Option<EndReason> {
     }
 }
 
+/// The call's requests awaited in place, on a call held throughout (tests).
+/// The desktop takes the `*_request` and `*_op` handles out of its call
+/// lock instead (TASK-0490).
+impl ActiveCall {
+    pub async fn recorder_command(
+        &self,
+        auth: &CallAuth,
+        command: super::recorder::Command,
+        meeting: &super::recorder::Meeting,
+    ) -> Result<()> {
+        self.recorder_command_request(auth, command, meeting).await
+    }
+
+    pub async fn add_recorder(
+        &self,
+        auth: &CallAuth,
+        meeting: &super::recorder::Meeting,
+    ) -> Result<()> {
+        self.add_recorder_request(auth, meeting).await
+    }
+
+    pub async fn publish_captions_pref(&self, auth: &CallAuth, on: bool) -> Result<()> {
+        self.publish_captions_pref_request(auth, on).await
+    }
+
+    pub async fn park(&self, auth: &CallAuth) -> Result<()> {
+        self.park_request(auth).await
+    }
+
+    pub async fn transfer(
+        &self,
+        auth: &CallAuth,
+        target: &str,
+        replaces: Option<&str>,
+    ) -> Result<()> {
+        self.transfer_request(auth, target, replaces).await
+    }
+
+    pub async fn acknowledge_answer(&self, auth: &CallAuth, link: &str) -> Result<()> {
+        self.acknowledge_answer_request(auth, link).await
+    }
+}
+
 /// The HTTP client and Skype token call signalling needs, loaded (and
 /// renewed when expired) from the stored sign-in.
 pub struct CallAuth {
@@ -2881,21 +3186,25 @@ impl CallAuth {
     /// rings, as Teams does, so the toast can tell a video call; answering
     /// then reuses it. Returns whether the caller is sending video.
     pub async fn probe_video(&self, call: &mut IncomingCall) -> bool {
-        if call.notification.is_none()
-            && call.attached.is_none()
-            && let Some(v) = call.forked.clone()
-        {
-            let attached = async {
-                let me = local_participant(Some(&v))?;
-                attach(&self.http, &self.skype_token, &v, &me).await
-            }
-            .await;
-            match attached {
-                Ok(n) => call.attached = Some(n),
-                Err(e) => tracing::info!("Early attach failed: {:#}", e),
-            }
+        if let Some(request) = self.probe_video_request(call) {
+            call.probed(request.await);
         }
         call.has_video()
+    }
+
+    /// [`Self::probe_video`]'s request, prepared from the ringing call and
+    /// sent without it (TASK-0490): None when there's nothing to fetch.
+    /// Its reply goes to [`IncomingCall::probed`].
+    pub fn probe_video_request(&self, call: &IncomingCall) -> Option<Request<CallNotification>> {
+        if call.notification.is_some() || call.attached.is_some() {
+            return None;
+        }
+        let v = call.forked.clone()?;
+        let (http, token) = (self.http.clone(), self.skype_token.clone());
+        Some(Box::pin(async move {
+            let me = local_participant(Some(&v))?;
+            attach(&http, &token, &v, &me).await
+        }))
     }
 
     pub async fn hang_up(&self, call: ActiveCall) -> Result<()> {
@@ -2905,29 +3214,17 @@ impl CallAuth {
 
 #[cfg(test)]
 mod tests {
-    #[tokio::test]
-    async fn a_failed_resume_keeps_the_call_resumable() {
+    #[test]
+    fn a_failed_resume_keeps_the_call_resumable() {
         let mut link = Some("https://cc.example/resume".to_string());
         // The controller refuses (or the network drops): still on hold,
         // with the link to try again.
-        let r = super::resume_with(&mut link, |l| async move {
-            assert_eq!(l, "https://cc.example/resume");
-            anyhow::bail!("503")
-        })
-        .await;
+        let r = super::settle_resume(&mut link, Err(anyhow::anyhow!("503")));
         assert!(r.is_err());
         assert_eq!(link.as_deref(), Some("https://cc.example/resume"));
         // The retry works, and only then is the link spent.
-        super::resume_with(&mut link, |_| async { Ok(()) })
-            .await
-            .unwrap();
+        super::settle_resume(&mut link, Ok(())).unwrap();
         assert_eq!(link, None);
-        // Not on hold: nothing to resume.
-        assert!(
-            super::resume_with(&mut link, |_| async { Ok(()) })
-                .await
-                .is_err()
-        );
     }
 
     #[test]
