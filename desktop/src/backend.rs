@@ -5041,7 +5041,7 @@ impl<T: 'static> MediaOp<T> {
 /// or re-answer in the call's queue, the slot locked only to prepare and
 /// apply it.
 async fn media_op<T: 'static>(
-    prepare: impl FnOnce(&mut CallSlot) -> Option<MediaOp<T>>,
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
     use teams_cli::calling::call_request::Apply;
     enum Sent<T> {
@@ -5050,11 +5050,9 @@ async fn media_op<T: 'static>(
     }
     let queue = MediaCall::of(&mut *call_slot().lock().await).map(|c| c.queue().clone())?;
     let _turn = queue.turn().await;
-    let mut op = {
-        let mut slot = call_slot().lock().await;
-        MediaCall::of(&mut slot).filter(|c| c.queue().same(&queue))?;
-        prepare(&mut slot)?
-    };
+    // `prepare` finds the call by its queue (media_by_queue): it may have
+    // moved while this waited for its turn.
+    let mut op = prepare(&mut *call_slot().lock().await, &queue)?;
     loop {
         let sent = match op {
             MediaOp::Answered(op) => Sent::Answered(op.send().await),
@@ -5520,8 +5518,8 @@ async fn offer_capture(
     }
     // The call whose capture waits for its answer.
     let mut waiting = None;
-    let offered = media_op(|slot| {
-        let mut call = MediaCall::of(slot)?;
+    let offered = media_op(|slot, queue| {
+        let mut call = MediaCall::of(slot).filter(|c| c.queue().same(queue))?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
@@ -5553,8 +5551,7 @@ async fn sync_unmixed_audio() {
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
-        |slot| {
-            let call = slot.outgoing.as_mut()?;
+        |call: &mut OutgoingCall| {
             let change = call.unmixed_change()?;
             if call.reoffer_pending() {
                 tracing::info!("spatial audio: a re-offer is pending; renegotiating later");
@@ -5584,9 +5581,11 @@ async fn stop_screen() -> anyhow::Result<()> {
     if let Some(describe) = describe {
         return describe_media(describe).await;
     }
-    media_op(|slot| Some(MediaCall::of(slot)?.offer_media_op(&auth, Reoffer::Share(false))))
-        .await
-        .context("The call has ended")?
+    media_op(|slot, queue| {
+        Some(media_by_queue(slot, queue)?.offer_media_op(&auth, Reoffer::Share(false)))
+    })
+    .await
+    .context("The call has ended")?
 }
 
 /// Teams' reply to a re-offer of ours (camera or screen). Returns false
@@ -6741,22 +6740,22 @@ impl Drop for CallSlotGuard<'_> {
 /// operations keep their order: a resume after its hold, a re-answer after
 /// our re-offer), the slot locked only to prepare it and to apply each
 /// reply, never while it's sent. `find` picks the call out of the slot;
-/// `locate` finds it again by its queue for each reply, wherever it went
-/// meanwhile (held for a waiting call, a breakout room's main meeting).
-/// None when there is no such call (or it ended before the operation was
-/// prepared); a call that ends while its request is out drops the reply.
+/// `locate` finds it again by its queue to prepare the operation and for
+/// each reply, wherever it went meanwhile (held for a waiting call and
+/// back, a breakout room's main meeting). None when there is no such call
+/// (or it ended before the operation was prepared, or `prepare` declined);
+/// a call that ends while its request is out drops the reply.
 async fn queued_op<C: 'static, T: 'static>(
     find: fn(&mut CallSlot) -> Option<&mut C>,
     queue_of: fn(&C) -> &OpQueue,
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
-    prepare: impl FnOnce(&mut CallSlot) -> Option<Op<C, T>>,
+    prepare: impl FnOnce(&mut C) -> Option<Op<C, T>>,
 ) -> Option<anyhow::Result<T>> {
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
     let _turn = queue.turn().await;
     let mut op = {
         let mut slot = call_slot().lock().await;
-        find(&mut slot).filter(|c| queue_of(c).same(&queue))?;
-        prepare(&mut slot)?
+        prepare(locate(&mut slot, &queue)?)?
     };
     loop {
         let apply = op.send().await;
@@ -6850,7 +6849,7 @@ async fn outgoing_op<T: 'static>(
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
-        |s| s.outgoing.as_mut().map(prepare),
+        |call| Some(prepare(call)),
     )
     .await
 }
@@ -6863,7 +6862,7 @@ async fn active_op<T: 'static>(
         |s| s.active.as_mut(),
         ActiveCall::queue,
         active_by_queue,
-        |s| s.active.as_mut().map(prepare),
+        |call| Some(prepare(call)),
     )
     .await
 }
@@ -7482,8 +7481,8 @@ enum Placement {
 /// queue without holding the slot.
 async fn set_first_held(held: bool) -> anyhow::Result<()> {
     let auth = answered_call_auth().await;
-    media_op(|slot| {
-        Some(match MediaCall::of(slot)? {
+    media_op(|slot, queue| {
+        Some(match media_by_queue(slot, queue)? {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.hold_op(auth, held),
                 Err(e) => Op::fail(e),
@@ -13264,8 +13263,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // out), the slot locked only to prepare and apply it: a new
         // offer's media connects without it.
         let auth = answered_call_auth().await;
-        let result = media_op(|slot| {
-            Some(match MediaCall::of(slot)? {
+        let result = media_op(|slot, queue| {
+            Some(match media_by_queue(slot, queue)? {
                 MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                     Ok(auth) => call.answer_renegotiation_op(auth, &event),
                     Err(e) => Op::fail(e),
@@ -20446,8 +20445,7 @@ impl qobject::Backend {
                 |s| s.outgoing.as_mut(),
                 OutgoingCall::queue,
                 outgoing_by_queue,
-                |slot| {
-                    let call = slot.outgoing.as_mut()?;
+                |call: &mut OutgoingCall| {
                     let e = call.event();
                     // Teams: no-op once live, ended or already changing.
                     if !e.staging || (live && e.phase != "staging") || (!live && e.phase != "live")
@@ -21282,14 +21280,28 @@ impl qobject::Backend {
     pub fn load_transcript(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let Some(result) = outgoing_request(|call| call.transcript_history_request()).await
+            // The meeting asked: its history isn't shown in another one
+            // joined while the request was out.
+            let mut asked = String::new();
+            let Some(result) = outgoing_request(|call| {
+                asked = call.call_id().to_string();
+                call.transcript_history_request()
+            })
+            .await
             else {
                 return;
             };
             match result {
                 Ok(rows) => {
                     tracing::info!(rows = rows.len(), "transcript history");
-                    let _ = qt.queue(move |this| this.show_transcript(rows, false));
+                    let _ = qt.queue(move |this| {
+                        let current = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str());
+                        if current != Some(asked.as_str()) {
+                            tracing::info!("transcript history: the meeting changed; not shown");
+                            return;
+                        }
+                        this.show_transcript(rows, false)
+                    });
                 }
                 Err(e) => tracing::warn!("transcript history: {}", short_error(&e)),
             }
@@ -22099,8 +22111,8 @@ impl qobject::Backend {
                     }
                 },
                 // In the call's queue, sent without the slot.
-                Next::Reoffer => media_op(|slot| {
-                    Some(MediaCall::of(slot)?.offer_media_op(&auth, Reoffer::Camera(on)))
+                Next::Reoffer => media_op(|slot, queue| {
+                    Some(media_by_queue(slot, queue)?.offer_media_op(&auth, Reoffer::Camera(on)))
                 })
                 .await
                 .unwrap_or_else(|| Err(anyhow::anyhow!("The call has ended")))
@@ -23082,12 +23094,12 @@ impl qobject::Backend {
                 let auth = answered_call_auth().await;
                 // In the call's queue, sent without the call slot.
                 let mut ended = false;
-                let invited = media_op(|slot| {
+                let invited = media_op(|slot, queue| {
                     if CALL_GENERATION.load(Ordering::SeqCst) != generation {
                         ended = true;
                         return None;
                     }
-                    Some(match MediaCall::of(slot)? {
+                    Some(match media_by_queue(slot, queue)? {
                         MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                             Ok(auth) => call.invite_people_op(auth, &thread, people),
                             Err(e) => Op::fail(e),
