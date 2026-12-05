@@ -146,19 +146,15 @@ readable only by you; the exceptions are listed after the table.
 | Your Downloads folder | Files you download (Settings can change the folder). |
 | `~/Desktop/OST Support Logs <time>/` | Only after Help ▸ Collect Support Files: a copy of the log. |
 | `~/.local/share/applications/io.github.RandyNorthrup.ost.desktop` | Only when OST wasn't installed from a package (and not in the Flatpak): its launcher entry, so the launcher can show the unread count. |
-| `/tmp/ost-branding-*.jpg`, `/tmp/ost-graphics/` | Event branding pictures: the crops you make, and the stock pictures OST downloads for event forms. They aren't deleted until the system clears `/tmp`. |
+| `~/.cache/ost/capture/` | Event branding pictures: the crops you make for event forms. |
 
-These files are currently created with your default file mode (usually
-readable by other users of the computer) instead of yours only:
-`outbox.json`, `chat-requests.json`, `downloads.json`, `topn-people.json`,
-`calling-endpoint-id`, `ddv.json`, the `/tmp` pictures, and the
-non-private files inside `~/.cache/ost`. `~/.cache/ost`, `~/.config/ost`
-and `~/.config/teams-cli` are made readable only by you, which covers what
-is inside them. `~/.local/state/ost` is made readable only by you once OST
-first saves a draft; until then `outbox.json` there can be read by other
-users. A fix is planned (see the
-[threat model](docs/security/threat-model.md#tb6-the-local-file-system)). On a
-computer you share with other users, a umask of 077 avoids it.
+OST writes its own state files readable only by you (`outbox.json`,
+`downloads.json`, `ddv.json`, `chat-requests.json`, `topn-people.json`,
+`calling-endpoint-id` and the others), and makes `~/.cache/ost`,
+`~/.config/ost` and `~/.local/state/ost` readable only by you when it
+starts. Qt WebEngine keeps the web profile in folders only you can read.
+(See the
+[threat model](docs/security/threat-model.md#tb6-the-local-file-system).)
 
 The protocol research variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`,
 `OST_DUMP_MIC`, `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`) only work in
@@ -185,9 +181,8 @@ The log file (mode 0600) gets both, and so does what OST writes to stderr
 the desktop, where the session's journal keeps it; run from a terminal,
 stderr loses the credentials but keeps the names. The log is rewritten each
 time OST starts. With **Extended diagnostics data** on, it keeps adding to
-it across starts; when OST starts and the log is over 64 MB, it's moved to
-`ost-desktop.previous.log` and a new one begins. The size isn't checked
-while OST runs, so a long session can make it larger.
+it across starts. Whenever the log passes 64 MB, at a start or while OST
+runs, it's moved to `ost-desktop.previous.log` and a new one begins.
 Help ▸ **Collect Support Files** copies it to a folder on your Desktop;
 feedback that shares log lines also masks every quoted value, ids and
 addresses' queries (see below). Look through the log before you send it to
@@ -224,9 +219,9 @@ its manifest (`desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml`):
   as in Teams. Nothing else in your home folder is visible to it. (The file
   chooser portal grants one file per dialog, so it can't do this without
   asking at every download.)
-- **Session bus names**: notifications, the tray icon and launcher badge,
-  and KDE's KWin (keeping OST's own windows out of screen shares). Not the
-  keyring: the sign-in is sealed with a secret from the Secret portal
+- **Session bus names**: notifications, the tray icon and launcher badge.
+  Not KDE's KWin (so on Plasma the Flatpak can't keep OST's own windows
+  out of screen shares), and not the keyring: the sign-in is sealed with a secret from the Secret portal
   (see [Where the sign-in lives](#where-the-sign-in-lives)).
 - **System bus names**: logind (OST reads the lock state: away when the
   screen locks), NetworkManager (OST reads the Wi-Fi network's name for

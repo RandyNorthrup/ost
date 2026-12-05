@@ -88,12 +88,11 @@ logs don't hold tokens, but check anyway).
   the Microsoft services that token is for (an exact allowlist matched on
   whole host labels); the main API client doesn't follow redirects off
   those services. Card and preview pictures from other sites load without
-  any credentials. A few call-related requests (the meeting recorder's
-  command address, some call-controller links, Trouter's session request)
-  and a QML rich-text hole that loads pictures named in message text don't
-  follow these rules yet; the
+  any credentials. The meeting recorder's command address, the
+  call-controller links and Trouter's session request are checked the
+  same way, and message text is shown as plain text. The
   [threat model](docs/security/threat-model.md#tb1-microsoft-services-over-tls)
-  lists them and the fixes in progress.
+  lists what is still open.
 - **Token storage.** Tokens live in the system keyring (Secret Service).
   Without one OST keeps them in memory only; a file (0600, written
   atomically) is used only if you opt in (Settings ▸ Accounts and orgs ▸
@@ -115,9 +114,10 @@ logs don't hold tokens, but check anyway).
   timers that drive the scripted steps, the QtTest checks) is compiled
   only with the `test-harness` cargo feature, which release packages don't
   enable. The views keep small `…ForTest` helpers and checks of those flags,
-  which nothing in a release build calls or sets. Qt's own
-  `QTWEBENGINE_REMOTE_DEBUGGING` and `QTWEBENGINE_CHROMIUM_FLAGS` variables
-  still work in release builds; the
+  which nothing in a release build calls or sets. Release builds also
+  ignore Qt's `QTWEBENGINE_REMOTE_DEBUGGING` and keep only a few GPU
+  workarounds from `QTWEBENGINE_CHROMIUM_FLAGS` (`desktop/src/main.rs`
+  `webengine_env`); the
   [hardening guide](docs/security/hardening.md#environment-variables) lists
   the variables a managed session shouldn't set.
 
@@ -203,10 +203,11 @@ Releases before 0.3.0 have checksums only.
 
 The AUR packages are updated from the same release files: `ost-bin` checks
 the AppImage against the SHA-256 recorded when the release was published,
-and `ost` builds the tagged source. The update script computes that
-checksum from its own download; it doesn't yet compare it with the attested
-`SHA256SUMS` (see the threat model, TB8), so verify the AppImage yourself
-if that matters to you.
+and `ost` builds the tagged source. The release workflow checks the
+release's `SHA256SUMS` against its build-provenance attestation, and the
+update script refuses an `ost-bin` checksum that differs from it. The `ost`
+package's source archive (GitHub's archive of the tag) isn't in
+`SHA256SUMS`, so its checksum is the one the update script downloaded.
 
 ## Build provenance (SLSA)
 
@@ -250,7 +251,8 @@ Each release (from 0.4.3 on) has three [CycloneDX](https://cyclonedx.org/)
   ([cargo-cyclonedx](https://github.com/CycloneDX/cyclonedx-rust-cargo)).
 - `teams-cli-<version>.cdx.json`: the same for the terminal client.
 - `ost-<version>-bundled-libraries.cdx.json`: the Ubuntu 26.04 packages
-  (Qt, OpenSSL, ...) the AppImage, the tarball and AUR `ost-bin` bundle, at
+  (Qt and what it needs; not OpenSSL, which comes from the system) the
+  AppImage, the tarball and AUR `ost-bin` bundle, at
   their exact versions with their source packages (`pkg:deb` Package URLs),
   and the AppImage runtime's components. The .deb, .rpm and Flatpak
   packages use the distribution's or Flathub's own libraries instead, which
@@ -294,7 +296,10 @@ run against today's advisories.
   Flatpak runtimes come from Flathub, checked against Flathub's signing key,
   whose hash the workflow pins.
 - Every crate comes from crates.io at the version and checksum in
-  `Cargo.lock` (`--locked`); `cargo deny` refuses any other source.
+  `Cargo.lock` (`--locked`), except two kept in the tree under `vendor/`
+  (zbus 6 ports of ksni and zbus-secret-service-keyring-store, each a
+  copy at a fixed upstream commit; see `Cargo.toml`); `cargo deny`
+  refuses any other source.
 - [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/RandyNorthrup/ost)
   checks these practices every week and on every push to `main`
   (`.github/workflows/scorecard.yml`); its findings are in the repository's
@@ -368,8 +373,9 @@ headset call setup.
   addresses, phone numbers or message text either: JSON fields are
   redacted by name (any `…token`, `…secret`, `…password`, `Authorization`,
   `sig`…), and patterns catch the rest (headers, JWTs, refresh tokens,
-  signed addresses, meeting passcodes, sharing links). One exception is
-  being removed: Trouter's session id is logged at the `info` level.
+  signed addresses, meeting passcodes, sharing links). Trouter's session
+  id isn't written to the log file (debug output in a terminal showed it
+  until TASK-0565).
 - **The Flatpak** has no access to the Secret Service, your home folder
   (except Downloads) or devices other than the GPU and sound (cameras come
   through the camera portal); the sign-in is sealed
