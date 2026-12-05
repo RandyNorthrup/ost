@@ -1,0 +1,4 @@
+{"client":"ost","host":"github-actions","metric":"download_mb","run":0,"mb":45.7,"load":"","ts":"2026-12-05T18:20:00Z","detail":"ost-desktop_0.4.2~repro-1~ubuntu26.04_amd64.deb, 47907074 bytes, main 6685bdc4 (reproducible-build run 47551407301, build-first)","variant":".deb"}
+{"client":"ost","host":"github-actions","metric":"install_mb","run":0,"mb":179.3,"load":"","ts":"2026-12-05T18:20:00Z","detail":".deb Installed-Size 183553 KiB, without its Qt 6, QtWebEngine and FFmpeg dependencies","variant":".deb"}
+{"client":"ost","host":"github-actions","metric":"download_mb","run":2,"mb":245.0,"load":"","ts":"2026-12-05T18:20:00Z","detail":"OST-0.4.2-repro-x86_64.AppImage, 256883192 bytes, main 6685bdc4 (run 47551407301)","variant":"AppImage"}
+{"client":"ost","host":"github-actions","metric":"install_mb","run":2,"mb":245.0,"load":"","ts":"2026-12-05T18:20:00Z","detail":"the AppImage runs in place from its one file","variant":"AppImage"}

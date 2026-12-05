@@ -1,0 +1,30 @@
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":0,"ms":1094.0,"mode":"warm","load":0.08,"ts":"2026-12-05T18:47:33+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":0,"ms":1293.0,"mode":"warm","load":0.08,"ts":"2026-12-05T18:47:33+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_chatlist","run":0,"ms":1429.0,"mode":"warm","load":0.08,"ts":"2026-12-05T18:47:33+00:00","detail":{"chats":"402"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_interactive","run":0,"ms":1496.0,"mode":"warm","load":0.08,"ts":"2026-12-05T18:47:33+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_0","run":0,"ms":94.0,"mode":"warm","load":0.08,"ts":"2026-12-05T18:47:33+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_1","run":0,"ms":82.0,"mode":"warm","load":0.08,"ts":"2026-12-05T18:47:33+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":1,"ms":1093.0,"mode":"warm","load":0.06,"ts":"2026-12-05T18:47:49+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":1,"ms":1300.0,"mode":"warm","load":0.06,"ts":"2026-12-05T18:47:49+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_chatlist","run":1,"ms":1420.0,"mode":"warm","load":0.06,"ts":"2026-12-05T18:47:49+00:00","detail":{"chats":"402"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_interactive","run":1,"ms":1487.0,"mode":"warm","load":0.06,"ts":"2026-12-05T18:47:49+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_0","run":1,"ms":52.0,"mode":"warm","load":0.06,"ts":"2026-12-05T18:47:49+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_1","run":1,"ms":93.0,"mode":"warm","load":0.06,"ts":"2026-12-05T18:47:49+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":2,"ms":1096.0,"mode":"warm","load":0.05,"ts":"2026-12-05T18:48:07+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":2,"ms":1295.0,"mode":"warm","load":0.05,"ts":"2026-12-05T18:48:07+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_chatlist","run":2,"ms":1407.0,"mode":"warm","load":0.05,"ts":"2026-12-05T18:48:07+00:00","detail":{"chats":"402"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_interactive","run":2,"ms":1457.0,"mode":"warm","load":0.05,"ts":"2026-12-05T18:48:07+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_0","run":2,"ms":52.0,"mode":"warm","load":0.05,"ts":"2026-12-05T18:48:07+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_1","run":2,"ms":80.0,"mode":"warm","load":0.05,"ts":"2026-12-05T18:48:07+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":3,"ms":1112.0,"mode":"warm","load":0.16,"ts":"2026-12-05T18:48:23+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":3,"ms":1312.0,"mode":"warm","load":0.16,"ts":"2026-12-05T18:48:23+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_chatlist","run":3,"ms":1442.0,"mode":"warm","load":0.16,"ts":"2026-12-05T18:48:23+00:00","detail":{"chats":"402"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_interactive","run":3,"ms":1508.0,"mode":"warm","load":0.16,"ts":"2026-12-05T18:48:23+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_0","run":3,"ms":64.0,"mode":"warm","load":0.16,"ts":"2026-12-05T18:48:23+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_1","run":3,"ms":98.0,"mode":"warm","load":0.16,"ts":"2026-12-05T18:48:23+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":4,"ms":1119.0,"mode":"warm","load":0.11,"ts":"2026-12-05T18:48:45+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":4,"ms":1319.0,"mode":"warm","load":0.11,"ts":"2026-12-05T18:48:45+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_chatlist","run":4,"ms":1447.0,"mode":"warm","load":0.11,"ts":"2026-12-05T18:48:45+00:00","detail":{"chats":"402"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"startup_warm_interactive","run":4,"ms":1514.0,"mode":"warm","load":0.11,"ts":"2026-12-05T18:48:45+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_0","run":4,"ms":58.0,"mode":"warm","load":0.11,"ts":"2026-12-05T18:48:45+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"randy-lt","metric":"open_chat_1","run":4,"ms":92.0,"mode":"warm","load":0.11,"ts":"2026-12-05T18:48:45+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}

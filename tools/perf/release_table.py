@@ -63,10 +63,13 @@ def main():
                     continue
                 r = json.loads(line)
                 m = RENAME.get(r["metric"], r["metric"])
-                if r.get("client") == "ost" and r.get("mode") == "warm" and not m.startswith(("startup_warm", "qml_ready", "first_frame")):
+                warm_only = ("startup_warm", "qml_ready", "first_frame")
+                if r.get("client") == "ost" and r.get("mode") == "warm" and not m.startswith(warm_only):
                     continue
                 if m in ("qml_ready", "first_frame") and r.get("mode"):
                     m = f"{m} ({r['mode']})"
+                if r.get("variant"):  # e.g. install_mb (.deb), install_mb (AppImage)
+                    m = f"{m} ({r['variant']})"
                 v = r.get("ms", r.get("mb", r.get("pct")))
                 if not isinstance(v, (int, float)):
                     continue
@@ -75,21 +78,30 @@ def main():
                 if r.get("mem"):
                     for k, x in r["mem"].items():
                         mem[(r["client"], m)][k].append(x)
-                note = r.get("note", "")
-                for k, pat in (("private_ws", None), ("committed", r"private bytes ([0-9.]+) MB"), ("ws", r"working set ([0-9.]+) MB")):
-                    if pat:
+                # Teams' RAM rows: the value is the private working set; the
+                # note has the private bytes and the whole working set.
+                if r.get("client") == "teams-desktop" and m.endswith("_mb"):
+                    note = r.get("note", "")
+                    mem[(r["client"], m)]["private_ws"].append(float(v))
+                    for k, pat in (("committed", r"private bytes ([0-9.]+) MB"), ("ws", r"working set ([0-9.]+) MB")):
                         mm = re.search(pat, note)
                         if mm:
                             mem[(r["client"], m)][k].append(float(mm.group(1)))
-                    elif r.get("client") == "teams-desktop" and m.endswith("_mb"):
-                        mem[(r["client"], m)][k].append(float(v))
-    metrics = [m for m in ORDER if any(k[1] == m for k in data)]
-    metrics += sorted({m for (_, m) in data} - set(metrics))
+    # The scoreboard's order; an OST variant (`install_mb (.deb)`) takes its
+    # metric's place, against Teams' one row of that metric.
+    names = {m for (_, m) in data}
+    metrics = []
+    for m in ORDER:
+        variants = sorted(x for x in names if x.startswith(m + " ("))
+        metrics += variants if variants else ([m] if m in names else [])
+    metrics += sorted(names - set(metrics) - set(ORDER))
     print("| Metric | OST | Teams desktop | Winner | OST against Teams |")
     print("|---|---|---|---|---|")
     for m in metrics:
         u = unit_of(m.split(" ")[0])
-        o, t = data.get(("ost", m), []), data.get(("teams-desktop", m), [])
+        # (A variant of OST's, e.g. its .deb or AppImage, against Teams' one row.)
+        tm = m if ("teams-desktop", m) in data else m.split(" (")[0]
+        o, t = data.get(("ost", m), []), data.get(("teams-desktop", tm), [])
         win, gap = "–", "–"
         if o and t:
             mo, mt = statistics.median(o), statistics.median(t)
@@ -97,9 +109,12 @@ def main():
             d = mo - mt
             pct = f" ({'+' if d > 0 else '−'}{abs(100 * d / mt):.0f}%)" if mt else ""
             gap = f"{'+' if d > 0 else '−'}{fmt(abs(d), u)}{pct}"
-        print(f"| `{m}` | {cell(o, u, loads[('ost', m)])} | {cell(t, u, loads[('teams-desktop', m)])} | {win} | {gap} |")
+        oc, tc = cell(o, u, loads[("ost", m)]), cell(t, u, loads[("teams-desktop", tm)])
+        print(f"| `{m}` | {oc} | {tc} | {win} | {gap} |")
     print()
-    print("| RAM metric, MB (2^20 bytes), median (min–max) | OST working set (RSS) | OST private resident (USS) | OST committed (anonymous + swap) | OST PSS | Teams working set | Teams private working set | Teams committed (private bytes) |")
+    print("| RAM metric, MB (2^20 bytes), median (min–max) | OST working set (RSS) | OST private resident (USS)"
+          " | OST committed (anonymous + swap) | OST PSS | Teams working set | Teams private working set"
+          " | Teams committed (private bytes) |")
     print("|---|---|---|---|---|---|---|---|")
     for m in metrics:
         if not m.endswith("_mb") or m.startswith(("install", "download")):
@@ -109,7 +124,9 @@ def main():
         def c(d, k):
             xs = d.get(k, [])
             return f"{statistics.median(xs):.0f} ({min(xs):.0f}–{max(xs):.0f}) n={len(xs)}" if xs else "–"
-        print(f"| `{m}` | {c(o, 'rss')} | {c(o, 'private')} | {c(o, 'committed')} | {c(o, 'pss')} | {c(t, 'ws')} | {c(t, 'private_ws')} | {c(t, 'committed')} |")
+        cols = [c(o, "rss"), c(o, "private"), c(o, "committed"), c(o, "pss"),
+                c(t, "ws"), c(t, "private_ws"), c(t, "committed")]
+        print(f"| `{m}` | " + " | ".join(cols) + " |")
 
 
 if __name__ == "__main__":

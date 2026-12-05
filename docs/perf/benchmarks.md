@@ -60,6 +60,200 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 
 Lower is better for every metric.
 
+## Release scoreboard (0.5.0): 2026-12-05
+
+Every metric of the scoreboard below, measured again on one day for the 0.5.0 release gate, OST against Teams desktop on Windows 11. TASK-0560.
+
+**Builds and clients:**
+- **OST:** main `6685bdc4`, a release + `test-harness` build (`cargo build --release -p ost-desktop --features test-harness`, Ubuntu 26.04 on testpc2's WSL, sha256 `8b6f9e03…`), with `teams-cli` from the same commit for the receive pings.
+  - It ran on linuxlt as ost-test1 in profile `spatest`.
+  - Microphone: a silent virtual one (`OST_MIC_DEVICE`, a null sink's monitor); during the call runs `pactl` showed OST's stream on it. Camera: `OST_CAMERA_DEVICE=/dev/video99`, which doesn't exist. Teams on testpc1 has no microphone and no camera, so neither client captured anything.
+  - Main moved during the day (#259, app-bar overflow). Every OST row is `6685bdc4`, except where a row names its fix build.
+- **Teams desktop:** 26334.1702.5446.5646, WebView2 158.0.4370.61, Windows 11 Pro 26200.9711, on testpc1, signed in as ost-test1. Its DevTools port was set only for this run.
+- **Teams web:** not measured in this run. Its column stays in the earlier tables.
+
+**How it ran:**
+- Method and runners as above (`tools/perf/README.md`).
+  - OST: 5 cold launches per row with the page cache dropped, and 5 warm launches.
+  - Teams: cold means every Teams process was stopped 65 s before the launch.
+- `~/.local/share/ost-remaining/bench.lock` asked other agents to keep builds, OST runs and Teams sessions off both machines at 18:18–18:43 and 18:47–22:02 UTC. Builds during the run went to testpc2.
+- **Load:** every OST run started with linuxlt's 1-minute load under 1.5 (the highest was 0.39), and every Teams run with testpc1's CPU under 15% over 10 s (the highest was 7.0%). Each cell gives its range. Teams' idle lines say "forced" because that runner reads the load after the 10 idle minutes without checking it: it was 2.7%.
+- The two clients' batches ran one after the other, except Teams' RAM after 20 chats (18:48–19:01), which overlapped OST's warm-start batch (18:47–18:49). Both only read.
+- Raw runs: `docs/perf/results/2026-12-05-release/`, one JSON line per run with its time and load. The table comes from `tools/perf/release_table.py` (below).
+
+**The machines differ** (as in the baseline): linuxlt is a Core i7-10510U laptop (4 cores, 8 threads, 15 W, 31 GB, KDE Plasma Wayland 1920x1080). testpc1 is a Core i5-10500T desktop (6 cores, 12 threads, 35 W, 16 GB, 1024x768). Teams' PC has more cores and a higher power limit; linuxlt's single-core boost is higher (4.9 GHz against 3.8 GHz).
+
+### Result
+
+**Every speed metric is won by OST**, `open_thread` only after its fix (#260, merged at 21:45 UTC; see below). It was the only speed row OST lost. Idle CPU and call CPU are won too, and so are both packages' download and install sizes.
+
+**Memory, Randy's rule:** reported in every unit, and it doesn't block the release.
+- Idle: OST loses on working set. Its resident memory is 652 MB, against Teams' working set of 398 MB, and its private resident memory is 549 MB, against Teams' private working set of 264 MB.
+- Idle: OST wins on committed memory, 382 MB against 1694 MB.
+- After 20 chats: OST wins in every unit.
+
+**Table:** the scoreboard's rows as measured, `open_thread` with its loss and, under it, main with the fix (details in the section after the notes).
+
+| Metric | OST | Teams desktop | Winner | OST against Teams |
+|---|---|---|---|---|
+| `startup_cold_chatlist` | 2.22 s (p90 2.25 s; 2.20 s–2.25 s) n=5; load 0.00–0.30 | 6.16 s (p90 6.60 s; 5.88 s–6.60 s) n=5; CPU 2.3–7.0% | OST | −3.94 s (−64%) |
+| `startup_cold_interactive` | 2.30 s (p90 2.31 s; 2.29 s–2.31 s) n=5; load 0.00–0.30 | 6.63 s (p90 6.91 s; 6.57 s–6.91 s) n=5; CPU 2.3–7.0% | OST | −4.33 s (−65%) |
+| `startup_warm_chatlist` | 1.43 s (p90 1.45 s; 1.41 s–1.45 s) n=5; load 0.05–0.16 | 5.84 s (p90 6.37 s; 5.82 s–6.37 s) n=5; CPU 4.7–5.8% | OST | −4.41 s (−76%) |
+| `startup_warm_interactive` | 1.50 s (p90 1.51 s; 1.46 s–1.51 s) n=5; load 0.05–0.16 | 6.56 s (p90 6.58 s; 6.52 s–6.58 s) n=5; CPU 4.7–5.8% | OST | −5.06 s (−77%) |
+| `chatlist_scroll_p50` | 17 ms (p90 17 ms; 17 ms–17 ms) n=5; load 0.00–0.30 | 32 ms (p90 32 ms; 31 ms–32 ms) n=5; CPU 1.8–4.3% | OST | −15 ms (−47%) |
+| `chatlist_scroll_p90` | 18 ms (p90 18 ms; 18 ms–18 ms) n=5; load 0.00–0.30 | 33 ms (p90 49 ms; 32 ms–49 ms) n=5; CPU 1.8–4.3% | OST | −15 ms (−45%) |
+| `chatlist_scroll_jank` | 0.8% (p90 0.8%; 0.0%–0.8%) n=5; load 0.00–0.30 | 73.9% (p90 81.0%; 58.3%–81.0%) n=5; CPU 1.8–4.3% | OST | −73.1% (−99%) |
+| `open_chat_1to1` | 73 ms (p90 91 ms; 70 ms–91 ms) n=5; load 0.00–0.30 | 582 ms (p90 612 ms; 530 ms–612 ms) n=5; CPU 2.7–4.4% | OST | −509 ms (−87%) |
+| `open_chat_group` | 111 ms (p90 114 ms; 101 ms–114 ms) n=5; load 0.00–0.30 | 589 ms (p90 881 ms; 521 ms–881 ms) n=5; CPU 4.3–4.9% | OST | −478 ms (−81%) |
+| `send_delivered` | 250 ms (p90 305 ms; 179 ms–326 ms) n=25; load 0.13–0.38 | 794 ms (p90 921 ms; 782 ms–921 ms) n=5; CPU 3.9–4.5% | OST | −544 ms (−69%) |
+| `receive_latency` | 1.52 s (p90 2.73 s; 255 ms–4.17 s) n=18; load 0.00–0.02 | 1.66 s (p90 2.42 s; 402 ms–4.55 s) n=18; CPU 2.5–3.0% | OST | −144 ms (−9%) |
+| `switch_teams` | 18 ms (p90 22 ms; 16 ms–26 ms) n=25; load 0.00–0.30 | 95 ms (p90 269 ms; 46 ms–269 ms) n=5; CPU 1.9–3.2% | OST | −77 ms (−81%) |
+| `open_channel` | 224 ms (p90 1.02 s; 172 ms–1.02 s) n=5; load 0.00–0.30 | 422 ms (p90 807 ms; 374 ms–807 ms) n=5; CPU 2.4–4.5% | OST | −198 ms (−47%) |
+| `open_thread` | 527 ms (p90 530 ms; 483 ms–530 ms) n=5; load 0.00–0.30 | 398 ms (p90 644 ms; 378 ms–644 ms) n=5; CPU 2.3–6.7% | Teams desktop | +129 ms (+32%) |
+| `open_thread` after #260 (main `42cf9547`, 21:57–22:01) | **221 ms** (p90 227 ms; 203 ms–227 ms) n=5; load 0.11–0.32 | 398 ms (as above) | OST | −177 ms (−44%) |
+| `search_people` | 48 ms (p90 463 ms; 48 ms–463 ms) n=5; load 0.00–0.30 | 477 ms (p90 582 ms; 447 ms–582 ms) n=5; CPU 2.3–5.3% | OST | −429 ms (−90%) |
+| `search_messages` | 468 ms (p90 796 ms; 450 ms–796 ms) n=5; load 0.00–0.30 | 732 ms (p90 1.06 s; 705 ms–1.06 s) n=5; CPU 2.8–4.3% | OST | −264 ms (−36%) |
+| `calendar_week` | 31 ms (p90 31 ms; 24 ms–31 ms) n=5; load 0.00–0.30 | 255 ms (p90 483 ms; 238 ms–483 ms) n=5; CPU 3.8–6.6% | OST | −224 ms (−88%) |
+| `join_meeting` | 483 ms (p90 645 ms; 464 ms–645 ms) n=5; load 0.00–0.39 | 1.24 s (p90 1.69 s; 1.15 s–1.69 s) n=5; CPU 2.2–2.8% | OST | −756 ms (−61%) |
+| `call_connect` | 2.21 s (p90 3.13 s; 1.54 s–3.13 s) n=5; load 0.00–0.30 | 2.68 s (p90 4.64 s; 2.34 s–4.64 s) n=5; CPU 2.8–5.0% | OST | −471 ms (−18%) |
+| `onedrive_root` | 148 ms (p90 159 ms; 131 ms–159 ms) n=5; load 0.00–0.30 | 445 ms (p90 1.04 s; 371 ms–1.04 s) n=5; CPU 2.7–3.4% | OST | −297 ms (−67%) |
+| `onedrive_folder300` | 114 ms (p90 117 ms; 99 ms–117 ms) n=5; load 0.00–0.30 | 464 ms (p90 840 ms; 454 ms–840 ms) n=5; CPU 2.3–3.8% | OST | −350 ms (−75%) |
+| `idle_ram_mb` | 565 MB (p90 567 MB; 563 MB–567 MB) n=5; load 0.00–0.21 | 264 MB (p90 289 MB; 248 MB–289 MB) n=5; CPU 2.7–2.7% | Teams desktop | +301 MB (+114%) |
+| `idle_cpu_pct` | 0.1% (p90 0.1%; 0.1%–0.1%) n=5; load 0.00–0.21 | 2.8% (p90 2.9%; 2.4%–2.9%) n=5; CPU 2.7–2.7% | OST | −2.7% (−97%) |
+| `ram_20chats_mb` | 818 MB (p90 837 MB; 799 MB–837 MB) n=5; load 0.13–0.38 | 1600 MB (p90 1718 MB; 1440 MB–1718 MB) n=5; CPU 3.0–3.0% | OST | −782 MB (−49%) |
+| `call_cpu_pct` | 4.7% (p90 5.1%; 4.3%–5.1%) n=5; load 0.00–0.30 | 26.2% (p90 36.6%; 21.4%–36.6%) n=5; CPU 2.0–3.3% | OST | −21.5% (−82%) |
+| `install_mb (.deb)` | 179 MB (p90 179 MB; 179 MB–179 MB) n=1 | 372 MB (p90 372 MB; 372 MB–372 MB) n=1 | OST | −193 MB (−52%) |
+| `install_mb (AppImage)` | 245 MB (p90 245 MB; 245 MB–245 MB) n=1 | 372 MB (p90 372 MB; 372 MB–372 MB) n=1 | OST | −128 MB (−34%) |
+| `download_mb (.deb)` | 46 MB (p90 46 MB; 46 MB–46 MB) n=1 | 274 MB (p90 274 MB; 274 MB–274 MB) n=1 | OST | −228 MB (−83%) |
+| `download_mb (AppImage)` | 245 MB (p90 245 MB; 245 MB–245 MB) n=1 | 274 MB (p90 274 MB; 274 MB–274 MB) n=1 | OST | −29 MB (−11%) |
+| `first_frame (cold)` | 2.10 s (p90 2.15 s; 2.09 s–2.15 s) n=5; load 0.00–0.30 | – | – | – |
+| `first_frame (warm)` | 1.30 s (p90 1.32 s; 1.29 s–1.32 s) n=5; load 0.05–0.16 | – | – | – |
+| `qml_ready (cold)` | 1.81 s (p90 1.84 s; 1.80 s–1.84 s) n=5; load 0.00–0.30 | – | – | – |
+| `qml_ready (warm)` | 1.10 s (p90 1.12 s; 1.09 s–1.12 s) n=5; load 0.05–0.16 | – | – | – |
+| `scrollback_all` | 59 ms (p90 61 ms; 47 ms–61 ms) n=5; load 0.00–0.30 | 1.93 s (p90 1.95 s; 1.91 s–1.95 s) n=5; CPU 3.5–4.3% | OST | −1.87 s (−97%) |
+
+How to read it:
+- Each cell is the median, then the p90 (nearest rank), the spread (fastest–slowest run) and the number of runs, then the load range of those runs: linuxlt's 1-minute load average for OST, testpc1's CPU % over the 10 s before the run for Teams.
+- Lower is better in every row. "OST against Teams" is OST's median minus Teams'.
+- OST's `send_delivered` and `switch_teams` time 5 per launch (n=25), Teams' one per run.
+
+**Notes on single rows:**
+- **`join_meeting`:** Teams' runner reaches the pre-join screen through search, and search shows a Join button only for a meeting that is on now. Friday's "OST perf meeting" (below) was past, so both clients joined a second "OST perf meeting" scheduled from 19:37 to 22:09 UTC: Teams at 19:43–19:46, OST at 19:47–19:51.
+  - An earlier OST batch joined Friday's meeting (median 550 ms, in `ost-cold.jsonl`). It's left out of the table, so that both clients joined the same meeting.
+- **`calendar_week`:** the run was on a Saturday, and both clients' work-week view shows Monday to Friday. Teams' stop condition needs "OST perf meeting" on screen, so that meeting was scheduled on Friday 4 December, 20:00–21:00 UTC. Both clients showed the same week.
+- **`call_connect`, `call_cpu_pct`:** the echo bot's test call, camera off on both, a silent microphone on both.
+  - OST's CPU is averaged over 15 s from 2–3 s after connect, Teams' over 20 s from 3 s after connect (the bot hangs up after about 25 s).
+  - 100% is one core, summed over each client's process tree.
+- **`scrollback_200`:** still no ost-test1 chat has 200 messages, so the row is `scrollback_all`, scrolling the 1:1 with OST Test 2 (55 messages) back to its first message. OST's first page holds all 55; Teams pages them in.
+- **`receive_latency`:** one sender (OST Test 2 on linuxlt, `ping.sh`) served both clients at once, as in the rerun above: 3 sessions of 6 pings. Compare the same pings, not session medians.
+- **Startup:** "interactive" for OST is the chat list, because no chat is open at its start (`open_at_start 0`). For Teams it includes the chat it reopens.
+- **Opening chats right after sign-in:** OST's `open_chat_*` rows open the chats about 10 s after launch, after the chat-list scroll, with the conversation's timeline kept on disk from the last launch, as Teams keeps its own.
+  - In the open_thread A/B, the two builds alternated, and each build reads only the timeline cache it wrote. There, the same chats took 0.39–1.07 s to open (both builds alike), because every open waited for the service.
+
+**Memory in every unit** (MB = 2^20 bytes, median and range of the 5 runs):
+- OST's tree is ost-desktop plus any QtWebEngine helpers, read from `/proc/<pid>/smaps_rollup`:
+  - "working set" is RSS (shared pages included);
+  - "private resident" is Private_Clean + Private_Dirty;
+  - "committed" is Anonymous + Swap.
+- Teams' tree is `ms-teams` plus its WebView2 processes:
+  - working set is `WorkingSet64`;
+  - private working set is `WorkingSetPrivate`;
+  - committed is `PrivateMemorySize64` (private bytes).
+- The scoreboard row above uses OST's PSS and Teams' private working set, as before.
+
+| RAM metric, MB (2^20 bytes), median (min–max) | OST working set (RSS) | OST private resident (USS) | OST committed (anonymous + swap) | OST PSS | Teams working set | Teams private working set | Teams committed (private bytes) |
+|---|---|---|---|---|---|---|---|
+| `idle_ram_mb` | 652 (650–654) n=5 | 549 (547–551) n=5 | 382 (380–383) n=5 | 565 (563–567) n=5 | 398 (376–426) n=5 | 264 (248–289) n=5 | 1694 (1694–1696) n=5 |
+| `ram_20chats_mb` | 905 (888–924) n=5 | 802 (782–821) n=5 | 633 (616–652) n=5 | 818 (799–837) n=5 | 2168 (2157–2219) n=5 | 1600 (1440–1718) n=5 | 1879 (1829–1931) n=5 |
+
+What the memory rows say:
+- **Idle** (after ten idle minutes: OST from its launch, Teams in its running session, then five 60 s samples):
+  - Teams' working set is the smaller: its private working set is 264 MB, against OST's 549 MB of private resident memory.
+  - Teams has committed 1694 MB of private memory, though, and Windows has trimmed most of it out of its working set. OST has committed 382 MB and keeps it resident.
+  - Linux doesn't trim a running app's resident set, so OST's resident numbers are what it uses.
+  - TASK-0492 has the breakdown of OST's idle memory: QML objects and their bindings, the compiled QML, decoded pictures, the binary's pages.
+- **After the same 20 chats:** OST is below Teams in every unit:
+  - working set 905 MB against 2168 MB;
+  - private resident 802 MB against Teams' private working set of 1600 MB;
+  - committed 633 MB against 1879 MB.
+- **OST's RAM after 20 chats is higher than in this morning's rerun:** 818 MB PSS today, against 584 MB with #252's build then.
+  - Why isn't established. It wasn't investigated here, because memory doesn't block the release; it's noted on TASK-0492.
+
+**`receive_latency`, ping by ping** (one sender, 18 pings, 21:40–21:52 UTC; OST's time is on the sender's own machine):
+
+| Session | OST faster on | OST − Teams per ping (ms) |
+|---|---|---|
+| 1 (21:40) | 4 of 6 | −375, −181, −241, +352, +142, −133 |
+| 2 (21:44) | 5 of 6 | +416, −375, −147, −282, −155, −264 |
+| 3 (21:49) | 6 of 6 | −169, −372, −62, −152, −146, −250 |
+
+- OST was faster on 15 of the 18 pings, by a median 162 ms. The three it lost were by 142–416 ms.
+- **Clock error:** Teams' times put testpc1's page clock and linuxlt's clock on this laptop's clock. The laptop-to-linuxlt offset moved by 95–232 ms within each session; this morning it moved by at most 2 ms.
+  - The runner uses the mean of the before and after offsets, so the error is up to about half that: 116, 74 and 47 ms for the three sessions.
+  - Every one of OST's 15 wins is larger than its session's error.
+- Pings deleted afterwards as OST Test 2 (`--delete-test-messages`, 18 of 18).
+- `ost-receive-nopings.jsonl` is a first session in which no ping was sent: the chat id was passed with its quotes. It has no receive numbers.
+
+### The speed row OST lost: `open_thread`, fixed by #260
+
+| | OST | Teams desktop |
+|---|---|---|
+| Scoreboard, main `6685bdc4` (19:0x UTC) | 527 ms (p90 530; 483–530) n=5, load 0.00–0.30 | 398 ms (p90 644; 378–644) n=5, CPU 2.3–6.7% |
+| A/B, 20:33–20:38 UTC, alternating launches: before (`6685bdc4`) | 514 ms (p90 531; 496–531) n=5, load 0.15–0.77 | |
+| A/B: after (#260 at `fccbfd54`, on main `950dec4d`) | **211 ms** (p90 222; 203–222) n=5, load 0.34–0.61 | |
+| **Main `42cf9547` with #260 merged** (21:57–22:01 UTC) | **221 ms** (p90 227; 203–227) n=5, load 0.11–0.32 | 398 ms (above) |
+
+**OST now wins by 177 ms (−44%).**
+
+**Cause.** A qmlprofiler trace of the cold open showed 328 ms of GUI-thread QML in `openPostView` before the thread's first frame:
+- 121 ms built the web views of the Loop components in two of the thread's replies.
+- Most of the rest built every row's hover bar: 296 tooltips, 524 shadowed surfaces, 158 popups and 850 icons.
+
+None of this is visible when the thread opens. Bars appear only on hover, and the view opens at the newest reply, far from those Loop cards.
+
+**Fix (#260, TASK-0561):**
+- The post's and each reply's hover bar is built the first time it's wanted (hover, its menu or the keyboard), then kept, as the chat's bars already were.
+- A Loop component in a timeline builds its web view, asynchronously, once a frame has drawn its card on screen.
+- A first version built the web views right after the thread's first frame. They then blocked the GUI thread there, and the open measured about 410 ms (`ab-thread-first-*.jsonl`).
+- `--thread-open-test` covers it: it fails on main before #260 (14 bars built at the open) and passes after.
+- A real (uinput) pointer showed the bar on hover and kept it while on the bar.
+
+**Main with #260 merged changes nothing else.** The same launches, against the scoreboard build: cold start to chat list 2.21 s (2.22 s); chats 66 and 106 ms (73 and 111 ms); channel 209 ms (224 ms); people search 50 ms (48 ms); message search 473 ms (468 ms); calendar 32 ms (31 ms); OneDrive 136 and 116 ms (148 and 114 ms); scroll back 76 ms (59 ms). Raw runs: `ost-main-42cf9547.jsonl`.
+
+### Regenerating the table
+
+```sh
+R=docs/perf/results/2026-12-05-release
+tools/perf/release_table.py \
+  <(jq -c 'select(.metric!="join_meeting")' $R/ost-cold.jsonl) $R/ost-warm.jsonl \
+  <(jq -c 'select(.metric=="join_meeting")' $R/ost-join.jsonl) \
+  <(jq -c 'select(.metric=="send_delivered" or .metric=="ram_20chats_mb")' $R/ost-send20.jsonl) \
+  <(jq -c 'select(.metric|startswith("idle"))' $R/ost-idle.jsonl) \
+  <(jq -c 'select(.metric=="receive_latency")' $R/ost-receive.jsonl) \
+  $R/sizes.jsonl $R/teams.jsonl
+```
+
+What is in each file, and what's left out of the table:
+- **OST,** every line tagged with its build:
+  - `ost-cold.jsonl`: the 5 cold launches of the full suite. Its `join_meeting` is Friday's past meeting, so it's left out (see `join_meeting`).
+  - `ost-warm.jsonl`: the 5 warm launches. Their chat opens aren't scoreboard rows.
+  - `ost-join.jsonl`: the 5 joins of today's meeting.
+  - `ost-send20.jsonl`: 5 launches of `send,chats20`.
+  - `ost-idle.jsonl`: 5 launches of `idle`.
+  - `ost-receive.jsonl`: 3 sessions.
+  - `ost-main-42cf9547.jsonl`: the rerun on main after #260.
+  - `ab-thread-*.jsonl`: the A/B runs.
+- **Teams:** `teams.jsonl`, every Teams desktop run, including the 5 `join_meeting` attempts on Friday's past meeting, which found no Join button and have no time. `teams-calendar-saturday-trial.jsonl` is the trial that found Saturday outside the work week.
+- **Sizes:**
+  - `sizes.jsonl` holds OST's packages from the reproducible-build run `47551407301` of main `6685bdc4`:
+    - the `.deb`: 47,907,074 bytes to download, Installed-Size 183,553 KiB;
+    - the AppImage: 256,883,192 bytes.
+  - Teams' sizes are in `teams.jsonl`:
+    - the MSIX `teamsbootstrapper` downloads: 274.2 MB;
+    - the MSTeams package folder: 372.5 MB, without the shared WebView2 runtime.
+  - The `.deb`'s sizes leave out the Qt 6, QtWebEngine and FFmpeg packages it depends on. With them, on a bare Ubuntu 26.04, it downloads 312 MB and uses 1069 MB of disk (measured this morning, `../2026-12-05/sizes.jsonl`).
+  - The AppImage brings its own Qt and runs in place from its one file, 753 MB unpacked (this morning).
+
 ## Scoreboard
 
 **Baseline of 2026-12-03:**
@@ -447,20 +641,51 @@ The harness now measures all three on both clients (`tools/perf/README.md`), and
 
 ## Where OST wins
 
-- **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
-- **Send to delivered.** OST takes 623 ms, against Teams desktop's 1.07 s and Teams web's 2.66 s. OST shows the message as delivered once the POST returns its server id. Teams waits for its own pipeline to confirm.
-- **Calendar week.** OST takes 171 ms, against Teams web's 258 ms and Teams desktop's 370 ms. OST preloads the week at sign-in, so switching to Calendar only draws it. Teams' Calendar is outlook.office.com in an iframe.
-- **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
-- **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in 0.12–0.27 s, against 0.44–0.63 s for Teams. A channel opens in 0.21 s, against 0.37–0.40 s. A post's thread opens in 0.33 s, against 0.39–0.45 s. People suggestions show in 50 ms, against 0.47–0.53 s. Message results show in 0.50 s, against 0.58–0.74 s. See the rerun above.
-- **Starting a call and joining a meeting (since TASK-0497 and TASK-0498).** The echo-bot test call connects in 2.22 s, against Teams desktop's 3.20 s, using 6.5% of a core against 13.5%. Join now on a meeting connects in 0.61 s, against 1.80 s. See the rerun above.
-- **Receive latency (since TASK-0546).** On the same 18 messages, OST showed each a median 268 ms sooner than Teams desktop. That is 1.25 s against 1.44 s from the sender's start, and 0.15 s against 0.41 s from when the service stored it. OST shows the pushed message itself; it used to fetch the chat again. See the rerun above.
-- **Choosing a team (unified view).** OST shows a team's channels in 17 ms, against Teams desktop's 89 ms. Both keep the channel list locally.
-- **RAM after the same 20 chats.** OST holds 584 MB (PSS), against Teams desktop's 1579 MB (private working set), each measured after a fresh start.
-- **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 179 MB installed, without the distribution's Qt (with all of it on a bare Ubuntu 26.04: 312 MB and 1069 MB). Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage is 245 MB to download and runs in place (277 MB before TASK-0550).
+On the release scoreboard of 2026-12-05, OST (linuxlt) against Teams desktop 26334 (testpc1), medians of 5 runs unless noted:
+
+- **Start-up.**
+  - Cold, to the chat list: 2.22 s against 6.16 s.
+  - Warm: 1.43 s against 5.84 s.
+  - To interactive: 2.30 s and 1.50 s, against 6.63 s and 6.56 s.
+- **Chat-list scrolling:** a frame every 17 ms (p90 18 ms) with 0.8% of frames over 25 ms. Teams: 32 ms (p90 33 ms) with 74% over 25 ms.
+- **Opening conversations:**
+  - a 1:1 chat 73 ms against 582 ms;
+  - a group chat 111 ms against 589 ms;
+  - a channel 224 ms against 422 ms;
+  - a post's thread 221 ms against 398 ms, since #260 (TASK-0561); it was 527 ms before.
+- **Scrolling back to a chat's first message:** 59 ms against 1.93 s. OST's first page holds the chat's 55 messages.
+- **Sending:** delivered in 250 ms (n=25) against 794 ms.
+- **Receiving:** on the same 18 messages, OST showed 15 sooner, by a median 162 ms. Medians 1.52 s against 1.66 s.
+- **Choosing a team:** 18 ms against 95 ms.
+- **Search:** people suggestions in 48 ms against 477 ms; message results in 468 ms against 732 ms.
+- **Calendar:** the week in 31 ms against 255 ms.
+- **Calls and meetings:**
+  - the echo-bot test call connects in 2.21 s against 2.68 s;
+  - Join now connects in 483 ms against 1.24 s (the same meeting);
+  - a call uses 4.7% of a core against 26.2%.
+- **OneDrive:** My files in 148 ms against 445 ms; the 300-item folder in 114 ms against 464 ms.
+- **Idle CPU:** 0.07% of a core against 2.8%.
+- **Memory after the same 20 chats, in every unit:**
+  - working set 905 MB against 2168 MB;
+  - private resident 802 MB against a private working set of 1600 MB;
+  - committed 633 MB against 1879 MB.
+- **Committed memory at idle:** 382 MB against 1694 MB.
+- **Download and install size:**
+  - The `.deb` is 46 MB to download and 179 MB installed, without the distribution's Qt.
+  - The self-contained AppImage is 245 MB to download, and it runs in place.
+  - Teams' installer is 274 MB, and Teams takes 372 MB installed, without WebView2.
 
 ## Where OST loses and why
 
-Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on …", TASK-0491 to TASK-0499). Request timings come from `RUST_LOG=…,ost_net=debug`. `tools/perf/explain.py <run log>` lists each measurement's requests, slowest first.
+**On the release scoreboard (2026-12-05), OST loses no speed metric.**
+- The one it lost there, opening a post's thread (527 ms against 398 ms), was fixed by #260 and measured again on main: 221 ms. See the release scoreboard.
+
+**Memory at idle, on working-set units (doesn't block the release):**
+- OST holds 652 MB resident (549 MB private) after ten minutes idle. Windows had trimmed Teams to a 398 MB working set (264 MB private).
+- Teams has committed 1694 MB to OST's 382 MB, so on committed memory OST wins.
+- Linux doesn't trim a running app's resident set, so OST's resident number is what it uses. Section 2 below and TASK-0492 have where it goes.
+
+The sections below are the baseline's losses (2026-12-03) and what was done about each. Each has the evidence behind it and a backlog task ("Perf: beat Teams on …", TASK-0491 to TASK-0499). Request timings come from `RUST_LOG=…,ost_net=debug`. `tools/perf/explain.py <run log>` lists each measurement's requests, slowest first.
 
 ### 1. Startup: 30 s to the chat list, against Teams' 5–10 s (cold and warm) (TASK-0491): now won
 
@@ -475,7 +700,11 @@ Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on �
 
 ### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492)
 
-**Now 522 MB PSS at idle (396 MB committed private memory, against Teams desktop's 1143 MB of private bytes) and 1081 MB after 20 chats.** See the reruns above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
+**On the release scoreboard (2026-12-05):**
+- At idle: 565 MB PSS, 652 MB resident (549 MB private) and 382 MB committed, against Teams desktop's working set of 398 MB (264 MB private) and 1694 MB committed.
+- After the same 20 chats: 818 MB PSS, against Teams' private working set of 1600 MB.
+
+Earlier: 522 MB PSS at idle and 1081 MB after 20 chats; see the reruns above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.
 
 - Ten minutes idle, the ost-desktop process alone holds 2.41 GB PSS, 2.22 GB of it anonymous memory (`/proc/<pid>/smaps_rollup`).
 - The 19 QtWebEngine children add 9–14 MB each.
@@ -485,7 +714,9 @@ Each loss has the evidence behind it and a backlog task ("Perf: beat Teams on �
 
 ### 3–6. Opening a chat, a channel and a post's thread; people and message search (TASK-0493 to TASK-0496): now won
 
-The baseline lost these rows by 0.4–2.7 s. #182, #187 and #189 brought them to 0.48–1.4 s. TASK-0493 to TASK-0496 then won them all; the rerun above has the numbers. What was still slow on main, from `RUST_LOG=ost_net=debug,ost_perf=debug` and `qmlprofiler` (`OST_QML_DEBUG=1`):
+The baseline lost these rows by 0.4–2.7 s. #182, #187 and #189 brought them to 0.48–1.4 s. TASK-0493 to TASK-0496 then won them all; the rerun above has the numbers.
+
+On the release scoreboard, opening a post's thread had slipped back to 527 ms against Teams' 398 ms. Every row made its hover bar, and the thread's Loop components made their web views, before the first frame. #260 (TASK-0561) makes both when they're needed: 221 ms on main. What was still slow on main, from `RUST_LOG=ost_net=debug,ost_perf=debug` and `qmlprofiler` (`OST_QML_DEBUG=1`):
 
 - **Every first open of a session waited for the service.** The benchmark opens each conversation once per launch. #182 shows a conversation's messages from its last visit at once, but only within one session. So each open still waited for the newest page (`…/messages`, 380–780 ms, sometimes behind 429s on `threads/…`), and for its event names (about 100 ms in the group chat).
   - **Fix:** each conversation's newest 100 messages are kept on disk (`timeline_cache.rs`), and a first open shows them at once while the page loads again, as Teams shows what it keeps in IndexedDB.
@@ -526,7 +757,9 @@ From Join now to connected, OST makes 27 requests. Among them are several `fligh
 
 This hasn't been profiled beyond the request log. #178 (TASK-0473, call lifecycle) touches this path.
 
-### 9. OneDrive: My files 1.7 s, against 0.52 s; the 300-item folder 2.6 s, against 0.63 s (TASK-0499)
+### 9. OneDrive: My files 1.7 s, against 0.52 s; the 300-item folder 2.6 s, against 0.63 s (TASK-0499): now won
+
+**On the release scoreboard (2026-12-05): My files in 148 ms against Teams desktop's 445 ms, and the 300-item folder in 114 ms against 464 ms** (TASK-0470, TASK-0499 and #173). The baseline's analysis follows.
 
 - My files is a chain of sequential Graph requests: `/me/drive`, then `/me/drive/root` twice, then `root/children`, often after a SharePoint token mint. That adds up to about 1 s of round trips before any row.
 - Another 0.7–2.5 s passes between the last response and `drive_busy` clearing, which is client time.
