@@ -11,7 +11,9 @@ testpc1's CPU %), so a reader sees how quiet each machine was. Only cold
 runs count for the interaction metrics (warm launches repeat the chat
 opens), as in the method. RAM cells give PSS for OST and the private working
 set for Teams (the scoreboard's units); the RAM table below the main one
-gives every unit both clients have.
+gives every unit both clients have: OST's committed memory is the size of
+its accountable mappings (what Windows' private bytes count), its anonymous
+memory what it has touched of it.
 """
 import argparse
 import json
@@ -113,9 +115,9 @@ def main():
         print(f"| `{m}` | {oc} | {tc} | {win} | {gap} |")
     print()
     print("| RAM metric, MB (2^20 bytes), median (min–max) | OST working set (RSS) | OST private resident (USS)"
-          " | OST committed (anonymous + swap) | OST PSS | Teams working set | Teams private working set"
-          " | Teams committed (private bytes) |")
-    print("|---|---|---|---|---|---|---|---|")
+          " | OST committed (accountable mappings) | OST anonymous, touched (+ swap) | OST PSS | Teams working set"
+          " | Teams private working set | Teams committed (private bytes) |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for m in metrics:
         if not m.endswith("_mb") or m.startswith(("install", "download")):
             continue
@@ -124,7 +126,7 @@ def main():
         def c(d, k):
             xs = d.get(k, [])
             return f"{statistics.median(xs):.0f} ({min(xs):.0f}–{max(xs):.0f}) n={len(xs)}" if xs else "–"
-        cols = [c(o, "rss"), c(o, "private"), c(o, "committed"), c(o, "pss"),
+        cols = [c(o, "rss"), c(o, "private"), c(o, "committed"), c(o, "anon"), c(o, "pss"),
                 c(t, "ws"), c(t, "private_ws"), c(t, "committed")]
         print(f"| `{m}` | " + " | ".join(cols) + " |")
 
