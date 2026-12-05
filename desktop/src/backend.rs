@@ -5767,6 +5767,10 @@ async fn reoffer_reply(
 /// changes the window.
 static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 
+/// Camera turns (Camera on and off), as [`SHARE_TURNS`]: only the latest
+/// changes the window, or undoes what failed.
+static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+
 /// A share start is out (its picker open, its offer or description
 /// pending): another isn't started over it, as its completion would hide
 /// the first's share while it goes on. Held until the start's outcome is in
@@ -13287,9 +13291,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             let request = call.describe_media_request(camera, sharing);
             let queue = call.queue().clone();
             let generation = call_generation();
+            // A camera or share turn after this (stopped, or another
+            // started) is newer than what this description was of: its
+            // failure leaves that alone.
+            let camera_turn = CAMERA_TURNS.load(Ordering::SeqCst);
+            let share_turn = SHARE_TURNS.load(Ordering::SeqCst);
             drop(slot);
             if let Err(e) = request.await {
                 tracing::warn!("media descriptions (moved leg): {}", short_error(&e));
+                let camera = camera && CAMERA_TURNS.load(Ordering::SeqCst) == camera_turn;
+                let sharing = sharing && SHARE_TURNS.load(Ordering::SeqCst) == share_turn;
                 if let Some(call) = outgoing_by_queue(&mut *call_slot().lock().await, &queue) {
                     if camera {
                         let _ = call.set_camera(false, None);
@@ -13299,10 +13310,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     }
                 }
                 let _ = qt.queue(move |mut this| {
-                    // Shown only while that call is still the one shown.
+                    // Shown only while that call is still the one shown,
+                    // and no newer camera or share turn came.
                     if call_generation() != generation {
                         return;
                     }
+                    let camera = camera && CAMERA_TURNS.load(Ordering::SeqCst) == camera_turn;
+                    let sharing = sharing && SHARE_TURNS.load(Ordering::SeqCst) == share_turn;
                     if camera {
                         this.as_mut().show_call_camera(false);
                     }
