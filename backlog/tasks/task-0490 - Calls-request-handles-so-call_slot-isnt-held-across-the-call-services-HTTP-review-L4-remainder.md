@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@perf-callslot'
 created_date: '2026-12-03T11:56:00Z'
-updated_date: '2026-12-05T03:12:00Z'
+updated_date: '2026-12-05T08:25:00Z'
 labels:
   - perf
   - calling
@@ -64,6 +64,19 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
   - Operations: an operation is prepared on its call found by its queue only while it is still where it was asked (PrepareOn::Asked); re-answers wherever the call went (Anywhere). A held call's media is re-held after any reply (call_waiting::keep_held), and a Resume answered after a waiting-call switch doesn't unhold it even once it is back (OpQueue hold epoch, force_hold).
   - Results: shown only for the call they were asked in (call_generation; take control, presenting and content state go to the held meeting's saved content when it's held). Camera, share, hold and hand turns are numbered so a stale completion doesn't overwrite a newer one. Lobby polls are numbered (a roster update outdates those asked so far). The transcript, consent, phone disconnect and Leave on all devices are bound to their call, and a merge after the consult ended changes nothing.
   - Steps: multi-step meeting actions stay in their meeting (outgoing_op_in). A re-answer's unclaimed new media session ends superseded. A failed share re-offer leaves the waiting capture alone (Op::is_failed).
+
+- 2026-12-05: Codex rounds 13 and later fixed (threads replied and resolved):
+  - A camera or share that started while recording consent became required stops again (undo_unconsented).
+  - The held call's saved mute is read from its mic at the waiting-call switch.
+  - Camera, hold, share and Content from camera clicks act only on the call they were made in (shown_call_id/is_expected).
+  - A consult goes on only if its first call was held and is still shown.
+  - An unnumbered content join reply supplies the state when nothing came meanwhile.
+  - A started content session is read off its own meeting (Op::then_on_call).
+  - Roster content joins go to their meeting wherever it is (queued_op_on).
+  - Share starts don't overlap (ShareStarting).
+  - A re-answer's outcome is shown only for its call.
+- Rebased onto main after TASK-0538 (a hold ends our share: its share watch keeps the share-turn and generation guards), TASK-0541, TASK-0542, TASK-0543 and TASK-0545.
+- Box tests at a9bf0c59 on testpc2: calling lib 877, desktop 183. Desktop clippy clean on linuxlt at 75f599c9.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
