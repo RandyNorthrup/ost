@@ -71,7 +71,10 @@ Microsoft branding.
   Uninstall ("Remove {app}") and Customize app bar (Settings ▸ Appearance);
   changes go to Teams' pinned apps, so they show in Teams too. Hosted apps
   open in OST's TeamsJS host (docs/spec/store.md §8); People and Events
-  are native. An app opened there takes the bar's one extra slot.
+  are native. An app opened there (or from a link, or with Back) takes the
+  bar's one extra slot only while it's in use, as in Teams: pick another
+  app and it leaves the bar. View more apps leaves out the app in use; its
+  search finds every app, pinned ones and Store included.
 - **Copilot, Share to Outlook, Immersive Reader, Office files**: the chat
   list's Copilot row opens Copilot as Teams hosts it; a message's ··· ▸
   Share to Outlook opens Teams' Outlook dialog on a draft of the
