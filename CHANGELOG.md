@@ -22,6 +22,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- App host hardening (TASK-0563): the meeting stage frames shared
+  whiteboards, annotations and Excel Live only from those services' own
+  hosts; the teams you're in and a chat's members go only to an app's own
+  pages; and only apps Teams offers deeply nested sign-in to may add
+  trusted origins for it.
+- Open in desktop app (TASK-0564) checks the type of the file it actually
+  downloads, not the name the message showed, before handing it to the
+  desktop's app.
 - Reproducible builds (TASK-0527): the Ubuntu .debs, the AppImage and the
   tarball build bit-for-bit the same from the same source, wherever and
   whenever they're built (`SOURCE_DATE_EPOCH` from the tagged commit, no
