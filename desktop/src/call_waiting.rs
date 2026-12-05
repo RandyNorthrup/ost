@@ -426,32 +426,31 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return false;
     }
     if teams_cli::calling::incoming::is_renegotiation_event(json) {
-        // Answered in the held call's queue, without the slot.
+        // Answered in the held call's queue, without the slot: found by
+        // its queue wherever it is by then (shown again, if the window went
+        // back to it while a token refresh was awaited).
         let answered = held.active.is_some();
+        let queue = match (&held.active, &held.outgoing) {
+            (Some(c), _) => c.queue().clone(),
+            (None, Some(c)) => c.queue().clone(),
+            (None, None) => return true,
+        };
         drop(guard);
         let result = if answered {
             let auth = Some(CallAuth::load().await);
-            queued_op(
-                |s| s.waiting_held.as_mut().and_then(|h| h.active.as_mut()),
-                ActiveCall::queue,
+            queued_op_on(
+                &queue,
                 active_by_queue,
-                PrepareOn::Anywhere,
-                |call: &mut ActiveCall| {
-                    Some(match loaded_auth(&auth) {
-                        Ok(auth) => call.answer_renegotiation_op(auth, &v),
-                        Err(e) => Op::fail(e),
-                    })
+                |call: &mut ActiveCall| match loaded_auth(&auth) {
+                    Ok(auth) => call.answer_renegotiation_op(auth, &v),
+                    Err(e) => Op::fail(e),
                 },
             )
             .await
         } else {
-            queued_op(
-                |s| s.waiting_held.as_mut().and_then(|h| h.outgoing.as_mut()),
-                OutgoingCall::queue,
-                outgoing_by_queue,
-                PrepareOn::Anywhere,
-                |call: &mut OutgoingCall| Some(call.answer_renegotiation_op(&v)),
-            )
+            queued_op_on(&queue, outgoing_by_queue, |call: &mut OutgoingCall| {
+                call.answer_renegotiation_op(&v)
+            })
             .await
         };
         match result {
