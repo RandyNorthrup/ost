@@ -5027,6 +5027,16 @@ enum MediaOp<T> {
     Placed(Op<OutgoingCall, T>),
 }
 
+impl<T: 'static> MediaOp<T> {
+    /// Its preparation failed: nothing goes out.
+    fn is_failed(&self) -> bool {
+        match self {
+            MediaOp::Answered(op) => op.is_failed(),
+            MediaOp::Placed(op) => op.is_failed(),
+        }
+    }
+}
+
 /// [`queued_op`] on the connected call (answered, else placed): a re-offer
 /// or re-answer in the call's queue, the slot locked only to prepare and
 /// apply it.
@@ -5051,7 +5061,7 @@ async fn media_op<T: 'static>(
             MediaOp::Placed(op) => Sent::Placed(op.send().await),
         };
         let mut slot = call_slot().lock().await;
-        let call = MediaCall::of(&mut slot).filter(|c| c.queue().same(&queue));
+        let call = media_by_queue(&mut slot, &queue);
         let applied = match (call, sent) {
             (Some(MediaCall::Answered(c)), Sent::Answered(apply)) => match apply(c) {
                 Applied::Done(r) => return Some(r),
@@ -5505,16 +5515,21 @@ async fn offer_capture(
         }
         return Ok(true);
     }
+    let mut waiting = false;
     let offered = media_op(|slot| {
         let op = MediaCall::of(slot)?.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
-        // before the request's own reply.
-        slot.share_pending = share.take();
+        // before the request's own reply. A re-offer that couldn't be made
+        // (another one still waits for its answer) leaves that one's alone.
+        if !op.is_failed() {
+            slot.share_pending = share.take();
+            waiting = true;
+        }
         Some(op)
     })
     .await
     .context("The call has ended")?;
-    if offered.is_err() {
+    if offered.is_err() && waiting {
         call_slot().lock().await.share_pending = None;
     }
     offered.map(|()| false)
@@ -5527,6 +5542,7 @@ async fn sync_unmixed_audio() {
     let sent = queued_op(
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
+        outgoing_by_queue,
         |slot| {
             let call = slot.outgoing.as_mut()?;
             let change = call.unmixed_change()?;
@@ -6715,12 +6731,14 @@ impl Drop for CallSlotGuard<'_> {
 /// operations keep their order: a resume after its hold, a re-answer after
 /// our re-offer), the slot locked only to prepare it and to apply each
 /// reply, never while it's sent. `find` picks the call out of the slot;
-/// it's found again by its queue for each reply. None when there is no
-/// such call (or it ended before the operation was prepared); a call that
-/// ends while its request is out drops the reply.
+/// `locate` finds it again by its queue for each reply, wherever it went
+/// meanwhile (held for a waiting call, a breakout room's main meeting).
+/// None when there is no such call (or it ended before the operation was
+/// prepared); a call that ends while its request is out drops the reply.
 async fn queued_op<C: 'static, T: 'static>(
     find: fn(&mut CallSlot) -> Option<&mut C>,
     queue_of: fn(&C) -> &OpQueue,
+    locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
     prepare: impl FnOnce(&mut CallSlot) -> Option<Op<C, T>>,
 ) -> Option<anyhow::Result<T>> {
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
@@ -6733,7 +6751,7 @@ async fn queued_op<C: 'static, T: 'static>(
     loop {
         let apply = op.send().await;
         let mut slot = call_slot().lock().await;
-        let Some(call) = find(&mut slot).filter(|c| queue_of(c).same(&queue)) else {
+        let Some(call) = locate(&mut slot, &queue) else {
             tracing::info!("call operation: the call ended before its reply was applied");
             return None;
         };
@@ -6741,6 +6759,64 @@ async fn queued_op<C: 'static, T: 'static>(
             Applied::Done(r) => return Some(r),
             Applied::Then(next) => op = next,
         }
+    }
+}
+
+/// The placed call whose operations go through `queue`, wherever it is
+/// now: shown, held for a waiting call, the main meeting held for a
+/// breakout room, the consult, a meeting being left or one we're going
+/// back to from a room.
+fn outgoing_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mut OutgoingCall> {
+    let is = |c: &OutgoingCall| c.queue().same(queue);
+    if slot.outgoing.as_ref().is_some_and(is) {
+        return slot.outgoing.as_mut();
+    }
+    if slot
+        .waiting_held
+        .as_ref()
+        .and_then(|h| h.outgoing())
+        .is_some_and(is)
+    {
+        return slot.waiting_held.as_mut().and_then(|h| h.outgoing_mut());
+    }
+    if slot.held_main.as_ref().is_some_and(|(c, _, _)| is(c)) {
+        return slot.held_main.as_mut().map(|(c, _, _)| c);
+    }
+    if slot.lobby_return.as_ref().is_some_and(|(c, _, _)| is(c)) {
+        return slot.lobby_return.as_mut().map(|(c, _, _)| c);
+    }
+    if slot.consult.as_ref().is_some_and(is) {
+        return slot.consult.as_mut();
+    }
+    slot.moved_from.as_mut().filter(|c| c.queue().same(queue))
+}
+
+/// The answered call whose operations go through `queue`: shown, or held
+/// for a waiting call.
+fn active_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mut ActiveCall> {
+    let is = |c: &ActiveCall| c.queue().same(queue);
+    if slot.active.as_ref().is_some_and(is) {
+        return slot.active.as_mut();
+    }
+    slot.waiting_held
+        .as_mut()
+        .and_then(|h| h.active_mut())
+        .filter(|c| c.queue().same(queue))
+}
+
+/// The connected call (answered or placed) whose operations go through
+/// `queue`, wherever it is now.
+fn media_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
+    let answered = slot.active.as_ref().is_some_and(|c| c.queue().same(queue))
+        || slot
+            .waiting_held
+            .as_ref()
+            .and_then(|h| h.active())
+            .is_some_and(|c| c.queue().same(queue));
+    if answered {
+        active_by_queue(slot, queue).map(MediaCall::Answered)
+    } else {
+        outgoing_by_queue(slot, queue).map(MediaCall::Placed)
     }
 }
 
@@ -6763,6 +6839,7 @@ async fn outgoing_op<T: 'static>(
     queued_op(
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
+        outgoing_by_queue,
         |s| s.outgoing.as_mut().map(prepare),
     )
     .await
@@ -6775,6 +6852,7 @@ async fn active_op<T: 'static>(
     queued_op(
         |s| s.active.as_mut(),
         ActiveCall::queue,
+        active_by_queue,
         |s| s.active.as_mut().map(prepare),
     )
     .await
@@ -20356,6 +20434,7 @@ impl qobject::Backend {
             let curtain = queued_op(
                 |s| s.outgoing.as_mut(),
                 OutgoingCall::queue,
+                outgoing_by_queue,
                 |slot| {
                     let call = slot.outgoing.as_mut()?;
                     let e = call.event();
@@ -22808,7 +22887,18 @@ impl qobject::Backend {
             }
             .await;
             let mut slot = call_slot().lock().await;
+            // The consult may have ended while the merge was out (its
+            // person hung up, and the first call was resumed): the calls
+            // stay as they are.
+            let still_merging = slot.consult.is_some()
+                && matches!(
+                    slot.consult_state,
+                    teams_cli::calling::consult::Consult::Merging { .. }
+                );
             match result {
+                Ok(_) if !still_merging => {
+                    tracing::info!("calls merged after the consult ended: nothing changes here");
+                }
                 Ok(thread) => {
                     tracing::info!("calls merged");
                     let (next, _) = slot.consult_state.step(Event::Done);

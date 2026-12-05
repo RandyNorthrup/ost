@@ -570,8 +570,8 @@ async fn send_reanswer(
 }
 
 /// The re-answer was taken: a re-answered offer's type is noted; a new
-/// offer's session starts (without the call), the old one first letting
-/// the camera go.
+/// offer's session starts (without the call), then takes over from the old
+/// one.
 fn apply_reanswer(
     session: &mut Option<webrtc_audio::WebRtcAudioSession>,
     sent: Result<SentReanswer>,
@@ -586,25 +586,27 @@ fn apply_reanswer(
         }
         return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
     };
-    let camera = session
-        .as_ref()
-        .and_then(|current| current.camera_on().then(|| current.camera_device()));
-    // A camera is one device: the old session lets it go first, or the
-    // new one finds it busy and the camera is lost (it was on while we
-    // waited in a lobby, TASK-0324).
-    if camera.is_some()
-        && let Some(old) = session.as_mut()
-        && let Err(e) = old.set_camera(false, None)
-    {
-        tracing::debug!("camera kept by the old media session: {e:#}");
-    }
     Applied::Then(Op::new(
         webrtc_audio::WebRtcAudioSession::start(local, parsed),
         move |session: &mut Option<webrtc_audio::WebRtcAudioSession>, fresh| {
             let mut fresh = fresh?;
+            // What the old session does now (the camera may have been
+            // turned off or on while the new one connected).
             let (muted, held) = session
                 .as_ref()
                 .map_or((false, false), |s| (s.is_muted(), s.is_held()));
+            let camera = session
+                .as_ref()
+                .and_then(|current| current.camera_on().then(|| current.camera_device()));
+            // A camera is one device: the old session lets it go first, or
+            // the new one finds it busy and the camera is lost (it was on
+            // while we waited in a lobby, TASK-0324).
+            if camera.is_some()
+                && let Some(old) = session.as_mut()
+                && let Err(e) = old.set_camera(false, None)
+            {
+                tracing::debug!("camera kept by the old media session: {e:#}");
+            }
             fresh.set_local_sdp(&sdp);
             fresh.set_muted(muted);
             fresh.set_held(held);
@@ -1586,11 +1588,12 @@ impl ActiveCall {
         self.join_content_op(session).run(self).await
     }
 
-    /// [`Self::join_content`] as an operation: the session is kept once the
-    /// join answers.
+    /// [`Self::join_content`] as an operation: the session is followed from
+    /// the start (its updates may come before the join's reply), and
+    /// forgotten again if the join fails.
     pub fn join_content_op(
         &mut self,
-        mut session: super::content_sharing::Session,
+        session: super::content_sharing::Session,
     ) -> Op<Self, super::content_sharing::Session> {
         use super::content_sharing as cs;
         if let Some(s) = self.joined_content.get(&session.correlation_id) {
@@ -1613,13 +1616,10 @@ impl ActiveCall {
             session.correlation_id.clone(),
             self.call_id().unwrap_or_default(),
         );
+        self.joined_content
+            .insert(session.correlation_id.clone(), session.clone());
         Op::new(request, move |call: &mut Self, reply| {
-            let text = reply?;
-            super::outgoing::joined_session(&mut session, &text);
-            tracing::info!(correlation = %session.correlation_id, kind = session.kind(), "content sharing: joined");
-            call.joined_content
-                .insert(session.correlation_id.clone(), session.clone());
-            Ok(session)
+            super::outgoing::settle_join(&mut call.joined_content, session, reply)
         })
     }
 

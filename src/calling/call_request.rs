@@ -49,7 +49,11 @@ pub enum Applied<C, T> {
 /// call found again, as long as it gives [`Applied::Then`]). [`Op::run`]
 /// does it all on a call held throughout (the command line, tests).
 #[must_use = "an operation does nothing until it is sent and applied"]
-pub struct Op<C, T>(Pin<Box<dyn Future<Output = Apply<C, T>> + Send + 'static>>);
+pub struct Op<C, T>(
+    Pin<Box<dyn Future<Output = Apply<C, T>> + Send + 'static>>,
+    /// Its preparation failed ([`Op::fail`]): nothing goes out.
+    bool,
+);
 
 impl<C: 'static, T: 'static> Op<C, T> {
     /// `request`, then `apply` with its outcome.
@@ -67,22 +71,29 @@ impl<C: 'static, T: 'static> Op<C, T> {
         request: impl Future<Output = Result<R>> + Send + 'static,
         apply: impl FnOnce(&mut C, Result<R>) -> Applied<C, T> + Send + 'static,
     ) -> Self {
-        Op(Box::pin(async move {
-            let reply = request.await;
-            Box::new(move |call: &mut C| apply(call, reply)) as Apply<C, T>
-        }))
+        Op(
+            Box::pin(async move {
+                let reply = request.await;
+                Box::new(move |call: &mut C| apply(call, reply)) as Apply<C, T>
+            }),
+            false,
+        )
     }
 
     /// The same operation on what holds `C` (a call holding its media
     /// session).
     pub fn map_call<D: 'static>(self, project: fn(&mut D) -> &mut C) -> Op<D, T> {
-        Op(Box::pin(async move {
-            let apply = self.0.await;
-            Box::new(move |outer: &mut D| match apply(project(outer)) {
-                Applied::Done(r) => Applied::Done(r),
-                Applied::Then(next) => Applied::Then(next.map_call(project)),
-            }) as Apply<D, T>
-        }))
+        let failed = self.1;
+        Op(
+            Box::pin(async move {
+                let apply = self.0.await;
+                Box::new(move |outer: &mut D| match apply(project(outer)) {
+                    Applied::Done(r) => Applied::Done(r),
+                    Applied::Then(next) => Applied::Then(next.map_call(project)),
+                }) as Apply<D, T>
+            }),
+            failed,
+        )
     }
 
     /// A request that changes nothing on the call afterwards (its order is
@@ -96,14 +107,25 @@ impl<C: 'static, T: 'static> Op<C, T> {
 
     /// Nothing to send: only `apply` (a resume of a call held only here).
     pub fn local(apply: impl FnOnce(&mut C) -> Result<T> + Send + 'static) -> Self {
-        Op(Box::pin(std::future::ready(
-            Box::new(move |call: &mut C| Applied::Done(apply(call))) as Apply<C, T>,
-        )))
+        Op(
+            Box::pin(std::future::ready(
+                Box::new(move |call: &mut C| Applied::Done(apply(call))) as Apply<C, T>,
+            )),
+            false,
+        )
     }
 
     /// An operation whose preparation failed: applying it gives the error.
     pub fn fail(e: anyhow::Error) -> Self {
-        Self::local(move |_| Err(e))
+        let mut op = Self::local(move |_| Err(e));
+        op.1 = true;
+        op
+    }
+
+    /// Whether its preparation failed (nothing goes out): what the caller
+    /// set up for its reply isn't needed.
+    pub fn is_failed(&self) -> bool {
+        self.1
     }
 
     /// Send the request (without the call); apply what it gives to the
@@ -210,7 +232,12 @@ mod tests {
         assert_eq!(holder, (0, 11));
         // A failed preparation reaches the caller when applied.
         let op: Op<i32, ()> = Op::fail(anyhow::anyhow!("no link"));
-        assert_eq!(op.run(&mut n).await.unwrap_err().to_string(), "no link");
+        assert!(op.is_failed());
+        let op = op.map_call(second);
+        assert!(op.is_failed());
+        let mut pair = (0, 1);
+        assert_eq!(op.run(&mut pair).await.unwrap_err().to_string(), "no link");
+        assert!(!Op::<i32, ()>::local(|_| Ok(())).is_failed());
         let op: Op<i32, ()> = Op::local(|c| {
             *c = 0;
             Ok(())

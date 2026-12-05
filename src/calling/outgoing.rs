@@ -531,7 +531,11 @@ impl OutgoingCall {
             return Op::new(
                 async move { net.post(&link, &body, "Raise hand").await },
                 |call: &mut Self, reply| {
-                    call.hand = published_state_id(&reply?);
+                    // The roster may have named it while the reply was on
+                    // its way (note_hand): a reply without it keeps that.
+                    if let Some(id) = published_state_id(&reply?) {
+                        call.hand = Some(id);
+                    }
                     tracing::info!(has_id = call.hand.is_some(), "hand raised");
                     Ok(())
                 },
@@ -1948,11 +1952,12 @@ impl OutgoingCall {
         self.join_content_op(session).run(self).await
     }
 
-    /// [`Self::join_content`] as an operation: the session is kept once
-    /// the join answers.
+    /// [`Self::join_content`] as an operation: the session is ours to
+    /// follow from the start (its updates may come before the join's
+    /// reply), and forgotten again if the join fails.
     pub fn join_content_op(
         &mut self,
-        mut session: super::content_sharing::Session,
+        session: super::content_sharing::Session,
     ) -> Op<Self, super::content_sharing::Session> {
         if let Some(s) = self.joined_content.get(&session.correlation_id) {
             let s = s.clone();
@@ -1965,13 +1970,10 @@ impl OutgoingCall {
             super::content_sharing::join_body(&self.content_from(), &self.content_callback());
         let request =
             self.content_request(reqwest::Method::POST, &link, &body, &session.correlation_id);
+        self.joined_content
+            .insert(session.correlation_id.clone(), session.clone());
         Op::new(request, move |call: &mut Self, reply| {
-            let text = reply?;
-            joined_session(&mut session, &text);
-            tracing::info!(correlation = %session.correlation_id, kind = session.kind(), "content sharing: joined");
-            call.joined_content
-                .insert(session.correlation_id.clone(), session.clone());
-            Ok(session)
+            settle_join(&mut call.joined_content, session, reply)
         })
     }
 
@@ -3781,6 +3783,36 @@ async fn cc_send_in_call(
     }
     tracing::info!("{what}: HTTP {status}");
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
+}
+
+/// A content session join's reply, applied to the session as it stands
+/// now: it was followed from when the join was sent, and updates that came
+/// meanwhile are newer than the reply's. A failed join forgets it; one
+/// that ended meanwhile is an error.
+pub(crate) fn settle_join(
+    joined: &mut std::collections::HashMap<String, super::content_sharing::Session>,
+    mut session: super::content_sharing::Session,
+    reply: Result<String>,
+) -> Result<super::content_sharing::Session> {
+    let correlation = session.correlation_id.clone();
+    let text = match reply {
+        Ok(text) => text,
+        Err(e) => {
+            joined.remove(&correlation);
+            return Err(e);
+        }
+    };
+    joined_session(&mut session, &text);
+    let now = joined
+        .get_mut(&correlation)
+        .context("The content session ended while it was joined")?;
+    now.links = session.links;
+    if session.sequence > now.sequence {
+        now.state = session.state;
+        now.sequence = session.sequence;
+    }
+    tracing::info!(%correlation, kind = now.kind(), "content sharing: joined");
+    Ok(now.clone())
 }
 
 /// What a content session's join answer (`text`) says of it: its links,

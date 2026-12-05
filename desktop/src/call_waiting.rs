@@ -32,6 +32,24 @@ pub(super) struct Held {
 }
 
 impl Held {
+    /// The held call (an operation that was out as it was put on hold
+    /// applies its reply to it: [`super::outgoing_by_queue`]).
+    pub(super) fn outgoing(&self) -> Option<&OutgoingCall> {
+        self.outgoing.as_ref()
+    }
+
+    pub(super) fn outgoing_mut(&mut self) -> Option<&mut OutgoingCall> {
+        self.outgoing.as_mut()
+    }
+
+    pub(super) fn active(&self) -> Option<&ActiveCall> {
+        self.active.as_ref()
+    }
+
+    pub(super) fn active_mut(&mut self) -> Option<&mut ActiveCall> {
+        self.active.as_mut()
+    }
+
     fn call_id(&self) -> Option<String> {
         self.active
             .as_ref()
@@ -355,6 +373,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             queued_op(
                 |s| s.waiting_held.as_mut().and_then(|h| h.active.as_mut()),
                 ActiveCall::queue,
+                active_by_queue,
                 |s| {
                     let call = s.waiting_held.as_mut()?.active.as_mut()?;
                     Some(match loaded_auth(&auth) {
@@ -368,6 +387,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             queued_op(
                 |s| s.waiting_held.as_mut().and_then(|h| h.outgoing.as_mut()),
                 OutgoingCall::queue,
+                outgoing_by_queue,
                 |s| {
                     let call = s.waiting_held.as_mut()?.outgoing.as_mut()?;
                     Some(call.answer_renegotiation_op(&v))
