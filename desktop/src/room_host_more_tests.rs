@@ -35,11 +35,15 @@ fn settings_default_to_teams_rooms() {
 /// encodeURI does, padded to 221 characters; its code has a quiet zone.
 #[test]
 fn the_qr_link_is_teams_form() {
-    let link = qr_link("28:a1b2", "72f9-tenant", 4660, "Room 1 / Café");
+    // (a room's salt is random; any value goes into the link as a number)
+    let salt = u16::from_le_bytes([uuid::Uuid::new_v4().as_bytes()[0], 1]);
+    let link = qr_link("28:a1b2", "72f9-tenant", salt, "Room 1 / Café");
     assert_eq!(link.len(), 221);
     assert_eq!(
         link.trim_end(),
-        "https://teams.microsoft.com/l/qr_code/?actions=5&identity=28:a1b2&tenant_id=72f9-tenant&salt=4660&name=Room%201%20/%20Caf%C3%A9"
+        format!(
+            "https://teams.microsoft.com/l/qr_code/?actions=5&identity=28:a1b2&tenant_id=72f9-tenant&salt={salt}&name=Room%201%20/%20Caf%C3%A9"
+        )
     );
     let rows = qr_rows(&link);
     let lines: Vec<&str> = rows.lines().collect();

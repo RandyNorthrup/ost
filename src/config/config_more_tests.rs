@@ -92,7 +92,10 @@ fn the_debug_print_hides_every_token_and_the_service_details() {
         "amer.ng.msg",
         "E5-licence-detail",
     ] {
-        assert!(!d.contains(secret), "{secret} in {d}");
+        assert!(
+            !d.contains(secret),
+            "a token or service detail is in the debug print"
+        );
     }
     assert!(d.contains("Test User"), "{d}");
     assert!(d.contains("tenant_id"), "{d}");
