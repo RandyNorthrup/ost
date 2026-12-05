@@ -6932,6 +6932,10 @@ impl qobject::Backend {
         if !self.as_mut().content_camera_open(device) {
             return;
         }
+        let Some(starting) = ShareStarting::claim() else {
+            tracing::info!("content from camera: a share is already starting");
+            return;
+        };
         let Some(camera) = content_camera()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -6982,6 +6986,7 @@ impl qobject::Backend {
                     });
                 }
             }
+            starting.release(&qt);
         });
     }
 
@@ -7008,6 +7013,17 @@ impl qobject::Backend {
                 .recording_consent_asked(QString::from(action.as_str()));
             return;
         }
+        // One start at a time (a second Share while the first is starting
+        // is ignored).
+        let starting = if on {
+            let Some(starting) = ShareStarting::claim() else {
+                tracing::info!("share: one is already starting");
+                return;
+            };
+            Some(starting)
+        } else {
+            None
+        };
         if on {
             self.as_mut().rust_mut().presenting.kind = Some(kind);
         }
@@ -7062,6 +7078,9 @@ impl qobject::Backend {
                         this.as_mut().set_call_sharing(false)
                     }
                 });
+            }
+            if let Some(starting) = starting {
+                starting.release(&qt);
             }
         });
     }
