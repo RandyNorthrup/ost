@@ -5452,8 +5452,10 @@ async fn offer_screen(
 }
 
 /// Teams' Content from camera: share this camera as the screen is.
+/// `expected`: the call the click was for (it's offered there only).
 async fn offer_camera_content(
     camera: teams_cli::calling::content_camera::ContentCamera,
+    expected: Option<String>,
 ) -> anyhow::Result<bool> {
     {
         let mut slot = call_slot().lock().await;
@@ -5462,7 +5464,7 @@ async fn offer_camera_content(
     }
     let (capture, frames) =
         teams_cli::calling::screencast::ScreenCapture::from_content_camera(&camera);
-    offer_capture(capture, frames, None).await
+    offer_capture(capture, frames, expected.as_deref()).await
 }
 
 /// The content camera of Content from camera's setup dialog.
