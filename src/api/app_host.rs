@@ -1147,9 +1147,12 @@ pub fn shared_board_frame_url(
     tenant: &str,
     extra: &[(&str, String)],
 ) -> Option<String> {
-    let mut u = url::Url::parse(session_url)
-        .ok()
-        .filter(|u| u.scheme() == "https")?;
+    // Only Whiteboard's own pages: the stage frames it as Microsoft's
+    // Whiteboard app, which Teams' host trusts.
+    if !stage_frame_allowed("whiteboard", session_url) {
+        return None;
+    }
+    let mut u = url::Url::parse(session_url).ok()?;
     {
         let mut q = u.query_pairs_mut();
         for (k, v) in extra {
@@ -1193,20 +1196,70 @@ fn board_query(client: &TeamsClient, thread: &str, message: &str, organizer_oid:
     )
 }
 
+/// Whether the meeting stage may frame `url` for a content-sharing session
+/// of `kind`: the stage hosts it under the app id of Microsoft's own app
+/// for it (Whiteboard for a board or an annotation, Excel for Excel Live),
+/// which the app host trusts as Microsoft's, so only that service's own
+/// pages: https on the default port, no user info, and Whiteboard's hosts
+/// or Office's (`*.officeapps.live.com`, where Excel Live's page is). A
+/// session's address comes from whoever started it; any other address
+/// isn't framed.
+pub fn stage_frame_allowed(kind: &str, url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    if u.scheme() != "https"
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.port().is_some()
+    {
+        return false;
+    }
+    let Some(url::Host::Domain(host)) = u.host() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    match kind {
+        "whiteboard" | "annotation" => {
+            host == "app.whiteboard.microsoft.com"
+                || host == "whiteboard.cloud.microsoft"
+                || host.ends_with(".whiteboard.microsoft.com")
+        }
+        "extensible_app" => host.ends_with(".officeapps.live.com"),
+        _ => false,
+    }
+}
+
+/// Whether a page of the app at `origin` may read what its user's
+/// account holds through the app host (the teams they're in, a chat's
+/// members): the app's own pages only, the ones that may have its token
+/// ([`sso_origin_allowed`]), never another site the app's frame shows (a
+/// page it navigated to, or one a meeting's content session named).
+pub fn page_may_read_account(
+    origin: &str,
+    f: &AppFacts,
+    sites: &HostSites,
+    launch: &[String],
+) -> bool {
+    sso_origin_allowed(origin, f, sites, launch)
+}
+
+/// Whether origins an app added with `manageNAATrustedOrigins` count as
+/// trusted for its NAA requests: Microsoft's own apps that Teams offers
+/// deeply nested NAA to ([`deep_naa`], Teams' canParentManageNAATrustedOrigins
+/// and isRestrictedToMicrosoftOwnedApps), and only when the app says so.
+pub fn naa_added_origin_trusted(app_id: &str, f: &AppFacts, added: bool) -> bool {
+    added && f.microsoft_owned && deep_naa(app_id)
+}
+
 /// A board address as Teams keeps it for the meeting: what Whiteboard
 /// sent in `changeWhiteboardUrl`, without its `proofToken` (a credential;
 /// Teams' saved address has none).
 pub fn board_url_to_save(url: &str) -> Option<String> {
-    let mut u = url::Url::parse(url)
-        .ok()
-        .filter(|u| u.scheme() == "https")?;
-    let host = u.host_str()?.to_ascii_lowercase();
-    if !(host == "app.whiteboard.microsoft.com"
-        || host == "whiteboard.cloud.microsoft"
-        || host.ends_with(".whiteboard.microsoft.com"))
-    {
+    if !stage_frame_allowed("whiteboard", url) {
         return None;
     }
+    let mut u = url::Url::parse(url).ok()?;
     // The other parameters exactly as sent.
     let kept: Vec<&str> = u
         .query()
@@ -1423,6 +1476,108 @@ mod tests {
             Some(false)
         );
         assert_eq!(deep_naa_in(&serde_json::json!("x"), "a"), None);
+    }
+
+    #[test]
+    fn the_stage_frames_only_the_services_own_pages() {
+        for (kind, url) in [
+            (
+                "whiteboard",
+                "https://app.whiteboard.microsoft.com/meeting?embed=1",
+            ),
+            (
+                "annotation",
+                "https://whiteboard.cloud.microsoft/me/whiteboards/x?annotation=true",
+            ),
+            ("whiteboard", "https://eu.whiteboard.microsoft.com/meeting"),
+            (
+                "extensible_app",
+                "https://excel.officeapps.live.com/x/_layouts/xlembed.aspx?src=Teams",
+            ),
+        ] {
+            assert!(stage_frame_allowed(kind, url), "{kind} {url}");
+        }
+        for (kind, url) in [
+            ("whiteboard", "https://evil.example/meeting"),
+            (
+                "whiteboard",
+                "https://app.whiteboard.microsoft.com.evil.example/",
+            ),
+            ("whiteboard", "http://app.whiteboard.microsoft.com/meeting"),
+            (
+                "whiteboard",
+                "https://x@app.whiteboard.microsoft.com/meeting",
+            ),
+            (
+                "whiteboard",
+                "https://app.whiteboard.microsoft.com:8443/meeting",
+            ),
+            ("whiteboard", "https://excel.officeapps.live.com/x"),
+            (
+                "extensible_app",
+                "https://evil.example/?x=.officeapps.live.com",
+            ),
+            (
+                "extensible_app",
+                "https://app.whiteboard.microsoft.com/meeting",
+            ),
+            (
+                "extensible_app",
+                "https://officeapps.live.com.evil.example/",
+            ),
+            ("other", "https://app.whiteboard.microsoft.com/meeting"),
+        ] {
+            assert!(!stage_frame_allowed(kind, url), "{kind} {url}");
+        }
+        // A viewer's frame address is built only from Whiteboard's pages.
+        let frame = |u: &str| shared_board_frame_url(u, "c", false, "m", "call", "u", "t", &[]);
+        assert!(frame("https://app.whiteboard.microsoft.com/meeting?embed=1").is_some());
+        assert!(frame("https://evil.example/board").is_none());
+    }
+
+    #[test]
+    fn only_the_apps_own_pages_read_the_account() {
+        // Microsoft's Whiteboard (Microsoft-owned): its pages may, a page
+        // its frame shows from elsewhere may not.
+        let whiteboard = AppFacts {
+            microsoft_owned: true,
+            valid_domains: vec!["*.whiteboard.microsoft.com".into()],
+            ..Default::default()
+        };
+        let sites = HostSites::default();
+        assert!(page_may_read_account(
+            "https://app.whiteboard.microsoft.com",
+            &whiteboard,
+            &sites,
+            &[]
+        ));
+        assert!(!page_may_read_account(
+            "https://evil.example",
+            &whiteboard,
+            &sites,
+            &[]
+        ));
+        assert!(!page_may_read_account("", &whiteboard, &sites, &[]));
+    }
+
+    #[test]
+    fn added_naa_origins_count_only_for_deeply_nested_microsoft_apps() {
+        let microsoft = AppFacts {
+            microsoft_owned: true,
+            ..Default::default()
+        };
+        // OneNote (deeply nested NAA, measured) may add origins; Whiteboard
+        // (no deeply nested NAA) and third-party apps may not.
+        let onenote = "0d820ecd-def2-4297-adad-78056cde7c78";
+        let whiteboard = "95de633a-083e-42f5-b444-a4295d8e9314";
+        assert!(naa_added_origin_trusted(onenote, &microsoft, true));
+        assert!(!naa_added_origin_trusted(onenote, &microsoft, false));
+        assert!(!naa_added_origin_trusted(whiteboard, &microsoft, true));
+        assert!(!naa_added_origin_trusted(
+            onenote,
+            &AppFacts::default(),
+            true
+        ));
     }
 
     #[test]

@@ -17231,6 +17231,15 @@ impl qobject::Backend {
             }
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
             let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            // The asking page's sites and a Microsoft-owned launch's own
+            // valid domains, as the host passes them (for origin checks).
+            let app_sites = || api::app_host::HostSites { team_site_domain: s("teamSiteDomain"), my_site_domain: s("mySiteDomain"), ..Default::default() };
+            let app_launch_domains = || -> Vec<String> {
+                p.get("launchDomains")
+                    .and_then(|a| a.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default()
+            };
             let answer = match kind.as_str() {
                 "context" => match TeamsClient::new().await {
                     Ok(c) => match api::app_host::context(&c, &app, &thread, &team).await {
@@ -17296,6 +17305,11 @@ impl qobject::Backend {
                             tracing::warn!("joinedTeams refused for {app}: not a full-trust or Microsoft app");
                             return anyhow::Ok(Vec::new());
                         }
+                        // Only for the app's own pages.
+                        if !api::app_host::page_may_read_account(&s("origin"), &f, &app_sites(), &app_launch_domains()) {
+                            tracing::warn!("joinedTeams refused for {app}: the asking page isn't one of the app's");
+                            return anyhow::Ok(Vec::new());
+                        }
                         api::teams::list_teams_csa(&c).await
                     }
                     .await;
@@ -17332,9 +17346,12 @@ impl qobject::Backend {
                         Ok(c) => api::app_host::facts(&c, &app).await.unwrap_or_default(),
                         Err(_) => Default::default(),
                     };
-                    // Origins an app adds count for Microsoft's own apps
-                    // only (Teams' isRestrictedToMicrosoftOwnedApps).
-                    let requested = facts.microsoft_owned && p.get("requestedTrust").and_then(|v| v.as_bool()).unwrap_or(false);
+                    // Origins an app adds count only for Microsoft's own
+                    // apps that Teams offers deeply nested NAA to (Teams'
+                    // isRestrictedToMicrosoftOwnedApps and
+                    // canParentManageNAATrustedOrigins).
+                    let asked = p.get("requestedTrust").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let requested = api::app_host::naa_added_origin_trusted(&app, &facts, asked);
                     // A Microsoft-owned launch's own valid domains (Teams'
                     // launch input for the workflow suggestion's dialog).
                     let launch: Vec<String> = p
@@ -17500,9 +17517,19 @@ impl qobject::Backend {
                         }
                     }
                 }
-                // getChatMembers: the chat's members' sign-in names.
+                // getChatMembers: the chat's members' sign-in names, for
+                // the app's own pages only.
                 "chatMembers" => {
-                    let r = async { api::tab_add::chat_member_upns(&TeamsClient::new().await?, &thread).await }.await;
+                    let r = async {
+                        let c = TeamsClient::new().await?;
+                        let f = api::app_host::facts(&c, &app).await?;
+                        if !api::app_host::page_may_read_account(&s("origin"), &f, &app_sites(), &app_launch_domains()) {
+                            tracing::warn!("chatMembers refused for {app}: the asking page isn't one of the app's");
+                            return anyhow::Ok(Vec::new());
+                        }
+                        api::tab_add::chat_member_upns(&c, &thread).await
+                    }
+                    .await;
                     json!({ "upns": r.unwrap_or_default() }).to_string()
                 }
                 // A meeting chat's Whiteboard: the meeting's own board
@@ -25323,7 +25350,9 @@ impl qobject::Backend {
                     Some(i) => i,
                     None => api::drive::item_by_url(&client, &url).await?,
                 };
-                api::drive::local_copy(&client, &item).await
+                // The file the link really names must be an Office file
+                // too (the name checked above is the message's).
+                api::drive::local_copy_if(&client, &item, desktop_office_file).await
             }
             .await;
             match result {

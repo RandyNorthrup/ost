@@ -328,6 +328,10 @@ impl qobject::Backend {
         QString::from(id.as_str())
     }
 
+    pub fn content_stage_frame_allowed(&self, kind: &QString, url: &QString) -> bool {
+        api::app_host::stage_frame_allowed(&kind.to_string(), &url.to_string())
+    }
+
     /// A shared board's frame address (Teams' whiteboard renderer): the
     /// session's address with Teams' parameters.
     pub fn content_board_frame_url(

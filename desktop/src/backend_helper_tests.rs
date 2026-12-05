@@ -809,6 +809,24 @@ fn office_files_by_extension() {
     assert!(!is_office_file(""));
 }
 
+/// Open in desktop app hands the desktop's app only Office files.
+#[test]
+fn open_in_desktop_app_takes_office_files_only() {
+    assert!(desktop_office_file("Plan.docx"));
+    assert!(desktop_office_file("Budget.XLSX"));
+    for name in [
+        "payload.desktop",
+        "run.sh",
+        "page.html",
+        "app.AppImage",
+        "notes.pdf",
+        ".docx",
+        "docx",
+    ] {
+        assert!(!desktop_office_file(name), "{name}");
+    }
+}
+
 /// The device counts as low-end by its processors and memory, as
 /// is_low_end decides.
 #[test]

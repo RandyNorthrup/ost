@@ -1651,8 +1651,28 @@ fn site_logo_name(web: &str) -> String {
 /// Open in app: a copy of the file in OST's cache (replaced each time), for
 /// the desktop's own app to open.
 pub async fn local_copy(client: &TeamsClient, item: &DriveItem) -> Result<PathBuf> {
+    local_copy_if(client, item, |_| true).await
+}
+
+/// [`local_copy`], only when `kind_ok` accepts the name the copy is saved
+/// under (the item's own, as the service names it): checked before
+/// anything is downloaded, so a caller that hands the copy to the
+/// desktop's app for its type decides on the file it really gets, never
+/// on a name a message showed for it.
+pub async fn local_copy_if(
+    client: &TeamsClient,
+    item: &DriveItem,
+    kind_ok: impl Fn(&str) -> bool,
+) -> Result<PathBuf> {
     if item.is_folder {
         bail!("{} is a folder", item.name);
+    }
+    let name = Path::new(&item.name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("Bad file name")?;
+    if !kind_ok(name) {
+        bail!("{name} isn't a kind of file OST opens in an app");
     }
     let dir = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -1661,10 +1681,6 @@ pub async fn local_copy(client: &TeamsClient, item: &DriveItem) -> Result<PathBu
         .join("ost/open")
         .join(check_id(&item.id)?);
     std::fs::create_dir_all(&dir)?;
-    let name = Path::new(&item.name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("Bad file name")?;
     let mut resp = client
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
         .await?;

@@ -394,6 +394,14 @@
                 const req = args[0] || {};
                 const list = Array.isArray(req.appOrigins) ? req.appOrigins : [];
                 const action = String(req.action || "").trim().toUpperCase();
+                // Only an app Teams offers deeply nested NAA to may manage
+                // trusted origins (canParentManageNAATrustedOrigins), and
+                // only from its own pages. (OST checks the app again.)
+                if (cfg.deepNaa !== true || !(await isAppOrigin(from))) {
+                    ost.log("manageNAATrustedOrigins refused: " + (cfg.deepNaa !== true ? "not offered to this app" : "not one of the app's pages"));
+                    respond(source, from, d, [{ status: "limited", deleted: [] }]);
+                    return;
+                }
                 if (action === "ADD") {
                     let n = 0;
                     for (const o of list) { const x = origin(o); if (x) { trusted.add(x); n++ } }
@@ -472,7 +480,9 @@
                 // In a chat: its members' sign-in names (measured
                 // `[{members: [{upn}, …]}]`).
                 if (!ctx.chatId) return;
-                const r = JSON.parse(await native("chatMembers", {}));
+                // (OST answers the app's own pages only: it checks the
+                // asking origin.)
+                const r = JSON.parse(await native("chatMembers", Object.assign({ origin: from, launchDomains }, sites())));
                 respond(source, from, d, [{ members: (r.upns || []).map(u => ({ upn: u })) }]);
                 return;
             }
@@ -486,7 +496,7 @@
                     respond(source, from, d, [{ userJoinedTeams: [] }]);
                     return;
                 }
-                const r = JSON.parse(await native("joinedTeams", {}));
+                const r = JSON.parse(await native("joinedTeams", Object.assign({ origin: from, launchDomains }, sites())));
                 respond(source, from, d, [r]);
                 return;
             }
