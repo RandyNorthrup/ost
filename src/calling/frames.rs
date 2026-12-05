@@ -369,9 +369,12 @@ mod tests {
         assert_eq!(*HEARD.lock().unwrap(), ["t-listen", "t-listen"]);
     }
 
+    /// Y, U and V planes and their strides.
+    type Planes = (Vec<u8>, Vec<u8>, Vec<u8>, (usize, usize, usize));
+
     /// A `w` x `h` 4:2:0 picture whose samples say where they are, as
     /// separate planes with padded rows.
-    fn numbered(w: usize, h: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>, (usize, usize, usize)) {
+    fn numbered(w: usize, h: usize) -> Planes {
         let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
         let st = (w + 3, cw + 5, cw + 1);
         let y = (0..st.0 * h)
