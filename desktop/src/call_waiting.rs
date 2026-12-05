@@ -31,7 +31,70 @@ pub(super) struct Held {
     superseded_untagged: bool,
 }
 
+/// Leave the call held for a waiting call, if it's `call_id` (Leave on all
+/// devices asked of it before the switch): it's taken out of the slot, its
+/// ends noted as not the call shown's, and hung up without the slot.
+/// Whether it was.
+pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
+    if slot
+        .waiting_held
+        .as_ref()
+        .and_then(|h| h.call_id())
+        .as_deref()
+        != Some(call_id)
+    {
+        return false;
+    }
+    let Some(held) = slot.waiting_held.take() else {
+        return false;
+    };
+    slot.left_calls.push(call_id.to_string());
+    if let Some(c) = &held.outgoing {
+        slot.left_tags.push(c.call_tag().to_string());
+        c.supersede_media();
+    }
+    if let Some(c) = &held.active {
+        c.supersede_media();
+    }
+    let Held {
+        active, outgoing, ..
+    } = held;
+    runtime().spawn(async move {
+        if let Some(call) = outgoing
+            && let Err(e) = call.hang_up().await
+        {
+            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+            && let Err(e) = auth.hang_up(call).await
+        {
+            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
+        }
+    });
+    tracing::info!("call waiting: the held call left");
+    true
+}
+
 impl Held {
+    /// The held call (an operation that was out as it was put on hold
+    /// applies its reply to it: [`super::outgoing_by_queue`]).
+    pub(super) fn outgoing(&self) -> Option<&OutgoingCall> {
+        self.outgoing.as_ref()
+    }
+
+    pub(super) fn outgoing_mut(&mut self) -> Option<&mut OutgoingCall> {
+        self.outgoing.as_mut()
+    }
+
+    pub(super) fn active(&self) -> Option<&ActiveCall> {
+        self.active.as_ref()
+    }
+
+    pub(super) fn active_mut(&mut self) -> Option<&mut ActiveCall> {
+        self.active.as_mut()
+    }
+
     fn call_id(&self) -> Option<String> {
         self.active
             .as_ref()
@@ -347,20 +410,41 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return false;
     }
     if teams_cli::calling::incoming::is_renegotiation_event(json) {
-        let result = match (held.active.as_mut(), held.outgoing.as_mut()) {
-            (Some(call), _) => match CallAuth::load().await {
-                Ok(auth) => call.answer_renegotiation(&auth, &v).await,
-                Err(e) => Err(e),
-            },
-            (None, Some(call)) => call.answer_renegotiation(&v).await,
-            _ => return true,
+        // Answered in the held call's queue, without the slot.
+        let answered = held.active.is_some();
+        drop(guard);
+        let result = if answered {
+            let auth = Some(CallAuth::load().await);
+            queued_op(
+                |s| s.waiting_held.as_mut().and_then(|h| h.active.as_mut()),
+                ActiveCall::queue,
+                active_by_queue,
+                PrepareOn::Anywhere,
+                |call: &mut ActiveCall| {
+                    Some(match loaded_auth(&auth) {
+                        Ok(auth) => call.answer_renegotiation_op(auth, &v),
+                        Err(e) => Op::fail(e),
+                    })
+                },
+            )
+            .await
+        } else {
+            queued_op(
+                |s| s.waiting_held.as_mut().and_then(|h| h.outgoing.as_mut()),
+                OutgoingCall::queue,
+                outgoing_by_queue,
+                PrepareOn::Anywhere,
+                |call: &mut OutgoingCall| Some(call.answer_renegotiation_op(&v)),
+            )
+            .await
         };
         match result {
-            Ok(_) => tracing::info!("call waiting: the held call's re-offer answered"),
-            Err(e) => tracing::warn!(
+            Some(Ok(_)) => tracing::info!("call waiting: the held call's re-offer answered"),
+            Some(Err(e)) => tracing::warn!(
                 "call waiting: the held call's re-offer: {}",
                 short_error(&e)
             ),
+            None => {}
         }
         return true;
     }
@@ -563,10 +647,35 @@ impl qobject::Backend {
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // A 1:1 first call's hold (the service's) goes out before the
+            // switch, in that call's queue without the slot (TASK-0490);
+            // taken back if the switch doesn't happen after all.
+            let hold_first = {
+                let slot = call_slot().lock().await;
+                switch_blocked(&slot).is_none()
+                    && slot.waiting.is_some()
+                    && (slot.active.is_some() || slot.outgoing.is_some())
+                    && !ui.meeting
+            };
+            let first_held = if hold_first {
+                Some(set_first_held(true).await)
+            } else {
+                None
+            };
+            let undo_hold = || {
+                if matches!(first_held, Some(Ok(()))) {
+                    runtime().spawn(async {
+                        if let Err(e) = set_first_held(false).await {
+                            tracing::warn!("call waiting: resume: {}", short_error(&e));
+                        }
+                    });
+                }
+            };
             let mut slot = call_slot().lock().await;
             // Something began after it rang that the switch would break:
             // it goes on ringing.
             if let Some(why) = switch_blocked(&slot) {
+                undo_hold();
                 if let Some(c) = slot.waiting.as_ref() {
                     tracing::info!(why, "call waiting: not now");
                     let toast = toast_json(
@@ -582,6 +691,7 @@ impl qobject::Backend {
                 return;
             }
             let Some(call) = slot.waiting.take() else {
+                undo_hold();
                 return;
             };
             // The call ended while this one rang: it's answered as any call.
@@ -594,7 +704,7 @@ impl qobject::Backend {
                 }
                 Ok(())
             } else {
-                set_first_held(&mut slot, true).await
+                first_held.unwrap_or_else(|| Err(anyhow::anyhow!("the first call changed")))
             };
             if let Err(e) = held {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));

@@ -14,6 +14,7 @@ pub mod audio_codec;
 pub mod audio_test;
 pub mod breakout;
 pub mod call_health;
+pub mod call_request;
 pub mod call_test;
 #[cfg(feature = "video")]
 pub mod camera;
