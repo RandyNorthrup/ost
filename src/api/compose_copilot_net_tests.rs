@@ -136,7 +136,8 @@ async fn streams_rewrites_over_one_session() {
         next(&mut rx).await,
         Event::Partial {
             request: "r1".into(),
-            html: "<p>Hey ".into()
+            // Sanitized like the final answer.
+            html: crate::html_safe::sanitize("<p>Hey ")
         }
     );
     let Event::Done { request, html } = next(&mut rx).await else {

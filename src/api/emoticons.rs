@@ -636,6 +636,16 @@ fn anonymous_client() -> Result<reqwest::Client> {
 
 /// An emoticon image on disk, downloading it the first time.
 pub async fn image_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
+    image_file_with(url, cache_dir, fetch_anonymous(url, REMOTE_IMAGE_MAX_BYTES)).await
+}
+
+/// [`image_file`], downloading it with `fetch` (run only when the file
+/// isn't kept yet).
+async fn image_file_with(
+    url: &str,
+    cache_dir: &Path,
+    fetch: impl std::future::Future<Output = Result<Vec<u8>>>,
+) -> Result<PathBuf> {
     let name: String = url
         .trim_start_matches(&format!("{STATICS}{ASSET_PATH}/"))
         .chars()
@@ -655,12 +665,9 @@ pub async fn image_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     if path.exists() {
         return Ok(path);
     }
-    let bytes = tokio::time::timeout(
-        REMOTE_IMAGE_TIMEOUT,
-        fetch_anonymous(url, REMOTE_IMAGE_MAX_BYTES),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("The emoticon took too long"))??;
+    let bytes = tokio::time::timeout(REMOTE_IMAGE_TIMEOUT, fetch)
+        .await
+        .map_err(|_| anyhow::anyhow!("The emoticon took too long"))??;
     std::fs::create_dir_all(path.parent().unwrap_or(cache_dir))?;
     let tmp = path.with_extension("part");
     std::fs::write(&tmp, &bytes)?;
