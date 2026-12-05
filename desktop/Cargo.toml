@@ -35,7 +35,7 @@ qrcode = { version = "0.15", default-features = false }
 # Copilot's code-mode plans (OneDrive's knowledge agent): QuickJS, the
 # engine Teams runs them in, in a process of their own that a seccomp
 # filter keeps off files, sockets and exec (src/ka_sandbox.rs).
-rquickjs = "=0.14.0"
+rquickjs = "=0.15.0"
 seccompiler = "0.5"
 libc = "0.2"
 
