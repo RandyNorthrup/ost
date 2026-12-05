@@ -238,7 +238,11 @@ Rectangle {
         if (leaveGuard && key !== current) { leaveGuard(() => openAppNow(key)); return }
         openAppNow(key)
     }
-    function openAppNow(key) { current = key }
+    function openAppNow(key) {
+        // An app the bar shows (a search's pinned row) as its tile picks it.
+        if (barEntries.some(a => a.key === key)) pickNow(key)
+        else current = key
+    }
     /// The app bar menu of an app, as Teams builds it (TileContextMenu,
     /// measured on winpc 2026-11-20): Open in new window | About, Share
     /// app, the app's own actions | Move up, Move down, Pin or Unpin |
@@ -573,23 +577,36 @@ Rectangle {
                     x: 32; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
                     font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
                     Text { visible: !appSearch.text; text: qsTr("Search apps"); color: theme.textSecondary; font: appSearch.font }
-                    Keys.onEscapePressed: moreApps.close()
+                    // Escape empties a search first, then closes (Teams).
+                    Keys.onEscapePressed: { if (appSearch.text) appSearch.text = ""; else moreApps.close() }
                     Accessible.name: qsTr("Search apps")
                 }
             }
             ListView {
                 id: listView
                 x: 13; y: 55; width: 271
-                height: Math.max(40, Math.min(count, 8) * 42 - 2)
+                height: Math.max(40, Math.min(contentHeight, 8 * 42 - 2))
                 clip: true; spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
                 model: moreApps.shown
-                delegate: FlyoutRow { required property var modelData; entry: modelData }
+                // A search's divider between the pinned apps and the rest
+                // (Teams, measured on testpc1: 4 px under the row above, 4
+                // above the next).
+                delegate: Item {
+                    id: slot
+                    required property var modelData
+                    readonly property Item row: flyoutRow
+                    width: 269; height: modelData.divider ? 5 : 40
+                    Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: theme.dividerSoft }
+                    FlyoutRow { id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData }
+                }
             }
             Rectangle { visible: storeRow.visible; x: 15; y: listView.y + listView.height + 4; width: 268; height: 1; color: theme.dividerSoft }
             FlyoutRow {
                 id: storeRow
-                visible: root.storeUnpinned && !appSearch.text
+                // An unpinned Store stays at the foot of a search unless
+                // nothing is found (Teams).
+                visible: root.storeUnpinned && (!appSearch.text || moreApps.shown.length > 0)
                 x: 13; y: listView.y + listView.height + 9
                 entry: ({ key: "add", icon: "add-app", label: qsTr("Store"), store: true })
             }
@@ -620,7 +637,7 @@ Rectangle {
     /// View more apps' rows as drawn (harness --onedrive-narrow-test).
     function flyoutRowsForTest() {
         const out = []
-        for (let i = 0; i < listView.count; i++) { const r = listView.itemAtIndex(i); if (r) out.push(r.tileForTest()) }
+        for (let i = 0; i < listView.count; i++) { const r = listView.itemAtIndex(i); if (r && !r.modelData.divider) out.push(r.row.tileForTest()) }
         return out
     }
     component FlyoutRow: Rectangle {

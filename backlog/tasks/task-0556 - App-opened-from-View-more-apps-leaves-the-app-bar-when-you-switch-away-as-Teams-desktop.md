@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@agent-tile556'
 created_date: '2026-12-05T13:35:00Z'
-updated_date: '2026-12-05T15:30:00Z'
+updated_date: '2026-12-05T15:39:00Z'
 labels:
   - ui
 dependencies: []
@@ -45,6 +45,8 @@ Fix: AppRail keeps no list of opened apps. hoistedEntries = app_tile.mjs hoisted
 Live (linuxlt, harness build of this branch from testpc2, OST_PROFILE=spatest = ost-test1, OST_CAMERA_DEVICE=/dev/nonexistent-t556, load 0.0) against Teams on testpc1: open:Shifts -> hoisted Shifts under Copilot, selected; View more apps without Shifts (starts at Loop, as Teams); search Shi -> Shifts, Cal -> Calendar, Calls, Sto -> Store (as Teams); go:calendar -> hoisted none, Shifts back at the top of View more apps (as Teams). Server pins unchanged (Activity 1, Chat 3, Calendar 6, Calls 7, OneDrive 8, Copilot 9); nothing was pinned or unpinned on testpc1. Viewing Activity on testpc1 marked its 4 unread items read.
 
 Not changed here: app state on reopen (TASK-0557), bar overflow in short windows (TASK-0558), the search flyout's height and clear button (TASK-0559). OST has no route for personal-app entity links (msteams:/l/entity/...: "unsupported"), so that entry point has no OST counterpart yet; every OST path that opens an app (View more apps, AgentStore/app details Open, Office files, Back) now hoists the same way.
+
+Review (Codex on #258) and a closer read of Teams' flyout (async-entry: Qpt groups, Cr matcher, the Sht Store footer), checked on testpc1: a search lists the locked and pinned apps, a divider, then the rest; within each group, names that start with the text first, then names with a word that starts with it (Loop doesn't match "o"), each by name. Escape with text empties the box, and a second Escape closes. An unpinned Store isn't searched; its footer stays during a search unless nothing is found (Teams then shows "No results found" and "Search in Store", TASK-0559). OST now does the same (app_tile.mjs searchMatch and moreAppsRows; AppRail's divider row, Escape and Store footer). A bar app found by a search opens as its tile does (pickNow, so Chat and Teams in Separate view go through collabPicked).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
