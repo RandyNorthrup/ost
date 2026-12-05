@@ -74,6 +74,8 @@ tools/perf/summarize.py ost.jsonl teams.jsonl > table.md
 
 This prints the median and p90 per client, the winner and OST's gap to the faster Teams client. Paste the table into `docs/perf/benchmarks.md`, along with the environment and the load of each batch.
 
+For a release scoreboard (OST against Teams desktop only), `tools/perf/release_table.py` gives each cell its median, p90, spread, n and the load range of its runs. It counts loaded runs too, so check the load column. A second table gives the RAM rows in every unit both clients have: working set, private resident or private working set, committed memory and OST's PSS. `ost_bench.py` records them in each RAM line's `mem`, and `teams_desktop.sh` records them in the note. `docs/perf/benchmarks.md` ("Regenerating the table") has the command for the 2026-12-05 release run.
+
 ## CI guard
 
 `ci_guard.sh` runs in CI's "Build and test" job (`.github/workflows/ci.yml`). It starts the harness build headless three times with `--perf-test --perf-startup`, and fails when the median time to Main.qml created (`qml_ready`) or to the first frame is over a generous limit: 60 s and 65 s, about 2.5 times what CI measured on 2026-12-03 (23.3 s and 24.2 s). Override the limits with `PERF_GUARD_QML_READY_MS` and `PERF_GUARD_FIRST_FRAME_MS`.

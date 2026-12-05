@@ -1,0 +1,4 @@
+{"client":"ost","host":"linuxlt","metric":"qml_ready","run":0,"ms":1830.0,"mode":"cold","load":0.0,"ts":"2026-12-05T21:36:28+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"first_frame","run":0,"ms":2121.0,"mode":"cold","load":0.0,"ts":"2026-12-05T21:36:28+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_chatlist","run":0,"ms":2230.0,"mode":"cold","load":0.0,"ts":"2026-12-05T21:36:28+00:00","detail":{"chats":"404"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_interactive","run":0,"ms":2298.0,"mode":"cold","load":0.0,"ts":"2026-12-05T21:36:28+00:00","build":"main 6685bdc4"}

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-04T17:12:00Z'
+updated_date: '2026-12-05T22:10:00Z'
 labels:
   - perf
 dependencies: []
@@ -80,6 +80,8 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
   - A refused refresh token (own OST Test 3 profile, refresh token replaced, access tokens expired) logs "the refresh token was refused: renewing the sign-in silently", then "browser sign-in renewed", and the chat list shows.
 - Not done: Chromium's zygotes stay for the rest of a session once a web page has been opened. Qt WebEngine can't shut its context down while it may make another page.
 - AC #1 is still open: 522 MB PSS against Teams' trimmed private working set of 62-359 MB. On committed private memory, OST holds 396 MB against Teams' 1143 MB.
+
+- 2026-12-05 release scoreboard (TASK-0560, main 6685bdc4, linuxlt, ost-test1): RAM after the same 20 chats measured 818 MB PSS (799-837, n=5; RSS 905, private 802, committed 633 MB), against 584 MB PSS in the morning's TASK-0549 rerun with #252's build. Not investigated; idle was 565 MB PSS, 382 MB committed (Teams desktop: working set 398 MB, private working set 264 MB, private bytes 1694 MB).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

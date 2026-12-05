@@ -1,0 +1,125 @@
+{"client":"ost","host":"linuxlt","metric":"qml_ready","run":0,"ms":1816.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"first_frame","run":0,"ms":2112.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_chatlist","run":0,"ms":2249.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"chats":"402"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_interactive","run":0,"ms":2314.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p50","run":0,"ms":17.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"frames":"132","px":"865"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p90","run":0,"ms":18.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_jank","run":0,"ms":0.8,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_0","run":0,"ms":91.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_1","run":0,"ms":111.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"scrollback_all","run":0,"ms":60.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"at_open":"55","loaded":"0","has_older":"false"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":0,"ms":22.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":0,"ms":18.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":0,"ms":18.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":0,"ms":17.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":0,"ms":23.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_channel","run":0,"ms":1021.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"name":"OST Test Team/OST test channel"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_thread","run":0,"ms":527.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"replies":"13"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_people","run":0,"ms":50.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_messages","run":0,"ms":796.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"calendar_week","run":0,"ms":24.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"preloaded":"1"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_root","run":0,"ms":159.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"items":"14"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_folder300","run":0,"ms":99.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"items":"300"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_connect","run":0,"ms":1543.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_cpu_pct","run":0,"pct":4.72,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"join_meeting","run":0,"ms":485.0,"mode":"cold","load":0.0,"ts":"2026-12-05T19:01:12+00:00","detail":{"state":"connected"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"qml_ready","run":1,"ms":1797.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"first_frame","run":1,"ms":2091.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_chatlist","run":1,"ms":2202.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"chats":"403"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_interactive","run":1,"ms":2285.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p50","run":1,"ms":17.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"frames":"131","px":"865"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p90","run":1,"ms":18.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_jank","run":1,"ms":0.8,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_0","run":1,"ms":70.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_1","run":1,"ms":103.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"scrollback_all","run":1,"ms":61.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"at_open":"55","loaded":"0","has_older":"false"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":1,"ms":21.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":1,"ms":18.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":1,"ms":17.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":1,"ms":18.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":1,"ms":19.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_channel","run":1,"ms":228.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"name":"OST Test Team/OST test channel"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_thread","run":1,"ms":516.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"replies":"13"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_people","run":1,"ms":48.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_messages","run":1,"ms":519.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"calendar_week","run":1,"ms":31.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"preloaded":"1"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_root","run":1,"ms":148.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"items":"14"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_folder300","run":1,"ms":116.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"items":"300"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_connect","run":1,"ms":3131.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_cpu_pct","run":1,"pct":4.66,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"join_meeting","run":1,"ms":556.0,"mode":"cold","load":0.27,"ts":"2026-12-05T19:03:02+00:00","detail":{"state":"connected"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"qml_ready","run":2,"ms":1844.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"first_frame","run":2,"ms":2149.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_chatlist","run":2,"ms":2240.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"chats":"403"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_interactive","run":2,"ms":2306.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p50","run":2,"ms":17.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"frames":"131","px":"865"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p90","run":2,"ms":18.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_jank","run":2,"ms":0.8,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_0","run":2,"ms":74.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_1","run":2,"ms":114.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"scrollback_all","run":2,"ms":55.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"at_open":"55","loaded":"0","has_older":"false"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":2,"ms":18.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":2,"ms":17.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":2,"ms":20.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":2,"ms":18.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":2,"ms":18.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_channel","run":2,"ms":172.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"name":"OST Test Team/OST test channel"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_thread","run":2,"ms":483.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"replies":"13"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_people","run":2,"ms":48.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_messages","run":2,"ms":454.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"calendar_week","run":2,"ms":31.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"preloaded":"1"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_root","run":2,"ms":149.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"items":"14"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_folder300","run":2,"ms":99.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"items":"300"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_connect","run":2,"ms":2322.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_cpu_pct","run":2,"pct":4.32,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"join_meeting","run":2,"ms":619.0,"mode":"cold","load":0.21,"ts":"2026-12-05T19:04:48+00:00","detail":{"state":"connected"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"qml_ready","run":3,"ms":1806.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"first_frame","run":3,"ms":2094.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_chatlist","run":3,"ms":2206.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"chats":"403"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_interactive","run":3,"ms":2288.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p50","run":3,"ms":17.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"frames":"134","px":"865"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p90","run":3,"ms":18.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_jank","run":3,"ms":0.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_0","run":3,"ms":71.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_1","run":3,"ms":111.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"scrollback_all","run":3,"ms":59.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"at_open":"55","loaded":"0","has_older":"false"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":3,"ms":17.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":3,"ms":16.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":3,"ms":22.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":3,"ms":17.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":3,"ms":26.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_channel","run":3,"ms":221.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"name":"OST Test Team/OST test channel"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_thread","run":3,"ms":529.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"replies":"13"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_people","run":3,"ms":463.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_messages","run":3,"ms":468.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"calendar_week","run":3,"ms":24.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"preloaded":"1"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_root","run":3,"ms":143.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"items":"14"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_folder300","run":3,"ms":114.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"items":"300"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_connect","run":3,"ms":2210.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_cpu_pct","run":3,"pct":5.12,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"join_meeting","run":3,"ms":550.0,"mode":"cold","load":0.08,"ts":"2026-12-05T19:06:35+00:00","detail":{"state":"connected"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"qml_ready","run":4,"ms":1813.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"first_frame","run":4,"ms":2105.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_chatlist","run":4,"ms":2220.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"chats":"403"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"startup_cold_interactive","run":4,"ms":2303.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p50","run":4,"ms":17.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"frames":"133","px":"865"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_p90","run":4,"ms":18.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"chatlist_scroll_jank","run":4,"ms":0.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_0","run":4,"ms":73.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"name":"OST Test 2"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_chat_1","run":4,"ms":101.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"name":"OST group test"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"scrollback_all","run":4,"ms":47.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"at_open":"55","loaded":"0","has_older":"false"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":4,"ms":17.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":4,"ms":17.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":4,"ms":17.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":4,"ms":17.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"switch_teams","run":4,"ms":17.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"unified":"OST Test Team","channels":"5"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_channel","run":4,"ms":224.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"name":"OST Test Team/OST test channel"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"open_thread","run":4,"ms":530.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"replies":"13"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_people","run":4,"ms":48.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"search_messages","run":4,"ms":450.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"calendar_week","run":4,"ms":31.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"preloaded":"1"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_root","run":4,"ms":131.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"items":"14"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"onedrive_folder300","run":4,"ms":117.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"items":"300"},"build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_connect","run":4,"ms":1865.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"call_cpu_pct","run":4,"pct":4.59,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","build":"main 6685bdc4"}
+{"client":"ost","host":"linuxlt","metric":"join_meeting","run":4,"ms":497.0,"mode":"cold","load":0.3,"ts":"2026-12-05T19:08:24+00:00","detail":{"state":"connected"},"build":"main 6685bdc4"}

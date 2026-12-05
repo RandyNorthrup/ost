@@ -159,8 +159,7 @@ Rectangle {
     }
     // A sent component in a timeline (a chat, a post, its thread): its web
     // view (about 60 ms to make) is made after a frame has drawn the card
-    // on screen, with the loading indicator meanwhile, as Teams loads a
-    // component's frame once it's scrolled into view. So a thread or chat
+    // on screen, with the loading indicator meanwhile. So a thread or chat
     // shows its messages first, and a card above or below the view makes
     // nothing until it's scrolled to. Once made, it's kept. A compose or
     // edit box's is made at once (its page is asked for its title when
