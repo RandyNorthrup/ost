@@ -140,7 +140,10 @@ test("the rail keeps no list of opened apps", () => {
     const hoist = RAIL.match(/readonly property var hoistedEntries: ([^\n]*)/);
     assert.ok(hoist, "AppRail.qml has hoistedEntries");
     assert.match(hoist[1], /layout\.hoisted \? \[entryOf\(layout\.hoisted\)\]/);
-    assert.match(RAIL, /layout = AppTile\.barLayout\(barEntries\.map\(a => a\.key\), current, \{/);
+    assert.match(RAIL, /layout = AppTile\.barLayout\(barEntries\.map\(a => a\.key\), activeKey, \{/);
+    // Separate view: Teams in use is the chat view with the Teams pane.
+    assert.match(RAIL, /readonly property string activeKey: split && current === "chat" && collabPane === "teams" \? "teams" : current/);
+    assert.match(RAIL, /readonly property var layoutInputs: \[activeKey,/);
     assert.match(RAIL, /anchoredKeys: \["add", "more"\]/);
     assert.match(RAIL, /shownEntries\.concat\(hoistedEntries\.length \? \[\{ key: "", divider: true/);
     assert.match(RAIL, /\.concat\(hoistedEntries\)\.concat\(storeUnpinned/);

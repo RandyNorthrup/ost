@@ -233,12 +233,15 @@ Rectangle {
     /// Worked out again from what the bar showed whenever the app in use,
     /// the window or the bar changes.
     property var layout: ({ shown: -1, hoisted: "" })
-    readonly property var layoutInputs: [current, height, barEntries, showNames, storeUnpinned, hubPinned, personal]
+    /// The app in use as the bar marks it: in Separate view Chat and
+    /// Teams share the chat view (current "chat"), told apart by the pane.
+    readonly property string activeKey: split && current === "chat" && collabPane === "teams" ? "teams" : current
+    readonly property var layoutInputs: [activeKey, height, barEntries, showNames, storeUnpinned, hubPinned, personal]
     onLayoutInputsChanged: relayout()
     Component.onCompleted: relayout()
     function relayout() {
         if (personal) { layout = { shown: barEntries.length, hoisted: "" }; return }
-        layout = AppTile.barLayout(barEntries.map(a => a.key), current, {
+        layout = AppTile.barLayout(barEntries.map(a => a.key), activeKey, {
             space: height, tile: showNames ? 56 : 44, anchored: storeUnpinned ? 0 : 1, accounts: 1 + hubPinned,
             anchoredKeys: ["add", "more"], isApp: k => !!entryOf(k)
         }, layout.shown)
