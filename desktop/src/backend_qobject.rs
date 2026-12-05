@@ -1897,7 +1897,7 @@ impl qobject::Backend {
                     );
                     // The group call's dial-in (Teams' Join info ▸ Call me).
                     let phone = phone_json(&call, "", "", "");
-                    seed_roster(&qt, &call).await;
+                    seed_roster(&qt, &call);
                     slot.outgoing = Some(call);
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
@@ -3927,7 +3927,7 @@ impl qobject::Backend {
                         });
                         return;
                     }
-                    seed_roster(&qt, &call).await;
+                    seed_roster(&qt, &call);
                     // Back in a meeting we had moved out of: its end is ours again.
                     let id = call.call_id().to_string();
                     slot.left_calls.retain(|left| *left != id);
@@ -6305,7 +6305,7 @@ impl qobject::Backend {
                         in_lobby,
                         "meeting joined (preheated)"
                     );
-                    seed_roster(&qt, &call).await;
+                    seed_roster(&qt, &call);
                     let id = call.call_id().to_string();
                     let mut slot = call_slot().lock().await;
                     slot.left_calls.retain(|left| *left != id);
