@@ -345,8 +345,8 @@ TB6). On machines with several local users:
 
 - [ ] Admin policy in place (`/etc/ost/policy.json`, or the Flatpak's
       policy extension) and checked with `ost-desktop --print-policy`.
-- [ ] Flatpak, with the KWin grant removed, unless HID or the headset call
-      setup is needed.
+- [ ] Flatpak, unless HID or the headset call setup is needed (it has no
+      KWin grant).
 - [ ] Release verified with `gh attestation verify` before internal
       publishing; updates through your own channel.
 - [ ] Update check off in the policy (or `api.github.com` blocked) if the update notice must not reach out.
