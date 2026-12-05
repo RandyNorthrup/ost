@@ -186,7 +186,7 @@ impl qobject::Backend {
 
     /// A work sign-in is showing Microsoft's page (one a personal
     /// address may hand off from).
-    fn work_sign_in_pending(&self) -> bool {
+    pub(super) fn work_sign_in_pending(&self) -> bool {
         self.rust()
             .browser_sign_in
             .as_ref()
@@ -366,7 +366,7 @@ impl qobject::Backend {
     /// where only work accounts may sign in, or a tenant not on its list)
     /// is signed out before anything is read with it: its tokens go, and
     /// the sign-in screen says why. True when refused.
-    fn refuse_by_policy(mut self: Pin<&mut Self>) -> bool {
+    pub(super) fn refuse_by_policy(mut self: Pin<&mut Self>) -> bool {
         let Some(why) = account_policy_refusal() else {
             return false;
         };
@@ -384,7 +384,7 @@ impl qobject::Backend {
     /// After a sign-in: a personal account when another profile already
     /// has one is refused as Teams refuses it (its dialog, `personal_refused`)
     /// and its tokens are dropped. True when refused.
-    fn refuse_second_personal(mut self: Pin<&mut Self>) -> bool {
+    pub(super) fn refuse_second_personal(mut self: Pin<&mut Self>) -> bool {
         let Some(me) = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.identity().cloned())
@@ -663,7 +663,7 @@ impl qobject::Backend {
 
     /// The account's meeting limits for the call window and the meeting
     /// form ([`teams_cli::calling::consumer::meeting_limits`]).
-    fn load_meeting_limits(mut self: Pin<&mut Self>) {
+    pub(super) fn load_meeting_limits(mut self: Pin<&mut Self>) {
         let license = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.get_license_details());
@@ -849,7 +849,7 @@ impl qobject::Backend {
     }
 
     /// Hand the chat list, with unread flags, to QML.
-    fn publish_chats(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_chats(mut self: Pin<&mut Self>) {
         let unread = &self.rust().unread;
         let list: Vec<_> = self
             .rust()
@@ -909,7 +909,7 @@ impl qobject::Backend {
 
     /// Connect to Trouter once per process and react to pushed chat events:
     /// reload the open chat, mark others unread, and refresh the list order.
-    fn start_push(mut self: Pin<&mut Self>) {
+    pub(super) fn start_push(mut self: Pin<&mut Self>) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
@@ -1022,7 +1022,7 @@ impl qobject::Backend {
 
     /// Answer the call in the slot's `ringing` (rung here, or a waiting
     /// call accepted over a call).
-    fn answer_rung(mut self: Pin<&mut Self>, with_video: bool) {
+    pub(super) fn answer_rung(mut self: Pin<&mut Self>, with_video: bool) {
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
         self.as_mut().set_call_remote_frame(QString::default());
@@ -1214,7 +1214,7 @@ impl qobject::Backend {
     /// Once signed in: run as a Teams Rooms device when the account is a
     /// room's (`room_host::wanted`): the beacon, the auto-join check and
     /// the front-of-room home.
-    fn start_room_mode(self: Pin<&mut Self>) {
+    pub(super) fn start_room_mode(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let license = match TeamsClient::new().await {
@@ -1274,7 +1274,7 @@ impl qobject::Backend {
 
     /// Remember the 1:1 header's call choice when it changes, as Teams does
     /// (944031: only with a new choice).
-    fn remember_header_call(mut self: Pin<&mut Self>, video: bool) {
+    pub(super) fn remember_header_call(mut self: Pin<&mut Self>, video: bool) {
         if self.rust().header_call_video == video {
             return;
         }
@@ -1295,7 +1295,7 @@ impl qobject::Backend {
         });
     }
 
-    fn start_call_with(mut self: Pin<&mut Self>, video: bool) {
+    pub(super) fn start_call_with(mut self: Pin<&mut Self>, video: bool) {
         if !self.rust().call_state.is_empty() {
             return;
         }
@@ -1393,7 +1393,7 @@ impl qobject::Backend {
     }
 
     /// Place the dial pad's call to `raw` (see [`Self::call_phone_number`]).
-    fn place_phone_call(self: Pin<&mut Self>, raw: &str) {
+    pub(super) fn place_phone_call(self: Pin<&mut Self>, raw: &str) {
         let plan = dial_plan();
         let mri = plan.phone_mri(raw);
         let shown = plan.display(raw);
@@ -1470,7 +1470,7 @@ impl qobject::Backend {
     }
 
     /// Place a 1:1 call (or an unpark) and show it as Teams does.
-    fn place_and_show(
+    pub(super) fn place_and_show(
         mut self: Pin<&mut Self>,
         placement: Placement,
         peer: QString,
@@ -1749,7 +1749,7 @@ impl qobject::Backend {
 
     /// A group chat's call (Meet now, Audio call or Join), shown with the
     /// meeting window.
-    fn start_group_call(
+    pub(super) fn start_group_call(
         self: Pin<&mut Self>,
         chat_id: String,
         title: QString,
@@ -1768,7 +1768,7 @@ impl qobject::Backend {
             .start_group_call_as(String::new(), QString::from("Echo"), None, true, false);
     }
 
-    fn start_group_call_as(
+    pub(super) fn start_group_call_as(
         mut self: Pin<&mut Self>,
         chat_id: String,
         title: QString,
@@ -2034,7 +2034,7 @@ impl qobject::Backend {
     }
 
     /// The meeting the call is in, as its join link names it.
-    fn call_meeting_link(&self) -> Option<outgoing::MeetingLink> {
+    pub(super) fn call_meeting_link(&self) -> Option<outgoing::MeetingLink> {
         outgoing::MeetingLink::parse(&self.rust().last_join.0.to_string())
             .filter(|l| l.tenant_id.is_some() && l.organizer_id.is_some())
     }
@@ -2722,7 +2722,7 @@ impl qobject::Backend {
         self.as_mut().set_status_text(QString::from(msg.as_str()));
     }
 
-    fn run_clip_download(
+    pub(super) fn run_clip_download(
         mut self: Pin<&mut Self>,
         url: String,
         dir: std::path::PathBuf,
@@ -3755,7 +3755,11 @@ impl qobject::Backend {
     /// meeting (a breakout room, or back), with `move_undo` saying where we
     /// came from. Teams joins either way in its two steps (the
     /// conversation, then the call).
-    fn start_meeting_join(mut self: Pin<&mut Self>, join_url: &QString, title: &QString) {
+    pub(super) fn start_meeting_join(
+        mut self: Pin<&mut Self>,
+        join_url: &QString,
+        title: &QString,
+    ) {
         if !self.rust().call_state.is_empty() {
             return;
         }
@@ -4294,7 +4298,7 @@ impl qobject::Backend {
 
     /// The people a mute reply says the meeting muted show muted at once,
     /// as Teams marks them from the reply before the roster says so.
-    fn show_server_muted(mut self: Pin<&mut Self>, ids: &[String]) {
+    pub(super) fn show_server_muted(mut self: Pin<&mut Self>, ids: &[String]) {
         let mut roster = std::mem::take(&mut self.as_mut().rust_mut().roster);
         let changed = teams_cli::calling::roster::mark_server_muted(&mut roster, ids);
         let json = changed.then(|| serde_json::to_string(&roster).unwrap_or_else(|_| "[]".into()));
@@ -4310,7 +4314,7 @@ impl qobject::Backend {
     /// change while we're in it (Teams' locked / unlocked notice).
     /// The call window set for a meeting about to be joined (or resumed):
     /// its title, links and an empty roster.
-    fn reset_meeting_view(
+    pub(super) fn reset_meeting_view(
         mut self: Pin<&mut Self>,
         link: &outgoing::MeetingLink,
         join_url: &QString,
@@ -4381,7 +4385,7 @@ impl qobject::Backend {
     }
 
     /// The call window for a joined (or resumed) meeting.
-    fn show_joined(mut self: Pin<&mut Self>, v: JoinedView, in_lobby: bool) {
+    pub(super) fn show_joined(mut self: Pin<&mut Self>, v: JoinedView, in_lobby: bool) {
         // The meeting may have muted us as we joined (Mute all still in
         // force): Teams joins muted then.
         runtime().spawn(replay_early_rosters(self.qt_thread()));
@@ -4432,7 +4436,7 @@ impl qobject::Backend {
             .set_call_state(QString::from(if in_lobby { "lobby" } else { "connected" }));
     }
 
-    fn show_capability(
+    pub(super) fn show_capability(
         mut self: Pin<&mut Self>,
         cap: teams_cli::calling::meeting_options::MeetingCapability,
         notify: bool,
@@ -4474,7 +4478,10 @@ impl qobject::Backend {
     /// Show what the meeting's call recorder does: AI is on while its
     /// transcript (or Copilot's) runs; the recording indicator names who
     /// started the recording and transcript.
-    fn show_processing(mut self: Pin<&mut Self>, p: teams_cli::calling::roster::Processing) {
+    pub(super) fn show_processing(
+        mut self: Pin<&mut Self>,
+        p: teams_cli::calling::roster::Processing,
+    ) {
         let on = p.transcript.is_some() || p.copilot;
         if self.rust().call_ai_on != on {
             self.as_mut().set_call_ai_on(on);
@@ -4493,7 +4500,7 @@ impl qobject::Backend {
 
     /// Someone's display name: from the roster, ours, or a lookup
     /// (people_names_json); "" if not known yet.
-    fn known_name(&self, id: &str) -> String {
+    pub(super) fn known_name(&self, id: &str) -> String {
         let id = id.to_ascii_lowercase();
         if let Some(n) = self
             .rust()
@@ -4522,7 +4529,7 @@ impl qobject::Backend {
 
     /// The recording indicator's state and tooltip, with the starters'
     /// names from the roster (or ours, or looked up).
-    fn show_recording_indicator(mut self: Pin<&mut Self>) {
+    pub(super) fn show_recording_indicator(mut self: Pin<&mut Self>) {
         // Teams names the starters even once they've left: whoever isn't
         // in the roster is looked up (people_names_json).
         let p = self.rust().processing.clone();
@@ -4559,7 +4566,7 @@ impl qobject::Backend {
 
     /// Teams' recording notice for what the recorder does and where we
     /// stand on consent (call_recording_notice).
-    fn refresh_recording_notice(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_recording_notice(mut self: Pin<&mut Self>) {
         use teams_cli::calling::recording_consent as rc;
         let p = self.rust().processing.clone();
         let key = rc::started_key(&p);
@@ -4605,7 +4612,7 @@ impl qobject::Backend {
     /// while our agreement is needed and not given, Teams stops our camera
     /// and sharing and mutes us (ExplicitRecordingConsentMixin's
     /// _stopAVOutput).
-    fn show_recording_consent(
+    pub(super) fn show_recording_consent(
         mut self: Pin<&mut Self>,
         state: (
             teams_cli::calling::recording_consent::Details,
@@ -4637,7 +4644,7 @@ impl qobject::Backend {
         self.as_mut().refresh_recording_notice();
     }
 
-    fn reset_recording_consent(mut self: Pin<&mut Self>) {
+    pub(super) fn reset_recording_consent(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().recording_consent = Default::default();
         self.as_mut().rust_mut().recording_names_asked.clear();
         self.as_mut().set_call_recording_consent_required(false);
@@ -4985,7 +4992,7 @@ impl qobject::Backend {
     }
 
     /// Add rows to the Transcript pane (`reset`: start over).
-    fn show_transcript(
+    pub(super) fn show_transcript(
         mut self: Pin<&mut Self>,
         rows: Vec<teams_cli::calling::transcript::Entry>,
         reset: bool,
@@ -5006,7 +5013,10 @@ impl qobject::Backend {
         }
     }
 
-    fn show_captions(mut self: Pin<&mut Self>, rows: Vec<teams_cli::calling::transcript::Entry>) {
+    pub(super) fn show_captions(
+        mut self: Pin<&mut Self>,
+        rows: Vec<teams_cli::calling::transcript::Entry>,
+    ) {
         let now = teams_cli::clock::now_ms();
         teams_cli::calling::transcript::merge_captions(
             &mut self.as_mut().rust_mut().captions,
@@ -5018,7 +5028,7 @@ impl qobject::Backend {
 
     /// The captions window's list: captions and ended RTT lines in time
     /// order, then the RTT lines being typed (yours last).
-    fn publish_captions(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_captions(mut self: Pin<&mut Self>) {
         let me = self.rust().user_mri.to_string();
         let mut rows = self.rust().captions.clone();
         rows.extend(teams_cli::calling::rtt::typing_order(
@@ -5033,7 +5043,7 @@ impl qobject::Backend {
     }
 
     /// Forget the last call's captions (a new call starts without them).
-    fn reset_captions(mut self: Pin<&mut Self>) {
+    pub(super) fn reset_captions(mut self: Pin<&mut Self>) {
         // A new call starts with notifications allowed.
         self.as_mut().set_call_notifications_muted(false);
         self.as_mut().set_call_chat_bubbles_suppressed(false);
@@ -5048,7 +5058,7 @@ impl qobject::Backend {
         self.as_mut().set_call_captions_on(false);
     }
 
-    fn show_timers(
+    pub(super) fn show_timers(
         mut self: Pin<&mut Self>,
         t: teams_cli::calling::meeting_timer::Timers,
         live: bool,
@@ -5072,7 +5082,7 @@ impl qobject::Backend {
     }
 
     /// Facilitator as the meeting timer sees it (Teams' `isFacilitatorOn`).
-    fn timer_facilitator(&self) -> bool {
+    pub(super) fn timer_facilitator(&self) -> bool {
         let cap = teams_cli::calling::meeting_options::MeetingCapability {
             facilitator: self.rust().call_ai_facilitator,
             ..Default::default()
@@ -5086,7 +5096,7 @@ impl qobject::Backend {
 
     /// The timer strip's Facilitator flag after Facilitator was turned on
     /// or off (the timers themselves unchanged).
-    fn refresh_timer_facilitator(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_timer_facilitator(mut self: Pin<&mut Self>) {
         let on = self.timer_facilitator();
         let text = self.rust().call_timer_json.to_string();
         let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -5260,7 +5270,7 @@ impl qobject::Backend {
 
     /// RTT turns on for this call: by you, or with someone's first words.
     /// The captions window opens on its card.
-    fn turn_rtt_on(mut self: Pin<&mut Self>, initiator: bool) {
+    pub(super) fn turn_rtt_on(mut self: Pin<&mut Self>, initiator: bool) {
         if self.rust().call_rtt_on {
             return;
         }
@@ -5280,7 +5290,7 @@ impl qobject::Backend {
     /// The organization's privacy statement for the call's notices (RTT,
     /// Copilot alone), as Teams links them; Microsoft's when the tenant
     /// names none.
-    fn ensure_call_privacy_url(self: Pin<&mut Self>) {
+    pub(super) fn ensure_call_privacy_url(self: Pin<&mut Self>) {
         if !self.rust().call_privacy_url.is_empty() {
             return;
         }
@@ -5303,7 +5313,10 @@ impl qobject::Backend {
     }
 
     /// Show RTT lines as they changed.
-    fn show_rtt(mut self: Pin<&mut Self>, updates: Vec<teams_cli::calling::rtt::Update>) {
+    pub(super) fn show_rtt(
+        mut self: Pin<&mut Self>,
+        updates: Vec<teams_cli::calling::rtt::Update>,
+    ) {
         if updates.is_empty() {
             return;
         }
@@ -5322,7 +5335,7 @@ impl qobject::Backend {
     /// Signer in a meeting with the camera on (its model fetched on first
     /// need); its start / still signing / stop events go to the meeting on
     /// the data channel, and to our own tile (Teams' local echo).
-    fn sign_detection_tick(mut self: Pin<&mut Self>) {
+    pub(super) fn sign_detection_tick(mut self: Pin<&mut Self>) {
         self.as_mut().sign_detection_step();
         // The call ended, or we are no longer a Signer: the ticker stops
         // (review H-7: it ran for the rest of the session). The next
@@ -5335,7 +5348,7 @@ impl qobject::Backend {
         }
     }
 
-    fn sign_detection_step(mut self: Pin<&mut Self>) {
+    pub(super) fn sign_detection_step(mut self: Pin<&mut Self>) {
         use teams_cli::calling::sign_detection as sd;
         let on = self.rust().sign_signer
             && self.rust().call_camera_on
@@ -5397,7 +5410,7 @@ impl qobject::Backend {
 
     /// Teams' updateActiveSigners: `mri` is (or no longer is) actively
     /// signing.
-    fn set_signing(mut self: Pin<&mut Self>, mri: &str, detected: bool) {
+    pub(super) fn set_signing(mut self: Pin<&mut Self>, mri: &str, detected: bool) {
         let mut set = self.rust().active_signers.clone();
         let had = set.iter().any(|m| m == mri);
         if detected == had {
@@ -5416,7 +5429,12 @@ impl qobject::Backend {
     }
 
     /// Someone's real-time text arrived from data source `source`.
-    fn receive_rtt(mut self: Pin<&mut Self>, source: u32, text: String, own_source: Option<u32>) {
+    pub(super) fn receive_rtt(
+        mut self: Pin<&mut Self>,
+        source: u32,
+        text: String,
+        own_source: Option<u32>,
+    ) {
         let (user_id, name) = self
             .rust()
             .roster
@@ -5452,7 +5470,7 @@ impl qobject::Backend {
 
     /// Send our RTT chunk and show it as typed (Teams shows its own at
     /// once rather than as it comes back).
-    fn send_rtt_chunk(mut self: Pin<&mut Self>, chunk: String) {
+    pub(super) fn send_rtt_chunk(mut self: Pin<&mut Self>, chunk: String) {
         let me = self.rust().user_mri.to_string();
         let name = self.rust().user_name.to_string();
         let now = teams_cli::clock::now_ms();
@@ -5574,7 +5592,7 @@ impl qobject::Backend {
 
     /// Once the recorder runs captions for a meeting where we turned them
     /// on, say so in our endpoint metadata (Teams' setStatus(started)).
-    fn publish_captions_if_started(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_captions_if_started(mut self: Pin<&mut Self>) {
         if !(self.rust().call_captions_on
             && self.rust().processing.captions
             && !self.rust().captions_published)
@@ -5641,7 +5659,7 @@ impl qobject::Backend {
 
     /// Read the calling accessibility settings; with "Always turn on
     /// captions" set, turn captions on once the meeting is joined.
-    fn load_call_accessibility(self: Pin<&mut Self>, start_captions: bool) {
+    pub(super) fn load_call_accessibility(self: Pin<&mut Self>, start_captions: bool) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -6001,7 +6019,7 @@ impl qobject::Backend {
 
     /// Join now while the preheated call is still being placed: wait (up
     /// to 15 s) for it, then Join now again.
-    fn wait_for_preheat(
+    pub(super) fn wait_for_preheat(
         self: Pin<&mut Self>,
         join_url: &QString,
         title: &QString,
@@ -6039,7 +6057,7 @@ impl qobject::Backend {
     }
 
     /// Join now, once [`pick_prejoin_preheat`] has looked at the preheat.
-    fn join_meeting_picked(
+    pub(super) fn join_meeting_picked(
         mut self: Pin<&mut Self>,
         join_url: &QString,
         title: &QString,
@@ -6479,7 +6497,7 @@ impl qobject::Backend {
 
     /// The call's camera as it now is. On, it works (again), so "Your
     /// camera failed" goes.
-    fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
+    pub(super) fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
         self.as_mut().set_call_camera_on(on);
         if on {
             self.clear_camera_failed();
@@ -6487,7 +6505,7 @@ impl qobject::Backend {
     }
 
     /// Take "Your camera failed" (and nothing else) off the status bar.
-    fn clear_camera_failed(mut self: Pin<&mut Self>) {
+    pub(super) fn clear_camera_failed(mut self: Pin<&mut Self>) {
         if self.rust().status_text.to_string() == tr("Your camera failed") {
             self.as_mut().set_status_text(QString::default());
         }
@@ -6751,7 +6769,10 @@ impl qobject::Backend {
         self.share_kind(kind);
     }
 
-    fn share_kind(mut self: Pin<&mut Self>, kind: teams_cli::calling::screencast::Source) {
+    pub(super) fn share_kind(
+        mut self: Pin<&mut Self>,
+        kind: teams_cli::calling::screencast::Source,
+    ) {
         let on = !self.rust().call_sharing;
         if on && self.rust().call_recording_consent_required {
             let action = format!("share:{}", share_source_name(kind));
@@ -6926,7 +6947,7 @@ impl qobject::Backend {
     }
 
     /// A headset button, as Teams' HID service acts on it.
-    fn on_headset_action(
+    pub(super) fn on_headset_action(
         mut self: Pin<&mut Self>,
         action: teams_cli::calling::hid_telephony::Action,
     ) {
@@ -7356,7 +7377,7 @@ impl qobject::Backend {
     }
 
     /// Send one invitation (see [`Self::invite_to_call`]).
-    fn start_invite(mut self: Pin<&mut Self>, mri: String, name: String) {
+    pub(super) fn start_invite(mut self: Pin<&mut Self>, mri: String, name: String) {
         let one_to_one = !self.rust().call_meeting;
         if one_to_one {
             self.as_mut().rust_mut().escalating = true;
@@ -7477,7 +7498,7 @@ impl qobject::Backend {
     /// the other person invited someone: `name` empty): the window takes
     /// the group call's layout, People pane and chat, and Teams' title,
     /// the others' names.
-    fn call_escalated(mut self: Pin<&mut Self>, thread: &str, name: &str) {
+    pub(super) fn call_escalated(mut self: Pin<&mut Self>, thread: &str, name: &str) {
         let peer = self.rust().call_peer.to_string();
         let title = [peer, name.to_string()]
             .into_iter()
@@ -7495,7 +7516,7 @@ impl qobject::Backend {
 
     /// Someone we invited joined, declined or wasn't reached: they stop
     /// showing as "Calling...".
-    fn invite_ended(mut self: Pin<&mut Self>, mri: &str) {
+    pub(super) fn invite_ended(mut self: Pin<&mut Self>, mri: &str) {
         let mut invites: Vec<serde_json::Value> =
             serde_json::from_str(&self.rust().call_invites_json.to_string()).unwrap_or_default();
         let before = invites.len();
@@ -7556,7 +7577,10 @@ impl qobject::Backend {
     /// Apply roster changes and publish the roster to QML; in a meeting,
     /// ask for the cameras that are on (as Teams' gallery does, in the
     /// roster's order).
-    fn apply_roster(mut self: Pin<&mut Self>, delta: Vec<teams_cli::calling::roster::Participant>) {
+    pub(super) fn apply_roster(
+        mut self: Pin<&mut Self>,
+        delta: Vec<teams_cli::calling::roster::Participant>,
+    ) {
         // Someone who left ends their RTT line where it stood.
         let left: Vec<String> = delta
             .iter()
@@ -7756,7 +7780,7 @@ impl qobject::Backend {
 
     /// callLobbyJson from the people waiting, for those Teams shows the
     /// lobby to (not an attendee, not anonymous; your role from the roster).
-    fn publish_lobby(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_lobby(mut self: Pin<&mut Self>) {
         let me = self.rust().user_mri.to_string().to_ascii_lowercase();
         let role = self
             .rust()
@@ -7789,7 +7813,10 @@ impl qobject::Backend {
     /// camera are asked for by those sources (a no-op peer to peer), the
     /// camera shown from its receive slot, and give / take control names
     /// them by the mixer's data sources.
-    fn one_to_one_streams(mut self: Pin<&mut Self>, peer: teams_cli::calling::roster::Participant) {
+    pub(super) fn one_to_one_streams(
+        mut self: Pin<&mut Self>,
+        peer: teams_cli::calling::roster::Participant,
+    ) {
         let share = peer.share_source;
         let camera = peer.video_source;
         self.as_mut().rust_mut().presenting.control.peer_roster = vec![peer.clone()];
@@ -7827,7 +7854,7 @@ impl qobject::Backend {
 
     /// Invitations of the call shown are let go (it ended, or call
     /// waiting switched calls): their pending UI, queue and escalation.
-    fn forget_invites(mut self: Pin<&mut Self>) {
+    pub(super) fn forget_invites(mut self: Pin<&mut Self>) {
         self.as_mut().set_call_invites_json(QString::default());
         self.as_mut().rust_mut().escalating = false;
         self.as_mut().rust_mut().queued_invites.clear();
@@ -7836,7 +7863,7 @@ impl qobject::Backend {
     }
 
     /// Show the call as over; the UI fades it out from "ended".
-    fn end_call_ui(mut self: Pin<&mut Self>) {
+    pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
         teams_cli::calling::meeting_media::clear_control_role();
         self.as_mut().forget_invites();
         self.as_mut().set_call_remote_frame(QString::default());
@@ -7908,7 +7935,7 @@ impl qobject::Backend {
 
     /// Poll the presence of 1:1 chat partners every minute (Teams shows a
     /// badge on each avatar).
-    fn start_presence(self: Pin<&mut Self>) {
+    pub(super) fn start_presence(self: Pin<&mut Self>) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
@@ -8002,7 +8029,7 @@ impl qobject::Backend {
 
     /// Teams' chat bubble: someone else's message in the chat of the call
     /// we're in, unless bubbles are off for this call.
-    fn maybe_chat_bubble(self: Pin<&mut Self>, m: &teams_cli::event_hub::PushedMessage) {
+    pub(super) fn maybe_chat_bubble(self: Pin<&mut Self>, m: &teams_cli::event_hub::PushedMessage) {
         let in_call = self.rust().call_state.to_string() == "connected";
         let thread = self.rust().call_thread_id.to_string();
         if !in_call
@@ -8032,7 +8059,7 @@ impl qobject::Backend {
 
     /// Show a desktop notification for someone else's message, unless its
     /// chat is open in the focused window.
-    fn maybe_notify(
+    pub(super) fn maybe_notify(
         mut self: Pin<&mut Self>,
         m: teams_cli::event_hub::PushedMessage,
         qt: cxx_qt::CxxQtThread<qobject::Backend>,
@@ -8253,7 +8280,7 @@ impl qobject::Backend {
     /// already in that chat's call, and by the same banner and presence
     /// rules as messages. The
     /// chat list reloads too: its liveness entry has changed.
-    fn notify_meeting_start(
+    pub(super) fn notify_meeting_start(
         mut self: Pin<&mut Self>,
         start: teams_cli::calling::incoming::MeetingStart,
         qt: cxx_qt::CxxQtThread<qobject::Backend>,
@@ -8562,7 +8589,7 @@ impl qobject::Backend {
     }
 
     /// "Team > Channel" for a channel id, from the teams list.
-    fn channel_label(&self, id: &str) -> String {
+    pub(super) fn channel_label(&self, id: &str) -> String {
         let teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
         teams
@@ -8580,7 +8607,7 @@ impl qobject::Backend {
             .unwrap_or_default()
     }
 
-    fn on_typing(mut self: Pin<&mut Self>, t: teams_cli::event_hub::Typing) {
+    pub(super) fn on_typing(mut self: Pin<&mut Self>, t: teams_cli::event_hub::Typing) {
         tracing::info!(
             stopped = t.stopped,
             named = !t.sender_name.is_empty(),
@@ -8654,7 +8681,7 @@ impl qobject::Backend {
 
     /// A message from someone typing ends their typing (Teams: any other
     /// message from that user removes them); the others stay.
-    fn typer_posted(mut self: Pin<&mut Self>, m: &teams_cli::event_hub::PushedMessage) {
+    pub(super) fn typer_posted(mut self: Pin<&mut Self>, m: &teams_cli::event_hub::PushedMessage) {
         if m.conversation_id != self.rust().current_chat_id.to_string() {
             return;
         }
@@ -8671,7 +8698,7 @@ impl qobject::Backend {
 
     /// Show who is typing, as Teams words it; when the last typer leaves,
     /// the line stays 3 s more. Expired typers drop off on their own.
-    fn refresh_typing(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_typing(mut self: Pin<&mut Self>) {
         let now = std::time::Instant::now();
         self.as_mut().rust_mut().typers.retain(|x| x.until > now);
         let names: Vec<String> = self.rust().typers.iter().map(|x| x.name.clone()).collect();
@@ -8719,7 +8746,7 @@ impl qobject::Backend {
 
     /// Reload the calendar range last shown (after scheduling something),
     /// and each calendar window's.
-    fn refresh_calendar(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_calendar(mut self: Pin<&mut Self>) {
         if let Some((a, b)) = self.rust().calendar_range.clone() {
             self.as_mut()
                 .load_calendar(&QString::from(a.as_str()), &QString::from(b.as_str()));
@@ -8797,7 +8824,7 @@ impl qobject::Backend {
         }
     }
 
-    fn publish_calendar_windows(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_calendar_windows(mut self: Pin<&mut Self>) {
         let all: serde_json::Map<String, serde_json::Value> = self
             .rust()
             .calendar_window_events
@@ -9180,7 +9207,7 @@ impl qobject::Backend {
         });
     }
 
-    fn search_people_impl(mut self: Pin<&mut Self>, query: &QString, include_me: bool) {
+    pub(super) fn search_people_impl(mut self: Pin<&mut Self>, query: &QString, include_me: bool) {
         let q = query.to_string();
         let generation = self.rust().people_query_generation + 1;
         self.as_mut().rust_mut().people_query_generation = generation;
@@ -9853,7 +9880,7 @@ impl qobject::Backend {
     }
 
     /// Run a message change in the open chat, then reload it.
-    fn message_action<F>(self: Pin<&mut Self>, message_id: &str, act: F)
+    pub(super) fn message_action<F>(self: Pin<&mut Self>, message_id: &str, act: F)
     where
         F: FnOnce(
                 TeamsClient,
@@ -10004,7 +10031,7 @@ impl qobject::Backend {
 
     /// Pushed chat events: `ids` the conversations they changed, `unread`
     /// those of them that got a new message from someone else.
-    fn on_chat_push(mut self: Pin<&mut Self>, ids: Vec<String>, unread: Vec<String>) {
+    pub(super) fn on_chat_push(mut self: Pin<&mut Self>, ids: Vec<String>, unread: Vec<String>) {
         // Waiting in a lobby whose chat already exists: the first push of
         // the lobby chat thread is how its messages reach us (no
         // conversationUpdate then); a meeting thread that is the lobby's
@@ -10128,7 +10155,7 @@ impl qobject::Backend {
     /// updates) reads and publishes the list a few times, not once per
     /// push. It waits for a quiet moment, never longer than
     /// `CHAT_RELOAD_MAX_WAIT` after the first push.
-    fn reload_chats_soon(self: Pin<&mut Self>) {
+    pub(super) fn reload_chats_soon(self: Pin<&mut Self>) {
         static PENDING: AtomicBool = AtomicBool::new(false);
         static LAST_MS: AtomicU64 = AtomicU64::new(0);
         let now_ms = || {
@@ -10167,7 +10194,7 @@ impl qobject::Backend {
     /// changed (`unread_to_check`): marked unread or read on another device
     /// shows here too, as in Teams. Chats beyond the service's latest
     /// hundred keep theirs.
-    fn check_unread(self: Pin<&mut Self>) {
+    pub(super) fn check_unread(self: Pin<&mut Self>) {
         let ids: Vec<String> = match unread_to_check().lock() {
             Ok(mut s) => s.drain().collect(),
             Err(_) => return,
@@ -10207,7 +10234,7 @@ impl qobject::Backend {
 
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
-    fn reload_chats(self: Pin<&mut Self>) {
+    pub(super) fn reload_chats(self: Pin<&mut Self>) {
         static RUNNING: AtomicBool = AtomicBool::new(false);
         static AGAIN: AtomicBool = AtomicBool::new(false);
         if RUNNING.swap(true, Ordering::SeqCst) {
@@ -10567,7 +10594,7 @@ impl qobject::Backend {
 
     /// A channel's layout as the chat service has it, when the teams list
     /// says otherwise (or nothing): Teams lays the channel out by it.
-    fn check_channel_layout(self: Pin<&mut Self>, channel: String) {
+    pub(super) fn check_channel_layout(self: Pin<&mut Self>, channel: String) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let Ok(client) = TeamsClient::new().await else {
@@ -10613,7 +10640,7 @@ impl qobject::Backend {
 
     /// The open chat's scheduled messages (from your 48:drafts stream),
     /// and those of the channels shown in windows of their own.
-    fn load_scheduled(mut self: Pin<&mut Self>) {
+    pub(super) fn load_scheduled(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         self.as_mut().set_scheduled_json(QString::from("[]"));
         let chat_shown = !chat_id.is_empty() && !chat_id.starts_with("48:");
@@ -10660,7 +10687,7 @@ impl qobject::Backend {
 
     /// Only the windows' scheduled messages (a window opened): the open
     /// chat's list stays as it is.
-    fn load_window_scheduled(self: Pin<&mut Self>) {
+    pub(super) fn load_window_scheduled(self: Pin<&mut Self>) {
         let me = self.rust().my_mri.clone().unwrap_or_default();
         let name = self.rust().user_name.to_string();
         let qt = self.qt_thread();
@@ -10683,7 +10710,10 @@ impl qobject::Backend {
 
     /// window_scheduled_json from your scheduled messages: those in the
     /// channels that thread windows and channel pop-outs show.
-    fn show_window_scheduled(mut self: Pin<&mut Self>, list: &[api::scheduled::Scheduled]) {
+    pub(super) fn show_window_scheduled(
+        mut self: Pin<&mut Self>,
+        list: &[api::scheduled::Scheduled],
+    ) {
         let channels: Vec<String> = self
             .rust()
             .thread_windows
@@ -10966,7 +10996,7 @@ impl qobject::Backend {
     /// and whether the harness asks every time (--cqf-always or
     /// OST_CQF_ALWAYS=1, for tests on a machine whose settings file other
     /// instances share; it opts in too).
-    fn cqf_opt_in(&self) -> (bool, bool) {
+    pub(super) fn cqf_opt_in(&self) -> (bool, bool) {
         // Teams' synced userEnableSurveysNotification, on unless "false".
         let surveys_on = serde_json::from_str::<serde_json::Value>(&self.settings_json.to_string())
             .ok()
@@ -10990,7 +11020,7 @@ impl qobject::Backend {
 
     /// The call's media as Call health shows it now (English: the values
     /// go into the report sent to GitHub).
-    fn call_health_metrics() -> Vec<(String, String)> {
+    pub(super) fn call_health_metrics() -> Vec<(String, String)> {
         let state = teams_cli::calling::call_health::MediaState {
             microphone: true,
             camera: true,
@@ -11582,7 +11612,7 @@ impl qobject::Backend {
     }
 
     /// Schedule `o` (Teams' Schedule message), then show it waiting.
-    fn schedule_outgoing(self: Pin<&mut Self>, o: api::outbox::Outgoing, at_ms: i64) {
+    pub(super) fn schedule_outgoing(self: Pin<&mut Self>, o: api::outbox::Outgoing, at_ms: i64) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -11603,7 +11633,7 @@ impl qobject::Backend {
 
     /// Fetch the open chat's members (names and e-mail from Graph).
     /// A meeting chat's meeting (for the header's Join).
-    fn load_chat_meeting(mut self: Pin<&mut Self>) {
+    pub(super) fn load_chat_meeting(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         self.as_mut().set_chat_meeting_json(QString::default());
         if !chat_id.starts_with("19:meeting_") {
@@ -11634,7 +11664,7 @@ impl qobject::Backend {
         });
     }
 
-    fn load_chat_members(mut self: Pin<&mut Self>) {
+    pub(super) fn load_chat_members(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         self.as_mut().set_chat_members_json(QString::from("[]"));
         if chat_id.is_empty() || chat_id.ends_with("@thread.tacv2") || chat_id.starts_with("48:") {
@@ -11663,7 +11693,7 @@ impl qobject::Backend {
     /// it then, with what an ordinary join knows from its link (Teams
     /// titles the meeting with the chat's topic): the title, the full
     /// join link (Controls, meeting options) and the chat's members.
-    fn adopt_meeting_chat(mut self: Pin<&mut Self>, thread: &str) {
+    pub(super) fn adopt_meeting_chat(mut self: Pin<&mut Self>, thread: &str) {
         if thread.is_empty() || !self.rust().call_thread_id.is_empty() {
             return;
         }
@@ -11737,7 +11767,7 @@ impl qobject::Backend {
         });
     }
 
-    fn load_call_chat_members(mut self: Pin<&mut Self>) {
+    pub(super) fn load_call_chat_members(mut self: Pin<&mut Self>) {
         let thread = self.rust().call_thread_id.to_string();
         self.as_mut()
             .set_call_chat_members_json(QString::from("[]"));
@@ -11790,7 +11820,7 @@ impl qobject::Backend {
 
     /// The conversation a message action applies to: where that message
     /// is shown, the open chat or a thread window's channel.
-    fn chat_of(&self, message_id: &str) -> String {
+    pub(super) fn chat_of(&self, message_id: &str) -> String {
         let current = self.rust().current_chat_id.to_string();
         let timelines = server_timelines().lock().unwrap();
         let has = |key: &str| {
@@ -11813,7 +11843,7 @@ impl qobject::Backend {
 
     /// The messages shown for `chat` (JSON array): the open chat's, or
     /// those of the thread windows in that channel.
-    fn shown_json_of(&self, chat: &str) -> String {
+    pub(super) fn shown_json_of(&self, chat: &str) -> String {
         if chat == self.rust().current_chat_id.to_string() {
             return self.rust().messages_json.to_string();
         }
@@ -11832,7 +11862,7 @@ impl qobject::Backend {
 
     /// Something changed in `chat`: reload it where it shows (the open
     /// chat, and the thread windows of that channel).
-    fn reload_where(mut self: Pin<&mut Self>, chat: &str) {
+    pub(super) fn reload_where(mut self: Pin<&mut Self>, chat: &str) {
         let channel = chat.split(';').next().unwrap_or_default().to_string();
         if self.rust().current_chat_id.to_string() == channel
             || self.rust().current_chat_id.to_string() == chat
@@ -12067,7 +12097,7 @@ impl qobject::Backend {
         self.send_channel_post_as(channel_id, Some(clip), editor_html, media_json, quote_json);
     }
 
-    fn send_channel_post_as(
+    pub(super) fn send_channel_post_as(
         mut self: Pin<&mut Self>,
         channel_id: &QString,
         clip: Option<(String, String)>,
@@ -12121,7 +12151,7 @@ impl qobject::Backend {
     }
 
     /// Load a thread window's post and replies again.
-    fn reload_thread_window(self: Pin<&mut Self>, thread: String) {
+    pub(super) fn reload_thread_window(self: Pin<&mut Self>, thread: String) {
         // (A posts channel's thread, and the channel in a window of its
         // own, keep their tombstones; a threads channel's thread is shown
         // as a chat, which doesn't.)
@@ -12140,7 +12170,7 @@ impl qobject::Backend {
 
     /// Whether a channel is in the threads layout (Conversational), as
     /// the chat service or the teams list has it.
-    fn channel_is_threads(&self, channel: &str) -> bool {
+    pub(super) fn channel_is_threads(&self, channel: &str) -> bool {
         if let Some(layout) = self.rust().channel_layouts.get(channel) {
             return layout == "Conversational";
         }
@@ -12157,7 +12187,7 @@ impl qobject::Backend {
     }
 
     /// thread_windows_json from the loaded threads and what is being sent.
-    fn refresh_thread_windows(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_thread_windows(mut self: Pin<&mut Self>) {
         // What's on screen keeps its timeline (keep_timeline).
         {
             let mut shown = shown_timelines().lock().unwrap();
@@ -12216,7 +12246,7 @@ impl qobject::Backend {
     /// A reply with its box's delivery option, Loop component and
     /// scheduled time (set with setNextImportance, setNextLoop and
     /// setNextSchedule just before): they go with this reply only.
-    fn send_thread_reply_with(
+    pub(super) fn send_thread_reply_with(
         mut self: Pin<&mut Self>,
         mut reply: ThreadReply,
         media: Vec<api::messages::ComposeMedia>,
@@ -12264,7 +12294,7 @@ impl qobject::Backend {
         self.send_thread_reply_with(reply, media);
     }
 
-    fn send_thread_reply_as(
+    pub(super) fn send_thread_reply_as(
         mut self: Pin<&mut Self>,
         reply: ThreadReply,
         media: Vec<api::messages::ComposeMedia>,
@@ -12371,11 +12401,11 @@ impl qobject::Backend {
     /// Send as Teams does: the message shows at once (Sending) and goes
     /// through the outbox, which retries and queues it as Teams' send
     /// pipeline does (docs/spec/send-pipeline.md).
-    fn enqueue(self: Pin<&mut Self>, conversation: String, content: String) {
+    pub(super) fn enqueue(self: Pin<&mut Self>, conversation: String, content: String) {
         self.enqueue_with(conversation, content, String::new())
     }
 
-    fn enqueue_with(
+    pub(super) fn enqueue_with(
         mut self: Pin<&mut Self>,
         conversation: String,
         content: String,
@@ -12418,7 +12448,7 @@ impl qobject::Backend {
 
     /// A message to send: its arrival placed after the newest message of
     /// `timeline` (the conversation shown), sent or still being sent.
-    fn outgoing(
+    pub(super) fn outgoing(
         &self,
         timeline: &str,
         conversation: String,
@@ -13003,7 +13033,7 @@ impl qobject::Backend {
 
     /// Change a flag on a message in the open chat's last timeline, then
     /// redraw.
-    fn update_shown(
+    pub(super) fn update_shown(
         mut self: Pin<&mut Self>,
         message_id: &str,
         f: impl Fn(&mut api::messages::MessageView),
@@ -13130,7 +13160,7 @@ impl qobject::Backend {
     }
 
     /// A shown message's reminder due time (0: none).
-    fn shown_reminder(&self, message_id: &str) -> i64 {
+    pub(super) fn shown_reminder(&self, message_id: &str) -> i64 {
         server_timelines()
             .lock()
             .unwrap()
@@ -13142,7 +13172,7 @@ impl qobject::Backend {
     }
 
     /// Teams' "A reminder has been set." with View (the Reminders view).
-    fn reminder_toast(self: Pin<&mut Self>) {
+    pub(super) fn reminder_toast(self: Pin<&mut Self>) {
         self.toast_with(&tr("A reminder has been set."), "", "success", "reminders");
     }
 
@@ -13247,7 +13277,7 @@ impl qobject::Backend {
     }
 
     /// Show Teams' in-app toast.
-    fn toast(mut self: Pin<&mut Self>, text: &str, intent: &str) {
+    pub(super) fn toast(mut self: Pin<&mut Self>, text: &str, intent: &str) {
         let id = teams_cli::clock::now_ms();
         let v = json!({ "id": id, "text": text, "intent": intent }).to_string();
         self.as_mut().set_toast_json(QString::from(v.as_str()));
@@ -13255,7 +13285,13 @@ impl qobject::Backend {
 
     /// A toast with a second line and/or an action the window runs
     /// (`view`: "reminders" opens Chat ▸ Reminders).
-    fn toast_with(mut self: Pin<&mut Self>, text: &str, body: &str, intent: &str, view: &str) {
+    pub(super) fn toast_with(
+        mut self: Pin<&mut Self>,
+        text: &str,
+        body: &str,
+        intent: &str,
+        view: &str,
+    ) {
         let id = teams_cli::clock::now_ms();
         let v = json!({ "id": id, "text": text, "body": body, "intent": intent, "view": view })
             .to_string();
@@ -13288,7 +13324,12 @@ impl qobject::Backend {
         self.forward_ids(ids, targets_json, note);
     }
 
-    fn forward_ids(self: Pin<&mut Self>, ids: Vec<String>, targets_json: &QString, note: &QString) {
+    pub(super) fn forward_ids(
+        self: Pin<&mut Self>,
+        ids: Vec<String>,
+        targets_json: &QString,
+        note: &QString,
+    ) {
         let source = window_channel(&self.chat_of(&ids[0])).to_string();
         let note = note.to_string();
         let targets: Vec<serde_json::Value> =
@@ -13411,7 +13452,7 @@ impl qobject::Backend {
 
     /// Send a meeting's security report: the call's (its id and meeting)
     /// when `chat_ical` is None, else a meeting chat's.
-    fn send_meeting_report(
+    pub(super) fn send_meeting_report(
         mut self: Pin<&mut Self>,
         thread: String,
         chat_ical: Option<String>,
@@ -13782,7 +13823,7 @@ impl qobject::Backend {
     }
 
     /// Put the post composer's fields on a new channel post.
-    fn apply_next_post(mut self: Pin<&mut Self>, o: &mut api::outbox::Outgoing) {
+    pub(super) fn apply_next_post(mut self: Pin<&mut Self>, o: &mut api::outbox::Outgoing) {
         let Some(p) = self.as_mut().rust_mut().next_post.take() else {
             return;
         };
@@ -13817,7 +13858,7 @@ impl qobject::Backend {
 
     /// Send `o`: an announcement's picture goes to AMS first (readable in
     /// the channel), as Teams uploads it before posting.
-    fn submit_outgoing(self: Pin<&mut Self>, mut o: api::outbox::Outgoing) {
+    pub(super) fn submit_outgoing(self: Pin<&mut Self>, mut o: api::outbox::Outgoing) {
         let Some(img) = o.banner_image.clone().filter(|i| i.id.is_empty()) else {
             let _rt = runtime().enter();
             outbox().submit(o);
@@ -13858,7 +13899,7 @@ impl qobject::Backend {
     }
 
     /// Redraw the open chat's messages being sent over its last timeline.
-    fn refresh_lies(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_lies(mut self: Pin<&mut Self>) {
         self.as_mut().refresh_thread_windows();
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -13951,7 +13992,7 @@ impl qobject::Backend {
     /// asked again while it runs (a burst of pushes, a page of older
     /// messages), it runs once more when it's done (TASK-0457). Another
     /// chat's load starts at once.
-    fn reload_messages(self: Pin<&mut Self>) {
+    pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
             return;
@@ -13961,7 +14002,7 @@ impl qobject::Backend {
 
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
-    fn start_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
+    pub(super) fn start_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
         if self
             .rust()
             .messages_load
@@ -14041,7 +14082,7 @@ impl qobject::Backend {
     }
 
     /// Joined teams with their channels, for the chat pane.
-    fn load_teams(self: Pin<&mut Self>) {
+    pub(super) fn load_teams(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -14120,7 +14161,7 @@ impl qobject::Backend {
     }
 
     /// Chats Teams considers unread (newer messages than our read horizon).
-    fn load_server_unread(self: Pin<&mut Self>) {
+    pub(super) fn load_server_unread(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -14171,7 +14212,7 @@ impl qobject::Backend {
 
     /// A custom emoji's picture as a file URL, fetched (and cached) on
     /// first use; "" until then (emoticonsVersion changes when it lands).
-    fn custom_emoji_picture(self: Pin<&mut Self>, document_id: &str) -> QString {
+    pub(super) fn custom_emoji_picture(self: Pin<&mut Self>, document_id: &str) -> QString {
         let key = format!("custom:{document_id}");
         match emoticon_files().begin(&key) {
             api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
@@ -14528,7 +14569,7 @@ impl qobject::Backend {
     }
 
     /// Load the Recent emoticons (roamed, else Teams' defaults).
-    fn load_recent_reactions(self: Pin<&mut Self>) {
+    pub(super) fn load_recent_reactions(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let prefs = match TeamsClient::new().await {
@@ -14630,7 +14671,7 @@ impl qobject::Backend {
 
     /// Forget a picture (memory and disk) so the next photo_for fetches it
     /// again, and tell the views (a team picture changed from OST).
-    fn forget_photos(mut self: Pin<&mut Self>, id: &str) {
+    pub(super) fn forget_photos(mut self: Pin<&mut Self>, id: &str) {
         let prefix = format!("{id}\u{1f}");
         self.as_mut()
             .rust_mut()
@@ -14868,7 +14909,7 @@ impl qobject::Backend {
         QString::default()
     }
 
-    fn drafts_mut(self: Pin<&mut Self>) -> &mut HashMap<String, Draft> {
+    pub(super) fn drafts_mut(self: Pin<&mut Self>) -> &mut HashMap<String, Draft> {
         self.rust_mut().get_mut().drafts.get_or_insert_with(|| {
             let all = load_drafts();
             // The roaming tasks start from the ids kept with the drafts.
@@ -14911,7 +14952,7 @@ impl qobject::Backend {
         );
     }
 
-    fn store_draft(
+    pub(super) fn store_draft(
         mut self: Pin<&mut Self>,
         id: String,
         text: String,
@@ -14964,7 +15005,7 @@ impl qobject::Backend {
     /// debounce), the chat's draft goes to the chat service: POST when it
     /// has no id there yet, PUT when it has, DELETE once it is sent or
     /// cleared. Only where enableRoamMessageDraft is on, as in Teams.
-    fn roam_draft(mut self: Pin<&mut Self>, chat: String) {
+    pub(super) fn roam_draft(mut self: Pin<&mut Self>, chat: String) {
         if !api::drafts::roaming_enabled() || chat.starts_with("48:") {
             return;
         }
@@ -15078,7 +15119,7 @@ impl qobject::Backend {
     /// unless it was edited here since; a different draft next to this
     /// device's own becomes its conflict ("There's a draft saved from
     /// another platform").
-    fn apply_roamed(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+    pub(super) fn apply_roamed(mut self: Pin<&mut Self>, page: &serde_json::Value) {
         if !api::drafts::roaming_enabled() {
             return;
         }
@@ -15252,7 +15293,7 @@ impl qobject::Backend {
 
     /// Read the chat service's drafts and take in other devices' (startup,
     /// and each time a chat opens, as Teams' drafts sync).
-    fn sync_roamed_drafts(self: Pin<&mut Self>) {
+    pub(super) fn sync_roamed_drafts(self: Pin<&mut Self>) {
         if !api::drafts::roaming_enabled() {
             return;
         }
@@ -15373,7 +15414,7 @@ impl qobject::Backend {
     }
 
     /// The drafts list for Quick views > Drafts, newest first.
-    fn publish_drafts(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_drafts(mut self: Pin<&mut Self>) {
         let mut list: Vec<(String, String, u64)> = self
             .as_mut()
             .drafts_mut()
@@ -15442,7 +15483,7 @@ impl qobject::Backend {
     /// Read the reminders now and again shortly: the service writes the
     /// 48:reminders record a second or so after a change, and an edit or
     /// removal comes with no push.
-    fn load_reminders_soon(self: Pin<&mut Self>) {
+    pub(super) fn load_reminders_soon(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         self.load_reminders();
         runtime().spawn(async move {
@@ -15522,7 +15563,7 @@ impl qobject::Backend {
     /// Show the reminders, and Teams' "Reminder due" banner for each that
     /// came due since the last read (none on the first read, none for one
     /// set here in the last minute; several at once: "{n} reminders due").
-    fn publish_reminders(
+    pub(super) fn publish_reminders(
         mut self: Pin<&mut Self>,
         items: Vec<api::quick_views::ReminderItem>,
         whole: bool,
@@ -15633,7 +15674,12 @@ impl qobject::Backend {
     }
 
     /// Flip a Reminders row's saved mark (remindersJson) by its message.
-    fn mark_reminder_saved(mut self: Pin<&mut Self>, thread: &str, id: &str, save: bool) {
+    pub(super) fn mark_reminder_saved(
+        mut self: Pin<&mut Self>,
+        thread: &str,
+        id: &str,
+        save: bool,
+    ) {
         let mut v: serde_json::Value =
             serde_json::from_str(&self.rust().reminders_json.to_string()).unwrap_or_default();
         let mut changed = false;
@@ -15993,7 +16039,7 @@ impl qobject::Backend {
     }
 
     /// Which of Teams' engagement actions you've done.
-    fn load_engagement(self: Pin<&mut Self>) {
+    pub(super) fn load_engagement(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result =
@@ -16033,7 +16079,7 @@ impl qobject::Backend {
     }
 
     /// Your e-mail and organisation name, for the profile menu.
-    fn load_profile(self: Pin<&mut Self>) {
+    pub(super) fn load_profile(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -16230,7 +16276,7 @@ impl qobject::Backend {
     }
 
     /// App permissions changed on this device: {appId: {kind: bool}}.
-    fn saved_app_permissions(self: Pin<&mut Self>) -> serde_json::Value {
+    pub(super) fn saved_app_permissions(self: Pin<&mut Self>) -> serde_json::Value {
         let raw = self
             .setting(&QString::from("appDevicePermissions"))
             .to_string();
@@ -18896,7 +18942,7 @@ impl qobject::Backend {
     }
 
     /// Load a conversation's tabs again (a channel's when `team` is set).
-    fn reload_tabs(mut self: Pin<&mut Self>, team: &str, conversation: &str) {
+    pub(super) fn reload_tabs(mut self: Pin<&mut Self>, team: &str, conversation: &str) {
         // (A channel meeting's page reads its post's tabs itself: the
         // calendar's "meetingTabs".)
         if api::tab_add::meeting_post(conversation).is_some() {
@@ -18935,7 +18981,7 @@ impl qobject::Backend {
         });
     }
 
-    fn tab_kind(kind: &str) -> api::store_content::IcKind {
+    pub(super) fn tab_kind(kind: &str) -> api::store_content::IcKind {
         match kind {
             "channel" => api::store_content::IcKind::TabChannel,
             "meeting" => api::store_content::IcKind::TabMeeting,
@@ -20644,7 +20690,12 @@ impl qobject::Backend {
 
     /// A tab was added (another app's, a list or a page): the outcome to
     /// channelTabResult as op "add", and the tabs reload.
-    fn tab_added(mut self: Pin<&mut Self>, team: &str, conv: &str, result: anyhow::Result<String>) {
+    pub(super) fn tab_added(
+        mut self: Pin<&mut Self>,
+        team: &str,
+        conv: &str,
+        result: anyhow::Result<String>,
+    ) {
         if let Err(e) = &result {
             tracing::warn!("add tab failed: {e:#}");
         }
@@ -20935,7 +20986,7 @@ impl qobject::Backend {
 
     /// Load the contacts, with the notice Teams shows for the change just
     /// made ("Contact saved.", …) when there is one.
-    fn contacts_reload(mut self: Pin<&mut Self>, notice: String) {
+    pub(super) fn contacts_reload(mut self: Pin<&mut Self>, notice: String) {
         self.as_mut().set_contacts_busy(true);
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -20969,7 +21020,7 @@ impl qobject::Backend {
     }
 
     /// Run a contacts change, then reload.
-    fn contacts_change<F, Fut>(mut self: Pin<&mut Self>, notice: &str, f: F)
+    pub(super) fn contacts_change<F, Fut>(mut self: Pin<&mut Self>, notice: &str, f: F)
     where
         F: FnOnce(TeamsClient) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
@@ -21145,7 +21196,7 @@ impl qobject::Backend {
     /// [`drive_load`]; `kept`: show the place's kept listing at once while
     /// it loads again, as Teams' OneDrive does (not after a change, which
     /// must show the change).
-    fn drive_load_from(
+    pub(super) fn drive_load_from(
         mut self: Pin<&mut Self>,
         view: &QString,
         drive_id: &QString,
@@ -21306,7 +21357,7 @@ impl qobject::Backend {
 
     /// Reload the OneDrive view shown (after a change: fresh, not from the
     /// kept listing).
-    fn drive_reload(mut self: Pin<&mut Self>) {
+    pub(super) fn drive_reload(mut self: Pin<&mut Self>) {
         // Other places' kept listings may show what changed too (Recycle
         // bin after a delete, a parent's item count after a new folder,
         // the same library in a channel's Files).
@@ -21335,7 +21386,7 @@ impl qobject::Backend {
     }
 
     /// Ask QML where to save a download (save_as_requested).
-    fn ask_save(mut self: Pin<&mut Self>, pending: PendingSave, name: &str) {
+    pub(super) fn ask_save(mut self: Pin<&mut Self>, pending: PendingSave, name: &str) {
         let id = {
             let mut r = self.as_mut().rust_mut();
             r.next_save += 1;
@@ -21508,7 +21559,7 @@ impl qobject::Backend {
         }
     }
 
-    fn run_drive_download(
+    pub(super) fn run_drive_download(
         mut self: Pin<&mut Self>,
         item: api::drive::DriveItem,
         dir: std::path::PathBuf,
@@ -21598,7 +21649,7 @@ impl qobject::Backend {
     }
 
     /// Run a OneDrive change, then reload the view shown.
-    fn drive_change<F, Fut>(mut self: Pin<&mut Self>, f: F)
+    pub(super) fn drive_change<F, Fut>(mut self: Pin<&mut Self>, f: F)
     where
         F: FnOnce(TeamsClient) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
@@ -23391,7 +23442,7 @@ impl qobject::Backend {
         teams_cli::calling::audio::mic_level() as i32
     }
 
-    fn set_audio_test_state(mut self: Pin<&mut Self>, key: &str, value: &str) {
+    pub(super) fn set_audio_test_state(mut self: Pin<&mut Self>, key: &str, value: &str) {
         let mut v: serde_json::Value =
             serde_json::from_str(&self.rust().audio_test_json.to_string()).unwrap_or(json!({}));
         if !v.is_object() {
@@ -24212,7 +24263,11 @@ impl qobject::Backend {
     /// QML shows the pill (Teams' TeamsPremiumTitleBar writes them when it
     /// renders, which it doesn't in a narrow window or in its first two
     /// minutes).
-    fn keep_premium_marks(mut self: Pin<&mut Self>, user: String, marks: api::premium::EntryMarks) {
+    pub(super) fn keep_premium_marks(
+        mut self: Pin<&mut Self>,
+        user: String,
+        marks: api::premium::EntryMarks,
+    ) {
         let pending = (!user.is_empty() && marks != premium_marks(&user)).then_some((user, marks));
         self.as_mut().rust_mut().premium_pending_marks = pending;
     }
@@ -24652,7 +24707,7 @@ impl qobject::Backend {
     /// Sign a recording and store it as the voice profile (Teams' CTS path;
     /// NotEnoughWords above 25% errors is HighErrorRate, ECS'
     /// enrollmentErrorThresholdInPercentage).
-    fn enroll_voice(self: Pin<&mut Self>, wav: Vec<u8>) {
+    pub(super) fn enroll_voice(self: Pin<&mut Self>, wav: Vec<u8>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let locale = "en-us";
@@ -25358,7 +25413,7 @@ impl qobject::Backend {
 
     /// Upload `paths` for `chat_id`'s files and send them, with `text`, to
     /// `conversation`.
-    fn send_files_in(
+    pub(super) fn send_files_in(
         mut self: Pin<&mut Self>,
         chat_id: String,
         conversation: String,
@@ -25528,7 +25583,7 @@ impl qobject::Backend {
     /// with them resolved (Teams' amsreferences and BlurHash set for the
     /// next message), and this answers true; else false and the caller
     /// sends at once.
-    fn upload_compose_pictures<F>(
+    pub(super) fn upload_compose_pictures<F>(
         self: Pin<&mut Self>,
         chat_id: String,
         mut media: Vec<api::messages::ComposeMedia>,
@@ -25642,7 +25697,7 @@ impl qobject::Backend {
         self.as_mut().run_file_download(file, dir, None);
     }
 
-    fn run_file_download(
+    pub(super) fn run_file_download(
         mut self: Pin<&mut Self>,
         file: api::files::FileAttachment,
         dir: std::path::PathBuf,
