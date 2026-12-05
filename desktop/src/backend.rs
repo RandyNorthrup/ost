@@ -2332,6 +2332,11 @@ pub mod qobject {
             initiator: bool,
             extra: &QString,
         ) -> QString;
+        /// Whether the stage may frame `url` for a content-sharing session
+        /// of `kind` (api::app_host::stage_frame_allowed: that service's
+        /// own pages only).
+        #[qinvokable]
+        fn content_stage_frame_allowed(self: &Backend, kind: &QString, url: &QString) -> bool;
         /// The call's id (Teams' callId, which the apps hosted in the call
         /// are given: Q&A's side pane), or "" outside a call.
         #[qinvokable]
@@ -17045,6 +17050,14 @@ fn is_office_file(name: &str) -> bool {
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
     crate::link_gate::OFFICE_EXTENSIONS.contains(&ext.as_str())
+}
+
+/// Whether Open in desktop app may hand a downloaded file named `name` to
+/// the desktop's app: an Office file, on the allowlist of what OST opens
+/// locally (link_gate::previewable_locally), so it's never a program,
+/// script, `.desktop` entry or page.
+pub(crate) fn desktop_office_file(name: &str) -> bool {
+    is_office_file(name) && crate::link_gate::previewable_locally(name)
 }
 
 /// The desktop's default app for Word files: its .desktop id and name

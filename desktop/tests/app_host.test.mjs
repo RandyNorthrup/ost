@@ -242,6 +242,32 @@ test("teams.fullTrust and joinedTeams are for full-trust apps only (M-02.3)", as
     assert.deepEqual(t.map(p => p.data.args), [[{ userJoinedTeams: [{ teamId: "t1" }] }]]);
 });
 
+test("joinedTeams and getChatMembers name the asking page, for OST to check", async () => {
+    const h = await host({ fullTrust: true, cfg: { context: { tid: "tenant", chatId: "19:chat@thread.v2", userObjectId: "user", loginHint: "u@test", userPrincipalName: "u@test", theme: "default" } } });
+    await h.ask("getUserJoinedTeams", APP);
+    await h.ask("getChatMembers", APP);
+    for (const kind of ["joinedTeams", "chatMembers"]) {
+        const q = h.requests.filter(r => r.kind === kind);
+        assert.equal(q.length, 1, kind);
+        assert.equal(q[0].payload.origin, APP, kind);
+    }
+});
+
+test("only an app with deeply nested NAA manages trusted origins (Q25)", async () => {
+    // Without deeply nested NAA, adding its own origin makes nothing trusted.
+    const off = await host({ cfg: { deepNaa: false } });
+    const [r] = await off.ask("nestedAppAuth.manageNAATrustedOrigins", APP, { args: [{ action: "ADD", appOrigins: [APP] }] });
+    assert.equal(r.data.args[0].status, "limited");
+    await off.ask("nestedAppAuth.execute", APP, { extra: { data: "{}" } });
+    assert.deepEqual(off.requests.filter(q => q.kind === "naa").map(q => q.payload.requestedTrust), [false]);
+    // With it, the app's own page adds origins as before.
+    const on = await host({ cfg: { deepNaa: true } });
+    const [ok] = await on.ask("nestedAppAuth.manageNAATrustedOrigins", APP, { args: [{ action: "ADD", appOrigins: [FOREIGN] }] });
+    assert.equal(ok.data.args[0].status, "success");
+    await on.ask("nestedAppAuth.execute", FOREIGN, { source: on.nestedWindow(), extra: { data: "{}" } });
+    assert.deepEqual(on.requests.filter(q => q.kind === "naa").map(q => q.payload.requestedTrust), [true]);
+});
+
 test("a dialog's page must be on the app's domains (M-02.2a)", async () => {
     const h = await host();
     const started = () => h.events.filter(e => e.name === "startTask");

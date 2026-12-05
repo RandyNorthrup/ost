@@ -57,7 +57,9 @@ Item {
         // and shareToStageId.
         if (kind === "extensible_app") {
             const u = String(session.content.url || "")
-            if (!u) return ""
+            // Framed as Microsoft's Excel app: only Excel's own pages (a
+            // session's address comes from whoever started it).
+            if (!u || !backend.contentStageFrameAllowed(kind, u)) return ""
             const q = u.indexOf("?")
             const params = q < 0 ? [] : u.slice(q + 1).split("&").filter(p => p.split("=")[0] !== "subEntityId")
             params.push("isPresenter=" + (mine ? "true" : "false"), "shareToStageId=" + encodeURIComponent(session.sessionId || ""))
@@ -92,6 +94,8 @@ Item {
     property string loadedUrl: ""
     function pushBoard(force) {
         if (mine || !boardLoader.item || !stateObj.url || (stateObj.url === sentUrl && !force)) return
+        // Whiteboard's own boards only (as the frame itself).
+        if (!backend.contentStageFrameAllowed(kind, String(stateObj.url))) return
         sentUrl = stateObj.url
         boardLoader.item.sendFrameMessage("whiteboardUrlChanged", stateObj.passThrough !== undefined && stateObj.passThrough !== null
                                           ? [stateObj.url, stateObj.passThrough] : [stateObj.url])

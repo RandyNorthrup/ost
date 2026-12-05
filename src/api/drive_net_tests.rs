@@ -1568,6 +1568,39 @@ async fn open_in_app_saves_a_copy_in_the_cache() {
     let _ = std::fs::remove_dir_all(left);
 }
 
+#[tokio::test]
+async fn open_in_app_decides_on_the_name_the_copy_gets() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let id = unique_id();
+    server.on("GET", &format!("{G}/drives/b!d/items/{id}/content"), |_| {
+        Reply::bytes(200, "application/octet-stream", b"DATA".to_vec())
+    });
+    let office = |n: &str| n.to_ascii_lowercase().ends_with(".docx");
+    // The item's own name decides, whatever a message called it.
+    let other = file_item(&id, "payload.desktop");
+    let err = err_text(local_copy_if(&client, &other, office).await);
+    assert!(err.contains("payload.desktop"), "{err}");
+    // Refused before anything is downloaded.
+    assert!(
+        server
+            .requests_to(&format!("{G}/drives/b!d/items/{id}/content"))
+            .is_empty()
+    );
+    // A path in the name: the file name the copy would get is what counts.
+    let tricky = file_item(&id, "Report.docx/../payload.desktop");
+    assert!(local_copy_if(&client, &tricky, office).await.is_err());
+    // An Office file is copied as before.
+    let doc = file_item(&id, "Report.docx");
+    let path = local_copy_if(&client, &doc, office).await.unwrap();
+    assert!(
+        path.ends_with(format!("ost/open/{id}/Report.docx")),
+        "{}",
+        path.display()
+    );
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
 // ---------------------------------------------------------------------------
 // Home, Shared and People (from your OneDrive's services)
 
